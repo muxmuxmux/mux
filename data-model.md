@@ -125,6 +125,20 @@ grouped people within the selected account and profile. Graph and inbox views st
 existing projections while this path is verified. Provider records belong to the Store and remain
 available when optional Graph enrichment is paused or deleted.
 
+The shared account-people read derives membership from persisted chat, directory, card and
+email provenance. It maps file-import evidence to the exact archive owner. It excludes the
+user's own identities and search-only or lookup-only entries. It applies the profile and
+account or network filter before counting or paging. A person linked to several identities
+counts once per account and once across all selected accounts. The diagnostic result includes
+the exact source rows for each returned person so Graph and Search membership can be compared
+without changing their presentation rules.
+
+The Go `knowledge` boundary defines provider batches, revision and coverage states, scoped read
+requests and returned records. Callers use the typed reader and the existing provider capture
+methods. The Store owns the SQLite tables, transactions and migrations. An adapter reports source
+records and coverage through that boundary, and never opens the Graph or Store database. Identity
+decisions continue to use People operations, so changes to identity tables stay inside the core.
+
 ## Person
 
 A person is a user-facing contact. Identities belong to persons through

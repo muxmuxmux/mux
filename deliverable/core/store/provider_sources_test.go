@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"most/core/knowledge"
 )
 
 func TestProviderSourceLinkedInArchive(t *testing.T) {
@@ -44,7 +46,7 @@ func TestProviderSourceLinkedInArchive(t *testing.T) {
 	if err != nil || len(coverage) != 2 || coverage[0].AccountID != work || coverage[0].Records != 2 || coverage[0].Identities != 2 {
 		t.Fatalf("work coverage: %+v %v", coverage, err)
 	}
-	page, err := s.ProviderSourceRecords(ctx, profile.ID, work, LinkedInConnectionCollection, "", "", 1)
+	page, err := s.ProviderSourceRecords(ctx, knowledge.RecordQuery{ProfileID: profile.ID, AccountID: work, Collection: LinkedInConnectionCollection, After: "", Limit: 1})
 	if err != nil || len(page.Records) != 1 || page.Next == "" || page.Revision != 1 {
 		t.Fatalf("first page: %+v %v", page, err)
 	}
@@ -52,11 +54,11 @@ func TestProviderSourceLinkedInArchive(t *testing.T) {
 		!hasProviderFact(page.Records[0], "employment.title", "text", "Designer") {
 		t.Fatalf("typed facts: %+v", page.Records[0])
 	}
-	next, err := s.ProviderSourceRecords(ctx, profile.ID, work, LinkedInConnectionCollection, "", page.Next, 1)
+	next, err := s.ProviderSourceRecords(ctx, knowledge.RecordQuery{ProfileID: profile.ID, AccountID: work, Collection: LinkedInConnectionCollection, After: page.Next, Limit: 1})
 	if err != nil || len(next.Records) != 1 || next.Next != "" || next.Records[0].NativeKey != connections[1].NativeID {
 		t.Fatalf("second page: %+v %v", next, err)
 	}
-	if scoped, err := s.ProviderSourceRecords(ctx, profile.ID, personal, LinkedInConnectionCollection, "", "", 1); err != nil || len(scoped.Records) != 0 {
+	if scoped, err := s.ProviderSourceRecords(ctx, knowledge.RecordQuery{ProfileID: profile.ID, AccountID: personal, Collection: LinkedInConnectionCollection, After: "", Limit: 1}); err != nil || len(scoped.Records) != 0 {
 		t.Fatalf("personal account appeared in Work: %+v %v", scoped, err)
 	}
 	if _, changed, err := s.ReplaceLinkedInArchive(ctx, work, connections, history, nil, first); err != nil || changed {
@@ -66,19 +68,19 @@ func TestProviderSourceLinkedInArchive(t *testing.T) {
 	if _, _, err = s.ReplaceLinkedInArchive(ctx, work, nil, invites, nil, LinkedInArchiveReceipt{ContentHash: strings.Repeat("b", 64)}); err != nil {
 		t.Fatal(err)
 	}
-	message, err := s.ProviderSourceRecords(ctx, profile.ID, work, LinkedInMessageCollection, "", "", 1)
+	message, err := s.ProviderSourceRecords(ctx, knowledge.RecordQuery{ProfileID: profile.ID, AccountID: work, Collection: LinkedInMessageCollection, After: "", Limit: 1})
 	if err != nil || message.Revision != 1 || len(message.Records) != 1 || *message.Records[0].ArchiveOrdinal != 0 ||
 		!hasProviderFact(message.Records[0], "message.conversation", "source_key", "thread-a") {
 		t.Fatalf("uncovered message section changed: %+v %v", message, err)
 	}
-	invitation, err := s.ProviderSourceRecords(ctx, profile.ID, work, LinkedInInvitationCollection, "", "", 1)
+	invitation, err := s.ProviderSourceRecords(ctx, knowledge.RecordQuery{ProfileID: profile.ID, AccountID: work, Collection: LinkedInInvitationCollection, After: "", Limit: 1})
 	if err != nil || len(invitation.Records) != 1 || !hasProviderFact(invitation.Records[0], "request.actionability", "text", "historical") {
 		t.Fatalf("historical invitation: %+v %v", invitation, err)
 	}
 	if _, err = s.ReplaceFileImport(ctx, work, connections[:1]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ProviderSourceRecords(ctx, profile.ID, work, LinkedInConnectionCollection, "", page.Next, 1); err == nil {
+	if _, err = s.ProviderSourceRecords(ctx, knowledge.RecordQuery{ProfileID: profile.ID, AccountID: work, Collection: LinkedInConnectionCollection, After: page.Next, Limit: 1}); err == nil {
 		t.Fatal("a cursor survived snapshot replacement")
 	}
 	if _, err = s.ReplaceFileImport(ctx, work, nil); err != nil {
@@ -97,35 +99,35 @@ func TestProviderSourceBatchKeepsPriorSnapshotOnPartialAndRollback(t *testing.T)
 	if err := s.UpsertAccount(ctx, &Account{ID: owner, Network: "telegram", Kind: "chat"}); err != nil {
 		t.Fatal(err)
 	}
-	commit := func(coverage, cursor string, records []ProviderRecord) error {
+	commit := func(coverage, cursor string, records []knowledge.Record) error {
 		t.Helper()
 		tx, err := s.DB.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if err = applyProviderBatch(ctx, tx, providerBatch{accountID: owner, collection: collection, coverage: coverage,
-			schemaVersion: 1, cursor: cursor, records: records}); err != nil {
+		if err = applyProviderBatch(ctx, tx, knowledge.Batch{AccountID: owner, Collection: collection, Coverage: coverage,
+			SchemaVersion: 1, Cursor: cursor, Records: records}); err != nil {
 			return err
 		}
 		return tx.Commit()
 	}
-	first := ProviderRecord{NativeKey: "telegram-a", Kind: "identity"}
-	first.addFact("contact.name", "Alice Fixture")
-	second := ProviderRecord{NativeKey: "telegram-b", Kind: "identity"}
-	second.addFact("contact.name", "Bob Fixture")
-	if err := commit(providerSnapshot, "first", []ProviderRecord{first, second}); err != nil {
+	first := knowledge.Record{NativeKey: "telegram-a", Kind: "identity"}
+	addProviderFact(&first, "contact.name", "Alice Fixture")
+	second := knowledge.Record{NativeKey: "telegram-b", Kind: "identity"}
+	addProviderFact(&second, "contact.name", "Bob Fixture")
+	if err := commit(knowledge.Snapshot, "first", []knowledge.Record{first, second}); err != nil {
 		t.Fatal(err)
 	}
 	first.Facts[0].Value = "Alice Updated"
-	if err := commit(providerPartial, "page", []ProviderRecord{first}); err != nil {
+	if err := commit(knowledge.Partial, "page", []knowledge.Record{first}); err != nil {
 		t.Fatal(err)
 	}
-	bad := ProviderRecord{NativeKey: "telegram-bad", Kind: "identity", Facts: []ProviderFact{{Predicate: "contact.email", ValueType: "text", Value: "invalid"}}}
-	if err := commit(providerDelta, "bad", []ProviderRecord{bad}); err == nil {
+	bad := knowledge.Record{NativeKey: "telegram-bad", Kind: "identity", Facts: []knowledge.Fact{{Predicate: "contact.email", ValueType: "text", Value: "invalid"}}}
+	if err := commit(knowledge.Delta, "bad", []knowledge.Record{bad}); err == nil {
 		t.Fatal("invalid typed fact committed")
 	}
-	page, err := s.ProviderSourceRecords(ctx, GlobalProfile, owner, collection, "", "", 10)
+	page, err := s.ProviderSourceRecords(ctx, knowledge.RecordQuery{ProfileID: GlobalProfile, AccountID: owner, Collection: collection, After: "", Limit: 10})
 	if err != nil || page.Revision != 2 || len(page.Records) != 2 ||
 		!hasProviderFact(page.Records[0], "contact.name", "text", "Alice Updated") || page.Records[1].Revision != 1 {
 		t.Fatalf("partial/failure changed another record: %+v %v", page, err)
@@ -169,7 +171,7 @@ func TestProviderSourceMigrationBackfillsKnownEvidence(t *testing.T) {
 	if err != nil || len(coverage) != 2 || coverage[0].Records != 1 || coverage[0].Coverage != "legacy" || coverage[0].SchemaVersion != 0 {
 		t.Fatalf("legacy coverage: %+v %v", coverage, err)
 	}
-	page, err := s.ProviderSourceRecords(ctx, EverythingProfile, owner, LinkedInConnectionCollection, "", "", 10)
+	page, err := s.ProviderSourceRecords(ctx, knowledge.RecordQuery{ProfileID: EverythingProfile, AccountID: owner, Collection: LinkedInConnectionCollection, After: "", Limit: 10})
 	if err != nil || len(page.Records) != 1 || !hasProviderFact(page.Records[0], "employment.title", "text", "Designer") {
 		t.Fatalf("legacy facts: %+v %v", page, err)
 	}
@@ -182,7 +184,7 @@ func TestProviderSourceMigrationBackfillsKnownEvidence(t *testing.T) {
 	}
 }
 
-func hasProviderFact(record ProviderRecord, predicate, valueType, value string) bool {
+func hasProviderFact(record knowledge.Record, predicate, valueType, value string) bool {
 	for _, fact := range record.Facts {
 		if fact.Predicate == predicate && fact.ValueType == valueType && fact.Value == value {
 			return true

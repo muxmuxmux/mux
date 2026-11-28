@@ -53,6 +53,9 @@ Android binds these functions through JNI. Compose Desktop on macOS binds them t
 - `data.source_records(profile_id, account_id, collection, scope?, after?, limit?)` pages the visible
   stream's typed records and evidence with a stable cursor bound to its committed revision. Archive
   history is referenced by its existing row and remains read-only.
+- `data.account_people(profile_id, account_ids?, networks?, after_person_id?, limit?)` reads the
+  shared, evidence-backed account population. It returns distinct person counts before paging,
+  per-account counts and exact provenance for each returned person in person ID order.
 
 The API answers at least these queries:
 

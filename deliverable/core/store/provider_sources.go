@@ -8,14 +8,11 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+
+	"most/core/knowledge"
 )
 
-const (
-	providerSnapshot = "snapshot"
-	providerPartial  = "partial"
-	providerDelta    = "delta"
-	providerPageSize = 50
-)
+const providerPageSize = 50
 
 // Provider facts use stable predicates and value types, independent of provider names and columns.
 var providerFactTypes = map[string]string{
@@ -34,39 +31,18 @@ var providerFactTypes = map[string]string{
 	"request.actionability": "text",
 }
 
-type ProviderFact struct {
-	Predicate string `json:"predicate"`
-	ValueType string `json:"value_type"`
-	Value     string `json:"value"`
-}
-
-type ProviderRecord struct {
-	NativeKey      string         `json:"native_key"`
-	Kind           string         `json:"kind"`
-	IdentityID     *int64         `json:"identity_id,omitempty"`
-	ArchiveOrdinal *int           `json:"archive_ordinal,omitempty"`
-	Revision       int64          `json:"revision,omitempty"`
-	Facts          []ProviderFact `json:"facts"`
-}
-
-func (r *ProviderRecord) addFact(predicate, value string) {
+func addProviderFact(r *knowledge.Record, predicate, value string) {
 	if value != "" {
-		r.Facts = append(r.Facts, ProviderFact{Predicate: predicate, Value: value, ValueType: providerFactTypes[predicate]})
+		r.Facts = append(r.Facts, knowledge.Fact{Predicate: predicate, Value: value, ValueType: providerFactTypes[predicate]})
 	}
-}
-
-type providerBatch struct {
-	accountID, collection, scope, coverage, cursor string
-	schemaVersion                                  int
-	records                                        []ProviderRecord
 }
 
 // applyProviderBatch is part of the transaction that writes the provider's canonical rows. A
 // non-snapshot batch replaces only the records it carries. Each input record contains the full
 // typed evidence for that record, even when the stream itself is only partly covered.
-func applyProviderBatch(ctx context.Context, tx *sql.Tx, batch providerBatch) error {
-	seen := make(map[string]struct{}, len(batch.records))
-	for _, record := range batch.records {
+func applyProviderBatch(ctx context.Context, tx *sql.Tx, batch knowledge.Batch) error {
+	seen := make(map[string]struct{}, len(batch.Records))
+	for _, record := range batch.Records {
 		if record.NativeKey == "" || record.Kind == "" {
 			return errors.New("a provider record has no source identity")
 		}
@@ -86,24 +62,24 @@ func applyProviderBatch(ctx context.Context, tx *sql.Tx, batch providerBatch) er
 		VALUES (?,?,?,?,1,?,?,?,?) ON CONFLICT (account_id,collection,scope) DO UPDATE SET
 		schema_version=excluded.schema_version, revision=revision+1, coverage=excluded.coverage,
 		cursor=excluded.cursor, accepted=excluded.accepted, committed_ts=excluded.committed_ts
-		RETURNING id,revision`, batch.accountID, batch.collection, batch.scope, batch.schemaVersion,
-		batch.coverage, batch.cursor, len(batch.records), now()).Scan(&streamID, &revision)
+		RETURNING id,revision`, batch.AccountID, batch.Collection, batch.Scope, batch.SchemaVersion,
+		batch.Coverage, batch.Cursor, len(batch.Records), now()).Scan(&streamID, &revision)
 	if err != nil {
 		return err
 	}
 	// Limit each JSON value so a large import does not take a second unbounded serialization.
-	for records := range slices.Chunk(batch.records, 256) {
+	for records := range slices.Chunk(batch.Records, 256) {
 		if err = applyProviderRecords(ctx, tx, streamID, revision, records); err != nil {
 			return err
 		}
 	}
-	if batch.coverage == providerSnapshot {
+	if batch.Coverage == knowledge.Snapshot {
 		_, err = tx.ExecContext(ctx, `DELETE FROM most_provider_record WHERE stream_id=? AND revision<>?`, streamID, revision)
 	}
 	return err
 }
 
-func applyProviderRecords(ctx context.Context, tx *sql.Tx, streamID, revision int64, records []ProviderRecord) error {
+func applyProviderRecords(ctx context.Context, tx *sql.Tx, streamID, revision int64, records []knowledge.Record) error {
 	data, err := json.Marshal(records)
 	if err != nil {
 		return err
@@ -127,23 +103,9 @@ func applyProviderRecords(ctx context.Context, tx *sql.Tx, streamID, revision in
 	return err
 }
 
-type ProviderCoverage struct {
-	AccountID     string `json:"account_id"`
-	Collection    string `json:"collection"`
-	Scope         string `json:"scope"`
-	SchemaVersion int    `json:"schema_version"`
-	Revision      int64  `json:"revision"`
-	Coverage      string `json:"coverage"`
-	Accepted      int    `json:"accepted"`
-	Records       int    `json:"records"`
-	Identities    int    `json:"identities"`
-	People        int    `json:"people"`
-	CommittedTS   int64  `json:"committed_ts"`
-}
-
 // ProviderSourceCoverage exposes counts from one read snapshot; a graph render limit never
 // changes them. Accounts outside the requested profile do not contribute evidence or counts.
-func (s *Store) ProviderSourceCoverage(ctx context.Context, profileID, accountID string) ([]ProviderCoverage, error) {
+func (s *Store) ProviderSourceCoverage(ctx context.Context, profileID, accountID string) ([]knowledge.Coverage, error) {
 	snapshot, closeSnapshot, err := s.readSnapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -169,9 +131,9 @@ func (s *Store) ProviderSourceCoverage(ctx context.Context, profileID, accountID
 		return nil, err
 	}
 	defer rows.Close()
-	result := []ProviderCoverage{}
+	result := []knowledge.Coverage{}
 	for rows.Next() {
-		var coverage ProviderCoverage
+		var coverage knowledge.Coverage
 		if err = rows.Scan(&coverage.AccountID, &coverage.Collection, &coverage.Scope, &coverage.SchemaVersion,
 			&coverage.Revision, &coverage.Coverage, &coverage.Accepted, &coverage.CommittedTS, &coverage.Records,
 			&coverage.Identities, &coverage.People); err != nil {
@@ -182,42 +144,36 @@ func (s *Store) ProviderSourceCoverage(ctx context.Context, profileID, accountID
 	return result, rows.Err()
 }
 
-type ProviderRecordPage struct {
-	Revision int64            `json:"revision"`
-	Records  []ProviderRecord `json:"records"`
-	Next     string           `json:"next,omitempty"`
-}
-
 type providerRecordCursor struct {
 	Stream  int64  `json:"s"`
 	Rev     int64  `json:"r"`
 	LastKey string `json:"k"`
 }
 
-func (s *Store) ProviderSourceRecords(ctx context.Context, profileID, accountID, collection, scope, after string, limit int) (ProviderRecordPage, error) {
-	page := ProviderRecordPage{Records: []ProviderRecord{}}
-	if accountID == "" || collection == "" {
-		return page, errors.New("a provider account and collection are required")
+func (s *Store) ProviderSourceRecords(ctx context.Context, p knowledge.RecordQuery) (knowledge.RecordPage, error) {
+	page := knowledge.RecordPage{Records: []knowledge.Record{}}
+	if p.AccountID == "" || p.Collection == "" {
+		return page, knowledge.ErrRequiredScope
 	}
-	if limit < 0 || limit > 200 {
-		return page, errors.New("provider record limits must be between 1 and 200")
+	if p.Limit < 0 || p.Limit > 200 {
+		return page, knowledge.ErrInvalidPage
 	}
-	if limit == 0 {
-		limit = providerPageSize
+	if p.Limit == 0 {
+		p.Limit = providerPageSize
 	}
 	snapshot, closeSnapshot, err := s.readSnapshot(ctx)
 	if err != nil {
 		return page, err
 	}
 	defer closeSnapshot()
-	accounts, all, err := snapshot.ProfileAccounts(ctx, profileID)
-	if err != nil || !all && !accounts[accountID] {
+	accounts, all, err := snapshot.ProfileAccounts(ctx, p.ProfileID)
+	if err != nil || !all && !accounts[p.AccountID] {
 		return page, err
 	}
 	var streamID int64
 	q := snapshot.queryer()
 	err = q.QueryRowContext(ctx, `SELECT id,revision FROM most_provider_stream WHERE account_id=? AND collection=? AND scope=?`,
-		accountID, collection, scope).Scan(&streamID, &page.Revision)
+		p.AccountID, p.Collection, p.Scope).Scan(&streamID, &page.Revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return page, nil
 	}
@@ -225,10 +181,10 @@ func (s *Store) ProviderSourceRecords(ctx context.Context, profileID, accountID,
 		return page, err
 	}
 	var cursor providerRecordCursor
-	if after != "" {
-		raw, decodeErr := base64.RawURLEncoding.DecodeString(after)
+	if p.After != "" {
+		raw, decodeErr := base64.RawURLEncoding.DecodeString(p.After)
 		if decodeErr != nil || json.Unmarshal(raw, &cursor) != nil || cursor.Stream != streamID || cursor.Rev != page.Revision || cursor.LastKey == "" {
-			return page, errors.New("provider records changed; start a new page")
+			return page, knowledge.ErrSourceChanged
 		}
 	}
 	rows, err := q.QueryContext(ctx, `WITH selected AS (
@@ -237,26 +193,26 @@ func (s *Store) ProviderSourceRecords(ctx context.Context, profileID, accountID,
 	) SELECT r.native_key,r.kind,r.identity_id,r.archive_ordinal,r.revision,
 		COALESCE(f.predicate,''),COALESCE(f.value_type,''),COALESCE(f.value,'')
 		FROM selected r LEFT JOIN most_provider_fact f ON f.stream_id=? AND f.native_key=r.native_key
-		ORDER BY r.native_key,f.predicate,f.value`, streamID, cursor.LastKey, limit+1, streamID)
+		ORDER BY r.native_key,f.predicate,f.value`, streamID, cursor.LastKey, p.Limit+1, streamID)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var record ProviderRecord
-		var fact ProviderFact
+		var record knowledge.Record
+		var fact knowledge.Fact
 		if err = rows.Scan(&record.NativeKey, &record.Kind, &record.IdentityID, &record.ArchiveOrdinal, &record.Revision,
 			&fact.Predicate, &fact.ValueType, &fact.Value); err != nil {
 			return page, err
 		}
 		if len(page.Records) == 0 || page.Records[len(page.Records)-1].NativeKey != record.NativeKey {
-			if len(page.Records) == limit {
+			if len(page.Records) == p.Limit {
 				next := providerRecordCursor{Stream: streamID, Rev: page.Revision, LastKey: page.Records[len(page.Records)-1].NativeKey}
 				data, _ := json.Marshal(next)
 				page.Next = base64.RawURLEncoding.EncodeToString(data)
 				break
 			}
-			record.Facts = []ProviderFact{}
+			record.Facts = []knowledge.Fact{}
 			page.Records = append(page.Records, record)
 		}
 		if fact.Predicate != "" {
