@@ -80,20 +80,21 @@ class GraphSizingTest {
     }
 
     @Test
-    fun networkDefaultsAndResetKeepLinkDistanceAutomatic() {
+    fun networkDefaultsAndResetReadBackTheAdvancedValues() {
         for (count in listOf(1, 10, 300, 1000)) {
             val network = ForceParams.forNetwork(count)
             assertEquals(
-                ForceParams.auto(count).copy(radius = 48f, charge = 4000f, gravity = 0.15f,
-                    clusterPull = 0f, connection = 0.2f),
+                ForceParams.auto(count).copy(radius = 48f, linkLength = 63f, charge = 300f, gravity = 0.15f,
+                    clusterPull = 0f, connection = 0.65f, linkStrengthMultiplier = 5f),
                 network,
             )
             assertEquals(network, ForceOverrides.decode(null).applyTo(network))
             assertEquals(network, ForceOverrides().applyTo(network))
         }
         val network = ForceParams.forNetwork(300)
-        val labels = mapOf(ForceKnob.Radius to "48", ForceKnob.Charge to "4000",
-            ForceKnob.Gravity to "0.15", ForceKnob.Cluster to "0.0", ForceKnob.Connection to "0.2")
+        val labels = mapOf(ForceKnob.Radius to "48", ForceKnob.Charge to "300", ForceKnob.Link to "63",
+            ForceKnob.Gravity to "0.15", ForceKnob.Cluster to "0.0", ForceKnob.Connection to "0.65",
+            ForceKnob.LinkStrength to "5×")
         for ((knob, label) in labels) {
             val value = knob.get(network)
             assertTrue(value in knob.min..knob.max)
@@ -104,8 +105,8 @@ class GraphSizingTest {
     @Test
     fun networkKeepsExplicitOverridesIncludingZero() {
         val network = ForceParams.forNetwork(300)
-        val saved = ForceOverrides.decode("radius=20.0;charge=1250.0;gravity=0.0;cluster=0.0;strength=0.0")
-        assertEquals(network.copy(radius = 20f, charge = 1250f, gravity = 0f, clusterPull = 0f, connection = 0f),
+        val saved = ForceOverrides.decode("radius=20.0;charge=1250.0;gravity=0.0;cluster=0.0;strength=0.0;link=77")
+        assertEquals(network.copy(radius = 20f, linkLength = 77f, charge = 1250f, gravity = 0f, clusterPull = 0f, connection = 0f),
             saved.applyTo(network))
         assertEquals(network.copy(radius = 20f), ForceOverrides.decode("radius=20.0").applyTo(network))
         assertEquals(network.copy(clusterPull = 0.1f), ForceOverrides.decode("cluster=0.1").applyTo(network))
