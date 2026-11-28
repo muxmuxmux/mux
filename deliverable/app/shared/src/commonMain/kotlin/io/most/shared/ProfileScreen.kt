@@ -132,6 +132,7 @@ internal fun ProfileScreen(
     onOpenPhotoMap: (city: String, personId: Long, name: String) -> Unit = { c, _, _ -> onOpenMap(c) },
     /** Opens the person's photo timeline (google-photos.md "Photos with a person"). */
     onOpenPhotos: (personId: Long, name: String) -> Unit = { _, _ -> },
+    onCompare: ((Long) -> Unit)? = null,
 ) {
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     var person by remember(personId, profileId) { mutableStateOf<PersonDetail?>(null) }
@@ -267,7 +268,7 @@ internal fun ProfileScreen(
                         isSelf = p.isSelf, hasThread = p.threadId.isNotBlank(), pinned = p.pinned,
                         chats = p.channels.count { it.network !in EmailNetworks }, muted = muted,
                         archived = thread?.archived == true, reminder = thread?.reminder,
-                        identityRows = rows.size, canShare = onShare != null,
+                        identityRows = rows.size, canShare = onShare != null, canCompare = onCompare != null,
                         canTranslate = p.channels.isNotEmpty() && LanguageTools.translation.available,
                         loadsRemoteImages = loadsRemoteImages, discovery = discovery,
                         selfMarked = p.selfMarked.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
@@ -282,6 +283,7 @@ internal fun ProfileScreen(
                             ProfileAction.ChoosePhoto -> choosingPhoto = true
                             // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
                             ProfileAction.Merge -> onEdit(p.id)
+                            ProfileAction.Compare -> onCompare?.invoke(p.id)
                             ProfileAction.Mute -> act { api.muteChats(chatIds, true) }
                             ProfileAction.Unmute -> act { api.muteChats(chatIds, false) }
                             ProfileAction.Snooze -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Snooze)

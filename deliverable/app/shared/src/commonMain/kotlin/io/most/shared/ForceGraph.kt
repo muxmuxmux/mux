@@ -889,7 +889,8 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     hideNames: Boolean = false, matchIds: Set<Long>? = null, overrides: ForceOverrides = ForceOverrides(), pannable: Boolean = true,
     circleNames: Map<Long, String> = emptyMap(), auto: ForceParams = ForceParams.auto(nodes.size),
     highlightCircle: Set<Long> = emptySet(), onCircleTap: ((Long) -> Unit)? = null,
-    onBackground: () -> Unit = {}, onReady: () -> Unit = {}, layoutProfile: String? = null, onTap: (ForceNode) -> Unit) {
+    onBackground: () -> Unit = {}, onReady: () -> Unit = {}, layoutProfile: String? = null,
+    outlinedPeople: Set<Long> = emptySet(), onTap: (ForceNode) -> Unit) {
     // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
     val onCurrentReady by androidx.compose.runtime.rememberUpdatedState(onReady)
     val active = LocalScreenActive.current
@@ -928,6 +929,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     val measurer = rememberTextMeasurer()
     val lineColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val labelColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+    val outlineColour = androidx.compose.material3.MaterialTheme.colorScheme.primary
     val surface = androidx.compose.material3.MaterialTheme.colorScheme.surface
     // Measured names, kept while the people and the theme stay the same.
     val labels = remember(nodes, labelColour) { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
@@ -1134,7 +1136,9 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 }
             }
             if (big) drawCircle(ring, r + 4f, p, style = Stroke(width = 2.5f))
-            val named = !hideNames && (big || (showProminentNames && node.id in prominent) ||
+            val outlined = node.id in outlinedPeople
+            if (outlined) drawCircle(outlineColour, r + 6f, p, style = Stroke(width = 2.5f))
+            val named = !hideNames && (big || (outlined && outlinedPeople.size <= 12) || (showProminentNames && node.id in prominent) ||
                 ((!selecting || circleSelected) && nameShown(node.weight, scale)))
             if (named) {
                 val label = labels.getOrPut(node.id) {
