@@ -33,6 +33,24 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
 - Notifications go through the Swift helper.
 
+### Desktop preview
+
+The Mac initially opens a resizable window with an account sidebar, a scoped Hub list and
+the selected thread. The composer shows the exact conversation and account it will use.
+Command-F focuses Hub search, arrow keys browse rows, Return opens a row and Command-W
+closes the window. An enabled background helper continues running when the UI closes.
+Accounts link and sync independently on the Mac and Android.
+
+The Swift host is the single Core owner for the Mac store. It loads the existing C ABI in
+its own process and forwards typed JSON calls and events over a private per-user Unix
+socket. The host checks the peer user, keeps the socket in a private directory and holds
+an exclusive store lock. The Keychain holds the secret-wrapping key. A fresh Mac preview
+store uses an independent data directory. The user may enable launch at login from the app.
+
+The preview starts with IMAP and SMTP plus Telegram phone login. Native notifications
+use a generic message and open the inbox. Separate source setup, wake recovery and
+signed distribution are verified before widening the preview.
+
 ## Network marks
 
 The app shows each network's mark to say which network a message or chat is on, the way unified
