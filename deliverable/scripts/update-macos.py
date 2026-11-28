@@ -127,7 +127,13 @@ def stored_schemas(bundle):
                 if not path.is_file():
                     fingerprints[name] = None
                     continue
-                with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+                # The host has exited and finished checkpointing this disposable store.
+                # The system SQLite cannot read WAL-mode headers read-only without sidecars.
+                wal = path.with_name(f"{name}-wal")
+                if wal.exists() and wal.stat().st_size:
+                    raise RuntimeError(f"Offline {name} has uncheckpointed WAL data")
+                uri = f"{path.as_uri()}?mode=ro&immutable=1"
+                with contextlib.closing(sqlite3.connect(uri, uri=True)) as db:
                     if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                         raise RuntimeError(f"Offline {name} failed integrity verification")
                     version = str(db.execute(version_sql).fetchone()[0])
