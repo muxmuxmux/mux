@@ -41,6 +41,7 @@ sealed interface Screen {
     @Serializable
     data class CalendarEventForm(
         val profileId: String?, val date: Long, val zone: String, val target: CalendarEventTarget? = null,
+        val gridDraft: CalendarGridDraft? = null,
     ) : Screen {
         @kotlinx.serialization.Transient
         internal var initialSettings: CalendarWorkspace? = null

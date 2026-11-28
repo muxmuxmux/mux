@@ -100,6 +100,17 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   Move rechecks the event, calendar and edit scope before saving once through the same native
   editor write path. A stale or failed move is reported without applying the proposed position
   locally. The event stays in its existing calendar and profile.
+- Tap or click an empty timed slot in **Day**, **3 days** or **Week** to start a draft when
+  a writable calendar is visible. The outlined block starts on a 15-minute slot and initially
+  reserves one hour, or the time left in the day. Drag the block to move it or drag its lower edge
+  to change its end, with a minimum of 15 minutes. The grid uses the displayed time zone and
+  skips selections with unavailable or invalid local times. Events remain tappable and movable.
+  The all-day row still shows all-day and spanning events.
+- The draft preview at the bottom shows the selected date and time. Tap it or swipe it up to
+  open the full event editor with that time. The preview has explicit open and dismiss controls.
+  Selecting a time, adjusting it, expanding it, or dismissing it makes no calendar write.
+  **Save** in the editor creates the event. **New event** also opens the editor by keyboard
+  or accessibility action.
 - The floating **New event** plus opens a full event page when a writable calendar is visible.
   **Edit** opens the same page with the event's current details. Back from the people picker or
   a field editor returns to the event draft. Back from an event page with unsaved changes asks
