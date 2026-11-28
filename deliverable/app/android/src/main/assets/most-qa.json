@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-compare-and-calendar-destinations",
+  "buildId": "android-20261128-compare-photos-and-avatars",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -306,6 +306,11 @@
       "id": "calendar-guest-destination",
       "description": "Choose a specific email or chat account for a guest and verify the selected destination in review before saving an event.",
       "destination": "calendar"
+    },
+    {
+      "id": "compare-photos-and-avatars",
+      "description": "Find a Google Photos-only person in Compare, then check saved avatars in Overview and Graph and tap a Graph node to inspect its connections.",
+      "destination": "graph"
     }
   ]
 }
