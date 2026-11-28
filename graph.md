@@ -1172,3 +1172,23 @@ knows, which answers "Who do I know at…":
   `most.db`, as every source keeps its cursors; Graph reads it from there. Forgetting the source,
   Delete Graph's data and removing the account delete it. It never sends, reacts, follows or
   marks anything seen unless the user taps Mark seen.
+
+## Compare people
+
+Select two or more people in the active profile to compare their typed contact details,
+direct links, mutual acquaintances, shared groups and selected places. Each connection
+cites its evidence. A mutual person, group or shared detail counts each selected person
+once, even when several sources support the same result. Shared details use the same
+typed value normalization as contact details. The Graph view uses the selected people
+and their supported direct and mutual links. The Map view uses places from the selected
+people's visible, typed location details and resolves them on-device.
+
+Compare uses only accounts, conversations and details available to the active profile.
+People excluded from Graph discovery are unavailable in the comparison. Current saved
+membership and observed participation have distinct labels. Group email participation is observed. The same group can have both
+kinds of evidence, for different selected people. Compare preserves the complete
+selected membership and matching counts. Groups, email and meeting records, and
+shared company values with more than 50 eligible people do not generate pairwise Graph
+links or mutual acquaintances. Compare marks this limit when it applies. Exact
+manual links and support from smaller records remain available. Compare reads
+saved data and leaves people, groups and links intact.

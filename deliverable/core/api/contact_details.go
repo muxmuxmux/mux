@@ -119,17 +119,21 @@ func (c *Core) contactDetailIdentities(ctx context.Context, personID int64, prof
 	if err != nil {
 		return nil, err
 	}
-	identities := slices.DeleteFunc(slices.Clone(p.Identities), func(id *people.IdentityInfo) bool {
+	identities := contactIdentitiesInAccounts(p.Identities, allowed, all)
+	if len(identities) == 0 {
+		return nil, errors.New("this contact is unavailable in the active profile")
+	}
+	return identities, nil
+}
+
+func contactIdentitiesInAccounts(identities []*people.IdentityInfo, allowed map[string]bool, all bool) []*people.IdentityInfo {
+	return slices.DeleteFunc(slices.Clone(identities), func(id *people.IdentityInfo) bool {
 		return !all && !identityAddressInAccounts(id, allowed) && !(id.Network == gphotos.Network && allowed[gphotos.AccountID]) &&
 			!slices.ContainsFunc(id.Sources, func(src *store.IdentitySource) bool {
 				owner, imported := strings.CutPrefix(src.AccountID, "file-import/")
 				return imported && src.Origin == store.OriginDirectory && allowed[owner]
 			})
 	})
-	if len(identities) == 0 {
-		return nil, errors.New("this contact is unavailable in the active profile")
-	}
-	return identities, nil
 }
 
 var providerDetailKinds = map[string]string{
