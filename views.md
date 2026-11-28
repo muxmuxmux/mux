@@ -1464,8 +1464,8 @@ The same composer serves the channel view, the person view and the merged group 
   channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
   compact: tight paddings and a small toolbar row.
 - **Mentions.** In chats that can send native mentions, type a standalone `@` to pick from the
-  selected chat's joined participants. Search by name or available handle. Tap the result or use
-  the arrow keys and Enter. Escape closes the picker. Picked names stay highlighted while typing.
+  selected chat's joined participants. Names tolerate small typos, with exact and prefix matches
+  first. Handles match the text typed. Tap the result or use the arrow keys and Enter. Escape closes the picker. Picked names stay highlighted while typing.
   Selection replaces only the current token and preserves the rest of the draft. An address such
   as `alice@example.com` stays plain text. A typed `@name` becomes a mention only after a pick.
   Mux keeps selected mentions in the local draft. They belong to the exact chat and profile where

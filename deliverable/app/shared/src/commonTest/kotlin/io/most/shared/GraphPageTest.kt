@@ -373,6 +373,20 @@ class GraphPageTest {
         assertEquals("zofia stastna", foldName("Žofia Šťastná"))
     }
 
+    @Test
+    fun typoSearchRanksOnlyVisibleGraphPeople() {
+        val visible = listOf(
+            GraphNetworkNode(GraphPerson(7, "Alaxandra Moss"), strength = 9.0),
+            GraphNetworkNode(GraphPerson(8, "Alexandra Moss Studio"), strength = 7.0),
+            GraphNetworkNode(GraphPerson(9, "Alexandra Moss"), strength = 1.0),
+        )
+        assertEquals(listOf(9L, 8L, 7L), searchNetwork(visible, "alexandra moss").map { it.person.id })
+        assertEquals(setOf(7L, 8L, 9L), searchHighlight(visible, "alexandra moss"))
+        assertEquals(setOf(7L, 8L), searchHighlight(visible.take(2), "alexandra moss"))
+        assertEquals(listOf(8L), searchNetwork(visible.take(2), "alexandra moss", limit = 1).map { it.person.id })
+        assertEquals(setOf(8L), searchHighlight(listOf(visible[1]), "alexnadra"))
+    }
+
     /** A chip row fades only at an edge its chips go past. */
     @Test
     fun chipRowFades() {
