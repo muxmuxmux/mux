@@ -87,6 +87,8 @@ func (c *Core) accountViewIn(ctx context.Context, from *store.Store, a *store.Ac
 		}
 	}
 	switch {
+	case a.Network == macPhotosNetwork:
+		v.CanRemove = c.cfg.MacHost && a.ID == macPhotosAccount && a.Kind == "photos" && a.BridgeID == ""
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
 	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network || a.Network == androidsms.Network || a.Network == steamNetwork || a.Network == "imessage":
@@ -103,6 +105,9 @@ func (c *Core) listAccountViews(ctx context.Context) ([]*AccountView, error) {
 	}
 	out := make([]*AccountView, 0, len(accounts))
 	for _, a := range accounts {
+		if a.Network == macPhotosNetwork && !c.cfg.MacHost {
+			continue
+		}
 		out = append(out, c.accountViewIn(ctx, c.reads, a))
 	}
 	c.attend(ctx, c.reads, out, true)
@@ -198,6 +203,10 @@ func (c *Core) removeAccount(id string) error {
 	}
 	log := c.log.With().Str("network", acc.Network).Str("account", id).Logger()
 	switch {
+	case acc.Network == macPhotosNetwork:
+		if !c.cfg.MacHost || id != macPhotosAccount || acc.Kind != "photos" || acc.BridgeID != "" {
+			return errors.New("this account cannot be removed here")
+		}
 	case acc.BridgeID != "":
 		login, err := c.bridgeLogin(acc)
 		if err != nil {

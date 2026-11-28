@@ -531,6 +531,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleGPhotos(method, params); ok {
 			return result, err
 		}
+		if method == "macphotos.ingest" || method == "macphotos.list" {
+			return c.handleMacPhotos(method, params)
+		}
 		if result, ok, err := c.handleReceipts(method, params); ok {
 			return result, err
 		}
