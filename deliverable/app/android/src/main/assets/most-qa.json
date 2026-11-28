@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-compare-people-and-avatars",
+  "buildId": "android-20261128-compare-and-calendar-destinations",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -301,6 +301,11 @@
       "id": "avatar-all-networks",
       "description": "Check that matching saved avatars can suggest a merge for directory contacts or people on the same network.",
       "destination": "inbox"
+    },
+    {
+      "id": "calendar-guest-destination",
+      "description": "Choose a specific email or chat account for a guest and verify the selected destination in review before saving an event.",
+      "destination": "calendar"
     }
   ]
 }
