@@ -894,13 +894,18 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   - **connection strength**: how strongly two people are linked moves them closer or further
     apart. A link's weight becomes a strength s from 0 to 1 by its rank among the links drawn (the
     weakest 0, the strongest 1, equal weights share their middle rank), so one huge chat does not
-    squash every other link to the weak end. With the factor k (the **Connection strength** slider,
-    0 to 3, default 0.2 on the Graph page and 1 on profiles), the rest length is the base ×
-    (1 − k·0.25·(2s − 1)), kept between 0.45
-    and 1.75 of it, and the spring's stiffness 0.25 × (1 + k·s), at most 0.9 (each divided by the
-    smaller of the two people's link counts, so a hub is not yanked about). At k = 0 every link is
-    the same spring; at 1 the strongest sit at 0.75 of the base and the weakest at 1.25; the
-    no-overlap rule still holds however short a link gets. The factor was tested by settling
+    squash every other link to the weak end. On the Graph page, **Link strength multiplier**
+    multiplies that rank by m (0× to 3×, automatically 1×). It changes the spring without
+    changing the saved link weight or the **Minimum link strength** filter. With k from the
+    **Connection strength** slider (0 to 3, default 0.2 on the Graph page and 1 on profiles),
+    the rest length is the base × (1 − k·0.25·(2ms − 1)), kept between 0.45 and 1.75 of it.
+    Spring stiffness is 0.25 × (1 + k·ms), at most 0.9, divided by the smaller of the two
+    people's link counts so a hub is not yanked about. At k = 0 every link uses the base spring.
+    At m = 0 all ranks have equal effect. With m = 1 and k = 1, the strongest sit at 0.75 of the
+    base and the weakest at 1.25. The no-overlap rule still holds however short a link gets.
+    Stronger links are drawn thicker and more opaque within fixed bounds, using their rank
+    and relative weight. Selected links stay highlighted and unrelated links still fade.
+    The factor was tested with m = 1 by settling
     made-up pictures (40 people in 2 circles; 300 in 3 and 600 in 4 with hubs, mostly weight-1
     links, a few much stronger ones and one huge chat), three starts each. The settled length of
     the strongest quarter of links over the weakest quarter, and the circles' separation (mean
@@ -919,8 +924,9 @@ The **Graph** page draws people and their [connections](#connections) as one liv
     to fill the page.
 - **Advanced** (in the filter panel, folded by default and marked experimental): a playground of
   live sliders over these values: **spacing**, **avatar size**, **link distance**, **connection strength**
-  (how much a link's strength sets its length and stiffness, 0 for all alike), **repulsion**
-  ("magnetism"), **gravity** (centre pull), **cluster pull**, **collision padding**, **fluidity**
+  (how much a link's strength sets its length and stiffness, 0 for all alike),
+  **link strength multiplier** (scales each link's rank before the spring is calculated),
+  **repulsion** ("magnetism"), **gravity** (centre pull), **cluster pull**, **collision padding**, **fluidity**
   (the share of speed kept per step) and **cooling speed**. Each slider shows its value, and changes
   apply live and wake the picture gently.
   **Spacing** ranges from 0.5 to 2.5 and defaults to 2.5. It scales link length by that value
@@ -928,7 +934,7 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   keeping the same people. Cached layouts distinguish spacing values.
   The app saves changes in `graph.physics` across restarts. **Reset to auto** clears saved changes
   to these sliders and restores the Graph page defaults, including spacing 2.5, connection
-  strength 0.2, and cluster pull 0.
+  strength 0.2, link strength multiplier 1×, and cluster pull 0.
 - **Show me** (a switch in the Advanced group, **off by default**) adds the user to the picture as
   one node, **You**. Turned off, the page is exactly as without it. On:
   - there is a single You node with the user's own picture (the self person's, as on their own
