@@ -147,7 +147,6 @@ object SettingsGlyphs {
 fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.Accounts -> SettingsGlyphs.Accounts
     SettingsSection.AccountsGlobal -> MenuGlyphs.Settings
-    SettingsSection.Import -> Glyphs.Layers
     SettingsSection.Notifications -> SettingsGlyphs.Bell
     SettingsSection.Messaging -> SettingsGlyphs.Chat
     SettingsSection.Contacts -> Glyphs.Group

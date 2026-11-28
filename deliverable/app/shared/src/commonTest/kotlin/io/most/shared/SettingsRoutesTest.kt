@@ -18,8 +18,7 @@ class SettingsRoutesTest {
     @Test
     fun accountExportsAndGlobalSettingsRouteThroughAccounts() {
         assertEquals(SettingsSection.Accounts, SettingsGroups[0])
-        assertEquals(SettingsSection.Import, SettingsGroups[1])
-        assertEquals(SettingsSection.Import, SettingsSection.GooglePhotos.parentSection)
+        assertEquals(SettingsSection.Accounts, SettingsSection.GooglePhotos.parentSection)
         assertEquals(Screen.SettingsPage(SettingsSection.GooglePhotos), settingsRouteScreen("gphotos"))
         assertEquals(SettingsSection.Accounts, SettingsSection.AccountsGlobal.parentSection)
         assertEquals(Screen.SettingsPage(SettingsSection.AccountsGlobal), settingsRouteScreen("account-global-settings"))
@@ -27,7 +26,7 @@ class SettingsRoutesTest {
             assertEquals(Screen.Accounts, settingsRouteScreen(key))
         }
         for (key in listOf("import", "mux-import")) {
-            assertEquals(Screen.SettingsPage(SettingsSection.Import), settingsRouteScreen(key))
+            assertNull(settingsRoute(key))
         }
     }
 

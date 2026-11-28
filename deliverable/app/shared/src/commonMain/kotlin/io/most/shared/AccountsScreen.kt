@@ -59,6 +59,7 @@ fun AccountsScreen(
     onTelegramSetup: () -> Unit,
     onAccount: (String) -> Unit = {},
     onGlobalSettings: () -> Unit = {},
+    onMuxAccount: () -> Unit = {},
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
@@ -171,6 +172,9 @@ fun AccountsScreen(
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
             item(key = "background") { BackgroundIssues() }
+            item(key = "mux-account") {
+                SettingsRow("Mux", "Archives and settings exchange", icon = Glyphs.Layers, onClick = onMuxAccount)
+            }
             item(key = "global-settings") {
                 SettingsRow(SettingsSection.AccountsGlobal.title, SettingsSection.AccountsGlobal.summary,
                     icon = MenuGlyphs.Settings, onClick = onGlobalSettings)

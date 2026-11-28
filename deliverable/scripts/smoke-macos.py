@@ -191,29 +191,30 @@ def verify_window(root):
                     app.wait(timeout=10)
 
 
-with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
-    root = pathlib.Path(directory)
-    host = start(root)
-    call(root / "core.sock", "desktop.stop")
-    assert host.wait(timeout=10) == 0
-    seed(root / "data/most.db")
-    host = start(root)
-    try:
-        verify(root)
-        if CHECK_WINDOW:
-            verify_window(root)
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
+        root = pathlib.Path(directory)
+        host = start(root)
         call(root / "core.sock", "desktop.stop")
         assert host.wait(timeout=10) == 0
+        seed(root / "data/most.db")
         host = start(root)
-        assert call(root / "core.sock", "draft.get", conversation_id=1)["text"] == "Hello Alice"
-        before = {account["id"] for account in call(root / "core.sock", "accounts.list")}
-        assert {"imap:alice", "imap:bob"} <= before
-        call(root / "core.sock", "account.remove", account_id="imap:alice")
-        after = {account["id"] for account in call(root / "core.sock", "accounts.list")}
-        assert after == before - {"imap:alice"}, (before, after)
-    finally:
-        if host.poll() is None:
-            host.terminate()
-            host.wait(timeout=10)
+        try:
+            verify(root)
+            if CHECK_WINDOW:
+                verify_window(root)
+            call(root / "core.sock", "desktop.stop")
+            assert host.wait(timeout=10) == 0
+            host = start(root)
+            assert call(root / "core.sock", "draft.get", conversation_id=1)["text"] == "Hello Alice"
+            before = {account["id"] for account in call(root / "core.sock", "accounts.list")}
+            assert {"imap:alice", "imap:bob"} <= before
+            call(root / "core.sock", "account.remove", account_id="imap:alice")
+            after = {account["id"] for account in call(root / "core.sock", "accounts.list")}
+            assert after == before - {"imap:alice"}, (before, after)
+        finally:
+            if host.poll() is None:
+                host.terminate()
+                host.wait(timeout=10)
 
-print("macOS smoke passed: account discovery and offline login/cancel and removal fixtures, browser cookie scope, Graph/profiles, draft restart, writer lock, send gate")
+    print("macOS smoke passed: account discovery and offline login/cancel and removal fixtures, browser cookie scope, Graph/profiles, draft restart, writer lock, send gate")

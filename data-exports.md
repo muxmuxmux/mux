@@ -5,9 +5,18 @@ Instagram account. The indented row opens optional browser setup, file import, p
 and **Forget**. An import sign-in problem stays in the import. Earlier standalone imports have
 their own rows.
 
-**Settings → Import** opens Google Photos Takeout setup and its archive picker, and on Android
-it opens review and restore for mux data archives. After adding Google Photos, Accounts also
-shows its Takeout import beneath the Google Photos account.
+**Accounts → Mux** opens one-time review and restore for mux archives and the device's
+settings exchange folders. A Mac can review an archive while its current library is open.
+Restore creates a separate fresh Mac library, which the user can open from the File menu.
+Android restores during fresh setup. The user selects categories and networks after verification,
+and unlocks an encrypted archive with its recovery code. Existing libraries and accounts keep
+their local data. Review and preparation stay on the device.
+
+Settings exchange uses independent Inbox and Outbox folders selected from Finder on macOS
+or a document provider with persistent folder access on Android. One device's Outbox can
+be the other device's Inbox in a shared Drive folder. Folder access and account credentials
+stay on the device. The exchange carries only portable settings. Google Photos Takeout
+remains under its own account.
 
 ## Mux settings between devices
 
