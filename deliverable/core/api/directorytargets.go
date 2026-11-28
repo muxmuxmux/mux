@@ -25,7 +25,7 @@ type bridgeTarget struct {
 	bridgeID  string
 	login     *bridgev2.UserLogin
 	// listPage, when set, replaces GetContactList (a network-specific paged directory).
-	listPage func(ctx context.Context, cursor string, size int) ([]directory.Entry, string, bool, error)
+	listPage func(ctx context.Context, cursor string, size int) (directory.Page, error)
 	// noList turns the directory off for this account (Google Messages beside phone contacts).
 	noList bool
 }
@@ -81,19 +81,36 @@ func (t *bridgeTarget) CanResolve(identifier string) bool {
 	return false
 }
 
-func (t *bridgeTarget) ListPage(ctx context.Context, cursor string, size int) ([]directory.Entry, string, bool, error) {
+func (t *bridgeTarget) ListPage(ctx context.Context, cursor string, size int) (directory.Page, error) {
 	if t.listPage != nil {
 		return t.listPage(ctx, cursor, size)
 	}
 	api, ok := t.login.Client.(bridgev2.ContactListingNetworkAPI)
 	if !ok {
-		return nil, "", true, nil
+		return directory.Page{Completion: directory.PagePartial}, nil
 	}
 	resp, err := api.GetContactList(ctx)
 	if err != nil {
-		return nil, "", false, err
+		return directory.Page{}, err
 	}
-	return t.entries(resp, "directory"), "", true, nil
+	if err := ctx.Err(); err != nil {
+		return directory.Page{}, err
+	}
+	// These pinned list APIs read the entire local or provider address book, or return an error.
+	// Other optional lists can omit failed lookups or return an uninitialized or stale cache.
+	// Google Messages returns cached contacts without an error when the paired phone is offline.
+	completion := directory.PagePartial
+	switch t.network {
+	case "whatsapp", "telegram":
+		completion = directory.PageComplete
+	}
+	for _, contact := range resp {
+		if contact == nil || contact.UserID == "" {
+			completion = directory.PagePartial
+			break
+		}
+	}
+	return directory.Page{Entries: t.entries(resp, "directory"), Completion: completion}, nil
 }
 
 func (t *bridgeTarget) Search(ctx context.Context, query string) ([]directory.Entry, error) {
@@ -264,18 +281,18 @@ func (c *Core) noteConnected(accountID string, connected bool) {
 }
 
 // nativeDirectory returns a network's own paged directory where the connector lists none, or nil.
-func (c *Core) nativeDirectory(network string, login *bridgev2.UserLogin) func(ctx context.Context, cursor string, size int) ([]directory.Entry, string, bool, error) {
+func (c *Core) nativeDirectory(network string, login *bridgev2.UserLogin) func(ctx context.Context, cursor string, size int) (directory.Page, error) {
 	n, err := networks.Get(network)
 	if err != nil || n.Directory == nil {
 		return nil
 	}
-	return func(ctx context.Context, cursor string, size int) ([]directory.Entry, string, bool, error) {
-		entries, next, done, err := n.Directory(ctx, login, cursor, size)
-		for i := range entries {
-			if entries[i].MXID == "" {
-				entries[i].MXID = string(localmx.GhostMXID(network, networkid.UserID(entries[i].NativeID)))
+	return func(ctx context.Context, cursor string, size int) (directory.Page, error) {
+		page, err := n.Directory(ctx, login, cursor, size)
+		for i := range page.Entries {
+			if page.Entries[i].MXID == "" {
+				page.Entries[i].MXID = string(localmx.GhostMXID(network, networkid.UserID(page.Entries[i].NativeID)))
 			}
 		}
-		return entries, next, done, err
+		return page, err
 	}
 }

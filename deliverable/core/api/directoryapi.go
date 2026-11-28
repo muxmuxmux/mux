@@ -260,12 +260,14 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 
 	case "directory.refresh_person":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
+			AccountID string `json:"account_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		c.refreshPerson(p.PersonID)
+		go c.refreshPerson(p.PersonID, p.ProfileID, p.AccountID)
 		return map[string]bool{"ok": true}, ok, nil
 
 	case "directory.import":
@@ -490,50 +492,74 @@ func (c *Core) fileExportStatusChanged(accountID string) {
 	c.publishAccount(accountID)
 }
 
-// refreshPerson re-reads a person's identities on their networks (directory.md "Triggers"): at
-// most once per identity per 7 days, through the connector's user info.
-func (c *Core) refreshPerson(personID int64) {
-	d, err := c.people.Person(c.ctx, personID)
-	if err != nil || d == nil {
-		return
+type profileRefresh struct {
+	target *bridgeTarget
+	userID networkid.UserID
+}
+
+// profileRefreshes selects exact login and identity pairs with provenance in the active profile.
+func (c *Core) profileRefreshes(personID int64, profileID, accountID string, targets []directory.Target) []profileRefresh {
+	allowed, all, err := c.Store.ProfileAccounts(c.ctx, profileID)
+	if err != nil {
+		return nil
 	}
-	go func() {
-		for _, ii := range d.Identities {
-			if !isChatNetwork(ii.Network) || store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
+	person, err := c.people.Person(c.ctx, personID)
+	if err != nil || person == nil {
+		return nil
+	}
+	byAccount := make(map[string]*bridgeTarget)
+	for _, candidate := range targets {
+		if target, ok := candidate.(*bridgeTarget); ok && (accountID == "" || target.accountID == accountID) &&
+			(all || allowed[target.accountID]) {
+			byAccount[target.accountID] = target
+		}
+	}
+	var refreshes []profileRefresh
+	for _, identity := range person.Identities {
+		if store.IsLinkedInArchiveIdentity(identity.Network, identity.NativeID) {
+			continue
+		}
+		seen := make(map[string]bool)
+		for _, source := range identity.Sources {
+			target := byAccount[source.AccountID]
+			if target == nil || target.network != identity.Network || seen[target.accountID] {
 				continue
 			}
-			key := "refresh/" + ii.Network + "/" + ii.NativeID
-			last, _ := c.Store.SourceState(c.ctx, "people", key)
-			if last != "" {
-				var ts int64
-				_ = json.Unmarshal([]byte(last), &ts)
-				if time.Since(time.UnixMilli(ts)) < 7*24*time.Hour {
-					continue
-				}
-			}
-			_, login, err := c.chatLogin(ii.Network, "")
-			if err != nil {
-				continue
-			}
-			ghost, err := login.Bridge.GetGhostByID(c.ctx, bridgeUserID(ii.NativeID))
-			if err != nil || ghost == nil {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
-			info, err := login.Client.GetUserInfo(ctx, ghost)
-			cancel()
-			_ = c.Store.SetSourceState(c.ctx, "people", key, mustJSON(time.Now().UnixMilli()))
-			if err != nil || info == nil {
-				continue
-			}
+			seen[target.accountID] = true
+			refreshes = append(refreshes, profileRefresh{target, networkid.UserID(identity.NativeID)})
+		}
+	}
+	return refreshes
+}
+
+func (c *Core) refreshPerson(personID int64, profileID, accountID string) {
+	for _, refresh := range c.profileRefreshes(personID, profileID, accountID, c.directoryTargets()) {
+		login := refresh.target.login
+		if !login.Client.IsLoggedIn() {
+			continue
+		}
+		ghost, err := login.Bridge.GetGhostByID(c.ctx, refresh.userID)
+		if err != nil || ghost == nil || !c.claimProfileRefresh(refresh, time.Now()) {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
+		info, err := login.Client.GetUserInfo(ctx, ghost)
+		cancel()
+		if err == nil && info != nil {
 			ghost.UpdateInfo(c.ctx, info)
 		}
-	}()
+	}
 }
 
-func mustJSON(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
+// Claim before fetching so concurrent profile opens follow the same per-account cooldown.
+func (c *Core) claimProfileRefresh(refresh profileRefresh, now time.Time) bool {
+	c.dir.mu.Lock()
+	defer c.dir.mu.Unlock()
+	key := "refresh/" + string(refresh.userID)
+	var last int64
+	if found, err := c.Store.SourceStateJSON(c.ctx, refresh.target.accountID, key, &last); err != nil ||
+		(found && now.Sub(time.UnixMilli(last)) < 7*24*time.Hour) {
+		return false
+	}
+	return c.Store.SetSourceStateJSON(c.ctx, refresh.target.accountID, key, now.UnixMilli()) == nil
 }
-
-func bridgeUserID(nativeID string) networkid.UserID { return networkid.UserID(nativeID) }

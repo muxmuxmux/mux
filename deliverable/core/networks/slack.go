@@ -166,16 +166,19 @@ const slackMaxMembers = 2000
 
 // slackMembers reads one page of the workspace's members through Slack's users.list, with the
 // connector's own session. The cursor is "<members so far>|<Slack cursor>".
-func slackMembers(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) ([]directory.Entry, string, bool, error) {
+func slackMembers(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) (directory.Page, error) {
 	sc, ok := login.Client.(*slack.SlackClient)
 	if !ok || sc.Client == nil {
-		return nil, "", false, directory.ErrAuth
+		return directory.Page{}, directory.ErrAuth
 	}
 	seen := 0
 	slackCursor := ""
 	if n, c, found := strings.Cut(cursor, "|"); found {
 		seen, _ = strconv.Atoi(n)
 		slackCursor = c
+	}
+	if seen >= slackMaxMembers {
+		return directory.Page{Completion: directory.PageCapped}, nil
 	}
 	if size <= 0 || size > 200 {
 		size = 200
@@ -185,12 +188,17 @@ func slackMembers(ctx context.Context, login *bridgev2.UserLogin, cursor string,
 	if err != nil && !p.Done(err) {
 		var rl *slackgo.RateLimitedError
 		if errors.As(err, &rl) {
-			return nil, "", false, &directory.RateLimitError{Wait: rl.RetryAfter, Err: err}
+			return directory.Page{}, &directory.RateLimitError{Wait: rl.RetryAfter, Err: err}
 		}
-		return nil, "", false, directory.Classify(err)
+		return directory.Page{}, directory.Classify(err)
 	}
 	out := make([]directory.Entry, 0, len(p.Users))
+	malformed := false
 	for _, u := range p.Users {
+		if u.ID == "" {
+			malformed = true
+			continue
+		}
 		if u.Deleted || u.IsBot || u.IsAppUser || u.ID == sc.UserID || u.ID == "USLACKBOT" {
 			continue
 		}
@@ -211,9 +219,22 @@ func slackMembers(ctx context.Context, login *bridgev2.UserLogin, cursor string,
 		}
 		out = append(out, e)
 	}
-	seen += len(out)
-	done := p.Cursor == "" || seen >= slackMaxMembers
-	return out, strconv.Itoa(seen) + "|" + p.Cursor, done, nil
+	page := directory.Page{Entries: out}
+	remaining := slackMaxMembers - seen
+	switch {
+	case len(out) > remaining:
+		page.Entries = out[:remaining]
+		page.Completion = directory.PageCapped
+	case malformed || (p.Cursor != "" && p.Cursor == slackCursor):
+		page.Completion = directory.PagePartial
+	case p.Cursor == "":
+		page.Completion = directory.PageComplete
+	case len(out) == remaining:
+		page.Completion = directory.PageCapped
+	default:
+		page.Next = strconv.Itoa(seen+len(out)) + "|" + p.Cursor
+	}
+	return page, nil
 }
 
 func adjustSlackStep(step *bridgev2.LoginStep) {

@@ -321,11 +321,46 @@ func deleteUnseenDirectory(ctx context.Context, db execer, accountID string, gen
 // then deletes identities left with no provenance, conversation or item. It reports how many
 // directory rows were removed.
 func (s *Store) FinishDirectoryPass(ctx context.Context, accountID string, gen int64) (int, error) {
-	n, err := deleteUnseenDirectory(ctx, s.DB, accountID, gen)
-	if err == nil && n > 0 {
-		_, err = s.CollectOrphanIdentities(ctx)
+	return s.finishDirectoryPass(ctx, accountID, gen, "", "", "")
+}
+
+// CommitDirectoryPass commits the completed pass's checkpoint and roster removals together.
+func (s *Store) CommitDirectoryPass(ctx context.Context, accountID string, gen int64, key, before, after string) error {
+	_, err := s.finishDirectoryPass(ctx, accountID, gen, key, before, after)
+	return err
+}
+
+func (s *Store) finishDirectoryPass(ctx context.Context, accountID string, gen int64, key, before, after string) (int, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
 	}
-	return n, err
+	defer func() { _ = tx.Rollback() }()
+	if key != "" {
+		res, err := tx.ExecContext(ctx, `UPDATE most_source_state SET value = ? WHERE account_id = ? AND key = ? AND value = ?`, after, accountID, key, before)
+		if err != nil {
+			return 0, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return 0, errors.New("directory checkpoint changed before finalization")
+		}
+	}
+	n, err := deleteUnseenDirectory(ctx, tx, accountID, gen)
+	if err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		if _, err := collectOrphanIdentities(ctx, tx); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		s.identityChanged(0)
+	}
+	return n, nil
 }
 
 // RemoveAccountSources drops an account's provenance of the given origins (Remove synced
@@ -367,7 +402,15 @@ func (s *Store) ExpireSearchSources(ctx context.Context, cutoff int64) (int, err
 // provenance row are older than provenance and are left alone; so are contact cards, whose sources
 // manage them.
 func (s *Store) CollectOrphanIdentities(ctx context.Context) (int, error) {
-	res, err := s.DB.ExecContext(ctx, `
+	n, err := collectOrphanIdentities(ctx, s.DB)
+	if n > 0 {
+		s.identityChanged(0)
+	}
+	return n, err
+}
+
+func collectOrphanIdentities(ctx context.Context, db execer) (int, error) {
+	res, err := db.ExecContext(ctx, `
 		DELETE FROM most_identity WHERE id IN (
 			SELECT i.id FROM most_identity i
 			WHERE json_extract(i.extra, '$.dir') = '1'
@@ -379,9 +422,6 @@ func (s *Store) CollectOrphanIdentities(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	n, _ := res.RowsAffected()
-	if n > 0 {
-		s.identityChanged(0)
-	}
 	return int(n), nil
 }
 

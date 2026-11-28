@@ -131,16 +131,23 @@ func TestBridgeTargetEntries(t *testing.T) {
 	if !tg.CanList() || !tg.CanSearch() || !tg.CanResolve("@elif_") || tg.CanResolve("eve@example.com") {
 		t.Fatal("capabilities")
 	}
-	entries, _, done, err := tg.ListPage(context.Background(), "", 0)
-	if err != nil || !done || len(entries) != 1 {
-		t.Fatalf("list: %+v %v %v", entries, done, err)
+	page, err := tg.ListPage(context.Background(), "", 0)
+	if err != nil || page.Completion != directory.PageComplete || len(page.Entries) != 1 {
+		t.Fatalf("list: %+v %v", page, err)
 	}
-	e := entries[0]
+	e := page.Entries[0]
 	if e.Name != "Eve Ford" || e.Relation != "contact" || e.Extra["handle"] != "elif" || len(e.Keys) != 1 || e.Keys[0][1] != "+16135550001" {
 		t.Errorf("entry: %+v", e)
 	}
 	if e.MXID == "" || e.NativeID != "11" {
 		t.Errorf("ids: %+v", e)
+	}
+	for _, network := range []string{"discord", "line", "xmpp", "signal", "bonjour", "gmessages"} {
+		target := &bridgeTarget{network: network, login: login}
+		page, err := target.ListPage(context.Background(), "", 0)
+		if err != nil || page.Completion != directory.PagePartial || len(page.Entries) != 1 {
+			t.Fatalf("%s must keep observations without finalizing the roster: %+v %v", network, page, err)
+		}
 	}
 	found, _ := tg.Search(context.Background(), "eve")
 	if len(found) != 1 || found[0].Relation != "" {
