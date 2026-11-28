@@ -37,6 +37,9 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 The Mac hosts the same Compose App, Hub, search, account setup, thread and composer used
 on Android. The desktop shell owns the resizable window, native menus and helper controls.
+The shared layout keeps the channel rail and Hub visible beside the selected destination when
+the window has room for both panes. This also applies to a wide Android window, including
+phone landscape. Narrow windows keep the existing single-screen navigation.
 Platform adapters provide operating-system services. Android-only controls are hidden
 where their capability is unavailable. The Mac and Android link and sync independently.
 
@@ -52,7 +55,7 @@ open the inbox. Additional native adapters follow in the macOS phase.
 
 On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
 `deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
-Add `--window` to check that the packaged window opens in a logged-in graphical session.
+Add `--window` to exercise the packaged shared UI in a logged-in graphical session.
 Separate source setup, wake recovery and signed distribution are verified before widening
 the preview.
 
