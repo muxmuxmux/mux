@@ -100,7 +100,7 @@ data class NetworkColours(
 fun simpleIconsSlug(network: String): String? = when (network) {
     "gmessages" -> "googlemessages"
     "igexport" -> "instagram"
-    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "googlechat", "github", "gmail", "matrix", "xmpp", "localsend" -> network
+    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "googlechat", "github", "gmail", "matrix", "xmpp", "localsend", "steam" -> network
     else -> null
 }
 
@@ -120,7 +120,7 @@ fun networkColours(network: String): NetworkColours? {
             "googlemessages" -> NetworkColours(hex, backdrop = Backdrop.White, official = OfficialMarks.GoogleMessages)
             "gmail" -> NetworkColours(hex, backdrop = Backdrop.White, official = OfficialMarks.Gmail)
             "reddit" -> NetworkColours(hex, mark = hex, backdrop = Backdrop.White, markScale = 0.78f)
-            "github" -> NetworkColours(hex, mark = hex, backdrop = Backdrop.White, markScale = 0.78f, encircled = true)
+            "github", "steam" -> NetworkColours(hex, mark = hex, backdrop = Backdrop.White, markScale = 0.78f, encircled = true)
             else -> NetworkColours(hex)
         }
     }
@@ -142,7 +142,6 @@ fun networkColours(network: String): NetworkColours? {
         "email" -> NetworkColours(Color(0xFFEA4335))
         "imap", "pop3" -> networkSpec(network)?.let { NetworkColours(it.colour) }
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
-        "steam" -> networkSpec(network)?.let { NetworkColours(it.colour) }
         "androidsms" -> NetworkColours(Color(0xFF3F7E7A))
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))
         // Google Photos: its pinwheel's yellow.

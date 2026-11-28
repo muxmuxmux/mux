@@ -12,7 +12,7 @@ class BrandMarksTest {
         "instagram" to BrandMarks.Instagram, "gmessages" to BrandMarks.GoogleMessages, "signal" to BrandMarks.Signal,
         "discord" to BrandMarks.Discord, "reddit" to BrandMarks.Reddit, "x" to BrandMarks.X,
         "github" to BrandMarks.GitHub, "gmail" to BrandMarks.Gmail, "line" to BrandMarks.Line, "matrix" to BrandMarks.Matrix, "xmpp" to BrandMarks.XMPP, "localsend" to BrandMarks.LocalSend,
-        "googlechat" to BrandMarks.GoogleChat,
+        "googlechat" to BrandMarks.GoogleChat, "steam" to BrandMarks.Steam,
     )
 
     @Test

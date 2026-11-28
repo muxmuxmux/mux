@@ -37,12 +37,17 @@ class AccountsLayoutTest {
             accountsInDisplayOrder(accounts).filter { fileImportNetwork(it.network) == "messenger" }.map { it.id })
         val choices = accountSetupChoices(
             accounts,
-            setOf("line", "messenger", GPhotosNetwork, ArrivalsNetwork),
+            setOf("whatsapp", "line", "messenger", GPhotosNetwork, ArrivalsNetwork, "irc"),
             setOf(GPhotosNetwork, ArrivalsNetwork),
             setOf(ArrivalsNetwork),
         )
-        assertEquals(listOf(AccountSetupChoice("line", 0), AccountSetupChoice("messenger", 2),
-            AccountSetupChoice(ArrivalsNetwork, 1)), choices)
+        assertEquals(listOf(
+            AccountSetupChoice("irc", 0),
+            AccountSetupChoice("line", 0),
+            AccountSetupChoice("whatsapp", 0),
+            AccountSetupChoice("messenger", 2),
+            AccountSetupChoice(ArrivalsNetwork, 1),
+        ), choices)
     }
 
     @Test

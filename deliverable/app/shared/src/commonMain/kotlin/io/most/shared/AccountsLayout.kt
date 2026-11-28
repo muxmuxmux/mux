@@ -26,5 +26,9 @@ internal fun accountSetupChoices(
         val count = counts[network] ?: 0
         if (network in singleAccountSources && count > 0 && network !in restoreAccess) null
         else AccountSetupChoice(network, count)
-    }.sortedWith(compareBy({ accountNetworkLabel(it.network).lowercase() }, { it.network }))
+    }.sortedWith(compareBy(
+        { it.accountCount > 0 },
+        { accountNetworkLabel(it.network).lowercase() },
+        { it.network },
+    ))
 }

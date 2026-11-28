@@ -230,8 +230,9 @@ folder before the first successful import. Earlier standalone imports have their
 The Google Photos account has a Takeout import row. **Settings → Import** also opens initial
 Takeout setup and mux archive restore.
 
-- The floating **Add account** button opens a network picker sorted by name, with each network's
-  count of configured accounts. Choosing a network opens its existing sign-in or source setup.
+- The floating **Add account** button puts networks with no configured accounts first. Both
+  groups are sorted by network name and show their configured account counts. Choosing a network
+  opens its existing sign-in or source setup.
   Sources with one account keep their existing setup and restore-access rules. After a supported
   sign-in, the optional import shortcut opens Accounts.
 - Tapping an account opens its account settings, including a **Network settings** section for

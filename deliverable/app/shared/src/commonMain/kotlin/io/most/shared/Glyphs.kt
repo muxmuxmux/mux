@@ -789,6 +789,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "line" -> BrandMarks.Line
     "googlechat" -> BrandMarks.GoogleChat
     "github" -> BrandMarks.GitHub
+    "steam" -> BrandMarks.Steam
     "gmail" -> BrandMarks.Gmail
     "matrix" -> BrandMarks.Matrix
     "xmpp" -> BrandMarks.XMPP
@@ -805,7 +806,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "email", "imap", "pop3", "emailsig" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
-    "androidsms", "steam" -> Glyphs.Chat
+    "androidsms" -> Glyphs.Chat
     "quickshare" -> Glyphs.Arrival
     "gphotos" -> Glyphs.Gallery
     TrackingNetwork -> Glyphs.Parcel

@@ -1,7 +1,17 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-verified-exports-steam-smaller-icon",
+  "buildId": "android-20261127-mux-account-setup-steam-mark",
   "items": [
+    {
+      "id": "add-account-unconfigured-first",
+      "description": "Open Add account. Networks you have yet to set up appear before networks with saved accounts.",
+      "destination": "accounts"
+    },
+    {
+      "id": "steam-network-mark",
+      "description": "In Add account, Steam shows its round Steam logo.",
+      "destination": "accounts"
+    },
     {
       "id": "smaller-launcher-mark",
       "description": "The mux launcher icon has a smaller, centered mark.",

@@ -57,6 +57,7 @@ object NotificationIcons {
         "linkedin" -> R.drawable.ic_net_linkedin
         "slack" -> R.drawable.ic_net_slack
         "github" -> R.drawable.ic_net_github
+        "steam" -> R.drawable.ic_net_steam
         "reddit" -> R.drawable.ic_net_reddit
         "matrix" -> R.drawable.ic_net_matrix
         "instagram" -> R.drawable.ic_net_instagram
