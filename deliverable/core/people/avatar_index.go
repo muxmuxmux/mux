@@ -307,21 +307,28 @@ func (m *avatarMatch) consider(j, k int) {
 }
 
 const (
-	avatarBands      = 11
+	avatarBands      = 15
 	avatarMatchBatch = 256 << 10
 )
 
-// Each band takes bits from both hashes. The 11 disjoint bands cover all 128 bits;
-// a qualifying pair differs in at most ten bits overall and must agree in one band.
+// The 15 disjoint bands cover all 128 bits. A qualifying pair differs in at most
+// fourteen bits overall and must agree in one band. Each band takes four bits
+// from each hash. The first and last four bands take a fifth bit from the
+// gradient and luminance hashes respectively.
 func avatarBandKey(fp avatarFingerprint, band int) int {
-	shift := min(band, 9)*6 + max(0, band-9)*5
-	width := 6
-	if band >= 9 {
-		width = 5
+	const extraGradientBands, extraLuminanceStart = 4, avatarBands - 4
+	gradientStart := 4*band + min(band, extraGradientBands)
+	luminanceStart := 4*band + max(0, band-extraLuminanceStart)
+	gradientWidth, luminanceWidth := 4, 4
+	if band < extraGradientBands {
+		gradientWidth++
 	}
-	mask := uint64(1<<width - 1)
-	value := (fp.gradient>>shift)&mask | ((fp.luminance>>shift)&mask)<<width
-	return band<<12 | int(value)
+	if band >= extraLuminanceStart {
+		luminanceWidth++
+	}
+	gradient := (fp.gradient >> gradientStart) & (uint64(1)<<gradientWidth - 1)
+	luminance := (fp.luminance >> luminanceStart) & (uint64(1)<<luminanceWidth - 1)
+	return band<<9 | int(gradient|luminance<<gradientWidth)
 }
 
 // advance pauses at the deadline and resumes even inside a dense bucket.
