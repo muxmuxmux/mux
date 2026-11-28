@@ -23,10 +23,10 @@ color = background.attrib[android + "fillColor"]
 translate = " ".join(foreground.attrib[android + name] for name in ["translateX", "translateY"])
 scale = foreground.attrib[android + "scaleX"]
 
-# The rounded plate occupies the macOS safe area. The mark keeps its launcher proportions.
+# Enlarge the mark about the plate center while preserving its proportions.
 art = f"""<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <rect x="100" y="100" width="824" height="824" rx="182" fill="{color}"/>
-<g transform="translate(100 100) scale({824 / 108}) translate({translate}) scale({scale})">
+<g transform="translate(100 100) scale({824 / 108}) translate(54 54) scale(1.23) translate(-54 -54) translate({translate}) scale({scale})">
 <path fill="#FFFFFF" d="{mark.attrib['d']}"/>
 </g>
 </svg>"""

@@ -5,6 +5,10 @@ import SQLite3
 @main
 enum MacNativeSourcesTests {
     static func main() throws {
+        precondition(macPermissionOutcome(status: "needs_access", error: MacSourceError.provider) == "permission_error")
+        precondition(macPermissionOutcome(status: "denied", error: MacSourceError.provider) == "denied")
+        precondition(macPermissionOutcome(status: "ready", error: nil) == "ready")
+        precondition(MacContactsSource.access(for: .restricted) == "restricted")
         precondition(MacContactsSource.access(for: .denied) == "denied")
         precondition(MacContactsSource.access(for: .notDetermined) == "needs_access")
         var contacts = MacContactsSnapshot()

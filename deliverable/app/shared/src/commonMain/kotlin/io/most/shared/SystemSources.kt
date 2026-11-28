@@ -14,8 +14,11 @@ internal fun systemSourceSummary(state: String): String = when (state) {
     "ready" -> "Synced from this Mac"
     "catching_up" -> "Importing history"
     "denied" -> "Allow access in System Settings → Privacy & Security, then retry"
-    "needs_access" -> "Access is required"
+    "restricted" -> "macOS restricts access to this source"
+    "permission_error" -> "macOS could not complete the permission request. Select this source to retry"
+    "core_unavailable" -> "Waiting for the local Core. Select this source to retry"
+    "needs_access" -> "Select this source to request access"
     "waiting" -> "Waiting for system permission"
-    "syncing" -> "Reading this Mac…"
+    "syncing" -> "Checking access and reading this Mac…"
     else -> "Could not read this source. Retry"
 }

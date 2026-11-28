@@ -16,19 +16,22 @@ else
 fi
 launcher=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$source_info")
 entitlements="$root/mac/JvmSigningEntitlements.plist"
+host="$app/Contents/MacOS/mux-host"
+host_entitlements="$root/mac/HostSigningEntitlements.plist"
 sign=(/usr/bin/codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime --timestamp)
 if [[ -n ${MUX_MACOS_SIGNING_KEYCHAIN:-} ]]; then
     sign+=(--keychain "$MUX_MACOS_SIGNING_KEYCHAIN")
 fi
 
 # The Compose JVM loads JNI libraries extracted from its JARs and runs JIT code. Its launcher
-# alone receives those entitlements. The native host, cookie helper and other nested code
-# carry the base hardened runtime.
+# alone receives JVM exceptions. The app and native host carry source privacy entitlements.
 while IFS= read -r -d '' item; do
     if [[ "$item" == "$app/Contents/MacOS/$launcher" ]]; then
         continue
     fi
-    if [[ $(file -b "$item") == Mach-O* ]]; then
+    if [[ "$item" == "$host" ]]; then
+        "${sign[@]}" --entitlements "$host_entitlements" "$item"
+    elif [[ $(file -b "$item") == Mach-O* ]]; then
         "${sign[@]}" "$item"
     fi
 done < <(find "$app/Contents" -type f -print0)
@@ -53,4 +56,12 @@ for member in mux-host mux-auth libmost.dylib; do
     details=$(/usr/bin/codesign --display --verbose=4 "$app/Contents/MacOS/$member" 2>&1)
     grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<<"$details"
     grep -Eq 'flags=.*runtime' <<<"$details"
+done
+
+for member in "$app" "$host"; do
+    granted=$(/usr/bin/codesign --display --entitlements :- "$member" 2>/dev/null)
+    for key in addressbook calendars; do
+        value=$(printf "%s" "$granted" | /usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.$key" /dev/stdin)
+        [[ "$value" == true ]]
+    done
 done
