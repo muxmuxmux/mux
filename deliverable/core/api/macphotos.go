@@ -6,8 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 
 	"most/core/store"
 )
@@ -23,6 +26,9 @@ const (
 	macPhotoDateMin = -62135596800000
 	macPhotoDateMax = 253402300799999
 	macPhotoUndated = macPhotoDateMin - 1
+
+	macPhotoActiveScan   = "scan/active"
+	macPhotoAcceptedScan = "scan/accepted/"
 )
 
 type macPhotoAsset struct {
@@ -50,6 +56,20 @@ type macPhotoCursor struct {
 	ID         string `json:"id"`
 	ProfileID  string `json:"profile"`
 }
+
+type macPhotoIngestRequest struct {
+	Assets   []macPhotoAsset `json:"assets"`
+	ScanID   string          `json:"scan_id"`
+	Offset   *int            `json:"offset"`
+	Coverage string          `json:"coverage"`
+}
+
+type macPhotoScan struct {
+	ID         string `json:"id"`
+	NextOffset int    `json:"next_offset"`
+}
+
+var errMacPhotoScan = errors.New("invalid, repeated, or out-of-order Apple Photos scan page")
 
 func validMacPhotoID(id string) bool {
 	token, ok := strings.CutPrefix(id, macPhotoIDPrefix)
@@ -79,16 +99,15 @@ func (c *Core) handleMacPhotos(method string, raw json.RawMessage) (any, error) 
 		}
 		return c.listMacPhotos(c.ctx, p)
 	}
-	p, err := parse[struct {
-		Assets []macPhotoAsset `json:"assets"`
-	}](raw)
+	p, err := parse[macPhotoIngestRequest](raw)
 	if err != nil {
 		return nil, err
 	}
-	return c.ingestMacPhotos(c.ctx, p.Assets)
+	return c.ingestMacPhotos(c.ctx, p)
 }
 
-func (c *Core) ingestMacPhotos(ctx context.Context, assets []macPhotoAsset) (map[string]int, error) {
+func (c *Core) ingestMacPhotos(ctx context.Context, req macPhotoIngestRequest) (map[string]int, error) {
+	assets := req.Assets
 	if assets == nil || len(assets) > macPhotoBatchLimit {
 		return nil, errors.New("invalid Apple Photos page")
 	}
@@ -124,6 +143,10 @@ func (c *Core) ingestMacPhotos(ctx context.Context, assets []macPhotoAsset) (map
 	if !owned {
 		return nil, errors.New("invalid Apple Photos account")
 	}
+	scan, err := checkMacPhotoScan(ctx, tx, req)
+	if err != nil {
+		return nil, err
+	}
 	changed := false
 	for _, asset := range assets {
 		payload, err := json.Marshal(asset)
@@ -145,6 +168,13 @@ func (c *Core) ingestMacPhotos(ctx context.Context, assets []macPhotoAsset) (map
 			changed = true
 		}
 	}
+	if scan != nil {
+		retired, err := finishMacPhotoScan(ctx, tx, req, *scan)
+		if err != nil {
+			return nil, err
+		}
+		changed = changed || retired
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -155,6 +185,91 @@ func (c *Core) ingestMacPhotos(ctx context.Context, assets []macPhotoAsset) (map
 		c.publish(map[string]any{"type": "macphotos.changed", "account_id": macPhotosAccount})
 	}
 	return map[string]int{"count": len(assets)}, nil
+}
+
+func checkMacPhotoScan(ctx context.Context, tx *sql.Tx, req macPhotoIngestRequest) (*macPhotoScan, error) {
+	if req.ScanID == "" && req.Offset == nil && req.Coverage == "" {
+		// A page outside the enumeration could carry assets from a newer observation.
+		return nil, clearMacPhotoScan(ctx, tx)
+	}
+	id, err := uuid.Parse(req.ScanID)
+	if err != nil || id == uuid.Nil || !strings.EqualFold(req.ScanID, id.String()) ||
+		req.Offset == nil || *req.Offset < 0 || *req.Offset > math.MaxInt-len(req.Assets) ||
+		req.Coverage != "limited" && req.Coverage != "full" ||
+		req.Coverage == "limited" && *req.Offset != 0 && len(req.Assets) == 0 {
+		return nil, errMacPhotoScan
+	}
+	if *req.Offset == 0 {
+		// Record each accepted generation, including aborted and completed scans, so a
+		// replayed first page cannot replace a new in-progress enumeration.
+		result, err := tx.ExecContext(ctx, `INSERT INTO most_source_state (account_id, key, value)
+			VALUES (?, ?, '1') ON CONFLICT DO NOTHING`, macPhotosAccount, macPhotoAcceptedScan+id.String())
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := result.RowsAffected(); n != 1 {
+			return nil, errMacPhotoScan
+		}
+	} else {
+		var raw string
+		err := tx.QueryRowContext(ctx, `SELECT value FROM most_source_state WHERE account_id = ? AND key = ?`,
+			macPhotosAccount, macPhotoActiveScan).Scan(&raw)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		var active macPhotoScan
+		if err != nil || json.Unmarshal([]byte(raw), &active) != nil ||
+			active.ID != id.String() || active.NextOffset != *req.Offset {
+			return nil, errMacPhotoScan
+		}
+	}
+	return &macPhotoScan{ID: id.String(), NextOffset: *req.Offset + len(req.Assets)}, nil
+}
+
+func clearMacPhotoScan(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM most_source_state WHERE account_id = ? AND key = ?`,
+		macPhotosAccount, macPhotoActiveScan)
+	return err
+}
+
+func finishMacPhotoScan(ctx context.Context, tx *sql.Tx, req macPhotoIngestRequest, scan macPhotoScan) (retired bool, err error) {
+	if len(req.Assets) > 0 {
+		args := []any{scan.ID, macPhotosAccount, scan.ID}
+		for _, asset := range req.Assets {
+			args = append(args, macPhotoAssetPrefix+asset.ID)
+		}
+		// Stamp even observed assets whose content was preserved because the provider
+		// supplied an older revision. A repeated asset cannot advance the page offset.
+		keys := strings.Repeat("?,", len(req.Assets)-1) + "?"
+		result, err := tx.ExecContext(ctx, `UPDATE most_source_state SET value = json_set(value, '$.scan_id', ?)
+			WHERE account_id = ? AND json_extract(value, '$.scan_id') IS NOT ? AND key IN (`+keys+`)`, args...)
+		if err != nil {
+			return false, err
+		}
+		if n, _ := result.RowsAffected(); n != int64(len(req.Assets)) {
+			return false, errMacPhotoScan
+		}
+	}
+	if req.Coverage == "full" {
+		result, err := tx.ExecContext(ctx, `DELETE FROM most_source_state WHERE account_id = ?
+			AND key >= 'asset/' AND key < 'asset0' AND json_extract(value, '$.scan_id') IS NOT ?`,
+			macPhotosAccount, scan.ID)
+		if err != nil {
+			return false, err
+		}
+		n, _ := result.RowsAffected()
+		return n > 0, clearMacPhotoScan(ctx, tx)
+	}
+	if scan.NextOffset == 0 {
+		return false, clearMacPhotoScan(ctx, tx)
+	}
+	raw, err := json.Marshal(scan)
+	if err != nil {
+		return false, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO most_source_state (account_id, key, value) VALUES (?, ?, ?)
+		ON CONFLICT (account_id, key) DO UPDATE SET value = excluded.value`, macPhotosAccount, macPhotoActiveScan, string(raw))
+	return false, err
 }
 
 func (c *Core) listMacPhotos(ctx context.Context, req macPhotoPageRequest) (macPhotoPage, error) {

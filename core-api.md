@@ -354,8 +354,12 @@ It also offers the actions the hub, person view and merge screens need:
 - Apple Photos is available through the macOS host. `macphotos.ingest` accepts up to 500
   `assets` with an opaque `id` beginning with `macphotos:`, `media_type` (image or video),
   `width`, `height`, and optional `creation_ms` and `modification_ms`. It stores metadata
-  for `macphotos:device` as one batch and returns `count`. Pages add or refresh the assets
-  they contain. `macphotos.list` returns `assets` in newest capture order and a `next_cursor`
+  for `macphotos:device` as one batch and returns `count`. A native scan sends its `scan_id` UUID,
+  preceding accepted asset count as `offset`, and `coverage`. Intermediate and limited-access
+  pages use `limited` and preserve assets absent from those pages. A terminal `full` page from an
+  unchanged, fully authorized scan retires assets absent from that scan, including when the library
+  is empty. An interrupted scan preserves the saved index. Replayed or out-of-order pages fail.
+  `macphotos.list` returns `assets` in newest capture order and a `next_cursor`
   when more are available. It accepts optional `limit`, `after`, and `profile_id`. The
   current profile must include the Apple Photos account. `macphotos.changed` announces changes
   to the saved index. Removing the account clears its index from mux.
