@@ -82,10 +82,9 @@ internal fun Modifier.calendarGridDraftDrag(
         var initial = current
         var delta = Offset.Zero
         detectDragGestures(
-            onDragStart = { down, trigger, overSlop ->
+            onDragStart = {
                 initial = current
-                // The first drag callback adds the remainder beyond touch slop.
-                delta = trigger.position - down.position - overSlop
+                delta = Offset.Zero
             },
             onDrag = { _, amount ->
                 delta += amount
