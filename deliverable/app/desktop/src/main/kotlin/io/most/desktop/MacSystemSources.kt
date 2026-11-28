@@ -100,8 +100,8 @@ internal class MacSystemSources(
         }
     }
 
-    private suspend fun details(id: String): CalendarOccurrenceDetails? {
-        if ("maccalendar" !in enabled) return null
+    private suspend fun details(id: String): CalendarOccurrenceDetails {
+        check("maccalendar" in enabled) { "Mac Calendar is unavailable" }
         val result = core.call("desktop.calendar.details", buildJsonObject { put("event_id", id) }).jsonObject
         val attendees = result["attendees"]?.jsonArray.orEmpty().map { row ->
             val value = row.jsonObject
