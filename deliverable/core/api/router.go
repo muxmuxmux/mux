@@ -365,14 +365,29 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return map[string]string{"body": content.Body, "mime": content.MIME, "path": path}, nil
 
-	case "channel.send":
+	case "channel.mention_candidates":
 		p, err := parse[struct {
 			ConversationID int64  `json:"conversation_id"`
-			Text           string `json:"text"`
-			ReplyTo        string `json:"reply_to"`
+			ProfileID      string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, err
+		}
+		return c.mentionCandidates(p.ConversationID, p.ProfileID)
+
+	case "channel.send":
+		p, err := parse[struct {
+			ConversationID int64         `json:"conversation_id"`
+			Text           string        `json:"text"`
+			ReplyTo        string        `json:"reply_to"`
+			ProfileID      string        `json:"profile_id"`
+			Mentions       []mentionSpan `json:"mentions"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		if len(p.Mentions) > 0 {
+			return c.sendMentionText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo, p.Mentions)
 		}
 		return c.sendText(p.ConversationID, p.Text, p.ReplyTo)
 

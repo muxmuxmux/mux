@@ -78,6 +78,10 @@ func (c *Core) chatRoom(convID int64) (*chatRoom, error) {
 	} else if conv == nil {
 		return nil, errors.New("no such conversation")
 	}
+	return c.chatRoomFor(conv)
+}
+
+func (c *Core) chatRoomFor(conv *store.Conversation) (*chatRoom, error) {
 	roomID := id.RoomID(conv.NativeID)
 	bridgeID, key, ok := localmx.ParseRoomID(roomID)
 	if !ok {

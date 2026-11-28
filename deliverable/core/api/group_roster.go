@@ -23,20 +23,22 @@ type groupRoster struct {
 }
 
 type groupRosterMember struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Avatar     string `json:"avatar,omitempty"`
-	Person     int64  `json:"person_id,omitempty"`
-	Self       bool   `json:"is_self,omitempty"`
-	selfLinked bool
-	fromLID    bool
-	native     string
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Avatar       string `json:"avatar,omitempty"`
+	Person       int64  `json:"person_id,omitempty"`
+	Self         bool   `json:"is_self,omitempty"`
+	selfLinked   bool
+	fromLID      bool
+	native       string
+	joinedNative string
+	handle       string
 }
 
 type whatsappMemberState struct {
-	native, name, avatar string
-	person               int64
-	selfLinked           bool
+	native, name, avatar, handle string
+	person                       int64
+	selfLinked                   bool
 }
 
 // whatsappGroupRoster reads the network's latest saved membership state. One contact can
@@ -45,7 +47,8 @@ type whatsappMemberState struct {
 func (c *Core) whatsappGroupRoster(conv *store.Conversation) (*groupRoster, error) {
 	rows, err := c.Store.DB.QueryContext(c.ctx, `
 		SELECT st.state_key, st.content, COALESCE(i.display_name, ''), COALESCE(i.avatar, ''),
-			COALESCE(p.id, 0), COALESCE(p.is_self, 0)
+			COALESCE(p.id, 0), COALESCE(p.is_self, 0),
+			COALESCE(CASE WHEN json_valid(i.extra) THEN json_extract(i.extra, '$.handle') END, '')
 		FROM most_mx_state st LEFT JOIN most_identity i ON i.mxid = st.state_key AND i.network = 'whatsapp'
 		LEFT JOIN most_person p ON p.id = (
 			SELECT MIN(pi.person_id) FROM most_person_identity pi WHERE pi.identity_id = i.id HAVING COUNT(*) = 1)
@@ -62,7 +65,7 @@ func (c *Core) whatsappGroupRoster(conv *store.Conversation) (*groupRoster, erro
 	for rows.Next() {
 		var key, content string
 		var s whatsappMemberState
-		if err = rows.Scan(&key, &content, &s.name, &s.avatar, &s.person, &s.selfLinked); err != nil {
+		if err = rows.Scan(&key, &content, &s.name, &s.avatar, &s.person, &s.selfLinked, &s.handle); err != nil {
 			return nil, err
 		}
 		if key == localmx.BotMXID("whatsapp").String() {
@@ -133,13 +136,20 @@ func (c *Core) whatsappGroupRoster(conv *store.Conversation) (*groupRoster, erro
 			continue
 		}
 		seat := groupRosterMember{ID: fmt.Sprintf("%x", sha256.Sum256([]byte("whatsapp/"+native))),
-			native: native, Name: state.name, Avatar: state.avatar, Person: state.person, selfLinked: state.selfLinked, fromLID: fromLID}
+			native: native, joinedNative: state.native, Name: state.name, Avatar: state.avatar, Person: state.person, selfLinked: state.selfLinked, fromLID: fromLID, handle: state.handle}
 		if n, ok := index[native]; ok {
 			// A real LID row is the current WhatsApp address when its verified phone alias also
 			// remains joined. Keep its own contact information, or the known alias if unresolved.
 			old := &roster.Members[n]
 			if old.Person == 0 && seat.Person != 0 || seat.fromLID && !old.fromLID && (seat.Person != 0 || old.Person == 0) {
+				if old.fromLID {
+					seat.joinedNative = old.joinedNative
+					seat.handle = old.handle
+				}
 				*old = seat
+			} else if seat.fromLID && !old.fromLID {
+				old.joinedNative = seat.joinedNative
+				old.handle = seat.handle
 			}
 			continue
 		}

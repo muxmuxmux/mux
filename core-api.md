@@ -486,7 +486,15 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   many per person), edit (with its maximum age and number of edits) and delete for everyone (with
   its maximum age), read receipts and typing; each message carries how many times the user edited
   it;
-- send a text message, optionally as a reply to one of the conversation's items;
+- `channel.mention_candidates` accepts `conversation_id` and `profile_id`. It returns
+  `[{id,name,handle?,avatar?}]` for joined people in that exact conversation and account,
+  with an optional saved provider handle and local avatar. The IDs are opaque and usable only
+  in that conversation. Unsupported and unavailable rooms return an empty list;
+- `channel.send` sends text, optionally as a reply to an item in the conversation. Native
+  mentions add `profile_id` and `mentions: [{id,start,end}]`. Offsets count UTF-16 code units
+  in the exact sent text, with an inclusive start and exclusive end. The start points to
+  `@`. The core accepts up to 32 spans and rechecks the active scope, room features,
+  joined recipient and span boundaries before storing the outgoing message;
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;
 - delete the user's own message for everyone;
