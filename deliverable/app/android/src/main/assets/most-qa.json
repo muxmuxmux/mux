@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-steam-friend-requests",
+  "buildId": "android-20261127-mux-graph-defaults",
   "items": [
+    {
+      "id": "graph-unlinked-and-linkedin",
+      "description": "Open Graph and check that Filters starts at Show people with no links. With a LinkedIn Connections import, select LinkedIn and look for a contact with no chats.",
+      "destination": "graph"
+    },
     {
       "id": "steam-incoming-friend-requests",
       "description": "If your connected Steam account has an incoming friend request, find it in Requests and verify that Open in app opens the Steam pending requests page.",

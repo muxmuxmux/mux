@@ -841,14 +841,16 @@ intent and sends nothing anywhere itself.
 
 ## Graph page
 
-The **Graph** page draws everyone who has at least one [connection](#connections) as one live
-picture, for fun and for seeing one's circles at a glance.
+The **Graph** page draws people and their [connections](#connections) as one live picture.
 
-- **What is on it.** People with a positive-strength link, including strengths below 1, qualify
-  by default. The picture starts with up to 1,000 of the most connected people and the links among
+- **What is on it.** The default includes people with no links and links with positive strengths
+  below 1. The picture starts with up to 5,000 of the most connected people and the links among
   them. When the cap hides people, a subdued yellow warning with a triangle floats at the bottom
   center of the available graph. It shows how many of the eligible people are drawn after the
   current filters. **Dismiss** hides the warning. **Show all** removes the cap for this view.
+  Imported LinkedIn connections appear under **LinkedIn** when people with no links are shown.
+  The **Profile** filter uses the LinkedIn account that owns the import as well as any existing
+  conversations. A connection already linked to a person appears on that same node.
   A person is their picture in a ring of their circle's
   colour, sized by [Sizing](#sizing): the more connected are up to 1.3 times larger, a selected
   person 1.5 times; a person with no picture shows their initial. Links within a circle take the circle's colour, links across
@@ -1006,11 +1008,11 @@ picture, for fun and for seeing one's circles at a glance.
   - **Networks**: people reachable on that network (WhatsApp 182, Telegram 96, email, …);
   - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;
   - **City or country**: one of the places people on the page live in, with its count;
-  - sliders: **Max people** (the most connected first, 1,000 by default), **Minimum link strength**
-    and **Spacing** (link length and push). **Any positive link** is the default strength step, so
-    even links weaker than 1 qualify. Higher whole steps hide weaker links and people left with
-    none by the filters. The lowest step, **Show people with no links**, keeps people without a
-    qualifying link as well, subject to the other filters and the people cap.
+  - sliders: **Max people** (the most connected first, 5,000 by default), **Minimum link strength**
+    and **Spacing** (link length and push). The default strength step, **Show people with no links**,
+    keeps people without a qualifying link, subject to the other filters and the people cap.
+    **Any positive link** includes links weaker than 1. Higher whole steps hide weaker links
+    and people left with none by the filters.
   - **Reset** returns every filter to its default.
 - The simulation is mux's own code (no library): no maintained Compose Multiplatform force-graph
   library exists.

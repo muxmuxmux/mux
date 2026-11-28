@@ -436,8 +436,25 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		copy(out.Nodes, r.Nodes)
 		if profiles, err := c.Store.ListProfiles(ctx); err == nil {
 			in := map[int64][]string{}
+			imported := map[string][]int64{}
+			for _, node := range out.Nodes {
+				for _, owner := range node.LinkedInImportOwners {
+					imported[owner] = append(imported[owner], node.Person.ID)
+				}
+			}
 			for _, pr := range profiles {
 				if _, persons, err := c.Store.ProfileScope(ctx, pr.ID); err == nil {
+					if len(imported) > 0 {
+						if accounts, all, err := c.Store.ProfileAccounts(ctx, pr.ID); err == nil {
+							for owner, ids := range imported {
+								if all || accounts[owner] {
+									for _, id := range ids {
+										persons[id] = true
+									}
+								}
+							}
+						}
+					}
 					for id := range persons {
 						in[id] = append(in[id], pr.ID)
 					}

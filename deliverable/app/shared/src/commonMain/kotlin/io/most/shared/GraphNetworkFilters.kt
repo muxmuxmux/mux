@@ -22,7 +22,7 @@ data class NetworkFilters(
     /** At most this many people, the most connected first (capped at how many there are). */
     val maxPeople: Int = DefaultMaxPeople,
     /** Null means any positive link, 0 also keeps people with no links, positive values set a minimum. */
-    val minStrength: Int? = null,
+    val minStrength: Int? = 0,
     /** Scales link length and repulsion. Starts at the slider maximum. */
     val spacing: Float = MaxSpacing,
 ) {
@@ -36,7 +36,7 @@ data class NetworkFilters(
     val wantsUnlinked: Boolean get() = minStrength == 0
 
     companion object {
-        const val DefaultMaxPeople = 1000
+        const val DefaultMaxPeople = 5000
         const val MinSpacing = 0.5f
         const val MaxSpacing = 2.5f
     }

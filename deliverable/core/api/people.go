@@ -126,11 +126,10 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 	if change.Empty() {
 		return
 	}
+	if c.graph != nil && (change.Persons || len(change.Avatars) > 0) {
+		c.graph.MainChanged()
+	}
 	if len(change.Avatars) > 0 {
-		// Graph's cached person projections contain the previous picture reference.
-		if c.graph != nil {
-			c.graph.MainChanged()
-		}
 		c.publish(map[string]any{"type": "person.avatars_changed", "person_ids": change.Avatars})
 	}
 	if change.Persons || len(change.Conversations) > 0 || change.Activities {

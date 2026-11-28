@@ -178,7 +178,7 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ids []int64
+	ids := []int64{}
 	for rows.Next() {
 		var id int64
 		var steamFriend bool
@@ -783,6 +783,8 @@ type NetworkNode struct {
 	Country     string `json:"country,omitempty"`
 	// Profiles are the profiles the person is in; the API fills them in.
 	Profiles []string `json:"profiles"`
+	// LinkedInImportOwners identifies the accounts whose imports include the person.
+	LinkedInImportOwners []string `json:"-"`
 }
 
 // NetworkLink is one link between two people on the whole-network graph.
@@ -877,6 +879,17 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		return nil, err
 	}
 	n = n.discoveryView(excluded)
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var linkedInOwners map[int64][]string
+	if unlinked {
+		n, linkedInOwners, err = g.withLinkedInImports(ctx, n, hidden, excluded)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var ids []int64
 	strength := map[int64]float64{}
 	for id, es := range n.adj {
@@ -918,7 +931,7 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 	for id, p := range n.persons {
 		if p != nil && len(n.adj[id]) == 0 && (unlinked || n.steamFriends[id]) {
 			lone = append(lone, id)
-			if n.steamFriends[id] {
+			if n.steamFriends[id] || len(linkedInOwners[id]) > 0 {
 				res.Total++
 			}
 		}
@@ -930,10 +943,6 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 	}
 
 	keeps, err := g.keeps(ctx)
-	if err != nil {
-		return nil, err
-	}
-	hidden, err := g.hiddenAnchors(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -952,6 +961,7 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		p := n.persons[id]
 		node := networkNodeOf(p, label[id], math.Round(strength[id]*10)/10)
 		node.SteamFriend = n.steamFriends[id]
+		node.LinkedInImportOwners = linkedInOwners[id]
 		k := keepOf(p, keeps)
 		node.Starred, node.CadenceDays = k.Starred, k.CadenceDays
 		if h, ok := home[id]; ok {
