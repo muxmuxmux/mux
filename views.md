@@ -572,7 +572,7 @@ scrolling page.
 - The search area is hidden by default, so the list starts right under the top bar.
 - Pulling the list down from its top reveals the area continuously, following the finger. On release
   it snaps fully shown or fully hidden: past half its height or with a quick downward flick it opens,
-  otherwise it springs back. Pulling down never opens the keyboard.
+  otherwise it springs back. A pull that opens search focuses the field and shows the keyboard.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
 - **Search** in the overflow menu reveals the area with the field focused and the keyboard shown.
@@ -616,8 +616,8 @@ scrolling page.
   network or account, also everyone with an identity on it); live network results ask only that
   network's or account's accounts, and none for a channel that is not a network or account.
 - While a custom profile or Global is active, message search covers only that profile's
-  conversations, person results cover persons with a conversation in it and eligible Google Photos
-  people without a conversation, and live network results
+  conversations, person results cover people with a conversation in it, eligible Google Photos
+  people, and local contacts of the selected network or account in that profile, and live network results
   only the profile's accounts (see [Search](#search)). Search always covers the active profile,
   as the hub does; there is no choice of scope in search. To search everything, the user switches
   to **All**.
@@ -631,8 +631,10 @@ scrolling page.
   - The ✕ clears the text; when the text is already empty, it exits search.
   - The search bar and the type chips stay pinned at the top while the results scroll, so the
     back arrow and ✕ are always reachable. Scrolling the results hides the keyboard.
-  - Before anything is typed, the results area says what search finds ("Search people, chats and
-    messages") instead of the hub list; a search that finds nothing says **No results for
+  - Before anything is typed, search on a network or account shows its saved local contacts in the
+    active profile, including people with no chat. More contacts load as you scroll. An empty
+    query makes no live network request. Otherwise the results area says what search finds
+    ("Search people, chats and messages"). A search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
   - Entering and leaving search fade the hub list and the results into each other.
 - **System Back** (gesture or button) in search mode dismisses search in one step, whether the

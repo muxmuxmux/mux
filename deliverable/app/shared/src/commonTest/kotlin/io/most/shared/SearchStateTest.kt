@@ -10,6 +10,26 @@ import kotlin.test.assertTrue
 /** Hub search's state (views.md "Search and filters", "Hub search"). */
 class SearchStateTest {
     @Test
+    fun onlyProviderAndAccountRailsBrowseContactsWithAnEmptyQuery() {
+        assertTrue(HubFilter(networks = listOf("steam")).canBrowseContacts())
+        assertTrue(HubFilter(accountIds = listOf("steam:one")).canBrowseContacts())
+        assertFalse(HubFilter(networks = listOf("steam"), archivedOnly = true).canBrowseContacts())
+        assertFalse(HubFilter(labelIds = listOf(1L)).canBrowseContacts())
+        assertFalse(HubFilter().canBrowseContacts())
+    }
+
+    @Test
+    fun fullyRevealedSearchStillSettlesAfterTheDrag() {
+        val reveal = SnapReveal()
+        reveal.extent = 100f
+        reveal.dragBy(100f)
+        assertEquals(1f, reveal.fraction)
+        assertTrue(reveal.needsSettle)
+        reveal.snapTo(true)
+        assertFalse(reveal.needsSettle)
+    }
+
+    @Test
     fun chatSelectionFollowsTheQueryAndClosesIndependently() {
         val chat = ChatSearch()
         chat.field.open()

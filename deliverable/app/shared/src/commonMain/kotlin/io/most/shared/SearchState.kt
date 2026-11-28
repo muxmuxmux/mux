@@ -112,6 +112,11 @@ fun nextType(current: String?, tapped: String?): String? = if (tapped == null ||
 /** The rail's filter search follows (views.md "Search and filters"), or null for Inbox. */
 fun railSearchFilter(channel: RailChannel?): HubFilter? = channel?.apply(HubFilter())?.takeIf { it != HubFilter() }
 
+/** Only a provider or account rail can browse its contacts with no query. */
+internal fun HubFilter?.canBrowseContacts(): Boolean =
+    this != null && (networks.isNotEmpty() || accountIds.isNotEmpty()) &&
+        copy(networks = emptyList(), accountIds = emptyList()) == HubFilter()
+
 /** One row of hub search's list. */
 sealed interface SearchRow {
     val key: String

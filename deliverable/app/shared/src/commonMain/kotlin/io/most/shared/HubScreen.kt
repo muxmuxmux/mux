@@ -67,6 +67,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -153,6 +154,7 @@ fun HubScreen(
     val query = session.query
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
+    val searchScope = railSearchFilter(channel)
     val effectiveFilter = channel?.apply(filter) ?: filter
     val showPins = effectiveFilter.networks.isEmpty()
     val blastGroups = rememberBlastGroups(api)
@@ -303,9 +305,9 @@ fun HubScreen(
     LaunchedEffect(session.focusRequests) {
         if (session.focusRequests == 0) return@LaunchedEffect
         search.animateTo(scope, true)
-        delay(50) // the field is laid out once the area starts to show
-        try { focus.requestFocus() } catch (e: Exception) { e.rethrowCancellation() }
-        keyboard?.show()
+        if (!calendar) snapshotFlow { search.fraction * search.extent }.first { it >= 1f }
+        withFrameNanos { }
+        if (session.searching && focus.requestFocus()) keyboard?.show()
     }
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
@@ -559,7 +561,8 @@ fun HubScreen(
                 if (profiles?.loaded != false) {
                     key(api, profileId) { ScheduledList(api, profileId, onOpenScheduled) }
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
-            } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
+            } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
+                onShown = { session.open() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })
                     // One chip row, the same before and while searching: the types, then the hub
@@ -592,10 +595,9 @@ fun HubScreen(
                 // Search results are sectioned by source (SearchResultsUi.kt), in
                 // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
-                session.searching -> Crossfade(session.showsResults, label = "search") { results ->
+                session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
                     if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
-                        val searchScope = railSearchFilter(channel)
                         val destinations = if (channel == null && filter == HubFilter() && session.type == null &&
                             onOpenSearchDestination != null
                         ) {

@@ -101,6 +101,7 @@ class SnapReveal(initiallyOpen: Boolean = false) {
     private var job: Job? = null
 
     val isPartial: Boolean get() = fraction > 0f && fraction < 1f
+    internal val needsSettle: Boolean get() = fraction != (if (open) 1f else 0f)
 
     /** Moves by [deltaPx] (clamped); returns the px actually moved. */
     fun dragBy(deltaPx: Float): Float {
@@ -519,6 +520,7 @@ fun PullDownReveal(
     pinned: Boolean,
     modifier: Modifier = Modifier,
     onHidden: () -> Unit = {},
+    onShown: () -> Unit = {},
     header: @Composable () -> Unit,
     body: @Composable () -> Unit,
 ) {
@@ -526,12 +528,14 @@ fun PullDownReveal(
     val flickPx = with(LocalDensity.current) { SnapVelocity.toPx() }
     val isPinned by rememberUpdatedState(pinned)
     val hidden by rememberUpdatedState(onHidden)
+    val shown by rememberUpdatedState(onShown)
     LaunchedEffect(pinned) { if (pinned && !state.open) state.animateTo(scope, true) }
     fun release(velocity: Float) {
+        val wasOpen = state.open
         state.settle(scope, velocity, flickPx)
-        if (!state.open) hidden()
+        if (!state.open) hidden() else if (!wasOpen) shown()
     }
-    val connection = remember(state) {
+    val connection = remember(state, flickPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 // Pushing up hides a shown area before the list scrolls.
@@ -546,7 +550,7 @@ fun PullDownReveal(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (!state.isPartial) return Velocity.Zero
+                if (!state.needsSettle) return Velocity.Zero
                 release(available.y)
                 return available
             }
@@ -555,7 +559,9 @@ fun PullDownReveal(
     val dragHeader = Modifier.draggable(
         rememberDraggableState { delta -> if (!(isPinned && delta < 0f)) state.dragBy(delta) },
         Orientation.Vertical,
-        onDragStopped = { v -> if (state.isPartial) release(v) },
+        onDragStopped = { v ->
+            if (state.needsSettle) release(v)
+        },
     )
     Layout(
         contents = listOf({ Box(dragHeader) { header() } }, body),

@@ -34,12 +34,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -169,12 +175,19 @@ internal fun UnifiedSearchResults(
         return
     }
     val liveHits = if (res != null) live.results.values.flatMap { it.results } else emptyList()
-    val rows = blendSearchRows(res?.results.orEmpty(), liveHits, type)
+    val browsingContacts = query.isBlank() && type == null && rail.canBrowseContacts()
+    var moreContacts by remember(res?.searchId) { mutableStateOf<List<RankedResult>>(emptyList()) }
+    var nextOffset by remember(res?.searchId) { mutableIntStateOf(res?.nextOffset ?: 0) }
+    var pageError by remember(res?.searchId) { mutableStateOf(false) }
+    var retryPage by remember(res?.searchId) { mutableIntStateOf(0) }
+    val results = if (moreContacts.isEmpty()) res?.results.orEmpty()
+        else (res?.results.orEmpty() + moreContacts).distinctBy { it.person?.id }
+    val rows = blendSearchRows(results, liveHits, type)
     val networkStatuses = if (res != null && type == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
         else emptyList()
     val networkPending = res != null && type == null && live.pending.isNotEmpty()
     if (destinations.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
-        SearchEmpty(query, type, modifier)
+        SearchEmpty(query, type, modifier, browsingContacts)
         return
     }
     if (isVisualSearchType(type)) {
@@ -214,6 +227,22 @@ internal fun UnifiedSearchResults(
                     LiveLimitRow(api, live, r, onDone = { done -> live.results[r.accountId] = done })
                 }
             }
+        }
+        if (browsingContacts && nextOffset > 0) item(key = "search-contact-page") {
+            LaunchedEffect(res?.searchId, nextOffset, retryPage) {
+                try {
+                    val page = api.searchQuery("", "hub", live = false, limit = SearchContactPageSize,
+                        profileId = profileId, rail = rail, offset = nextOffset)
+                    moreContacts += page.results
+                    nextOffset = page.nextOffset
+                    pageError = false
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    pageError = true
+                }
+            }
+            if (pageError) TextButton(onClick = { pageError = false; retryPage++ }) { Text("Retry loading contacts") }
+            else SearchNote("Loading contacts…")
         }
     }
 }
@@ -441,13 +470,13 @@ fun SearchStart(modifier: Modifier = Modifier) {
 
 /** A search that found nothing. */
 @Composable
-private fun SearchEmpty(query: String, type: String?, modifier: Modifier = Modifier) {
+private fun SearchEmpty(query: String, type: String?, modifier: Modifier = Modifier, browsingContacts: Boolean = false) {
     Column(modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(32.dp))
-        Text(if (query.isBlank()) "Nothing here yet" else "No results for “${query.trim()}”",
+        Text(if (browsingContacts) "No contacts here yet" else if (query.isBlank()) "Nothing here yet" else "No results for “${query.trim()}”",
             style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text(if (type != null) "Try another type, or none." else "Check the spelling, or try another type.",
+        if (!browsingContacts) Text(if (type != null) "Try another type, or none." else "Check the spelling, or try another type.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }

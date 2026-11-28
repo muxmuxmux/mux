@@ -65,7 +65,9 @@ The API answers at least these queries:
   content types to keep only messages of those types, which works with an empty query too, and the
   channel rail's filter (networks, accounts, labels, repositories, guilds, Drafts, Snoozed,
   Archived, Muted), which
-  scopes local and live results to it. Each live result carries its score on the same scale. Tracking items and trips are results of their own kind with
+  scopes local and live results to it. For an empty hub query with a network or account selected
+  and no content type, the request returns a local contact page in name order. Send the returned
+  `next_offset` as `offset` for the next page. Each live result carries its score on the same scale. Tracking items and trips are results of their own kind with
   their one-line summary, and `search.types` lists the tracking chips the user has items for
 
 It also offers the actions the hub, person view and merge screens need:

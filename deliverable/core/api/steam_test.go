@@ -72,11 +72,21 @@ func TestSteamRosterUpdatesGraphWithoutCreatingChats(t *testing.T) {
 
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	ready := make(chan struct{}, 1)
+	directoryChanges := make(chan struct{}, 1)
 	c, err := New(Config{DataDir: t.TempDir(), Networks: []string{"none"}, SteamAndroid: true, SecretsKey: key,
 		OnEvent: func(raw []byte) {
 			var evt struct{ Type string }
-			if json.Unmarshal(raw, &evt) == nil && evt.Type == "core.ready" {
+			if json.Unmarshal(raw, &evt) != nil {
+				return
+			}
+			switch evt.Type {
+			case "core.ready":
 				ready <- struct{}{}
+			case "directory.changed":
+				select {
+				case directoryChanges <- struct{}{}:
+				default:
+				}
 			}
 		}})
 	if err != nil {
@@ -127,6 +137,11 @@ func TestSteamRosterUpdatesGraphWithoutCreatingChats(t *testing.T) {
 		}
 	}
 	roster(steamRosterFriend{first, "Alice"}, steamRosterFriend{second, "Bob"}, steamRosterFriend{"76561197960265770", "Self"})
+	select {
+	case <-directoryChanges:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Steam roster change did not notify directory readers")
+	}
 	waitFor(func(nodes map[string]graph.NetworkNode) bool {
 		return len(nodes) == 2 && nodes["Alice"].Tier == "directory" && nodes["Bob"].Tier == "directory"
 	})

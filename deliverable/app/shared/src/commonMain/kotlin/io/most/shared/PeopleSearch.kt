@@ -26,10 +26,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,6 +154,7 @@ data class SearchResponse(
     val live: List<LiveSearching> = emptyList(),
     /** Hub search's one ranked list. */
     val results: List<RankedResult> = emptyList(),
+    val nextOffset: Int = 0,
 )
 
 /** The hub's type chips (views.md "Search and filters"): core type to label. */
@@ -189,12 +192,13 @@ data class LiveResult(
 )
 
 suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null,
-    types: List<String> = emptyList(), rail: HubFilter? = null): SearchResponse =
+    types: List<String> = emptyList(), rail: HubFilter? = null, offset: Int = 0): SearchResponse =
     client.request("search.query", buildJsonObject {
         put("query", query); put("scope", scope); put("live", live); put("limit", limit)
         profileId?.let { put("profile_id", it) }
         if (types.isNotEmpty()) put("types", JsonArray(types.map { JsonPrimitive(it) }))
         rail?.let { put("rail", railJson(it)) }
+        if (offset > 0) put("offset", offset)
     })
 
 /** The channel rail's filter as search.query takes it (views.md "Search and filters"). */
@@ -244,7 +248,11 @@ class LiveSearchState {
     }
 }
 
-private data class PeopleSearchScope(val scope: String, val profileId: String?, val types: List<String>, val rail: HubFilter?)
+private data class PeopleSearchScope(
+    val scope: String, val profileId: String?, val types: List<String>, val rail: HubFilter?, val browseContacts: Boolean,
+)
+
+internal const val SearchContactPageSize = 100
 
 /**
  * Runs a people search for [query] (debounced) and keeps its sections and live results current.
@@ -253,11 +261,15 @@ private data class PeopleSearchScope(val scope: String, val profileId: String?, 
 @Composable
 fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null,
     types: List<String> = emptyList(), rail: HubFilter? = null): Pair<SearchResponse?, LiveSearchState> {
-    val criteria = PeopleSearchScope(scope, profileId, types, rail)
+    val browseContacts = query.isBlank() && scope == "hub" && types.isEmpty() && rail.canBrowseContacts()
+    val criteria = PeopleSearchScope(scope, profileId, types, rail, browseContacts)
     var scopedResponse by remember(api) { mutableStateOf<Pair<PeopleSearchScope, SearchResponse>?>(null) }
+    var rosterRevision by remember(api) { mutableIntStateOf(0) }
+    val watchingRoster by rememberUpdatedState(browseContacts)
     val live = remember(api) { LiveSearchState() }
     LaunchedEffect(api) {
         api.client.events.collect { evt ->
+            if (watchingRoster && evt.type() in setOf("people.changed", "directory.changed")) rosterRevision++
             if (evt.type() != "search.results") return@collect
             val r = (evt["result"] as? JsonObject)?.let { MostJson.decodeFromJsonElement<LiveResult>(it) } ?: return@collect
             if (r.searchId == live.searchId) {
@@ -266,19 +278,23 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
             }
         }
     }
-    LaunchedEffect(api, query, criteria) {
+    LaunchedEffect(api, query, criteria, rosterRevision.takeIf { browseContacts }) {
         val q = query.trim()
         if (live.searchId.isNotBlank()) try { api.searchCancel(live.searchId) } catch (e: Exception) { e.rethrowCancellation() }
-        if (q.isEmpty() && types.isEmpty()) {
+        if (q.isEmpty() && types.isEmpty() && !browseContacts) {
             scopedResponse = null
             live.reset("", "", emptyList())
             return@LaunchedEffect
         }
         delay(200)
         // Type chips find messages only, so no network is asked.
-        val res = try { api.searchQuery(q, scope, live = types.isEmpty(), profileId = profileId, types = types, rail = rail) }
+        val res = try {
+            api.searchQuery(q, scope, live = q.isNotEmpty() && types.isEmpty(),
+                limit = if (browseContacts) SearchContactPageSize else 30,
+                profileId = profileId, types = types, rail = rail)
+        }
             catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
-        live.reset(res.searchId, q, res.live)
+        live.reset(res.searchId.takeIf { q.isNotEmpty() }.orEmpty(), q, res.live)
         scopedResponse = criteria to res
     }
     return scopedResponse?.takeIf { it.first == criteria }?.second to live
