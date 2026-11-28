@@ -19,11 +19,11 @@ private enum HostError: Error {
     case system(String, Int32), keychain(OSStatus), missingKey, badResponse
 }
 
-private func wrappingKey(at directory: URL) throws -> Data {
+private func wrappingKey(at directory: URL, library: String?) throws -> Data {
     let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: service,
-        kSecAttrAccount as String: "core-wrapping-key",
+        kSecAttrAccount as String: library.map { "core-wrapping-key:" + $0 } ?? "core-wrapping-key",
     ]
     var item: CFTypeRef?
     let status = SecItemCopyMatching(
@@ -31,9 +31,11 @@ private func wrappingKey(at directory: URL) throws -> Data {
     if status == errSecSuccess, let key = item as? Data, key.count == 32 { return key }
     guard status == errSecItemNotFound else { throw HostError.keychain(status) }
     // A missing key must not replace the key for an existing encrypted store.
-    guard (try FileManager.default.contentsOfDirectory(atPath: directory.path)).allSatisfy({
-        $0 == "host.lock"
-    }) else { throw HostError.missingKey }
+    let entries = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+    let freshMain = library == nil && entries.allSatisfy { $0 == "host.lock" }
+    let freshRestore = library != nil && entries.contains(".most-restore-generation") &&
+        !entries.contains { $0.hasPrefix("secrets.") }
+    guard freshMain || freshRestore else { throw HostError.missingKey }
     var bytes = [UInt8](repeating: 0, count: 32)
     let randomStatus = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
     guard randomStatus == errSecSuccess else { throw HostError.keychain(randomStatus) }
@@ -115,10 +117,14 @@ private final class Host {
     private let workers = DispatchSemaphore(value: 24)
     private let notifications = NotificationHandler()
     private let synthetic: Bool
+    private let library: String?
     private var writerLock: Int32 = -1
     private var listener: Int32 = -1
 
-    init(synthetic: Bool) { self.synthetic = synthetic }
+    init(synthetic: Bool, library: String?) {
+        self.synthetic = synthetic
+        self.library = library
+    }
 
     func start(data: URL, socket: URL) throws {
         try privateDirectory(data)
@@ -132,7 +138,7 @@ private final class Host {
         if synthetic {
             key = Data(repeating: 1, count: 32)
         } else {
-            key = try wrappingKey(at: data)
+            key = try wrappingKey(at: data, library: library)
         }
         let config = try JSONSerialization.data(withJSONObject: [
             "data_dir": data.path,
@@ -236,7 +242,7 @@ private final class Host {
             _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
         case "desktop.background.enable", "desktop.background.disable":
             do {
-                guard !synthetic else { return false }
+                guard !synthetic && library == nil else { return false }
                 let agent = SMAppService.agent(plistName: launchAgent)
                 if method.hasSuffix(".enable") { try agent.register() }
                 else { try agent.unregister() }
@@ -248,7 +254,7 @@ private final class Host {
             _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
             kill(getpid(), SIGTERM)
         case "desktop.background.status":
-            let enabled = !synthetic && SMAppService.agent(plistName: launchAgent).status == .enabled
+            let enabled = !synthetic && library == nil && SMAppService.agent(plistName: launchAgent).status == .enabled
             _ = writeFrame(Data((enabled ? #"{"ok":true,"result":true}"# : #"{"ok":true,"result":false}"#).utf8), to: fd)
         case "desktop.ping":
             _ = writeFrame(Data(#"{"ok":true,"result":1}"#.utf8), to: fd)
@@ -319,10 +325,118 @@ private final class Host {
 
 private var currentHost: Host?
 
+private let applicationSupport = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Application Support", isDirectory: true)
+
+private func validLibrary(_ id: String) -> Bool {
+    UUID(uuidString: id)?.uuidString.lowercased() == id
+}
+
+private func archiveLibrary(at root: URL, id: String) throws -> URL {
+    guard validLibrary(id) else { throw HostError.system("library ID", EINVAL) }
+    return root.appendingPathComponent(id, isDirectory: true)
+}
+
+private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) throws {
+    let parent = try archiveLibrary(at: root, id: id)
+    try privateDirectory(root)
+    try privateDirectory(parent)
+    let lock = open(parent.appendingPathComponent("archive.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard lock >= 0 else { throw HostError.system("archive lock", errno) }
+    defer { close(lock) }
+    guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw HostError.system("archive lock", errno) }
+    let limit = 64_000
+    var raw = Data()
+    while raw.count < limit,
+          let chunk = try FileHandle.standardInput.read(upToCount: limit - raw.count),
+          !chunk.isEmpty {
+        raw.append(chunk)
+    }
+    guard raw.count < limit,
+          let request = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+          let method = request["method"] as? String else { throw HostError.badResponse }
+    let live = parent.appendingPathComponent("most", isDirectory: true)
+    var liveInfo = stat()
+    let exists = lstat(live.path, &liveInfo) == 0 || errno != ENOENT
+    // The desktop helper has no operation that can edit an already restored library.
+    if exists {
+        throw HostError.system("archive requires a fresh destination", EEXIST)
+    }
+
+    var fields: [String: Any] = ["parent": parent.path, "method": method]
+    var fd: Int32 = -1
+    defer { if fd >= 0 { close(fd) } }
+    switch method {
+    case "unified.write":
+        guard let fixtureSource,
+              let name = request["name"] as? String, ["plain.mux", "encrypted.mux"].contains(name),
+              let encrypted = request["encrypted"] as? Bool else { throw HostError.badResponse }
+        fd = open(fixtureSource.appendingPathComponent(name).path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 3 else { throw HostError.system("archive fixture", errno) }
+        fields["parent"] = fixtureSource.path
+        fields["fd"] = fd
+        fields["encrypted"] = encrypted
+    case "unified.verify", "unified.prepare":
+        guard let path = request["path"] as? String, path.hasPrefix("/") else { throw HostError.badResponse }
+        fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        var info = stat()
+        guard fd >= 3, fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            throw HostError.system("archive file", EINVAL)
+        }
+        fields["fd"] = fd
+        fields["code"] = request["code"] as? String
+        if method == "unified.prepare" {
+            for key in ["bytes", "digest", "encrypted", "selection"] { fields[key] = request[key] }
+        }
+    case "unified.activate", "unified.discard":
+        fields["token"] = request["token"] as? String
+    case "archive.close":
+        // Session IDs are random and private. Never remove the active library.
+        try FileManager.default.removeItem(at: parent)
+        FileHandle.standardOutput.write(Data(#"{"ok":true}"#.utf8))
+        return
+    default:
+        throw HostError.badResponse
+    }
+    let input = try JSONSerialization.data(withJSONObject: fields)
+    guard let result = callABI(input, most_backup_call) else { throw HostError.badResponse }
+    FileHandle.standardOutput.write(result)
+}
+
 private func run() throws {
     umask(0o077)
     let args = Array(CommandLine.arguments.dropFirst())
+    if args.count == 3 && args.first == "--publish-settings" {
+        let temporary = URL(fileURLWithPath: args[1])
+        let final = URL(fileURLWithPath: args[2])
+        guard temporary.deletingLastPathComponent() == final.deletingLastPathComponent(),
+              temporary.lastPathComponent.hasPrefix(".mux-settings-"),
+              temporary.pathExtension == "part",
+              final.lastPathComponent.range(of: #"^mux-settings-v1-[0-9a-f]{64}\.json$"#, options: .regularExpression) != nil else {
+            throw HostError.badResponse
+        }
+        var info = stat()
+        guard lstat(temporary.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_uid == getuid(), (1...16_384).contains(info.st_size) else {
+            throw HostError.system("settings staging file", EINVAL)
+        }
+        if renamex_np(temporary.path, final.path, UInt32(RENAME_EXCL)) != 0 && errno != EEXIST {
+            throw HostError.system("publish settings file", errno)
+        }
+        return
+    }
+    if args.count == 2 && args.first == "--archive" {
+        try runArchive(at: applicationSupport.appendingPathComponent("mux-libraries"), id: args[1])
+        return
+    }
+    if args.count == 3 && args.first == "--archive-fixture", args[1].hasPrefix("/private/tmp/mux-test.") {
+        let testRoot = URL(fileURLWithPath: args[1], isDirectory: true)
+        try privateDirectory(testRoot)
+        try runArchive(at: testRoot.appendingPathComponent("libraries"), id: args[2], fixtureSource: testRoot)
+        return
+    }
     let synthetic = args.first == "--synthetic"
+    let library = args.count == 2 && args.first == "--library" ? args[1] : nil
     let data: URL
     let socket: URL
     if synthetic {
@@ -334,12 +448,22 @@ private func run() throws {
         data = root.appendingPathComponent("data")
         socket = root.appendingPathComponent("core.sock")
         guard args[2] == "offline" else { throw HostError.system("synthetic mode", EINVAL) }
+    } else if let library {
+        let libraries = applicationSupport.appendingPathComponent("mux-libraries", isDirectory: true)
+        let parent = try archiveLibrary(at: libraries, id: library)
+        try privateDirectory(libraries)
+        try privateDirectory(parent)
+        data = parent.appendingPathComponent("most", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: data.appendingPathComponent(".most-restore-generation").path) else {
+            throw HostError.system("restored library", ENOENT)
+        }
+        socket = URL(fileURLWithPath: "/private/tmp/io.most.desktop-\(getuid())-\(library)/core.sock")
     } else {
         guard args.isEmpty else { throw HostError.system("arguments", EINVAL) }
         data = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/mux")
         socket = URL(fileURLWithPath: "/private/tmp/io.most.desktop-\(getuid())/core.sock")
     }
-    let host = Host(synthetic: synthetic)
+    let host = Host(synthetic: synthetic, library: library)
     try host.start(data: data, socket: socket)
 
     signal(SIGTERM, SIG_IGN)

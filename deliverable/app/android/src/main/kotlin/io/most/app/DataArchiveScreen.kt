@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -25,6 +24,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import io.most.shared.BackupSelectionRow
+import io.most.shared.archiveLabel
 
 @Composable
 internal fun BackupEncryptionChoice(encrypted: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
@@ -173,20 +174,4 @@ internal fun DataArchiveDialog(
         },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
     )
-}
-
-@Composable
-private fun BackupSelectionRow(label: String, selected: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = selected, onCheckedChange = onSelect, enabled = enabled)
-        Text(label)
-    }
-}
-
-private fun archiveLabel(id: String): String = when (id) {
-    "photos", "gphotos" -> "Google Photos"
-    "graph" -> "People and groups"
-    "history" -> "Message and email history"
-    "blasts" -> "Blast groups"
-    else -> id.replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
 }

@@ -16,7 +16,6 @@ enum class SettingsSection(
     val parent: String? = null,
 ) {
     Accounts("accounts", "Accounts", "Networks, sign-ins, sync, history and calendars", Screen.Accounts),
-    Import("import", "Import", "Google Photos Takeout and mux archives"),
     Notifications("notifications", "Notifications", "Android permission, live updates, quiet hours, profiles, accounts, requests, codes and Graph"),
     Messaging("messaging", "Messaging", "Scheduled, broadcasts, drafts, suggested replies, voice and translation, labels"),
     /** People and contacts: merging, Search everyone, and the contact sources (its key is "people"). */
@@ -35,7 +34,7 @@ enum class SettingsSection(
     AccountsGlobal("account-global-settings", "Global settings", "Inbox sync and default chat history", parent = "accounts"),
     Codes("codes", "One-time codes", "Copying codes, what is never a code, and recent detections", parent = "notifications"),
     Replies("replies", "Suggested replies", "Smart replies in chats and notifications, learned on this device", parent = "messaging"),
-    GooglePhotos("google-photos", "Google Photos", "Takeout exports: names, places and dates for merges and Graph", parent = "import"),
+    GooglePhotos("google-photos", "Google Photos", "Takeout exports: names, places and dates for merges and Graph", parent = "accounts"),
     /** The user's own identities and the "Is this you?" candidates (people.md "Marking yourself"). */
     MyAddresses("my-addresses", "My addresses", "Your own addresses and aliases, and ones that look like yours", parent = "people"),
     ;
@@ -56,7 +55,6 @@ enum class SettingsSection(
 /** The groups on the Settings list, in order. */
 val SettingsGroups: List<SettingsSection> = listOf(
     SettingsSection.Accounts,
-    SettingsSection.Import,
     SettingsSection.Notifications,
     SettingsSection.Messaging,
     SettingsSection.Contacts,
@@ -215,12 +213,11 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("search-networks", "Search networks while typing", onPeople, keywords = "live search, directory"),
     si("contact-directories", "Each account's directory", onPeople,
         keywords = "contacts sync, linkedin, messenger"),
-    si("gphotos", "Google Photos", SettingsSection.Import, SettingsTarget.Page(SettingsSection.GooglePhotos),
+    si("gphotos", "Google Photos", SettingsSection.Accounts, SettingsTarget.Page(SettingsSection.GooglePhotos),
         keywords = "takeout, export, photos, faces, people, import, download"),
     si("linkedin-import", "LinkedIn Import", SettingsSection.Accounts, keywords = "connections, csv, zip, archive"),
     si("messenger-import", "Messenger Import", SettingsSection.Accounts, keywords = "facebook, friends, json, zip, archive"),
     si("instagram-import", "Instagram Import", SettingsSection.Accounts, keywords = "followers, following, json, zip, archive"),
-    si("mux-import", "Import mux archive", SettingsSection.Import, keywords = "data, restore, portable backup"),
     si("gphotos-wifi", "Wi-Fi only", SettingsSection.GooglePhotos, keywords = "metered, mobile data, takeout download"),
     si("gphotos-forget", "Forget Google Photos data", SettingsSection.GooglePhotos, keywords = "delete, takeout"),
     // Graph's own screen.

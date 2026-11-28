@@ -76,7 +76,7 @@ fun SettingsScreen(
         suggestions = try { api.suggestionCardCount(profileId) } catch (e: Exception) { e.rethrowCancellation(); 0 }
     }
     val availableGroups = if (platformCapabilities.deviceSources) SettingsGroups else SettingsGroups.filterNot {
-        it in setOf(SettingsSection.Import, SettingsSection.Storage, SettingsSection.Tracking, SettingsSection.Battery)
+        it in setOf(SettingsSection.Storage, SettingsSection.Tracking, SettingsSection.Battery)
     }
     var query by rememberSaveable { mutableStateOf("") }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -106,7 +106,7 @@ fun SettingsScreen(
                 val results = searchSettings(query).filter { result ->
                     val target = result.destination()
                     platformCapabilities.deviceSources ||
-                        result.page !in setOf(SettingsSection.Import, SettingsSection.Storage, SettingsSection.Tracking, SettingsSection.Battery) &&
+                        result.page !in setOf(SettingsSection.Storage, SettingsSection.Tracking, SettingsSection.Battery) &&
                         (target !is SettingsTarget.Page ||
                             target.section !in setOf(SettingsSection.GooglePhotos, SettingsSection.Battery))
                 }
@@ -289,7 +289,6 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             when (section) {
-                SettingsSection.Import -> ImportsPage(nav)
                 SettingsSection.AccountsGlobal -> {
                     GitHubInboxSyncControls(api)
                     AccountHistoryControls(api)
