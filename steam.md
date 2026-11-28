@@ -10,6 +10,8 @@ The Android transport uses JavaSteam 1.8.0 and its OkHttp CM WebSocket connectio
 
 Steam syncs the confirmed friends roster Steam sends after login, including friends without a chat. Entries use the Steam account ID and carry Steam friend provenance. Pending requests, blocked accounts, clans, and your own account are excluded. Persona names update as Steam sends them. Friends appear in People and under Steam in Graph without creating conversations or counting them as people you chat with.
 
+Steam friend photos are cached on-device from Steam’s public avatar CDN using hashes supplied by the connected session. An explicit default avatar restores the normal fallback. Missing or malformed avatar data keeps the cached photo. A chosen person photo retains priority.
+
 A complete roster replaces this account’s directory membership, including when Steam confirms an empty roster. An incomplete sync, connection failure, or reconnect keeps the previous roster. A removed friend loses Steam friend provenance, while existing messages, conversations, and provenance from other accounts remain.
 
 For release verification, the offline Android fixture must cover QR request metadata, synthetic token logon, history, incoming text, sending to the mock, and reconnect. Real QR approval remains a separate account check.

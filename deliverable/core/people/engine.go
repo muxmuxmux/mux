@@ -850,6 +850,9 @@ func pickAvatar(snap *snapshot, ids []int) string {
 			// (people.md "Person name and picture").
 			r = len(avatarOrder) + 1
 		}
+		if id.Ref.Network == "steam" {
+			r = len(avatarOrder) + 2
+		}
 		if r < bestRank {
 			best, bestRank = id.Avatar, r
 		}

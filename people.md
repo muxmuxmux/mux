@@ -320,9 +320,9 @@ and off (on by default).
   never cut at the first word or at the apostrophe. When names are compared for the full-name link,
   an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
 - The person's picture is the best available identity picture: a contact card photo first, then
-  WhatsApp, Telegram, Messenger, Google Messages, the rest of the chat networks, and a GitHub avatar
-  after them all (it is often a logo or a cartoon; default identicons are never used, see
-  [github.md](github.md#profiles-and-pictures)). With no identity picture, an email
+  WhatsApp, Telegram, Messenger, Google Messages, the rest of the chat networks except Steam, and a GitHub avatar
+  after those (it is often a logo or a cartoon; default identicons are never used, see
+  [github.md](github.md#profiles-and-pictures)). A Steam friend avatar follows existing identity pictures. With no identity picture, an email
   sender on a domain no other person uses, an automated sender such as `noreply@` on its brand's
   domain, or a sender on a domain where the user knows nobody can show a **sender logo**: its domain's BIMI logo, or,
   when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This

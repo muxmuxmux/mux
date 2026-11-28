@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-graph-account-rail",
+  "buildId": "android-20261127-mux-graph-account-rail-steam-avatars",
   "items": [
+    {
+      "id": "steam-friend-avatars",
+      "description": "Open Steam in Graph and select a friend with a custom Steam avatar. Check that the picture appears on their person card.",
+      "destination": "graph"
+    },
     {
       "id": "graph-account-shortcuts",
       "description": "Open Graph. The account with the most people starts at the bottom left. If you have two accounts on one service, select one and check that Graph shows its people. Tap it again to clear the filter.",
