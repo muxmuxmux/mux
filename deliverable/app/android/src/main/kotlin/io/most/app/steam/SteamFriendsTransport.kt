@@ -1,5 +1,6 @@
 package io.most.app.steam
 
+import `in`.dragonbra.javasteam.enums.EFriendRelationship
 import `in`.dragonbra.javasteam.enums.EResult
 import `in`.dragonbra.javasteam.networking.steam3.OkHttpCmConnection
 import `in`.dragonbra.javasteam.networking.steam3.ProtocolTypes
@@ -13,6 +14,8 @@ import `in`.dragonbra.javasteam.steam.authentication.AuthSessionDetails
 import `in`.dragonbra.javasteam.steam.discovery.ServerRecord
 import `in`.dragonbra.javasteam.steam.handlers.steamunifiedmessages.SteamUnifiedMessages
 import `in`.dragonbra.javasteam.steam.handlers.steamfriends.SteamFriends
+import `in`.dragonbra.javasteam.steam.handlers.steamfriends.callback.FriendsListCallback
+import `in`.dragonbra.javasteam.steam.handlers.steamfriends.callback.PersonaStateCallback
 import `in`.dragonbra.javasteam.types.SteamID
 import `in`.dragonbra.javasteam.steam.handlers.steamuser.ChatMode
 import `in`.dragonbra.javasteam.steam.handlers.steamuser.LogOnDetails
@@ -28,6 +31,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -46,6 +51,8 @@ internal data class SteamFriendMessage(
     val outgoing: Boolean,
     val peerName: String? = null,
 )
+
+internal data class SteamRosterFriend(val id: Long, val name: String?)
 
 internal class SteamRequestException(operation: String, val result: EResult) :
     IOException("Steam $operation failed (${result.name})")
@@ -74,6 +81,11 @@ internal class SteamFriendsTransport(
     private val friends = requireNotNull(client.getHandler(SteamUnifiedMessages::class.java))
         .createService(FriendMessages::class.java)
 
+    private val rosterLock = Any()
+    private var roster: MutableMap<Long, String?>? = null
+    private val rosterRevision = MutableStateFlow(0L)
+    val rosterChanges = rosterRevision.asStateFlow()
+
     private val subscriptions = listOf(
         manager.subscribe(ConnectedCallback::class.java) { _: ConnectedCallback -> connected.complete(Unit) },
         manager.subscribe(DisconnectedCallback::class.java) { event: DisconnectedCallback ->
@@ -83,6 +95,8 @@ internal class SteamFriendsTransport(
             disconnected.complete(event.isUserInitiated)
         },
         manager.subscribe(LoggedOnCallback::class.java) { event: LoggedOnCallback -> loggedOn.complete(event) },
+        manager.subscribe(FriendsListCallback::class.java) { event: FriendsListCallback -> acceptRoster(event) },
+        manager.subscribe(PersonaStateCallback::class.java) { event: PersonaStateCallback -> acceptPersona(event) },
         manager.subscribeServiceNotification(
             FriendMessagesClient::class.java,
             CFriendMessages_IncomingMessage_Notification.Builder::class.java,
@@ -205,6 +219,39 @@ internal class SteamFriendsTransport(
 
     private fun checkResult(operation: String, result: EResult) {
         if (result != EResult.OK) throw SteamRequestException(operation, result)
+    }
+
+    fun rosterSnapshot(ownId: Long): List<SteamRosterFriend>? = synchronized(rosterLock) {
+        roster?.mapNotNull { (id, name) -> if (id == ownId) null else SteamRosterFriend(id, name) }
+    }
+
+    private fun acceptRoster(event: FriendsListCallback) = synchronized(rosterLock) {
+        val previous = roster
+        val next = if (event.isIncremental) previous?.toMutableMap() ?: return@synchronized
+        else mutableMapOf()
+        for (friend in event.friendList) {
+            val id = friend.steamID.convertToUInt64()
+            if (id ushr 32 != 0x01100001L || id.toInt() == 0) continue
+            if (friend.relationship == EFriendRelationship.Friend) {
+                next[id] = peerName(id)?.takeIf(String::isNotBlank) ?: previous?.get(id)
+            } else {
+                next.remove(id)
+            }
+        }
+        if (next != previous) {
+            roster = next
+            rosterRevision.value++
+        }
+    }
+
+    private fun acceptPersona(event: PersonaStateCallback) = synchronized(rosterLock) {
+        val id = event.friendId.convertToUInt64()
+        val name = event.playerName.takeIf(String::isNotBlank) ?: return@synchronized
+        val current = roster ?: return@synchronized
+        if (id in current && current[id] != name) {
+            current[id] = name
+            rosterRevision.value++
+        }
     }
 
     private fun peerName(peerId: Long): String? = personas.getFriendPersonaName(SteamID(peerId))

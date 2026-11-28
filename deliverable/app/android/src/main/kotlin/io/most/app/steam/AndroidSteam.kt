@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
@@ -182,8 +183,15 @@ internal class AndroidSteam(context: Context) {
                     check(id == "steam/$ownId") { "Steam account changed" }
                     sessions[id] = transport
                     state(id, "CONNECTED")
-                    synchronizeHistory(id, ownId, transport)
-                    transport.disconnected.await()
+                    coroutineScope {
+                        val rosterSync = launch { synchronizeRoster(id, ownId, transport) }
+                        try {
+                            synchronizeHistory(id, ownId, transport)
+                            transport.disconnected.await()
+                        } finally {
+                            rosterSync.cancelAndJoin()
+                        }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: SteamRequestException) {
@@ -213,6 +221,34 @@ internal class AndroidSteam(context: Context) {
                 scope.launch { runCatching { ingest(id, listOf(message), backfill = false) } }
             }
         })
+
+    private suspend fun synchronizeRoster(id: String, ownId: Long, transport: SteamFriendsTransport) {
+        var saved: List<SteamRosterFriend>? = null
+        transport.rosterChanges.collect {
+            // Coalesce the burst of persona names that often follows a full roster.
+            delay(250)
+            val roster = transport.rosterSnapshot(ownId) ?: return@collect
+            if (roster == saved || sessions[id] !== transport || transport.disconnected.isCompleted) return@collect
+            try {
+                AndroidCore.callBlocking("steam.roster", buildJsonObject {
+                    put("id", id)
+                    put("friends", buildJsonArray {
+                        roster.forEach { friend ->
+                            add(buildJsonObject {
+                                put("id", friend.id.toString())
+                                friend.name?.let { put("name", it) }
+                            })
+                        }
+                    })
+                })
+                saved = roster
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A failed write cannot replace the previous roster.
+            }
+        }
+    }
 
     private suspend fun synchronizeHistory(id: String, ownId: Long, transport: SteamFriendsTransport) {
         try {

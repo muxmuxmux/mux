@@ -140,7 +140,9 @@ fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters): GraphNetwork {
     if (!f.wantsUnlinked) {
         val linked = HashSet<Long>()
         for (l in links) { linked.add(l.a); linked.add(l.b) }
-        nodes = nodes.filter { it.person.id in linked }
+        nodes = nodes.filter {
+            it.person.id in linked || (f.network == "steam" && f.minStrength == null && it.steamFriend)
+        }
     }
     val eligible = nodes.size
     val most = f.maxPeople.coerceAtLeast(1)

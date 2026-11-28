@@ -377,6 +377,8 @@ opens Why do I see this?, which also lists disagreeing values ("Says 15 March").
 the person lives as [Where people live](#where-people-live) combines it, with its tier and source;
 tapping it opens the location picker.
 
+Confirmed Steam friends also appear in the Graph’s Steam network without a conversation. This eligibility follows the account’s current friend provenance. Removing that relation leaves existing chats and other network links intact.
+
 ### From Google Photos
 
 While the **Google Photos** source is on, About also shows what the photo index (see

@@ -90,7 +90,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         callApp = Feature.No("numbers use the existing Phone options"),
         liveLocation = NoLive, receiptNote = "Phone SMS reads local copies and sends no receipts."),
     NetworkSpec("steam", "Steam", NetworkKind.Chat, Color(0xFF1B75B9), RailGroup.Chats,
-        connectCode = Feature.No("Steam starts from existing Friends conversations"),
+        connectCode = Feature.No("Steam supplies a Friends directory without publishing profile codes"),
         connectScan = Feature.No("Steam sign-in uses a separate Steam Guard QR code"),
         callApp = Feature.No("this connector supports text only"),
         liveLocation = NoLive, receiptNote = "Steam can show account activity while connected."),

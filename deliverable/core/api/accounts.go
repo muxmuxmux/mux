@@ -255,6 +255,9 @@ func (c *Core) removeAccount(id string) error {
 	_ = c.Store.SetMeta(c.ctx, accountPrefsKey(id), "")
 	c.keeper.forget(id)
 	log.Info().Msg("Removed account from this device (no remote logout)")
+	if acc.Network == steamNetwork {
+		c.steamRosterDirty.Store(true)
+	}
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "account.removed", "account_id": id})
 	c.publish(map[string]any{"type": "hub.changed"})
