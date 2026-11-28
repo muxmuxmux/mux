@@ -8,6 +8,15 @@ import (
 
 const participantAvatarLimit = 4
 
+const scopedContactAvatarSQL = `(SELECT card.avatar FROM most_person_identity links
+	JOIN most_identity card ON card.id = links.identity_id
+	WHERE links.person_id = p.id AND card.avatar <> '' AND
+		(card.network IN ('androidcontacts', 'maccontacts', 'qrcontacts') OR EXISTS (
+			SELECT 1 FROM most_identity_source src JOIN json_each(?) acc ON acc.key = src.account_id
+			WHERE src.identity_id = card.id AND src.origin NOT IN ('search', 'lookup')
+		))
+	ORDER BY card.network NOT IN ('androidcontacts', 'maccontacts', 'qrcontacts'), card.id LIMIT 1)`
+
 const githubVisibleContributorSQL = `it.from_me = 0 AND i.network = 'github'
 	AND i.native_id <> 'ghost' AND i.native_id NOT LIKE '%[bot]'
 	AND CASE WHEN json_valid(it.payload) THEN
@@ -52,35 +61,33 @@ func (s *Store) ThreadParticipants(ctx context.Context, conversationID int64, pr
 }
 
 func (s *Store) threadParticipants(ctx context.Context, conversationIDs []int64, profileID string, limit int) (map[int64][]AvatarMember, error) {
-	out := map[int64][]AvatarMember{}
 	if len(conversationIDs) == 0 {
-		return out, nil
+		return map[int64][]AvatarMember{}, nil
 	}
 	accounts, all, err := s.ProfileAccounts(ctx, profileID)
 	if err != nil {
 		return nil, err
 	}
+	return s.threadParticipantsInScope(ctx, conversationIDs, accounts, all, "", limit)
+}
+
+func (s *Store) threadParticipantsInScope(ctx context.Context, conversationIDs []int64, accounts map[string]bool, all bool, exactAccount string, limit int) (map[int64][]AvatarMember, error) {
+	out := map[int64][]AvatarMember{}
 	allowed, err := json.Marshal(accounts)
 	if err != nil {
 		return nil, err
 	}
 	for batch := range slices.Chunk(conversationIDs, 400) {
-		args := []any{all, all, string(allowed)}
+		args := []any{all, exactAccount == "", all, string(allowed), exactAccount, exactAccount}
 		for _, id := range batch {
 			args = append(args, id)
 		}
 		members, err := s.avatarMembers(ctx, `
 			SELECT c.id, COALESCE(p.id, -i.id),
-				COALESCE(CASE WHEN ? THEN NULLIF(p.display_name, '') END, NULLIF(i.display_name, ''), i.native_id),
+				COALESCE(CASE WHEN ? THEN NULLIF(p.display_name, '') END, NULLIF(i.display_name, ''),
+					CASE WHEN ? THEN i.native_id END, ''),
 				COALESCE(CASE WHEN ? THEN NULLIF(p.avatar, '') END, NULLIF(i.avatar, ''),
-					(SELECT card.avatar FROM most_person_identity links
-					 JOIN most_identity card ON card.id = links.identity_id
-					 WHERE links.person_id = p.id AND card.avatar <> '' AND
-						(card.network IN ('androidcontacts', 'maccontacts', 'qrcontacts') OR EXISTS (
-							SELECT 1 FROM most_identity_source src JOIN json_each(?) acc ON acc.key = src.account_id
-							WHERE src.identity_id = card.id AND src.origin NOT IN ('search', 'lookup')
-						))
-					 ORDER BY card.network NOT IN ('androidcontacts', 'maccontacts', 'qrcontacts'), card.id LIMIT 1),
+					`+scopedContactAvatarSQL+`,
 					MAX(CASE WHEN it.kind = 'email' AND it.from_me = 0 AND ii.role = 'from'
 						AND it.sender_identity_id = i.id THEN `+selectedEmailSenderLogoSQL+` END), '')
 			FROM most_conversation c
@@ -90,7 +97,7 @@ func (s *Store) threadParticipants(ctx context.Context, conversationIDs []int64,
 			JOIN most_account a ON a.id = c.account_id
 			LEFT JOIN most_person_identity pi ON pi.identity_id = i.id
 			LEFT JOIN most_person p ON p.id = pi.person_id
-			WHERE c.id IN (`+placeholders(len(batch))+`) AND `+searchableItemSQL+`
+			WHERE (? = '' OR c.account_id = ?) AND c.id IN (`+placeholders(len(batch))+`) AND `+searchableItemSQL+`
 				AND ((c.kind = 'email_thread' AND it.kind = 'email' AND NOT (it.from_me = 1 AND ii.role = 'from'))
 					OR (c.kind = 'thread' AND a.network = 'github' AND it.kind = 'github' AND `+githubVisibleContributorSQL+`))
 				AND COALESCE(p.is_self, 0) = 0 AND LOWER(i.native_id) <> LOWER(TRIM(a.remote_name))

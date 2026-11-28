@@ -67,7 +67,8 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	// Profiles decide how a message that notifies is delivered (chat-networks.md "Profiles and
 	// notifications"): loud, silent, held for a summary, or not at all.
 	if evt["notify"] == true && !it.FromMe {
-		fields, deliver := c.deliveryFields(ctx, conv.ID, it.Kind == "call")
+		decision, membership, deliveryErr := c.deliveryOf(ctx, conv, time.Now(), it.Kind == "call")
+		fields, deliver := c.deliveryFieldsOf(decision, membership, deliveryErr)
 		for k, v := range fields {
 			evt[k] = v
 		}
@@ -87,6 +88,11 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// The notification's reply suggestions, computed only now (suggested-replies.md).
 		if allowed && blast == nil && deliver && it.Kind == "message" {
 			c.notificationReplies(ctx, conv, evt)
+		}
+		if allowed && deliver && blast == nil && deliveryErr == nil && membership != nil && decision.ProfileID != "" &&
+			membership.In(conv, decision.ProfileID) &&
+			it.AccountID == conv.AccountID && (it.Kind == "message" || it.Kind == "email" || it.Kind == "github") {
+			c.projectNotificationConversationAvatar(ctx, conv)
 		}
 	}
 	// Each message the user sends updates the reply bank once (suggested-replies.md).
@@ -132,6 +138,20 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	// A new sender may join an email thread's mosaic (views.md "Hub rows").
 	if !it.FromMe && it.Kind == "email" {
 		c.kickEmailMosaics()
+	}
+}
+
+func (c *Core) projectNotificationConversationAvatar(ctx context.Context, conv *store.Conversation) {
+	if conv.Kind == "email_thread" && conv.Avatar != "" {
+		// A cached email mosaic can contain pictures from the global person projection.
+		var cached mosaicState
+		_, err := c.reads.SourceStateJSON(ctx, mosaicAccount, emailMosaicKey(conv.ID), &cached)
+		if err != nil || cached.Avatar == conv.Avatar {
+			conv.Avatar = ""
+		}
+	}
+	if picture, members, err := c.reads.NotificationConversationAvatar(ctx, conv); err == nil {
+		conv.Avatar, conv.AvatarMembers = picture, members
 	}
 }
 

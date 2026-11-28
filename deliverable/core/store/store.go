@@ -494,7 +494,7 @@ type Conversation struct {
 	Request bool `json:"request,omitempty"`
 	// PreviewCall describes the preview item when it is a call (views.md "Hub list").
 	PreviewCall *CallPreview `json:"preview_call,omitempty"`
-	// AvatarMembers is the scoped participant picture for an email channel header.
+	// AvatarMembers is the scoped participant picture for a channel header or notification.
 	AvatarMembers []AvatarMember `json:"avatar_members,omitempty"`
 }
 

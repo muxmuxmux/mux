@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 )
 
@@ -10,6 +11,56 @@ type AvatarMember struct {
 	PersonID int64  `json:"person_id"`
 	Name     string `json:"name"`
 	Avatar   string `json:"avatar,omitempty"`
+}
+
+// NotificationConversationAvatar reads the exact room or thread already authorized by
+// notification delivery. Linked rooms and other provider accounts do not contribute.
+func (s *Store) NotificationConversationAvatar(ctx context.Context, conv *Conversation) (string, []AvatarMember, error) {
+	if conv.Kind != "group" && conv.Kind != "email_thread" && !(conv.Kind == "thread" && conv.Network == GitHubNetwork) {
+		return conv.Avatar, nil, nil
+	}
+	choice, err := s.GroupPhoto(ctx, []string{conv.NativeID})
+	if err != nil {
+		return conv.Avatar, nil, err
+	}
+	if picture := GroupAvatar(choice, []*Conversation{conv}, conv.Avatar); picture != "" {
+		return picture, nil, nil
+	}
+
+	accounts := map[string]bool{conv.AccountID: true}
+	var members map[int64][]AvatarMember
+	if conv.Kind == "group" {
+		allowed, _ := json.Marshal(accounts)
+		members, err = s.avatarMembers(ctx, `
+			WITH candidates AS (
+				SELECT c.id AS conversation_id, COALESCE(p.id, -i.id) AS person_id, i.id AS identity_id,
+					i.display_name AS name, COALESCE(NULLIF(i.avatar, ''), `+scopedContactAvatarSQL+`, '') AS avatar
+				FROM most_conversation c
+				JOIN most_account a ON a.id = c.account_id
+				JOIN most_conversation_identity ci ON ci.conversation_id = c.id
+				JOIN most_identity i ON i.id = ci.identity_id
+				LEFT JOIN most_person_identity pi ON pi.identity_id = i.id
+				LEFT JOIN most_person p ON p.id = pi.person_id
+				WHERE c.id = ? AND c.account_id = ? AND c.kind = 'group' AND COALESCE(p.is_self, 0) = 0
+					AND LOWER(i.native_id) <> LOWER(TRIM(a.remote_name))
+					AND NOT EXISTS (SELECT 1 FROM most_self_identity self
+						WHERE self.network = i.network AND self.native_id = i.native_id AND self.state = 'mine')
+			), ranked AS (
+				SELECT *, ROW_NUMBER() OVER (PARTITION BY person_id
+					ORDER BY (avatar <> '') DESC, (name <> '') DESC, identity_id) AS slot
+				FROM candidates
+			)
+			SELECT conversation_id, person_id, name, avatar FROM ranked
+			WHERE slot = 1 ORDER BY (person_id < 0), person_id LIMIT ?`,
+			string(allowed), conv.ID, conv.AccountID, participantAvatarLimit)
+	} else {
+		members, err = s.threadParticipantsInScope(ctx, []int64{conv.ID}, accounts, false, conv.AccountID, participantAvatarLimit)
+	}
+	roster := members[conv.ID]
+	if len(roster) < 2 {
+		return "", nil, err
+	}
+	return "", roster, err
 }
 
 // applyGroupAvatarMembers reads the current canonical membership in batches for returned rows
