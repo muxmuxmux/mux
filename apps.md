@@ -73,8 +73,8 @@ approval prompt the next time mux opens. The updater leaves Keychain access and 
 item settings to the user. A stable signing identity requires a separately approved
 signing configuration.
 
-A revision that changes SQLite migrations or database dependencies requires the manual
-release procedure. The operator takes a protected cold snapshot, rehearses the upgrade
+A change to the Store or Graph migration definitions, the fresh offline schema, or the
+packaged SQLite dependency requires the manual release procedure. The operator takes a protected cold snapshot, rehearses the upgrade
 on a copy and verifies the resulting schema before adopting the new baseline.
 
 The installer verifies that the installed bundle matches a signed source release before

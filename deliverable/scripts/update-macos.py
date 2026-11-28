@@ -17,15 +17,19 @@ import argparse
 import contextlib
 import ctypes
 import fcntl
+import hashlib
 import json
 import os
 import pathlib
 import plistlib
 import re
 import shutil
+import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 
 REF = "refs/mux/desktop-release"
@@ -34,13 +38,9 @@ IDENTIFIER = "io.most.desktop"
 BUNDLE = pathlib.Path("deliverable/app/desktop/build/compose/binaries/main/app/mux.app")
 MIGRATIONS = (
     "deliverable/core/store/schema.go",
-    "deliverable/core/store/store.go",
     "deliverable/core/graph/schema.go",
-    "deliverable/core/graph/graph.go",
-    "deliverable/core/go.mod",
-    "deliverable/core/go.sum",
-    "deliverable/deps.lock",
 )
+SQLITE_MODULES = {"github.com/mattn/go-sqlite3", "modernc.org/sqlite", "github.com/ncruces/go-sqlite3"}
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -78,7 +78,7 @@ def bundle_hash(bundle):
 
 def verified_release(bundle, ref):
     digest = bundle_hash(bundle)
-    info = command("go", "version", "-m", bundle / "Contents/MacOS/libmost.dylib").stdout
+    info = core_build_info(bundle)
     fields = {line.strip().removeprefix("build\t") for line in info.splitlines()}
     if {f"vcs.revision={ref}", "vcs.modified=false"} - fields:
         raise RuntimeError("The packaged Core does not match the exact clean Git release")
@@ -86,6 +86,66 @@ def verified_release(bundle, ref):
     if "sqlite_fts5" not in tags:
         raise RuntimeError("The packaged Core is missing SQLite FTS5")
     return digest
+
+
+def core_build_info(bundle):
+    return command("go", "version", "-m", bundle / "Contents/MacOS/libmost.dylib").stdout
+
+
+def stored_schemas(bundle):
+    """Fingerprint fresh offline databases. The host never opens the user's data for this."""
+    with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
+        root = pathlib.Path(directory)
+        host = subprocess.Popen(
+            [bundle / "Contents/MacOS/mux-host", "--synthetic", root, "offline"],
+            stdout=subprocess.DEVNULL,
+        )
+        try:
+            deadline = time.monotonic() + 20
+            while True:
+                try:
+                    with socket.socket(socket.AF_UNIX) as client:
+                        client.settimeout(5)
+                        client.connect(str(root / "core.sock"))
+                        client.sendall(b'{"method":"desktop.stop"}\n')
+                        with client.makefile("rb") as response:
+                            if not json.loads(response.readline())["ok"]:
+                                raise RuntimeError("Offline Core would not stop")
+                    break
+                except (FileNotFoundError, ConnectionRefusedError):
+                    if time.monotonic() >= deadline or host.poll() is not None:
+                        raise RuntimeError("Offline Core would not start for schema verification")
+                    time.sleep(0.1)
+            if host.wait(timeout=15) != 0:
+                raise RuntimeError("Offline Core exited during schema verification")
+            fingerprints = {}
+            for name, version_sql in (
+                ("most.db", "SELECT version FROM most_version"),
+                ("graph.db", "SELECT value FROM g_meta WHERE key='version'"),
+            ):
+                path = root / "data" / name
+                if not path.is_file():
+                    fingerprints[name] = None
+                    continue
+                with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+                    if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                        raise RuntimeError(f"Offline {name} failed integrity verification")
+                    version = str(db.execute(version_sql).fetchone()[0])
+                    rows = db.execute(
+                        "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name"
+                    ).fetchall()
+                digest = hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+                fingerprints[name] = {"version": version, "digest": digest}
+        finally:
+            if host.poll() is None:
+                host.terminate()
+                host.wait(timeout=15)
+    dependencies = []
+    for line in core_build_info(bundle).splitlines():
+        fields = line.strip().split("\t")
+        if fields[0] == "dep" and len(fields) > 1 and fields[1] in SQLITE_MODULES:
+            dependencies.append(fields[1:])
+    return {"databases": fingerprints, "sqlite": sorted(dependencies)}
 
 
 def exchange(left, right):
@@ -174,9 +234,10 @@ class Updater:
             raise RuntimeError("The installed app does not match the verified baseline artifact")
         if read_json(self.staged):
             self.discard_stage()
+        schema = stored_schemas(artifact)
         git(repo, "update-ref", REF, ref)
         write_json(self.config, {"repo": str(repo), "fingerprint": fingerprint})
-        write_json(self.receipt, {"ref": ref, "digest": digest})
+        write_json(self.receipt, {"ref": ref, "digest": digest, "schema": schema})
         atomic_file(self.pending, (ref + "\n").encode())
         self.failed.unlink(missing_ok=True)
         script = self.state / "update-macos.py"
@@ -298,7 +359,7 @@ class Updater:
                 "/usr/bin/git", "-C", repo, "diff", "--quiet", installed["ref"], ref, "--", *MIGRATIONS, check=False,
             )
             if diff.returncode != 0:
-                raise RuntimeError("Migration or dependency change requires protected manual release and rebaseline")
+                raise RuntimeError("Migration definition change requires protected manual release and rebaseline")
             if bundle_hash(self.app) != installed["digest"]:
                 raise RuntimeError("The installed bundle changed outside the updater")
             self.slots.mkdir(mode=0o700, exist_ok=True)
@@ -311,8 +372,11 @@ class Updater:
                 # A partial copy from a failed attempt is private updater scratch.
                 if target.exists():
                     shutil.rmtree(target)
-                candidate = {"ref": ref, "digest": self.build(repo, ref, target)}
+                digest = self.build(repo, ref, target)
+                candidate = {"ref": ref, "digest": digest, "schema": stored_schemas(target)}
                 write_json(self.staged, candidate)
+            if candidate["schema"] != installed["schema"]:
+                raise RuntimeError("SQLite dependency or probed database schema changed; protected manual release required")
             if running():
                 return
             if bundle_hash(target) != candidate["digest"]:
@@ -328,7 +392,7 @@ class Updater:
                 return
             exchange(self.app, target)
             self.reconcile(journal)
-        except (OSError, RuntimeError, subprocess.CalledProcessError, ValueError) as error:
+        except (OSError, RuntimeError, subprocess.SubprocessError, sqlite3.Error, ValueError) as error:
             if not self.transaction.exists():
                 write_json(self.failed, {"ref": ref})
             self.record(f"Release {ref} held: {error}")
@@ -359,7 +423,7 @@ def main():
     except BlockingIOError:
         if args.action != "run":
             parser.exit(1, "A local update is in progress. Retry after it finishes.\n")
-    except (OSError, RuntimeError, subprocess.CalledProcessError, ValueError) as error:
+    except (OSError, RuntimeError, subprocess.SubprocessError, sqlite3.Error, ValueError) as error:
         parser.exit(1, f"mux update: {error}\n")
 
 
