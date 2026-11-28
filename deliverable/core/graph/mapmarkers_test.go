@@ -2,7 +2,9 @@ package graph
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
+	"time"
 )
 
 func TestMapMarkerPagesPrioritizeViewportAndRestartOnGenerationChange(t *testing.T) {
@@ -49,6 +51,58 @@ func TestMapMarkerViewportWrapAndExactPoint(t *testing.T) {
 	bounds.Exact = true
 	if bounds.contains(marker) {
 		t.Fatal("prioritization at street zoom should use the eligible exact point")
+	}
+}
+
+func TestMapReadsDuringVisibilityChange(t *testing.T) {
+	for _, read := range []string{"overview", "people search", "marker pages"} {
+		t.Run(read, func(t *testing.T) {
+			f := newFixture(t)
+			shown := f.person("Alice Example", "card", "androidcontacts/device/a")
+			hidden := f.person("Bob Example", "card", "androidcontacts/device/b")
+			f.ingest(
+				ContactCard{NativeID: "device/a", Addresses: []CardAddress{{City: "Lisbon", Country: "Portugal"}}},
+				ContactCard{NativeID: "device/b", Addresses: []CardAddress{{City: "Ottawa", Country: "Canada"}}},
+			)
+			if _, err := f.g.Map(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			changed := false
+			f.g.Now = func() time.Time {
+				if !changed {
+					changed = true
+					// The projection has captured its generation before reading discovery.
+					if err := f.g.HidePerson(f.ctx, hidden); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return f.now
+			}
+			var people map[string]MapPerson
+			switch read {
+			case "overview":
+				res, err := f.g.Map(f.ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				people = res.People
+			case "people search":
+				var err error
+				people, err = f.g.MapPeople(f.ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "marker pages":
+				page, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{})
+				if err != nil || !changed || !page.Restart || len(page.Markers) != 0 {
+					t.Fatalf("marker page must restart without stale data: %+v, %v", page, err)
+				}
+				return
+			}
+			if !changed || len(people) != 1 || people[strconv.FormatInt(shown, 10)].ID != shown {
+				t.Fatalf("expected only the person still visible: %+v", people)
+			}
+		})
 	}
 }
 

@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"sort"
@@ -111,7 +112,7 @@ type mapCache struct {
 
 // Map supplies the legacy full response, including bands and the unplaced list.
 func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
-	res, err := g.mapProjection(ctx, true, nil)
+	res, err := g.readMapProjection(ctx, true)
 	if err != nil || res.State != StateOn {
 		return res, err
 	}
@@ -122,11 +123,26 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 
 // MapPeople shares the marker projection with the Map's explicit person search.
 func (g *Graph) MapPeople(ctx context.Context) (map[string]MapPerson, error) {
-	res, err := g.mapProjection(ctx, false, nil)
+	res, err := g.readMapProjection(ctx, false)
 	if err != nil {
 		return nil, err
 	}
 	return res.People, nil
+}
+
+// A one-shot reader can accept a newer generation. Marker pages instead tell their caller to
+// restart traversal so cached and rebuilt pages never mix.
+func (g *Graph) readMapProjection(ctx context.Context, full bool) (*MapResult, error) {
+	const maxAttempts = 3
+	for attempt := 1; ; attempt++ {
+		res, err := g.mapProjection(ctx, full, nil)
+		if !errors.Is(err, errMapProjectionChanged) || attempt == maxAttempts {
+			return res, err
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
 }
 
 func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarkerBounds) (*MapResult, error) {
