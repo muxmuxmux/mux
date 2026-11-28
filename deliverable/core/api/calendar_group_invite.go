@@ -58,7 +58,8 @@ func (c *Core) calendarRoster(conv *store.Conversation) (*groupRoster, error) {
 	}
 	rows, err := c.Store.DB.QueryContext(c.ctx, `
 		SELECT st.state_key, st.content, COALESCE(i.display_name, ''), COALESCE(i.avatar, ''),
-			COALESCE(p.id, 0), COALESCE(p.is_self, 0)
+			COALESCE(p.id, 0), COALESCE(p.is_self, 0),
+			COALESCE(CASE WHEN json_valid(i.extra) THEN json_extract(i.extra, '$.handle') END, '')
 		FROM most_mx_state st LEFT JOIN most_identity i ON i.mxid = st.state_key AND i.network = ?
 		LEFT JOIN most_person p ON p.id = (
 			SELECT MIN(pi.person_id) FROM most_person_identity pi WHERE pi.identity_id = i.id HAVING COUNT(*) = 1)
@@ -72,7 +73,7 @@ func (c *Core) calendarRoster(conv *store.Conversation) (*groupRoster, error) {
 	for rows.Next() {
 		var key, raw string
 		var member groupRosterMember
-		if err := rows.Scan(&key, &raw, &member.Name, &member.Avatar, &member.Person, &member.selfLinked); err != nil {
+		if err := rows.Scan(&key, &raw, &member.Name, &member.Avatar, &member.Person, &member.selfLinked, &member.handle); err != nil {
 			return nil, err
 		}
 		if key == localmx.OwnerMXID.String() || key == localmx.BotMXID(conv.Network).String() {

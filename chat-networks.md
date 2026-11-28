@@ -59,6 +59,11 @@ them into the network's own action. Each one is sent only when the user taps it.
 - The UI offers an action only where the conversation's connector supports it: the core reads the
   connector's room features (`GetCapabilities` for the portal) and its optional interfaces, and
   passes them to the UI with the conversation (see [core-api.md](core-api.md)).
+- **People mentions** use the joined participants of the selected Slack, Discord, Telegram,
+  WhatsApp, Signal, Messenger, Instagram or LinkedIn conversation when its current room features
+  allow native user links. Only the explicitly selected person is mentioned. The picker uses
+  the exact sending account and saved membership. Text typed without a selection stays plain
+  text. A person who left the room or an unavailable sending account requires a fresh selection.
 - On a network that allows one reaction per person, a new reaction replaces the user's previous
   one; bridgev2 redacts the old reaction itself.
 - **Keep deleted messages** is local to this device. It applies to confirmed **Delete for everyone**
