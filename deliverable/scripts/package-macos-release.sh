@@ -35,49 +35,11 @@ temp=$(mktemp -d "${TMPDIR:-/tmp}/mux-release.XXXXXXXX")
 trap 'rm -rf "$temp"' EXIT
 app="$temp/mux.app"
 ditto "$built_app" "$app"
-source_info="$app/Contents/Info.plist"
-if /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$source_info" >/dev/null 2>&1; then
-    /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 13.0' "$source_info"
-else
-    /usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 13.0' "$source_info"
-fi
-launcher=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$source_info")
-entitlements="$root/mac/JvmSigningEntitlements.plist"
-sign=(/usr/bin/codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime --timestamp)
+"$root/scripts/sign-macos-developer-id.sh" "$app"
 notary=(--keychain-profile "$MUX_MACOS_NOTARY_PROFILE")
 if [[ -n ${MUX_MACOS_SIGNING_KEYCHAIN:-} ]]; then
-    sign+=(--keychain "$MUX_MACOS_SIGNING_KEYCHAIN")
     notary+=(--keychain "$MUX_MACOS_SIGNING_KEYCHAIN")
 fi
-
-# The Compose JVM loads JNI libraries extracted from its JARs and runs JIT code. Its launcher
-# alone receives those entitlements. The native host, cookie helper and other nested code
-# carry the base hardened runtime.
-while IFS= read -r -d '' item; do
-    if [[ "$item" == "$app/Contents/MacOS/$launcher" ]]; then
-        continue
-    fi
-    if [[ $(file -b "$item") == Mach-O* ]]; then
-        "${sign[@]}" "$item"
-    fi
-done < <(find "$app/Contents" -type f -print0)
-
-while IFS= read -r -d '' bundle; do
-    "${sign[@]}" "$bundle"
-done < <(find "$app/Contents" -depth -type d \( -name '*.app' -o -name '*.framework' -o -name '*.xpc' -o -name '*.bundle' \) -print0)
-"${sign[@]}" "$app/Contents/runtime"
-"${sign[@]}" --entitlements "$entitlements" "$app"
-
-inspect_signature() {
-    local bundle=$1 details
-    /usr/bin/codesign --verify --deep --strict "$bundle"
-    details=$(/usr/bin/codesign --display --verbose=4 "$bundle" 2>&1)
-    grep -Fxq 'Identifier=io.most.desktop' <<<"$details"
-    grep -Fq 'Authority=Developer ID Application:' <<<"$details"
-    grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<<"$details"
-    grep -Eq 'flags=.*runtime' <<<"$details"
-}
-inspect_signature "$app"
 python3 "$root/scripts/smoke-macos.py" "$app"
 
 ditto -c -k --keepParent "$app" "$temp/notary.zip"
@@ -103,7 +65,12 @@ mkdir -p "$out" "$temp/extracted"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$temp/$archive"
 ditto -x -k "$temp/$archive" "$temp/extracted"
 extracted="$temp/extracted/mux.app"
-inspect_signature "$extracted"
+/usr/bin/codesign --verify --deep --strict "$extracted"
+details=$(/usr/bin/codesign --display --verbose=4 "$extracted" 2>&1)
+grep -Fxq 'Identifier=io.most.desktop' <<<"$details"
+grep -Fq 'Authority=Developer ID Application:' <<<"$details"
+grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<<"$details"
+grep -Eq 'flags=.*runtime' <<<"$details"
 xcrun stapler validate "$extracted"
 if command -v syspolicy_check >/dev/null; then
     syspolicy_check distribution "$extracted"

@@ -113,10 +113,21 @@ It stages the verified bundle while mux is open and waits for both the app and i
 to exit before atomically swapping `/Applications/mux.app`. The previous verified bundle
 is kept in `/Applications/.mux-local-update/rollback.app`. App data and Keychain identifiers
 stay in place. Quit the app and pause the helper to apply a pending build.
-The local bundle uses ad hoc signing, so a changed helper can trigger a fresh Keychain
-approval prompt the next time mux opens. The updater leaves Keychain access and login
-item settings to the user. A stable signing identity requires a separately approved
-signing configuration.
+
+The local updater remembers the signing mode of a verified baseline. With Developer ID,
+each update must use the same team and satisfy the enrolled application and helper signing
+requirements. The updater looks up the signing identity in the Mac's Keychain and uses the same
+[signing script](deliverable/scripts/sign-macos-developer-id.sh) as the public package. Ad hoc
+baselines can continue using ad hoc builds.
+
+To switch a configured ad hoc installation, quit mux and pause the helper, then run
+`update-macos.py adopt-developer-id SIGNED_SHA /path/to/the/verified/mux.app` with the
+Developer ID–signed replacement. The updater checks the signed source and schema, swaps the
+verified bundle, updates its receipt, and keeps the previous bundle for rollback. The first
+launch under Developer ID may ask the user to allow **mux-host** to read the existing Keychain
+item. Select **Always Allow** for the verified app if macOS offers it. Later releases use the
+same signing requirement. The updater leaves the Keychain item, data, and login item settings
+to macOS and the user.
 
 A change to the Store or Graph migration definitions, the fresh offline schema, or the
 packaged SQLite dependency requires the manual release procedure. The operator takes a protected cold snapshot, rehearses the upgrade
