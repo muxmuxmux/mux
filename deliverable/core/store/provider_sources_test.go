@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -138,6 +139,37 @@ func TestProviderSourceBatchKeepsPriorSnapshotOnPartialAndRollback(t *testing.T)
 	}
 }
 
+func TestProviderSourceCursorCannotFollowRecreatedStream(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	const owner = "linkedin:recreated-fixture"
+	if err := s.UpsertAccount(ctx, &Account{ID: owner, Network: "linkedin", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	rows := []DirectoryEntry{
+		{Network: "linkedin", NativeID: "owner/recreated-fixture/alice", Name: "Alice Fixture", Relation: "connection"},
+		{Network: "linkedin", NativeID: "owner/recreated-fixture/bob", Name: "Bob Fixture", Relation: "connection"},
+	}
+	if _, err := s.ReplaceFileImport(ctx, owner, rows); err != nil {
+		t.Fatal(err)
+	}
+	query := knowledge.RecordQuery{AccountID: owner, Collection: LinkedInConnectionCollection, Limit: 1}
+	page, err := s.ProviderSourceRecords(ctx, query)
+	if err != nil || page.Revision != 1 || page.Next == "" {
+		t.Fatalf("first stream: %+v %v", page, err)
+	}
+	if _, err = s.ReplaceFileImport(ctx, owner, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ReplaceFileImport(ctx, owner, rows); err != nil {
+		t.Fatal(err)
+	}
+	query.After = page.Next
+	if _, err = s.ProviderSourceRecords(ctx, query); !errors.Is(err, knowledge.ErrSourceChanged) {
+		t.Fatalf("old cursor followed the recreated stream: %v", err)
+	}
+}
+
 func TestProviderSourceMigrationBackfillsKnownEvidence(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "before.db")+"?_foreign_keys=on")
@@ -181,6 +213,103 @@ func TestProviderSourceMigrationBackfillsKnownEvidence(t *testing.T) {
 	}
 	if err = db.QueryRow(`PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
 		t.Fatalf("database integrity: %q %v", integrity, err)
+	}
+}
+
+func TestProviderSourceMonthlyInstagramRetainsFieldEvidence(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	const owner = "instagram:fixture"
+	if err := s.UpsertAccount(ctx, &Account{ID: owner, Network: "instagram", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AcceptFileExport(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	alice := DirectoryEntry{Network: InstagramExportNetwork, NativeID: "owner/instagram-fixture/alice", Name: "Alice Fixture",
+		Relation: "following", Extra: map[string]string{"export_following_on": "2026-01-15", "export_url": "https://www.instagram.com/alice-example/"}}
+	bob := DirectoryEntry{Network: InstagramExportNetwork, NativeID: "owner/instagram-fixture/bob", Name: "Bob Fixture", Relation: "follower"}
+	if _, err := s.ReplaceFileImport(ctx, owner, []DirectoryEntry{alice, bob}); err != nil {
+		t.Fatal(err)
+	}
+	alice.Relation, alice.Extra = "follower", map[string]string{"export_followed_on": "2026-02-05"}
+	if _, err := s.MergeMetaFileImport(ctx, owner, []DirectoryEntry{alice}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE most_version SET version=46`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	query := knowledge.RecordQuery{AccountID: owner, Collection: InstagramRelationshipCollection}
+	page, err := s.ProviderSourceRecords(ctx, query)
+	if err != nil || page.Revision != 2 || len(page.Records) != 2 || page.Records[1].Revision != 1 {
+		t.Fatalf("monthly/replay removed an unseen person: %+v %v", page, err)
+	}
+	observed := map[string]int64{}
+	for _, fact := range page.Records[0].Facts {
+		observed[fact.Predicate] = fact.ObservedRevision
+	}
+	if observed["relationship.follows_you"] != 2 || observed["connection.followed_on"] != 2 ||
+		observed["relationship.you_follow"] != 1 || observed["connection.following_on"] != 1 || observed["contact.profile_url"] != 1 ||
+		!hasProviderFact(page.Records[0], "connection.following_on", "date", "2026-01-15") {
+		t.Fatalf("monthly import or migration replay lost or re-attributed field evidence: %+v", page.Records[0].Facts)
+	}
+	coverage, err := s.ProviderSourceCoverage(ctx, EverythingProfile, owner)
+	if err != nil || len(coverage) != 1 || coverage[0].Coverage != knowledge.Partial || coverage[0].Accepted != 1 || coverage[0].Records != 2 {
+		t.Fatalf("monthly coverage: %+v %v", coverage, err)
+	}
+	if _, err = s.MergeMetaFileImport(ctx, owner, []DirectoryEntry{}); err != nil {
+		t.Fatal(err)
+	}
+	if empty, err := s.ProviderSourceCoverage(ctx, EverythingProfile, owner); err != nil || len(empty) != 1 ||
+		empty[0].Revision != 3 || empty[0].Accepted != 0 || empty[0].Records != 2 {
+		t.Fatalf("empty monthly coverage: %+v %v", empty, err)
+	}
+	if _, err = s.ReplaceFileImport(ctx, owner, []DirectoryEntry{alice}); err != nil {
+		t.Fatal(err)
+	}
+	page, err = s.ProviderSourceRecords(ctx, query)
+	if err != nil || page.Revision != 4 || len(page.Records) != 1 || hasProviderFact(page.Records[0], "relationship.you_follow", "boolean", "true") {
+		t.Fatalf("full snapshot failed to replace prior directions: %+v %v", page, err)
+	}
+	if _, err = s.ReplaceFileImport(ctx, owner, nil); err != nil {
+		t.Fatal(err)
+	}
+	if page, err = s.ProviderSourceRecords(ctx, query); err != nil || len(page.Records) != 0 || page.Revision != 0 {
+		t.Fatalf("forgotten evidence remains: %+v %v", page, err)
+	}
+}
+
+func TestProviderSourceMigrationBackfillsMeta(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "before-meta.db")+"?_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := New(db)
+	if err = s.upgradeTo(ctx, 46); err != nil {
+		t.Fatal(err)
+	}
+	const owner = "messenger:legacy"
+	if err = s.UpsertAccount(ctx, &Account{ID: owner, Network: "messenger", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ImportIdentities(ctx, FileImportAccountID(owner), OriginDirectory, 1, []DirectoryEntry{{
+		Network: FacebookExportNetwork, NativeID: "owner/friend-fixture", Name: "Friend Fixture", Relation: "friend",
+		Extra: map[string]string{"export_date": "2026-02-20"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.ProviderSourceRecords(ctx, knowledge.RecordQuery{AccountID: owner, Collection: FacebookFriendCollection})
+	if err != nil || page.Revision != 1 || len(page.Records) != 1 ||
+		!hasProviderFact(page.Records[0], "connection.date", "date", "2026-02-20") {
+		t.Fatalf("legacy Meta evidence: %+v %v", page, err)
 	}
 }
 

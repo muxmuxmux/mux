@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 const (
@@ -99,6 +100,7 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 			return FileImportStatus{}, false, err
 		}
 	}
+	incoming := entries
 	if incremental {
 		if (network != "messenger" && network != "instagram") || status.ExportState == "" {
 			return FileImportStatus{}, false, errors.New("Accept export setup for this Facebook or Instagram account first")
@@ -142,8 +144,14 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		if importErr != nil {
 			return FileImportStatus{}, false, importErr
 		}
-		if network == "linkedin" && !forget {
-			if err = recordLinkedInConnections(ctx, tx, owner, entries, ids); err != nil {
+		if !forget {
+			switch network {
+			case "linkedin":
+				err = recordLinkedInConnections(ctx, tx, owner, entries, ids)
+			case "messenger", "instagram":
+				err = recordMetaArchive(ctx, tx, owner, network, incoming, ids, incremental)
+			}
+			if err != nil {
 				return FileImportStatus{}, false, err
 			}
 		}
@@ -159,10 +167,14 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		}
 	}
 	if forget {
-		if network == "linkedin" {
-			if err = forgetLinkedInProviderStreams(ctx, tx, owner); err != nil {
-				return FileImportStatus{}, false, err
-			}
+		switch network {
+		case "linkedin":
+			err = forgetLinkedInProviderStreams(ctx, tx, owner)
+		case "messenger", "instagram":
+			err = forgetMetaProviderStreams(ctx, tx, owner)
+		}
+		if err != nil {
+			return FileImportStatus{}, false, err
 		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM most_linkedin_archive WHERE account_id=?`, owner); err != nil {
 			return FileImportStatus{}, false, err
@@ -207,7 +219,7 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 }
 
 func mergeInstagramFileRelations(ctx context.Context, tx *sql.Tx, owner string, entries []DirectoryEntry) ([]DirectoryEntry, error) {
-	merged := append([]DirectoryEntry(nil), entries...)
+	merged := slices.Clone(entries)
 	for i := range merged {
 		e := &merged[i]
 		if e.Relation == "mutual_follow" {

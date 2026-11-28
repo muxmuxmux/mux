@@ -33,9 +33,10 @@ type Batch struct {
 
 // A Fact's source is its enclosing Record. The source does not infer identity matches.
 type Fact struct {
-	Predicate string `json:"predicate"`
-	ValueType string `json:"value_type"`
-	Value     string `json:"value"`
+	Predicate        string `json:"predicate"`
+	ValueType        string `json:"value_type"`
+	Value            string `json:"value"`
+	ObservedRevision int64  `json:"observed_revision,omitempty"`
 }
 
 type Record struct {

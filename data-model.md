@@ -110,7 +110,9 @@ send are separate. Existing identity keys, merge decisions and send routes keep 
 
 A batch commits its records, facts, revision and any cursor in one Store transaction. A complete
 collection replaces the previous snapshot. Partial or incremental input updates only the records
-it covers. A missing collection leaves its previous revision and evidence in place. An identical
+and fields it covers. A previously captured field retains the revision that observed it if a
+partial update leaves it out. A missing collection leaves its previous revision and evidence in
+place. An identical
 LinkedIn archive receipt does not advance a revision. Forgetting an import removes its streams and
 facts while leaving independent conversations intact.
 

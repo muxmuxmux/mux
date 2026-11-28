@@ -2,7 +2,8 @@ package store
 
 const providerSourceSchema = `
 CREATE TABLE IF NOT EXISTS most_provider_stream (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
+    epoch TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
     account_id TEXT NOT NULL REFERENCES most_account(id) ON DELETE CASCADE,
     collection TEXT NOT NULL,
     scope TEXT NOT NULL DEFAULT '',
