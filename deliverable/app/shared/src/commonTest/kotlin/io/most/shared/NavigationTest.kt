@@ -28,6 +28,36 @@ import kotlin.test.assertTrue
 
 class NavigationTest {
     @Test
+    fun conversationBackIsRedundantOnlyBesideTheHub() {
+        assertTrue(showConversationBack(false, Screen.Hub))
+        assertEquals(false, showConversationBack(true, Screen.Hub))
+        assertTrue(showConversationBack(true, Screen.Person(7)))
+        assertTrue(showConversationBack(true, null))
+    }
+
+    @Test
+    fun choosingAnotherConversationBesideTheHubReplacesOnlyTheDetailStack() {
+        val channel = Screen.Channel(4, "Alice")
+        val split = BackStack(Screen.Hub, Screen.Person(7), Screen.Profile(7))
+        split.openHubConversation(channel, split = true)
+        assertEquals(listOf(Screen.Hub, channel), split.screens)
+        assertTrue(split.pop())
+        assertEquals(Screen.Hub, split.top.screen)
+        val narrow = BackStack(Screen.Hub, Screen.Person(7))
+        narrow.openHubConversation(channel, split = false)
+        assertEquals(listOf(Screen.Hub, Screen.Person(7), channel), narrow.screens)
+    }
+
+    @Test
+    fun desktopRailClampsToProtectTheInboxAndCanCollapse() {
+        assertEquals(80.dp, desktopRailWidth(200.dp, 300.dp))
+        assertEquals(200.dp, desktopRailWidth(200.dp, 480.dp))
+        assertEquals(220.dp, desktopRailWidth(500.dp, 650.dp))
+        assertEquals(0.dp, settledDesktopRailWidth(20.dp, 380.dp))
+        assertEquals(RailWidth, settledDesktopRailWidth(35.dp, 380.dp))
+    }
+
+    @Test
     fun wideNavigationFitsBothPanes() {
         assertNull(hubPaneWidth(390.dp))
         assertNull(hubPaneWidth(659.dp))

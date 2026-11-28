@@ -354,6 +354,7 @@ fun HubRailLayout(
     labelsWidth: Dp = railWidth,
     /** Widens the editor without changing the remembered labels stage. */
     onDismissRailEditor: (() -> Unit)? = null,
+    resizeHandle: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -389,7 +390,7 @@ fun HubRailLayout(
         if (!permanent) state.animateTo(scope, stage != RailStage.Closed, v)
         l.animateTo(scope, stage == RailStage.Labels, v)
     }
-    val gestures = if (editingRail) Modifier else Modifier.pointerInput(state, widthPx, permanent, pass, swipeEnabled, drawer, extraPx) {
+    val gestures = if (editingRail || resizeHandle != null) Modifier else Modifier.pointerInput(state, widthPx, permanent, pass, swipeEnabled, drawer, extraPx) {
         val tracker = VelocityTracker()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
@@ -472,9 +473,10 @@ fun HubRailLayout(
             })
     }
     Layout(
-        contents = listOf(rail, content, indicator, scrim),
+        contents = listOf(rail, content, indicator, scrim, { if (resizeHandle != null) resizeHandle() }),
         modifier = gestures.clipToBounds(),
-    ) { (railMeasurables, contentMeasurables, indicatorMeasurables, scrimMeasurables), constraints ->
+    ) { measurables, constraints ->
+        val (railMeasurables, contentMeasurables, indicatorMeasurables, scrimMeasurables, handleMeasurables) = measurables
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         val railPx = widthPx.roundToInt().coerceAtMost(w)
@@ -490,7 +492,11 @@ fun HubRailLayout(
         val scrimPlaceables = if (drawnPx > railPx && offset > 0) scrimMeasurables.map {
             it.measure(Constraints(w - offset, w - offset, fixedH.minHeight, fixedH.maxHeight))
         } else emptyList()
-        val contentW = (w - offset).coerceAtLeast(0)
+        val handleWidth = if (resizeHandle == null) 0 else RailResizeHandleWidth.roundToPx()
+        val handlePlaceables = handleMeasurables.map {
+            it.measure(Constraints(handleWidth, handleWidth, fixedH.minHeight, fixedH.maxHeight))
+        }
+        val contentW = (w - offset - handleWidth).coerceAtLeast(0)
         val contentPlaceables = contentMeasurables.map {
             it.measure(Constraints(contentW, contentW, fixedH.minHeight, fixedH.maxHeight))
         }
@@ -499,7 +505,8 @@ fun HubRailLayout(
         } else emptyList()
         layout(w, h) {
             // The profile pull slides the hub (not the rail) left without re-measuring it.
-            contentPlaceables.forEach { it.placeRelative(offset - pull, 0) }
+            contentPlaceables.forEach { it.placeRelative(offset + handleWidth - pull, 0) }
+            handlePlaceables.forEach { it.placeRelative(offset, 0) }
             indicatorPlaceables.forEach { it.placeRelative(w - pull, 0) }
             scrimPlaceables.forEach { it.placeRelative(offset, 0) }
             // Drawn last: at labels the drawer slides over the hub.

@@ -362,7 +362,7 @@ fun PersonScreen(
                     }
                 }
             },
-            navigationIcon = { BackIconButton(onBack) },
+            navigationIcon = { if (LocalConversationBackVisible.current) BackIconButton(onBack) },
             actions = {
                 if (p != null) {
                     // Open in <Network>, one per network the person is on (views.md "Open in app"); the

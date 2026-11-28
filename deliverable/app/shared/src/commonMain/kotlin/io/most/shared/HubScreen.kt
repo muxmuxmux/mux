@@ -340,6 +340,8 @@ fun HubScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // A wide window shows the rail permanently (views.md "Channel rail").
     val wide = LocalPersistentHubRail.current || maxWidth >= 600.dp
+    val desktopRail = if (wide && platformCapabilities.resizableRail) rememberDesktopRail(maxWidth) else null
+    val resizingRail = desktopRail?.takeUnless { chrome.railEdit.editing }
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
     val searchClosable = session.searching || (!photos && !calendar && !scheduled && search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
@@ -381,7 +383,7 @@ fun HubScreen(
     // closes the rail (views.md "Channel rail").
     val hubBackAction = hubBack(session.searching, searchClosable, channel,
         parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing,
-        drawer = chrome.railLabels.open && (wide || rail.open))
+        drawer = resizingRail == null && chrome.railLabels.open && (wide || rail.open))
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
             HubBack.ExitEdit -> chrome.railEdit = RailEdit()
@@ -399,7 +401,7 @@ fun HubScreen(
     }
     // Back ends selection first (views.md "Multi-select").
     PlatformBackHandler(enabled = selection.active) { selection = HubSelection.None }
-    HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
+    HubRailLayout(rail, permanent = wide, railWidth = resizingRail?.width ?: RailWidth, rail = {
         ChannelRail(
             channels = railMembers,
             selected = channel,
@@ -428,9 +430,10 @@ fun HubScreen(
             expanded = chrome.railExpanded,
             onExpanded = { chrome.saveRailExpanded(it) },
             onNewLabel = { leaveSearchFor(onLabels) },
-            labelFraction = chrome.railLabels.fraction,
+            labelFraction = resizingRail?.labels ?: chrome.railLabels.fraction,
         )
-    }, profileSwipe = profileSwipe, labels = chrome.railLabels,
+    }, profileSwipe = profileSwipe, labels = chrome.railLabels.takeIf { resizingRail == null },
+        resizeHandle = resizingRail?.let { state -> { DesktopRailHandle(state) } },
         labelsWidth = if (chrome.railEdit.editing) 264.dp else railLabelsWidth(maxWidth),
         onDismissRailEditor = if (chrome.railEdit.editing) ({ chrome.railEdit = RailEdit() }) else null,
     ) {
