@@ -742,57 +742,50 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		search := c.people.Search
-		if p.ForMerge {
-			search = c.people.SearchForMerge
-		}
-		res, err := search(ctx, p.Query, p.Limit)
-		if err == nil && p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
-			var persons map[int64]bool
-			if _, persons, err = c.Store.ProfileScope(ctx, p.ProfileID); err == nil {
-				var accounts map[string]bool
-				if p.NewChat {
-					accounts, _, err = c.reads.ProfileAccounts(ctx, p.ProfileID)
+		scoped := p.ProfileID != "" && p.ProfileID != store.EverythingProfile
+		var persons map[int64]bool
+		var accounts map[string]bool
+		if scoped {
+			_, persons, err = c.Store.ProfileScope(ctx, p.ProfileID)
+			if err != nil {
+				return nil, ok, err
+			}
+			if p.NewChat {
+				accounts, _, err = c.reads.ProfileAccounts(ctx, p.ProfileID)
+				if err != nil {
+					return nil, ok, err
+				}
+				if p.ProfileID != store.GlobalProfile {
+					profile, err := c.reads.GetProfile(ctx, p.ProfileID)
 					if err != nil {
 						return nil, ok, err
 					}
-					if p.ProfileID != store.GlobalProfile {
-						profile, err := c.reads.GetProfile(ctx, p.ProfileID)
-						if err != nil {
-							return nil, ok, err
-						}
-						if profile == nil {
-							return []*people.PersonSummary{}, ok, nil
-						}
+					if profile == nil {
+						return []*people.PersonSummary{}, ok, nil
 					}
 				}
-				kept := res[:0]
-				for _, ps := range res {
-					if persons[ps.ID] || p.NewChat && visibleDirectPerson(ps, persons, accounts) {
-						kept = append(kept, ps)
-					} else if p.NewChat {
-						phones, err := c.chatPhoneRecipients(ctx, p.ProfileID, ps)
-						if err != nil {
-							return nil, ok, err
-						}
-						if len(phones) != 0 {
-							kept = append(kept, ps)
-						}
-					}
-				}
-				res = kept
 			}
 		}
-		if p.Contacts && err == nil {
-			kept := res[:0]
-			for _, ps := range res {
-				// Nor the user's own persons (people.md "Marking yourself").
-				if !c.people.IsMarketplaceOnly(ps) && !ps.IsSelf {
-					kept = append(kept, ps)
+		var eligible func(*people.PersonSummary) (bool, error)
+		if scoped || p.Contacts {
+			eligible = func(ps *people.PersonSummary) (bool, error) {
+				if p.Contacts && (ps.IsSelf || c.people.IsMarketplaceOnly(ps)) {
+					return false, nil
 				}
+				if !scoped || persons[ps.ID] {
+					return true, nil
+				}
+				if !p.NewChat {
+					return false, nil
+				}
+				if visibleDirectPerson(ps, persons, accounts) {
+					return true, nil
+				}
+				phones, err := c.chatPhoneRecipients(ctx, p.ProfileID, ps)
+				return len(phones) != 0, err
 			}
-			res = kept
 		}
+		res, err := c.people.SearchFiltered(ctx, p.Query, p.Limit, p.ForMerge, eligible)
 		if res == nil && err == nil {
 			res = []*people.PersonSummary{}
 		}

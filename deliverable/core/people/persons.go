@@ -3,6 +3,7 @@ package people
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -238,20 +239,24 @@ func digitsOf(s string) string {
 // Search finds persons by name, phone, email or network handle across all networks (people.md),
 // most recently active first.
 func (e *Engine) Search(ctx context.Context, query string, limit int) ([]*PersonSummary, error) {
-	return e.search(ctx, query, limit, false)
+	return e.SearchFiltered(ctx, query, limit, false, nil)
 }
 
 // SearchForMerge searches contacts and synced identities without including cached live results.
 func (e *Engine) SearchForMerge(ctx context.Context, query string, limit int) ([]*PersonSummary, error) {
-	return e.search(ctx, query, limit, true)
+	return e.SearchFiltered(ctx, query, limit, true, nil)
 }
 
-func (e *Engine) search(ctx context.Context, query string, limit int, forMerge bool) ([]*PersonSummary, error) {
+// SearchFiltered applies caller eligibility before capping results.
+func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, forMerge bool, include func(*PersonSummary) (bool, error)) ([]*PersonSummary, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	q := fold(query)
 	qDigits := digitsOf(query)
+	if q == "" && include != nil {
+		return e.browseFiltered(ctx, limit, forMerge, include)
+	}
 	ids, err := e.searchCandidates(ctx, query, limit)
 	if err != nil {
 		return nil, err
@@ -262,19 +267,89 @@ func (e *Engine) search(ctx context.Context, query string, limit int, forMerge b
 	}
 	var out []*PersonSummary
 	for _, p := range all {
-		if forMerge {
-			p = mergeSearchSummary(p)
-		}
-		if len(p.Identities) == 0 {
-			continue
-		}
-		if q == "" || matches(p, q, qDigits) {
+		p = searchSummary(p, forMerge)
+		if p != nil && (q == "" || matches(p, q, qDigits)) {
 			out = append(out, p)
 		}
 	}
 	SortPeople(out, q)
+	if include != nil {
+		return eligibleSearchRows(out, limit, include)
+	}
 	if len(out) > limit {
 		out = out[:limit]
+	}
+	return out, nil
+}
+
+func searchSummary(p *PersonSummary, forMerge bool) *PersonSummary {
+	if p != nil && forMerge {
+		p = mergeSearchSummary(p)
+	}
+	if p == nil || len(p.Identities) == 0 {
+		return nil
+	}
+	return p
+}
+
+func eligibleSearchRows(rows []*PersonSummary, limit int, include func(*PersonSummary) (bool, error)) ([]*PersonSummary, error) {
+	kept := rows[:0]
+	for _, person := range rows {
+		allowed, err := include(person)
+		if err != nil {
+			return nil, err
+		}
+		if allowed {
+			kept = append(kept, person)
+			if len(kept) == limit {
+				break
+			}
+		}
+	}
+	return kept, nil
+}
+
+func (e *Engine) browseFiltered(ctx context.Context, limit int, forMerge bool, include func(*PersonSummary) (bool, error)) ([]*PersonSummary, error) {
+	// Match SortPeople for engaged people and cards with an empty query, then hydrate in batches.
+	rows, err := e.s.DB.QueryContext(ctx, `SELECT p.id FROM most_person p WHERE p.tier <> 'directory'
+		ORDER BY (p.tier = 'card'),
+			COALESCE((SELECT MAX(c.last_activity_ts) FROM most_conversation c WHERE c.thread_person_id = p.id), 0) DESC,
+			p.display_name COLLATE BINARY, p.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []*PersonSummary
+	for chunk := range slices.Chunk(ids, 128) {
+		people, err := e.loadSummaries(ctx, chunk)
+		if err != nil {
+			return nil, err
+		}
+		candidates := make([]*PersonSummary, 0, len(chunk))
+		for _, id := range chunk {
+			if person := searchSummary(people[id], forMerge); person != nil {
+				candidates = append(candidates, person)
+			}
+		}
+		kept, err := eligibleSearchRows(candidates, limit-len(out), include)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, kept...)
+		if len(out) == limit {
+			break
+		}
 	}
 	return out, nil
 }
@@ -480,6 +555,9 @@ func matches(p *PersonSummary, q, qDigits string) bool {
 	}
 	for _, ii := range p.Identities {
 		if strings.Contains(fold(ii.DisplayName), q) || strings.Contains(strings.ToLower(ii.NativeID), q) {
+			return true
+		}
+		if strings.Contains(fold(ii.Username), q) {
 			return true
 		}
 		for _, e := range ii.Emails {
