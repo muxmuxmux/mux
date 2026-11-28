@@ -171,6 +171,7 @@ fun AccountSettingsScreen(
                 Text(if (accounts.isEmpty()) "Loading…" else "This account is no longer on this device.")
                 return@Column
             }
+            if (acc.network == "macphotos") ApplePhotosAccountSection(api, nativeState)
             val health = accountHealth(acc)
             AccountHistoryControls(api, acc)
 

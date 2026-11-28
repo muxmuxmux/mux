@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import java.util.prefs.Preferences
 
-private val macSources = setOf("maccontacts", "maccalendar", "imessage")
+private val macSources = setOf("maccontacts", "maccalendar", "imessage", "macphotos")
 
 internal class MacSystemSources(
     private val core: CoreClient, private val preferences: Preferences, private val scope: CoroutineScope,
@@ -63,6 +63,15 @@ internal class MacSystemSources(
         preferences.remove("system-source-$source")
         lock.withLock {
             SystemSourcesHook.states.value -= source
+            if (source == "macphotos") {
+                try {
+                    core.call("desktop.photos.stop")
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // The next helper start has no enabled Photos reader.
+                }
+            }
             if (source == "maccalendar") CalendarHook.access.value = CalendarAccess.Unavailable
         }
     }

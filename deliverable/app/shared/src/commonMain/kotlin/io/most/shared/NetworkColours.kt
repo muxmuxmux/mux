@@ -159,6 +159,7 @@ fun networkColours(network: String): NetworkColours? {
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))
         // Google Photos: its pinwheel's yellow.
         "gphotos" -> NetworkColours(Color(0xFFFBBC04))
+        "macphotos" -> NetworkColours(Color(0xFF8664CF))
         // Tracking has no brand: a parcel's cardboard brown.
         TrackingNetwork -> NetworkColours(Color(0xFF8D6E63))
         "androidcalendar", "maccalendar", "gcal" -> NetworkColours(Color(0xFF4285F4))

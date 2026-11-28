@@ -198,6 +198,7 @@ fun sourceLabel(source: String): String? = when (source) {
     "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
     // The names people were given in Google Photos, from a Takeout export (people.md).
     "gphotos" -> "Google Photos"
+    "macphotos" -> "Apple Photos"
     "fbexport" -> "Facebook"
     "igexport" -> "Instagram"
     "linkedinexport" -> "LinkedIn"

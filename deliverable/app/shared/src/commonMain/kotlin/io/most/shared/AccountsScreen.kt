@@ -150,7 +150,7 @@ fun AccountsScreen(
     }
     val nativeStates by SystemSourcesHook.states.collectAsState()
     val systemSetup = SystemSourcesHook.sync.takeIf { platformCapabilities.macSystemSources }
-    val nativeNetworks = if (systemSetup == null) emptySet() else setOf("maccontacts", "maccalendar", "imessage")
+    val nativeNetworks = if (systemSetup == null) emptySet() else setOf("maccontacts", "maccalendar", "imessage", "macphotos")
     val sourceSetup = buildMap<String, () -> Unit> {
         if (BitchatHook.requestPermissions != null) put("bitchat") { addingBitchat = true }
         if (LocalSendHook.available) put("localsend") { addingLocalSend = true }
@@ -194,7 +194,7 @@ fun AccountsScreen(
                 val importNetwork = fileImportNetwork(acc.network)
                 if (!legacyImport) item(key = "acct:${acc.id}") {
                     val state = nativeStates[acc.network]
-                    val retry = if (state != null && !systemSourceBusy(state) && state !in setOf("ready", "catching_up")) {
+                    val retry = if (state != null && !systemSourceBusy(state) && state !in setOf("ready", "limited", "catching_up")) {
                         systemSetup?.let { setup -> AccountFix("Retry") { setup(acc.network) } }
                     } else null
                     AccountListRow(acc, if (state == null) fixFor(acc, netById[acc.network]) else retry,
@@ -313,7 +313,7 @@ private fun AccountListRow(acc: Account, fix: AccountFix?, nativeState: String?,
                 val level = when {
                     nativeState == null -> health.level
                     systemSourceBusy(nativeState) -> HealthLevel.Busy
-                    nativeState in setOf("ready", "catching_up") -> HealthLevel.Good
+                    nativeState in setOf("ready", "limited", "catching_up") -> HealthLevel.Good
                     else -> HealthLevel.Bad
                 }
                 level.takeIf { it == HealthLevel.Bad || it == HealthLevel.Busy }?.let {

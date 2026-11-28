@@ -8,5 +8,7 @@
     <string>Read your system calendars in mux when you enable Calendar.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Read your system calendars in mux when you enable Calendar. Mux leaves editing to Calendar.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Show Apple Photos and their local previews in mux when you enable Apple Photos.</string>
 </dict>
 </plist>
