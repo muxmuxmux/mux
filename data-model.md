@@ -74,7 +74,12 @@ A contact card is an identity on a contacts network: `androidcontacts` (P1) or
   [people.md](people.md#connect-codes)).
 - Provider file imports are directory identities scoped to the owner of the export. They keep
   dates and profile fields on the imported identity, with the import as their source (see
-  [Data exports](data-exports.md)).
+  [Data exports](data-exports.md)). A LinkedIn import stores receipts under its exact account.
+  A receipt can record an opaque digest of a verified provider archive identity, and it also
+  records a digest of the exact supported CSV contents. It is written with the successful
+  import, so a ready archive whose provider receipt exists can be skipped before downloading
+  and a repeated file with identical supported contents can be skipped on import. Forgetting
+  the import or removing the account clears its receipts.
 
 ### Identity sources
 

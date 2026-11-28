@@ -1,0 +1,156 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// FileExportState describes a guided import the owner already accepted.
+type FileExportState string
+
+const (
+	FileExportWaiting  FileExportState = "waiting"
+	FileExportComplete FileExportState = "complete"
+	FileExportSignIn   FileExportState = "sign_in"
+	FileExportError    FileExportState = "error"
+)
+
+type FileExportFolderIssue string
+
+const (
+	FileExportFolderUnreadable FileExportFolderIssue = "unreadable"
+	FileExportFolderAccess     FileExportFolderIssue = "access"
+)
+
+type FileExportAccount struct {
+	AccountID   string                `json:"account_id"`
+	Network     string                `json:"network"`
+	State       FileExportState       `json:"-"`
+	Issue       FileExportState       `json:"-"`
+	FolderIssue FileExportFolderIssue `json:"-"`
+}
+
+// AcceptFileExport saves the user's final acceptance for the exact connected account.
+func (s *Store) AcceptFileExport(ctx context.Context, owner string) (FileImportStatus, error) {
+	return s.setFileExportState(ctx, owner, FileExportWaiting, "", true)
+}
+
+// SetFileExportState records progress or a recovery issue without accepting a setup.
+func (s *Store) SetFileExportState(ctx context.Context, owner string, state FileExportState, archiveKey string) (FileImportStatus, error) {
+	switch state {
+	case FileExportWaiting, FileExportSignIn, FileExportError, FileExportComplete:
+		return s.setFileExportState(ctx, owner, state, archiveKey, false)
+	default:
+		return FileImportStatus{}, errors.New("Invalid export state")
+	}
+}
+
+func (s *Store) setFileExportState(ctx context.Context, owner string, state FileExportState, archiveKey string, accept bool) (FileImportStatus, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return FileImportStatus{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	network, err := fileExportOwnerNetwork(ctx, tx, owner)
+	if err != nil {
+		return FileImportStatus{}, err
+	}
+	importID := FileImportAccountID(owner)
+	status, err := loadFileImportStatus(ctx, tx, importID)
+	if err != nil {
+		return FileImportStatus{}, err
+	}
+	previous := status
+	switch state {
+	case FileExportSignIn, FileExportError:
+		status.ExportIssue = state
+	default:
+		if !accept && status.ExportState == "" {
+			return FileImportStatus{}, errors.New("Accept export setup for this account first")
+		}
+		if state == FileExportComplete {
+			if network != "linkedin" || !validLinkedInDigest(archiveKey) {
+				return FileImportStatus{}, errors.New("Select a verified imported LinkedIn archive")
+			}
+			imported, err := linkedInArchiveImported(ctx, tx, importID, archiveKey)
+			if err != nil {
+				return FileImportStatus{}, err
+			}
+			if !imported {
+				return FileImportStatus{}, errors.New("This LinkedIn archive has not been imported for the account")
+			}
+		}
+		status.ExportState, status.ExportIssue = state, ""
+	}
+	if status != previous {
+		if err = writeFileImportStatus(ctx, tx, importID, status); err != nil {
+			return FileImportStatus{}, err
+		}
+	}
+	return status, tx.Commit()
+}
+
+func (s *Store) SetFileExportFolderIssue(ctx context.Context, owner string, issue FileExportFolderIssue) (FileImportStatus, bool, error) {
+	if issue != "" && issue != FileExportFolderUnreadable && issue != FileExportFolderAccess {
+		return FileImportStatus{}, false, errors.New("Invalid export folder issue")
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return FileImportStatus{}, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = fileExportOwnerNetwork(ctx, tx, owner); err != nil {
+		return FileImportStatus{}, false, err
+	}
+	id := FileImportAccountID(owner)
+	status, err := loadFileImportStatus(ctx, tx, id)
+	if err != nil || status.FolderIssue == issue {
+		return status, false, err
+	}
+	status.FolderIssue = issue
+	if err = writeFileImportStatus(ctx, tx, id, status); err != nil {
+		return FileImportStatus{}, false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return FileImportStatus{}, false, err
+	}
+	return status, true, nil
+}
+
+func fileExportOwnerNetwork(ctx context.Context, tx *sql.Tx, owner string) (string, error) {
+	var network string
+	err := tx.QueryRowContext(ctx, `SELECT network FROM most_account WHERE id = ? AND network IN ('linkedin', 'messenger', 'instagram')`,
+		owner).Scan(&network)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errors.New("Pick a connected account for this export")
+	}
+	return network, err
+}
+
+// ActiveFileExports returns accepted waiting setups and recovery issues.
+func (s *Store) ActiveFileExports(ctx context.Context) ([]FileExportAccount, error) {
+	rows, err := s.queryer().QueryContext(ctx, `SELECT a.id, a.network,
+		COALESCE(json_extract(f.value, '$.export_state'), ''),
+		COALESCE(json_extract(f.value, '$.export_issue'), ''),
+		COALESCE(json_extract(f.value, '$.folder_issue'), '')
+		FROM most_account a JOIN most_source_state f ON f.account_id = 'file-import/' || a.id
+		WHERE a.network IN ('linkedin', 'messenger', 'instagram') AND f.key = 'file_import'
+		AND (json_extract(f.value, '$.export_state') = ? OR json_extract(f.value, '$.export_issue') IN (?, ?)
+			OR json_extract(f.value, '$.folder_issue') IN (?, ?))
+		ORDER BY a.id`,
+		FileExportWaiting, FileExportSignIn, FileExportError, FileExportFolderUnreadable, FileExportFolderAccess)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FileExportAccount{}
+	for rows.Next() {
+		var a FileExportAccount
+		if err = rows.Scan(&a.AccountID, &a.Network, &a.State, &a.Issue, &a.FolderIssue); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}

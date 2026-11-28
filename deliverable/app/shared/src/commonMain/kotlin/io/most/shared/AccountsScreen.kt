@@ -104,6 +104,7 @@ fun AccountsScreen(
             "contacts" -> PhoneContactsHook.request?.let { r -> AccountFix(label) { r() } }
             "relogin" -> if (net != null && net.flows.isNotEmpty()) AccountFix(label) { adding = net } else null
             "reconnect" -> AccountFix(label) { reconnect(acc) }
+            "account_export" -> AccountFix(label) { importAccountId = acc.id }
             // Google Photos: the browser at Google's sign-in for the stored account (google-photos.md).
             "gphotos_sign_in" -> if (GPhotosHook.openExport != null) AccountFix(label) {
                 scope.launch {

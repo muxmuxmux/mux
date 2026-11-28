@@ -12,7 +12,7 @@ import (
 	"most/core/store"
 )
 
-func (c *Core) importLinkedInArchive(owner string, file io.ReadSeeker) (store.FileImportStatus, error) {
+func (c *Core) importLinkedInArchive(owner string, file io.ReadSeeker, archiveKey string, keepWaiting bool) (store.FileImportStatus, error) {
 	archive, err := fileimport.ReadLinkedInArchive(file)
 	if err != nil {
 		return store.FileImportStatus{}, errors.New("Couldn't read this export. Pick the LinkedIn ZIP or Connections.csv")
@@ -28,8 +28,9 @@ func (c *Core) importLinkedInArchive(owner string, file io.ReadSeeker) (store.Fi
 			return store.FileImportStatus{}, err
 		}
 	}
-	status, err := c.Store.ReplaceLinkedInArchive(c.ctx, owner, entries, archive.History, matches)
-	if err == nil {
+	status, changed, err := c.Store.ReplaceLinkedInArchive(c.ctx, owner, entries, archive.History, matches,
+		store.LinkedInArchiveReceipt{ArchiveKey: archiveKey, ContentHash: archive.ContentHash, KeepWaiting: keepWaiting})
+	if err == nil && changed {
 		c.fileImportChanged(owner)
 	}
 	return status, err

@@ -2,11 +2,13 @@ package io.most.app
 
 import java.net.URI
 import io.most.shared.PageControl
+import io.most.shared.PageDateInput
 import io.most.shared.PageSnapshot
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** A provider's reviewed browser destinations and the template's confirmation evidence. */
 internal class ExportBrowserPolicy(
@@ -45,12 +47,22 @@ function account(prefix){var candidates=Array.from(document.querySelectorAll('[a
 var r=e.getBoundingClientRect(),label=e.getAttribute('aria-label')||'';
 return r.width>0&&r.height>0&&label.trim().toLowerCase().startsWith(prefix.toLowerCase());});
 return candidates.length===1?(candidates[0].getAttribute('aria-label')||''):'';}
+function dialogOpen(){return Array.from(document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true]')).some(function(e){
+var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility==='visible'&&!e.closest('[aria-hidden=true]');});}
+function dateLabel(e){return (name(e)||'').replace(/\s+/g,' ').trim();}
+function dateInputs(){return Array.from(document.querySelectorAll('input[type=date],input[type=text],input:not([type])')).filter(function(e){
+var r=e.getBoundingClientRect(),label=dateLabel(e);return (label==='Start date'||label==='End date')&&
+    r.width>0&&r.height>0&&getComputedStyle(e).visibility==='visible'&&
+    !e.disabled&&!e.readOnly&&!e.closest('[inert],[aria-hidden=true]');});}
+function describeDate(e,i){return {i:i,label:dateLabel(e),value:e.value,type:e.type};}
+function findDate(w){var list=dateInputs(),e=list[w.i];if(!e)return null;var a=describeDate(e,w.i);
+return a.type===w.type&&a.label===w.label&&a.value===w.value&&list.filter(function(x){return dateLabel(x)===w.label;}).length===1?e:null;}
 """
     fun accountScript(policy: ExportBrowserPolicy): String =
         "(function(){try{$controls return account(${JsonPrimitive(policy.accountLabelPrefix)});}catch(e){return '';}})()"
 
     fun snapshotScript(policy: ExportBrowserPolicy): String = """(function(){try{$controls
-return JSON.stringify({url:location.href,account:account(${JsonPrimitive(policy.accountLabelPrefix)}),text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe)});
+return JSON.stringify({url:location.href,account:account(${JsonPrimitive(policy.accountLabelPrefix)}),text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe),dialog_open:dialogOpen(),date_inputs:dateInputs().map(describeDate)});
 }catch(e){return '{}';}})()"""
 
     fun clickScript(
@@ -59,6 +71,10 @@ return JSON.stringify({url:location.href,account:account(${JsonPrimitive(policy.
         expected: PageControl,
         requiredLines: Set<String> = emptySet(),
         allowSubmit: Boolean = true,
+        requireNoDialog: Boolean = false,
+        requiredControl: PageControl? = null,
+        exactPage: Boolean = false,
+        requiredDates: List<PageDateInput> = emptyList(),
     ): String {
         val check = buildJsonObject {
             put("url", page.url)
@@ -70,17 +86,68 @@ return JSON.stringify({url:location.href,account:account(${JsonPrimitive(policy.
             expected.checked?.let { put("checked", it) }
             put("lines", JsonArray(requiredLines.map(::JsonPrimitive)))
             put("allowSubmit", allowSubmit)
+            put("requireNoDialog", requireNoDialog)
+            if (exactPage) put("body", page.text)
+            put("dates", JsonArray(requiredDates.map { dateEvidence(it) }))
+            requiredControl?.let {
+                putJsonObject("required") {
+                    put("i", it.i)
+                    put("role", it.role)
+                    put("label", it.label)
+                    it.checked?.let { checked -> put("checked", checked) }
+                }
+            }
         }
         return """(function(){try{$controls
 var want=$check,e=els[want.i];if(!e||location.href!==want.url||account(want.prefix)!==want.account)return false;
+if(want.body!==undefined&&(document.body?document.body.innerText:'').slice(0,20000)!==want.body)return false;
 if(!want.allowSubmit&&e.form&&(e.type==='submit'||e.type==='image'))return false;
+if(want.requireNoDialog&&(dialogOpen()||getComputedStyle(e).visibility!=='visible'||e.closest('[inert],[aria-hidden=true]')))return false;
 if(want.lines.length){
 var lines=(document.body?document.body.innerText:'').split(/\r?\n/).map(function(s){return s.replace(/\s+/g,' ').trim();});
 if(!want.lines.every(function(line){return lines.includes(line);}))return false;}
 var actual=describe(e,want.i);
 if(actual.role!==want.role||actual.label!==want.label||actual.checked!==(want.checked??null)||actual.disabled)return false;
-if(els.filter(function(c,i){var d=describe(c,i);return !d.disabled&&d.role===actual.role&&d.label===actual.label;}).length!==1)return false;
+if(want.required){
+var w=want.required,r=els[w.i];if(!r)return false;r=describe(r,w.i);
+if(r.disabled||r.role!==w.role||r.label!==w.label||r.checked!==(w.checked??null))return false;}
+if(!want.dates.every(function(date){return !!findDate(date);}))return false;
+if(els.filter(function(c,i){var d=describe(c,i);
+return !d.disabled&&(want.requireNoDialog?['button','link'].includes(d.role):d.role===actual.role)&&d.label===actual.label;}).length!==1)return false;
 e.scrollIntoView({block:'center'});e.click();return true;
+}catch(e){return false;}})()"""
+    }
+
+    private fun dateEvidence(input: PageDateInput, replacement: String? = null) = buildJsonObject {
+        put("i", input.i)
+        put("label", input.label)
+        put("value", input.value)
+        put("type", input.type)
+        replacement?.let { put("replacement", it) }
+    }
+
+    fun setMetaDateRangeScript(policy: ExportBrowserPolicy, page: PageSnapshot, step: GuidedExportStep.SetDates): String {
+        val startValue = step.range.startValue(step.start) ?: return "false"
+        val endValue = step.range.endValue(step.end) ?: return "false"
+        val expected = buildJsonObject {
+            put("url", page.url)
+            put("prefix", policy.accountLabelPrefix)
+            put("account", page.account)
+            put("lines", JsonArray(step.requiredLines.map(::JsonPrimitive)))
+            put("start", dateEvidence(step.start, startValue))
+            put("end", dateEvidence(step.end, endValue))
+        }
+        return """(function(){try{$controls
+var want=$expected;
+if(location.href!==want.url||account(want.prefix)!==want.account)return false;
+var lines=(document.body?document.body.innerText:'').split(/\r?\n/).map(function(s){return s.replace(/\s+/g,' ').trim();});
+if(!want.lines.every(function(line){return lines.includes(line);}))return false;
+if(!findDate(want.start)||!findDate(want.end)||want.start.i===want.end.i)return false;
+var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+function fill(w){var e=findDate(w);if(!e)return false;if(e.value===w.replacement)return true;
+setter.call(e,w.replacement);if(e.value!==w.replacement)return false;
+e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;}
+return fill(want.start)&&fill(want.end);
 }catch(e){return false;}})()"""
     }
 }

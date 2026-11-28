@@ -9,11 +9,11 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class AccountAttention(
-    /** logged_out, bad_credentials, error, contacts_off, access_off, stuck, gphotos_sign_in. */
+    /** Reason code, such as logged_out, contacts_off, gphotos_sign_in or export_sign_in. */
     val reason: String = "",
     /** A few words for the account's row: "Logged out by the network", "Not connected for 2 h". */
     val text: String = "",
-    /** The row's one-tap fix: relogin, reconnect, contacts, gphotos_sign_in, or empty. */
+    /** The row's one-tap fix. Empty when recovery needs more detail. */
     val fix: String = "",
 )
 
@@ -39,6 +39,7 @@ fun attentionFixLabel(fix: String): String? = when (fix) {
     "reconnect" -> "Reconnect"
     "contacts" -> "Use phone contacts"
     "gphotos_sign_in" -> "Sign in again"
+    "account_export" -> "Open import"
     else -> null
 }
 

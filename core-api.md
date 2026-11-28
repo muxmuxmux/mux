@@ -291,7 +291,24 @@ It also offers the actions the hub, person view and merge screens need:
   identifies that origin. These queries do not geocode, contact providers, or download media.
 - contact directories (see [directory.md](directory.md)): the People directory list (filtered by
   network, account, origin and tier, paged), each account's directory status and mode, setting the
-  mode, a profile refresh, removing an account's synced contacts, and importing an export file
+  mode, a profile refresh, removing an account's synced contacts, and importing an export file.
+  The LinkedIn archive lookup takes the exact account ID and an opaque lower-case SHA-256
+  archive key derived from a verified provider archive identity, and returns imported status.
+  The directory import accepts that optional key with the verified archive. It records the
+  receipt with a successful import and returns the current counts unchanged when the
+  supported contents were already imported by that account. For guided setup, the app saves
+  the final user acceptance for the exact linked account once the provider confirms the
+  request or shows a ready archive. The import status reports waiting or complete for
+  accepted setup, with a separate fixed sign-in or error issue even before acceptance. The
+  app can list accepted accounts waiting for an export without a recovery issue. A
+  successful new import completes setup while retaining the account and archive counts. A
+  verified partial LinkedIn archive can leave an accepted export waiting for the remainder.
+  An accepted Facebook or Instagram account can import a monthly archive using
+  `directory.import` with `incremental: true`. It preserves existing entries and merges the
+  observed Instagram follow directions for accounts present in both imports.
+  Android records the watched-folder issue separately with `directory.set_export_folder_issue`.
+  The request names the exact `account_id` and sets `issue` to `unreadable`, `access`, or an
+  empty string when a successful check resolves the issue or the user stops watching.
 - Google Photos (see [google-photos.md](google-photos.md)): `gphotos.status` (the import status,
   each part's progress, the settings and the export emails waiting with their part links and
   expiry), `gphotos.download` (one part's URL with the in-app browser's cookies and user agent,

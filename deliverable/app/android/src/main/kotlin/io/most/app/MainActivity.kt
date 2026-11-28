@@ -256,8 +256,11 @@ class MainActivity : ComponentActivity() {
                     .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))
                     .putExtra(TakeoutBrowserActivity.EXTRA_SETUP, true))
             }
-            io.most.shared.AccountExportBrowserHook.open = { guide, accountName ->
-                AccountExportBrowserActivity.open(this, guide, accountName)
+            io.most.shared.AccountExportBrowserHook.open = { guide, accountId, accountName ->
+                AccountExportBrowserActivity.open(this, guide, accountId, accountName)
+            }
+            io.most.shared.AccountExportBrowserHook.forgetSetup = { guide, accountId ->
+                if (guide != io.most.shared.AccountExportGuide.LinkedIn) MetaMonthlyExports.forget(applicationContext, accountId, guide)
             }
             GooglePhotos.start(this)
             GooglePhotos.matchDaily(this)
@@ -355,6 +358,8 @@ class MainActivity : ComponentActivity() {
         if (mainOpened) PhoneContacts.refreshWriteAccess(this)
         if (!mainOpened) return
         lifecycleScope.launch { AccountExportFolders.scan(applicationContext, AndroidCore) }
+        lifecycleScope.launch { LinkedInDeferredExports.scan(applicationContext) }
+        lifecycleScope.launch { MetaMonthlyExports.scan(applicationContext) }
         Notifications.appResumed = true
         tellAppVisible(true)
         // Back from Settings (restricted settings, Call logs permission): pick up a change of access.

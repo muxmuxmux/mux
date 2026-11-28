@@ -37,13 +37,17 @@ object AccountExportFolders {
     internal val changed = MutableStateFlow(0)
     private val statuses = mutableMapOf<String, CheckStatus>()
 
-    internal enum class CheckStatus(val message: String, val isError: Boolean = false) {
-        NoNewExport("No new export found."),
-        Imported("New export imported."),
-        Unreadable("The newest file couldn't be read. Save a fresh export or choose a file manually.", isError = true),
+    internal enum class CheckStatus(val message: String, val isError: Boolean = false, val folderIssue: String? = null) {
+        NoNewExport("No new export found.", folderIssue = ""),
+        Imported("New export imported.", folderIssue = ""),
+        ChooseType("A new archive is ready. Choose full archive or Choose monthly archive.", folderIssue = ""),
+        Unreadable("The newest file couldn't be read. Save a fresh export or choose a file manually.",
+            isError = true, folderIssue = "unreadable"),
         Retry("Couldn't check the folder. Try again.", isError = true),
-        CheckAccess("Couldn't check the folder. Check access or choose it again.", isError = true),
+        CheckAccess("Couldn't check the folder. Check access or choose it again.", isError = true, folderIssue = "access"),
     }
+
+    private class FolderLoading : IllegalStateException()
 
     @Serializable
     private data class Watch(val folder: String, val network: String, val skipped: String = "")
@@ -77,19 +81,29 @@ object AccountExportFolders {
         }
     }
 
-    internal suspend fun stop(context: Context, accountId: String) = withContext(Dispatchers.IO) {
+    internal suspend fun stop(context: Context, client: CoreClient, accountId: String) = withContext(Dispatchers.IO) {
         lock.withLock {
+            val prefs = prefs(context)
+            if (prefs.contains(accountId)) setFolderIssue(client, accountId, "")
             // SAF grants may also be used by a picker or another folder-backed feature.
-            check(prefs(context).edit().remove(accountId).commit())
+            check(prefs.edit().remove(accountId).commit())
             statuses.remove(accountId)
             changed.value++
         }
     }
 
-    internal suspend fun importFile(client: CoreClient, accountId: String, fd: Int): FileImportStatus = lock.withLock {
+    private suspend fun setFolderIssue(client: CoreClient, accountId: String, issue: String) {
+        client.call("directory.set_export_folder_issue", buildJsonObject {
+            put("account_id", accountId)
+            put("issue", issue)
+        })
+    }
+
+    internal suspend fun importFile(client: CoreClient, accountId: String, fd: Int, incremental: Boolean): FileImportStatus = lock.withLock {
         client.request("directory.import", buildJsonObject {
             put("account_id", accountId)
             put("fd", fd)
+            put("incremental", incremental)
         })
     }
 
@@ -117,16 +131,23 @@ object AccountExportFolders {
                     statuses.remove(accountId)
                     continue
                 }
-                try {
-                    val params = buildJsonObject { put("account_id", accountId) }
-                    val lastImport = client.request<FileImportStatus>("directory.import_status", params).at
+                val params = buildJsonObject { put("account_id", accountId) }
+                val previous = try {
+                    client.request<FileImportStatus>("directory.import_status", params)
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    if (manual) statuses[accountId] = CheckStatus.Retry
+                    continue
+                }
+                val result = try {
                     val tree = Uri.parse(watch.folder)
-                    val latest = newest(context, tree, watch.network, lastImport)
+                    val latest = newest(context, tree, watch.network, previous.at)
                     if (latest == null) {
-                        if (manual) statuses[accountId] = CheckStatus.NoNewExport
-                        else if (statuses[accountId]?.isError == true) statuses.remove(accountId)
+                        CheckStatus.NoNewExport
+                    } else if (previous.requiresMetaArchiveType(watch.network)) {
+                        CheckStatus.ChooseType
                     } else if (!manual && latest.signature == watch.skipped) {
-                        statuses[accountId] = CheckStatus.Unreadable
+                        CheckStatus.Unreadable
                     } else {
                         val child = DocumentsContract.buildDocumentUriUsingTree(tree, latest.id)
                         val fd = checkNotNull(context.contentResolver.openFileDescriptor(child, "r"))
@@ -136,18 +157,37 @@ object AccountExportFolders {
                                     put("account_id", accountId)
                                     put("fd", it.fd)
                                 })
-                                statuses[accountId] = CheckStatus.Imported
-                            } catch (e: CoreError) {
-                                if (e.message?.startsWith("Couldn't read this export.") != true) throw e
-                                val next = watch.copy(skipped = latest.signature)
-                                check(prefs.edit().putString(accountId, MostJson.encodeToString(Watch.serializer(), next)).commit())
-                                statuses[accountId] = CheckStatus.Unreadable
+                                CheckStatus.Imported
+                            } catch (e: Exception) {
+                                e.rethrowCancellation()
+                                if (e !is CoreError || e.message?.startsWith("Couldn't read this export.") != true) {
+                                    CheckStatus.Retry
+                                } else {
+                                    val next = watch.copy(skipped = latest.signature)
+                                    prefs.edit().putString(accountId, MostJson.encodeToString(Watch.serializer(), next)).commit()
+                                    CheckStatus.Unreadable
+                                }
                             }
                         }
                     }
+                } catch (_: FolderLoading) {
+                    CheckStatus.Retry
                 } catch (e: Exception) {
                     e.rethrowCancellation()
-                    statuses[accountId] = CheckStatus.CheckAccess
+                    CheckStatus.CheckAccess
+                }
+                if (!manual && result == CheckStatus.NoNewExport) {
+                    if (statuses[accountId]?.let { it.isError || it == CheckStatus.ChooseType } == true) statuses.remove(accountId)
+                } else {
+                    statuses[accountId] = result
+                }
+                val issue = result.folderIssue
+                if (issue != null && issue != previous.folderIssue) {
+                    try {
+                        setFolderIssue(client, accountId, issue)
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                    }
                 }
             }
             changed.value++
@@ -160,7 +200,8 @@ object AccountExportFolders {
         val resolver = context.contentResolver
         val now = System.currentTimeMillis()
         return checkNotNull(resolver.query(children, columns, null, null, null)).use { rows ->
-            check(!rows.extras.getBoolean(DocumentsContract.EXTRA_LOADING) && !rows.extras.containsKey(DocumentsContract.EXTRA_ERROR))
+            check(!rows.extras.containsKey(DocumentsContract.EXTRA_ERROR))
+            if (rows.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) throw FolderLoading()
             var newest: Archive? = null
             var scanned = 0
             while (rows.moveToNext()) {
@@ -196,7 +237,9 @@ internal actual fun exportFolderConfigured(accountId: String): Boolean? {
 }
 
 @Composable
-internal actual fun ExportFolderControls(api: Api, accountId: String, network: String, enabled: Boolean): suspend () -> Unit {
+internal actual fun ExportFolderControls(
+    api: Api, accountId: String, network: String, enabled: Boolean, chooseArchiveType: Boolean,
+): suspend () -> Unit {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val changes by AccountExportFolders.changed.collectAsState()
@@ -218,7 +261,8 @@ internal actual fun ExportFolderControls(api: Api, accountId: String, network: S
             }
         }
     }
-    Text("For automatic imports, save completed exports for this account in a dedicated folder.")
+    Text(if (chooseArchiveType) "The watched folder can check for new archives. Choose the type in Mux before importing."
+        else "For automatic imports, save completed exports for this account in a dedicated folder.")
     TextButton(onClick = { picker.launch(null) }, enabled = enabled && !checking) {
         Text(if (state.first) "Change watched folder" else "Choose export folder")
     }
@@ -244,7 +288,7 @@ internal actual fun ExportFolderControls(api: Api, accountId: String, network: S
         }
         TextButton(enabled = enabled && !checking, onClick = {
             scope.launch {
-                try { AccountExportFolders.stop(context, accountId) } catch (e: Exception) {
+                try { AccountExportFolders.stop(context, api.client, accountId) } catch (e: Exception) {
                     e.rethrowCancellation()
                     error = "Couldn't stop watching the folder."
                 }
@@ -252,8 +296,8 @@ internal actual fun ExportFolderControls(api: Api, accountId: String, network: S
         }) { Text("Stop watching") }
     }
     if (error.isNotBlank() && !checking) Text(error, color = MaterialTheme.colorScheme.error)
-    return { AccountExportFolders.stop(context, accountId) }
+    return { AccountExportFolders.stop(context, api.client, accountId) }
 }
 
-internal actual suspend fun importDirectoryFile(api: Api, accountId: String, fd: Int): FileImportStatus =
-    AccountExportFolders.importFile(api.client, accountId, fd)
+internal actual suspend fun importDirectoryFile(api: Api, accountId: String, fd: Int, incremental: Boolean): FileImportStatus =
+    AccountExportFolders.importFile(api.client, accountId, fd, incremental)

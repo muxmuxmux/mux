@@ -23,9 +23,20 @@ data class PageControl(
     val disabled: Boolean = false,
 )
 
+/** One visible editable account export date field and its current value. */
+@Serializable
+data class PageDateInput(val i: Int, val label: String, val value: String, val type: String = "date")
+
 /** What the snapshot script reports: the controls, and the page's visible text. */
 @Serializable
-data class PageSnapshot(val controls: List<PageControl> = emptyList(), val text: String = "", val url: String = "", val account: String = "")
+data class PageSnapshot(
+    val controls: List<PageControl> = emptyList(),
+    val text: String = "",
+    val url: String = "",
+    val account: String = "",
+    val dialogOpen: Boolean = false,
+    val dateInputs: List<PageDateInput> = emptyList(),
+)
 
 /** Setup's tasks on the page, in order. */
 enum class SetupTask(val title: String) {

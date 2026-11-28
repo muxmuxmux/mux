@@ -270,9 +270,12 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 
 	case "directory.import":
 		p, err := parse[struct {
-			AccountID string `json:"account_id"`
-			FD        int    `json:"fd"`
-			Path      string `json:"path"`
+			AccountID   string `json:"account_id"`
+			FD          int    `json:"fd"`
+			Path        string `json:"path"`
+			ArchiveKey  string `json:"archive_key"`
+			KeepWaiting bool   `json:"keep_waiting"`
+			Incremental bool   `json:"incremental"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -284,13 +287,19 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		if p.AccountID == legacyFileImportID(kind) {
 			return nil, ok, errors.New("Pick a LinkedIn or Messenger account for this import")
 		}
+		if (p.ArchiveKey != "" || p.KeepWaiting) && kind != fileimport.LinkedIn {
+			return nil, ok, errors.New("An archive key requires a LinkedIn account")
+		}
+		if p.Incremental && kind != fileimport.Facebook && kind != fileimport.Instagram {
+			return nil, ok, errors.New("Pick a Facebook or Instagram account for this monthly archive")
+		}
 		file, err := openImport(p.FD, p.Path, "directory-export")
 		if err != nil {
 			return nil, ok, err
 		}
 		defer file.Close()
 		if kind == fileimport.LinkedIn {
-			res, err := c.importLinkedInArchive(p.AccountID, file)
+			res, err := c.importLinkedInArchive(p.AccountID, file, p.ArchiveKey, p.KeepWaiting)
 			return res, ok, err
 		}
 		records, err := fileimport.Read(file, kind)
@@ -301,12 +310,75 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 			}
 			return nil, ok, errors.New("Couldn't read this export. Pick the provider's ZIP or the extracted connections or friends file")
 		}
-		res, err := fileimport.Import(c.ctx, c.Store, kind, p.AccountID, records)
+		entries, err := fileimport.DirectoryEntries(kind, p.AccountID, records)
+		if err != nil {
+			return nil, ok, err
+		}
+		apply := c.Store.ReplaceFileImport
+		if p.Incremental {
+			apply = c.Store.MergeMetaFileImport
+		}
+		res, err := apply(c.ctx, p.AccountID, entries)
 		if err != nil {
 			return nil, ok, err
 		}
 		c.fileImportChanged(p.AccountID)
 		return res, ok, nil
+
+	case "directory.linkedin_archive_imported":
+		p, err := parse[struct {
+			AccountID  string `json:"account_id"`
+			ArchiveKey string `json:"archive_key"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		imported, err := c.Store.LinkedInArchiveImported(c.ctx, p.AccountID, p.ArchiveKey)
+		return map[string]bool{"imported": imported}, ok, err
+
+	case "directory.accept_export", "directory.set_export_state":
+		p, err := parse[struct {
+			AccountID  string                `json:"account_id"`
+			State      store.FileExportState `json:"state"`
+			ArchiveKey string                `json:"archive_key"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var status store.FileImportStatus
+		if method == "directory.accept_export" {
+			status, err = c.Store.AcceptFileExport(c.ctx, p.AccountID)
+		} else {
+			status, err = c.Store.SetFileExportState(c.ctx, p.AccountID, p.State, p.ArchiveKey)
+		}
+		if err == nil {
+			c.fileExportStatusChanged(p.AccountID)
+		}
+		return status, ok, err
+
+	case "directory.set_export_folder_issue":
+		p, err := parse[struct {
+			AccountID string                      `json:"account_id"`
+			Issue     store.FileExportFolderIssue `json:"issue"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		status, changed, err := c.Store.SetFileExportFolderIssue(c.ctx, p.AccountID, p.Issue)
+		if err == nil && changed {
+			c.fileExportStatusChanged(p.AccountID)
+		}
+		return status, ok, err
+
+	case "directory.waiting_exports":
+		offers, err := c.Store.ActiveFileExports(c.ctx)
+		waiting := make([]store.FileExportAccount, 0, len(offers))
+		for _, e := range offers {
+			if e.State == store.FileExportWaiting && e.Issue == "" {
+				waiting = append(waiting, e)
+			}
+		}
+		return waiting, ok, err
 
 	case "directory.linkedin_archive":
 		p, err := parse[struct {
@@ -410,7 +482,12 @@ func (c *Core) fileImportChanged(accountID string) {
 		c.graph.MainChanged()
 		c.graphChanged()
 	}
+	c.fileExportStatusChanged(accountID)
+}
+
+func (c *Core) fileExportStatusChanged(accountID string) {
 	c.publish(map[string]any{"type": "directory.import_changed", "account_id": accountID})
+	c.publishAccount(accountID)
 }
 
 // refreshPerson re-reads a person's identities on their networks (directory.md "Triggers"): at

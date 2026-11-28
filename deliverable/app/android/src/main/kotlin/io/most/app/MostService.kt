@@ -203,6 +203,8 @@ class MostService : Service() {
             scope.launch {
                 while (true) {
                     AccountExportFolders.scan(this@MostService, AndroidCore)
+                    LinkedInDeferredExports.scan(this@MostService)
+                    MetaMonthlyExports.scan(this@MostService)
                     kotlinx.coroutines.delay(AccountExportFolders.PeriodMs)
                 }
             }

@@ -393,6 +393,13 @@ a network with one opens when the page loads, so none is hidden.
   an export whose links have not expired, and the user did not stop it; fix **Sign in again**,
   which opens the Takeout browser on that export (see
   [google-photos.md](google-photos.md#surviving-a-restart)).
+- **Sign in to continue the import** or **Export import needs attention**: an account export the
+  user opened or set up needs sign-in or recovery; fix **Open import**. The account counts once,
+  with its connection recovery taking priority when that also needs attention.
+- **Check export folder access** or **Couldn't read the export file**: a watched folder could not
+  be read, or its new export could not be imported. **Open import** opens that account's folder
+  controls. A successful check clears the folder warning. An empty folder after a successful
+  check and a confirmed **Waiting for export** status do not count as failures.
 
 Only an account the user added counts. A network with no account, such as a bridge installed but
 never logged in that reports itself not set up, never needs attention. A short reconnect, a green

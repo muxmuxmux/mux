@@ -22,5 +22,6 @@ enum class AccountExportGuide(val network: String, val provider: String, val url
 
 /** Android opens its guided WebView. Other platforms can open the provider in their browser. */
 object AccountExportBrowserHook {
-    var open: ((AccountExportGuide, String) -> Unit)? = null
+    var open: ((AccountExportGuide, String, String) -> Unit)? = null
+    var forgetSetup: (suspend (AccountExportGuide, String) -> Unit)? = null
 }

@@ -37,7 +37,28 @@ internal data class FileImportStatus(
     val at: Long = 0,
     val messages: Int = 0,
     val invitations: Int = 0,
+    val exportState: String = "",
+    val exportIssue: String = "",
+    val folderIssue: String = "",
 ) {
+    val needsAttention: Boolean get() = exportIssue.isNotBlank() || folderIssue.isNotBlank()
+
+    fun requiresMetaArchiveType(network: String): Boolean =
+        network in setOf("messenger", "instagram") && exportState in setOf("waiting", "complete")
+
+    fun needsSetup(watching: Boolean?): Boolean =
+        watching == false && at == 0L && exportState.isBlank() && !needsAttention
+
+    fun progressLabel(): String? = when {
+        exportIssue == "sign_in" -> "Sign in to continue the import"
+        exportIssue == "error" -> "Export import needs attention"
+        folderIssue == "access" -> "Check export folder access"
+        folderIssue == "unreadable" -> "Couldn't read the export file"
+        exportState == "waiting" -> "Waiting for export"
+        exportState == "complete" && at == 0L -> "Export imported"
+        else -> null
+    }
+
     fun label(): String {
         if (at == 0L) return "Set up import"
         val records = buildList {
@@ -64,13 +85,15 @@ internal fun isLegacyFileImport(network: String): Boolean = network == "fbexport
 internal expect fun rememberExportPicker(onPick: suspend (Int) -> Unit, onError: (String) -> Unit): () -> Unit
 
 @Composable
-internal expect fun ExportFolderControls(api: Api, accountId: String, network: String, enabled: Boolean): suspend () -> Unit
+internal expect fun ExportFolderControls(
+    api: Api, accountId: String, network: String, enabled: Boolean, chooseArchiveType: Boolean,
+): suspend () -> Unit
 
 /** Null until the saved folder setting has been checked. */
 @Composable
 internal expect fun exportFolderConfigured(accountId: String): Boolean?
 
-internal expect suspend fun importDirectoryFile(api: Api, accountId: String, fd: Int): FileImportStatus
+internal expect suspend fun importDirectoryFile(api: Api, accountId: String, fd: Int, incremental: Boolean): FileImportStatus
 
 private suspend fun Api.fileImportStatus(id: String): FileImportStatus =
     client.request("directory.import_status", buildJsonObject { put("account_id", id) })
@@ -80,10 +103,10 @@ internal fun accountImportLabels(
 ): Pair<String, String?> {
     val title = when {
         legacy -> "Earlier $network Import"
-        watching == false && status?.at == 0L -> "Set up $network import"
+        status?.needsSetup(watching) == true -> "Set up $network import"
         else -> "$network Import"
     }
-    val summary = when {
+    val summary = status?.progressLabel() ?: when {
         status != null && status.at > 0 -> status.label()
         watching == true -> "Watching export folder"
         else -> null
@@ -104,13 +127,14 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: ()
         api.client.events.collect { if (it.type() == "directory.import_changed") load() }
     }
     val (title, summary) = accountImportLabels(networkLabel(network), status, watching, legacy)
+    val needsAttention = status?.needsAttention == true || owner.attention?.fix == "account_export"
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(network, 20)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = if (needsAttention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -132,26 +156,32 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
         load()
         api.client.events.collect { if (it.type() == "directory.import_changed") load() }
     }
-    val pick = rememberExportPicker(onPick = { fd ->
+    suspend fun importFile(fd: Int, incremental: Boolean) {
         busy = true
         error = null
         try {
-            status = importDirectoryFile(api, accountId, fd)
+            status = importDirectoryFile(api, accountId, fd, incremental)
         } finally {
             busy = false
         }
+    }
+    val pick = rememberExportPicker(onPick = { fd -> importFile(fd, incremental = false) },
+        onError = { error = it })
+    val pickMonthly = rememberExportPicker(onPick = { fd ->
+        importFile(fd, incremental = true)
     }, onError = { error = it })
     val browser = LocalUriHandler.current
     val guide = AccountExportGuide.forNetwork(network)
     val watching = if (legacy) false else exportFolderConfigured(accountId)
     val canSetUp = !legacy && guide != null
-    val setupFirst = canSetUp && status.at == 0L && watching != true
+    val chooseArchiveType = !legacy && status.requiresMetaArchiveType(network)
+    val setupFirst = canSetUp && status.needsSetup(watching)
     val startSetup: () -> Unit = {
         if (guide != null) {
             error = null
             runCatching {
                 val open = AccountExportBrowserHook.open
-                if (open != null) open(guide, accountName) else browser.openUri(guide.url)
+                if (open != null) open(guide, accountId, accountName) else browser.openUri(guide.url)
             }.onFailure { error = "Couldn’t open the ${guide.provider} export page" }
         }
     }
@@ -166,11 +196,24 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (setupFirst) Button(onClick = startSetup, enabled = !busy) { Text("Start browser setup") }
         if (!legacy) {
-            val label = if (busy) "Reading…" else "Choose file"
+            val label = when {
+                busy -> "Reading…"
+                chooseArchiveType -> "Choose full archive"
+                else -> "Choose file"
+            }
             if (setupFirst) TextButton(onClick = pick, enabled = !busy) { Text(label) }
             else Button(onClick = pick, enabled = !busy) { Text(label) }
+            if (chooseArchiveType) {
+                TextButton(onClick = pickMonthly, enabled = !busy) { Text("Choose monthly archive") }
+                Text("Use the monthly option for a date-limited export. It keeps people from earlier imports.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
         }
         if (canSetUp && !setupFirst) TextButton(onClick = startSetup, enabled = !busy) { Text("Start browser setup") }
+        status.progressLabel()?.let { label ->
+            Text(label, style = MaterialTheme.typography.bodySmall,
+                color = if (status.needsAttention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (status.at > 0L) Text(status.label(), style = MaterialTheme.typography.bodySmall)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (legacy) {
@@ -181,24 +224,26 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
             Text("When LinkedIn emails you, download the archive within 72 hours. Choose the ZIP or Connections.csv, or save it in your export folder.")
         } else if (network == "instagram") {
             guide?.let { Text(it.instructions) }
-            Text("When Meta has prepared the export, choose the ZIP or save it in your export folder.")
+            if (!chooseArchiveType) Text("When Meta has prepared the export, choose the ZIP or save it in your export folder.")
         } else {
             guide?.let { Text(it.instructions) }
-            Text("When Facebook makes the archive available, choose the ZIP or friends JSON, or save it in your export folder.")
+            if (!chooseArchiveType) Text("When Facebook makes the archive available, choose the ZIP or friends JSON, or save it in your export folder.")
         }
-        if (!legacy) stopWatching = ExportFolderControls(api, accountId, network, enabled = !busy)
+        if (!legacy) stopWatching = ExportFolderControls(api, accountId, network, enabled = !busy, chooseArchiveType = chooseArchiveType)
         if (network == "linkedin" && (status.messages > 0 || status.invitations > 0)) {
             TextButton(onClick = { viewArchive = true }, enabled = !busy) { Text("View archive") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (status.at > 0L) TextButton(onClick = { forgetting = true }, enabled = !busy) { Text("Forget") }
+            if (status.at > 0L || status.exportState.isNotBlank()) {
+                TextButton(onClick = { forgetting = true }, enabled = !busy) { Text("Forget") }
+            }
             TextButton(onClick = onDone, enabled = !busy) { Text("Done") }
         }
     }
     if (forgetting) AlertDialog(
         onDismissRequest = { forgetting = false },
         title = { Text("Forget this import?") },
-        text = { Text("Imported people, facts and archive history will be removed. Your live chats stay here.") },
+        text = { Text("Mux stops export setup and removes imported people, facts and archive history. Your live chats stay here.") },
         confirmButton = { TextButton(onClick = {
             forgetting = false
             busy = true
@@ -207,6 +252,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
                 try {
                     stopWatching()
                     status = api.client.request("directory.remove_import", buildJsonObject { put("account_id", accountId) })
+                    if (guide != null) AccountExportBrowserHook.forgetSetup?.invoke(guide, accountId)
                     if (legacy) onDone()
                 } catch (e: Exception) {
                     e.rethrowCancellation()

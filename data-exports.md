@@ -62,24 +62,62 @@ export after it verifies each selection. Its export schedule and download flow a
 [Google Photos](google-photos.md#setup).
 
 **Start browser setup** opens the selected account's LinkedIn or Meta export settings. On Android,
-the in-app browser shows steps for the provider. The user signs in on the provider page and verifies
-the profile before applying a suggested option. On a recognized LinkedIn page, mux can choose the
-larger archive. In Accounts Center, mux can select **Export to device**, **JSON**, or **All time**
-on the corresponding form step for the selected profile. The user reviews and saves selections,
-chooses categories, and submits the request on the provider page. If mux cannot verify the expected
-page and a unique control, the web form remains open for manual setup. The user can open the
-provider page in their regular browser, including on platforms without the in-app setup.
+the in-app browser keeps the provider page visible below a compact toolbar. **Options** opens the
+setup guide or regular browser. After sign-in, mux can open **Export your information** when that
+entry is uniquely visible on the expected Meta **Your information and permissions** page and
+there is no dialog already open. The toolbar reports when the browser is waiting for sign-in.
+When it recognizes the export form, **Automate export** starts the verified sequence after the user
+confirms the intended account. During automation, the toolbar shows the current step and **Stop**
+cancels further actions. In Accounts Center, mux can open the profile chooser, choose a matching
+profile and **Export to device**, then set and save **JSON** and **All time** on their form steps.
+Mux can start the export once the Meta review shows the expected profile, device destination,
+settings and the supported category. The user can explicitly choose **Include all available
+information** when starting automation to keep Meta's broader selection. When the expected
+review or a unique control cannot be verified, the browser shows the manual next step.
+A verified requested export offers **Accept and close**. The account shows that it is waiting for
+the export after the user accepts it. When the user accepts a verified Facebook or Instagram
+export in Android setup, mux also schedules monthly follow-up requests for the same provider
+profile and category selection. Each follow-up uses a Custom start and end date based on the
+last confirmed request. Mux checks both fields again after saving and verifies the exact range,
+profile, format and category selection on the final review before submitting. It records the
+attempt before submission and advances the date only after it verifies the provider's receipt.
+If the session expires or the account changes, setup asks the user to sign in again. If the
+provider cannot verify the range or receipt, the account shows that the export needs attention.
+A selected category has to match the saved scope. If Meta opens a broader scope by default,
+a narrower recurring setup needs review. When the archive is ready, open the provider's Download
+flow and complete any password check there, then choose the appropriate archive type in mux.
+The Android browser shows progress until the provider page appears. If loading fails or the page stays blank, setup
+offers **Open in browser** and **Try again**. The user can also open the provider page in their
+regular browser at any point, including on platforms without the in-app setup.
+
+LinkedIn setup checks its **Download my data** page for the most recent archive. Mux shows the
+request time and reuses an available archive while it is fresh. A partial archive may become
+available ahead of the larger archive for the same request. A pending request or uncertain date
+does not trigger another request. After the user confirms the account, mux can request a fresh
+archive once when the latest verified request is older than the provider's download window.
+The browser verifies the exact request control, its dated archive summary, and the account again
+before applying the request. A changed or unrecognized page stays available for manual setup.
+After the user accepts the deferred download, mux checks the verified LinkedIn session for the
+selected account even after the setup page closes. It downloads a ready archive only through a
+same-origin HTTPS link triggered by that archive's verified control. It skips a request and category
+set already imported for that account, and saves that receipt only after a successful import. If
+the session changes or LinkedIn cannot provide a verified download, the user can continue in the
+browser and use **Choose file**.
 
 LinkedIn's larger archive includes Connections. In Facebook Accounts Center choose the Facebook
 profile, a device export in JSON, and Friends if offered. For Instagram choose the Instagram profile
 and a JSON device export for All time with Followers and following. The user downloads the completed
-archive and chooses it in the import or puts it in the watched folder. Opening the browser or
-choosing a form option does not set up folder watching or an export schedule.
+archive. For an accepted Facebook or Instagram setup, **Choose full archive** imports a complete
+snapshot and **Choose monthly archive** adds the date-limited export while keeping earlier people.
+A watched Meta folder reports a new file and asks the user to choose its type before importing.
+Opening the browser or choosing a form option does not set up folder watching or an export schedule.
 
 On Android, each connected LinkedIn, Messenger or Instagram account can watch a dedicated folder chosen by
 the user. After downloading the export, save it in that folder or move the completed file there.
-Mux checks the folder on startup, on resume, and every 15 minutes while its service runs. A completed
-archive can replace the previous imported directory only after the provider parser succeeds. Mux
+Mux checks the folder on startup, on resume, and every 15 minutes while its service runs. A full
+archive can replace the previous imported directory only after the provider parser succeeds.
+For a Meta monthly archive, use **Choose monthly archive**. It adds entries to the account's
+existing import and preserves people and relationships absent from the smaller date range. Mux
 skips files already checked and copies older than the last successful import. A separate folder is
 required for each account. **Choose file**, at the top of the import panel, imports a file
 immediately. **Check folder** shows whether a new export was found and retries a previously unreadable

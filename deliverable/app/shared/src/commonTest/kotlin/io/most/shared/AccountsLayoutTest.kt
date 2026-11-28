@@ -53,4 +53,24 @@ class AccountsLayoutTest {
         assertEquals("LinkedIn Import" to null, accountImportLabels("LinkedIn", empty, watching = null, legacy = false))
         assertEquals("Earlier LinkedIn Import" to null, accountImportLabels("LinkedIn", empty, watching = false, legacy = true))
     }
+
+    @Test
+    fun aPendingExportUsesItsStateAndKeepsFolderAndProviderIssuesDistinct() {
+        val waiting = MostJson.decodeFromString<FileImportStatus>(
+            """{"export_state":"waiting","folder_issue":"access"}""")
+        assertEquals("LinkedIn Import" to "Check export folder access",
+            accountImportLabels("LinkedIn", waiting, watching = true, legacy = false))
+        assertEquals("Sign in to continue the import", waiting.copy(exportIssue = "sign_in").progressLabel())
+        assertEquals("LinkedIn Import" to "Waiting for export",
+            accountImportLabels("LinkedIn", waiting.copy(folderIssue = ""), watching = false, legacy = false))
+    }
+
+    @Test
+    fun acceptedMetaExportsNeedAnExplicitArchiveType() {
+        val waiting = FileImportStatus(exportState = "waiting")
+        assertEquals(true, waiting.requiresMetaArchiveType("instagram"))
+        assertEquals(true, waiting.copy(exportState = "complete").requiresMetaArchiveType("messenger"))
+        assertEquals(false, waiting.requiresMetaArchiveType("linkedin"))
+        assertEquals(false, FileImportStatus().requiresMetaArchiveType("instagram"))
+    }
 }

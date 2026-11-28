@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-account-import-browser",
+  "buildId": "android-20261127-mux-verified-export-setup",
   "items": [
     {
       "id": "mux-brand",
@@ -125,6 +125,26 @@
     {
       "id": "guided-account-export-browser",
       "description": "Guided setup helps select LinkedIn, Messenger and Instagram export options. You confirm the account and submit on the provider page.",
+      "destination": "qa"
+    },
+    {
+      "id": "facebook-export-browser-render",
+      "description": "Facebook export setup shows the provider page. If it cannot load, setup offers Open in browser and Try again.",
+      "destination": "qa"
+    },
+    {
+      "id": "meta-export-review",
+      "description": "Meta setup gives the provider dialog room, then shows the account confirmation before automation. Full and monthly archives have separate import choices.",
+      "destination": "qa"
+    },
+    {
+      "id": "linkedin-ready-export",
+      "description": "LinkedIn setup offers to import an archive that is already ready without requesting another one.",
+      "destination": "qa"
+    },
+    {
+      "id": "account-export-attention",
+      "description": "Import attention opens the owning account’s import setup so its export can resume there.",
       "destination": "qa"
     }
   ]

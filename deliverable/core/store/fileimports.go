@@ -17,16 +17,23 @@ func FileImportAccountID(owner string) string { return "file-import/" + owner }
 
 // FileImportStatus describes the last complete import owned by one account.
 type FileImportStatus struct {
-	People      int   `json:"people"`
-	Messages    int   `json:"messages,omitempty"`
-	Invitations int   `json:"invitations,omitempty"`
-	At          int64 `json:"at"`
+	People      int                   `json:"people"`
+	Messages    int                   `json:"messages,omitempty"`
+	Invitations int                   `json:"invitations,omitempty"`
+	At          int64                 `json:"at"`
+	ExportState FileExportState       `json:"export_state,omitempty"`
+	ExportIssue FileExportState       `json:"export_issue,omitempty"`
+	FolderIssue FileExportFolderIssue `json:"folder_issue,omitempty"`
 }
 
 func (s *Store) FileImportStatus(ctx context.Context, id string) (FileImportStatus, error) {
+	return loadFileImportStatus(ctx, s.queryer(), id)
+}
+
+func loadFileImportStatus(ctx context.Context, q readQueryer, id string) (FileImportStatus, error) {
 	var status FileImportStatus
 	var raw string
-	err := s.DB.QueryRowContext(ctx, `SELECT value FROM most_source_state WHERE account_id = ? AND key = 'file_import'`, id).Scan(&raw)
+	err := q.QueryRowContext(ctx, `SELECT value FROM most_source_state WHERE account_id = ? AND key = 'file_import'`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return status, nil
 	}
@@ -37,19 +44,37 @@ func (s *Store) FileImportStatus(ctx context.Context, id string) (FileImportStat
 	return status, err
 }
 
+func writeFileImportStatus(ctx context.Context, tx *sql.Tx, id string, status FileImportStatus) error {
+	raw, _ := json.Marshal(status)
+	_, err := tx.ExecContext(ctx, `INSERT INTO most_source_state (account_id, key, value) VALUES (?, 'file_import', ?)
+		ON CONFLICT (account_id, key) DO UPDATE SET value = excluded.value`, id, string(raw))
+	return err
+}
+
 // ReplaceFileImport swaps one owner's complete file import in a single transaction. File import
 // identities belong to that owner alone, so the export can replace their names, keys and extras.
 func (s *Store) ReplaceFileImport(ctx context.Context, owner string, entries []DirectoryEntry) (FileImportStatus, error) {
-	return s.replaceFileImport(ctx, owner, entries, nil, nil)
+	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, false)
+	return status, err
 }
 
-func (s *Store) replaceFileImport(ctx context.Context, owner string, entries []DirectoryEntry,
-	history map[string][]LinkedInArchiveEntry, matches map[string]int64) (FileImportStatus, error) {
+// MergeMetaFileImport adds a date-limited export to an accepted Facebook or Instagram import.
+func (s *Store) MergeMetaFileImport(ctx context.Context, owner string, entries []DirectoryEntry) (FileImportStatus, error) {
+	if entries == nil {
+		return FileImportStatus{}, errors.New("Select a parsed monthly archive")
+	}
+	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, true)
+	return status, err
+}
+
+func (s *Store) applyFileImport(ctx context.Context, owner string, entries []DirectoryEntry,
+	history map[string][]LinkedInArchiveEntry, matches map[string]int64, receipt *LinkedInArchiveReceipt,
+	incremental bool) (FileImportStatus, bool, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return FileImportStatus{}, err
+		return FileImportStatus{}, false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	id := FileImportAccountID(owner)
 	if entries == nil && (owner == LinkedInExportNetwork+":device" || owner == FacebookExportNetwork+":device") {
@@ -58,55 +83,89 @@ func (s *Store) replaceFileImport(ctx context.Context, owner string, entries []D
 	var network string
 	err = tx.QueryRowContext(ctx, `SELECT network FROM most_account WHERE id = ?`, owner).Scan(&network)
 	if errors.Is(err, sql.ErrNoRows) {
-		return FileImportStatus{}, errors.New("This account is no longer on this device")
+		return FileImportStatus{}, false, errors.New("This account is no longer on this device")
 	}
 	if err != nil {
-		return FileImportStatus{}, err
+		return FileImportStatus{}, false, err
 	}
-	if history != nil && network != "linkedin" {
-		return FileImportStatus{}, errors.New("Pick a LinkedIn account for this archive")
+	if (history != nil || receipt != nil) && network != "linkedin" {
+		return FileImportStatus{}, false, errors.New("Pick a LinkedIn account for this archive")
 	}
 
 	forget := entries == nil && history == nil
 	status := FileImportStatus{}
 	if !forget {
-		var raw string
-		err = tx.QueryRowContext(ctx, `SELECT value FROM most_source_state WHERE account_id = ? AND key = 'file_import'`, id).Scan(&raw)
-		if err == nil {
-			err = json.Unmarshal([]byte(raw), &status)
+		if status, err = loadFileImportStatus(ctx, tx, id); err != nil {
+			return FileImportStatus{}, false, err
 		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return FileImportStatus{}, err
+	}
+	if incremental {
+		if (network != "messenger" && network != "instagram") || status.ExportState == "" {
+			return FileImportStatus{}, false, errors.New("Accept export setup for this Facebook or Instagram account first")
+		}
+		if network == "instagram" {
+			entries, err = mergeInstagramFileRelations(ctx, tx, id, entries)
+			if err != nil {
+				return FileImportStatus{}, false, err
+			}
+		}
+	}
+	if receipt != nil && receipt.KeepWaiting && (receipt.ArchiveKey == "" || status.ExportState != FileExportWaiting) {
+		return FileImportStatus{}, false, errors.New("A partial export requires an accepted LinkedIn archive")
+	}
+	if receipt != nil {
+		duplicate, err := receipt.record(ctx, tx, id)
+		if err != nil {
+			return FileImportStatus{}, false, err
+		}
+		if duplicate {
+			// Equal content can give an existing import a newly verified provider key.
+			was := status
+			if receipt.ArchiveKey != "" && !receipt.KeepWaiting && status.ExportState != "" {
+				status.ExportState, status.ExportIssue = FileExportComplete, ""
+				if status != was {
+					if err = writeFileImportStatus(ctx, tx, id, status); err != nil {
+						return FileImportStatus{}, false, err
+					}
+				}
+			}
+			return status, status != was, tx.Commit()
 		}
 	}
 	if entries != nil || forget {
 		var gen int64
 		if err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sync_gen), 0) + 1
 			FROM most_identity_source WHERE account_id = ? AND origin = 'directory'`, id).Scan(&gen); err != nil {
-			return FileImportStatus{}, err
+			return FileImportStatus{}, false, err
 		}
-		if _, _, err = importIdentities(ctx, tx, id, OriginDirectory, gen, entries, true); err != nil {
-			return FileImportStatus{}, err
+		if _, _, err = importIdentities(ctx, tx, id, OriginDirectory, gen, entries, !incremental); err != nil {
+			return FileImportStatus{}, false, err
 		}
-		if err = deleteFileImportRows(ctx, tx, id, gen); err != nil {
-			return FileImportStatus{}, err
+		if incremental {
+			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity_source WHERE account_id = ? AND origin = 'directory'`, id).
+				Scan(&status.People)
+		} else {
+			err = deleteFileImportRows(ctx, tx, id, gen)
+			status.People = len(entries)
 		}
-		status.People = len(entries)
+		if err != nil {
+			return FileImportStatus{}, false, err
+		}
 	}
 	if forget {
 		if _, err = tx.ExecContext(ctx, `DELETE FROM most_linkedin_archive WHERE account_id=?`, owner); err != nil {
-			return FileImportStatus{}, err
+			return FileImportStatus{}, false, err
 		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM most_linkedin_archive_match WHERE account_id=?`, owner); err != nil {
-			return FileImportStatus{}, err
+			return FileImportStatus{}, false, err
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM most_source_state WHERE account_id = ? AND key = 'file_import'`, id)
+		err = deleteFileImportState(ctx, tx, id)
 		if err == nil && id == owner {
 			_, err = tx.ExecContext(ctx, `DELETE FROM most_account WHERE id = ?`, id)
 		}
 	} else {
 		if err = replaceLinkedInHistory(ctx, tx, owner, history, matches); err != nil {
-			return FileImportStatus{}, err
+			return FileImportStatus{}, false, err
 		}
 		if m, ok := history[LinkedInArchiveMessage]; ok {
 			status.Messages = len(m)
@@ -115,18 +174,50 @@ func (s *Store) replaceFileImport(ctx context.Context, owner string, entries []D
 			status.Invitations = len(i)
 		}
 		status.At = now()
-		raw, _ := json.Marshal(status)
-		_, err = tx.ExecContext(ctx, `INSERT INTO most_source_state (account_id, key, value) VALUES (?, 'file_import', ?)
-			ON CONFLICT (account_id, key) DO UPDATE SET value = excluded.value`, id, string(raw))
+		if receipt != nil || status.ExportIssue != FileExportSignIn {
+			status.ExportIssue = ""
+		}
+		if status.ExportState != "" && (receipt == nil || !receipt.KeepWaiting) {
+			status.ExportState = FileExportComplete
+		}
+		err = writeFileImportStatus(ctx, tx, id, status)
 	}
 	if err != nil {
-		return FileImportStatus{}, err
+		return FileImportStatus{}, false, err
 	}
 	if err = tx.Commit(); err != nil {
-		return FileImportStatus{}, err
+		return FileImportStatus{}, false, err
 	}
 	s.identityChanged(0)
-	return status, nil
+	return status, true, nil
+}
+
+func mergeInstagramFileRelations(ctx context.Context, tx *sql.Tx, owner string, entries []DirectoryEntry) ([]DirectoryEntry, error) {
+	merged := append([]DirectoryEntry(nil), entries...)
+	for i := range merged {
+		e := &merged[i]
+		if e.Relation == "mutual_follow" {
+			continue
+		}
+		var old string
+		err := tx.QueryRowContext(ctx, `SELECT s.relation FROM most_identity_source s
+			JOIN most_identity i ON i.id = s.identity_id WHERE s.account_id = ? AND s.origin = 'directory'
+			AND i.network = ? AND i.native_id = ?`, owner, e.Network, e.NativeID).Scan(&old)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if old == "mutual_follow" || (old == "follower" && e.Relation == "following") ||
+			(old == "following" && e.Relation == "follower") {
+			e.Relation = "mutual_follow"
+		}
+	}
+	return merged, nil
+}
+
+func deleteFileImportState(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM most_source_state WHERE account_id = ?
+		AND (key = 'file_import' OR key GLOB ?)`, id, linkedInReceiptPrefix+"*")
+	return err
 }
 
 // deleteFileImportRows removes only identities created by that file import, leaving live directory

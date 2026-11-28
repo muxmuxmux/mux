@@ -4,7 +4,9 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"errors"
 	"io"
 	"path"
@@ -17,6 +19,7 @@ import (
 type LinkedInArchive struct {
 	Connections []Record
 	History     map[string][]store.LinkedInArchiveEntry
+	ContentHash string
 }
 
 // ReadLinkedInArchive reads the supported sections before the account is updated.
@@ -24,8 +27,14 @@ func ReadLinkedInArchive(file io.ReadSeeker) (LinkedInArchive, error) {
 	r := bufio.NewReader(file)
 	magic, _ := r.Peek(4)
 	if !bytes.Equal(magic, []byte("PK\x03\x04")) && !bytes.Equal(magic, []byte("PK\x05\x06")) {
-		connections, err := readDirectory(r, LinkedIn)
-		return LinkedInArchive{Connections: connections}, err
+		hash := sha256.New()
+		connections, err := readDirectory(io.TeeReader(r, hash), LinkedIn)
+		if err != nil {
+			return LinkedInArchive{}, err
+		}
+		return LinkedInArchive{Connections: connections, ContentHash: linkedInContentHash(map[string][]byte{
+			"connections.csv": hash.Sum(nil),
+		})}, nil
 	}
 	ra, ok := file.(io.ReaderAt)
 	if !ok {
@@ -40,41 +49,55 @@ func ReadLinkedInArchive(file io.ReadSeeker) (LinkedInArchive, error) {
 		return LinkedInArchive{}, err
 	}
 	result := LinkedInArchive{History: make(map[string][]store.LinkedInArchiveEntry)}
-	seen := make(map[string]bool)
+	hashes := make(map[string][]byte)
 	for _, entry := range z.File {
 		name := strings.ToLower(path.Base(entry.Name))
 		if entry.FileInfo().IsDir() || (name != "connections.csv" && name != "messages.csv" && name != "invitations.csv") {
 			continue
 		}
-		if seen[name] {
+		if _, seen := hashes[name]; seen {
 			return LinkedInArchive{}, errors.New("The LinkedIn ZIP contains a section more than once")
 		}
-		seen[name] = true
-		if err := result.readSection(entry, name); err != nil {
+		hash := sha256.New()
+		if err := result.readSection(entry, name, hash); err != nil {
 			return LinkedInArchive{}, err
 		}
+		hashes[name] = hash.Sum(nil)
 	}
-	if len(seen) == 0 {
+	if len(hashes) == 0 {
 		return LinkedInArchive{}, errors.New("No supported LinkedIn CSV found")
 	}
+	result.ContentHash = linkedInContentHash(hashes)
 	return result, nil
 }
 
-func (a *LinkedInArchive) readSection(file *zip.File, name string) error {
+func linkedInContentHash(hashes map[string][]byte) string {
+	hash := sha256.New()
+	for _, name := range []string{"connections.csv", "messages.csv", "invitations.csv"} {
+		if section, ok := hashes[name]; ok {
+			io.WriteString(hash, name)
+			hash.Write(section)
+		}
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+func (a *LinkedInArchive) readSection(file *zip.File, name string, hash io.Writer) error {
 	r, err := file.Open()
 	if err != nil {
 		return err
 	}
 	defer r.Close()
+	content := io.TeeReader(r, hash)
 	if name == "connections.csv" {
-		a.Connections, err = readDirectory(r, LinkedIn)
+		a.Connections, err = readDirectory(content, LinkedIn)
 		return err
 	}
 	const maxHistoryBytes = 128 << 20
 	if file.UncompressedSize64 > maxHistoryBytes {
 		return errors.New("The LinkedIn history file is too large")
 	}
-	input := &io.LimitedReader{R: r, N: maxHistoryBytes + 1}
+	input := &io.LimitedReader{R: content, N: maxHistoryBytes + 1}
 	kind := store.LinkedInArchiveMessage
 	if name == "invitations.csv" {
 		kind = store.LinkedInArchiveInvitation
