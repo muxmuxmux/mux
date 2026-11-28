@@ -46,8 +46,18 @@ internal class LocalNameQuery(query: String) {
     fun identifier(value: String): LocalNameMatch = literalMatch(value, original)
 }
 
-private fun foldedNameText(value: String): String =
-    foldName(value).splitToSequence(Char::isWhitespace).filter(String::isNotEmpty).joinToString(" ")
+private fun foldedNameText(value: String): String = buildString(value.length) {
+    var gap = false
+    for (char in foldName(value)) {
+        if (char.isWhitespace()) {
+            gap = isNotEmpty()
+        } else {
+            if (gap) append(' ')
+            append(char)
+            gap = false
+        }
+    }
+}
 
 private fun nameShape(text: String): Boolean =
     text.isNotEmpty() && text.length <= 512 && (text.length <= 128 || text.encodeToByteArray().size <= 512) &&
