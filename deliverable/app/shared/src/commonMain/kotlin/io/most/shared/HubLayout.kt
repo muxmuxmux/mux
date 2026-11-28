@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -50,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -105,6 +108,8 @@ class SnapReveal(initiallyOpen: Boolean = false) {
 
     val isPartial: Boolean get() = fraction > 0f && fraction < 1f
     internal val needsSettle: Boolean get() = fraction != (if (open) 1f else 0f)
+    internal var hasUnreleasedDrag by mutableStateOf(false)
+        private set
 
     /** Moves by [deltaPx] (clamped); returns the px actually moved. */
     fun dragBy(deltaPx: Float): Float {
@@ -112,6 +117,7 @@ class SnapReveal(initiallyOpen: Boolean = false) {
         job?.cancel(); job = null
         val before = fraction
         fraction = (fraction + deltaPx / extent).coerceIn(0f, 1f)
+        if (fraction != before) hasUnreleasedDrag = true
         return (fraction - before) * extent
     }
 
@@ -126,12 +132,13 @@ class SnapReveal(initiallyOpen: Boolean = false) {
     }
 
     fun animateTo(scope: CoroutineScope, show: Boolean, velocityPx: Float = 0f) {
+        hasUnreleasedDrag = false
+        job?.cancel(); job = null
         val changed = open != show
         open = show
         if (changed) onSettle?.invoke(show)
         val target = if (show) 1f else 0f
         if (fraction == target) return
-        job?.cancel()
         val v = if (extent > 0f) velocityPx / extent else 0f
         job = scope.launch {
             animate(fraction, target, v, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) { value, _ ->
@@ -143,6 +150,7 @@ class SnapReveal(initiallyOpen: Boolean = false) {
     /** Jumps without animation, e.g. when the remembered state is restored. Does not call [onSettle]. */
     fun snapTo(show: Boolean) {
         job?.cancel(); job = null
+        hasUnreleasedDrag = false
         open = show
         fraction = if (show) 1f else 0f
     }
@@ -231,7 +239,10 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     }
 
     fun pick(c: RailChannel?, rememberChannel: Boolean = true) {
-        if ((channel?.key ?: pendingChannel) != c?.key) railScopeRevision++
+        if ((channel?.key ?: pendingChannel) != c?.key) {
+            railScopeRevision++
+            search.snapTo(searchSession.searching || filter != HubFilter())
+        }
         pendingChannel = null
         channel = c
         if (rememberChannel) save(CHANNEL, c?.key ?: "")
@@ -550,11 +561,43 @@ fun PullDownReveal(
     val isPinned by rememberUpdatedState(pinned)
     val hidden by rememberUpdatedState(onHidden)
     val shown by rememberUpdatedState(onShown)
-    LaunchedEffect(pinned) { if (pinned && !state.open) state.animateTo(scope, true) }
-    fun release(velocity: Float) {
+    var pointerDown by remember(state) { mutableStateOf(false) }
+    LaunchedEffect(state, pinned) { if (pinned) state.snapTo(true) }
+    fun release(velocity: Float): Boolean {
+        if (!state.hasUnreleasedDrag) return false
+        if (isPinned || !state.needsSettle) {
+            state.snapTo(isPinned || state.open)
+            return false
+        }
         val wasOpen = state.open
         state.settle(scope, velocity, flickPx)
         if (!state.open) hidden() else if (!wasOpen) shown()
+        return true
+    }
+
+    val releaseAfterIdle by rememberUpdatedState { release(0f) }
+    // Mouse wheel and trackpad events can move nested scrolling without a release or fling.
+    // Wait for them to stop without interrupting a finger held on the screen.
+    LaunchedEffect(state) {
+        snapshotFlow {
+            state.fraction.takeIf { state.hasUnreleasedDrag && !pointerDown && !isPinned }
+        }.collectLatest { partial ->
+            if (partial != null) {
+                delay(130L)
+                releaseAfterIdle()
+            }
+        }
+    }
+    val observePointer = Modifier.pointerInput(state) {
+        awaitPointerEventScope {
+            try {
+                while (true) {
+                    pointerDown = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                }
+            } finally {
+                pointerDown = false
+            }
+        }
     }
     val connection = remember(state, flickPx) {
         object : NestedScrollConnection {
@@ -566,27 +609,23 @@ fun PullDownReveal(
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 // Pulling down past the list's top reveals the area, following the finger.
-                if (source != NestedScrollSource.UserInput || available.y <= 0f || state.fraction >= 1f) return Offset.Zero
+                if (source != NestedScrollSource.UserInput || available.y <= 0f || isPinned || state.fraction >= 1f) return Offset.Zero
                 return Offset(0f, state.dragBy(available.y))
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (!state.needsSettle) return Velocity.Zero
-                release(available.y)
-                return available
+                return if (release(available.y)) available else Velocity.Zero
             }
         }
     }
     val dragHeader = Modifier.draggable(
         rememberDraggableState { delta -> if (!(isPinned && delta < 0f)) state.dragBy(delta) },
         Orientation.Vertical,
-        onDragStopped = { v ->
-            if (state.needsSettle) release(v)
-        },
+        onDragStopped = { v -> release(v) },
     )
     Layout(
         contents = listOf({ Box(dragHeader) { header() } }, body),
-        modifier = modifier.clipToBounds().nestedScroll(connection),
+        modifier = modifier.clipToBounds().then(observePointer).nestedScroll(connection),
     ) { (headerMeasurables, bodyMeasurables), constraints ->
         val w = constraints.maxWidth
         val h = constraints.maxHeight
@@ -594,7 +633,7 @@ fun PullDownReveal(
         val headerPlaceables = headerMeasurables.map { it.measure(loose) }
         val headerH = headerPlaceables.maxOfOrNull { it.height } ?: 0
         if (headerH > 0) state.extent = headerH.toFloat()
-        val offset = (state.fraction * headerH).roundToInt()
+        val offset = if (isPinned) headerH else (state.fraction * headerH).roundToInt()
         val bodyH = if (constraints.hasBoundedHeight) (h - offset).coerceAtLeast(0) else Constraints.Infinity
         val bodyPlaceables = bodyMeasurables.map {
             it.measure(constraints.copy(minHeight = if (bodyH == Constraints.Infinity) 0 else bodyH, maxHeight = bodyH))

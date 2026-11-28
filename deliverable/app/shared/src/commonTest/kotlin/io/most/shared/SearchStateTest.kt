@@ -42,8 +42,10 @@ class SearchStateTest {
         reveal.dragBy(100f)
         assertEquals(1f, reveal.fraction)
         assertTrue(reveal.needsSettle)
+        assertTrue(reveal.hasUnreleasedDrag)
         reveal.snapTo(true)
         assertFalse(reveal.needsSettle)
+        assertFalse(reveal.hasUnreleasedDrag)
     }
 
     @Test
