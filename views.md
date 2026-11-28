@@ -163,7 +163,7 @@ The hub list is the first screen.
   without a pin mark. The core sorts before paging.
 - **Me** is one row when there are verified self-to-self chats. It opens the primary self
   person's merged timeline, where Send can use each available chat's original account and route.
-  A network filter still narrows the row and timeline to that network.
+  A network filter narrows the row. Opening the person shows the full timeline within the active profile.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
   chats are muted, when every account it is on is muted (account settings), or when it belongs to a
@@ -2287,6 +2287,9 @@ names and handles. A light in-memory rerank on top of it adds typo-tolerant name
 ranking below.
 
 ### Hub search
+
+The account and network rail scopes which search results appear. A person result opens their full timeline within the active profile. A result for a specific message or conversation opens that message or conversation. A contact with no conversation or messaging option opens its profile.
+
 
 With **All**, the result list has small headings for the sections that have results.
 **Your contacts** shows people linked to a local contact card or saved account contact.

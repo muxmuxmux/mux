@@ -98,6 +98,16 @@ internal fun PersonDetail.forPersonComposer(accounts: List<Account>): PersonDeta
     newChats = if (isSelf) emptyList() else newChats.filter { it.canUseComposer(accounts) },
 )
 
+internal fun steamReplyTarget(person: PersonDetail, accountId: String, identityId: Long = 0): ReplyTarget? {
+    val peer = person.identities.firstOrNull { it.network == "steam" && it.id == identityId }?.nativeId
+    person.channels.firstOrNull {
+        it.network == "steam" && it.accountId == accountId && (identityId == 0L || peer != null && it.nativeId == "$accountId/$peer")
+    }?.let { return ReplyTarget.Existing(it) }
+    return person.newChats.firstOrNull {
+        it.network == "steam" && it.accountId == accountId && it.available && (identityId == 0L || it.identityId == identityId)
+    }?.let { ReplyTarget.New(it) }
+}
+
 /**
  * Keeps the user's current reply choice while it is still offered; otherwise the default (views.md
  * "Reply channel"): the contact's default channel, then the 1:1 last sent on, else the most recently

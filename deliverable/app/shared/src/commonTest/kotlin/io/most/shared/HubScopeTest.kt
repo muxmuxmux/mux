@@ -3,7 +3,7 @@ package io.most.shared
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** A filtered hub opens a person or merged group filtered the same way (views.md "Network filter and search"). */
+/** A filtered hub opens a full person timeline and keeps group routing (views.md "Network filter and search"). */
 class HubScopeTest {
     private val nadja = Thread(id = "p:42", kind = "person", personId = 42, networks = listOf("gmail"))
     private val group = Thread(id = "c:7", kind = "group", groupId = 7, networks = listOf("whatsapp"))
@@ -15,12 +15,30 @@ class HubScopeTest {
     }
 
     @Test
-    fun networkChipAccountRailAndLabelAllCarryThrough() {
+    fun networkAccountAndLabelsDoNotNarrowPersonTimeline() {
         val rail = RailChannel("acct:gmail:me", "Gmail", "gmail", accountId = "gmail:me")
         for (f in listOf(HubFilter(networks = listOf("gmail")), rail.apply(HubFilter()), HubFilter(labelIds = listOf(3L)))) {
-            assertEquals(Screen.Person(42, listOf("gmail")), threadScreen(nadja, hubScope(f, nadja)), "filter $f")
+            assertEquals(Screen.Person(42), threadScreen(nadja, hubScope(f, nadja)), "filter $f")
         }
         assertEquals(Screen.Group(7, listOf("whatsapp")), threadScreen(group, hubScope(HubFilter(networks = listOf("whatsapp")), group)))
+    }
+
+    @Test
+    fun steamSearchOpensMergedPersonButConcreteChatStaysConcrete() {
+        val steam = "steam/76561197960265770"
+        val merged = Thread(id = "p:42", kind = "person", personId = 42, networks = listOf("steam", "telegram"))
+        assertEquals(Screen.Person(42), threadScreen(merged, listOf("steam"), listOf(steam)))
+        val concrete = Thread(id = "c:9", conversationId = 9, title = "Steam conversation")
+        assertEquals(Screen.Channel(9, "Steam conversation"), threadScreen(concrete, listOf("steam"), listOf(steam)))
+        val mail = NewChatOption("imap", accountId = "imap/example", identityId = 2, available = true)
+        val steamRoute = NewChatOption("steam", accountId = steam, identityId = 3, available = true)
+        val secondSteam = steamRoute.copy(accountId = "steam/76561197960265771")
+        val person = PersonDetail(id = 42, newChats = listOf(mail, secondSteam, steamRoute))
+        assertEquals(ReplyTarget.New(steamRoute), steamReplyTarget(person, steam))
+        assertEquals(null, steamReplyTarget(person.copy(newChats = listOf(mail, secondSteam)), steam))
+        val sameAccountOtherIdentity = steamRoute.copy(identityId = 4)
+        assertEquals(ReplyTarget.New(steamRoute),
+            steamReplyTarget(person.copy(newChats = listOf(sameAccountOtherIdentity, steamRoute)), steam, 3))
     }
 
     @Test

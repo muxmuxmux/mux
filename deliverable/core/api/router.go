@@ -144,7 +144,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		c.setDebugLogging(p.On)
 		return map[string]any{"debug": c.debugLogging()}, nil
 
-	case "steam.accounts", "steam.credentials", "steam.register", "steam.roster", "steam.avatar", "steam.state", "steam.ingest", "steam.sent", "steam.target":
+	case "steam.accounts", "steam.credentials", "steam.register", "steam.roster", "steam.avatar", "steam.state", "steam.ingest", "steam.sent", "steam.target", "steam.friend_target":
 		return c.handleSteam(method, params)
 
 	case "networks.list":

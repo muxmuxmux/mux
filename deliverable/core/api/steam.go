@@ -25,6 +25,8 @@ type steamRosterFriend struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	AvatarHash string `json:"avatar_hash"`
+	Status     string `json:"status"`
+	Game       string `json:"game"`
 }
 
 type steamMessage struct {
@@ -88,6 +90,9 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 		Incoming   *[]steamRosterFriend `json:"incoming"`
 		AvatarHash string               `json:"avatar_hash"`
 		Peer       string               `json:"peer"`
+		PersonID   int64                `json:"person_id"`
+		IdentityID int64                `json:"identity_id"`
+		ProfileID  string               `json:"profile_id"`
 		Messages   []steamMessage       `json:"messages"`
 	}](raw)
 	if err != nil {
@@ -118,6 +123,8 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 			}
 		}
 		return nil, c.replaceSteamRoster(account, *p.Friends)
+	case "steam.friend_target":
+		return c.steamFriendTarget(p.ID, p.PersonID, p.IdentityID, p.ProfileID)
 	case "steam.avatar":
 		return nil, c.refreshSteamAvatar(account.ID, p.Peer, p.AvatarHash, fetchSteamAvatar)
 	case "steam.credentials":
@@ -135,6 +142,9 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 		case "CONNECTING", "CONNECTED", "TRANSIENT_DISCONNECT", "BAD_CREDENTIALS":
 		default:
 			return nil, errors.New("Invalid Steam connection state")
+		}
+		if p.State != "CONNECTED" {
+			c.steamPresence.Delete(p.ID)
 		}
 		changed, err := c.Store.SetAccountState(c.ctx, p.ID, p.State, "", "", "")
 		if changed {
@@ -232,6 +242,7 @@ func (c *Core) replaceSteamRoster(account *store.Account, friends []steamRosterF
 	if err != nil {
 		return err
 	}
+	c.updateSteamPresence(account.ID, friends)
 	state.Count = len(entries)
 	state.LastFull = c.now().UnixMilli()
 	return state.Save(c.ctx, c.Store, account.ID)

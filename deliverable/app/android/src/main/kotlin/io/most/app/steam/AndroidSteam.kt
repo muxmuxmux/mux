@@ -77,6 +77,7 @@ internal class AndroidSteam(context: Context) {
                 JsonNull
             }
             method == "channel.send" -> send(params)
+            method == "steam.friend_send" -> send(params, first = true)
             else -> null
         }
     }
@@ -245,6 +246,7 @@ internal class AndroidSteam(context: Context) {
                 })
                 saved = roster
                 avatarQueue.value = roster.friends.filter { it.avatarHash != null }
+                    .map { SteamRosterFriend(it.id, null, it.avatarHash) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -259,6 +261,8 @@ internal class AndroidSteam(context: Context) {
                 put("id", person.id.toString())
                 person.name?.let { put("name", it) }
                 person.avatarHash?.let { put("avatar_hash", it) }
+                person.status?.let { put("status", it) }
+                person.game?.let { put("game", it) }
             })
         }
     }
@@ -303,14 +307,18 @@ internal class AndroidSteam(context: Context) {
         }
     }
 
-    private suspend fun send(params: JsonObject): JsonElement? {
-        val target = AndroidCore.callBlocking("steam.target", params) as? JsonObject ?: return null
+    private suspend fun send(params: JsonObject, first: Boolean = false): JsonElement? {
+        val target = AndroidCore.callBlocking(if (first) "steam.friend_target" else "steam.target", params)
+            as? JsonObject ?: return null
         val id = requireNotNull(target.string("id"))
         val peer = requireNotNull(target.string("peer")).toLong()
         val text = params.string("text").orEmpty()
         if (text.isBlank()) throw CoreError("Enter a message")
         if (!params.string("reply_to").isNullOrEmpty()) throw CoreError("Steam quoted replies are unavailable")
-        val session = sessions[id] ?: throw CoreError("Steam is disconnected")
+        val session = sessions[id]?.takeUnless { it.disconnected.isCompleted } ?: throw CoreError("Steam is disconnected")
+        if (first && !session.isConfirmedFriend(peer)) {
+            throw CoreError("Steam has not confirmed this friend on the selected account")
+        }
         val message = try {
             session.sendText(peer, text, UUID.randomUUID().toString())
         } catch (e: CancellationException) {

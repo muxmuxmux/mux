@@ -258,3 +258,84 @@ func TestSteamIncomingFriendRequests(t *testing.T) {
 		t.Fatal("request survived an empty complete snapshot")
 	}
 }
+
+func TestSteamFirstMessageTargetUsesExactAccountAndProfile(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	c, err := New(Config{DataDir: t.TempDir(), Networks: []string{"none"}, SteamAndroid: true, SecretsKey: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	const left = "steam/76561197960265770"
+	const right = "steam/76561197960265771"
+	const peer = "76561197960265772"
+	for _, account := range []string{left, right} {
+		call(t, c, "steam.register", map[string]any{"id": account, "account": steamCredentials{"fixture", "fixture-only"}})
+	}
+	roster := func(account string, friends ...steamRosterFriend) {
+		if friends == nil {
+			friends = []steamRosterFriend{}
+		}
+		call(t, c, "steam.roster", map[string]any{"id": account, "friends": friends})
+	}
+	friend := steamRosterFriend{ID: peer, Name: "Alice", Status: "Online", Game: "Fixture Game"}
+	roster(left, friend)
+	if _, err := c.people.Recompute(c.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var person, identity int64
+	err = c.Store.DB.QueryRowContext(c.ctx, `SELECT pi.person_id, i.id FROM most_identity i
+		JOIN most_person_identity pi ON pi.identity_id = i.id WHERE i.network = 'steam' AND i.native_id = ?`, peer).Scan(&person, &identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var work store.Profile
+	if err = json.Unmarshal(call(t, c, "profiles.create", map[string]any{"name": "Work"}), &work); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "profiles.set_account", map[string]any{"profile_id": work.ID, "account_id": right, "member": true})
+	target := func(account, profile string) Response {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"method": "steam.friend_target", "params": map[string]any{
+			"id": account, "person_id": person, "identity_id": identity, "profile_id": profile,
+		}})
+		var result Response
+		if err := json.Unmarshal(c.Call(raw), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if !target(left, "").OK || target(right, "").OK || target(left, work.ID).OK {
+		t.Fatal("resolve ignored the account's roster or active profile")
+	}
+	roster(right, friend)
+	if !target(right, work.ID).OK {
+		t.Fatal("confirmed friend unavailable on the selected account")
+	}
+	var options personView
+	if err := json.Unmarshal(call(t, c, "person.get", map[string]any{"person_id": person, "profile_id": work.ID}), &options); err != nil {
+		t.Fatal(err)
+	}
+	if len(options.NewChats) != 1 || options.NewChats[0].AccountID != right || !options.NewChats[0].Available ||
+		options.NewChats[0].SteamStatus != "Online" || options.NewChats[0].SteamGame != "Fixture Game" {
+		t.Fatalf("incorrect scoped channels: %+v", options.NewChats)
+	}
+	var count int
+	if err = c.Store.DB.QueryRowContext(c.ctx, "SELECT COUNT(*) FROM most_conversation WHERE account_id LIKE 'steam/%'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("target lookup created %d chats: %v", count, err)
+	}
+	var sent []*store.Item
+	if err = json.Unmarshal(call(t, c, "steam.sent", map[string]any{"id": right, "messages": []steamMessage{{
+		Peer: peer, Text: "Fixture message", Timestamp: 1700000000, Ordinal: 7, Outgoing: true,
+	}}}), &sent); err != nil || len(sent) != 1 || sent[0].ConversationID == 0 {
+		t.Fatalf("confirmed send did not create a conversation: %+v, %v", sent, err)
+	}
+	if err = c.Store.DB.QueryRowContext(c.ctx, "SELECT COUNT(*) FROM most_conversation WHERE account_id = ?", left).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("confirmation leaked to another Steam account: %d, %v", count, err)
+	}
+	roster(right)
+	if target(right, work.ID).OK || !target(left, "").OK {
+		t.Fatal("revocation did not respect the individual account")
+	}
+}

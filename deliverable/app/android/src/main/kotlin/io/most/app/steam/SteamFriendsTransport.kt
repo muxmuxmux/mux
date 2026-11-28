@@ -2,6 +2,7 @@ package io.most.app.steam
 
 import `in`.dragonbra.javasteam.enums.EClientPersonaStateFlag
 import `in`.dragonbra.javasteam.enums.EFriendRelationship
+import `in`.dragonbra.javasteam.enums.EPersonaState
 import `in`.dragonbra.javasteam.enums.EResult
 import `in`.dragonbra.javasteam.networking.steam3.OkHttpCmConnection
 import `in`.dragonbra.javasteam.networking.steam3.ProtocolTypes
@@ -53,9 +54,14 @@ internal data class SteamFriendMessage(
     val peerName: String? = null,
 )
 
-internal data class SteamRosterFriend(val id: Long, val name: String?, val avatarHash: String? = null)
+internal data class SteamRosterFriend(val id: Long, val name: String?, val avatarHash: String? = null,
+    val status: String? = null, val game: String? = null,
+)
 internal data class SteamRosterSnapshot(val friends: List<SteamRosterFriend>, val incoming: List<SteamRosterFriend>)
-private data class SteamRosterEntry(val relationship: EFriendRelationship, val name: String?, val avatarHash: String?)
+private data class SteamRosterEntry(
+    val relationship: EFriendRelationship, val name: String?, val avatarHash: String?,
+    val status: EPersonaState? = null, val gameId: Int = 0, val game: String? = null,
+)
 
 internal class SteamRequestException(operation: String, val result: EResult) :
     IOException("Steam $operation failed (${result.name})")
@@ -224,13 +230,17 @@ internal class SteamFriendsTransport(
         if (result != EResult.OK) throw SteamRequestException(operation, result)
     }
 
+    fun isConfirmedFriend(peer: Long): Boolean = synchronized(rosterLock) {
+        roster?.get(peer)?.relationship == EFriendRelationship.Friend
+    }
+
     fun rosterSnapshot(ownId: Long): SteamRosterSnapshot? = synchronized(rosterLock) {
         val current = roster ?: return@synchronized null
         val friends = mutableListOf<SteamRosterFriend>()
         val incoming = mutableListOf<SteamRosterFriend>()
         for ((id, entry) in current) {
             if (id == ownId) continue
-            val person = SteamRosterFriend(id, entry.name, entry.avatarHash)
+            val person = SteamRosterFriend(id, entry.name, entry.avatarHash, entry.status?.name, entry.game)
             when (entry.relationship) {
                 EFriendRelationship.Friend -> friends.add(person)
                 EFriendRelationship.RequestRecipient -> incoming.add(person)
@@ -249,7 +259,8 @@ internal class SteamFriendsTransport(
             if (id ushr 32 != 0x01100001L || id.toInt() == 0) continue
             if (friend.relationship == EFriendRelationship.Friend || friend.relationship == EFriendRelationship.RequestRecipient) {
                 val name = peerName(id)?.takeIf(String::isNotBlank) ?: previous?.get(id)?.name
-                next[id] = SteamRosterEntry(friend.relationship, name, previous?.get(id)?.avatarHash)
+                val old = previous?.get(id)?.takeIf { it.relationship == friend.relationship }
+                next[id] = old?.copy(name = name) ?: SteamRosterEntry(friend.relationship, name, null)
             } else {
                 next.remove(id)
             }
@@ -271,7 +282,17 @@ internal class SteamFriendsTransport(
         val avatar = if (entry.relationship == EFriendRelationship.Friend &&
             EClientPersonaStateFlag.Presence in event.statusFlags && bytes.size == 20
         ) bytes.toHexString() else entry.avatarHash
-        val updated = entry.copy(name = name, avatarHash = avatar)
+        val presence = entry.relationship == EFriendRelationship.Friend && EClientPersonaStateFlag.Presence in event.statusFlags
+        val status = if (presence) event.personaState else entry.status
+        val gameId = if (presence) event.gamePlayedAppId else entry.gameId
+        val game = when {
+            status == null || status == EPersonaState.Offline || status == EPersonaState.Invisible || gameId <= 0 -> null
+            EClientPersonaStateFlag.GameExtraInfo in event.statusFlags ->
+                event.gameName.trim().take(120).takeIf(String::isNotBlank)
+            gameId == entry.gameId -> entry.game
+            else -> null
+        }
+        val updated = entry.copy(name = name, avatarHash = avatar, status = status, gameId = gameId, game = game)
         if (updated != entry) {
             current[id] = updated
             rosterRevision.value++

@@ -106,6 +106,7 @@ type Core struct {
 	historyRunning   bool
 	steamMu          sync.Mutex
 	steamRosterDirty atomic.Bool
+	steamPresence    sync.Map // account ID -> immutable map of friend ID to session persona
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
