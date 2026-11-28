@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-calendar-graph-github",
+  "buildId": "android-20261128-chat-member-mentions",
   "items": [
+    {
+      "id": "chat-member-mention-picker",
+      "description": "In a WhatsApp or Slack group chat, type @ and part of a member’s name. Select the member and confirm their mention appears in the unsent draft.",
+      "destination": "inbox"
+    },
     {
       "id": "graph-github-discussion-people",
       "description": "Check Graph for people who took part in your GitHub issues or pull requests. Compare with someone you know only as a contributor to the same repository. Confirm that repository membership alone does not add them to Graph.",
