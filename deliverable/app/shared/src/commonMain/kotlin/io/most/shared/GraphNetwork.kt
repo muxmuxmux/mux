@@ -89,7 +89,11 @@ data class GraphNetworkNode(
     val country: String = "",
     val profiles: List<String> = emptyList(),
     @kotlinx.serialization.SerialName("steam_friend") val steamFriend: Boolean = false,
+    @kotlinx.serialization.SerialName("account_ids") val accountIds: List<String> = emptyList(),
 )
+
+@Serializable
+data class GraphNetworkAccount(val id: String = "", val network: String = "", val name: String = "")
 
 @Serializable
 data class GraphNetworkLink(val a: Long = 0, val b: Long = 0, val weight: Double = 0.0, val manual: Boolean = false)
@@ -140,7 +144,7 @@ data class GraphMe(val person: GraphPerson = GraphPerson(), val links: List<Grap
 @Serializable
 data class GraphNetwork(val state: String = "off", val nodes: List<GraphNetworkNode> = emptyList(),
     val links: List<GraphNetworkLink> = emptyList(), val total: Int = 0, val circles: List<GraphNetworkCircle> = emptyList(),
-    val me: GraphMe? = null)
+    val me: GraphMe? = null, val accounts: List<GraphNetworkAccount> = emptyList())
 
 suspend fun Api.graphNetwork(limit: Int = 0, unlinked: Boolean = false, profileId: String? = null): GraphNetwork =
     client.request("graph.network", buildJsonObject {
@@ -273,7 +277,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     LaunchedEffect(api, networkScope) {
         api.client.events.collect { evt ->
             when (evt.type()) {
-                "people.changed", "graph.changed", "discovery.changed", "profiles.changed", "person.avatars_changed" -> {
+                "people.changed", "graph.changed", "discovery.changed", "profiles.changed", "person.avatars_changed",
+                "account.changed", "account.removed" -> {
                     GraphNetworkPrefetch.clear()
                     requestedRevision++
                 }
@@ -319,7 +324,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
         TopAppBar(title = { Text("Graph") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
     }) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             val n = if (filters.wantsUnlinked && net?.state == "on") withUnlinked ?: net else net
             when {
                 n == null -> Text(if (failed) "Couldn't load the graph." else "Loading…", modifier = Modifier.padding(16.dp))
@@ -330,7 +335,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     // (so moving Spacing keeps the same people and simulation).
                     val people = filters.people
                     val minimum = filters.minStrength ?: 0
-                    val originalPick = initialPerson.takeIf { it == pickedId }
+                    val originalPick = initialPerson.takeIf { it == pickedId && filters.account == null }
                     val all = if (wantFocusFallback) withUnlinked ?: n else n
                     val shown = remember(n, all, people, originalPick) {
                         withFocusedGraphPerson(applyNetworkFilters(n, people), all, originalPick, minimum, filters.maxPeople)
@@ -404,6 +409,33 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     controller.insetEnd = panel.insetEndPx
                     val waitingForUnlinked = filters.wantsUnlinked && withUnlinked == null
                     val showWarning = !searchOpen && !waitingForUnlinked && shown.total > shown.nodes.size && !warningDismissed
+                    val showBottomCards = !shareState.framing && (showWarning || picked != null || circleSelected)
+                    val avoidBottomCards = picked != null || circleSelected || (showWarning && maxWidth - clearEnd < 328.dp)
+                    var bottomCardsHeight by remember(showBottomCards) { mutableIntStateOf(0) }
+                    val accountGraph = withUnlinked ?: n
+                    val accountChoices = remember(accountGraph) { graphAccountChoices(accountGraph) }
+                    val pickedAccount = filters.account
+                    if (pickedAccount != null && withUnlinked != null && unlinkedRevision == networkRevision &&
+                        accountChoices.none { it.id == pickedAccount }) {
+                        LaunchedEffect(pickedAccount) { filters = filters.copy(account = null) }
+                    }
+                    if (!searchOpen && !shareState.framing && accountChoices.isNotEmpty() &&
+                        (!avoidBottomCards || bottomCardsHeight > 0)) {
+                        val cardsClearance = if (avoidBottomCards) with(density) { bottomCardsHeight.toDp() } + 8.dp else 0.dp
+                        BoxWithConstraints(Modifier.align(Alignment.BottomStart).fillMaxHeight()
+                            .padding(start = 12.dp, bottom = clearBottom + cardsClearance + 12.dp,
+                                top = if (waitingForUnlinked || nodes.isEmpty()) 72.dp else 12.dp)
+                            .width(48.dp)) {
+                            if (maxHeight >= 48.dp) key(accountChoices.first().id) {
+                                GraphAccountRail(accountChoices, filters.account,
+                                    Modifier.align(Alignment.BottomStart).heightIn(max = maxHeight)) { id ->
+                                    filters = filters.copy(account = exclusiveChoice(filters.account, id))
+                                    pickedId = null
+                                    pickedCircleId = null
+                                }
+                            }
+                        }
+                    }
                     if (!searchOpen && !shareState.framing) {
                         when {
                             waitingForUnlinked -> Text(
@@ -426,9 +458,10 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                         MapControlButton("Zoom in", enabled = controller.canZoomIn, onClick = { controller.zoom(true) }) { Text("+", fontSize = 22.sp) }
                         MapControlButton("Zoom out", enabled = controller.canZoomOut, onClick = { controller.zoom(false) }) { Text("−", fontSize = 22.sp) }
                     }
-                    if (!shareState.framing && (showWarning || picked != null || circleSelected)) Column(
+                    if (showBottomCards) Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .padding(end = clearEnd, bottom = clearBottom + 12.dp),
+                            .padding(end = clearEnd, bottom = clearBottom + 12.dp)
+                            .onSizeChanged { bottomCardsHeight = it.height },
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (showWarning) BoxWithConstraints(Modifier.fillMaxWidth()) {

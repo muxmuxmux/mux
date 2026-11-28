@@ -992,6 +992,13 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   is a side panel on the right, 340 dp wide. It scrolls inside itself. It closes with the Filters
   button again, its ✕, or the system Back. The floating controls and a selected person's card move
   so they stay clear of it.
+- **Account shortcuts** are round buttons at the bottom left. Each button represents one account
+  available in the active profile that has people in the Graph, including imports owned by that
+  account. Each person counts once per account. The account with the most people starts at the
+  bottom, with smaller accounts above it. Scroll to reach accounts that do not fit. Tap an account
+  to show its people, and tap it again to clear the filter. Account selection combines with the
+  other filters and clears with Reset. Account order uses counts before the view filters and people
+  cap are applied.
 - **Filters apply live.** Every chip and slider changes the picture at once. People who stay keep
   their places and the picture settles gently around the change (no new tangle), and the view
   follows so the filtered people stay in view in the free part of the page, until the user pans or

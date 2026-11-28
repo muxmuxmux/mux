@@ -434,6 +434,9 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		out := *r
 		out.Nodes = make([]graph.NetworkNode, len(r.Nodes))
 		copy(out.Nodes, r.Nodes)
+		if err := c.graphNetworkAccounts(ctx, &out, p.ProfileID); err != nil {
+			return nil, ok, err
+		}
 		if profiles, err := c.Store.ListProfiles(ctx); err == nil {
 			in := map[int64][]string{}
 			imported := map[string][]int64{}

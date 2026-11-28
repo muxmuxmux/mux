@@ -28,6 +28,46 @@ class GraphPageTest {
         assertEquals(listOf(friend, other), applyNetworkFilters(graph, NetworkFilters(network = "steam", minStrength = 0)).nodes)
     }
 
+    @Test
+    fun accountShortcutsCountDistinctPeopleAndRankLargestFirst() {
+        val net = GraphNetwork(
+            accounts = listOf(
+                GraphNetworkAccount("work", "telegram", "Telegram Work"),
+                GraphNetworkAccount("personal", "telegram", "Telegram Personal"),
+                GraphNetworkAccount("offline", "telegram", "Telegram Offline"),
+                GraphNetworkAccount("archive", "linkedin", "Archive"),
+            ),
+            nodes = listOf(
+                GraphNetworkNode(GraphPerson(id = 1), accountIds = listOf("personal", "personal")),
+                GraphNetworkNode(GraphPerson(id = 2), accountIds = listOf("personal", "work", "archive")),
+                GraphNetworkNode(GraphPerson(id = 3), accountIds = listOf("personal")),
+            ),
+        )
+        val choices = graphAccountChoices(net)
+        assertEquals(listOf("personal" to 3, "archive" to 1, "work" to 1), choices.map { it.id to it.count })
+        assertEquals(listOf("T1", "", "T2"), choices.map { it.badge })
+    }
+
+    @Test
+    fun accountShortcutsKeepExactMembershipAlongsidePanelFilters() {
+        val first = GraphNetworkNode(GraphPerson(id = 1), networks = listOf("telegram"), accountIds = listOf("a"))
+        val second = GraphNetworkNode(GraphPerson(id = 2), networks = listOf("telegram"), accountIds = listOf("b"))
+        val fourth = GraphNetworkNode(GraphPerson(id = 4), networks = listOf("telegram"), accountIds = listOf("a", "b"),
+            city = "Ottawa")
+        val net = GraphNetwork(nodes = listOf(first, second, fourth), links = listOf(
+            GraphNetworkLink(1, 2, 2.0), GraphNetworkLink(2, 4, 1.0),
+        ))
+        val filters = NetworkFilters(network = "telegram", account = "b")
+        val shown = applyNetworkFilters(net, filters)
+        assertTrue(filters.narrowing)
+        assertEquals(listOf(second, fourth), shown.nodes)
+        assertEquals(listOf(GraphNetworkLink(2, 4, 1.0)), shown.links)
+        assertEquals(listOf(fourth), applyNetworkFilters(net, filters.copy(place = "city:Ottawa")).nodes)
+        assertEquals(net.nodes, applyNetworkFilters(net, filters.copy(account = exclusiveChoice("b", "b"))).nodes)
+        assertEquals("b", Json.decodeFromString<NetworkFilters>(Json.encodeToString(filters)).account)
+        assertEquals(net.nodes, applyNetworkFilters(net, NetworkFilters()).nodes)
+    }
+
     private fun points(n: Int, seed: Int = 7): Pair<FloatArray, FloatArray> {
         val r = Random(seed)
         // Clumps, like circles, plus some loners.

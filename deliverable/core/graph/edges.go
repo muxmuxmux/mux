@@ -783,6 +783,8 @@ type NetworkNode struct {
 	Country     string `json:"country,omitempty"`
 	// Profiles are the profiles the person is in; the API fills them in.
 	Profiles []string `json:"profiles"`
+	// AccountIDs contains the node's exact source account memberships, added by the API.
+	AccountIDs []string `json:"account_ids,omitempty"`
 	// LinkedInImportOwners identifies the accounts whose imports include the person.
 	LinkedInImportOwners []string `json:"-"`
 }
@@ -817,12 +819,20 @@ type NetworkCircle struct {
 	GroupRoute *CircleGroupRoute `json:"group_route,omitempty"`
 }
 
-// NetworkResult is everyone with at least one link, their circle, and the links between them.
+// NetworkAccount identifies an account represented by people in this Graph result.
+type NetworkAccount struct {
+	ID      string `json:"id"`
+	Network string `json:"network"`
+	Name    string `json:"name,omitempty"`
+}
+
+// NetworkResult contains the people, their circles, and the links between them.
 type NetworkResult struct {
-	State   string          `json:"state"`
-	Nodes   []NetworkNode   `json:"nodes"`
-	Links   []NetworkLink   `json:"links"`
-	Circles []NetworkCircle `json:"circles"`
+	State    string           `json:"state"`
+	Nodes    []NetworkNode    `json:"nodes"`
+	Links    []NetworkLink    `json:"links"`
+	Circles  []NetworkCircle  `json:"circles"`
+	Accounts []NetworkAccount `json:"accounts,omitempty"`
 	// Total is how many linked people there are; Nodes holds at most the limit, strongest first.
 	Total int `json:"total"`
 	// Me is the user and their links to the people in Nodes, for the page's Show me; absent

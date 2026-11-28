@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-graph-hub-search",
+  "buildId": "android-20261127-mux-graph-account-rail",
   "items": [
+    {
+      "id": "graph-account-shortcuts",
+      "description": "Open Graph. The account with the most people starts at the bottom left. If you have two accounts on one service, select one and check that Graph shows its people. Tap it again to clear the filter.",
+      "destination": "graph"
+    },
     {
       "id": "scoped-hub-contact-search",
       "description": "Select Steam in the sidebar and open Search. Check that your saved Steam contacts appear before you type.",

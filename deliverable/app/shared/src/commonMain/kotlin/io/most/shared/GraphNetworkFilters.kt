@@ -25,6 +25,8 @@ data class NetworkFilters(
     val minStrength: Int? = 0,
     /** Scales link length and repulsion. Starts at the slider maximum. */
     val spacing: Float = MaxSpacing,
+    /** The exact account selected in the Graph shortcuts. */
+    val account: String? = null,
 ) {
     /** The filters that decide who is drawn: everything but spacing, which only spreads the picture. */
     val people: NetworkFilters get() = copy(spacing = MaxSpacing)
@@ -130,6 +132,7 @@ fun filterChoices(net: GraphNetwork): FilterChoices {
 fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters): GraphNetwork {
     var nodes = net.nodes.filter { n ->
         (f.network == null || f.network in n.networks) &&
+            (f.account == null || f.account in n.accountIds) &&
             (f.circle == null || n.circle == f.circle) &&
             (f.profile == null || f.profile in n.profiles) &&
             (f.place == null || f.place == "city:${n.city}" || f.place == "country:${n.country}")

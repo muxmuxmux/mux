@@ -426,7 +426,10 @@ It also offers the actions the hub, person view and merge screens need:
   people in that profile and record only a local decision. They never start a chat.
   `graph.network` with the active `profile_id` draws the same manual edges after computing the
   ordinary inferred graph. The response marks these links with `manual` so the app can identify
-  their source without publishing local relationship labels in the network payload.
+  their source without publishing local relationship labels in the network payload. The response also
+  includes each node's `account_ids` and display metadata in `accounts` for the account shortcuts.
+  Membership comes from chat, directory, contact card, and email provenance for exact accounts
+  available in that profile. File imports count toward the account that owns the import.
   `graph.layout` reads a settled coordinate snapshot by a fingerprint of the profile, topology and
   layout settings. Passing coordinates saves one of up to four snapshots in Graph's private
   preferences. A missing snapshot or paused Graph returns an empty value.

@@ -55,9 +55,13 @@ func TestGraphShowsOwnedLinkedInImportsAsUnlinkedPeople(t *testing.T) {
 	}
 	for _, node := range all.Nodes {
 		if node.Circle != graph.UnlinkedCircle || !slices.Equal(node.Networks, []string{"linkedin"}) ||
-			!slices.Contains(node.Profiles, work.ID) || slices.Contains(node.Profiles, store.GlobalProfile) {
+			!slices.Contains(node.Profiles, work.ID) || slices.Contains(node.Profiles, store.GlobalProfile) ||
+			!slices.Equal(node.AccountIDs, []string{owner}) {
 			t.Fatalf("wrong circle, network or profile for archive node: %+v", node)
 		}
+	}
+	if len(all.Accounts) != 1 || all.Accounts[0].ID != owner {
+		t.Fatalf("file import must use the owner's account: %+v", all.Accounts)
 	}
 	call(t, c, "people.merge", map[string]any{"person_ids": []int64{all.Nodes[0].Person.ID, all.Nodes[1].Person.ID}})
 	if merged := network(true); len(merged.Nodes) != 1 || !slices.Contains(merged.Nodes[0].Profiles, work.ID) {
