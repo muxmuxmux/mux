@@ -56,11 +56,13 @@ Gmail uses an app password, generic IMAP and POP3 support optional verified SMTP
 Outlook and Matrix SSO accept the exact return URL from the system browser. GitHub uses
 its token or device flow. Google Chat offers the existing explicit paste flow.
 Messenger, Instagram, X and Reddit can use an isolated web sign-in window for their cookie
-flows. LinkedIn offers its password and verification-code flow. A Mac sign-in creates its own session. Add Meta sessions individually.
+flows. Slack can link the workspace selected in its isolated browser window when sign-in
+stays on Slack's domains. LinkedIn offers its password and verification-code flow.
+A Mac sign-in creates its own session. Add Meta sessions individually.
 
 Steam needs a Mac transport, Google Messages still needs the separate pairing decision,
-and Slack and LinkedIn browser login need their provider-specific authentication
-adapters. Device-backed Android sources and Mac-native Contacts, Calendar and iMessage
+and Slack external SSO, Slack email CAPTCHA and LinkedIn browser login need their
+provider-specific authentication adapters. Device-backed Android sources and Mac-native Contacts, Calendar and iMessage
 are separate integrations. A listed flow is not proof that a provider has accepted a live
 sign-in on this Mac.
 
