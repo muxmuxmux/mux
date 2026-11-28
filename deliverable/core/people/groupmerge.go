@@ -389,6 +389,9 @@ func (e *Engine) groupNatives(ctx context.Context, convIDs []int64) ([]string, e
 				add(n)
 			}
 			rows.Close()
+			if err = rows.Err(); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return out, nil
@@ -480,11 +483,23 @@ func (e *Engine) ApplyGroupSuggestionReview(ctx context.Context, expected map[in
 // MergeGroups merges group conversations (and the merged groups they belong to) into one merged
 // group. It returns the merged group's anchor conversation.
 func (e *Engine) MergeGroups(ctx context.Context, convIDs []int64) (int64, *Change, error) {
+	return e.mergeGroups(ctx, convIDs, nil)
+}
+
+// MergeDismissedGroups merges only the original rooms shown in the dismissed suggestion.
+func (e *Engine) MergeDismissedGroups(ctx context.Context, convIDs []int64, expected []string) (int64, *Change, error) {
+	return e.mergeGroups(ctx, convIDs, expected)
+}
+
+func (e *Engine) mergeGroups(ctx context.Context, convIDs []int64, expected []string) (int64, *Change, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	natives, err := e.groupNatives(ctx, convIDs)
 	if err != nil {
 		return 0, nil, err
+	}
+	if expected != nil && !slices.Equal(natives, expected) {
+		return 0, nil, errors.New("the linked group rooms changed; review the suggestions again")
 	}
 	if len(natives) < 2 {
 		return 0, nil, errors.New("select at least two groups to merge")

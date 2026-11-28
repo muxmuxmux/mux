@@ -1533,7 +1533,7 @@ Everything secondary is in the header's ⋮ menu, in groups separated by divider
 icon (see [Buttons](#buttons)); a group with no item shows nothing.
 
 1. **Pin** or **Unpin** (see [Pinning](#pinning)); **All activity** (see [All activity](#all-activity)).
-2. **Rename…**, **Choose photo**, and **Merge with…**. **Merge with…** opens the [Edit screen](#edit-screen), where
+2. **Choose name**, **Choose photo**, and **Merge with…**. **Merge with…** opens the [Edit screen](#edit-screen), where
    identities can be linked or unlinked. On the user's own profile, it appears when there is more
    than one identity row.
 3. **Mute** or **Unmute**, for every chat conversation of the person (none for a person reached only
@@ -1608,6 +1608,12 @@ while the app runs. A section with nothing to show is not there at all.
 - On a narrow phone the page is one column edge to edge, with 12 dp between cards. On a wide window
   or the Mac, the column is at most 720 dp wide and centred.
 - Cards use the theme's surface colours and type scale, so they follow dark mode.
+
+### Choose name
+
+**Choose name** opens from the profile name or the contact menu. Choose **Automatic**, a name
+from a linked identity with its network shown, or **Custom name** to enter your own. The picker
+marks the saved choice and applies it on **Save**. The choice changes the name in Mux.
 
 ### Choose photo
 
@@ -2779,9 +2785,9 @@ all people** opens the People directory.
 Settings → People & contacts → **Merge suggestions** opens the **Merge suggestions** page.
 
 - The top bar's **More** menu has **Force recalculate**, **Show dismissed**,
-  **Suggestion settings**, and **How it works**. **Show dismissed** opens a read-only page of
-  recorded person and group dismissals, most recent first. Each entry shows the pair and dismissal
-  date. Group dismissals follow the active profile. **Force recalculate** uses local data, shows
+  **Suggestion settings**, and **How it works**. **Show dismissed** opens suggestion cards for
+  recorded person and group pairs, most recent first. The cards offer **Merge** and **Skip**.
+  A group merge still requires review and follows the active profile. Merged pairs leave the list. **Force recalculate** uses local data, shows
   progress during the refresh, and reloads
   both the person and group cards when complete. A failure is shown on the page and can be retried.
 - **Suggestion settings** applies across profiles. It defaults to **Standard** people suggestions

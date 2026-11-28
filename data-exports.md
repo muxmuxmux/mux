@@ -38,7 +38,7 @@ Messenger through a unique exact full name on both sides, as described in
 [people.md](people.md#merge-rules).
 
 **Instagram Import** reads the JSON export ZIP for the selected Instagram profile. It reads the
-Followers and following lists, including numbered follower files, and records the username, profile
+Followers and following lists, including numbered follower files and files with one unwrapped relationship, and records the username, profile
 link and date for each direction. An account in both lists appears once. Mux links an imported
 entry to an Instagram identity only when its username uniquely matches a locally known Instagram
 handle. The import adds directory entries and relationship dates to profiles and makes no network
@@ -77,8 +77,9 @@ the user. After downloading the export, save it in that folder or move the compl
 Mux checks the folder on startup, on resume, and every 15 minutes while its service runs. A completed
 archive can replace the previous imported directory only after the provider parser succeeds. Mux
 skips files already checked and copies older than the last successful import. A separate folder is
-required for each account. **Check folder** requests a scan, **Stop watching** stops future folder
-imports, and **Choose file** can import a file manually. **Forget** stops the watcher as well.
+required for each account. **Choose file**, at the top of the import panel, imports a file
+immediately. **Check folder** shows whether a new export was found and retries a previously unreadable
+export. **Stop watching** stops future folder imports. **Forget** stops the watcher as well.
 
 The [export survey](plan/data-exports.md#2-what-each-provider-exports) records potential sources
 and their verification gaps.

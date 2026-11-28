@@ -104,7 +104,7 @@ fun noChatsLine(name: String): String = "No chats with ${name.substringBefore(' 
 /** An item of the profile's ⋮ menu (views.md "Profile menu"). */
 enum class ProfileAction(val label: String) {
     Pin("Pin"), Unpin("Unpin"), AllActivity("All activity"),
-    Rename("Rename…"), ChoosePhoto("Choose photo"), Merge("Merge with…"),
+    ChooseName("Choose name"), ChoosePhoto("Choose photo"), Merge("Merge with…"),
     Mute("Mute"), Unmute("Unmute"), Snooze("Snooze…"), Unsnooze("Unsnooze"), ClearSnooze("Clear"),
     Archive("Archive conversation"), Unarchive("Unarchive conversation"),
     Labels("Labels…"), Translation("Translation"), RemoteImages("Remote images"),
@@ -146,7 +146,7 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
             add(ProfileAction.AllActivity)
         },
         buildList {
-            add(ProfileAction.Rename)
+            add(ProfileAction.ChooseName)
             add(ProfileAction.ChoosePhoto)
             if (!s.isSelf || s.identityRows > 1) add(ProfileAction.Merge)
         },
@@ -186,7 +186,7 @@ fun profileActionEnabled(a: ProfileAction): Boolean = a != ProfileAction.FromAcc
 fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.Pin, ProfileAction.Unpin -> Glyphs.Pin
     ProfileAction.AllActivity -> Glyphs.Layers
-    ProfileAction.Rename -> MenuGlyphs.Edit
+    ProfileAction.ChooseName -> MenuGlyphs.Edit
     ProfileAction.ChoosePhoto -> Glyphs.Gallery
     ProfileAction.Merge -> MenuGlyphs.Merge
     ProfileAction.Mute -> Glyphs.BellOff

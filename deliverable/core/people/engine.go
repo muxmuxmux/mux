@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -61,6 +62,7 @@ type Engine struct {
 	groupSuggestions []*GroupSuggestion
 	// marketplaceOnly is swapped whole at each recomputation, so reading it never waits for one.
 	marketplaceOnly atomic.Pointer[map[int64]bool]
+	nameChoices     atomic.Pointer[map[int64]NameChoice]
 	// logoTargets and domainPersons are the sender-logo lookups due and the persons per email
 	// domain, as of the last recomputation (sender-logos.md).
 	logoTargets    logos.Targets
@@ -525,6 +527,9 @@ func loadOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 				refs[i] = normalizeArchiveRef(refs[i])
 			}
 		}
+		if source := op.Args.NameSource; source != nil {
+			*source = normalizeArchiveRef(*source)
+		}
 		ops = append(ops, op)
 	}
 	return ops, rows.Err()
@@ -532,12 +537,13 @@ func loadOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 
 // personPlan is the desired state of one person after grouping.
 type personPlan struct {
-	members []int
-	id      int64
-	name    string
-	avatar  string
-	self    bool
-	tier    string
+	members    []int
+	id         int64
+	name       string
+	avatar     string
+	self       bool
+	tier       string
+	nameChoice NameChoice
 }
 
 // Person tiers (people.md "Tiers and directory identities").
@@ -597,13 +603,20 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	}
 	personOf := map[int64]int64{} // identity ID → person ID
 	selfPersons := map[int64]bool{}
+	nameChoices := map[int64]NameChoice{}
 	for _, p := range plans {
+		if p.nameChoice != (NameChoice{}) {
+			nameChoices[p.id] = p.nameChoice
+		}
 		for _, i := range p.members {
 			personOf[snap.idents[i].ID] = p.id
 		}
 		if p.self {
 			selfPersons[p.id] = true
 		}
+	}
+	if previous := e.nameChoices.Swap(&nameChoices); previous != nil && !maps.Equal(*previous, nameChoices) {
+		change.Persons = true
 	}
 	mailChanged, err := e.syncMarkedMail(ctx, snap)
 	if err != nil {
@@ -735,8 +748,21 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 	snap.logoTargets = bimiTargets(snap.logos)
 	for gi, p := range plans {
 		p.name = pickName(snap, p.members)
-		if name, ok := g.renames[gi]; ok {
-			p.name = name
+		selection := g.renames[gi]
+		if selection.source != nil {
+			for _, i := range p.members {
+				id := snap.idents[i]
+				if id.Ref == *selection.source {
+					if name := strings.TrimSpace(id.Name); name != "" {
+						p.name = name
+						p.nameChoice.IdentityID = id.ID
+					}
+					break
+				}
+			}
+		} else if selection.custom != "" {
+			p.name = selection.custom
+			p.nameChoice.Custom = selection.custom
 		}
 		pl := snap.logos.ForPerson(addrs[gi], personal[gi])
 		if pl.FaviconStatus == logos.FaviconEligible {

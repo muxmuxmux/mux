@@ -167,9 +167,13 @@ data class PersonDetail(
     val unlinkableIdentityIds: List<Long> = emptyList(),
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
+    val nameChoice: NameChoice? = null,
     /** The picture is a BIMI logo from a Verified Mark Certificate (views.md "Contact profile"). */
     val logoVerified: Boolean = false,
 )
+
+@Serializable
+data class NameChoice(val identityId: Long = 0, val custom: String = "")
 
 /**
  * A chosen photo: an identity's ("network/native") or a group conversation's picture, the user's own
@@ -648,8 +652,12 @@ suspend fun Api.unlinkProfileIdentities(personId: Long, profileId: String, ident
 suspend fun Api.split(personId: Long, identityIds: List<Long>): MergeResult =
     client.request("people.split", buildJsonObject { put("person_id", personId); put("identity_ids", longs(identityIds)) })
 
-suspend fun Api.rename(personId: Long, name: String) {
-    client.call("people.rename", buildJsonObject { put("person_id", personId); put("name", name) })
+internal suspend fun Api.setPersonName(personId: Long, choice: NameChoice?) {
+    client.call("person.set_name", buildJsonObject {
+        put("person_id", personId)
+        put("identity_id", choice?.identityId ?: 0)
+        put("name", choice?.custom.orEmpty())
+    })
 }
 
 /**

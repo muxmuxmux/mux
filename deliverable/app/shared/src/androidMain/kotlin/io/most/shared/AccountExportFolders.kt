@@ -33,10 +33,17 @@ object AccountExportFolders {
     const val PeriodMs = 15 * 60_000L
     private const val MaxChildren = 2000
     private const val DownloadGraceMs = 60_000L
-    private const val UnreadableExport = "The newest file couldn't be read. Save a fresh export or choose a file manually."
     private val lock = Mutex()
     internal val changed = MutableStateFlow(0)
-    private val statuses = mutableMapOf<String, String>()
+    private val statuses = mutableMapOf<String, CheckStatus>()
+
+    internal enum class CheckStatus(val message: String, val isError: Boolean = false) {
+        NoNewExport("No new export found."),
+        Imported("New export imported."),
+        Unreadable("The newest file couldn't be read. Save a fresh export or choose a file manually.", isError = true),
+        Retry("Couldn't check the folder. Try again.", isError = true),
+        CheckAccess("Couldn't check the folder. Check access or choose it again.", isError = true),
+    }
 
     @Serializable
     private data class Watch(val folder: String, val network: String, val skipped: String = "")
@@ -48,8 +55,8 @@ object AccountExportFolders {
     private fun prefs(context: Context) = context.getSharedPreferences("account_export_folders", Context.MODE_PRIVATE)
     private fun watch(value: String?): Watch? = value?.let { runCatching { MostJson.decodeFromString(Watch.serializer(), it) }.getOrNull() }
 
-    internal suspend fun state(context: Context, accountId: String): Pair<Boolean, String> = lock.withLock {
-        (watch(prefs(context).getString(accountId, null)) != null) to statuses[accountId].orEmpty()
+    internal suspend fun state(context: Context, accountId: String): Pair<Boolean, CheckStatus?> = lock.withLock {
+        (watch(prefs(context).getString(accountId, null)) != null) to statuses[accountId]
     }
 
     internal suspend fun choose(context: Context, accountId: String, network: String, tree: Uri) = withContext(Dispatchers.IO) {
@@ -86,7 +93,7 @@ object AccountExportFolders {
         })
     }
 
-    suspend fun scan(context: Context, client: CoreClient, onlyAccount: String? = null) = withContext(Dispatchers.IO) {
+    suspend fun scan(context: Context, client: CoreClient, onlyAccount: String? = null, manual: Boolean = false) = withContext(Dispatchers.IO) {
         lock.withLock {
             val prefs = prefs(context)
             val watches = prefs.all.mapNotNull { (accountId, raw) ->
@@ -98,6 +105,10 @@ object AccountExportFolders {
                 client.request<List<Account>>("accounts.list").associateBy { it.id }
             } catch (e: Exception) {
                 e.rethrowCancellation()
+                if (manual && onlyAccount != null) {
+                    statuses[onlyAccount] = CheckStatus.Retry
+                    changed.value++
+                }
                 return@withLock
             }
             for ((accountId, watch) in watches) {
@@ -111,9 +122,12 @@ object AccountExportFolders {
                     val lastImport = client.request<FileImportStatus>("directory.import_status", params).at
                     val tree = Uri.parse(watch.folder)
                     val latest = newest(context, tree, watch.network, lastImport)
-                    if (latest == null) statuses.remove(accountId)
-                    else if (latest.signature == watch.skipped) statuses[accountId] = UnreadableExport
-                    else {
+                    if (latest == null) {
+                        if (manual) statuses[accountId] = CheckStatus.NoNewExport
+                        else if (statuses[accountId]?.isError == true) statuses.remove(accountId)
+                    } else if (!manual && latest.signature == watch.skipped) {
+                        statuses[accountId] = CheckStatus.Unreadable
+                    } else {
                         val child = DocumentsContract.buildDocumentUriUsingTree(tree, latest.id)
                         val fd = checkNotNull(context.contentResolver.openFileDescriptor(child, "r"))
                         fd.use {
@@ -122,18 +136,18 @@ object AccountExportFolders {
                                     put("account_id", accountId)
                                     put("fd", it.fd)
                                 })
-                                statuses.remove(accountId)
+                                statuses[accountId] = CheckStatus.Imported
                             } catch (e: CoreError) {
                                 if (e.message?.startsWith("Couldn't read this export.") != true) throw e
                                 val next = watch.copy(skipped = latest.signature)
                                 check(prefs.edit().putString(accountId, MostJson.encodeToString(Watch.serializer(), next)).commit())
-                                statuses[accountId] = UnreadableExport
+                                statuses[accountId] = CheckStatus.Unreadable
                             }
                         }
                     }
                 } catch (e: Exception) {
                     e.rethrowCancellation()
-                    statuses[accountId] = "Couldn't check the folder. Check access or choose it again."
+                    statuses[accountId] = CheckStatus.CheckAccess
                 }
             }
             changed.value++
@@ -176,10 +190,11 @@ internal actual fun ExportFolderControls(api: Api, accountId: String, network: S
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val changes by AccountExportFolders.changed.collectAsState()
-    val state by androidx.compose.runtime.produceState(false to "", accountId, changes) {
+    val state by androidx.compose.runtime.produceState<Pair<Boolean, AccountExportFolders.CheckStatus?>>(false to null, accountId, changes) {
         value = AccountExportFolders.state(context, accountId)
     }
     var error by remember(accountId) { mutableStateOf("") }
+    var checking by remember(accountId) { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) scope.launch {
             try {
@@ -193,15 +208,31 @@ internal actual fun ExportFolderControls(api: Api, accountId: String, network: S
             }
         }
     }
-    Text("Save completed exports for this account in a dedicated folder. mux will check it automatically.")
-    TextButton(onClick = { picker.launch(null) }, enabled = enabled) {
+    Text("For automatic imports, save completed exports for this account in a dedicated folder.")
+    TextButton(onClick = { picker.launch(null) }, enabled = enabled && !checking) {
         Text(if (state.first) "Change watched folder" else "Choose export folder")
     }
     if (state.first) {
-        TextButton(enabled = enabled, onClick = { scope.launch { AccountExportFolders.scan(context, api.client, accountId) } }) {
-            Text("Check folder")
+        TextButton(enabled = enabled && !checking, onClick = {
+            error = ""
+            checking = true
+            scope.launch {
+                try {
+                    AccountExportFolders.scan(context, api.client, accountId, manual = true)
+                } finally {
+                    checking = false
+                }
+            }
+        }) {
+            Text(if (checking) "Checking…" else "Check folder")
         }
-        TextButton(enabled = enabled, onClick = {
+        if (!checking && error.isBlank()) {
+            state.second?.let { status ->
+                Text(status.message, color = if (status.isError) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        TextButton(enabled = enabled && !checking, onClick = {
             scope.launch {
                 try { AccountExportFolders.stop(context, accountId) } catch (e: Exception) {
                     e.rethrowCancellation()
@@ -210,8 +241,7 @@ internal actual fun ExportFolderControls(api: Api, accountId: String, network: S
             }
         }) { Text("Stop watching") }
     }
-    val message = error.ifBlank { state.second }
-    if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
+    if (error.isNotBlank() && !checking) Text(error, color = MaterialTheme.colorScheme.error)
     return { AccountExportFolders.stop(context, accountId) }
 }
 

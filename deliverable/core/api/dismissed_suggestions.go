@@ -12,16 +12,20 @@ import (
 )
 
 type dismissedCandidate struct {
-	ID        int64  `json:"id,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Network   string `json:"network,omitempty"`
-	AccountID string `json:"account_id,omitempty"`
+	ID           int64                 `json:"id,omitempty"`
+	Name         string                `json:"name,omitempty"`
+	Network      string                `json:"network,omitempty"`
+	AccountID    string                `json:"account_id,omitempty"`
+	Person       *people.PersonSummary `json:"person,omitempty"`
+	Detail       *people.MemberDetail  `json:"detail,omitempty"`
+	Conversation *store.Conversation   `json:"conversation,omitempty"`
 }
 
 type dismissedSuggestion struct {
 	ID         string               `json:"id"`
 	At         int64                `json:"at"`
 	Group      bool                 `json:"group"`
+	CanMerge   bool                 `json:"can_merge"`
 	Candidates []dismissedCandidate `json:"candidates"`
 }
 
@@ -78,6 +82,7 @@ func (c *Core) dismissedSuggestions(ctx context.Context, profileID string, offse
 
 	contacts := map[people.Ref]dismissedCandidate{}
 	groups := map[string]dismissedCandidate{}
+	var personIDs []int64
 	for _, op := range operations {
 		row := dismissedSuggestion{ID: op.ID, At: op.TS, Group: op.Kind == people.OpGroupDismiss}
 		if row.Group {
@@ -127,7 +132,45 @@ func (c *Core) dismissedSuggestions(ctx context.Context, profileID string, offse
 				row.Candidates = append(row.Candidates, candidate)
 			}
 		}
+		a, b := row.Candidates[0], row.Candidates[1]
+		if a.ID != 0 && a.ID == b.ID {
+			continue
+		}
+		row.CanMerge = a.ID != 0 && b.ID != 0
+		if row.Group && row.CanMerge {
+			ac, bc := a.Conversation, b.Conversation
+			if ac.ThreadGroupID != nil && bc.ThreadGroupID != nil && *ac.ThreadGroupID == *bc.ThreadGroupID {
+				continue
+			}
+			row.CanMerge = ac.ThreadGroupID == nil && bc.ThreadGroupID == nil &&
+				ac.Kind == "group" && bc.Kind == "group" && ac.ThreadKind == "group" && bc.ThreadKind == "group"
+		} else if !row.Group {
+			for _, candidate := range row.Candidates {
+				if candidate.ID != 0 {
+					personIDs = append(personIDs, candidate.ID)
+				}
+			}
+		}
 		out.Rows = append(out.Rows, row)
+	}
+	summaries, err := c.people.Summaries(ctx, personIDs)
+	if err != nil {
+		return out, err
+	}
+	details, err := c.people.MemberDetails(ctx, summaries)
+	if err != nil {
+		return out, err
+	}
+	for i := range out.Rows {
+		row := &out.Rows[i]
+		if !row.Group {
+			for i := range row.Candidates {
+				candidate := &row.Candidates[i]
+				candidate.Person = summaries[candidate.ID]
+				candidate.Detail = details[candidate.ID]
+				row.CanMerge = row.CanMerge && candidate.Person != nil
+			}
+		}
 	}
 	return out, nil
 }
@@ -148,13 +191,45 @@ func (c *Core) dismissedContact(ctx context.Context, ref people.Ref) (dismissedC
 }
 
 func (c *Core) dismissedGroup(ctx context.Context, native string) (dismissedCandidate, error) {
-	var candidate dismissedCandidate
-	err := c.reads.DB.QueryRowContext(ctx, `
-		SELECT c.id,c.title,COALESCE(a.network,''),c.account_id
-		FROM most_conversation c LEFT JOIN most_account a ON a.id=c.account_id WHERE c.native_id=?`, native).
-		Scan(&candidate.ID, &candidate.Name, &candidate.Network, &candidate.AccountID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return dismissedCandidate{}, nil
+	id, _, err := c.reads.ConversationIDByNativeID(ctx, native)
+	if id == 0 || err != nil {
+		return dismissedCandidate{}, err
 	}
-	return candidate, err
+	group, err := c.reads.GetConversation(ctx, id)
+	if err != nil || group == nil {
+		return dismissedCandidate{}, err
+	}
+	return dismissedCandidate{ID: id, Name: group.Title, Network: group.Network, AccountID: group.AccountID, Conversation: group}, nil
+}
+
+func (c *Core) mergeDismissedGroups(ctx context.Context, id, profileID string, conversationIDs []int64) error {
+	if len(conversationIDs) != 2 || conversationIDs[0] == conversationIDs[1] {
+		return errGroupSuggestionChanged
+	}
+	var raw string
+	err := c.reads.DB.QueryRowContext(ctx, `SELECT args FROM most_merge_op WHERE op_id=? AND kind=?`, id, people.OpGroupDismiss).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errGroupSuggestionChanged
+	}
+	if err != nil {
+		return err
+	}
+	var op people.OpArgs
+	if err = json.Unmarshal([]byte(raw), &op); err != nil || len(op.Conversations) != 2 {
+		return errGroupSuggestionChanged
+	}
+	if profileID != "" && profileID != store.EverythingProfile {
+		scope, _, err := c.reads.ProfileScope(ctx, profileID)
+		if err != nil {
+			return err
+		}
+		if !scope[conversationIDs[0]] || !scope[conversationIDs[1]] {
+			return errGroupSuggestionChanged
+		}
+	}
+	_, change, err := c.people.MergeDismissedGroups(ctx, conversationIDs, op.Conversations)
+	if err == nil {
+		c.publishPeopleChange(change)
+	}
+	return err
 }

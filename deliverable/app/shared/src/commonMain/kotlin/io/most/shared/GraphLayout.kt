@@ -16,6 +16,8 @@ import kotlinx.serialization.json.put
 private const val MaxSavedGraphPeople = 4096
 private const val CoordinateBytes = 4
 private const val PointBytes = CoordinateBytes * 2
+private const val SnapshotVersion: Byte = 1
+private const val SnapshotHeaderBytes = PointBytes
 
 internal expect fun hashGraphLayout(value: String): String
 
@@ -49,8 +51,7 @@ internal data class ForceLayoutKey(
 }
 
 @ConsistentCopyVisibility
-internal data class SettledForcePositions private constructor(private val byId: Map<Long, Offset>) {
-    constructor(sim: ForceSim) : this(sim.nodes.mapIndexed { i, node -> node.id to Offset(sim.x[i], sim.y[i]) }.toMap())
+internal data class SettledForcePositions private constructor(private val byId: Map<Long, Offset>, private val alpha: Float) {
 
     fun restore(sim: ForceSim) {
         for ((i, node) in sim.nodes.withIndex()) {
@@ -58,15 +59,18 @@ internal data class SettledForcePositions private constructor(private val byId: 
             sim.x[i] = point.x; sim.px[i] = point.x
             sim.y[i] = point.y; sim.py[i] = point.y
         }
-        sim.alpha = 0f
+        sim.alpha = alpha
     }
 
     fun encode(key: ForceLayoutKey): String {
-        val bytes = ByteArray(key.nodes.size * PointBytes)
+        val bytes = ByteArray(SnapshotHeaderBytes + key.nodes.size * PointBytes)
+        bytes[0] = SnapshotVersion
+        bytes.writeCoordinate(CoordinateBytes, alpha)
         for ((i, node) in key.nodes.withIndex()) {
             val point = byId.getValue(node.id)
-            bytes.writeCoordinate(i * PointBytes, point.x)
-            bytes.writeCoordinate(i * PointBytes + CoordinateBytes, point.y)
+            val start = SnapshotHeaderBytes + i * PointBytes
+            bytes.writeCoordinate(start, point.x)
+            bytes.writeCoordinate(start + CoordinateBytes, point.y)
         }
         return Base64.encode(bytes)
     }
@@ -81,22 +85,37 @@ internal data class SettledForcePositions private constructor(private val byId: 
                 if (!point.x.isFinite() || !point.y.isFinite()) return null
                 positions[node.id] = point
             }
-            return SettledForcePositions(positions)
+            val alpha = when {
+                sim.held >= 0 -> maxOf(sim.alpha, ForceSim.WarmAlpha)
+                sim.active -> sim.alpha
+                else -> 0f
+            }
+            return SettledForcePositions(positions, alpha)
         }
 
         fun decode(key: ForceLayoutKey, encoded: String): SettledForcePositions? {
+            if (!key.fitsDisk) return null
             val size = key.nodes.size * PointBytes
-            if (!key.fitsDisk || encoded.length != 4 * ((size + 2) / 3)) return null
+            val withHeader = size + SnapshotHeaderBytes
+            if (encoded.length != 4 * ((size + 2) / 3) && encoded.length != 4 * ((withHeader + 2) / 3)) return null
             val bytes = try { Base64.decode(encoded) } catch (_: IllegalArgumentException) { return null }
-            if (bytes.size != size) return null
+            val start = when (bytes.size) {
+                size -> 0 // Earlier snapshots could be saved mid-motion without recording it.
+                withHeader -> SnapshotHeaderBytes
+                else -> return null
+            }
+            val alpha = if (start == 0) ForceSim.WarmAlpha else {
+                if (bytes[0] != SnapshotVersion || (1 until CoordinateBytes).any { bytes[it] != 0.toByte() }) return null
+                bytes.readCoordinate(CoordinateBytes).takeIf { it in 0f..1f } ?: return null
+            }
             val positions = HashMap<Long, Offset>(key.nodes.size)
             for ((i, node) in key.nodes.withIndex()) {
-                val x = bytes.readCoordinate(i * PointBytes)
-                val y = bytes.readCoordinate(i * PointBytes + CoordinateBytes)
+                val x = bytes.readCoordinate(start + i * PointBytes)
+                val y = bytes.readCoordinate(start + i * PointBytes + CoordinateBytes)
                 if (!x.isFinite() || !y.isFinite() || abs(x) > 10_000_000f || abs(y) > 10_000_000f) return null
                 positions[node.id] = Offset(x, y)
             }
-            return SettledForcePositions(positions)
+            return SettledForcePositions(positions, alpha)
         }
     }
 }

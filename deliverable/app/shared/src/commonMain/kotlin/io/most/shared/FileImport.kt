@@ -129,39 +129,39 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     var stopWatching: suspend () -> Unit = {}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
+        if (!legacy) Button(onClick = pick, enabled = !busy) { Text(if (busy) "Reading…" else "Choose file") }
+        if (status.at > 0L) Text(status.label(), style = MaterialTheme.typography.bodySmall)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (legacy) {
             Text("This import was saved before imports belonged to individual accounts.")
         } else if (network == "linkedin") {
             Text("Choose Download larger data archive, then Request archive. It includes Connections. If LinkedIn asks you to use a desktop, go to Settings › Data Privacy › Download your data there.")
             Text("Mux imports connections, messages and invitations from the ZIP. New exports may omit connection emails, companies and job titles.")
-            Text("When LinkedIn emails you, download the archive within 72 hours. Save it in your export folder or choose the ZIP or Connections.csv below.")
+            Text("When LinkedIn emails you, download the archive within 72 hours. Choose the ZIP or Connections.csv, or save it in your export folder.")
             TextButton(onClick = {
                 runCatching { browser.openUri("https://www.linkedin.com/mypreferences/m/download-my-data/") }
                     .onFailure { error = "Couldn't open the LinkedIn export page" }
             }, enabled = !busy) { Text("Open LinkedIn export page") }
         } else if (network == "instagram") {
             Text("In Accounts Center, open Your information and permissions › Export your information. Choose this Instagram profile and Export to device. Set the date range to All time, select JSON, and include Followers and following.")
-            Text("When Meta has prepared the export, save the ZIP in your export folder or choose it below.")
+            Text("When Meta has prepared the export, choose the ZIP or save it in your export folder.")
             TextButton(onClick = {
                 runCatching { browser.openUri("https://accountscenter.instagram.com/info_and_permissions/") }
                     .onFailure { error = "Couldn't open Instagram Accounts Center" }
             }, enabled = !busy) { Text("Open Instagram Accounts Center") }
         } else {
             Text("In Accounts Center, open Your information and permissions › Export your information. Confirm the Facebook profile for this Messenger account. Choose a device export in JSON, with Friends and followers if offered.")
-            Text("When Facebook makes the archive available, save it in your export folder or choose the ZIP or friends JSON below.")
+            Text("When Facebook makes the archive available, choose the ZIP or friends JSON, or save it in your export folder.")
             TextButton(onClick = {
                 runCatching { browser.openUri("https://accountscenter.facebook.com/info_and_permissions/") }
                     .onFailure { error = "Couldn't open Facebook Accounts Center" }
             }, enabled = !busy) { Text("Open Facebook Accounts Center") }
         }
         if (!legacy) stopWatching = ExportFolderControls(api, accountId, network, enabled = !busy)
-        if (status.at > 0L) Text(status.label(), style = MaterialTheme.typography.bodySmall)
         if (network == "linkedin" && (status.messages > 0 || status.invitations > 0)) {
             TextButton(onClick = { viewArchive = true }, enabled = !busy) { Text("View archive") }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!legacy) Button(onClick = pick, enabled = !busy) { Text(if (busy) "Reading…" else "Choose file") }
             if (status.at > 0L) TextButton(onClick = { forgetting = true }, enabled = !busy) { Text("Forget") }
             TextButton(onClick = onDone, enabled = !busy) { Text("Done") }
         }

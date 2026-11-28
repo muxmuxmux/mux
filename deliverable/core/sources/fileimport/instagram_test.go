@@ -76,3 +76,21 @@ func TestInstagramImportRejectsBadRelationshipFiles(t *testing.T) {
 		t.Fatalf("empty list: %v %v", rows, err)
 	}
 }
+
+func TestInstagramImportReadsASingleUnwrappedFollower(t *testing.T) {
+	const dir = "connections/followers_and_following/"
+	archive := testInstagramZIP(t, map[string]string{
+		dir + "followers_1.json": `{"title":"","media_list_data":[],"string_list_data":[{"value":"alice_example","timestamp":1704067200}]}`,
+		dir + "following.json":   `{"relationships_following":[{"title":"bob_example","string_list_data":[{"timestamp":1704153600}]}]}`,
+	})
+	rows, err := Read(archive, Instagram)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("import: %+v %v", rows, err)
+	}
+	for _, row := range rows {
+		if row.Key == "alice_example" && row.Relation == "follower" && row.FollowedOn == "2024-01-01" {
+			return
+		}
+	}
+	t.Fatalf("missing unwrapped follower: %+v", rows)
+}

@@ -950,6 +950,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         phase = 1f
         sim.spacing = spacing
         val restored = layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.restore(api, it, sim) } == true
+        val resumed = restored && sim.active
         slow = !restored && !reducedMotion && !sim.warm
         // The tangle is shown untangling (graph.md "Graph page"); the camera follows it so everyone
         // stays in view until the user moves it. With reduced motion it is laid out at once and
@@ -957,7 +958,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         suspend fun waitUntilActive() {
             if (!currentActive) snapshotFlow { currentActive }.first { it }
         }
-        if (!restored) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        if (!restored || (reducedMotion && resumed)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val ticks = if (reducedMotion) sim.params.settleTicks + 20 else ForceSim.warmUpTicks(sim.n)
             val stop = if (reducedMotion) ForceSim.AlphaMin else ForceSim.WarmUpStop
             repeat(ticks) {
@@ -975,7 +976,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         if (!restored && sim.warm) controller.follow = true else controller.fitAll()
         onCurrentReady()
         frame++
-        var saved = restored
+        var saved = restored && !resumed
         while (true) {
             waitUntilActive()
             withFrameNanos { }

@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -140,7 +139,7 @@ internal fun ProfileScreen(
     var person by remember(personId, profileId) { mutableStateOf<PersonDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember(personId, profileId) { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
+    var choosingName by remember(personId, profileId) { mutableStateOf(false) }
     var choosingPhoto by remember(personId, profileId) { mutableStateOf(false) }
     var translating by remember(personId) { mutableStateOf(false) }
     var showingRemoteImages by remember { mutableStateOf(false) }
@@ -285,7 +284,7 @@ internal fun ProfileScreen(
                             ProfileAction.Pin -> act { api.pin(p.threadId) }
                             ProfileAction.Unpin -> act { api.unpin(p.threadId) }
                             ProfileAction.AllActivity -> onAllActivity(p.id)
-                            ProfileAction.Rename -> renaming = true
+                            ProfileAction.ChooseName -> choosingName = true
                             ProfileAction.ChoosePhoto -> choosingPhoto = true
                             // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
                             ProfileAction.Merge -> onEdit(p.id)
@@ -324,6 +323,10 @@ internal fun ProfileScreen(
         if (choosingPhoto) {
             ProfileChoosePhoto(api, p, onReload = { scope.launch { load() } }, onDismiss = { choosingPhoto = false })
         }
+        if (choosingName) {
+            ChooseNameDialog(p, onSave = { choice -> api.setPersonName(p.id, choice); load() },
+                onDismiss = { choosingName = false })
+        }
         // Graph's stories and statuses (graph.md "Stories and statuses"): a ring on the picture and a strip.
         val stories = rememberPersonStories(api, p.id)
         var storyAt by remember(p.id) { mutableStateOf<String?>(null) }
@@ -346,6 +349,7 @@ internal fun ProfileScreen(
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                     ProfileHeader(
                         api, p, emails, summary, stories, onStory = { storyAt = stories.getOrNull(it)?.key },
+                        onName = { choosingName = true },
                         onPhoto = {
                             if (p.avatar.isBlank()) choosingPhoto = true
                             else scope.launch {
@@ -453,22 +457,6 @@ internal fun ProfileScreen(
             dismissButton = { TextButton(onClick = { showingRemoteImages = false }) { Text("Cancel") } },
         )
     }
-
-    if (renaming && p != null) {
-        var name by remember { mutableStateOf(p.displayName) }
-        AlertDialog(
-            onDismissRequest = { renaming = false },
-            title = { Text("Rename") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Name") }) },
-            confirmButton = { TextButton(onClick = { renaming = false; act { api.rename(p.id, name) } }) { Text("Save") } },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { renaming = false; act { api.rename(p.id, "") } }) { Text("Automatic") }
-                    TextButton(onClick = { renaming = false }) { Text("Cancel") }
-                }
-            },
-        )
-    }
 }
 
 /** The header's ⋮ menu: the [groups] of [profileMenu], between dividers, every item with its icon. */
@@ -495,6 +483,7 @@ private fun ProfileHeader(
     summary: String,
     stories: List<GraphStory>,
     onStory: (Int) -> Unit,
+    onName: () -> Unit,
     onPhoto: () -> Unit,
     onMessage: () -> Unit,
     starred: Boolean?,
@@ -515,7 +504,8 @@ private fun ProfileHeader(
         }
         Spacer(Modifier.height(10.dp))
         Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.clickable(onClickLabel = "Choose name", onClick = onName))
         if (summary.isNotBlank()) {
             Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))

@@ -11,7 +11,7 @@ import (
 
 const layoutPreference = "layout/settled/v1"
 const layoutEntries = 4
-const layoutMaxBytes = 4096 * 8 // two float32 coordinates per person
+const layoutMaxBytes = (4096 + 1) * 8 // two float32 coordinates per person and an optional motion header
 
 type layoutSnapshot struct {
 	Key   string `json:"key"`
@@ -69,7 +69,7 @@ func (g *Graph) Layout(ctx context.Context, key string) (string, error) {
 	return "", nil
 }
 
-// SaveLayout keeps the most recently settled layouts in the existing Graph preference store.
+// SaveLayout keeps the most recently saved layouts in the existing Graph preference store.
 func (g *Graph) SaveLayout(ctx context.Context, key, value string) error {
 	if !validLayoutKey(key) || !validLayoutValue(value) {
 		return errors.New("invalid graph layout snapshot")

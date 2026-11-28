@@ -306,7 +306,9 @@ and off (on by default).
 
 ## Person name and picture
 
-- A rename always wins.
+- A custom name or a chosen linked identity's current name wins. The source choice is tied to
+  the identity, so it follows changes to that name. If the identity leaves this person or has no
+  name, the person uses the automatic name. **Automatic** clears any saved choice.
 - Otherwise the person takes a contact card's full display name. With several cards, the most
   complete name wins (the most words, then the longest).
 - Otherwise the most complete identity name wins: the one with the most words, so a Messenger
@@ -359,7 +361,7 @@ and off (on by default).
   - `merge` lists identities that belong together.
   - `split` lists the identities split off and the identities they were split from. The split-off
     identities stay together as one new person.
-  - `rename` lists the person's identities and the new name. It names the person holding most of
+  - `rename` lists the person's identities and the custom name or the chosen source identity. It names the person holding most of
     those identities.
   - `dismiss` lists the identities of the two persons of a dismissed suggestion. A dismissed
     suggestion stays dismissed. A suggestion card writes one `dismiss` op per pair it rejects (see
@@ -474,9 +476,9 @@ by default. Turning it off leaves verified joined-roster suggestions in the acti
 - **Dismiss** rejects the rest of the card: every remaining member is dismissed against every other
   (one `dismiss` op per pair), so none of them is suggested against another again, directly or
   through the cluster.
-- **Show dismissed** in the page's **More** menu shows saved dismissals, including pairs
-  dismissed when the user merged part of a card. The list uses locally available contact and group
-  names and shows when each pair was dismissed.
+- **Show dismissed** in the page's **More** menu shows saved dismissals as suggestion cards,
+  including pairs dismissed when the user merged part of a card. The user can merge the pair or skip
+  it. Groups must be reviewed before the merge.
 - **Skip** hides the card until the screen is opened again.
 - There is no edit step on a card. To link a person by hand, the user uses the People directory's
   **Merge** or the [Edit screen](views.md#edit-screen).

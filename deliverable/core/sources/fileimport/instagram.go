@@ -129,15 +129,21 @@ func readInstagramList(file *zip.File, budget int64, following bool) ([]instagra
 	decoder := json.NewDecoder(input)
 	var rows []instagramRelationship
 	if string(head) == "{" {
-		var lists map[string][]instagramRelationship
-		if err := decoder.Decode(&lists); err != nil {
+		var doc struct {
+			instagramRelationship
+			Followers []instagramRelationship `json:"relationships_followers"`
+			Following []instagramRelationship `json:"relationships_following"`
+		}
+		if err := decoder.Decode(&doc); err != nil {
 			return nil, 0, err
 		}
-		key := "relationships_followers"
+		rows = doc.Followers
 		if following {
-			key = "relationships_following"
+			rows = doc.Following
 		}
-		rows = lists[key]
+		if rows == nil && doc.Data != nil {
+			rows = []instagramRelationship{doc.instagramRelationship}
+		}
 	} else if err := decoder.Decode(&rows); err != nil {
 		return nil, 0, err
 	}

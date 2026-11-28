@@ -504,6 +504,12 @@ type Channel struct {
 	LastSentTS int64 `json:"last_sent_ts"`
 }
 
+// NameChoice describes the saved name currently used on a contact.
+type NameChoice struct {
+	IdentityID int64  `json:"identity_id,omitempty"`
+	Custom     string `json:"custom,omitempty"`
+}
+
 // PersonDetail is everything the person view's header needs.
 type PersonDetail struct {
 	*PersonSummary
@@ -514,7 +520,8 @@ type PersonDetail struct {
 	ReplyConversationID int64 `json:"reply_conversation_id,omitempty"`
 	// SelfMarked are the identities of a self person that the user marked as their own: This isn't
 	// me removes these marks (people.md "Marking yourself"); the others come from accounts.
-	SelfMarked []int64 `json:"self_marked,omitempty"`
+	SelfMarked []int64     `json:"self_marked,omitempty"`
+	NameChoice *NameChoice `json:"name_choice,omitempty"`
 }
 
 // Person returns one person with identities, channels and view settings, or nil.
@@ -528,6 +535,11 @@ func (e *Engine) Person(ctx context.Context, personID int64) (*PersonDetail, err
 		return nil, nil
 	}
 	d := &PersonDetail{PersonSummary: p, ThreadID: store.PersonThreadID(personID), Channels: []*Channel{}}
+	if choices := e.nameChoices.Load(); choices != nil {
+		if choice, ok := (*choices)[personID]; ok {
+			d.NameChoice = &choice
+		}
+	}
 	pins, err := e.s.PinnedThreads(ctx)
 	if err != nil {
 		return nil, err

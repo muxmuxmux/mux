@@ -44,6 +44,8 @@ type OpArgs struct {
 	From []Ref `json:"from,omitempty"`
 	// rename: the new name ("" returns to the automatic name).
 	Name string `json:"name,omitempty"`
+	// rename: the linked identity whose current name to use.
+	NameSource *Ref `json:"name_source,omitempty"`
 	// dismiss: the identities of the two persons of a dismissed suggestion.
 	A []Ref `json:"a,omitempty"`
 	B []Ref `json:"b,omitempty"`
@@ -78,10 +80,15 @@ type grouping struct {
 	// apart holds the pairs the log keeps apart; dismissed the pairs of dismissed suggestions.
 	apart     map[pair]bool
 	dismissed map[pair]bool
-	// renames maps a group index to its manual name.
-	renames map[int]string
+	// renames maps a group index to its saved name choice.
+	renames map[int]nameSelection
 	// manual marks members named by a merge or split op.
 	manual map[int]bool
+}
+
+type nameSelection struct {
+	custom string
+	source *Ref
 }
 
 // group partitions members (sorted by Ref) into persons, deterministically:
@@ -116,7 +123,7 @@ func group(members []member, ops []Op) *grouping {
 		seq      int
 	}
 	pairs := map[pair]state{}
-	g := &grouping{apart: map[pair]bool{}, dismissed: map[pair]bool{}, renames: map[int]string{}, manual: map[int]bool{}}
+	g := &grouping{apart: map[pair]bool{}, dismissed: map[pair]bool{}, renames: map[int]nameSelection{}, manual: map[int]bool{}}
 	for seq, op := range ops {
 		switch op.Kind {
 		case OpMerge:
@@ -299,10 +306,10 @@ func group(members []member, ops []Op) *grouping {
 		if best < 0 {
 			continue
 		}
-		if op.Args.Name == "" {
+		if op.Args.Name == "" && op.Args.NameSource == nil {
 			delete(g.renames, best)
 		} else {
-			g.renames[best] = op.Args.Name
+			g.renames[best] = nameSelection{custom: op.Args.Name, source: op.Args.NameSource}
 		}
 	}
 	return g

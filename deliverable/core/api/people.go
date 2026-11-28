@@ -829,6 +829,17 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		res, err := c.people.ClusterViews(ctx, c.discoveryHidden(ctx))
 		return res, ok, err
 
+	case "people.merge_dismissed_groups":
+		p, err := parse[struct {
+			ID              string  `json:"id"`
+			ProfileID       string  `json:"profile_id"`
+			ConversationIDs []int64 `json:"conversation_ids"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		return nil, ok, c.mergeDismissedGroups(ctx, p.ID, p.ProfileID, p.ConversationIDs)
+
 	case "people.cluster_merge":
 		p, err := parse[mergeParams](params)
 		if err != nil {
@@ -914,6 +925,21 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		c.publishPeopleChange(change)
 		return map[string]any{"person_id": person}, ok, nil
+
+	case "person.set_name":
+		p, err := parse[struct {
+			PersonID   int64  `json:"person_id"`
+			IdentityID int64  `json:"identity_id"`
+			Name       string `json:"name"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		change, err := c.people.SetPersonName(ctx, p.PersonID, p.Name, p.IdentityID)
+		if err == nil {
+			c.publishPeopleChange(change)
+		}
+		return nil, ok, err
 
 	case "people.rename", "people.dismiss":
 		p, err := parse[mergeParams](params)

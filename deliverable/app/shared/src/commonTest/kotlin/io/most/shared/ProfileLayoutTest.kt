@@ -74,7 +74,7 @@ class ProfileLayoutTest {
         assertEquals(
             listOf(
                 listOf(ProfileAction.Pin, ProfileAction.AllActivity),
-                listOf(ProfileAction.Rename, ProfileAction.ChoosePhoto, ProfileAction.Merge),
+                listOf(ProfileAction.ChooseName, ProfileAction.ChoosePhoto, ProfileAction.Merge),
                 listOf(ProfileAction.Mute, ProfileAction.Snooze, ProfileAction.Archive),
                 listOf(ProfileAction.Labels),
                 listOf(ProfileAction.ThisIsMe),
@@ -109,7 +109,7 @@ class ProfileLayoutTest {
     @Test
     fun theUsersOwnProfileHasNoThreadActions() {
         assertEquals(
-            listOf(listOf(ProfileAction.AllActivity), listOf(ProfileAction.Rename, ProfileAction.ChoosePhoto), listOf(ProfileAction.Copy)),
+            listOf(listOf(ProfileAction.AllActivity), listOf(ProfileAction.ChooseName, ProfileAction.ChoosePhoto), listOf(ProfileAction.Copy)),
             profileMenu(ProfileMenuState(isSelf = true, hasThread = false, chats = 2, identityRows = 1)),
         )
     }
@@ -117,7 +117,7 @@ class ProfileLayoutTest {
     @Test
     fun ownProfileWithSeveralIdentitiesRetainsTheEditor() {
         val menu = profileMenu(ProfileMenuState(isSelf = true, hasThread = false, identityRows = 2))
-        assertEquals(listOf(ProfileAction.Rename, ProfileAction.ChoosePhoto, ProfileAction.Merge), menu[1])
+        assertEquals(listOf(ProfileAction.ChooseName, ProfileAction.ChoosePhoto, ProfileAction.Merge), menu[1])
     }
 
     @Test

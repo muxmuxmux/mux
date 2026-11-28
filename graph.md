@@ -868,8 +868,9 @@ picture, for fun and for seeing one's circles at a glance.
   page shows the picture **untangling** into its circles on its own (no tug needed). Reopening
   the same graph restores its last saved positions, including after an app restart, when the profile,
   people, links and layout settings still match. Positions are saved when the graph settles and
-  when the user leaves the page, including when the layout is still moving. The graph keeps up to
-  four recent coordinate snapshots in its private database and deletes them with Graph data. The motion is
+  when the user leaves the page. A saved layout still settling resumes from its visible positions on
+  opening. A saved layout that has settled stays at rest. The graph keeps up to four recent
+  snapshots in its private database and deletes them with Graph data. The motion is
   liquid: speed is mostly kept from step to step and the simulation cools slowly (about 500
   steps). The first untangle is shown slowly so it can be enjoyed: one step every 2.5 frames, with
   the picture drawn smoothly between steps, so it lasts about 20 seconds at 60 frames a second; a
