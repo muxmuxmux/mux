@@ -32,6 +32,7 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - A small Swift helper provides iMessage, Contacts.framework, the menu bar and the login item.
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
 - Notifications go through the Swift helper.
+- Finder, the Dock and the app switcher show the white mux launcher mark on a teal tile with transparent padding.
 
 ### Desktop preview
 
