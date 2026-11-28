@@ -116,6 +116,7 @@ private final class Host {
     private var heartbeat: DispatchSourceTimer?
     private let workers = DispatchSemaphore(value: 24)
     private let notifications = NotificationHandler()
+    private var notificationCenter: UNUserNotificationCenter?
     private let synthetic: Bool
     private let library: String?
     private let systemSources = MacSystemSources { method, params in
@@ -133,7 +134,7 @@ private final class Host {
         self.library = library
     }
 
-    func start(data: URL, socket: URL) throws {
+    func start(data: URL, socket: URL, notificationProbe: String?) throws {
         try privateDirectory(data)
         try privateDirectory(socket.deletingLastPathComponent())
         writerLock = open(data.appendingPathComponent("host.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -174,13 +175,18 @@ private final class Host {
         guard let data = callABI(config, most_init),
               let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               result["ok"] as? Bool == true else { throw HostError.badResponse }
+        if (!synthetic || notificationProbe == "notifications"), Bundle.main.bundleIdentifier == "io.most.desktop" {
+            notificationCenter = muxNotificationCenter(notifications)
+        }
+        if !synthetic && notificationCenter == nil {
+            fputs("mux host: native notifications unavailable\n", stderr)
+        }
         currentHost = self
         most_set_event_callback { pointer in
             guard let pointer else { return }
             currentHost?.publish(Data(bytes: pointer, count: strlen(pointer)))
         }
         if !synthetic {
-            UNUserNotificationCenter.current().delegate = notifications
             wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: nil
             ) { _ in
@@ -262,11 +268,16 @@ private final class Host {
             } catch {
                 _ = writeFrame(Data(#"{"ok":false,"error":"Mac system source unavailable."}"#.utf8), to: fd)
             }
+        case "desktop.notifications.status":
+            _ = writeFrame(Data((notificationCenter == nil ? #"{"ok":true,"result":false}"#
+                : #"{"ok":true,"result":true}"#).utf8), to: fd)
         case "desktop.notifications":
-            if !synthetic {
-                DispatchQueue.main.async {
-                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge]) { _, _ in }
-                }
+            guard !synthetic, let notificationCenter else {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Native notifications are unavailable."}"#.utf8), to: fd)
+                return false
+            }
+            DispatchQueue.main.async {
+                notificationCenter.requestAuthorization(options: [.alert, .badge]) { _, _ in }
             }
             _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
         case "desktop.background.enable", "desktop.background.disable":
@@ -335,7 +346,7 @@ private final class Host {
     private func publish(_ data: Data) {
         events.async {
             self.broadcast(data)
-            guard !self.synthetic,
+            guard !self.synthetic, let notificationCenter = self.notificationCenter,
                   let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   event["type"] as? String == "item.added",
                   event["notify"] as? Bool == true, event["system_allowed"] as? Bool != false,
@@ -345,7 +356,7 @@ private final class Host {
             content.title = "mux"
             content.body = "New message"
             DispatchQueue.main.async {
-                UNUserNotificationCenter.current().add(UNNotificationRequest(
+                notificationCenter.add(UNNotificationRequest(
                     identifier: "message-\(itemID)", content: content, trigger: nil))
             }
         }
@@ -468,6 +479,7 @@ private func run() throws {
     let library = args.count == 2 && args.first == "--library" ? args[1] : nil
     let data: URL
     let socket: URL
+    var notificationProbe: String?
     if synthetic {
         guard args.count == 3, args[1].hasPrefix("/private/tmp/mux-test.") else {
             throw HostError.system("synthetic directory", EINVAL)
@@ -476,7 +488,8 @@ private func run() throws {
         try privateDirectory(root)
         data = root.appendingPathComponent("data")
         socket = root.appendingPathComponent("core.sock")
-        guard args[2] == "offline" else { throw HostError.system("synthetic mode", EINVAL) }
+        guard ["offline", "notifications", "notifications-unavailable"].contains(args[2]) else { throw HostError.system("synthetic mode", EINVAL) }
+        notificationProbe = args[2]
     } else if let library {
         let libraries = applicationSupport.appendingPathComponent("mux-libraries", isDirectory: true)
         let parent = try archiveLibrary(at: libraries, id: library)
@@ -493,7 +506,7 @@ private func run() throws {
         socket = URL(fileURLWithPath: "/private/tmp/io.most.desktop-\(getuid())/core.sock")
     }
     let host = Host(synthetic: synthetic, library: library)
-    try host.start(data: data, socket: socket)
+    try host.start(data: data, socket: socket, notificationProbe: notificationProbe)
 
     signal(SIGTERM, SIG_IGN)
     let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)

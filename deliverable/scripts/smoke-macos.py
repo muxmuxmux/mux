@@ -34,8 +34,8 @@ def call(path, method, **params):
     return frame.get("result")
 
 
-def start(root):
-    process = subprocess.Popen([HOST, "--synthetic", root, "offline"])
+def start(root, mode="offline"):
+    process = subprocess.Popen([HOST, "--synthetic", root, mode])
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         if process.poll() is not None:
@@ -135,7 +135,7 @@ def verify(root):
     assert [hit["item"]["conversation_id"] for hit in search["messages"]] == [1]
     assert call(path, "channel.items", conversation_id=1)[0]["summary"] == "Agenda for Alice"
 
-    second = subprocess.run([HOST, "--synthetic", root, "offline"], capture_output=True, timeout=5)
+    second = subprocess.run([HOST, "--synthetic", root, mode], capture_output=True, timeout=5)
     assert second.returncode != 0 and b"Core host lock" in second.stderr
     assert call(path, "desktop.ping") == 1
 
@@ -199,7 +199,24 @@ def verify_window(root):
                     app.wait(timeout=10)
 
 
+def verify_notification_startup():
+    for mode, expected in (("notifications", True), ("notifications-unavailable", False)):
+        with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
+            root = pathlib.Path(directory)
+            host = start(root, mode)
+            try:
+                path = root / "core.sock"
+                assert call(path, "desktop.notifications.status") is expected, mode
+                assert call(path, "core.info")["version"]
+                with connect(path, "desktop.notifications") as conn, conn.makefile("rb") as incoming:
+                    assert not json.loads(incoming.readline())["ok"]
+            finally:
+                host.terminate()
+                host.wait(timeout=10)
+
+
 if __name__ == "__main__":
+    verify_notification_startup()
     with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
         root = pathlib.Path(directory)
         host = start(root)

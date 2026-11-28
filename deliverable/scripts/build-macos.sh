@@ -15,9 +15,11 @@ MUX_MACOS_LIBSIGNAL_CACHE=${MUX_MACOS_LIBSIGNAL_CACHE:-"$HOME/Library/Caches/mux
     CGO_CFLAGS=-mmacosx-version-min=13.0 CGO_LDFLAGS=-mmacosx-version-min=13.0 \
     go build -tags 'goolm sqlite_fts5' -buildmode=c-shared -o "$output/libmost.dylib" ./libmost)
 install_name_tool -id @rpath/libmost.dylib "$output/libmost.dylib"
+xcrun clang -target arm64-apple-macos13.0 -fobjc-arc -I "$output" \
+    -c "$root/mac/HostNotifications.m" -o "$output/HostNotifications.o"
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
-    -import-objc-header "$output/libmost.h" -L "$output" -lmost \
-    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$root/mac/SystemSourcesInfo.plist" \
+    -import-objc-header "$root/mac/HostNotifications.h" -I "$output" -L "$output" -lmost \
+    "$output/HostNotifications.o" \
     -Xlinker -rpath -Xlinker @executable_path -o "$output/mux-host" "$root/mac/Host.swift" \
     "$root/mac/MacContactsSource.swift" "$root/mac/MacCalendarSource.swift" \
     "$root/mac/MacMessagesSource.swift" "$root/mac/MacSystemSources.swift"
