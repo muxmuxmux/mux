@@ -8,6 +8,9 @@ Set up after a verified manual install:
 From a clean, reviewed integration checkout, promote its signed HEAD:
   update-macos.py request
 
+To switch a configured installation to stable signing, quit mux and pause its helper:
+  update-macos.py adopt-developer-id SIGNED_SHA /path/to/the/verified/mux.app
+
 To unblock a failed revision, fix the problem and promote from the same clean checkout
 again. To adopt a migration release, boot out the agent, follow the protected manual
 upgrade procedure, then configure against the new installed bundle and bootstrap again.
@@ -42,11 +45,17 @@ MIGRATIONS = (
 )
 SQLITE_MODULES = {"github.com/mattn/go-sqlite3", "modernc.org/sqlite", "github.com/ncruces/go-sqlite3"}
 SHA = re.compile(r"[0-9a-f]{40}")
+TEAM = re.compile(r"[A-Z0-9]{10}")
+SIGNING_ITEMS = {
+    ".": IDENTIFIER,
+    "Contents/MacOS/mux-host": "mux-host",
+    "Contents/MacOS/mux-auth": "mux-auth",
+}
 
 
-def command(*argv, cwd=None, capture=True, check=True, log=None):
+def command(*argv, cwd=None, capture=True, check=True, log=None, env=None):
     return subprocess.run(
-        argv, cwd=cwd, check=check, text=True,
+        argv, cwd=cwd, check=check, text=True, env=env,
         stdout=subprocess.PIPE if capture else log,
         stderr=subprocess.PIPE if capture else subprocess.STDOUT,
     )
@@ -74,6 +83,58 @@ def bundle_hash(bundle):
     if not match:
         raise RuntimeError("Bundle signature lacks a CDHash")
     return match[1]
+
+
+def developer_id_profile(bundle):
+    """Record and check the identities of the app and code that uses macOS services."""
+    codesign = "/usr/bin/codesign"
+    requirements = {}
+    team, authority = "", ""
+    for relative, identifier in SIGNING_ITEMS.items():
+        item = bundle / relative
+        details = command(codesign, "--display", "--verbose=4", item).stderr
+        fields = details.splitlines()
+        if relative == "." and "Signature=adhoc" in fields:
+            return None
+        item_authority = next((line.partition("=")[2] for line in fields
+                               if line.startswith("Authority=Developer ID Application:")), "")
+        item_team = next((line.partition("=")[2] for line in fields if line.startswith("TeamIdentifier=")), "")
+        if (not item_authority or not TEAM.fullmatch(item_team)
+                or f"Identifier={identifier}" not in fields
+                or not any(line.startswith("Timestamp=") for line in fields)
+                or not re.search(r"^CodeDirectory .*flags=.*\(runtime\)", details, re.MULTILINE)):
+            raise RuntimeError(f"Expected hardened, timestamped Developer ID signing for {identifier}")
+        if relative == ".":
+            team, authority = item_team, item_authority
+        if item_team != team or item_authority != authority:
+            raise RuntimeError(f"Signing authority differs for {identifier}")
+        displayed = command(codesign, "--display", "-r-", item)
+        description = displayed.stdout + displayed.stderr
+        requirement = re.search(r"^designated => (.+)$", description, re.MULTILINE)
+        if requirement is None:
+            raise RuntimeError(f"Missing designated code-signing requirement for {identifier}")
+        requirements[relative] = requirement[1]
+    return {"team": team, "authority": authority, "requirements": requirements}
+
+
+def require_signing(bundle, expected):
+    if developer_id_profile(bundle) != expected:
+        raise RuntimeError("Application or helper signer changed from the enrolled identity")
+    if expected:
+        for relative, requirement in expected["requirements"].items():
+            command("/usr/bin/codesign", "--verify", "--strict", "-R", "=" + requirement, bundle / relative)
+
+
+def local_signing_environment(profile):
+    identities = command("/usr/bin/security", "find-identity", "-v", "-p", "codesigning").stdout
+    candidates = [fingerprint for fingerprint, authority in
+                  re.findall(r'^\s*\d+\) ([A-Fa-f0-9]{40}) "([^"]+)"\s*$', identities, re.MULTILINE)
+                  if authority == profile["authority"]]
+    if len(candidates) != 1:
+        raise RuntimeError("Expected one available enrolled Developer ID identity in the Keychain")
+    env = dict(os.environ, APPLE_SIGNING_IDENTITY=candidates[0], APPLE_TEAM_ID=profile["team"])
+    env.pop("MUX_MACOS_SIGNING_KEYCHAIN", None)
+    return env
 
 
 def verified_release(bundle, ref):
@@ -249,12 +310,17 @@ class Updater:
         digest = verified_release(artifact, ref)
         if verified_release(self.app, ref) != digest:
             raise RuntimeError("The installed app does not match the verified baseline artifact")
+        signing = developer_id_profile(artifact)
+        previous = read_json(self.receipt) or {}
+        if previous.get("signing") and previous["signing"] != signing:
+            raise RuntimeError("Configuration would change the enrolled Developer ID identity")
+        require_signing(self.app, signing)
         if read_json(self.staged):
             self.discard_stage()
         schema = stored_schemas(artifact)
         git(repo, "update-ref", REF, ref)
         write_json(self.config, {"repo": str(repo), "fingerprint": fingerprint})
-        write_json(self.receipt, {"ref": ref, "digest": digest, "schema": schema})
+        write_json(self.receipt, {"ref": ref, "digest": digest, "schema": schema, "signing": signing})
         atomic_file(self.pending, (ref + "\n").encode())
         self.failed.unlink(missing_ok=True)
         script = self.state / "update-macos.py"
@@ -272,6 +338,80 @@ class Updater:
         }
         atomic_file(agents / f"{LABEL}.plist", plistlib.dumps(job))
         self.record(f"Configured baseline {ref}")
+
+    def adopt_developer_id(self, repo, ref, artifact):
+        settings, prior = read_json(self.config), read_json(self.receipt)
+        if not settings or not prior:
+            raise RuntimeError("Configure the installed baseline before adopting Developer ID")
+        configured_repo = settings["repo"]
+        if git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir") != git(
+            configured_repo, "rev-parse", "--path-format=absolute", "--git-common-dir"
+        ):
+            raise RuntimeError("Use a checkout of the configured repository")
+        if running():
+            raise RuntimeError("Quit mux and pause its helper before adopting Developer ID")
+        journal = read_json(self.transaction)
+        if journal:
+            self.require_private(self.slots)
+            self.reconcile(journal)
+            prior = read_json(self.receipt)
+        ref = git(repo, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+        if signed(ref, repo) != settings["fingerprint"]:
+            raise RuntimeError("Release signer differs from the installed baseline")
+        digest = verified_release(artifact, ref)
+        signing = developer_id_profile(artifact)
+        if not signing:
+            raise RuntimeError("Choose a verified Developer ID–signed app")
+        if prior.get("signing"):
+            if prior["ref"] == ref and prior["digest"] == digest and prior["signing"] == signing:
+                if verified_release(self.app, ref) != digest:
+                    raise RuntimeError("The installed bundle no longer matches the configured receipt")
+                require_signing(self.app, signing)
+                atomic_file(self.state / "update-macos.py", pathlib.Path(__file__).read_bytes())
+                return
+            raise RuntimeError("The updater already has an enrolled Developer ID identity")
+        local_signing_environment(signing)
+        require_signing(artifact, signing)
+        if verified_release(self.app, prior["ref"]) != prior["digest"]:
+            raise RuntimeError("The installed bundle no longer matches the configured receipt")
+        require_signing(self.app, prior.get("signing"))
+        current = git(configured_repo, "rev-parse", "--verify", REF)
+        if current != prior["ref"] and current != ref:
+            raise RuntimeError("Finish the pending update before adopting Developer ID")
+        self.require_compatible_source(repo, prior["ref"], ref)
+        self.slots.mkdir(mode=0o700, exist_ok=True)
+        self.require_private(self.slots)
+        self.discard_stage()
+        target = self.stage_path(ref)
+        if target.exists():
+            raise RuntimeError("An unrecognized candidate occupies the enrollment staging path")
+        try:
+            command("/usr/bin/ditto", artifact, target)
+            if verified_release(target, ref) != digest:
+                raise RuntimeError("The copied bundle differs from the verified release")
+            require_signing(target, signing)
+            schema = stored_schemas(target)
+            if schema != prior["schema"]:
+                raise RuntimeError("Schema or SQLite dependency change needs the protected manual release")
+            if self.rollback.exists():
+                bundle_hash(self.rollback)
+            if running() or bundle_hash(self.app) != prior["digest"]:
+                raise RuntimeError("Quit mux and pause its helper before adopting Developer ID")
+            candidate = {"ref": ref, "digest": digest, "schema": schema, "signing": signing}
+            write_json(self.staged, candidate)
+            atomic_file(self.state / "update-macos.py", pathlib.Path(__file__).read_bytes())
+            journal = {"prior": prior, "new": candidate, "enrollment_from": current}
+            write_json(self.transaction, journal)
+        except BaseException:
+            if not self.transaction.exists():
+                self.staged.unlink(missing_ok=True)
+                if target.exists():
+                    shutil.rmtree(target)
+            raise
+        if running():
+            raise RuntimeError("Quit mux and pause its helper before adopting Developer ID")
+        exchange(self.app, target)
+        self.reconcile(journal)
 
     def discard_stage(self):
         candidate = read_json(self.staged)
@@ -306,7 +446,16 @@ class Updater:
         atomic_file(self.pending, (ref + "\n").encode())
         self.record(f"Requested reviewed release {ref}")
 
-    def build(self, repo, ref, target):
+    @staticmethod
+    def require_compatible_source(repo, prior, ref):
+        ancestry = command("/usr/bin/git", "-C", repo, "merge-base", "--is-ancestor", prior, ref, check=False)
+        if ancestry.returncode != 0:
+            raise RuntimeError("The local release must descend from the installed release")
+        diff = command("/usr/bin/git", "-C", repo, "diff", "--quiet", prior, ref, "--", *MIGRATIONS, check=False)
+        if diff.returncode != 0:
+            raise RuntimeError("Migration definition change requires protected manual release and rebaseline")
+
+    def build(self, repo, ref, target, signing):
         self.record(f"Building {ref}")
         with tempfile.TemporaryDirectory(prefix="mux-desktop-build-") as directory, self.log.open("a") as log:
             checkout = pathlib.Path(directory) / "source"
@@ -314,6 +463,12 @@ class Updater:
             try:
                 command(checkout / "deliverable/scripts/build-macos.sh", cwd=checkout, capture=False, log=log)
                 app = checkout / BUNDLE
+                if signing:
+                    signer = checkout / "deliverable/scripts/sign-macos-developer-id.sh"
+                    if not signer.is_file():
+                        raise RuntimeError("This release lacks the Developer ID signing script")
+                    command(signer, app, cwd=checkout, capture=False, log=log, env=local_signing_environment(signing))
+                require_signing(app, signing)
                 command("/usr/bin/python3", checkout / "deliverable/scripts/smoke-macos.py", app, capture=False, log=log)
                 digest = verified_release(app, ref)
                 command("/usr/bin/ditto", app, target)
@@ -329,7 +484,9 @@ class Updater:
         target = self.stage_path(new["ref"])
         installed = bundle_hash(self.app)
         if installed == prior["digest"] and target.exists() and bundle_hash(target) == new["digest"]:
-            # The journal was written before the swap. Leave the verified stage for a later run.
+            # Enrollment is explicit. A regular update may retry its verified stage.
+            if "enrollment_from" in journal:
+                self.discard_stage()
             self.transaction.unlink()
             return
         if installed != new["digest"]:
@@ -341,6 +498,15 @@ class Updater:
                 exchange(target, self.rollback)
             else:
                 target.rename(self.rollback)
+        if "enrollment_from" in journal:
+            repo = read_json(self.config)["repo"]
+            current = git(repo, "rev-parse", "--verify", REF)
+            if current != new["ref"]:
+                if current != journal["enrollment_from"]:
+                    raise RuntimeError("Release ref changed during Developer ID enrollment")
+                git(repo, "update-ref", REF, new["ref"], current)
+            atomic_file(self.pending, (new["ref"] + "\n").encode())
+            self.failed.unlink(missing_ok=True)
         write_json(self.receipt, new)
         self.staged.unlink(missing_ok=True)
         if target.exists():
@@ -367,18 +533,11 @@ class Updater:
             target = self.stage_path(ref)
             if signed(ref, repo) != settings["fingerprint"]:
                 raise RuntimeError("The local release ref does not match the approved signer")
-            ancestry = command(
-                "/usr/bin/git", "-C", repo, "merge-base", "--is-ancestor", installed["ref"], ref, check=False,
-            )
-            if ancestry.returncode != 0:
-                raise RuntimeError("The local release must descend from the installed release")
-            diff = command(
-                "/usr/bin/git", "-C", repo, "diff", "--quiet", installed["ref"], ref, "--", *MIGRATIONS, check=False,
-            )
-            if diff.returncode != 0:
-                raise RuntimeError("Migration definition change requires protected manual release and rebaseline")
+            self.require_compatible_source(repo, installed["ref"], ref)
             if bundle_hash(self.app) != installed["digest"]:
                 raise RuntimeError("The installed bundle changed outside the updater")
+            signing = installed.get("signing")
+            require_signing(self.app, signing)
             self.slots.mkdir(mode=0o700, exist_ok=True)
             self.require_private(self.slots)
             candidate = read_json(self.staged)
@@ -389,15 +548,18 @@ class Updater:
                 # A partial copy from a failed attempt is private updater scratch.
                 if target.exists():
                     shutil.rmtree(target)
-                digest = self.build(repo, ref, target)
-                candidate = {"ref": ref, "digest": digest, "schema": stored_schemas(target)}
+                digest = self.build(repo, ref, target, signing)
+                candidate = {"ref": ref, "digest": digest, "schema": stored_schemas(target), "signing": signing}
                 write_json(self.staged, candidate)
+            if candidate.get("signing") != signing:
+                raise RuntimeError("The staged signing identity differs from the installed baseline")
             if candidate["schema"] != installed["schema"]:
                 raise RuntimeError("SQLite dependency or probed database schema changed; protected manual release required")
             if running():
                 return
             if bundle_hash(target) != candidate["digest"]:
                 raise RuntimeError("The staged bundle changed after verification")
+            require_signing(target, signing)
             if bundle_hash(self.app) != installed["digest"]:
                 raise RuntimeError("The installed bundle changed while the candidate was building")
             if self.rollback.exists():
@@ -421,6 +583,9 @@ def main():
     setup = sub.add_parser("configure")
     setup.add_argument("revision")
     setup.add_argument("artifact", type=pathlib.Path)
+    adopt = sub.add_parser("adopt-developer-id")
+    adopt.add_argument("revision")
+    adopt.add_argument("artifact", type=pathlib.Path)
     sub.add_parser("request")
     sub.add_parser("run")
     args = parser.parse_args()
@@ -435,6 +600,8 @@ def main():
                 repo = pathlib.Path(git(pathlib.Path.cwd(), "rev-parse", "--show-toplevel"))
                 if args.action == "configure":
                     updater.configure(repo, args.revision, args.artifact.resolve(), home / "Library/LaunchAgents")
+                elif args.action == "adopt-developer-id":
+                    updater.adopt_developer_id(repo, args.revision, args.artifact.resolve())
                 else:
                     updater.request(repo)
     except BlockingIOError:

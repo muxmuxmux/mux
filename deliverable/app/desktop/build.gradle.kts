@@ -19,7 +19,7 @@ compose.desktop {
         mainClass = "io.most.desktop.MainKt"
         nativeDistributions {
             packageName = "mux"
-            packageVersion = "1.0.0"
+            packageVersion = providers.environmentVariable("MUX_MACOS_VERSION").orElse("1.0.0").get()
             macOS {
                 bundleID = "io.most.desktop"
                 iconFile.set(rootProject.projectDir.resolve("../brand/mux-macos.icns"))

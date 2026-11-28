@@ -80,6 +80,30 @@ Add `--window` to exercise the packaged shared UI in a logged-in graphical sessi
 Separate source setup, wake recovery and signed distribution are verified before widening
 the preview.
 
+### Public Mac downloads
+
+The website links to the versioned macOS release in the [public downloads repository](https://github.com/smotanacom/mux/releases).
+The Apple Silicon download requires macOS 13 or later. Open the ZIP and move **mux** to
+Applications. Each release includes a SHA-256 checksum and identifies the exact source revision.
+
+Build from the clean, reviewed source revision with `MUX_MACOS_VERSION` set to the public
+version. The [release packaging script](deliverable/scripts/package-macos-release.sh) copies the
+finished app to a staging directory. It signs the app, bundled runtime and helpers with Developer
+ID, uses Apple notarization, staples the app, and rechecks the extracted public ZIP. Run the
+offline packaged-host smoke test and verify first launch in a clean graphical session before
+publishing. The local updater continues following its reviewed local source ref.
+
+The [macOS release workflow](.github/workflows/release-macos.yml) builds a reviewed signed
+commit on the private repository's default branch. For signing, place the Developer ID
+identity and the Apple notary credentials in that repository's `macos-release` GitHub Actions
+environment. It expects `APPLE_CERTIFICATE` (base64 PKCS#12), `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password), and
+`APPLE_TEAM_ID`. The runner imports the certificate and creates a notary profile in a
+temporary Keychain. A local release can use its existing Developer ID identity and an authorized
+notarytool profile. Publish the verified ZIP and checksum to the public repository alongside
+the approved matching source distribution and licensing information, then link that release
+from the website.
+
 ### Local Mac updates
 
 The local updater follows the reviewed commit in `refs/mux/desktop-release`. Promotion is
@@ -89,10 +113,21 @@ It stages the verified bundle while mux is open and waits for both the app and i
 to exit before atomically swapping `/Applications/mux.app`. The previous verified bundle
 is kept in `/Applications/.mux-local-update/rollback.app`. App data and Keychain identifiers
 stay in place. Quit the app and pause the helper to apply a pending build.
-The local bundle uses ad hoc signing, so a changed helper can trigger a fresh Keychain
-approval prompt the next time mux opens. The updater leaves Keychain access and login
-item settings to the user. A stable signing identity requires a separately approved
-signing configuration.
+
+The local updater remembers the signing mode of a verified baseline. With Developer ID,
+each update must use the same team and satisfy the enrolled application and helper signing
+requirements. The updater looks up the signing identity in the Mac's Keychain and uses the same
+[signing script](deliverable/scripts/sign-macos-developer-id.sh) as the public package. Ad hoc
+baselines can continue using ad hoc builds.
+
+To switch a configured ad hoc installation, quit mux and pause the helper, then run
+`update-macos.py adopt-developer-id SIGNED_SHA /path/to/the/verified/mux.app` with the
+Developer ID–signed replacement. The updater checks the signed source and schema, swaps the
+verified bundle, updates its receipt, and keeps the previous bundle for rollback. The first
+launch under Developer ID may ask the user to allow **mux-host** to read the existing Keychain
+item. Select **Always Allow** for the verified app if macOS offers it. Later releases use the
+same signing requirement. The updater leaves the Keychain item, data, and login item settings
+to macOS and the user.
 
 A change to the Store or Graph migration definitions, the fresh offline schema, or the
 packaged SQLite dependency requires the manual release procedure. The operator takes a protected cold snapshot, rehearses the upgrade
