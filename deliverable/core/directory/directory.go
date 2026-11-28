@@ -21,6 +21,8 @@ type Entry struct {
 	store.DirectoryEntry
 	// UserID is the network's own user ID, for starting a chat or adding the identity.
 	UserID string
+	// SearchAvatar is the exact login's photo callback for this live result, if supplied.
+	SearchAvatar func(context.Context) ([]byte, error) `json:"-"`
 }
 
 type PageCompletion uint8

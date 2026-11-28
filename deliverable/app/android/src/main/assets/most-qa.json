@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-mux-rail-and-merge-photos",
+  "buildId": "android-20261128-mux-live-search-photos",
   "items": [
+    {
+      "id": "live-search-photo-previews",
+      "description": "Type a name in live network search. Check that pictures a network supplies appear beside the right people. Change the query and check that those pictures leave with the old results.",
+      "destination": "inbox"
+    },
     {
       "id": "rail-scroll-reset-and-search-clear",
       "description": "Switch rail accounts while scrolled down in Inbox or Search and check that the new list starts at the top. In Search, enter text and clear it with the X. Search should stay open and the X should disappear.",

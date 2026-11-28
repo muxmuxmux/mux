@@ -10,6 +10,23 @@ import kotlin.test.assertTrue
 /** Hub search's state (views.md "Search and filters", "Hub search"). */
 class SearchStateTest {
     @Test
+    fun acceptsLivePhotoUpdatesOnlyForTheActiveQueryAndAccount() {
+        val live = LiveSearchState()
+        live.reset("now", "Alex", listOf(LiveSearching("telegram", "telegram:one")))
+        val first = LiveResult(searchId = "now", accountId = "telegram:one", query = "Alex", network = "telegram",
+            results = listOf(LiveHit(1, avatarPreview = "")))
+        live.accept(first)
+        val preview = first.copy(results = listOf(LiveHit(1, avatarPreview = "AA==")))
+        live.accept(preview.copy(searchId = "old"))
+        live.accept(preview.copy(query = "Ale"))
+        live.accept(preview.copy(accountId = "telegram:two"))
+        live.accept(preview.copy(network = "signal"))
+        assertEquals(mapOf(first.accountId to first), live.results)
+        live.accept(preview)
+        assertEquals(mapOf(preview.accountId to preview), live.results)
+    }
+
+    @Test
     fun onlyProviderAndAccountRailsBrowseContactsWithAnEmptyQuery() {
         assertTrue(HubFilter(networks = listOf("steam")).canBrowseContacts())
         assertTrue(HubFilter(accountIds = listOf("steam:one")).canBrowseContacts())

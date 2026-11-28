@@ -29,21 +29,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
@@ -177,6 +184,8 @@ data class LiveHit(
     val score: Double = 0.0,
     /** A saved picture of this exact network identity, when available locally. */
     val avatar: String = "",
+    /** The active search's temporary JPEG thumbnail, when supplied by this login. */
+    val avatarPreview: String = "",
 )
 
 /** One account's answer to a live search: done, limited, backoff or error. */
@@ -246,10 +255,19 @@ class LiveSearchState {
         pending.clear(); results.clear()
         for (l in live) pending[l.accountId] = l
     }
+
+    internal fun accept(result: LiveResult) {
+        if (searchId.isEmpty() || result.searchId != searchId || result.query != query) return
+        val network = pending[result.accountId]?.network ?: results[result.accountId]?.network ?: return
+        if (network != result.network) return
+        results[result.accountId] = result
+        pending.remove(result.accountId)
+    }
 }
 
 private data class PeopleSearchScope(
     val scope: String, val profileId: String?, val types: List<String>, val rail: HubFilter?, val browseContacts: Boolean,
+    val query: String,
 )
 
 internal const val SearchContactPageSize = 100
@@ -262,24 +280,28 @@ internal const val SearchContactPageSize = 100
 fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null,
     types: List<String> = emptyList(), rail: HubFilter? = null): Pair<SearchResponse?, LiveSearchState> {
     val browseContacts = query.isBlank() && scope == "hub" && types.isEmpty() && rail.canBrowseContacts()
-    val criteria = PeopleSearchScope(scope, profileId, types, rail, browseContacts)
+    val q = query.trim()
+    val criteria = PeopleSearchScope(scope, profileId, types, rail, browseContacts, q)
     var scopedResponse by remember(api) { mutableStateOf<Pair<PeopleSearchScope, SearchResponse>?>(null) }
     var rosterRevision by remember(api) { mutableIntStateOf(0) }
     val watchingRoster by rememberUpdatedState(browseContacts)
     val live = remember(api) { LiveSearchState() }
+    val idle = remember { LiveSearchState() }
     LaunchedEffect(api) {
-        api.client.events.collect { evt ->
-            if (watchingRoster && evt.type() in setOf("people.changed", "directory.changed")) rosterRevision++
-            if (evt.type() != "search.results") return@collect
-            val r = (evt["result"] as? JsonObject)?.let { MostJson.decodeFromJsonElement<LiveResult>(it) } ?: return@collect
-            if (r.searchId == live.searchId) {
-                live.results[r.accountId] = r
-                live.pending.remove(r.accountId)
+        try {
+            api.client.events.collect { evt ->
+                if (watchingRoster && evt.type() in setOf("people.changed", "directory.changed")) rosterRevision++
+                if (evt.type() != "search.results") return@collect
+                val r = (evt["result"] as? JsonObject)?.let { MostJson.decodeFromJsonElement<LiveResult>(it) } ?: return@collect
+                live.accept(r)
+            }
+        } finally {
+            withContext(NonCancellable) {
+                if (live.searchId.isNotBlank()) runCatching { api.searchCancel(live.searchId) }
             }
         }
     }
-    LaunchedEffect(api, query, criteria, rosterRevision.takeIf { browseContacts }) {
-        val q = query.trim()
+    LaunchedEffect(api, criteria, rosterRevision.takeIf { browseContacts }) {
         if (live.searchId.isNotBlank()) try { api.searchCancel(live.searchId) } catch (e: Exception) { e.rethrowCancellation() }
         if (q.isEmpty() && types.isEmpty() && !browseContacts) {
             scopedResponse = null
@@ -297,7 +319,8 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
         live.reset(res.searchId.takeIf { q.isNotEmpty() }.orEmpty(), q, res.live)
         scopedResponse = criteria to res
     }
-    return scopedResponse?.takeIf { it.first == criteria }?.second to live
+    val current = scopedResponse?.takeIf { it.first == criteria }?.second
+    return current to (if (current == null) idle else live)
 }
 
 /** The People section: each person with how they are known and where they can be reached. */
@@ -475,9 +498,18 @@ internal fun LiveHitRow(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val title = h.name.ifBlank { h.handle.ifBlank { "Unknown" } }
+    val preview by key(h.accountId, h.userId, h.avatarPreview) {
+        produceState<ImageBitmap?>(null) {
+            if (h.avatarPreview.isNotEmpty() && h.avatarPreview.length <= 100_000) {
+                value = withContext(Dispatchers.Default) {
+                    runCatching { decodeImage(Base64.decode(h.avatarPreview)) }.getOrNull()
+                }
+            }
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(title, h.network, h.avatar, api, size = 36)
+            Avatar(title, h.network, h.avatar, api, size = 36, preview = preview)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).clickable(enabled = h.personId != 0L) {
                 scope.launch {

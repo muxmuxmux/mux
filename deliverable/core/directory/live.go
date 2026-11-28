@@ -15,6 +15,8 @@ import (
 // identities with search (or lookup) provenance before they are shown.
 type Live struct {
 	Store *store.Store
+	// Context cancels pending work when Core closes. Nil uses the background context.
+	Context context.Context
 	// Emit receives each account's results.
 	Emit func(Result)
 	// PersonOf returns the person of a new identity (people.Resolve), so a hit can be opened at once.
@@ -26,10 +28,11 @@ type Live struct {
 	// HasLocalAvatar checks the private blob store without requesting media.
 	HasLocalAvatar func(string) bool
 
-	mu    sync.Mutex
-	runs  map[string]context.CancelFunc
-	cache map[string][]cached // account → recent searches
-	state sync.Mutex          // serializes state load, change and save
+	mu           sync.Mutex
+	runs         map[string]context.CancelFunc
+	cache        map[string][]cached // account → recent searches
+	state        sync.Mutex          // serializes state load, change and save
+	previewSlots chan struct{}       // bounds connector photo callbacks across queries and accounts
 }
 
 // Result is one account's answer to a live search.
@@ -46,14 +49,16 @@ type Result struct {
 
 // Hit is one person a network returned, already stored as an identity.
 type Hit struct {
-	IdentityID int64  `json:"identity_id"`
-	PersonID   int64  `json:"person_id,omitempty"`
-	UserID     string `json:"user_id"`
-	Name       string `json:"name"`
-	Handle     string `json:"handle,omitempty"`
-	Network    string `json:"network"`
-	AccountID  string `json:"account_id"`
-	Avatar     string `json:"avatar,omitempty"`
+	IdentityID    int64  `json:"identity_id"`
+	PersonID      int64  `json:"person_id,omitempty"`
+	UserID        string `json:"user_id"`
+	Name          string `json:"name"`
+	Handle        string `json:"handle,omitempty"`
+	Network       string `json:"network"`
+	AccountID     string `json:"account_id"`
+	Avatar        string `json:"avatar,omitempty"`
+	AvatarPreview []byte `json:"avatar_preview,omitempty"`
+	searchAvatar  func(context.Context) ([]byte, error)
 	// Score ranks the hit in hub search, on the local results' scale (views.md "Ranking"); the
 	// API fills it.
 	Score float64 `json:"score,omitempty"`
@@ -110,8 +115,16 @@ func (l *Live) Start(searchID, query string, targets []Target, exclude map[int64
 	if l.runs == nil {
 		l.runs = map[string]context.CancelFunc{}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	parent := l.Context
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	l.runs[searchID] = cancel
+	if l.previewSlots == nil {
+		l.previewSlots = make(chan struct{}, 2)
+	}
+	previewSlots := l.previewSlots
 	l.mu.Unlock()
 
 	kind := LooksLikeIdentifier(query)
@@ -131,8 +144,15 @@ func (l *Live) Start(searchID, query string, targets []Target, exclude map[int64
 			case <-time.After(p.Debounce):
 			}
 			res := l.run(ctx, searchID, t, query, lookup, false, exclude)
-			if ctx.Err() == nil && l.Emit != nil {
-				l.Emit(res)
+			if ctx.Err() != nil || l.Emit == nil {
+				return
+			}
+			l.Emit(res)
+			if lookup || res.State != "done" {
+				return
+			}
+			if update, ok := l.withAvatarPreviews(ctx, res, previewSlots); ok && ctx.Err() == nil {
+				l.Emit(update)
 			}
 		}(t)
 	}
@@ -300,6 +320,9 @@ func (l *Live) store(ctx context.Context, t Target, origin string, entries []Ent
 	hits := make([]*Hit, len(entries))
 	for i, e := range entries {
 		h := &Hit{IdentityID: ids[i], UserID: e.UserID, Name: e.Name, Handle: e.Extra["handle"], Network: t.Network(), AccountID: t.AccountID()}
+		if e.NativeID == e.UserID && e.Network == h.Network {
+			h.searchAvatar = e.SearchAvatar
+		}
 		if l.PersonOf != nil {
 			h.PersonID = l.PersonOf(ctx, ids[i])
 		}

@@ -61,9 +61,9 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
 - Google Chat profile refresh uses the photo supplied by the connector inside the same bounded
   refresh. LinkedIn has no connector profile lookup. Its existing messaging updates supply live
   photos, and choosing a current live-search result can use the avatar the same account already
-  returned. The avatar request shares the contact refresh cooldown. Typing, viewing an archive-only
-  contact, and browsing Graph do not request an avatar. A saved bridge photo can be shown again
-  from its existing local file.
+  returned. Saving the avatar shares the contact refresh cooldown. Viewing an archive-only
+  contact or browsing Graph does not request an avatar. A saved bridge photo can be shown again
+  from its existing local file. Search can show a temporary thumbnail under the limits below.
 - Large Slack workspaces: above 2,000 members, a pass keeps only members the user shares a
   conversation with; everyone else is found through live search.
 - Google Messages is skipped on the device that also reads the phone's contacts directly, because it
@@ -184,8 +184,13 @@ accounts; for Global, the accounts no custom profile claims; every account for E
 - Every result is stored as an identity with `search` provenance, so the next search finds it
   locally; a tapped result becomes `lookup`.
 - Live and cached network results can show an on-device avatar for the exact identity when the
-  searching account already knows it from a chat or its directory. Search requests no avatar
-  downloads.
+  searching account already knows it from a chat or its directory. When an active typed search
+  settles, results appear immediately. If the same connector login supplied pictures for these
+  exact users, Mux can then show temporary thumbnails for up to four displayed results per account
+  that lack a saved picture. Requests share the account's backoff, with 24 attempts per account per
+  local day, two downloads at a time across the app, and a short deadline. Changing or closing the
+  search cancels pending thumbnails. Search does not save these previews to contacts, photos or the
+  Graph. An avatar remains optional when the connector supplies none or its download fails.
 - Live search runs only in search fields, only for networks the user is logged in to, and never for
   message-text search. **Search networks while typing** (on by default) turns it off everywhere.
 

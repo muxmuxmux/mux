@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -166,6 +167,7 @@ var relationOf = map[string]string{"whatsapp": "address_book", "telegram": "cont
 func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind string) []directory.Entry {
 	out := make([]directory.Entry, 0, len(resp))
 	seen := map[networkid.UserID]bool{}
+	photos := 0
 	for _, r := range resp {
 		if r == nil || r.UserID == "" || seen[r.UserID] || t.login.Client.IsThisUser(context.Background(), r.UserID) {
 			continue
@@ -186,8 +188,15 @@ func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind 
 				e.Name = *r.UserInfo.Name
 			}
 			identifiers = append(identifiers, r.UserInfo.Identifiers...)
-			if kind == "search" && t.rememberAvatar != nil {
-				t.rememberAvatar(t, r.UserID, r.UserInfo.Avatar)
+			if kind == "search" {
+				photo := r.UserInfo.Avatar
+				if t.rememberAvatar != nil {
+					t.rememberAvatar(t, r.UserID, photo)
+				}
+				if photos < 16 && photo != nil && !photo.Remove && photo.ID != "" && photo.Get != nil {
+					e.SearchAvatar = t.searchAvatar(photo.Get)
+					photos++
+				}
 			}
 		}
 		e.Keys = people.KeysFromIdentifiers(identifiers)
@@ -207,6 +216,20 @@ func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind 
 		out = append(out, e)
 	}
 	return out
+}
+
+func (t *bridgeTarget) searchAvatar(fetch func(context.Context) ([]byte, error)) func(context.Context) ([]byte, error) {
+	login, client := t.login, t.login.Client
+	return func(ctx context.Context) ([]byte, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if login.User == nil || !slices.Contains(login.User.GetUserLogins(), login) ||
+			login.Client != client || !client.IsLoggedIn() {
+			return nil, nil
+		}
+		return fetch(ctx)
+	}
 }
 
 // directoryTargets lists every logged-in chat account as a directory target, in account order.
