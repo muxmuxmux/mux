@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 
 enum class ExchangeFolder { Inbox, Outbox }
@@ -46,17 +47,20 @@ internal fun MuxAccountScreen(onBack: () -> Unit) {
             }
             SettingsExchangeHook.pick?.let { choose ->
                 SettingsHeader("Settings exchange")
-                SettingsRow("Inbox folder", exchange.inbox ?: "Choose where to read settings",
+                SettingsRow("Import folder", exchange.inbox ?: "Choose where to read settings",
                     onClick = { if (!exchange.busy) choose(ExchangeFolder.Inbox) })
-                SettingsRow("Outbox folder", exchange.outbox ?: "Choose where to send settings",
+                SettingsRow("Export folder", exchange.outbox ?: "Choose where to send settings",
                     onClick = { if (!exchange.busy) choose(ExchangeFolder.Outbox) })
                 SettingsExchangeHook.clear?.let { clear ->
-                    if (exchange.inbox != null) SettingsRow("Disconnect inbox", onClick = { if (!exchange.busy) clear(ExchangeFolder.Inbox) })
-                    if (exchange.outbox != null) SettingsRow("Disconnect outbox", onClick = { if (!exchange.busy) clear(ExchangeFolder.Outbox) })
+                    if (exchange.inbox != null) SettingsRow("Disconnect import folder", onClick = { if (!exchange.busy) clear(ExchangeFolder.Inbox) })
+                    if (exchange.outbox != null) SettingsRow("Disconnect export folder", onClick = { if (!exchange.busy) clear(ExchangeFolder.Outbox) })
                 }
-                SettingsExchangeHook.sync?.let { sync ->
-                    if (exchange.inbox != null || exchange.outbox != null) {
-                        SettingsRow("Sync settings now", exchange.status.orEmpty(), onClick = { if (!exchange.busy) sync() })
+                val sync = SettingsExchangeHook.sync
+                if (sync != null && (exchange.inbox != null || exchange.outbox != null)) {
+                    SettingsRow("Sync settings now", exchange.status.orEmpty(), onClick = { if (!exchange.busy) sync() })
+                } else {
+                    exchange.status?.let { message ->
+                        Text(message, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                 }
             }

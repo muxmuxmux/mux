@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-mux-contact-about",
+  "buildId": "android-20261128-mux-settings-exchange",
   "items": [
+    {
+      "id": "mux-settings-exchange-folders",
+      "description": "Open Accounts → Mux. Choose separate test import and export folders, then tap Sync settings now and check each result. Review a test archive through Import mux archive.",
+      "destination": "accounts"
+    },
     {
       "id": "contact-about-field-sources",
       "description": "Open a contact with details from more than one source. Check the source shown for each detail. Use About’s Edit action to add a local correction and check that the provider value is still visible in the source editor.",

@@ -12,34 +12,26 @@ Android restores during fresh setup. The user selects categories and networks af
 and unlocks an encrypted archive with its recovery code. Existing libraries and accounts keep
 their local data. Review and preparation stay on the device.
 
-Settings exchange uses independent Inbox and Outbox folders selected from Finder on macOS
-or a document provider with persistent folder access on Android. One device's Outbox can
-be the other device's Inbox in a shared Drive folder. Folder access and account credentials
-stay on the device. The exchange carries only portable settings. Google Photos Takeout
-remains under its own account.
+Google Photos Takeout remains under its own account.
 
 ## Mux settings between devices
 
-The Mux row in **Settings → Accounts** configures **Export folder** and **Import folder**
-for this device. Choose distinct folders through the device's folder picker. Set a source
-device's Export folder as the receiving device's Import folder. Google Drive can carry
-the files when its document provider or desktop sync makes those folders available. Folder
-selections, permissions and exchange status stay on each device. **Sync settings now** runs
-a check on demand. Android also checks the selected folders periodically, subject to
-system scheduling and network availability.
+Choose distinct **Import folder** and **Export folder** directories for each device.
+Set a source device's Export folder as the receiving device's Import folder. Google Drive
+can carry the files when desktop sync or Android's document provider makes those folders
+available. Folder selections, permissions and exchange status stay on each device.
+**Sync settings now** checks both directions. Android also checks periodically when its
+job scheduler and a network connection are available.
 
 The exchange transfers network icon colors, the default Calendar view, Hub rail labels and
-Graph's Show me preference. It excludes
-account identifiers, credentials, device setup, privacy and delivery settings, contacts,
-messages, and backups. Only grant access to folders you control or trust. Mux reads complete
-settings files and verifies a newly published file by reopening it. A settings file contains
-an opaque source identifier and revisions for preferences edited on that device. Mux applies
-a file's accepted changes together, ignores its own files and repeated or superseded revisions,
-and does not republish received settings. When devices edit different preferences, both
-choices can transfer. Competing edits to one preference use the revision and source
-identifier to select a consistent value. Unrelated files stay in their folders.
-
-**Settings → Import** remains the entry for reviewing and restoring a portable archive.
+Graph's Show me preference. Account identifiers, credentials, device setup, privacy and
+delivery settings, contacts, messages and backups stay outside the exchange. Choose folders
+you control or trust. Mux verifies newly published files by reopening them. A settings file
+contains an opaque source identifier and revisions for the preferences edited on that device.
+Mux applies each file's accepted changes together, ignores its own files and repeated or
+superseded revisions, and leaves received changes out of its own exports. Edits to different
+preferences can transfer independently. Competing edits to one preference use the revision
+and source identifier to select a consistent value. Unrelated files stay in their folders.
 
 ## File imports
 

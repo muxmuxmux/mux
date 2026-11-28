@@ -169,7 +169,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     // Graph (graph.md): its rail entry and settings show only while the core says it is on.
     val graph = rememberGraphState(api)
     // The colour or one-colour network icons, as last chosen (views.md "Network branding").
-    androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.load(api) }
+    androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.observe(api) }
     // Google Photos exports: the hub chips, the import bars and Settings share one status.
     GPhotosStatusSync(api)
     // The viewer's Show on map: the Map's Photos layer centred on the photo's place.
