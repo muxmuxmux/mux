@@ -186,12 +186,13 @@ fun AccountsScreen(
                     icon = MenuGlyphs.Settings, onClick = onGlobalSettings)
             }
             item(key = "mux-account") {
-                SettingsRow("Mux", "Backup and settings outbox", icon = MuxLogo, onClick = onMuxAccount)
+                SettingsRow("Mux", "Backup and settings outbox", icon = MuxLogo, iconTint = Color.Unspecified,
+                    onClick = onMuxAccount)
             }
             item(key = "mux-import") {
                 Box(Modifier.padding(start = AccountImportIndent)) {
                     AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
-                        icon = { Icon(MuxLogo, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                        icon = { Icon(MuxLogo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(20.dp)) },
                         onOpen = onMuxImport)
                 }
             }
