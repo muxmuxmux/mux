@@ -38,6 +38,7 @@ fun attentionFixLabel(fix: String): String? = when (fix) {
     "relogin" -> "Log in again"
     "reconnect" -> "Reconnect"
     "contacts" -> "Use phone contacts"
+    "contacts_sync" -> "Retry sync"
     "gphotos_sign_in" -> "Sign in again"
     "account_export" -> "Open import"
     else -> null

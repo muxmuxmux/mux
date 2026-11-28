@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"most/core/sources/devicecontacts"
 	"most/core/sources/gphotos"
 	"most/core/store"
 )
@@ -20,12 +21,12 @@ const StuckAfter = 30 * time.Minute
 
 // Attention is why an account needs the user, and the one fix it offers.
 type Attention struct {
-	// Reason is a short code: logged_out, bad_credentials, error, contacts_off, access_off, stuck,
+	// Reason is a short code: logged_out, bad_credentials, error, contacts_off, contacts_sync_error, access_off, stuck,
 	// gphotos_sign_in, export_sign_in, export_error.
 	Reason string `json:"reason"`
 	// Text says it in a few words, for the account's row.
 	Text string `json:"text"`
-	// Fix is the row's button: relogin, reconnect, contacts, gphotos_sign_in, account_export, or empty.
+	// Fix is the row's button: relogin, reconnect, contacts, contacts_sync, gphotos_sign_in, account_export, or empty.
 	Fix string `json:"fix,omitempty"`
 }
 
@@ -62,6 +63,9 @@ func accountAttention(a *store.Account, in attentionInput) *Attention {
 	case "LOGGED_OUT":
 		return &Attention{Reason: "logged_out", Text: "Logged out", Fix: "relogin"}
 	case "UNKNOWN_ERROR":
+		if a.Network == "androidcontacts" && a.ID == devicecontacts.AccountID(a.Network) {
+			return &Attention{Reason: "contacts_sync_error", Text: "Contact sync failed", Fix: "contacts_sync"}
+		}
 		return &Attention{Reason: "error", Text: "Error", Fix: reconnect}
 	case "CONTACTS_OFF":
 		return &Attention{Reason: "contacts_off", Text: "Contacts access off", Fix: "contacts"}

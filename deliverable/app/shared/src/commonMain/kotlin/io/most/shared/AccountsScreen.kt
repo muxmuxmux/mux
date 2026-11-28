@@ -71,6 +71,8 @@ fun AccountsScreen(
     var importAccountId by remember { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
+    val contactsAccess by PhoneContactsHook.access.collectAsState()
+    val contactsSyncing by PhoneContactsHook.syncing.collectAsState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(api) {
@@ -98,6 +100,7 @@ fun AccountsScreen(
     }
     // The fix an account's problem offers inline, if any: the one the core names with its attention.
     fun fixFor(acc: Account, net: NetworkInfo?): AccountFix? {
+        if (acc.isPhoneContactsAccount()) return phoneContactsFix(acc, contactsAccess, contactsSyncing)
         val fix = acc.attention?.fix ?: return null
         val label = attentionFixLabel(fix) ?: return null
         return when (fix) {
@@ -253,7 +256,7 @@ fun AccountsScreen(
 }
 
 /** The inline fix for an account's problem: a short label and what it does. */
-private class AccountFix(val label: String, val run: () -> Unit)
+internal class AccountFix(val label: String, val enabled: Boolean = true, val run: () -> Unit)
 
 /** An indicator's colour: red or amber. */
 private fun indicatorColor(level: HealthLevel): Color = Health(level, "").color
@@ -306,7 +309,7 @@ private fun IssueRow(text: String, fix: AccountFix?) {
 
 @Composable
 private fun FixButton(fix: AccountFix) {
-    OutlinedButton(onClick = fix.run, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+    OutlinedButton(onClick = fix.run, enabled = fix.enabled, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
         modifier = Modifier.height(32.dp).padding(start = 8.dp)) {
         Text(fix.label, style = MaterialTheme.typography.labelMedium)
     }

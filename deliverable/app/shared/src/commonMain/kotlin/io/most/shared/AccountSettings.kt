@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,6 +114,8 @@ fun AccountSettingsScreen(
     val scope = rememberCoroutineScope()
     val openNotificationChannel = rememberOpenNotificationChannel()
     val acc = accounts.firstOrNull { it.id == accountId }
+    val contactsAccess by PhoneContactsHook.access.collectAsState()
+    val contactsSyncing by PhoneContactsHook.syncing.collectAsState()
 
     LaunchedEffect(api, accountId) {
         suspend fun load() {
@@ -204,7 +207,16 @@ fun AccountSettingsScreen(
                 }
             }
 
-            if (acc.kind == "contacts") {
+            if (acc.isPhoneContactsAccount()) {
+                Section("Contacts sync")
+                val status = if (health.level == HealthLevel.Good) acc.stateMessage.ifBlank { health.label } else health.label
+                Text(status, color = if (health.level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                phoneContactsFix(acc, contactsAccess, contactsSyncing)?.let { fix ->
+                    OutlinedButton(onClick = fix.run, enabled = fix.enabled, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text(fix.label)
+                    }
+                }
+            } else if (acc.kind == "contacts") {
                 Section("Contacts sync")
                 Text("Not offered by this version yet; the address book syncs on its own. Your choice is kept for when it is.",
                     style = MaterialTheme.typography.bodySmall)
