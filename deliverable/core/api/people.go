@@ -114,9 +114,12 @@ func (c *Core) peopleLoop() {
 			continue
 		}
 		c.publishPeopleChange(change)
-		if steamRosterChanged && c.graph != nil {
-			c.graph.MainChanged()
-			c.graphChanged()
+		if steamRosterChanged {
+			c.publish(map[string]any{"type": "directory.changed"})
+			if c.graph != nil {
+				c.graph.MainChanged()
+				c.graphChanged()
+			}
 		}
 	}
 }
