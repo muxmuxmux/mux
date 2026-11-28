@@ -89,8 +89,9 @@ def verify(root):
     assert set(nets) == {
         "telegram", "whatsapp", "signal", "discord", "line", "matrix", "xmpp", "irc",
         "gmail", "imap", "pop3", "outlook", "github", "googlechat", "messenger", "instagram",
-        "linkedin", "x", "reddit", "slack",
+        "linkedin", "x", "reddit", "slack", "imessage",
     }, {key: info.get("start_error") for key, info in nets.items()}
+    assert not nets["imessage"]["flows"] and not nets["imessage"]["capabilities"]["broadcasts"]["supported"]
     assert nets["telegram"].get("needs_config") or {row["id"] for row in nets["telegram"]["flows"]} == {"phone", "qr"}
     assert {row["id"] for row in nets["whatsapp"]["flows"]} == {"phone", "qr"}
     assert {row["id"] for row in nets["signal"]["flows"]} == {"qr"}
