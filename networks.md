@@ -54,7 +54,9 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 
 Google Photos (`gphotos`, see [google-photos.md](google-photos.md)) has a `NetworkSpecs.kt` row
 (kind Photos, every feature No with its reason) but no row in the core's capabilities: it is not a
-connector network, has no chats, and keeps no sign-in.
+connector network, has no chats, and keeps no sign-in. [Apple Photos](apps.md#macos-app)
+likewise has no connector capabilities. It uses an explicit macOS Photos grant and displays
+metadata and local previews through its own account.
 
 Do each step, or record why the network has no such feature. The test named in each row fails when
 the step is forgotten.
