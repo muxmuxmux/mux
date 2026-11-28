@@ -10,7 +10,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -423,11 +422,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     if (searchOpen && !shareState.framing) {
                         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)
                             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { searchOpen = false; searchText = "" }) { Icon(Glyphs.Back, contentDescription = "Close search", modifier = Modifier.size(22.dp)) }
-                                androidx.compose.material3.OutlinedTextField(value = searchText, onValueChange = { searchText = it }, singleLine = true,
-                                    modifier = Modifier.weight(1f).focusRequester(rememberFocusOnShow()), placeholder = { Text("Find a person") })
-                            }
+                            SharedSearchField(searchText, { searchText = it }, "Find a person", focus = rememberFocusOnShow(),
+                                onExit = { searchOpen = false; searchText = "" })
                             for (hit in searchNetwork(shown.nodes, searchText)) {
                                 Row(Modifier.fillMaxWidth().clickable {
                                     if (comparing) toggleCompare(hit.person.id) else {

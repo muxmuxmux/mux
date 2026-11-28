@@ -12,7 +12,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -177,10 +176,10 @@ fun LocationPickerSheet(api: Api, loc: GraphPersonLocation, onDismiss: () -> Uni
             HorizontalDivider()
             Text("Custom", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             if (loc.chosen && loc.kind == "user") Text(locationName(loc.place) + " · chosen by you", style = MaterialTheme.typography.bodySmall)
+            val submit: () -> Unit = { if (query.isNotBlank()) set { api.graphSetLocation(loc.personId, query = query.trim()) } }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, modifier = Modifier.weight(1f),
-                    placeholder = { Text("City, region or country") })
-                TextButton(enabled = query.isNotBlank(), onClick = { set { api.graphSetLocation(loc.personId, query = query.trim()) } }) { Text("Set") }
+                SharedSearchField(query, { query = it }, "City, region or country", Modifier.weight(1f), onSubmit = submit)
+                TextButton(enabled = query.isNotBlank(), onClick = submit) { Text("Set") }
             }
             if (onPickOnMap != null) TextButton(onClick = onPickOnMap) { Text("Pick on the map") }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

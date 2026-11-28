@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
@@ -1172,14 +1170,9 @@ private fun MapSearchPanel(
 ) {
     Column(modifier.fillMaxWidth().padding(8.dp)
         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) {
-                Icon(Glyphs.Back, contentDescription = "Close search", modifier = Modifier.size(22.dp))
-            }
-            OutlinedTextField(value = searchText, onValueChange = onText, singleLine = true,
-                modifier = Modifier.weight(1f).focusRequester(rememberFocusOnShow()),
-                placeholder = { Text(if (peopleEnabled) "Person, city, region or country" else "City, region or country") })
-        }
+        SharedSearchField(searchText, onText,
+            if (peopleEnabled) "Person, city, region or country" else "City, region or country",
+            focus = rememberFocusOnShow(), onExit = onClose)
         if (matches.isNotEmpty() || place != null) {
             Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
                 if (place != null) Row(Modifier.fillMaxWidth().clickable { onPlace(place) }.padding(8.dp),
@@ -1284,10 +1277,10 @@ fun GraphCitySection(api: Api, city: GraphCity?, onChanged: () -> Unit) {
     } else {
         Text("Used for \"in town\" and your trips. Only the city is kept, never where you are exactly.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, placeholder = { Text("City, e.g. Bratislava") },
-            modifier = Modifier.fillMaxWidth())
+        val submit: () -> Unit = { if (text.isNotBlank()) run { api.graphSetCity(text.trim()) } }
+        SharedSearchField(text, { text = it }, "City, e.g. Bratislava", onSubmit = submit)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = text.isNotBlank(), onClick = { run { api.graphSetCity(text.trim()) } }) { Text("Set city") }
+            Button(enabled = text.isNotBlank(), onClick = submit) { Text("Set city") }
             OutlinedButton(onClick = { locate() }) { Text("Use my location") }
             if (editing) TextButton(onClick = { editing = false }) { Text("Cancel") }
         }

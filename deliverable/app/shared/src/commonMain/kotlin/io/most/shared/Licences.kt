@@ -17,7 +17,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -151,7 +150,7 @@ fun OpenSourceLicencesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
                 list == null -> Text("This build has no licence list. Rebuild with deliverable/scripts/build-all.sh.",
                     modifier = Modifier.padding(16.dp))
                 else -> {
-                    OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Filter by name or licence") },
+                    SharedSearchField(query, { query = it }, "Filter by name or licence",
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
                     val q = query.trim()
                     val shown = remember(list, q) {

@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -38,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,13 +51,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,33 +70,11 @@ fun HubSearchBar(
     session: SearchSession, focus: FocusRequester, onExit: () -> Unit, modifier: Modifier = Modifier,
     hint: String = "Search people, chats and messages",
 ) {
-    TextField(
-        value = session.query,
-        onValueChange = { session.edit(it) },
-        singleLine = true,
-        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = {
-            if (session.searching) IconButton(onClick = onExit) {
-                Icon(Glyphs.Back, contentDescription = "Exit search", modifier = Modifier.size(22.dp))
-            } else Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-        },
-        trailingIcon = if (session.query.isEmpty()) null else { {
-            IconButton(onClick = session::clear) {
-                Icon(Glyphs.Close, contentDescription = "Clear search", modifier = Modifier.size(20.dp))
-            }
-        } },
-        shape = RoundedCornerShape(28.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-        ),
-        textStyle = MaterialTheme.typography.bodyLarge,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).focusRequester(focus)
-            .onFocusChanged { if (it.isFocused) session.focused() },
+    SharedSearchField(
+        query = session.query, onQueryChange = session::edit, hint = hint,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        focus = focus, onFocus = session::focused,
+        onExit = if (session.searching) onExit else null, onClear = session::clear,
     )
 }
 

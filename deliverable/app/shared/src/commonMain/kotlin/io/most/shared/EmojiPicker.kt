@@ -192,7 +192,7 @@ private fun GifTab(src: StickerSource, onDismiss: () -> Unit) {
     val k = key
     Column {
         if (k != null && k.isNotBlank()) {
-            OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search GIFs") }, modifier = Modifier.fillMaxWidth())
+            SharedSearchField(query, { query = it }, "Search GIFs")
             LaunchedEffect(query) {
                 if (query.isBlank()) { results = null; return@LaunchedEffect }
                 delay(400)

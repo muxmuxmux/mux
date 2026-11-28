@@ -20,7 +20,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -153,12 +152,7 @@ private fun BackButton(onBack: () -> Unit) {
 
 @Composable
 private fun SettingsSearchField(query: String, onChange: (String) -> Unit) {
-    OutlinedTextField(query, onChange, singleLine = true,
-        placeholder = { Text("Search settings") },
-        leadingIcon = { Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-        trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { onChange("") }) {
-            Icon(Glyphs.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
-        } } } else null,
+    SharedSearchField(query, onChange, "Search settings",
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
 }
 
