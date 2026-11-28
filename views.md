@@ -323,18 +323,17 @@ The Incognito page is part of Settings → Privacy & security. It sets the recei
 
 ### Channel rail
 
-On desktop, drag the rail’s edge handle to resize it. Dragging it closed hides the rail.
-Click the handle to hide the rail or restore its last width. The Hub keeps a usable
-minimum width, and resizing preserves the selected account, profile and filter. Phone
-touch gestures continue to open and close the rail.
+On desktop, use the button at the top of the sidebar to switch between its full width and
+icon-only width. The current account, profile and filter stay selected. Phone touch gestures
+continue to open and close the rail.
 
 The **channel rail** is a compact column on the left of the hub with one icon per channel. It is
 part of the page, not a drawer over it: there is no scrim, and while it is open the hub (top bar and
 list) is narrowed to the space beside it.
 
-- The rail is a **two-stage drawer** with three stops: **closed**, **icons** (the compact rail
+- The Android rail is a **two-stage drawer** with three stops: **closed**, **icons** (the compact rail
   described here) and **labels**, a wider drawer that adapts from 168 to 208 dp and leaves at least
-  the last 56 dp of the hub visible. Each entry shows its name beside its icon, with the same quiet
+  the last 64 dp of the hub visible. Each entry shows its name beside its icon, with the same quiet
   count on the tile. Captions beneath the icons belong to the compact stop. A group's members are
   listed with their names inside the group's container.
 - Swiping right anywhere on the hub slides the rail in to icons; swiping right again (or further in
