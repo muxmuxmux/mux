@@ -94,9 +94,14 @@ struct MacMessagesSource {
         let count = Int(sqlite3_column_bytes(statement, column))
         guard (8...65536).contains(count), let blob = sqlite3_column_blob(statement, column) else { return "" }
         let data = Data(bytes: blob, count: count)
-        guard data.starts(with: Data("bplist00".utf8)),
-              let value = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSAttributedString.self, from: data) else { return "" }
-        return String(value.string.prefix(16_000))
+        let text: String?
+        if data.starts(with: Data("bplist00".utf8)) {
+            text = (try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSAttributedString.self, from: data))?.string
+        } else {
+            var archive = MessagesTypedText(bytes: Array(data))
+            text = archive.read()
+        }
+        return String((text ?? "").replacingOccurrences(of: "\u{fffc}", with: "").prefix(16_000))
     }
 
     private func values(_ db: OpaquePointer, _ query: String, _ value: Int64, limit: Int) throws -> [String] {
@@ -109,5 +114,57 @@ struct MacMessagesSource {
             }
         }
         return values
+    }
+}
+
+
+/// Read the first NSString field from Foundation's little-endian typedstream shape.
+struct MessagesTypedText {
+    let bytes: [UInt8]
+    private var cursor = 0
+
+    init(bytes: [UInt8]) { self.bytes = bytes }
+
+    mutating func read() -> String? {
+        guard consume([4, 11] + Array("streamtyped".utf8)), number() != nil,
+              consume([0x84, 1, 0x40, 0x84]) else { return nil } // root literal object
+        _ = declaration("NSMutableAttributedString", version: 0)
+        guard declaration("NSAttributedString", version: 0), declaration("NSObject", version: 0),
+              consume([0x85, 0x92, 0x84]) else { return nil } // nil superclass, shared @, literal object
+        let mutable = declaration("NSMutableString", version: 1)
+        guard declaration("NSString", version: 1), consume([mutable ? 0x95 : 0x94, 0x84, 1, 0x2b]),
+              let size = number(), size >= 0, size < bytes.count - cursor else { return nil }
+        let value = String(bytes: bytes[cursor..<(cursor + size)], encoding: .utf8)
+        cursor += size
+        return consume([0x86]) ? value : nil
+    }
+
+    private mutating func declaration(_ name: String, version: UInt8) -> Bool {
+        consume([0x84, 0x84, UInt8(name.utf8.count)] + Array(name.utf8) + [version])
+    }
+
+    private mutating func consume(_ expected: [UInt8]) -> Bool {
+        guard expected.count <= bytes.count - cursor,
+              bytes[cursor..<(cursor + expected.count)].elementsEqual(expected) else { return false }
+        cursor += expected.count
+        return true
+    }
+
+    private mutating func number() -> Int? {
+        guard cursor < bytes.count else { return nil }
+        let tag = bytes[cursor]
+        cursor += 1
+        if tag < 0x80 { return Int(tag) }
+        let width: Int
+        switch tag {
+        case 0x81: width = 2
+        case 0x82: width = 4
+        default: return nil
+        }
+        guard width <= bytes.count - cursor else { return nil }
+        var value = 0
+        for index in 0..<width { value |= Int(bytes[cursor + index]) << (8 * index) }
+        cursor += width
+        return value
     }
 }

@@ -24,6 +24,28 @@ enum MacNativeSourcesTests {
         let cards = snapshot["contacts"] as! [[String: Any]]
         precondition(cards.count == 2 && cards[1]["photo_omitted"] as? Bool == true && cards[1]["details"] != nil)
 
+        func typedFixture(_ value: String) -> [UInt8] {
+            func cls(_ name: String, _ version: UInt8) -> [UInt8] {
+                [0x84, 0x84, UInt8(name.utf8.count)] + Array(name.utf8) + [version]
+            }
+            let prefix: [UInt8] = [4, 11] + Array("streamtyped".utf8) + [0x81, 0xe8, 3, 0x84, 1, 0x40, 0x84]
+            let header = prefix + cls("NSAttributedString", 0) + cls("NSObject", 0)
+                + [0x85, 0x92, 0x84]
+            let type = cls("NSString", 1) + [0x94, 0x84, 1, 0x2b]
+            let size = value.utf8.count
+            return header + type + [0x81, UInt8(size & 0xff), UInt8(size >> 8)] + Array(value.utf8) + [0x86]
+        }
+        let text = "Hello 😃 " + String(repeating: "a", count: 240)
+        var typed = MessagesTypedText(bytes: typedFixture(text))
+        precondition(typed.read() == text)
+        var truncated = MessagesTypedText(bytes: Array(typedFixture(text).dropLast()))
+        precondition(truncated.read() == nil)
+        for path in CommandLine.arguments.dropFirst() {
+            let data = try Data(contentsOf: URL(fileURLWithPath: path))
+            var actual = MessagesTypedText(bytes: Array(data))
+            precondition(actual.read()?.hasPrefix("Hello 😃 ") == true)
+        }
+
         let dir = URL(fileURLWithPath: "/private/tmp", isDirectory: true).appendingPathComponent("mux-native-test." + UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: dir) }

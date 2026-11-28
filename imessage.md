@@ -7,8 +7,8 @@ and checks for new rows in bounded pages while mux is open. Phone numbers and em
 existing people through the normal identity rules. SMS and RCS remain separate.
 
 Messages are read history. Open the Messages app to send. Mux does not request Accessibility or
-Automation. Attachment names are shown when available. Mux does not copy attachment files. It accepts
-secure keyed archives for attributed text and skips formats it cannot decode. The Messages database is a private Apple format and an
+Automation. Attachment names are shown when available. Mux does not copy attachment files. It reads plain text, secure keyed archives, and the plain
+NSString payload of common macOS typedstream archives. Unsupported encodings are skipped. The Messages database is a private Apple format and an
 unsupported schema shows a retryable source error.
 
 The native reader keeps the Swift host independent of Beeper's private framework shims and
