@@ -1443,6 +1443,15 @@ The same composer serves the channel view, the person view and the merged group 
 - **Field.** A rounded text field with the placeholder "Message"; the placeholder never names the
   channel. It grows smoothly, line by line, up to about six lines, then scrolls. The composer is
   compact: tight paddings and a small toolbar row.
+- **Mentions.** In chats that can send native mentions, type a standalone `@` to pick from the
+  selected chat's joined participants. Search by name or available handle. Tap the result or use
+  the arrow keys and Enter. Escape closes the picker. Picked names stay highlighted while typing.
+  Selection replaces only the current token and preserves the rest of the draft. An address such
+  as `alice@example.com` stays plain text. A typed `@name` becomes a mention only after a pick.
+  Mux keeps selected mentions in the local draft. They belong to the exact chat and profile where
+  they were picked. A different send route, editing, translating, scheduling, or sending to several
+  chats requires using the selected names as plain text first. Changing the text inside a mention
+  unlinks that name. The chat confirms current membership again when sending.
 - **Send.** The Send button sits to the right of the field and shows a send icon (a paper plane), no
   text. It carries a compact channel control: just the chosen channel's network icon, with no
   chevron, which opens the dropdown on tap. Its content description names the channel ("Send via

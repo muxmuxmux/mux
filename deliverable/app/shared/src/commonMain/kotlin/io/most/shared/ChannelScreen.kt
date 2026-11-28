@@ -69,7 +69,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
-    var draft by rememberDraft(api, conversationId = conversationId)
+    val draftState = rememberDraft(api, conversationId = conversationId)
+    var draft by draftState
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -538,6 +539,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             val replyChips = rememberReplySuggestions(api, conversationId, items.lastOrNull()?.id, chipsShown)
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},
                 draft = draft, onDraft = { draft = it },
+                draftMentions = draftState.mentionContext, onMentionDraft = draftState::setComposerText,
+                allowMentions = editing == null,
                 emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                 // Send later… and Translate… sit in the Send dropdown as modes (views.md "Composer").
                 onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread" && conv?.network != "steam") { text, due, original -> pendingSends.schedule(conversationId, text, due, original) } else null,
@@ -568,9 +571,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             onError = { error = it })
                     }
                 },
-                onSend = {
-                    if (editing == null && emailReply == null && translateSend.interceptSend()) return@ReplyComposer
-                    val text = draft.trim()
+                onSend = { mentions ->
+                    if (mentions == null && editing == null && emailReply == null && translateSend.interceptSend()) return@ReplyComposer
+                    val original = draft
+                    val originalMentions = draftState.mentionContext
+                    val text = original.trim()
                     draft = ""
                     val replyTo = replyingTo
                     val edit = editing
@@ -583,14 +588,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             when {
                                 mail != null -> api.emailReply(mail.itemId, mail.all, text)
                                 edit != null -> api.editMessage(conversationId, edit.nativeId, text)
-                                else -> api.sendMessage(conversationId, text, replyTo?.nativeId)
+                                else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions)
                             }
                             error = null
                             reloadLatest()
                             toNewest()
                         } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
-                            draft = text
+                            if (draft.isEmpty()) draftState.setComposerText(original, originalMentions)
                             replyingTo = replyTo
                             editing = edit
                             emailReply = mail

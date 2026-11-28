@@ -4,7 +4,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
 // Message actions of the core API (core-api.md, chat-networks.md "Message features").
@@ -97,10 +99,16 @@ suspend fun Api.features(conversationId: Long): ChatFeatures =
     client.request("channel.features", buildJsonObject { put("conversation_id", conversationId) })
 
 /** Sends a text message, as a reply to [replyTo] (an item's native ID) when it is set. */
-suspend fun Api.sendMessage(conversationId: Long, text: String, replyTo: String? = null): Item =
+internal suspend fun Api.sendMessage(conversationId: Long, text: String, replyTo: String? = null,
+    mentions: ChatMentionContext? = null): Item =
     client.request("channel.send", buildJsonObject {
         put("conversation_id", conversationId); put("text", text)
         if (!replyTo.isNullOrBlank()) put("reply_to", replyTo)
+        if (mentions != null) {
+            check(mentions.conversationId == conversationId)
+            put("profile_id", mentions.profileId)
+            put("mentions", Json.encodeToJsonElement(mentions.mentions))
+        }
     })
 
 suspend fun Api.react(conversationId: Long, nativeId: String, key: String) {

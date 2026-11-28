@@ -49,6 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -185,7 +187,7 @@ fun filterTarget(p: PersonDetail, emails: List<EmailAddressOption>, network: Str
  * A draft that also keeps an email's subject (views.md "Composer"): the subject is stored as a first
  * line behind an invisible marker, so the thread's one draft slot holds both.
  */
-class SubjectDraft(private val stored: androidx.compose.runtime.MutableState<String>) {
+class SubjectDraft(private val stored: DraftState) {
     private fun split(): Pair<String, String> {
         val s = stored.value
         if (!s.startsWith(MARK)) return "" to s
@@ -195,13 +197,25 @@ class SubjectDraft(private val stored: androidx.compose.runtime.MutableState<Str
 
     private fun join(subject: String, body: String) = if (subject.isEmpty()) body else MARK + subject.replace('\n', ' ') + "\n" + body
 
+    internal val mentionContext: ChatMentionContext?
+        get() = stored.mentionContext?.shifted(body.length - stored.value.length)
+
     var body: String
         get() = split().second
-        set(v) { stored.value = join(split().first, v) }
+        set(v) { setComposerText(v, mentionContext?.updated(body, v)) }
+
+    internal fun setComposerText(body: String, mentions: ChatMentionContext?) {
+        val text = join(subject, body)
+        stored.setComposerText(text, mentions?.shifted(text.length - body.length))
+    }
 
     var subject: String
         get() = split().first
-        set(v) { stored.value = join(v, split().second) }
+        set(v) {
+            val body = body
+            val text = join(v, body)
+            stored.setComposerText(text, mentionContext?.shifted(text.length - body.length))
+        }
 
     companion object {
         private const val MARK = "⁣Subject: "
@@ -237,7 +251,10 @@ internal fun ReplyComposer(
     onPick: (ReplyTarget) -> Unit,
     draft: String,
     onDraft: (String) -> Unit,
-    onSend: () -> Unit,
+    onSend: (ChatMentionContext?) -> Unit,
+    draftMentions: ChatMentionContext? = null,
+    onMentionDraft: ((String, ChatMentionContext?) -> Unit)? = null,
+    allowMentions: Boolean = true,
     extraEntries: List<ComposerEntry> = emptyList(),
     leading: @Composable () -> Unit = {},
     emails: List<EmailAddressOption> = emptyList(),
@@ -253,7 +270,8 @@ internal fun ReplyComposer(
     pending: PendingSends? = null,
     multi: PersonMultiMenu? = null,
     multiHasContent: Boolean = false,
-) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading,
+) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, draftMentions,
+    onMentionDraft, allowMentions, extraEntries, leading,
     emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, contextBar,
     onSchedule, translate, onSentInMode, api, pending, multi, multiHasContent, p.defaultRoutes)
 
@@ -271,7 +289,10 @@ internal fun ReplyComposer(
     onPick: (ReplyTarget) -> Unit,
     draft: String,
     onDraft: (String) -> Unit,
-    onSend: () -> Unit,
+    onSend: (ChatMentionContext?) -> Unit,
+    draftMentions: ChatMentionContext? = null,
+    onMentionDraft: ((String, ChatMentionContext?) -> Unit)? = null,
+    allowMentions: Boolean = true,
     extraEntries: List<ComposerEntry> = emptyList(),
     /** The toolbar's own buttons: attachments, emoji and voice (views.md "Attachments and emoji"). */
     leading: @Composable () -> Unit = {},
@@ -331,8 +352,17 @@ internal fun ReplyComposer(
             .collect { preview = it }
     }
 
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val mentionScope = (selected as? ReplyTarget.Existing)?.channel?.takeIf {
+        it.kind in listOf("dm", "group") && emailReply == null && onMentionDraft != null && allowMentions &&
+            laterAt == null && translateTo == null && multi?.active != true
+    }?.let { ChatMentionScope(it.id, profileId) }
+    val mentionsBlocked = draftMentions != null && mentionScope?.contains(draftMentions) != true
+    val bypassAutoTranslation = draftMentions != null && translate?.alwaysLang != null && tr.available
+
     // Send, in whichever modes are on.
     fun sendNow() {
+        if (mentionsBlocked) return
         val due = laterAt
         val to = translateTo
         when {
@@ -363,18 +393,18 @@ internal fun ReplyComposer(
                     finally { modeBusy = false }
                 }
             }
-            else -> onSend()
+            else -> onSend(draftMentions?.forSending(draft))
         }
     }
 
     // The dropdown's top entries, above the channels (views.md "Composer").
     val modeEntries = buildList {
         // Each mode leaves the other as it is, so a translation can be scheduled.
-        if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock) {
+        if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock, enabled = draftMentions == null) {
             if (laterAt == null) laterAt = defaultSendLaterTime(nowMillis(), localZoneId())
         })
         if (translate != null && api != null && tr.available) {
-            add(ComposerEntry("Translate…", Glyphs.Translate) {
+            add(ComposerEntry("Translate…", Glyphs.Translate, enabled = draftMentions == null) {
                 // The conversation's stored pair is the default: Always, then the last pair picked here.
                 val (f, t) = translate.startPair()
                 translateFrom = f?.ifBlank { null }
@@ -433,6 +463,16 @@ internal fun ReplyComposer(
             }
             modeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 8.dp)) }
+            if (draftMentions != null) {
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(when {
+                        mentionsBlocked -> "Mentions can only be sent in their original chat."
+                        bypassAutoTranslation -> "Mentions will send in the original language."
+                        else -> "Send later and translation need plain text."
+                    }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { onMentionDraft?.invoke(draft, null) }) { Text("Use as text") }
+                }
+            }
             // The toolbar: attachment, emoji and voice icons above the field, which keeps the full width.
             Row(
                 // Bounded width, so the toolbar can tell which icons fit and overflow the rest into "+".
@@ -449,17 +489,19 @@ internal fun ReplyComposer(
             }
             // The field and Send share one shape, the same radius on every corner, with a small gap.
             Row(verticalAlignment = Alignment.Bottom) {
-                RoundedField(draft, onDraft, "Message", Modifier.weight(1f), shape = ComposerShape)
+                MentionField(api, mentionScope.takeUnless { mentionsBlocked }, draft, draftMentions,
+                    onMentionDraft ?: { text, _ -> onDraft(text) }, Modifier.weight(1f))
                 Spacer(Modifier.width(4.dp))
                 val canSend = when {
+                    mentionsBlocked -> false
                     multiple -> multiHasContent
                     translateTo != null -> preview is TranslatePreview.Ready
                     else -> draft.isNotBlank()
                 }
                 SendButton(p, emails, selected, sending || modeBusy, canSend, emailReply != null,
-                    if (multiple) onSend else ::sendNow, onPick,
+                    ::sendNow, onPick,
                     modeEntries, otherEntries, state = SendIconState(translate = translateTo != null, later = laterAt != null),
-                    multi = multi?.takeIf { it.active || (translateTo == null && laterAt == null) })
+                    multi = multi?.takeIf { it.active || (draftMentions == null && translateTo == null && laterAt == null) })
             }
         }
     }
@@ -484,14 +526,30 @@ internal fun RoundedField(
         value = value, onValueChange = onValue, singleLine = singleLine, maxLines = if (singleLine) 1 else 6,
         textStyle = style, cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
         modifier = modifier.animateContentSize(),
-        decorationBox = { inner ->
-            Box(Modifier.heightIn(min = 44.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                inner()
-            }
-        },
+        decorationBox = { inner -> RoundedFieldDecoration(value.isEmpty(), placeholder, shape, inner) },
     )
+}
+
+@Composable
+internal fun RoundedMessageField(value: TextFieldValue, onValue: (TextFieldValue) -> Unit, modifier: Modifier,
+    transformation: VisualTransformation) {
+    androidx.compose.foundation.text.BasicTextField(
+        value = value, onValueChange = onValue, maxLines = 6, visualTransformation = transformation,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = modifier.animateContentSize(),
+        decorationBox = { inner -> RoundedFieldDecoration(value.text.isEmpty(), "Message", ComposerShape, inner) },
+    )
+}
+
+@Composable
+private fun RoundedFieldDecoration(isEmpty: Boolean, placeholder: String, shape: androidx.compose.ui.graphics.Shape,
+    inner: @Composable () -> Unit) {
+    Box(Modifier.heightIn(min = 44.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+        if (isEmpty) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        inner()
+    }
 }
 
 /**

@@ -1,6 +1,5 @@
 package io.most.shared
 
-import androidx.compose.runtime.mutableStateOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -42,7 +41,7 @@ class ComposerTest {
 
     @Test
     fun subjectIsKeptInTheDraft() {
-        val stored = mutableStateOf("")
+        val stored = DraftState {}
         val d = SubjectDraft(stored)
         d.body = "hello"
         assertEquals("hello", stored.value)

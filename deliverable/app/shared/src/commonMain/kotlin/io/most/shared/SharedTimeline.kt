@@ -89,13 +89,14 @@ class TimelineActions internal constructor(
     }
 
     /** Sends the composer's text: the edit in progress (returning null), or a message to [conversationId], as a reply when one is set. */
-    suspend fun send(conversationId: Long, text: String): Item? {
+    internal suspend fun send(conversationId: Long, text: String, mentions: ChatMentionContext? = null): Item? {
         val edit = editing
+        check(edit == null || mentions == null)
         val reply = replyingTo?.takeIf { it.conversationId == conversationId }
         val sent = if (edit != null) {
             api.editMessage(edit.conversationId, edit.nativeId, text)
             null
-        } else api.sendMessage(conversationId, text, reply?.nativeId)
+        } else api.sendMessage(conversationId, text, reply?.nativeId, mentions)
         editing = null
         replyingTo = null
         return sent

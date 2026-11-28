@@ -537,7 +537,7 @@ fun PersonScreen(
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.personCursor())
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
-            suspend fun sendOn(t: ReplyTarget, text: String): Item? {
+            suspend fun sendOn(t: ReplyTarget, text: String, mentions: ChatMentionContext? = null): Item? {
                 // Email: a reply to the chosen email, or a new email to the chosen address (views.md).
                 emailReply?.let { r ->
                     val sent = api.emailReply(r.itemId, r.all, text)
@@ -574,7 +574,7 @@ fun PersonScreen(
                     is ReplyTarget.Email -> return null
                 }
                 // A reply or an edit in progress goes with it (views.md "Person view").
-                val sent = timeline.send(conv, text)
+                val sent = timeline.send(conv, text, mentions)
                 val account = when (t) {
                     is ReplyTarget.Existing -> t.channel.accountId
                     is ReplyTarget.New -> t.option.accountId
@@ -603,6 +603,8 @@ fun PersonScreen(
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p.forPersonComposer(accounts), target, sending || multiSending, onPick = ::pickReply,
                     draft = draft, onDraft = { draft = it },
+                    draftMentions = composerText.mentionContext, onMentionDraft = composerText::setComposerText,
+                    allowMentions = timeline.editing == null,
                     multi = multi,
                     multiHasContent = canSendMulti,
                     contextBar = {
@@ -645,7 +647,7 @@ fun PersonScreen(
                     pending = pendingSends.takeUnless { multiMode },
                     translate = translateSend.takeIf { !multiMode && targetConv != null && emailReply == null },
                     api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
-                    onSend = send@{
+                    onSend = send@{ mentions ->
                         if (multiMode) {
                             if (multiSending || !canSendMulti || !activeNow || profileNow != profileId) return@send
                             val payload = PersonMultiDraft(selectedRoutes.map { it.routeId }.sorted(), draft.trim(),
@@ -675,16 +677,18 @@ fun PersonScreen(
                             }
                             return@send
                         }
-                        if (emailReply == null && translateSend.interceptSend()) return@send
-                        val text = draft.trim()
+                        if (mentions == null && emailReply == null && translateSend.interceptSend()) return@send
+                        val original = draft
+                        val originalMentions = composerText.mentionContext
+                        val text = original.trim()
                         draft = ""
                         sending = true
                         scope.launch {
                             try {
-                                sendOn(target, text)
+                                sendOn(target, text, mentions)
                             } catch (e: Exception) { e.rethrowCancellation()
                                 error = e.message
-                                draft = text
+                                if (profileNow == profileId && draft.isEmpty()) composerText.setComposerText(original, originalMentions)
                             } finally {
                                 sending = false
                             }
@@ -796,6 +800,12 @@ private fun PersonBubble(api: Api, item: Item, source: String, account: String?,
  * the person thread's draft body (its subject stays in [parts]).
  */
 private class ComposerText(private val parts: SubjectDraft, private val reply: DraftState?) {
+    val mentionContext get() = if (reply != null) reply.mentionContext else parts.mentionContext
+
+    fun setComposerText(text: String, mentions: ChatMentionContext?) {
+        if (reply != null) reply.setComposerText(text, mentions) else parts.setComposerText(text, mentions)
+    }
+
     var body: String
         get() = reply?.value ?: parts.body
         set(v) { if (reply != null) reply.value = v else parts.body = v }

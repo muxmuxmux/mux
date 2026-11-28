@@ -85,7 +85,8 @@ fun GroupScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
-    var draft by rememberDraft(api, threadId = "c:$conversationId")
+    val draftState = rememberDraft(api, threadId = "c:$conversationId")
+    var draft by draftState
     var error by remember { mutableStateOf<String?>(null) }
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val scope = rememberCoroutineScope()
@@ -315,6 +316,8 @@ fun GroupScreen(
             translateSend.Sheet()
             if (g != null && target != null) {
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    draftMentions = draftState.mentionContext, onMentionDraft = draftState::setComposerText,
+                    allowMentions = timeline.editing == null,
                     leading = {
                         ComposerMediaButtons(api, target.channel.id, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
@@ -334,20 +337,22 @@ fun GroupScreen(
                                 }
                             })
                         timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.map { it.id to it.unreadCount }) },
-                    onSend = {
-                    if (translateSend.interceptSend()) return@ReplyComposer
-                    val text = draft.trim()
+                    onSend = { mentions ->
+                    if (mentions == null && translateSend.interceptSend()) return@ReplyComposer
+                    val original = draft
+                    val originalMentions = draftState.mentionContext
+                    val text = original.trim()
                     draft = ""
                     sending = true
                     scope.launch {
                         try {
-                            timeline.send(target.channel.id, text)
+                            timeline.send(target.channel.id, text, mentions)
                             error = null
                             refresh.trySend(Unit)
                             toNewest()
                         } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
-                            draft = text
+                            if (draft.isEmpty()) draftState.setComposerText(original, originalMentions)
                         } finally {
                             sending = false
                         }
