@@ -85,10 +85,10 @@ func TestAvatarDistanceLimits(t *testing.T) {
 		color     uint8
 		match     bool
 	}{
-		{"at all limits", 1<<9 - 1, 1<<5 - 1, 9, true},
-		{"gradient exceeds limit", 1<<10 - 1, 1<<5 - 1, 9, false},
-		{"luminance exceeds limit", 1<<9 - 1, 1<<6 - 1, 9, false},
-		{"color exceeds limit", 1<<9 - 1, 1<<5 - 1, 10, false},
+		{"at all limits", 1<<20 - 1, 1<<16 - 1, 20, true},
+		{"gradient exceeds limit", 1<<21 - 1, 1<<16 - 1, 20, false},
+		{"luminance exceeds limit", 1<<20 - 1, 1<<17 - 1, 20, false},
+		{"color exceeds limit", 1<<20 - 1, 1<<16 - 1, 21, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := avatarFingerprint{}
@@ -103,30 +103,25 @@ func TestAvatarDistanceLimits(t *testing.T) {
 	}
 }
 
-func TestAvatarBandsPartitionBothHashes(t *testing.T) {
-	var widths [avatarBands]int
-	for bit := range 128 {
-		fp := avatarFingerprint{}
-		if bit < 64 {
-			fp.gradient = 1 << bit
-		} else {
-			fp.luminance = 1 << (bit - 64)
+func TestAvatarRejectsMeasuredColorGap(t *testing.T) {
+	// Synthetic fingerprints with the three rounded distances of the rejected pair.
+	a := avatarFingerprint{}
+	b := avatarFingerprint{gradient: 1<<17 - 1, luminance: 1<<11 - 1}
+	var squares int
+	for i := range b.color {
+		b.color[i] = 20
+		if i < 21 {
+			b.color[i] = 21
 		}
-		var covered int
-		for band := range avatarBands {
-			if avatarBandKey(fp, band) != avatarBandKey(avatarFingerprint{}, band) {
-				widths[band]++
-				covered++
-			}
-		}
-		if covered != 1 {
-			t.Errorf("bit %d belongs to %d bands, want one", bit, covered)
-		}
+		delta := int(b.color[i])
+		squares += delta * delta
 	}
-	for band, width := range widths {
-		if width != 8 && width != 9 {
-			t.Errorf("band %d spans %d bits, want 8 or 9", band, width)
-		}
+	rms := math.Sqrt(float64(squares) / float64(len(b.color)))
+	if math.Round(rms*100) != 2044 {
+		t.Fatalf("synthetic color gap = %.4f, want 20.44 at two decimals", rms)
+	}
+	if closeAvatar(a, b) {
+		t.Fatal("17 gradient / 11 luminance / 20.44 RGB RMS passed")
 	}
 }
 
@@ -448,8 +443,8 @@ func TestAvatarEvidenceAllowsSameNetworkWhenOtherIdentitiesOverlap(t *testing.T)
 func TestAvatarFamilyUsesSameNetworkAndSuppressesTransitiveReuse(t *testing.T) {
 	fingerprints := map[string]avatarResult{
 		"a": {fingerprint: avatarFingerprint{gradient: 0}, valid: true},
-		"b": {fingerprint: avatarFingerprint{gradient: 0b0000011111}, valid: true},
-		"c": {fingerprint: avatarFingerprint{gradient: 0b1111100000}, valid: true},
+		"b": {fingerprint: avatarFingerprint{gradient: 1<<20 - 1}, valid: true},
+		"c": {fingerprint: avatarFingerprint{gradient: (1<<20 - 1) << 20}, valid: true},
 	}
 	if closeAvatar(fingerprints["b"].fingerprint, fingerprints["c"].fingerprint) {
 		t.Fatal("the endpoints of the transitive family matched directly")
@@ -475,26 +470,18 @@ func TestAvatarIndexCompletesOverTwentyThousandIdentities(t *testing.T) {
 	for j := range count {
 		hash := fmt.Sprintf("%064x", j+1)
 		owners = append(owners, avatarOwner{hash, int64(j + 1)})
-		cache[hash] = avatarResult{valid: true, fingerprint: avatarFingerprint{
-			gradient: rng.Uint64(), luminance: rng.Uint64(),
-		}}
+		fp := avatarFingerprint{gradient: rng.Uint64(), luminance: rng.Uint64()}
+		for i := range fp.color {
+			fp.color[i] = uint8(rng.Uint64())
+		}
+		cache[hash] = avatarResult{valid: true, fingerprint: fp}
 	}
-	// Nine gradient and five luminance differences in separate bands leave one witness.
+	// The only close pair sits at the far end of the scan and at both hash limits.
 	a := owners[count-2]
 	b := owners[count-1]
-	original := cache[a.hash].fingerprint
-	fp := original
-	for _, bit := range []int{0, 5, 10, 15, 20, 24, 28, 32, 36} {
-		fp.gradient ^= uint64(1) << bit
-	}
-	for _, bit := range []int{36, 40, 44, 49, 54} {
-		fp.luminance ^= uint64(1) << bit
-	}
-	for band := range avatarBands {
-		if agree := avatarBandKey(original, band) == avatarBandKey(fp, band); agree != (band == avatarBands-1) {
-			t.Fatalf("band %d agreement = %t, want agreement only in the last band", band, agree)
-		}
-	}
+	fp := cache[a.hash].fingerprint
+	fp.gradient ^= 0x5555555555
+	fp.luminance ^= 0x55555555
 	cache[b.hash] = avatarResult{valid: true, fingerprint: fp}
 	idx := NewAvatarIndex(func(context.Context, string, int64) ([]byte, error) {
 		t.Fatal("cached fingerprints were reloaded")
@@ -514,12 +501,43 @@ func TestAvatarIndexCompletesOverTwentyThousandIdentities(t *testing.T) {
 			t.Logf("compared %d fingerprints in %d batches (%s)", count, batch, time.Since(start))
 			break
 		}
-		if len(idx.observe(owners)) != 0 || changed || batch == 40 {
+		if len(idx.observe(owners)) != 0 || changed || batch == 64 {
 			t.Fatalf("invalid intermediate state: changed=%t batches=%d", changed, batch)
 		}
 	}
 	if got := idx.observe(owners); !slices.Equal(got, [][2]int64{{a.person, b.person}}) {
 		t.Fatalf("lost or invented a qualifying pair: %v", got)
+	}
+	revision := idx.Revision()
+	if changed, pending := idx.Work(context.Background(), 0, time.Second); changed || pending || idx.Revision() != revision {
+		t.Fatal("replaying a settled roster restarted work or published it again")
+	}
+}
+
+func TestAvatarMatchResumesWithinAComparisonRow(t *testing.T) {
+	owners := []avatarOwner{{"a", 1}, {"b", 2}, {"c", 3}}
+	cache := map[string]avatarResult{
+		"a": {fingerprint: avatarFingerprint{gradient: 0}, valid: true},
+		"b": {fingerprint: avatarFingerprint{gradient: ^uint64(0)}, valid: true},
+		"c": {fingerprint: avatarFingerprint{gradient: 1<<20 - 1, luminance: 1<<16 - 1}, valid: true},
+	}
+	ctx := context.Background()
+	deadline := time.Now().Add(time.Second)
+	match := newAvatarMatch(owners, cache)
+	// Three owner steps and two comparisons pause before the second pair in row 2.
+	if match.advance(ctx, deadline, 5) || match.current != 2 || match.previous != 1 || len(match.pairs) != 0 {
+		t.Fatalf("unexpected pause: row %d, comparison %d, pairs %v", match.current, match.previous, match.pairs)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if match.advance(cancelled, deadline, 99) || match.current != 2 || match.previous != 1 {
+		t.Fatal("a cancelled pass consumed work")
+	}
+	if !match.advance(ctx, deadline, 99) || !slices.Equal(match.pairs, [][2]int64{{1, 3}}) {
+		t.Fatalf("resumed result lost the only pair: %v", match.pairs)
+	}
+	if !match.advance(ctx, deadline, 99) || len(match.pairs) != 1 {
+		t.Fatalf("completed scan emitted duplicates when resumed: %v", match.pairs)
 	}
 }
 

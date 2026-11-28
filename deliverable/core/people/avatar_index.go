@@ -236,25 +236,23 @@ func (s *avatarSources) merge(t avatarSources) {
 // avatarMatch is the resumable search for one immutable roster. Equal fingerprints are
 // contracted up front. The connected components of close fingerprints are the photo families.
 type avatarMatch struct {
-	owners                []avatarOwner
-	cache                 map[string]avatarResult
-	ownerIndex            int
-	lastHash              string
-	lastFP                int
-	exact                 map[avatarFingerprint]int
-	fingerprints          []avatarFingerprint
-	sources               []avatarSources
-	parent                []int
-	size                  []int
-	seen                  []int
-	bands                 map[int][]int
-	current, band, offset int
-	finish                int
-	pairs                 [][2]int64
+	owners            []avatarOwner
+	cache             map[string]avatarResult
+	ownerIndex        int
+	lastHash          string
+	lastFP            int
+	exact             map[avatarFingerprint]int
+	fingerprints      []avatarFingerprint
+	sources           []avatarSources
+	parent            []int
+	size              []int
+	current, previous int
+	finish            int
+	pairs             [][2]int64
 }
 
 func newAvatarMatch(owners []avatarOwner, cache map[string]avatarResult) *avatarMatch {
-	return &avatarMatch{owners: owners, cache: cache, exact: make(map[avatarFingerprint]int), bands: make(map[int][]int)}
+	return &avatarMatch{owners: owners, cache: cache, exact: make(map[avatarFingerprint]int)}
 }
 
 func (m *avatarMatch) addOwner(owner avatarOwner) {
@@ -270,7 +268,6 @@ func (m *avatarMatch) addOwner(owner avatarOwner) {
 				m.sources = append(m.sources, avatarSources{})
 				m.parent = append(m.parent, j)
 				m.size = append(m.size, 1)
-				m.seen = append(m.seen, 0)
 			}
 			m.lastFP = j
 		}
@@ -289,13 +286,13 @@ func (m *avatarMatch) root(j int) int {
 }
 
 func (m *avatarMatch) consider(j, k int) {
-	// Deduplicate bucket hits for j without retaining a pair matrix.
-	if m.seen[k] == j+1 {
+	// Identical parents already guarantee a shared family. Most other pairs
+	// are rejected by the hash distances before either root walk.
+	if m.parent[j] == m.parent[k] || !closeAvatar(m.fingerprints[j], m.fingerprints[k]) {
 		return
 	}
-	m.seen[k] = j + 1
 	a, b := m.root(j), m.root(k)
-	if a == b || !closeAvatar(m.fingerprints[j], m.fingerprints[k]) {
+	if a == b {
 		return
 	}
 	if m.size[a] < m.size[b] {
@@ -306,32 +303,12 @@ func (m *avatarMatch) consider(j, k int) {
 	m.sources[a].merge(m.sources[b])
 }
 
-const (
-	avatarBands      = 15
-	avatarMatchBatch = 256 << 10
-)
+// The wall-clock budget remains the primary limit. This cap also makes large
+// background scans yield even on fast devices.
+const avatarMatchBatch = 8 << 20
 
-// The 15 disjoint bands cover all 128 bits. A qualifying pair differs in at most
-// fourteen bits overall and must agree in one band. Each band takes four bits
-// from each hash. The first and last four bands take a fifth bit from the
-// gradient and luminance hashes respectively.
-func avatarBandKey(fp avatarFingerprint, band int) int {
-	const extraGradientBands, extraLuminanceStart = 4, avatarBands - 4
-	gradientStart := 4*band + min(band, extraGradientBands)
-	luminanceStart := 4*band + max(0, band-extraLuminanceStart)
-	gradientWidth, luminanceWidth := 4, 4
-	if band < extraGradientBands {
-		gradientWidth++
-	}
-	if band >= extraLuminanceStart {
-		luminanceWidth++
-	}
-	gradient := (fp.gradient >> gradientStart) & (uint64(1)<<gradientWidth - 1)
-	luminance := (fp.luminance >> luminanceStart) & (uint64(1)<<luminanceWidth - 1)
-	return band<<9 | int(gradient|luminance<<gradientWidth)
-}
-
-// advance pauses at the deadline and resumes even inside a dense bucket.
+// advance resumes within rows of the triangular pair scan. It visits each pair
+// once without storing buckets or a pair matrix.
 func (m *avatarMatch) advance(ctx context.Context, deadline time.Time, steps int) bool {
 	ticks := 0
 	paused := func() bool {
@@ -347,26 +324,15 @@ func (m *avatarMatch) advance(ctx context.Context, deadline time.Time, steps int
 	}
 	m.owners, m.cache, m.exact = nil, nil, nil
 	for m.current < len(m.fingerprints) {
-		if paused() {
-			return false
-		}
-		j := m.current
-		key := avatarBandKey(m.fingerprints[j], m.band)
-		bucket := m.bands[key]
-		for m.offset < len(bucket) {
+		for m.previous < m.current {
 			if paused() {
 				return false
 			}
-			m.consider(j, bucket[m.offset])
-			m.offset++
+			m.consider(m.current, m.previous)
+			m.previous++
 		}
-		m.bands[key] = append(bucket, j)
-		m.offset = 0
-		m.band++
-		if m.band == avatarBands {
-			m.band = 0
-			m.current++
-		}
+		m.current++
+		m.previous = 0
 	}
 	for m.finish < len(m.fingerprints) {
 		if paused() {
