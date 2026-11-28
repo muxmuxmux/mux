@@ -3,43 +3,50 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7fbf8">
+  <meta name="theme-color" content="#17152c">
   <title>Download mux</title>
-  <meta name="description" content="Find mux Android releases and install information for the on-device inbox.">
+  <meta name="description" content="Find Mux downloads for Android and macOS.">
   <link rel="canonical" href="https://getmux.app/download/">
   <link rel="icon" href="/assets/mux-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/site.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="header wrap">
-    <a class="wordmark" href="/" aria-label="mux home"><img src="/assets/mux-wordmark.svg" alt="mux" width="108" height="28"></a>
-    <nav aria-label="Main navigation">
-      <a href="/#features">Features</a>
-      <a href="/#connections">Connections</a>
-      <a class="button small" href="/download/" aria-current="page">Download</a>
-    </nav>
+  <header class="header">
+    <div class="wrap">
+      <a class="wordmark" href="/" aria-label="mux home"><img src="/assets/mux-wordmark.svg" alt="mux" width="108" height="28"></a>
+      <nav aria-label="Main navigation">
+        <a href="/#connections">Supported apps</a>
+        <a href="/download/" aria-current="page">Download</a>
+      </nav>
+    </div>
   </header>
   <main id="main" class="download wrap">
-    <div class="download-copy">
-      <h1>Download mux.</h1>
-      <p>Android release notes and signed APKs are published on GitHub.</p>
+    <h1>Download mux</h1>
+    <div class="download-platforms">
+      <section class="download-platform" aria-labelledby="android">
+        <h2 id="android">Android</h2>
+        <p class="download-requirements">Android 10 or later · ARM64</p>
+        <ul class="download-channels" role="list">
+          <li>
+            <h3>Google Play beta</h3>
+            <p>Invited testers only. Rollout pending.</p>
+          </li>
+          <li>
+            <h3>F-Droid</h3>
+            <p>Listing pending.</p>
+          </li>
+        </ul>
+      </section>
+      <section class="download-platform" aria-labelledby="macos">
+        <h2 id="macos">macOS</h2>
+        <p class="download-requirements">Apple silicon</p>
+        <p class="download-status">Download pending.</p>
+      </section>
     </div>
-    <section class="download-card" aria-labelledby="android">
-      <img src="/assets/mux-mark.svg" alt="" width="54" height="54">
-      <h2 id="android">Android</h2>
-      <p class="download-requirements">Android 10 or later · ARM64</p>
-      <p>When an APK is available, open the release’s Assets section to download it. Android may ask you to allow installs from your browser.</p>
-      <a class="button" href="https://github.com/smotanacom/mux/releases">View GitHub releases</a>
-    </section>
   </main>
   <footer class="footer wrap">
     <a class="wordmark" href="/" aria-label="mux home"><img src="/assets/mux-wordmark.svg" alt="mux" width="108" height="28"></a>
-    <nav aria-label="Footer navigation">
-      <a href="/#features">Features</a>
-      <a href="/#connections">Connections</a>
-      <a href="/download/" aria-current="page">Download</a>
-    </nav>
   </footer>
 </body>
 </html>
