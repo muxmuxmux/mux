@@ -2523,7 +2523,8 @@ The groups, in order, and what each page holds:
   their status and available recovery actions. **Global settings** opens the shared inbox sync
   and default history controls. The **Mux** row directly below it opens archive export, backup
   and the settings Export folder where supported. Its indented **Import from Mux** row opens
-  archive restore and the settings Import folder. Supported provider export setup
+  archive restore and the settings Import folder. Both rows show the white Mux mark on its teal
+  tile in light and dark themes. Supported provider export setup
   and import status appear in an indented row under the owning account.
 - **Import:** Google Photos Takeout setup and mux archive restore. See
   [Data exports](data-exports.md).
