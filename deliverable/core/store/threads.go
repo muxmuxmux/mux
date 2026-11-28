@@ -33,7 +33,7 @@ type Thread struct {
 	Pinned           bool           `json:"pinned"`
 	PinPosition      int            `json:"pin_position,omitempty"`
 
-	// SearchAliases are the member chat titles used by unrestricted Hub search before ranking.
+	// SearchAliases are the titles of visible member chats used by Hub search before ranking.
 	SearchAliases []string `json:"-"`
 
 	// RecentNetworks are Networks ordered by each network's latest activity, most recent first
@@ -95,7 +95,7 @@ type HubFilter struct {
 	TrackingTypes []string `json:"tracking_types,omitempty"`
 	Limit         int      `json:"limit,omitempty"`
 
-	// SearchTitles includes member chat aliases of person threads for unrestricted Hub search.
+	// SearchTitles includes visible member chat titles for search.
 	SearchTitles bool `json:"-"`
 
 	// Mute beyond the chats' own flag (views.md "Hub list"), filled by the API: muted accounts
@@ -301,7 +301,8 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			order = append(order, t)
 		}
 		t.ConversationIDs = append(t.ConversationIDs, c.ID)
-		if f.SearchTitles && t.PersonID != nil && c.Kind == "dm" && c.Title != "" && c.Title != t.Title && !containsStr(t.SearchAliases, c.Title) {
+		usesTitleAlias := (t.PersonID != nil && c.Kind == "dm") || (t.Kind == "group" && c.Kind == "group")
+		if f.SearchTitles && usesTitleAlias && c.Title != "" && c.Title != t.Title && !containsStr(t.SearchAliases, c.Title) {
 			t.SearchAliases = append(t.SearchAliases, c.Title)
 		}
 		t.UnreadCount += c.UnreadCount

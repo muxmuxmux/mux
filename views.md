@@ -2353,6 +2353,12 @@ names and handles. Hub search and people pickers share typo-tolerant name matchi
 prefix name matches rank above typos. An edited word needs at least four letters, and two edits
 are allowed from eight letters. A swap of adjacent letters counts as one edit.
 
+Hub search also joins adjacent parts of group titles across punctuation and spaces. The query
+`cedarridge` finds “Cedar-Ridge 4 Alumni”. It searches the merged group's display name and the
+native titles visible in the current account and profile scope, then ranks and limits results.
+Digits in a title can match literally. Phone numbers, addresses and provider identifiers keep
+their literal lookup.
+
 ### Hub search
 
 The account and network rail scopes which search results appear. A person result opens their full timeline within the active profile. A result for a specific message or conversation opens that message or conversation. A contact with no conversation or messaging option opens its profile.

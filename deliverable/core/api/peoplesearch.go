@@ -183,13 +183,14 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		return res, err
 	}
 	var threads []*store.Thread
+	var chatMatches []threadTitleHit
 	if p.Scope != "merge" && p.Scope != "directory" {
 		if rail != nil {
 			threads = rail.threads
 		} else {
 			filter := store.HubFilter{Limit: 2000, ProfileID: p.ProfileID}
-			if hub && !scoped {
-				// Match member titles on the canonical threads before capping the ranked results.
+			if hub {
+				// Match titles on the scoped threads before capping the ranked results.
 				filter.Limit = 0
 				filter.SearchTitles = true
 			}
@@ -197,13 +198,9 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 				return nil, err
 			}
 		}
-		for _, t := range threads {
-			if strings.Contains(people.Fold(t.Title), folded) {
-				res.Chats = append(res.Chats, t)
-				if len(res.Chats) >= 10 {
-					break
-				}
-			}
+		chatMatches = matchThreadTitles(threads, folded)
+		for _, hit := range chatMatches[:min(10, len(chatMatches))] {
+			res.Chats = append(res.Chats, hit.thread)
 		}
 	}
 	want := limit + 1
@@ -250,7 +247,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 			return nil, err
 		}
 		if res.Results, err = c.hubSearch(hubSearchIn{query: q, scoped: scoped, inConvs: inConvs, inPersons: inPersons,
-			threads: threads, found: persons, photoNames: photoNames, includeSelf: rail == nil}); err != nil {
+			threads: threads, chats: chatMatches, found: persons, photoNames: photoNames, includeSelf: rail == nil}); err != nil {
 			return nil, err
 		}
 	}

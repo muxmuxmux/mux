@@ -129,7 +129,7 @@ func (c *Core) railScopeOf(rail store.HubFilter, profileID string) (*railScope, 
 	f := store.HubFilter{Networks: rail.Networks, AccountIDs: rail.AccountIDs, LabelIDs: rail.LabelIDs, Repos: rail.Repos,
 		Spaces: rail.Spaces, Kinds: rail.Kinds, HasDraft: rail.HasDraft, MutedOnly: rail.MutedOnly,
 		ArchivedOnly: rail.ArchivedOnly, SnoozedOnly: rail.SnoozedOnly, TrackingTypes: rail.TrackingTypes,
-		ProfileID: profileID, IncludeArchived: true, Limit: 1 << 30}
+		ProfileID: profileID, IncludeArchived: true, SearchTitles: true, Limit: 1 << 30}
 	if err := c.fillHubMutes(&f); err != nil {
 		return nil, err
 	}
@@ -281,7 +281,7 @@ func (c *Core) scoreLive(r *directory.Result) {
 	for _, h := range r.Hits {
 		m, field := nameMatch(people.Fold(h.Name), fq), fieldName
 		if m == 0 {
-			m, field = nameMatch(strings.ToLower(strings.TrimPrefix(h.Handle, "@")), strings.TrimPrefix(fq, "@")), fieldHandle
+			m, field = literalHandleMatch(strings.ToLower(strings.TrimPrefix(h.Handle, "@")), strings.TrimPrefix(fq, "@")), fieldHandle
 		}
 		if m == 0 {
 			// The network matched it on something it does not return, such as a phone number.
