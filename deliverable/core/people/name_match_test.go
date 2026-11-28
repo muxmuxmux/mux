@@ -40,3 +40,29 @@ func TestFoldedNameMatcherKeepsTyposOutOfIdentifiers(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchFoldedTitle(t *testing.T) {
+	for _, test := range []struct {
+		title, query string
+		want         NameMatch
+	}{
+		{"Cedar-Ridge 4 Alumni", "Cedar-Ridge 4 Alumni", NameExact},
+		{"Cedar-Ridge 4 Alumni", "Cedar-R", NamePrefix},
+		{"Cedar-Ridge 4 Alumni", "cedarridge", NameWordPrefix},
+		{"Cedar-Ridge 4 Alumni", "cedarridge alumni", NameWordPrefix},
+		{"Cedar-Ridge 4 Alumni", "cedarridge4", NameWordPrefix},
+		{"Cedar-Ridge 4 Alumni", "cedarirdge", NameTypo},
+		{"Cedar-Ridge 4 Alumni", "cxdarxidge", NameTypo},
+		{"Cedar-Ridge 4 Alumni", "cedarridge7", NameNoMatch},
+		{"Forest 2", "fxxest", NameNoMatch},
+		{"Cedar-Ridge 4 Alumni", "@cedarridge", NameNoMatch},
+		{"Cedar-Ridge 4 Alumni", "cedarridge*", NameNoMatch},
+		{"Cedar-Ridge 4 Alumni", "provider:cedarridge", NameNoMatch},
+		{"555-1234", "555-1324", NameNoMatch},
+		{"someone@example.com", "smoeone", NameNoMatch},
+	} {
+		if got := MatchFoldedTitle(Fold(test.title), Fold(test.query)); got != test.want {
+			t.Errorf("title %q query %q: got %d, want %d", test.title, test.query, got, test.want)
+		}
+	}
+}

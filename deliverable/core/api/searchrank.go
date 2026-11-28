@@ -142,7 +142,11 @@ func liveScore(match, field, close float64) float64 {
 
 // nameMatch maps shared name evidence onto the existing Hub ranking weights.
 func nameMatch(name, q string) float64 {
-	switch people.MatchFoldedName(name, q) {
+	return nameMatchWeight(people.MatchFoldedName(name, q))
+}
+
+func nameMatchWeight(grade people.NameMatch) float64 {
+	switch grade {
 	case people.NameExact:
 		return matchExact
 	case people.NamePrefix:
@@ -152,6 +156,21 @@ func nameMatch(name, q string) float64 {
 	case people.NameTypo:
 		return matchTypo
 	case people.NameSubstring:
+		return matchSubstring
+	default:
+		return 0
+	}
+}
+
+func literalHandleMatch(handle, query string) float64 {
+	switch {
+	case query == "":
+		return 0
+	case handle == query:
+		return matchExact
+	case strings.HasPrefix(handle, query):
+		return matchPrefix
+	case strings.Contains(handle, query):
 		return matchSubstring
 	default:
 		return 0

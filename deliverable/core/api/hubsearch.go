@@ -46,6 +46,7 @@ type hubSearchIn struct {
 	inConvs, inPersons map[int64]bool
 	// threads are the hub's threads in scope; found are the persons the people search matched.
 	threads    []*store.Thread
+	chats      []threadTitleHit
 	found      []*people.PersonSummary
 	photoNames []gphotos.SearchName
 	now        int64
@@ -58,6 +59,33 @@ type personHit struct {
 }
 
 func (h personHit) better(o personHit) bool { return h.match*h.field > o.match*o.field }
+
+type threadTitleHit struct {
+	thread *store.Thread
+	grade  people.NameMatch
+}
+
+// The thread list already reflects the selected rail and profile. Aliases
+// come only from conversations that contributed to that same projection.
+func matchThreadTitles(threads []*store.Thread, query string) []threadTitleHit {
+	var hits []threadTitleHit
+	for _, thread := range threads {
+		var grade people.NameMatch
+		if thread.Kind == "group" {
+			grade = people.MatchFoldedTitle(people.Fold(thread.Title), query)
+			for _, alias := range thread.SearchAliases {
+				grade = max(grade, people.MatchFoldedTitle(people.Fold(alias), query))
+			}
+		} else {
+			grade = people.MatchFoldedName(people.Fold(thread.Title), query)
+		}
+		if grade != people.NameNoMatch {
+			hits = append(hits, threadTitleHit{thread: thread, grade: grade})
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].grade > hits[j].grade })
+	return hits
+}
 
 func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 	ctx := c.ctx
@@ -201,24 +229,24 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 			})
 		}
 		// Chats: group and other threads by title; a 1:1 whose person is listed is not repeated.
-		var chats []*store.Thread
+		var chats []threadTitleHit
 		var convIDs []int64
-		for _, t := range in.threads {
+		for _, hit := range in.chats {
+			t := hit.thread
 			if t.PersonID != nil {
 				if _, listed := personClose[*t.PersonID]; listed {
 					continue
 				}
 			}
-			if nameMatch(people.Fold(t.Title), fq) > 0 {
-				chats = append(chats, t)
-				convIDs = append(convIDs, t.ConversationIDs...)
-			}
+			chats = append(chats, hit)
+			convIDs = append(convIDs, t.ConversationIDs...)
 		}
 		convCounts, err := c.reads.ConversationMessageCounts(ctx, convIDs)
 		if err != nil {
 			return nil, err
 		}
-		for _, t := range chats {
+		for _, hit := range chats {
+			t := hit.thread
 			n := 0
 			for _, id := range t.ConversationIDs {
 				n += convCounts[id]
@@ -228,7 +256,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 				ci.tierRank, ci.starred, ci.hasCadence = 0, starred(*t.PersonID), cadence(*t.PersonID)
 			}
 			rs = append(rs, &ranked{
-				res:  &RankedResult{Kind: "chat", Score: score("chat", nameMatch(people.Fold(t.Title), fq), fieldName, closeness(ci, in.now), 0), Chat: t},
+				res:  &RankedResult{Kind: "chat", Score: score("chat", nameMatchWeight(hit.grade), fieldName, closeness(ci, in.now), 0), Chat: t},
 				ts:   t.LastActivityTS,
 				name: t.Title,
 			})
@@ -425,7 +453,7 @@ func handleHit(p *people.PersonSummary, fq, raw string) personHit {
 			try(nameMatch(people.Fold(ii.DisplayName), fq), ii.DisplayName+" on "+net)
 		}
 		if ii.Username != "" {
-			try(nameMatch(strings.ToLower(strings.TrimPrefix(ii.Username, "@")), strings.TrimPrefix(fq, "@")), "@"+strings.TrimPrefix(ii.Username, "@")+" on "+net)
+			try(literalHandleMatch(strings.ToLower(strings.TrimPrefix(ii.Username, "@")), strings.TrimPrefix(fq, "@")), "@"+strings.TrimPrefix(ii.Username, "@")+" on "+net)
 		}
 		for _, e := range ii.Emails {
 			e = strings.ToLower(e)
