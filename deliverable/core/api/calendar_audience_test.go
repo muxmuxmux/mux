@@ -10,6 +10,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
 
+	"most/core/knowledge"
 	"most/core/localmx"
 	"most/core/sources/devicecalendar"
 	"most/core/store"
@@ -122,6 +123,77 @@ func TestCalendarAudienceReviewAndDurableConfirmation(t *testing.T) {
 	}
 	join(siblingRoom, ambiguous, "Ambiguous fixture", event.MembershipLeave)
 
+	const preferredEmail = "preferred@example.com"
+	const otherEmail = "other@example.com"
+	aliceContact, _, err := c.Store.EnsureIdentity(c.ctx, "androidcontacts", "device/alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, alice, aliceContact)
+	exec(`UPDATE most_account SET remote_name = 'Fixture account' WHERE id = 'whatsapp:1'`)
+	for _, address := range []string{preferredEmail, otherEmail} {
+		if err := c.Store.AddIdentityKey(c.ctx, aliceContact, "email", address); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.Store.SetPersonDefaultChannel(c.ctx, alice, &store.DefaultChannel{Address: preferredEmail, AccountID: "gmail:fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	withOptions := review(lookup).Rows[0]
+	if withOptions.Address != preferredEmail || withOptions.Route != nil ||
+		!slices.Equal(withOptions.EmailOptions, []string{otherEmail, preferredEmail}) ||
+		len(withOptions.ChatOptions) != 1 || withOptions.ChatOptions[0].ConversationID != dm ||
+		withOptions.ChatOptions[0].AccountLabel != "Fixture account" {
+		t.Fatalf("eligible choices or preferred attendee incorrect: %+v", withOptions)
+	}
+	choice := calendarAudienceChatChoice{ConversationID: dm, Network: "whatsapp", AccountID: "whatsapp:1"}
+	explicitChat := p
+	explicitChat.ChatOverrides = map[string]calendarAudienceChatChoice{withOptions.Key: choice}
+	chat := review(explicitChat)
+	if row := chat.Rows[0]; row.Address != "" || row.Route == nil || row.Route.ConversationID != dm ||
+		slices.Contains(chat.AttendeeEmails, preferredEmail) || slices.Contains(chat.AttendeeEmails, otherEmail) {
+		t.Fatalf("chat override also invited an email or picked the wrong route: %+v", chat)
+	}
+	// A change to unchosen alternatives does not invalidate the sealed chat route.
+	if err := c.Store.RemoveIdentityKey(c.ctx, aliceContact, "email", otherEmail); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "calendar.audience_validate", calendarAudienceAction{ProfileID: p.ProfileID, SnapshotID: chat.SnapshotID})
+	explicitEmail := lookup
+	explicitEmail.EmailOverrides = map[string]string{withOptions.Key: preferredEmail}
+	if row := review(explicitEmail).Rows[0]; row.Address != preferredEmail || row.Route != nil {
+		t.Fatalf("email override incorrectly chose another route: %+v", row)
+	}
+	unavailable := explicitChat
+	unavailable.ResolveOnly = true
+	unavailable.ChatOverrides = map[string]calendarAudienceChatChoice{withOptions.Key: {dm, "whatsapp", "whatsapp:other"}}
+	if row := review(unavailable).Rows[0]; !row.StaleChoice || row.Route != nil || row.Address != "" || len(row.EmailOptions) != 1 {
+		t.Fatalf("stale chat silently switched to email: %+v", row)
+	}
+	unavailable.ResolveOnly = false
+	if err := callErr(c, "calendar.audience_review", unavailable); err == "" {
+		t.Fatal("sealed a stale explicit choice")
+	}
+	unavailable = explicitChat
+	unavailable.ResolveOnly = true
+	unavailable.PersonIDs, unavailable.GroupIDs = nil, nil
+	if row := review(unavailable).Rows[0]; !row.StaleChoice || row.Key != withOptions.Key || row.Name != "" || row.PersonID != 0 ||
+		row.Route != nil || row.Address != "" || row.ChatOptions == nil || row.EmailOptions == nil {
+		t.Fatalf("disappeared guest did not stay as a generic blocker: %+v", row)
+	}
+	unavailable = explicitChat
+	unavailable.ResolveOnly = true
+	unavailable.Edit = true
+	if row := review(unavailable).Rows[0]; !row.StaleChoice || row.Route != nil || len(row.ChatOptions) != 0 {
+		t.Fatalf("edit retained a chat route: %+v", row)
+	}
+	if err := c.Store.RemoveIdentityKey(c.ctx, aliceContact, "email", preferredEmail); err != nil {
+		t.Fatal(err)
+	}
+	if row := review(explicitEmail).Rows[0]; !row.StaleChoice || row.Route != nil || row.Address != "" {
+		t.Fatalf("stale attendee silently switched to chat: %+v", row)
+	}
+
 	lookup.Title = p.Title
 	inline := review(lookup)
 	final := review(p)
@@ -166,6 +238,12 @@ func TestCalendarAudienceReviewAndDurableConfirmation(t *testing.T) {
 		t.Fatal("queued a destination that changed after native save")
 	}
 	join(dmRoom, alicePeer, "Alice", event.MembershipJoin)
+	// The native read-back froze this person as a chat recipient. A new saved
+	// email must never replace that route between positive proof and delivery.
+	if err := c.Store.AddIdentityKey(c.ctx, aliceContact, "email", preferredEmail); err != nil {
+		t.Fatal(err)
+	}
+
 	var first, replay store.Broadcast
 	if err := json.Unmarshal(call(t, c, "calendar.audience_confirm", action), &first); err != nil {
 		t.Fatal(err)
@@ -181,5 +259,35 @@ func TestCalendarAudienceReviewAndDurableConfirmation(t *testing.T) {
 	wrongProfile.ProfileID = store.GlobalProfile
 	if err := callErr(c, "calendar.audience_confirm", wrongProfile); err == "" {
 		t.Fatal("exposed dispatch to another profile")
+	}
+}
+
+func TestCalendarAudienceProviderEmailsNeedExactScopedEvidence(t *testing.T) {
+	c, _ := newBareCore(t)
+	person, _ := netPerson(t, c, "telegram", "Alice", "alice-mail-fixture", "Fixture")
+	const inScope, outOfScope = "telegram:1", "telegram:private-fixture"
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: outOfScope, Kind: "chat", Network: "telegram"}); err != nil {
+		t.Fatal(err)
+	}
+	for account, email := range map[string]string{inScope: "alice@work.example", outOfScope: "alice@home.example"} {
+		_, err := c.Store.RecordProviderProfile(c.ctx, account, "telegram", "alice-mail-fixture",
+			[]knowledge.Fact{{Predicate: "contact.email", ValueType: "email", Value: email}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	scope := newChatScope{accounts: map[string]bool{inScope: true}}
+	emails, err := c.calendarAudienceEmails(person, scope)
+	if err != nil || !slices.Equal(emails, []string{"alice@work.example"}) {
+		t.Fatalf("unscoped provider email, got %v, %v", emails, err)
+	}
+	other, _ := netPerson(t, c, "telegram", "Bob", "bob-mail-fixture", "Fixture")
+	if _, err := c.Store.DB.ExecContext(c.ctx, `INSERT INTO most_person_identity (person_id, identity_id, source)
+		SELECT ?, id, 'auto' FROM most_identity WHERE network = 'telegram' AND native_id = 'alice-mail-fixture'`, other); err != nil {
+		t.Fatal(err)
+	}
+	emails, err = c.calendarAudienceEmails(person, scope)
+	if err != nil || len(emails) != 0 {
+		t.Fatalf("ambiguously linked provider email, got %v, %v", emails, err)
 	}
 }
