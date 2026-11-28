@@ -27,7 +27,8 @@ type bridgeTarget struct {
 	// listPage, when set, replaces GetContactList (a network-specific paged directory).
 	listPage func(ctx context.Context, cursor string, size int) (directory.Page, error)
 	// noList turns the directory off for this account (Google Messages beside phone contacts).
-	noList bool
+	noList         bool
+	rememberAvatar func(*bridgeTarget, networkid.UserID, *bridgev2.Avatar)
 }
 
 func (t *bridgeTarget) Network() string   { return t.network }
@@ -122,7 +123,10 @@ func (t *bridgeTarget) Search(ctx context.Context, query string) ([]directory.En
 	if err != nil {
 		return nil, err
 	}
-	return t.entries(resp, ""), nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return t.entries(resp, "search"), nil
 }
 
 func (t *bridgeTarget) Resolve(ctx context.Context, identifier string) (*directory.Entry, error) {
@@ -182,6 +186,9 @@ func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind 
 				e.Name = *r.UserInfo.Name
 			}
 			identifiers = append(identifiers, r.UserInfo.Identifiers...)
+			if kind == "search" && t.rememberAvatar != nil {
+				t.rememberAvatar(t, r.UserID, r.UserInfo.Avatar)
+			}
 		}
 		e.Keys = people.KeysFromIdentifiers(identifiers)
 		e.Keys = append(e.Keys, people.KeysFromNativeID(t.network, e.NativeID)...)
@@ -227,6 +234,9 @@ func (c *Core) directoryTargets() []directory.Target {
 				continue
 			}
 			t := &bridgeTarget{network: network, accountID: localmx.AccountID(h.mx.BridgeID, l.ID), bridgeID: h.mx.BridgeID, login: l}
+			if network == "linkedin" {
+				t.rememberAvatar = c.rememberLinkedInAvatar
+			}
 			if network == "gmessages" && phoneContacts {
 				t.noList = true // the same address book is read directly
 			}

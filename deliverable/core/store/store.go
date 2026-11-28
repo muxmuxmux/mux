@@ -313,6 +313,14 @@ func (s *Store) SetIdentityAvatar(ctx context.Context, id int64, avatar string) 
 	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET avatar = ? WHERE id = ? AND avatar <> ?`, avatar, id, avatar)
 }
 
+// RestoreIdentityAvatar reprojects a cached bridge photo without overwriting a concurrent update.
+func (s *Store) RestoreIdentityAvatar(ctx context.Context, id int64, previous, avatar string) error {
+	if previous == avatar {
+		return nil
+	}
+	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET avatar=? WHERE id=? AND avatar=?`, avatar, id, previous)
+}
+
 func (s *Store) AddIdentityKey(ctx context.Context, identityID int64, typ, value string) error {
 	return s.execIdentityChange(ctx, identityID, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, identityID, typ, value)
 }

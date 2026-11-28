@@ -11,6 +11,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/directory"
+	"most/core/localmx"
 	"most/core/people"
 	"most/core/sources/fileimport"
 	"most/core/store"
@@ -20,11 +21,12 @@ import (
 // and the requests behind the People directory and the per-account contact settings.
 
 type dirRuntime struct {
-	mu             sync.Mutex
-	connectedSince map[string]time.Time
-	live           *directory.Live
-	sync           *directory.Sync
-	running        atomic.Bool
+	mu              sync.Mutex
+	connectedSince  map[string]time.Time
+	live            *directory.Live
+	sync            *directory.Sync
+	running         atomic.Bool
+	linkedinAvatars map[providerAvatarKey]pendingProviderAvatar
 }
 
 // livePref is the global "Search networks while typing" switch (views.md "Contact settings").
@@ -150,6 +152,9 @@ func (c *Core) addLiveIdentity(accountID, userID string) (map[string]int64, erro
 		return nil, err
 	}
 	c.markPeopleDirty()
+	if bridge, ok := t.(*bridgeTarget); ok && network == "linkedin" {
+		go c.useLinkedInAvatar(bridge, networkid.UserID(userID))
+	}
 	return map[string]int64{"identity_id": identityID, "person_id": personID}, nil
 }
 
@@ -538,14 +543,25 @@ func (c *Core) refreshPerson(personID int64, profileID, accountID string) {
 		if !login.Client.IsLoggedIn() {
 			continue
 		}
+		if refresh.target.network == "linkedin" {
+			// The pinned connector gets live profiles from messages and search results.
+			continue
+		}
 		ghost, err := login.Bridge.GetGhostByID(c.ctx, refresh.userID)
 		if err != nil || ghost == nil || !c.claimProfileRefresh(refresh, time.Now()) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 		info, err := login.Client.GetUserInfo(ctx, ghost)
-		cancel()
-		if err == nil && info != nil {
+		if err != nil || info == nil {
+			cancel()
+			continue
+		}
+		if mx, ok := login.Bridge.Matrix.(*localmx.Connector); ok && refresh.target.network == "googlechat" {
+			mx.ApplyProfileRefresh(ctx, ghost, info)
+			cancel()
+		} else {
+			cancel()
 			ghost.UpdateInfo(c.ctx, info)
 		}
 	}

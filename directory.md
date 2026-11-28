@@ -58,6 +58,12 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
   networks by phone (see [people.md](people.md#merge-rules)).
 - Avatars of directory identities are fetched only when the identity is first shown, never during a
   pass.
+- Google Chat profile refresh uses the photo supplied by the connector inside the same bounded
+  refresh. LinkedIn has no connector profile lookup. Its existing messaging updates supply live
+  photos, and choosing a current live-search result can use the avatar the same account already
+  returned. The avatar request shares the contact refresh cooldown. Typing, viewing an archive-only
+  contact, and browsing Graph do not request an avatar. A saved bridge photo can be shown again
+  from its existing local file.
 - Large Slack workspaces: above 2,000 members, a pass keeps only members the user shares a
   conversation with; everyone else is found through live search.
 - Google Messages is skipped on the device that also reads the phone's contacts directly, because it
