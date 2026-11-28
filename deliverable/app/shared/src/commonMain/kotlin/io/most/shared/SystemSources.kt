@@ -12,7 +12,7 @@ object SystemSourcesHook {
 
 internal fun systemSourceSummary(state: String): String = when (state) {
     "ready" -> "Synced from this Mac"
-    "limited" -> "Only selected photos are available"
+    "limited", "limited_catching_up" -> "Allow full Photos access in System Settings to browse the library"
     "catching_up" -> "Importing history"
     "denied" -> "Allow access in System Settings → Privacy & Security, then retry"
     "restricted" -> "macOS restricts access to this source"

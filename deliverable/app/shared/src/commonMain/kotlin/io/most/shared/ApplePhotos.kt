@@ -29,7 +29,7 @@ private data class ApplePhotoPage(val assets: List<ApplePhoto> = emptyList(), va
 
 @Composable
 internal fun ApplePhotosAccountSection(api: Api, nativeState: String?) {
-    if (nativeState !in setOf("ready", "catching_up", "limited")) return
+    if (nativeState !in setOf("ready", "catching_up")) return
     val profile = LocalProfiles.current?.activeProfile?.id
     var photos by remember(profile) { mutableStateOf<List<ApplePhoto>>(emptyList()) }
     var next by remember(profile) { mutableStateOf<String?>(null) }

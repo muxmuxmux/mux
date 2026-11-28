@@ -81,7 +81,7 @@ internal class MacSystemSources(
     }
 
     fun refreshing(): Boolean = SystemSourcesHook.states.value.values.any {
-        it == "catching_up" || it == "waiting"
+        it in setOf("catching_up", "limited_catching_up", "waiting")
     }
 
     private suspend fun sync(source: String, request: Boolean) = locks.getValue(source).withLock {

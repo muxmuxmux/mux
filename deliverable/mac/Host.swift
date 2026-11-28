@@ -307,6 +307,11 @@ private final class Host {
         case "desktop.ping":
             _ = writeFrame(Data(#"{"ok":true,"result":1}"#.utf8), to: fd)
         default:
+            if method == "macphotos.ingest" ||
+                (method == "macphotos.list" && (synthetic || library != nil || !systemSources.canBrowsePhotos())) {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Apple Photos is unavailable."}"#.utf8), to: fd)
+                return false
+            }
             let params = payload["params"] as? [String: Any] ?? [:]
             let network = params["network"] as? String
             // Rendering an opened fixture should not perform a provider read receipt.

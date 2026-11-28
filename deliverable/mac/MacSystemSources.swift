@@ -122,10 +122,10 @@ final class MacSystemSources {
                 "assets": assets, "scan_id": scan.uuidString.lowercased(),
                 "offset": photoOffset, "coverage": coverage,
             ])
-            photoBrowsing = true
+            photoBrowsing = access == "ready"
             photoCursor = page["next_cursor"] as? String
             photoOffset += assets.count
-            if photoCursor != nil { return "catching_up" }
+            if photoCursor != nil { return access == "limited" ? "limited_catching_up" : "catching_up" }
             resetPhotoScan()
             lastPhotoScan = Date()
             return access
@@ -149,15 +149,19 @@ final class MacSystemSources {
         }
     }
 
+    func canBrowsePhotos() -> Bool {
+        queue.sync { photoBrowsing && photos.access() == "ready" }
+    }
+
     func photoThumbnail(id: String, size: Int) -> String? {
-        guard queue.sync(execute: { photoBrowsing }) else { return nil }
+        guard canBrowsePhotos() else { return nil }
         let finished = DispatchSemaphore(value: 0)
         let result = PhotoThumbnailResult()
         photos.thumbnail(id: id, maxSize: size) { data in
             result.set(data)
             finished.signal()
         }
-        guard finished.wait(timeout: .now() + 9) == .success, queue.sync(execute: { photoBrowsing }) else { return nil }
+        guard finished.wait(timeout: .now() + 9) == .success, canBrowsePhotos() else { return nil }
         return result.base64()
     }
 
