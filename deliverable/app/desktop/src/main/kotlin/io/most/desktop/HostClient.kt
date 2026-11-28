@@ -24,7 +24,7 @@ internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClie
     override val events = coreEvents.asSharedFlow()
 
     override suspend fun call(method: String, params: JsonObject): JsonElement =
-        withTimeout(45_000) {
+        withTimeout(if (method == "login.wait") 30 * 60_000L else 45_000L) {
             runInterruptible(Dispatchers.IO) {
                 connect(method, params) { input -> result(readFrame(input)) }.also {
                     if (synthetic) println("Shared Core call: $method")

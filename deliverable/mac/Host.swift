@@ -137,7 +137,7 @@ private final class Host {
         let config = try JSONSerialization.data(withJSONObject: [
             "data_dir": data.path,
             "device_name": "mux for Mac",
-            "networks": ["telegram", "imap"],
+            "mac_host": true,
             "secrets_key": key.base64EncodedString(),
         ])
         // Socket paths are private and short. Take the store lock before removing a stale socket.
@@ -222,7 +222,9 @@ private final class Host {
         case "desktop.subscribe":
             return events.sync {
                 guard subscribers.count < 4, writeFrame(Data(#"{"ok":true}"#.utf8), to: fd) else { return false }
+                let firstSubscriber = subscribers.isEmpty
                 subscribers.insert(fd)
+                if firstSubscriber { setAppVisible(true) }
                 return true
             }
         case "desktop.notifications":
@@ -258,11 +260,16 @@ private final class Host {
                 _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
                 return false
             }
-            let permittedLogin = method != "login.start" ||
-                network == "imap" || (network == "telegram" && params["flow_id"] as? String == "phone")
-            let allowed = synthetic
-                ? syntheticReads.contains(method) || method == "draft.set" || (method == "login.start" && network == "imap")
-                : permittedLogin
+            // Offline fixtures can open forms whose first step makes no provider request.
+            let localForm = method == "login.start" &&
+                ["gmail", "imap", "pop3", "outlook", "github", "matrix", "xmpp", "irc", "linkedin", "discord", "whatsapp", "googlechat",
+                 "messenger", "instagram", "x", "reddit"].contains(network ?? "") &&
+                (network != "discord" || params["flow_id"] as? String == "DEBUG_USERINPUT_token") &&
+                (network != "whatsapp" || params["flow_id"] as? String == "phone")
+            let fixtureLogout = method == "account.remove" &&
+                (params["account_id"] as? String ?? "").hasPrefix("imap:")
+            let allowed = !synthetic || syntheticReads.contains(method) || method == "draft.set" ||
+                method == "login.cancel" || localForm || fixtureLogout
             guard allowed else {
                 _ = writeFrame(Data(#"{"ok":false,"error":"This request is unavailable in the Mac preview."}"#.utf8), to: fd)
                 return false
@@ -274,10 +281,19 @@ private final class Host {
     }
 
     private func broadcast(_ data: Data) {
+        let hadSubscribers = !subscribers.isEmpty
         for fd in subscribers.filter({ !writeFrame(data, to: $0) }) {
             subscribers.remove(fd)
             close(fd)
         }
+        if hadSubscribers && subscribers.isEmpty { setAppVisible(false) }
+    }
+
+    private func setAppVisible(_ visible: Bool) {
+        guard !synthetic else { return }
+        let request = visible ? #"{"method":"app.visible","params":{"visible":true}}"#
+            : #"{"method":"app.visible","params":{"visible":false}}"#
+        _ = callABI(Data(request.utf8), most_call)
     }
 
     private func publish(_ data: Data) {

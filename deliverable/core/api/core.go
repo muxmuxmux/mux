@@ -44,6 +44,7 @@ const Version = "0.1.0"
 
 // Config is the JSON passed to most_init.
 type Config struct {
+	MacHost      bool   `json:"mac_host,omitempty"`
 	SteamAndroid bool   `json:"steam_android,omitempty"`
 	DataDir      string `json:"data_dir"`
 	CacheDir     string `json:"cache_dir,omitempty"`
@@ -324,7 +325,9 @@ func New(cfg Config) (*Core, error) {
 	c.startSources()
 
 	want := cfg.Networks
-	if len(want) == 0 {
+	if cfg.MacHost {
+		want = macBridgeNetworks()
+	} else if len(want) == 0 {
 		want = networks.IDs()
 	}
 	for _, id := range want {

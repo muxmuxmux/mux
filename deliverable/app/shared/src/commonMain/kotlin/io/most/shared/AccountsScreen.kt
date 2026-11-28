@@ -334,8 +334,7 @@ fun accountDisplayName(acc: Account): String =
 fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, onPick: (LoginFlow) -> Unit) {
     // Telegram's bot-token and manual-session flows are not personal-account logins.
     val flows = net.flows.filterNot {
-        net.id == "telegram" && (it.id in setOf("bot", "manual") ||
-            !platformCapabilities.deviceSources && it.id != "phone")
+        net.id == "telegram" && it.id in setOf("bot", "manual")
     }
         .sortedByDescending { it.recommended }
     ModalBottomSheet(onDismissRequest = onDismiss) {

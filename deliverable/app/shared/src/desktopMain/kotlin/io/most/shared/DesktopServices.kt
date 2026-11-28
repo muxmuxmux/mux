@@ -47,11 +47,6 @@ private object DesktopDeviceServices : DeviceServices {
 @Composable actual fun BackgroundCheckList() {}
 @Composable internal actual fun StorageSettings(onModels: () -> Unit) { Text(Unavailable) }
 
-@Composable actual fun CookieLoginView(
-    params: CookiesParams, submitting: Boolean, failure: CookieFailure?, onCookies: (Map<String, String>) -> Unit,
-    onCancel: () -> Unit, onRetry: () -> Unit, onFallback: () -> Unit,
-) { Text(Unavailable) }
-
 @Composable actual fun rememberVoiceRecorder(): VoiceRecorder = object : VoiceRecorder {
     override fun start(onStarted: () -> Unit, onError: (String) -> Unit) = onError(Unavailable)
     override fun stop(): PickedFile? = null

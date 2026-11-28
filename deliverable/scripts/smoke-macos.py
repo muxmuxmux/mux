@@ -69,9 +69,51 @@ def seed(database):
 
 def verify(root):
     path = root / "core.sock"
-    assert call(path, "core.info")["version"]
+    deadline = time.monotonic() + 20
+    while True:
+        status = call(path, "core.info")
+        if status["ready"]:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Expanded Mac Core did not become ready")
+        time.sleep(0.1)
+    assert status["version"]
     nets = {info["id"]: info for info in call(path, "networks.list")}
-    assert {"imap", "telegram"} <= nets.keys()
+    assert set(nets) == {
+        "telegram", "whatsapp", "signal", "discord", "line", "matrix", "xmpp", "irc",
+        "gmail", "imap", "pop3", "outlook", "github", "googlechat", "messenger", "instagram",
+        "linkedin", "x", "reddit",
+    }, {key: info.get("start_error") for key, info in nets.items()}
+    assert nets["telegram"]["needs_config"] or {row["id"] for row in nets["telegram"]["flows"]} == {"phone", "qr"}
+    assert {row["id"] for row in nets["whatsapp"]["flows"]} == {"phone", "qr"}
+    assert {row["id"] for row in nets["signal"]["flows"]} == {"qr"}
+    assert {row["id"] for row in nets["matrix"]["flows"]} == {"password", "sso"}
+    assert call(path, "graph.status")["state"] == "on"
+    assert call(path, "profiles.list") is not None
+    for network, flow, step_type in [
+        ("gmail", "app_password", "user_input"),
+        ("pop3", "incoming_tls", "user_input"),
+        ("outlook", "oauth", "user_input"),
+        ("github", "token", "user_input"),
+        ("github", "device", "user_input"),
+        ("whatsapp", "phone", "user_input"),
+        ("discord", "DEBUG_USERINPUT_token", "user_input"),
+        ("matrix", "sso", "user_input"),
+        ("xmpp", "password", "user_input"),
+        ("linkedin", "password", "user_input"),
+        ("googlechat", "paste", "user_input"),
+        ("messenger", "messenger", "cookies"),
+        ("instagram", "instagram", "cookies"),
+        ("x", "cookies", "cookies"),
+        ("reddit", "browser", "cookies"),
+    ]:
+        response = call(path, "login.start", network=network, flow_id=flow)
+        assert response["step"]["type"] == step_type, (network, response["step"]["type"], step_type)
+        response_id = response["login_id"]
+        call(path, "login.cancel", login_id=response_id)
+        with connect(path, "login.submit", login_id=response_id, step_id=response["step"]["step_id"], input={}) as conn:
+            assert not json.loads(conn.makefile("rb").readline())["ok"]
+    subprocess.run([APP / "Contents/MacOS/mux-auth", "--self-test"], check=True, timeout=10)
     imap = call(path, "login.start", network="imap", flow_id=nets["imap"]["flows"][0]["id"])
     assert {row["id"] for row in imap["step"]["user_input"]["fields"]} >= {"password", "smtp_mode"}
     assert len(call(path, "hub.threads", limit=10)) == 2
@@ -160,9 +202,11 @@ with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as dire
         assert host.wait(timeout=10) == 0
         host = start(root)
         assert call(root / "core.sock", "draft.get", conversation_id=1)["text"] == "Hello Alice"
+        call(root / "core.sock", "account.remove", account_id="imap:alice")
+        assert {account["id"] for account in call(root / "core.sock", "accounts.list")} == {"imap:bob"}
     finally:
         if host.poll() is None:
             host.terminate()
             host.wait(timeout=10)
 
-print("macOS smoke passed: real Core, account scope, login form, timeline, draft event and restart, writer lock, offline send gate")
+print("macOS smoke passed: account discovery and offline login/cancel and removal fixtures, browser cookie scope, Graph/profiles, draft restart, writer lock, send gate")
