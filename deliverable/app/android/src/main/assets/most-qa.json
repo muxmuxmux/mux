@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-group-read-positions-and-scheduling",
+  "buildId": "android-20261128-group-title-search-and-import-feedback",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -334,7 +334,7 @@
     },
     {
       "id": "sidebar-larger-icons",
-      "description": "Open the sidebar and check navigation and network icons have consistent scale and room around them.",
+      "description": "Expand a sidebar network group and check that its member icons align with the group header and have room around them.",
       "destination": "qa"
     },
     {
@@ -375,6 +375,21 @@
     {
       "id": "send-later-random-window",
       "description": "Open Send later and check that Randomize within 5 minutes starts off. Turn it on and confirm the menu explains the send will be up to five minutes later. Dismiss the draft without scheduling a real send.",
+      "destination": "inbox"
+    },
+    {
+      "id": "group-title-search-separators-and-typos",
+      "description": "Search for a known group title without its hyphens. Try a typo in a longer title and check that the matching group appears after exact matches.",
+      "destination": "inbox"
+    },
+    {
+      "id": "nested-mux-import-account",
+      "description": "Check that Import from Mux is indented directly below Mux in Accounts. Open it and confirm the import and export actions are separate.",
+      "destination": "accounts"
+    },
+    {
+      "id": "calibrated-photo-match-limits",
+      "description": "Review any Similar profile pictures suggestions and confirm that the source pictures belong together before merging.",
       "destination": "inbox"
     }
   ]
