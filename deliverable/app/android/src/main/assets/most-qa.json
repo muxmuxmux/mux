@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-verified-exports-steam",
+  "buildId": "android-20261127-mux-verified-exports-steam-smaller-icon",
   "items": [
+    {
+      "id": "smaller-launcher-mark",
+      "description": "The mux launcher icon has a smaller, centered mark.",
+      "destination": "qa"
+    },
     {
       "id": "steam-friends-accounts",
       "description": "Open Accounts and check that Steam offers Steam Guard QR sign-in.",

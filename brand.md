@@ -13,5 +13,5 @@ full name. Both use the same rounded **m** with a short connector on its left.
 The primary mark color is deep teal, `#17645A`.
 
 In square app tiles, center the body of the **m**. Its short connector extends
-to the left. The complete mark spans 54 dp in the Android adaptive icon's 108 dp
-viewport and approximately 62% of a regular square tile.
+to the left. In the Android launcher icon, the complete mark spans 46 dp of the
+adaptive icon's 108 dp viewport and approximately 53% of the legacy tile width.
