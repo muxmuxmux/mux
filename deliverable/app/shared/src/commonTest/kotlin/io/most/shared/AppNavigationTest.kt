@@ -27,6 +27,14 @@ class AppNavigationTest {
     }
 
     @Test
+    fun muxImportAndExportRemainDistinctSavedRoutes() {
+        val legacy = """{"type":"io.most.shared.Screen.MuxAccount"}"""
+        assertEquals(Screen.MuxAccount, MostJson.decodeFromString<Screen>(legacy))
+        val routes = listOf<Screen>(Screen.MuxAccount, Screen.MuxImport)
+        assertEquals(routes, MostJson.decodeFromString<List<Screen>>(MostJson.encodeToString(routes)))
+    }
+
+    @Test
     fun theHubRequestReturnsToTheHub() {
         val stack = BackStack(Screen.Hub, Screen.Accounts, Screen.Channel(1, ""))
         applyNavRequest(stack, NavRequest.Hub("work"))
