@@ -36,6 +36,9 @@ internal data class ForceLayoutKey(
                 append(setting.toRawBits()).append(',')
             }
             append('|')
+            if (p.linkStrengthMultiplier != ForceParams.DefaultLinkStrengthMultiplier) {
+                append("link-multiplier=").append(p.linkStrengthMultiplier.toRawBits()).append('|')
+            }
             for (node in nodes) {
                 append(node.id).append(',').append(node.group).append(',').append(node.weight.toRawBits()).append(',')
                 append(node.me).append(';')

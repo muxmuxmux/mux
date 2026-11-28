@@ -22,25 +22,18 @@ data class NetworkFilters(
     /** At most this many people, the most connected first (capped at how many there are). */
     val maxPeople: Int = DefaultMaxPeople,
     /** Null means any positive link, 0 also keeps people with no links, positive values set a minimum. */
-    val minStrength: Int? = 0,
-    /** Scales link length and repulsion. Starts at the slider maximum. */
-    val spacing: Float = MaxSpacing,
+    val minStrength: Int? = null,
     /** The exact account selected in the Graph shortcuts. */
     val account: String? = null,
 ) {
-    /** The filters that decide who is drawn: everything but spacing, which only spreads the picture. */
-    val people: NetworkFilters get() = copy(spacing = MaxSpacing)
-
-    /** Whether anything narrows the picture (spacing only spreads it). */
-    val narrowing: Boolean get() = people != NetworkFilters()
+    /** Whether any filter differs from its default. */
+    val narrowing: Boolean get() = this != NetworkFilters()
 
     /** Whether to also fetch the people with no links in the full graph. */
     val wantsUnlinked: Boolean get() = minStrength == 0
 
     companion object {
         const val DefaultMaxPeople = 5000
-        const val MinSpacing = 0.5f
-        const val MaxSpacing = 2.5f
     }
 }
 

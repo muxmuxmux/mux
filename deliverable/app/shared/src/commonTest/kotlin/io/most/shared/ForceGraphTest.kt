@@ -27,7 +27,7 @@ class ForceGraphTest {
         assertEquals(first.y.reversed(), reopened.py.toList())
         assertNotEquals(key, key.copy(profile = "profile-b"))
         assertNotEquals(key, key.copy(links = listOf(ForceLink(1, 2, 2f))))
-        assertNotEquals(key, key.copy(spacing = 1.5f))
+        assertNotEquals(key.fingerprint, key.copy(spacing = 1.5f).fingerprint)
     }
 
     @Test
@@ -81,6 +81,7 @@ class ForceGraphTest {
         assertNotEquals(key.fingerprint, key.copy(profile = "profile-b").fingerprint)
         assertNotEquals(key.fingerprint, key.copy(links = links.map { it.copy(weight = 2f) }).fingerprint)
         assertNotEquals(key.fingerprint, key.copy(params = key.params.copy(radius = 75f)).fingerprint)
+        assertNotEquals(key.fingerprint, key.copy(params = key.params.copy(linkStrengthMultiplier = 1.5f)).fingerprint)
     }
 
     private fun dist(s: ForceSim, a: Long, b: Long): Float {
