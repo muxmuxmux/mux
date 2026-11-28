@@ -386,8 +386,8 @@ a network with one opens when the page loads, so none is hidden.
 
 - **Logged out** or **logged out by the network**: fix **Log in again**.
 - **Error**: fix **Reconnect**, where the account can reconnect.
-- **Contact sync failed** for Phone Contacts: fix **Retry sync**, which rereads the phone's address
-  book. A successful sync clears the warning in Accounts and the hub's More menu.
+- **Contact sync failed** for Phone Contacts: open the account and tap **Retry sync** to reread
+  the phone's address book. A successful sync clears the warning in Accounts and the hub's More menu.
 - **Contacts access off**: fix **Use phone contacts**. **Access off** has no button.
 - **Not connected for 2 h**: connecting, reconnecting or waiting for the network for more than 30
   minutes, timed from when the core first saw that state since it started; fix **Reconnect**. A

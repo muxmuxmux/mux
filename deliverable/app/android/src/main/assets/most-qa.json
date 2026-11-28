@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-graph-accounts-steam-contacts",
+  "buildId": "android-20261127-mux-phone-contacts-settings-sync",
   "items": [
     {
       "id": "phone-contacts-retry-sync",
-      "description": "In Accounts, check Phone Contacts offers Sync now. If the sync has failed, check More marks Accounts red and Retry sync returns the row to Synced when the reread succeeds.",
+      "description": "Check the Phone Contacts row shows sync status. Open the account for Sync now. If sync has failed, check More marks Accounts red and the account settings offer Retry sync.",
       "destination": "accounts"
     },
     {
