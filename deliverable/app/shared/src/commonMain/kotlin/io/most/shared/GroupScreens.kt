@@ -174,6 +174,10 @@ fun GroupScreen(
     val accountsNow by rememberUpdatedState(accounts)
     // Pending scheduled messages of the group's conversations (views.md "Pending scheduled messages").
     val senderAvatars = rememberGroupSenderAvatars(api, remember(entries) { entries.mapNotNull { it.item } })
+    val seenPositions = rememberGroupReadPositions(
+        api, conversationId, g?.conversations.orEmpty().map { it.id }.toSet(),
+        exact = false, enabled = g != null, networks = nets, accountIds = initialAccountIds,
+    )
     val pendingSends = rememberPendingSends(api, g?.conversations?.map { it.id }?.toSet().orEmpty())
     fun badgeChannel(item: Item): PersonChannel? {
         if (sending || pendingSends.editing != null || timeline.editing?.let { it.conversationId != item.conversationId } == true) return null
@@ -247,6 +251,7 @@ fun GroupScreen(
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                val runs = timelineMessageRuns(entries, albums, opener.mark?.firstUnreadId)
                 val shownGroupChannels = g?.conversations.orEmpty().filter { nets.isEmpty() || it.network in nets }
                 val showSources = showTimelineSources(shownGroupChannels.map { it.id }, entries)
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
@@ -282,14 +287,15 @@ fun GroupScreen(
                         if (system != null) {
                             SystemLine(system)
                         } else if (item.kind == "message") {
-                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal, album = albums.albumOf(item),
+                            MessageRow(api, item, isGroup = true, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
                                     onReply = { r -> g?.conversations?.firstOrNull { it.id == r.conversationId }?.let { reply = ReplyTarget.Existing(it) } },
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
                                 network = sourceNetwork, account = sourceAccount, showSource = showSources, onSelectSource = selectSource,
-                                senderAvatar = item.senderIdentityId?.let(senderAvatars::get), canRevealDeleted = true)
+                                senderAvatar = item.senderIdentityId?.let(senderAvatars::get), canRevealDeleted = true,
+                                run = runs[item.id] ?: MessageRunPosition.Single)
                         } else if (item.kind == "email") {
                             EmailBubble(api, item, reveal, images = emailImages,
                                 onReport = { emailReport = item.reportTarget() }, onSelectSource = selectSource,
@@ -302,6 +308,7 @@ fun GroupScreen(
                             GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource, onSender)
                         }
                     }
+                    if (item.kind == "message" && !item.redacted) SeenAvatarRow(api, seenPositions[item.id].orEmpty(), item.fromMe)
                     }
                 }
             } }

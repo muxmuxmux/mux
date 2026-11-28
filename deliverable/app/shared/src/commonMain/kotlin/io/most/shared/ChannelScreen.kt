@@ -259,6 +259,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
     val groupMessages = conv?.kind == "group"
     val senderAvatars = rememberGroupSenderAvatars(api, items, enabled = groupMessages || conv?.isGitHubThread() == true)
+    val seenPositions = rememberGroupReadPositions(
+        api, conversationId, setOf(conversationId), exact = true, enabled = groupMessages,
+    )
     val calendarItem = if (conv?.kind == "event") items.lastOrNull { it.kind == "event" && !it.redacted } else null
     val calendarEvent = remember(calendarItem) { calendarItem?.eventPayload() }
     var showEventDetails by remember(conversationId, profileId) { mutableStateOf(false) }
@@ -454,10 +457,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                     },
                 )
-                val reversed = items.asReversed()
                 // Photos and videos sent together show as one album (views.md "Albums").
                 val albums = groupAlbums(items)
-                reversed.forEachIndexed { i, item ->
+                val runs = timelineMessageRuns(
+                    items.map { TimelineEntry("item", it.ts, conv?.network.orEmpty(), it) }, albums, unread?.firstUnreadId,
+                )
+                items.asReversed().forEach { item ->
                     item(key = item.id) { Column(searchHighlightModifier(item.id == searchHighlight)) {
                         // A tracking chat or trip gathers the emails and texts themselves (tracking.md "What is in a chat").
                         item.via?.let { TrackingViaLabel(it, onOpenConversation) }
@@ -477,11 +482,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (item.kind == "github") GitHubBubble(api, item,
                             onReply = { editing = null; replyingTo = it }, onError = { error = it },
                             sender = item.senderIdentityId?.let(senderAvatars::get), onOpenProfile = onOpenProfile)
-                        else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
+                        else if (!albums.hides(item)) MessageRow(api, item, isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
                             actions = actions, album = albums.albumOf(item),
                             showGroupAvatar = groupMessages, senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
-                            canRevealDeleted = item.conversationId == conversationId)
+                            canRevealDeleted = item.conversationId == conversationId,
+                            run = runs[item.id] ?: MessageRunPosition.Single)
+                        if (groupMessages && item.kind == "message" && !item.redacted && !albums.hides(item)) {
+                            SeenAvatarRow(api, seenPositions[item.id].orEmpty(), item.fromMe)
+                        }
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }

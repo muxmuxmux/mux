@@ -477,7 +477,7 @@ private fun BlastIncomingBubble(
                 }
             }
         } else {
-            MessageRow(api, item, older = null, isGroup = true, reveal, interaction, network = network, account = account,
+            MessageRow(api, item, isGroup = true, reveal, interaction, network = network, account = account,
                 showSource = !hasSenderBadge, senderAvatar = senderAvatar)
         }
     }

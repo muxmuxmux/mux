@@ -1788,10 +1788,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   and a **Call** button sits next to the "…" menu (see [Call](#call)).
 - The "…" menu (an email thread's "⋯") ends with **Open in <Network>** where the conversation has
   a link (see [Open in app](#open-in-app)).
-- A received group message has a sender avatar on the left of its name and bubble. The picture
-  follows the sender's contact profile, falling back to their network photo and then initials.
-  The source network appears below the bubble. Tapping the picture or name opens the sender's
-  contact profile when available.
+- A received group message run starts with the sender's avatar and name. The picture follows
+  the sender's contact profile, falling back to their network photo and then initials. Tapping the
+  picture or name opens the sender's contact profile when available.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
   label.
 - An email thread's header has a menu with the thread actions of [email.md](email.md#actions):
@@ -1816,14 +1815,16 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - A regular text chat bubble has an 80 dp minimum width where the available space permits.
 - Images and videos fill the bubble's width edge to edge, with no inner padding and with the
   bubble's rounded corners. A caption, if any, goes below the media.
-- In a group, each received message's avatar aligns with the name above the bubble. A media
-  album uses one avatar and name above the album stack. Sent messages keep their usual layout.
-- A compact row outside and directly below each bubble shows its source icon when available for
-  that timeline, **Edited** when applicable, and outgoing delivery status. The row follows the
-  bubble's alignment and leaves the reaction chips at its edge. An incoming message's source
-  icon sits at the right edge beneath its own bubble. An item without any status information
-  takes up no status space. The network icon has its accessible name and selects the exact
-  send route where the current composer supports it.
+- Consecutive chat bubbles form a run when the sender and exact network, account, conversation,
+  and delivery state agree. Neighbours must be no more than two minutes apart and on the same
+  local day. Unread dividers, timeline moments, and other rows such as media albums start a new
+  run. The channel, person, and merged group views use the same rule.
+- Each message keeps its bubble, reactions, actions, edit label, and its own reader receipts.
+  Where the timeline shows a sender, the avatar and name sit beside the oldest bubble of the
+  run. The rest of the run keeps the same left gutter. The source icon and shared delivery label
+  appear below the newest bubble. The network icon has its accessible name and selects the
+  exact send route where the current composer supports it. Each message retains its own swipe
+  time and network information.
 - **Sending**, **Retrying**, **Sent**, **Delivered**, **Seen**, **Failed** and **Unconfirmed** follow
   the recorded send state. A synced outgoing message without a receipt shows **Sent**.
   Delivery and seen labels require a network receipt. Email shows the sending result. A scheduled
@@ -2097,6 +2098,11 @@ group, "You will leave the group." After a delete the view closes.
   out; in Incognito it is marked read on this device only; in Manual it stays unread until **Mark as
   read**. The person view and merged groups follow each conversation's own mode.
 - The chat menu has **Read receipts here**: **Follow settings**, **Always send** or **Never send**.
+- In a group, small avatars sit under the exact message each person is known to have read up to.
+  Readers at different messages appear at different points. A newer receipt moves the reader's
+  avatar within that source conversation. A merged timeline keeps each conversation's positions
+  separate and follows the account and network filter. This uses receipts that name both the
+  reader and the message. If either is unavailable, no avatar is shown.
 - Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
   seconds without typing or when the message is sent, when the typing switch is on and the chat's
   mode is not Incognito.
