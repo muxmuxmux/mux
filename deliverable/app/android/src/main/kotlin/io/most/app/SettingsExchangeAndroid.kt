@@ -198,7 +198,7 @@ internal object SettingsExchangeAndroid {
     }
 
     private suspend fun entries(context: Context, folder: Folder): List<DocumentEntry> =
-        retryFolderLoading({ it is FolderLoading }) {
+        retryFolderLoading(isLoading = { it is FolderLoading }, query = {
             val childUri = DocumentsContract.buildChildDocumentsUriUsingTree(folder.tree, folder.id)
             val fields = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
             val coroutine = currentCoroutineContext()
@@ -215,7 +215,7 @@ internal object SettingsExchangeAndroid {
                     }
                 }
             }
-        }
+        })
 
     private fun document(folder: Folder, id: String) = DocumentsContract.buildDocumentUriUsingTree(folder.tree, id)
 
