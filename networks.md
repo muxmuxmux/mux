@@ -50,6 +50,8 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 
 ## Adding a network
 
+[Steam](steam.md) uses an on-device Android transport for Friends direct messages.
+
 Google Photos (`gphotos`, see [google-photos.md](google-photos.md)) has a `NetworkSpecs.kt` row
 (kind Photos, every feature No with its reason) but no row in the core's capabilities: it is not a
 connector network, has no chats, and keeps no sign-in.

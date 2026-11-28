@@ -144,8 +144,14 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		c.setDebugLogging(p.On)
 		return map[string]any{"debug": c.debugLogging()}, nil
 
+	case "steam.accounts", "steam.credentials", "steam.register", "steam.state", "steam.ingest", "steam.sent", "steam.target":
+		return c.handleSteam(method, params)
+
 	case "networks.list":
 		out := []*NetworkInfo{}
+		if c.steamEnabled() {
+			out = append(out, c.steamNetworkInfo())
+		}
 		for _, id := range networks.IDs() {
 			if info := c.networkInfo(id); info != nil {
 				out = append(out, info)

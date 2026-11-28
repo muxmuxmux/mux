@@ -83,7 +83,7 @@ func accountViewIn(ctx context.Context, from *store.Store, a *store.Account) *Ac
 	switch {
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
-	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network || a.Network == androidsms.Network:
+	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network || a.Network == androidsms.Network || a.Network == steamNetwork:
 		v.CanRemove = true
 	}
 	return v
@@ -211,6 +211,12 @@ func (c *Core) removeAccount(id string) error {
 		c.bitchatRemoveAccount()
 	case acc.Network == localsend.Network:
 		c.localsendRemoveAccount()
+	case acc.Network == steamNetwork:
+		c.steamMu.Lock()
+		defer c.steamMu.Unlock()
+		if err := c.secrets.Delete(steamSecretKey(id)); err != nil {
+			return err
+		}
 	case acc.Network == androidsms.Network:
 		c.smsMu.Lock()
 		defer c.smsMu.Unlock()
