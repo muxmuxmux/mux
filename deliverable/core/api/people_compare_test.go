@@ -334,8 +334,13 @@ func TestCompareCandidatesIncludeScopedPhotoContactsAndSafePictures(t *testing.T
 	if out := find("unknown fixture"); len(out) != 0 {
 		t.Fatalf("unnamed face appeared: %+v", out)
 	}
-	if out := find("private fixture"); len(out) != 0 {
-		t.Fatalf("out-of-profile alias appeared: %+v", out)
+	if out := find("celsete example"); len(out) != 1 || out[0].ID != personID {
+		t.Fatalf("typo missed a Photos-only person: %+v", out)
+	}
+	for _, query := range []string{"private fixture", "pirvate fixture"} {
+		if out := find(query); len(out) != 0 {
+			t.Fatalf("out-of-profile alias appeared for %q: %+v", query, out)
+		}
 	}
 	if out := find("public fixture"); len(out) != 1 || out[0].ID != merged || out[0].Photo != visiblePhoto {
 		t.Fatalf("profile picture inherited private choice: %+v", out)
@@ -373,5 +378,69 @@ func TestCompareCandidatesIncludeScopedPhotoContactsAndSafePictures(t *testing.T
 	must(err)
 	if out := find("celeste example"); len(out) != 0 || callErr(c, "people.compare", params) == "" {
 		t.Fatalf("logged-out Photos contact still accessible: %+v", out)
+	}
+}
+
+func TestCompareCandidatesRankNamesAndKeepIdentifiersLiteral(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(gphotos.EnsureAccount(ctx, c.Store))
+	names := []string{"Alaxandra Moss", "Alexandra Moss", "Alexandra Moss Studios", "nightjar@literal.example", "Cobalt Test"}
+	ids := map[string]int64{}
+	for i, name := range names {
+		id, _, err := c.Store.EnsureIdentity(ctx, gphotos.Network, fmt.Sprintf("rank-fixture-%d", i), "")
+		must(err)
+		must(c.Store.SetIdentityName(ctx, id, name))
+		ids[name] = id
+	}
+	contact := ids["Cobalt Test"]
+	must(c.Store.AddIdentityKey(ctx, contact, "email", "paperwing@literal.example"))
+	must(c.Store.AddIdentityKey(ctx, contact, "phone", "+16135550122"))
+	must(c.Store.SetIdentityExtraField(ctx, contact, "handle", "cedarmouse"))
+	_, err := c.people.Recompute(ctx)
+	must(err)
+	for name, identity := range ids {
+		var personID int64
+		must(c.Store.DB.QueryRowContext(ctx, "SELECT person_id FROM most_person_identity WHERE identity_id=?", identity).Scan(&personID))
+		ids[name] = personID
+	}
+	lookUp := func(query string, included ...int64) []string {
+		t.Helper()
+		var result []comparePerson
+		must(json.Unmarshal(call(t, c, "people.compare_candidates", compareCandidateParams{
+			ProfileID: store.GlobalProfile, Query: query, IncludeIDs: included,
+		}), &result))
+		names := make([]string, 0, len(result))
+		for _, person := range result {
+			names = append(names, person.Name)
+		}
+		return names
+	}
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"alexandra moss", []string{"Alexandra Moss", "Alexandra Moss Studios", "Alaxandra Moss"}},
+		{"paperwing@literal", []string{"Cobalt Test"}},
+		{"+16135550122", []string{"Cobalt Test"}},
+		{"cedarmouse", []string{"Cobalt Test"}},
+		{"nightjar@literal", []string{"nightjar@literal.example"}},
+		{"paperiwng@literal", nil},
+		{"+16135550121", nil},
+		{"cedramouse", nil},
+		{"ngihtjar", nil},
+	} {
+		if got := lookUp(tc.query); !slices.Equal(got, tc.want) {
+			t.Errorf("%q matched %v, want %v", tc.query, got, tc.want)
+		}
+	}
+	if got := lookUp("unrelated typed search", ids[names[0]], ids[names[1]]); !slices.Equal(got, names[:2]) {
+		t.Fatalf("hydration changed the selected ID order: %v", got)
 	}
 }
