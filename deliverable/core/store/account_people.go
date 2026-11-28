@@ -31,7 +31,7 @@ func (s *Store) AccountPeople(ctx context.Context, p knowledge.AccountPeopleQuer
 		return page, err
 	}
 	defer done()
-	owners, err := snapshot.accountPeopleOwners(ctx, p)
+	owners, err := snapshot.accountPeopleOwners(ctx, p, nil)
 	if err != nil || len(owners) == 0 {
 		return page, err
 	}
@@ -94,7 +94,7 @@ func (s *Store) AccountPeople(ctx context.Context, p knowledge.AccountPeopleQuer
 	return page, rows.Err()
 }
 
-func (s *Store) accountPeopleOwners(ctx context.Context, p knowledge.AccountPeopleQuery) (map[string]string, error) {
+func (s *Store) accountPeopleOwners(ctx context.Context, p knowledge.AccountPeopleQuery, excludedNetworks []string) (map[string]string, error) {
 	profile, all, err := s.ProfileAccounts(ctx, p.ProfileID)
 	if err != nil {
 		return nil, err
@@ -105,7 +105,7 @@ func (s *Store) accountPeopleOwners(ctx context.Context, p knowledge.AccountPeop
 	}
 	owners := make(map[string]string, len(accounts)*2)
 	for _, account := range accounts {
-		if account.State != "UNCONFIGURED" && (all || profile[account.ID]) &&
+		if account.State != "UNCONFIGURED" && (all || profile[account.ID]) && !slices.Contains(excludedNetworks, account.Network) &&
 			(len(p.AccountIDs) == 0 || slices.Contains(p.AccountIDs, account.ID)) &&
 			(len(p.Networks) == 0 || slices.Contains(p.Networks, account.Network)) {
 			owners[account.ID] = account.ID
@@ -113,4 +113,41 @@ func (s *Store) accountPeopleOwners(ctx context.Context, p knowledge.AccountPeop
 		}
 	}
 	return owners, nil
+}
+
+func (s *Store) DirectoryPeople(ctx context.Context, query knowledge.DirectoryQuery) ([]knowledge.DirectoryPerson, error) {
+	snapshot, done, err := s.readSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	owners, err := snapshot.accountPeopleOwners(ctx, knowledge.AccountPeopleQuery{ProfileID: query.ProfileID}, query.ExcludedNetworks)
+	if err != nil || len(owners) == 0 {
+		return nil, err
+	}
+	rawOwners, err := json.Marshal(owners)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := snapshot.queryer().QueryContext(ctx, accountPeopleEvidence+`
+		SELECT DISTINCT e.person_id,e.account_id FROM evidence e JOIN most_person p ON p.id=e.person_id
+		WHERE e.origin='directory' AND p.tier='directory' ORDER BY e.person_id,e.account_id`, string(rawOwners))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []knowledge.DirectoryPerson
+	for rows.Next() {
+		var personID int64
+		var accountID string
+		if err = rows.Scan(&personID, &accountID); err != nil {
+			return nil, err
+		}
+		if len(result) == 0 || result[len(result)-1].PersonID != personID {
+			result = append(result, knowledge.DirectoryPerson{PersonID: personID})
+		}
+		person := &result[len(result)-1]
+		person.AccountIDs = append(person.AccountIDs, accountID)
+	}
+	return result, rows.Err()
 }

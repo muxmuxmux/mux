@@ -117,6 +117,11 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 		if p.Friends == nil {
 			return nil, errors.New("Steam roster must be complete")
 		}
+		for _, friend := range *p.Friends {
+			if !steamID(friend.ID) {
+				return nil, errors.New("Invalid Steam friend ID")
+			}
+		}
 		if p.Incoming != nil {
 			if err := c.replaceSteamRequests(account, *p.Incoming); err != nil {
 				return nil, err
@@ -219,9 +224,6 @@ func (c *Core) replaceSteamRoster(account *store.Account, friends []steamRosterF
 	entries := make([]store.DirectoryEntry, 0, len(friends))
 	seen := make(map[string]bool, len(friends))
 	for _, friend := range friends {
-		if !steamID(friend.ID) {
-			return errors.New("Invalid Steam friend ID")
-		}
 		if account.ID == steamNetwork+"/"+friend.ID || seen[friend.ID] {
 			continue
 		}

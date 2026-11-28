@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -295,6 +296,11 @@ func (s *Store) ReplaceDirectorySnapshot(ctx context.Context, accountID string, 
 	if err != nil {
 		return false, err
 	}
+	if isSteamAccount(accountID) {
+		if err = recordSteamRoster(ctx, tx, accountID, entries, ids, changed || removed > 0); err != nil {
+			return false, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return false, err
 	}
@@ -373,14 +379,31 @@ func (s *Store) RemoveAccountSources(ctx context.Context, accountID string, orig
 	for _, o := range origins {
 		args = append(args, o)
 	}
-	res, err := s.DB.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin IN (`+placeholders(len(origins))+`)`, args...)
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	n, _ := res.RowsAffected()
-	if _, err = s.CollectOrphanIdentities(ctx); err != nil {
-		return int(n), err
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin IN (`+placeholders(len(origins))+`)`, args...)
+	if err != nil {
+		return 0, err
 	}
+	if isSteamAccount(accountID) && slices.Contains(origins, OriginDirectory) {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM most_provider_stream WHERE account_id=? AND collection=?`, accountID, SteamRosterCollection); err != nil {
+			return 0, err
+		}
+	}
+	removed, err := collectOrphanIdentities(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	if removed > 0 {
+		s.identityChanged(0)
+	}
+	n, _ := res.RowsAffected()
 	return int(n), nil
 }
 

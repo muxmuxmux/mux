@@ -25,9 +25,25 @@ type Reader interface {
 	AccountPeople(ctx context.Context, query AccountPeopleQuery) (AccountPeoplePage, error)
 }
 
+// DirectoryReader provides the scoped directory-only people that have durable account evidence.
+type DirectoryReader interface {
+	DirectoryPeople(ctx context.Context, query DirectoryQuery) ([]DirectoryPerson, error)
+}
+
+type DirectoryQuery struct {
+	ProfileID        string
+	ExcludedNetworks []string
+}
+
+type DirectoryPerson struct {
+	PersonID   int64
+	AccountIDs []string
+}
+
 type Batch struct {
 	AccountID, Collection, Scope, Coverage, Cursor string
 	SchemaVersion                                  int
+	RetainOmittedFields                            bool
 	Records                                        []Record
 }
 
@@ -40,12 +56,13 @@ type Fact struct {
 }
 
 type Record struct {
-	NativeKey      string `json:"native_key"`
-	Kind           string `json:"kind"`
-	IdentityID     *int64 `json:"identity_id,omitempty"`
-	ArchiveOrdinal *int   `json:"archive_ordinal,omitempty"`
-	Revision       int64  `json:"revision,omitempty"`
-	Facts          []Fact `json:"facts"`
+	NativeKey      string   `json:"native_key"`
+	Kind           string   `json:"kind"`
+	IdentityID     *int64   `json:"identity_id,omitempty"`
+	ArchiveOrdinal *int     `json:"archive_ordinal,omitempty"`
+	Revision       int64    `json:"revision,omitempty"`
+	Facts          []Fact   `json:"facts"`
+	ClearFields    []string `json:"clear_fields,omitempty"`
 }
 
 type Coverage struct {

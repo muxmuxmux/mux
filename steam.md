@@ -16,6 +16,15 @@ Steam friend photos are cached on-device from Steam’s public avatar CDN using 
 
 A complete roster replaces this account’s directory membership, including when Steam confirms an empty roster. An incomplete sync, connection failure, or reconnect keeps the previous roster. A removed friend loses Steam friend provenance, while existing messages, conversations, and provenance from other accounts remain.
 
+The same complete roster commits typed friend and persona evidence with the account's directory
+rows. Names and avatar hashes update when Steam supplies them. Omitted persona fields retain
+their previous evidence for an existing friend. A cached avatar points to its current blob, and
+Steam's default clears that reference. Online state and current game live in memory for the
+connection. Removing the Steam directory removes its roster and persona evidence.
+
 For release verification, the offline Android fixture must cover QR request metadata, synthetic token logon, history, incoming text, sending to the mock, and reconnect. Real QR approval remains a separate account check.
 
 Incoming Steam friend requests appear in [Requests](requests.md) and open in Steam for a response. Requests sync independently of the Friends directory setting.
+
+An authoritative incoming-request list replaces the source evidence for those requests. A
+request that leaves the list is removed. An omitted request list leaves the prior state in place.

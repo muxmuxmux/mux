@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"most/core/graph"
+	"most/core/knowledge"
 	"most/core/secrets"
 	"most/core/store"
 )
@@ -150,6 +151,22 @@ func TestSteamRosterUpdatesGraphWithoutCreatingChats(t *testing.T) {
 	waitFor(func(nodes map[string]graph.NetworkNode) bool {
 		return len(nodes) == 2 && nodes["Alice"].Tier == "directory" && nodes["Bob"].Tier == "directory"
 	})
+	steamEvidence := func() knowledge.RecordPage {
+		t.Helper()
+		var page knowledge.RecordPage
+		if err := json.Unmarshal(call(t, c, "data.source_records", knowledge.RecordQuery{
+			AccountID: account, Collection: store.SteamRosterCollection,
+		}), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	beforePresence := steamEvidence()
+	roster(steamRosterFriend{ID: first, Name: "Alice", Status: "online", Game: "Fixture Game"}, steamRosterFriend{ID: second, Name: "Bob"})
+	if afterPresence := steamEvidence(); beforePresence.Revision != 1 || len(beforePresence.Records) != 2 ||
+		afterPresence.Revision != beforePresence.Revision || !json.Valid(call(t, c, "data.source_coverage", map[string]string{"account_id": account})) {
+		t.Fatalf("session presence refreshed persistent evidence: before=%+v after=%+v", beforePresence, afterPresence)
+	}
 	// Cache the graph before applying an avatar as the background Android worker would.
 	avatarHash := strings.Repeat("a", 40)
 	roster(steamRosterFriend{ID: first, Name: "Alice", AvatarHash: avatarHash}, steamRosterFriend{ID: second, Name: "Bob"})

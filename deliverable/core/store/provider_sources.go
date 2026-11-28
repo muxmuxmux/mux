@@ -18,6 +18,7 @@ const providerPageSize = 50
 var providerFactTypes = map[string]string{
 	"contact.name":             "text",
 	"contact.profile_url":      "url",
+	"contact.avatar_ref":       "asset_ref",
 	"contact.email":            "email",
 	"employment.company":       "text",
 	"employment.title":         "text",
@@ -33,6 +34,9 @@ var providerFactTypes = map[string]string{
 	"history.to_url":           "url",
 	"request.direction":        "text",
 	"request.actionability":    "text",
+	"request.open_url":         "url",
+	"request.state":            "text",
+	"steam.avatar_hash":        "text",
 }
 
 func addProviderFact(r *knowledge.Record, predicate, value string) {
@@ -53,6 +57,11 @@ func applyProviderBatch(ctx context.Context, tx *sql.Tx, batch knowledge.Batch) 
 			return errors.New("a provider batch contains a duplicate source identity")
 		}
 		seen[record.NativeKey] = struct{}{}
+		for _, predicate := range record.ClearFields {
+			if providerFactTypes[predicate] == "" {
+				return errors.New("a provider field clear does not match a predicate")
+			}
+		}
 		for _, fact := range record.Facts {
 			if fact.ValueType == "" || providerFactTypes[fact.Predicate] != fact.ValueType || fact.Value == "" {
 				return errors.New("a provider fact does not match its predicate type")
@@ -72,7 +81,7 @@ func applyProviderBatch(ctx context.Context, tx *sql.Tx, batch knowledge.Batch) 
 	}
 	// Limit each JSON value so a large import does not take a second unbounded serialization.
 	for records := range slices.Chunk(batch.Records, 256) {
-		if err = applyProviderRecords(ctx, tx, streamID, revision, batch.Coverage == knowledge.Snapshot, records); err != nil {
+		if err = applyProviderRecords(ctx, tx, streamID, revision, batch.Coverage == knowledge.Snapshot && !batch.RetainOmittedFields, records); err != nil {
 			return err
 		}
 	}
@@ -95,14 +104,18 @@ func applyProviderRecords(ctx context.Context, tx *sql.Tx, streamID, revision in
 		revision=excluded.revision`, streamID, revision, string(data)); err != nil {
 		return err
 	}
-	deleteCovered := `DELETE FROM most_provider_fact WHERE stream_id=? AND (native_key,predicate) IN (
-		SELECT r.value->>'native_key',f.value->>'predicate' FROM json_each(?) r JOIN json_each(r.value->'facts') f
-		WHERE f.type='object')`
+	deleteCovered := `WITH incoming AS (SELECT value FROM json_each(?))
+		DELETE FROM most_provider_fact WHERE stream_id=? AND (native_key,predicate) IN (
+			SELECT r.value->>'native_key',f.value->>'predicate' FROM incoming r JOIN json_each(r.value->'facts') f
+			WHERE f.type='object'
+			UNION ALL
+			SELECT r.value->>'native_key',f.value FROM incoming r JOIN json_each(r.value->'clear_fields') f
+		)`
 	if snapshot {
-		deleteCovered = `DELETE FROM most_provider_fact WHERE stream_id=? AND native_key IN
-			(SELECT value->>'native_key' FROM json_each(?))`
+		deleteCovered = `WITH incoming AS (SELECT value FROM json_each(?))
+			DELETE FROM most_provider_fact WHERE stream_id=? AND native_key IN (SELECT value->>'native_key' FROM incoming)`
 	}
-	if _, err = tx.ExecContext(ctx, deleteCovered, streamID, string(data)); err != nil {
+	if _, err = tx.ExecContext(ctx, deleteCovered, string(data), streamID); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO most_provider_fact (stream_id,native_key,predicate,value_type,value,observed_revision)

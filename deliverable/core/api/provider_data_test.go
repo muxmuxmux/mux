@@ -192,7 +192,34 @@ func TestAccountPeopleShadowGraphAndSearch(t *testing.T) {
 		t.Fatalf("profile includes another account: %+v", outside)
 	}
 	slack := accountPeople(profile.ID, []string{workspace}, 50)
-	if slack.Total != 1 || !slices.Equal(searchIDs(workspace), []int64{slack.People[0].PersonID}) || len(graphIDs[workspace]) != 0 {
+	if slack.Total != 1 || !slices.Equal(searchIDs(workspace), []int64{slack.People[0].PersonID}) ||
+		!slices.Equal(graphIDs[workspace], []int64{slack.People[0].PersonID}) {
 		t.Fatalf("directory-only coverage comparison: %+v search=%v graph=%v", slack, searchIDs(workspace), graphIDs[workspace])
+	}
+	slackID := slack.People[0].PersonID
+	for _, node := range graphResult.Nodes {
+		if node.Person.ID == slackID && (node.Circle != graph.UnlinkedCircle || node.Strength != 0 || !slices.Contains(node.Profiles, profile.ID)) {
+			t.Fatalf("directory contact invented a link or missed its account profile: %+v", node)
+		}
+	}
+	checkExcluded := func(unlinked bool) {
+		t.Helper()
+		var result graph.NetworkResult
+		if err := json.Unmarshal(call(t, c, "graph.network", map[string]any{
+			"unlinked": unlinked, "profile_id": profile.ID,
+		}), &result); err != nil {
+			t.Fatal(err)
+		}
+		for _, node := range result.Nodes {
+			if node.Person.ID == slackID {
+				t.Fatalf("directory-only contact was shown in the wrong Graph view (unlinked=%v)", unlinked)
+			}
+		}
+	}
+	checkExcluded(false)
+	call(t, c, "graph.hide_person", map[string]int64{"person_id": slackID})
+	checkExcluded(true)
+	if !slices.Equal(searchIDs(workspace), []int64{slackID}) {
+		t.Fatal("hiding a contact from Graph changed its Search eligibility")
 	}
 }

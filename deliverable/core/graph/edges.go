@@ -833,7 +833,8 @@ type NetworkResult struct {
 	Links    []NetworkLink    `json:"links"`
 	Circles  []NetworkCircle  `json:"circles"`
 	Accounts []NetworkAccount `json:"accounts,omitempty"`
-	// Total is how many linked people there are; Nodes holds at most the limit, strongest first.
+	// Total reports eligible people before the bound on linked nodes, along with the
+	// directory-only people included by this view.
 	Total int `json:"total"`
 	// Me is the user and their links to the people in Nodes, for the page's Show me; absent
 	// without a self person.
@@ -987,12 +988,7 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		}
 		res.Circles = append(res.Circles, circle)
 	}
-	sort.Slice(res.Circles, func(i, j int) bool {
-		if res.Circles[i].Count != res.Circles[j].Count {
-			return res.Circles[i].Count > res.Circles[j].Count
-		}
-		return res.Circles[i].ID < res.Circles[j].ID
-	})
+	sortNetworkCircles(res.Circles)
 	for _, e := range sub {
 		res.Links = append(res.Links, NetworkLink{A: e.a, B: e.b, Weight: math.Round(e.weight*10) / 10})
 	}
@@ -1012,6 +1008,15 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 	}
 	g.netU[key] = &networkCache{gen: gen, limit: limit, unlinked: unlinked, at: g.now(), excluded: excluded, res: res}
 	return res, nil
+}
+
+func sortNetworkCircles(circles []NetworkCircle) {
+	sort.Slice(circles, func(i, j int) bool {
+		if circles[i].Count != circles[j].Count {
+			return circles[i].Count > circles[j].Count
+		}
+		return circles[i].ID < circles[j].ID
+	})
 }
 
 func networkNodeOf(p *Person, circle int64, strength float64) NetworkNode {

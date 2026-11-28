@@ -127,6 +127,10 @@ grouped people within the selected account and profile. Graph and inbox views st
 existing projections while this path is verified. Provider records belong to the Store and remain
 available when optional Graph enrichment is paused or deleted.
 
+Steam contributes a complete friend roster and an independently complete incoming-request list.
+Its account-scoped roster records retain provider-supplied names and avatar references across
+incomplete persona updates. These records follow the lifetime of their directory membership.
+
 The shared account-people read derives membership from persisted chat, directory, card and
 email provenance. It maps file-import evidence to the exact archive owner. It excludes the
 user's own identities and search-only or lookup-only entries. It applies the profile and

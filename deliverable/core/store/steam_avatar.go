@@ -30,7 +30,12 @@ func (s *Store) SteamAvatarTarget(ctx context.Context, account, peer, hash strin
 
 // SetSteamAvatar checks membership, the requested hash and ownership again after a download.
 func (s *Store) SetSteamAvatar(ctx context.Context, id int64, account, hash, previous, uri string) (bool, error) {
-	res, err := s.DB.ExecContext(ctx, `UPDATE most_identity SET avatar = ?,
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE most_identity SET avatar = ?,
 		extra = json_set(extra, '$.steam_avatar_applied', ?, '$.steam_avatar_ref', ?)
 		WHERE id = ? AND network = 'steam' AND avatar = ? AND `+steamAvatarSource+`
 		AND json_extract(extra, '$.steam_avatar_expected') = ?
@@ -39,9 +44,20 @@ func (s *Store) SetSteamAvatar(ctx context.Context, id int64, account, hash, pre
 		return false, err
 	}
 	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n > 0 {
+		if err = recordSteamAvatar(ctx, tx, account, id, hash, uri); err != nil {
+			return false, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
 	if n > 0 && previous != uri {
 		s.identityChanged(id)
-		return true, err
+		return true, nil
 	}
-	return false, err
+	return false, nil
 }
