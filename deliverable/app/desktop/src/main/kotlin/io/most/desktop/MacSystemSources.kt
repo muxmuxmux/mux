@@ -3,6 +3,8 @@ package io.most.desktop
 import io.most.shared.CalendarAccess
 import io.most.shared.CalendarHook
 import io.most.shared.CalendarOccurrence
+import io.most.shared.CalendarOccurrenceDetails
+import io.most.shared.EventPerson
 import io.most.shared.CoreClient
 import io.most.shared.SystemSourcesHook
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,7 @@ internal class MacSystemSources(
         CalendarHook.workspaceAvailable = true
         CalendarHook.access.value = CalendarAccess.Unavailable
         CalendarHook.occurrences = ::occurrences
+        CalendarHook.details = ::details
         CalendarHook.resync = { if ("maccalendar" in enabled) scope.launch { sync("maccalendar", false) } }
     }
 
@@ -42,6 +45,7 @@ internal class MacSystemSources(
         CalendarHook.workspaceAvailable = false
         CalendarHook.access.value = CalendarAccess.Unavailable
         CalendarHook.occurrences = null
+        CalendarHook.details = null
         CalendarHook.resync = null
     }
 
@@ -94,6 +98,34 @@ internal class MacSystemSources(
                 }
             }
         }
+    }
+
+    private suspend fun details(id: String): CalendarOccurrenceDetails? {
+        if ("maccalendar" !in enabled) return null
+        val result = core.call("desktop.calendar.details", buildJsonObject { put("event_id", id) }).jsonObject
+        val attendees = result["attendees"]?.jsonArray.orEmpty().map { row ->
+            val value = row.jsonObject
+            EventPerson(
+                name = value["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                email = value["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                status = attendeeStatus(value["status"]?.jsonPrimitive?.intOrNull),
+                role = if (value["organizer"]?.jsonPrimitive?.booleanOrNull == true) "organizer" else "",
+            )
+        }
+        return CalendarOccurrenceDetails(
+            attendees = attendees.filterNot { it.role == "organizer" },
+            organizer = attendees.firstOrNull { it.role == "organizer" },
+            reminders = result["reminders"]?.jsonArray.orEmpty().mapNotNull { it.jsonPrimitive.intOrNull },
+            selfStatus = attendeeStatus(result["self_status"]?.jsonPrimitive?.intOrNull).ifBlank { null },
+        )
+    }
+
+    private fun attendeeStatus(status: Int?): String = when (status) {
+        1 -> "accepted"
+        2 -> "declined"
+        3 -> "invited"
+        4 -> "tentative"
+        else -> ""
     }
 
     private suspend fun occurrences(ids: Set<String>, start: Long, end: Long, zone: String): List<CalendarOccurrence> {

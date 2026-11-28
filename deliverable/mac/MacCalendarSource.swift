@@ -63,6 +63,7 @@ final class MacCalendarSource {
             let zone = TimeZone.current
             let window = try MacCalendarSnapshot.window(around: now)
             let calendars = store.calendars(for: .event)
+            guard calendars.count <= 512 else { throw MacCalendarReadError.limitExceeded }
             let records = try calendars.map { calendar in
                 try checkpoint()
                 return try MacCalendarRecord(calendar)
@@ -104,6 +105,7 @@ enum MacCalendarReadError: Error, Equatable {
     case invalidCalendar
     case invalidOccurrence
     case conflictingOccurrence
+    case limitExceeded
 }
 
 struct MacCalendarRecord {
@@ -297,6 +299,7 @@ struct MacCalendarSnapshot {
         // Include an ongoing event that began before the window and exclude the exclusive end.
         guard event.start < window.end, event.end > window.start || event.start == window.start else { return }
 
+        guard instances.count < 20_000 else { throw MacCalendarReadError.limitExceeded }
         var local = Calendar(identifier: .gregorian)
         local.timeZone = zone
         // EventKit supplies floating all-day dates in the Mac's local zone.

@@ -15,13 +15,15 @@ struct MacMessagesSource {
         }
         sqlite3_busy_timeout(db, 1000)
         guard sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else { throw MacSourceError.provider }
+        let hasAttributedBody = sqlite3_table_column_metadata(db, nil, "message", "attributedBody", nil, nil, nil, nil, nil) == SQLITE_OK
+        let attributedBody = hasAttributedBody ? "CASE WHEN length(m.attributedBody) <= 65536 THEN m.attributedBody END" : "NULL"
         let query = """
             WITH page AS (
                 SELECT ROWID FROM message WHERE ROWID > ? ORDER BY ROWID LIMIT 60
             )
             SELECT m.ROWID, m.guid, c.guid, coalesce(c.display_name, ''), c.style,
                    coalesce(sender.id, ''), m.is_from_me, m.date,
-                   substr(coalesce(m.text, ''), 1, 16000), c.ROWID
+                   substr(coalesce(m.text, ''), 1, 16000), c.ROWID, \(attributedBody)
             FROM page JOIN message m ON m.ROWID = page.ROWID
             LEFT JOIN chat_message_join cm ON cm.message_id = m.ROWID AND m.service = 'iMessage'
             LEFT JOIN chat c ON c.ROWID = cm.chat_id AND c.service_name = 'iMessage'
@@ -52,15 +54,17 @@ struct MacMessagesSource {
                 let rawTime = sqlite3_column_int64(s, 7)
                 let millis = rawTime > 10_000_000_000 ? rawTime / 1_000_000 : rawTime * 1000
                 guard millis > 0 else { continue }
+                let plain = string(s, 8)
+                let body = plain.isEmpty ? attributedText(s, 10) : plain
                 rows.append([
                     "row": sequence, "guid": string(s, 1), "chat": chat, "title": string(s, 3),
                     "group": members.count != 1 || sqlite3_column_int(s, 4) != 45,
                     "sender": string(s, 5), "members": members, "from_me": sqlite3_column_int(s, 6) != 0,
-                    "ts": millis + 978_307_200_000, "body": string(s, 8), "files": files,
+                    "ts": millis + 978_307_200_000, "body": body, "files": files,
                 ])
             }
         }
-        return ["after": after, "through": through, "region": Locale.current.regionCode ?? "", "rows": rows]
+        return ["after": after, "through": through, "region": Locale.current.region?.identifier ?? "", "rows": rows]
     }
 
     private func statement(_ db: OpaquePointer, _ query: String, _ value: Int64,
@@ -84,6 +88,15 @@ struct MacMessagesSource {
 
     private func string(_ statement: OpaquePointer, _ column: Int32) -> String {
         sqlite3_column_text(statement, column).map { String(cString: $0) } ?? ""
+    }
+
+    private func attributedText(_ statement: OpaquePointer, _ column: Int32) -> String {
+        let count = Int(sqlite3_column_bytes(statement, column))
+        guard (8...65536).contains(count), let blob = sqlite3_column_blob(statement, column) else { return "" }
+        let data = Data(bytes: blob, count: count)
+        guard data.starts(with: Data("bplist00".utf8)),
+              let value = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSAttributedString.self, from: data) else { return "" }
+        return String(value.string.prefix(16_000))
     }
 
     private func values(_ db: OpaquePointer, _ query: String, _ value: Int64, limit: Int) throws -> [String] {

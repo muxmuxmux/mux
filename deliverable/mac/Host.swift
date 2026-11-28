@@ -240,7 +240,7 @@ private final class Host {
                 if firstSubscriber { setAppVisible(true) }
                 return true
             }
-        case "desktop.sources.run", "desktop.calendar.occurrences":
+        case "desktop.sources.run", "desktop.calendar.occurrences", "desktop.calendar.details":
             let params = payload["params"] as? [String: Any] ?? [:]
             do {
                 guard !synthetic && library == nil else { throw MacSourceError.denied }
@@ -248,6 +248,9 @@ private final class Host {
                 if method == "desktop.sources.run" {
                     guard let source = params["source"] as? String else { throw MacSourceError.provider }
                     result = systemSources.run(source, request: params["request"] as? Bool == true)
+                } else if method == "desktop.calendar.details" {
+                    guard let id = params["event_id"] as? String else { throw MacSourceError.provider }
+                    result = try systemSources.calendarDetails(id: id)
                 } else {
                     guard let ids = params["calendar_ids"] as? [String], ids.count <= 512,
                           let start = params["start"] as? Int64, let end = params["end"] as? Int64,
@@ -505,9 +508,14 @@ private func run() throws {
     withExtendedLifetime(stop) {}
 }
 
-do {
-    try run()
-} catch {
-    fputs("mux host: \(error)\n", stderr)
-    exit(1)
+@main
+private enum MacHostMain {
+    static func main() {
+        do {
+            try run()
+        } catch {
+            fputs("mux host: \(error)\n", stderr)
+            exit(1)
+        }
+    }
 }

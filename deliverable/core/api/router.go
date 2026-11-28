@@ -681,6 +681,9 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	} else if conv == nil || conv.Kind == store.KindStoryFeed {
 		return nil, errors.New("no such conversation")
 	}
+	if conv.Network == "imessage" {
+		return nil, errors.New("Open Messages to send on iMessage")
+	}
 	if acc := c.gmailAccount(conv); acc != nil {
 		it, err := c.sendEmail(acc, conv, text)
 		if err == nil && clearDraft {

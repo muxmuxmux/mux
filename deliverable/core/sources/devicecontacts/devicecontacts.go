@@ -26,6 +26,8 @@ type Contact struct {
 	Emails []string `json:"emails"`
 	// Photo is the contact's thumbnail (JPEG or PNG bytes); empty when it has none.
 	Photo []byte `json:"photo,omitempty"`
+	// The Mac host may omit a thumbnail when its independent photo budget is exhausted.
+	PhotoOmitted bool `json:"photo_omitted,omitempty"`
 	// Addresses are the contact's postal addresses. Here they only hint the country of numbers
 	// written without one; they are not stored on the card (Graph reads them separately).
 	Addresses []Address                  `json:"addresses,omitempty"`
@@ -330,6 +332,9 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 		changed = true
 	}
 	avatar := ""
+	if o.Network == "maccontacts" && c.PhotoOmitted {
+		avatar = cur.Avatar
+	}
 	if len(c.Photo) > 0 && o.Blobs != nil && o.AvatarURI != nil {
 		hash, err := o.Blobs.Put(c.Photo)
 		if err != nil {

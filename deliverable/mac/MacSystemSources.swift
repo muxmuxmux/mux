@@ -80,6 +80,23 @@ final class MacSystemSources {
         }
     }
 
+    func calendarDetails(id: String) throws -> [String: Any] {
+        try queue.sync {
+            guard calendar.access() == "ready", let cachedCalendar,
+                  let instances = cachedCalendar["instances"] as? [[String: Any]],
+                  let instance = instances.first(where: { $0["event_id"] as? String == id }) else {
+                throw MacSourceError.denied
+            }
+            let attendees = cachedCalendar["attendees"] as? [String: [[String: Any]]] ?? [:]
+            let reminders = cachedCalendar["reminders"] as? [String: [Int]] ?? [:]
+            return [
+                "attendees": attendees[id] ?? [],
+                "reminders": reminders[id] ?? [],
+                "self_status": instance["self_status"] as? Int ?? 0,
+            ]
+        }
+    }
+
     private func number(_ result: Any) throws -> Int64 {
         guard let value = result as? NSNumber else { throw MacSourceError.provider }
         return value.int64Value

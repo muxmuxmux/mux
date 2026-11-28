@@ -182,7 +182,7 @@ fun AccountsScreen(
             if (systemSetup != null) for ((network, state) in nativeStates) item(key = "system:$network") {
                 SettingsRow("${accountNetworkLabel(network)} · System source", systemSourceSummary(state),
                     onClick = { systemSetup(network) }, enabled = state !in setOf("waiting", "syncing"))
-                if (state == "denied") SettingsRow("Stop syncing ${accountNetworkLabel(network)}",
+                if (state !in setOf("waiting", "syncing")) SettingsRow("Stop syncing ${accountNetworkLabel(network)}",
                     onClick = { scope.launch { SystemSourcesHook.stop?.invoke(network) } })
             }
             item(key = "global-settings") {
