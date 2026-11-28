@@ -199,9 +199,8 @@ calls, messages, contacts, account readiness or linked identities change.
     Telegram contact, an address-book entry;
   - a face the user named in Google Photos (relation `photo`, see
     [google-photos.md](google-photos.md#people));
-  - a GitHub co-contributor or teammate (relations `collaborator` and `team`, see
-    [github.md](github.md#who-becomes-an-identity)). A member of a GitHub organization
-    (`org_member`) alone is not, like a workspace member.
+  - a GitHub participant who opened, commented on, or reviewed an issue or pull request where
+    the account owner also participated (see [github.md](github.md#who-becomes-an-identity)).
 
   Everyone else is a stranger and never takes part in a suggestion, so a stranger is never pulled
   into a card either: people known only from a live search, including a search result the user
@@ -221,6 +220,14 @@ Directories add thousands of identities, so persons have a **tier**:
 - `card`: the person has a contact card but no conversation;
 - `directory`: the person has only directory, search or lookup identities (see
   [directory.md](directory.md#provenance)).
+
+
+Search and the person's details can use account-scoped provider observations from all three tiers.
+The default Graph and Map use known people, contact cards and confirmed roster relationships.
+Search results, lookups and incidental provider observations stay discoverable in their account
+without making a person eligible for those views. Actual shared GitHub issue or pull request
+activity supplies known-person evidence for its exact account. Explicit user links and profile
+scope continue to govern where that person can be shown.
 
 Suggestions treat directory identities as networks, but not as chats:
 
@@ -254,8 +261,8 @@ the same with Graph off.
 Where a person lives is Graph's too (see [graph.md](graph.md#where-people-live)): it reads the
 person's keys (a phone number's country and area code), identities (a GitHub profile's location)
 and cards, and keeps the user's choice of place by identity, so it follows the person through
-merges and splits like a pin. Graph places the people with a conversation or a card, Google Photos
-names, and GitHub co-contributors and teammates; other `directory` people are never placed.
+merges and splits like a pin. Graph and Map use the same known-people rules, including conversations,
+contact cards, confirmed contacts, and verified GitHub discussion participation.
 
 ## Email signatures
 

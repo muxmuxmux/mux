@@ -576,6 +576,11 @@ func (a *Account) Poll(ctx context.Context) error {
 			return err
 		}
 	}
+	if a.fetched > 0 {
+		if _, err := st.ReconcileGitHubDiscussions(ctx, a.opts.AccountID); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	a.lookupEmails(ctx, users)
 	in.LastModified = resp.LastModified
 	if firstErr != nil {
@@ -1106,13 +1111,14 @@ func (a *Account) identity(ctx context.Context, u ghUser) (int64, error) {
 // refreshContributorProfiles reuses stored contributors when the thread endpoints return 304.
 func (a *Account) refreshContributorProfiles(ctx context.Context, conversationID int64) {
 	st := a.opts.Store
-	ids, err := st.GitHubThreadAuthors(ctx, conversationID, a.opts.AccountID)
+	participants, err := st.GitHubDiscussionParticipants(ctx, a.opts.AccountID, conversationID)
 	if err != nil {
 		return
 	}
-	users := make([]string, 0, len(ids))
+	users := make([]string, 0, len(participants))
 	repair := map[string]bool{}
-	for _, id := range ids {
+	for _, participant := range participants {
+		id := participant.IdentityID
 		ident, err := st.GetIdentity(ctx, id)
 		if err != nil || ident == nil {
 			continue
@@ -1127,9 +1133,19 @@ func (a *Account) refreshContributorProfiles(ctx context.Context, conversationID
 }
 
 func (a *Account) lookupEmails(ctx context.Context, users map[string]bool) {
+	if len(users) == 0 {
+		return
+	}
+	participants, err := a.opts.Store.GitHubDiscussionParticipants(ctx, a.opts.AccountID, 0)
+	if err != nil {
+		return
+	}
 	logins := make([]string, 0, len(users))
-	for login := range users {
-		logins = append(logins, login)
+	for _, participant := range participants {
+		if users[participant.Login] {
+			logins = append(logins, participant.Login)
+			delete(users, participant.Login)
+		}
 	}
 	a.lookupProfiles(ctx, logins, nil)
 }

@@ -190,7 +190,7 @@ only while exact addresses are on, the phone's geocoder.
 | **Event emails** (`mail.events`) | Event feeds | Registration and ticket emails from Luma, Eventbrite, Meetup and Partiful already in Gmail, and the invitations of Facebook events | Events you are going to, and who else is | Nothing | On |
 | **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
 | **Google Photos** (`gphotos`) | Photos | The photo index of the Google Photos exports you imported: when each photo was taken, its city and the names you gave the people in it (see [google-photos.md](google-photos.md)) | Photo links, places together, known since, last seen together | A Google Photos export imported | On |
-| **GitHub people** (`github.people`) | Contacts and calendar | Through each GitHub account's token: the user's non-fork repositories and who commits, opens pull requests and reviews in them, the user's organizations, their members and teams, and those people's public profiles and avatars (see [github.md](github.md#people-from-github)), paced at a tenth of GitHub's limits | Co-contributors, teammates and their profiles; `gh_*` links | **GitHub**, through a signed-in account | On |
+| **GitHub people** (`github.people`) | Contacts and calendar | Exact activity already saved for each account's issues and pull requests, with a paced profile read for verified participants (see [GitHub](github.md#people-from-github)) | Shared participants and `gh_thread` links | **GitHub**, through a signed-in account | On |
 | **Places from phone numbers** (`location.phones`) | Location | The phone numbers `mux` already holds for people: their country code and, for North American numbers, the area code and prefix, looked up in libphonenumber's offline data | Guesses of the country, region or city people live in (see [Where people live](#where-people-live)) | Nothing | On |
 | **Shared locations** (`location.shared`) | Location | The live and static locations people sent the user in chats in the last 2 years | Cities people are often in | Nothing | On |
 | **Places on profiles** (`location.profiles`) | Location | The location a LinkedIn identity carries, when a connector or import holds one (GitHub's location belongs to GitHub people) | Cities people live in | Nothing | On |
@@ -351,7 +351,7 @@ sections are hidden.
 - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
   the user's own person get no Graph sections, except About on the user's own profile. A person
   with a Google Photos name is the exception: it gets them, merged or not; so is a GitHub
-  co-contributor or teammate (relation `collaborator` or `team`, see
+  participant in an issue or pull request the account user took part in (see
   [github.md](github.md#who-becomes-an-identity)).
 
 ### Stories and statuses
@@ -400,23 +400,10 @@ person's city from a contact card ("also where they live"), which confirms it.
 
 ### GitHub
 
-For a person with a GitHub identity, while Graph and the **GitHub people** source are on, the
-profile's About section has a **GitHub** block, computed from the people pass's state when the
-profile is drawn (see [github.md](github.md#people-from-github)):
-
-- **alice** · Alice Example: the login and the profile name, opening their GitHub profile in the
-  browser after confirming, as links do.
-- **Together**: one row per non-fork repository both have activity in, most activity first, at most
-  5 with **See all**: "example-org/api · you 12 commits, Alice 34 · 2022–2025" (commits from the
-  contributor counts; pull requests when there are no commits; the years from pull request dates
-  when known).
-- **Reviews**: "Reviewed 5 of your pull requests · you reviewed 3 of theirs".
-- **Teams and orgs**: "Both in @example-org/platform", "Member of example-org".
-- **Profile**: bio, company, location, website, Twitter and social accounts, each sourced "GitHub
-  profile".
-
-With Graph off, the identity row on the profile still shows the login, the avatar and how the
-identity is known ("Co-contributor on GitHub").
+For a person with a GitHub identity, the profile can show the login, saved public profile fields,
+and the repositories where both people participated in the same saved issue or pull request.
+Participation is verified for the exact GitHub account before it contributes to Graph. The
+person's other sourced observations remain available through their profile and Search.
 
 ### Life events
 
@@ -677,8 +664,9 @@ the source. The candidates are then combined into one place per person with one 
 - **Never over a real address.** With a contact card address, no other source can place the
   person elsewhere: only the user's own choice can.
 - **Who is placed.** Everyone Graph shows on a profile (see [On the profile](#on-the-profile)):
-  people with a conversation or a card, Google Photos names, and GitHub co-contributors and
-  teammates. The rest of the `directory` tier, the user and people hidden from Graph are never
+  people with a conversation or a card, named Google Photos people, confirmed roster relationships,
+  and verified participants in shared GitHub issues and pull requests. Discovery alone, the user
+  and people hidden from Graph are never
   placed. [Unanswered callers in discovery](people.md#unanswered-callers-in-discovery) are omitted
   from the main Graph and Connections, Map people and automatic live pins, and proactive Today
   and Keep in touch suggestions.
@@ -1097,35 +1085,20 @@ is sent anywhere.
 | `org` | Both work at the same `org` (card company) | 1.5 |
 | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
-| `gh_review` | One reviewed the other's pull request on GitHub (approved, changes requested or commented), either way | 0.5 per pull request, at most 3 |
-| `gh_repo` | Both are co-contributors (a commit or a pull request each) in the same non-fork GitHub repository of n contributors, n ≤ 100 | 2 ÷ log₂(n + 1) per repository, at most 1.5 each (n = 3 gives 1, n = 15 gives 0.5, n = 100 gives 0.3), at most 3 summed |
-| `gh_team` | Both are in the same GitHub team of n members, 2 ≤ n ≤ 50 | 2 ÷ log₂(max(n, 4)) per team (1 up to 4 people, 0.5 at 16, 0.35 at 50), at most 1.5 summed |
-| `gh_org` | Both are members of the same GitHub organization of n members, n ≤ 1,000 | 3 ÷ log₂(max(n, 8)) per organization (1 up to 8 people, 0.75 at 16, 0.53 at 50, 0.3 at 1,000), at most 1 summed |
-| `gh_thread` | Both wrote in the same GitHub issue or pull request thread `mux` holds (at most 10 writers) | 0.25 per thread, at most 1.5 |
+| `gh_thread` | Authored activity in the same GitHub issue or pull request that the authenticated account also took part in (at most 10 writers for edges) | 0.25 per thread, at most 1.5 |
 
-- Only persons in the `engaged` or `card` tier count, every person with a Google Photos name
-  (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), and every person
-  the GitHub people pass imported (relation `collaborator`, `team`, or `org_member` while the
-  include setting is on, see [github.md](github.md#who-becomes-an-identity)); never the user, people
-  hidden from Graph, or group chats the user archived. Nodes are only people: a repository, an
-  organization or a team is evidence on a link, never a node. A pair's weight is the sum over its kinds. "The user" includes
-  every self person, so an address the user marked as their own (see
-  [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own
-  (see [Links to the user](#links-to-the-user)).
+- Graph and Map admit known people, contact cards, named Google Photos people and confirmed
+  roster relationships such as friends and connections. Incidental observations stay searchable.
+  An issue or pull request contributes GitHub contacts only when its exact account has an authored
+  item in it. The user and people hidden from Graph are excluded. Nodes are people. A repository,
+  organization or thread supplies evidence rather than a node. Explicit saved links remain
+  available for in-scope contacts.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name, the photos' cities, the repository, team or organization), so
-  **how they know each other** can be said in words: "Both contributed to example-org/api", "Bob
-  reviewed 4 of Alice's pull requests", "Both in @example-org/platform", "Both in example-org",
+  **how they know each other** can be said in words: "Both participated in example-org/api#12",
   "Both wrote in example-org/api#212".
-- **GitHub weights.** `gh_repo` and `gh_team` fall with size like `group`, so a repository or team of
-  three counts like a small group chat and a crowd counts little. A repository with more than 100
-  contributors gives no `gh_repo` link at all (being among hundreds of contributors says nothing
-  about knowing each other), only `gh_review`. Being in the same organization is a medium link,
-  close to a small team's: 1 up to 8 members, damped by size, since an organization is a workplace
-  (compare `org`, 1.5, for the same employer on contact cards) but a big one holds many strangers.
-  A `gh_repo` link whose two people's activity in the repository (pull request dates, where known)
-  is more than 3 years apart counts half. All years count. A `photo` link says how many photos and the month of the last: "12 photos
-  together, last in Aug 2026".
+- A `photo` link says how many photos and the month of the last: "12 photos together, last in
+  Aug 2026".
 
 ### Links to the user
 
@@ -1143,7 +1116,7 @@ kinds:
 | `thread` | An email with at least two other people on it, at most 20 (a one-to-one email is `chat`) | as `thread` above |
 | `meeting` | A phone calendar event the person attends | as `meeting` above |
 | `photo` | A Google Photos photo the user is tagged in with the person | as `photo` above |
-| `gh_repo`, `gh_review`, `gh_team`, `gh_org`, `gh_thread` | The user's GitHub login sharing a repository, a review, a team or an organization with the person, or a thread the user wrote in | as above |
+| `gh_thread` | The user and this person authored activity in the same saved GitHub issue or pull request | as above |
 
 They are never part of circles, bridges, Connections or a person's strength.
 

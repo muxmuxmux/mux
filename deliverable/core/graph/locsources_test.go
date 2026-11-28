@@ -37,6 +37,8 @@ func TestLocationSources(t *testing.T) {
 	bob := f.person("Bob Example", "directory", "github/bob-example")
 	carol := f.person("Carol Example", "directory", "github/carol-example")
 	dave := f.person("Dave Example", "engaged", "whatsapp/16135550142")
+	githubAccount := f.githubAccount("alex")
+	f.githubThread(githubAccount, "issue", 1, ghActor{"alex", "opening", "", true}, ghActor{"bob-example", "comment", "", false})
 	f.ingest(ContactCard{NativeID: "device/a1", Addresses: []CardAddress{{Formatted: "Vienna, Austria", City: "Vienna", Country: "Austria"}}})
 	for login, rel := range map[string]string{"bob-example": "collaborator", "carol-example": "org_member"} {
 		if _, err := f.st.DB.Exec(`UPDATE most_identity SET extra = json_object('github', json_object('location', 'Lisbon, Portugal'))

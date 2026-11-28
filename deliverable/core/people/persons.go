@@ -432,7 +432,7 @@ func TierRank(p *PersonSummary) int { return tierRank(p) }
 
 func relationStrength(relation string) int {
 	switch relation {
-	case "friend", "connection", "contact", "address_book", "collaborator", "team":
+	case "friend", "connection", "contact", "address_book", store.GitHubDiscussionRelation:
 		return 2
 	case "member", "correspondent", "org_member":
 		return 1

@@ -383,6 +383,10 @@ func SourceText(s *store.IdentitySource, network string) string {
 			return "In your " + name + " contacts"
 		case "photo":
 			return "Named in your Google Photos"
+		case store.GitHubDiscussionRelation:
+			return "Shared an issue or pull request on GitHub"
+		case "observed":
+			return "Previously discovered on GitHub"
 		case "collaborator":
 			return "Co-contributor on GitHub"
 		case "team":

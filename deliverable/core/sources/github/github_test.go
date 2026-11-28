@@ -486,7 +486,8 @@ func TestRefreshRepairsMissingStoredContributorProfile(t *testing.T) {
 	f.gh.Users["author"] = "author@example.com"
 	past := f.now.Add(-time.Hour)
 	f.gh.Add(&githubtest.Thread{Repo: "example/repo", Number: 1, Type: "Issue", Title: "Example issue", User: "author",
-		Body: "Example body", Created: past, Updated: past, Reason: "mention", Unread: true})
+		Body: "Example body", Created: past, Updated: past, Reason: "mention", Unread: true,
+		Comments: []*githubtest.Comment{{ID: 50, User: f.acc.opts.Login, Body: "Example reply", CreatedAt: f.now}}})
 	f.poll(t)
 	conv := f.conv(t, store.GitHubThreadRef{AccountID: f.acc.opts.AccountID, Owner: "example", Repo: "repo", Type: "issue", Number: 1})
 	ids, err := f.s.GitHubThreadAuthors(ctx, conv.ID, conv.AccountID)

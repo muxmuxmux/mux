@@ -3,6 +3,7 @@ package github
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -147,7 +148,31 @@ func newPeopleFixture(t *testing.T) *peopleFixture {
 		},
 	}
 	f.gh.Teams = []string{"example-org/platform"}
+	pf.savedParticipation(t, "bob", "carol", "dave", "erin")
 	return pf
+}
+
+func (pf *peopleFixture) savedParticipation(t *testing.T, logins ...string) {
+	t.Helper()
+	ctx := context.Background()
+	for index, login := range logins {
+		ref := store.GitHubThreadRef{AccountID: pf.acc.ID(), Owner: "example-org", Repo: "api", Type: "issue", Number: index + 1}
+		conversation, _, err := pf.s.EnsureConversation(ctx, ref.NativeID(), pf.acc.ID(), "thread")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for pos, author := range []string{"alice", login} {
+			id, _, err := pf.s.EnsureIdentity(ctx, Network, author, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload, _ := json.Marshal(Payload{Type: "comment", ThreadType: "issue", Author: author, Body: "Fixture"})
+			item := &store.Item{AccountID: pf.acc.ID(), ConversationID: conversation, Kind: "github", NativeID: fmt.Sprintf("%s/%d", ref.NativeID(), pos), SenderIdentityID: &id, FromMe: pos == 0, TS: int64(pos + 1), Payload: payload}
+			if _, err := pf.s.InsertItem(ctx, item, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 func (pf *peopleFixture) relationOf(t *testing.T, login string) string {
@@ -183,17 +208,14 @@ func (pf *peopleFixture) requests(prefix string) int {
 	return n
 }
 
-// TestPeoplePass (github.md "People from GitHub"): co-contributors in non-fork repositories,
-// reviewers either way and teammates become identities with their relation; forks are ignored
-// entirely, a big repository links only by review, bots are never people, and org members who never
-// contributed come in only with the include setting.
+// Saved participation drives contact admission and the only account's profile reads.
 func TestPeoplePass(t *testing.T) {
 	ctx := context.Background()
 	pf := newPeopleFixture(t)
 	if err := pf.acc.PeoplePass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"bob": RelCollaborator, "carol": RelCollaborator, "dave": RelCollaborator, "erin": RelTeam,
+	want := map[string]string{"bob": store.GitHubDiscussionRelation, "carol": store.GitHubDiscussionRelation, "dave": store.GitHubDiscussionRelation, "erin": store.GitHubDiscussionRelation,
 		"frank": "", "dependabot[bot]": "", "upstream1": "", "stranger": "", "crowd5": "", "alice": ""}
 	for login, rel := range want {
 		if got := pf.relationOf(t, login); got != rel {
@@ -201,7 +223,7 @@ func TestPeoplePass(t *testing.T) {
 		}
 	}
 	// Forks: never a request about them, nothing stored.
-	if n := pf.requests("GET /repos/example-org/tool") + pf.requests("GET /repos/alice/forked-lib"); n != 0 {
+	if n := pf.requests("GET /repos/") + pf.requests("GET /orgs/") + pf.requests("GET /user/orgs") + pf.requests("GET /user/teams"); n != 0 {
 		t.Fatalf("%d requests about forks", n)
 	}
 	if v, _ := pf.s.SourceState(ctx, pf.acc.ID(), repoPrefix+"example-org/tool"); v != "" {
@@ -225,8 +247,7 @@ func TestPeoplePass(t *testing.T) {
 	if prof.Company != "@example-org" || prof.Location != "Lisbon" || prof.Twitter != "bob_example" {
 		t.Fatalf("bob's profile = %+v", prof)
 	}
-	// Matching: the commit email GitHub linked is a key; the noreply one and an unlinked one are not;
-	// a public profile email is; a noreply public email is not.
+	// Public profile email still supplies a key. Repository commit authors are not fetched.
 	keys := func(login string) []string {
 		ks, _ := pf.s.IdentityKeys(ctx, pf.identity(t, login).ID)
 		var out []string
@@ -237,7 +258,7 @@ func TestPeoplePass(t *testing.T) {
 		}
 		return out
 	}
-	if k := keys("bob"); len(k) != 1 || k[0] != "bob@example.com" {
+	if k := keys("bob"); len(k) != 0 {
 		t.Fatalf("bob's email keys = %v", k)
 	}
 	if k := keys("carol"); len(k) != 1 || k[0] != "carol@example.com" {
@@ -246,12 +267,12 @@ func TestPeoplePass(t *testing.T) {
 	if k := keys("dave"); len(k) != 0 {
 		t.Fatalf("dave's email keys = %v", k)
 	}
-	// The include setting adds the member who never contributed.
+	// An old saved setting cannot enable the retired organization enumeration.
 	include := true
 	if err := pf.acc.SetPeople(ctx, nil, &include); err != nil {
 		t.Fatal(err)
 	}
-	if got := pf.relationOf(t, "frank"); got != RelOrgMember {
+	if got := pf.relationOf(t, "frank"); got != "" {
 		t.Fatalf("frank = %q with include on", got)
 	}
 	include = false
@@ -261,8 +282,7 @@ func TestPeoplePass(t *testing.T) {
 	}
 }
 
-// TestPeoplePassIsIncremental (github.md "Schedule"): a second pass answers 304 for every REST read
-// and reads no pull request it already counted.
+// A second pass does not re-download the same participant profiles inside their cooldown.
 func TestPeoplePassIsIncremental(t *testing.T) {
 	ctx := context.Background()
 	pf := newPeopleFixture(t)
@@ -270,11 +290,6 @@ func TestPeoplePassIsIncremental(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := pf.acc.loadPass(ctx)
-	d, _ := pf.acc.loadRepo(ctx, "example-org/api")
-	if d.People["bob"].Commits != 34 || d.People["bob"].PRs != 1 || len(d.Reviews) != 2 {
-		t.Fatalf("api = %+v %+v", d.People["bob"], d.Reviews)
-	}
-	pf.gh.Lock(func() { pf.gh.NotModified = 0 })
 	if err := pf.acc.SyncPeopleNow(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -282,15 +297,8 @@ func TestPeoplePassIsIncremental(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := pf.acc.loadPass(ctx)
-	if second.NotModified == 0 || second.Requests >= first.Requests {
-		t.Fatalf("second pass: %d requests, %d not modified (first %d)", second.Requests, second.NotModified, first.Requests)
-	}
-	d2, _ := pf.acc.loadRepo(ctx, "example-org/api")
-	if d2.People["bob"].PRs != 1 || len(d2.Reviews) != 2 || d2.Reviews[0].Count != 1 {
-		t.Fatalf("a re-read counted twice: %+v %+v", d2.People["bob"], d2.Reviews)
-	}
-	if second.Requested || second.Running {
-		t.Fatalf("pass state = %+v", second)
+	if second.Requests != 0 || first.Requests == 0 || second.People != first.People || second.Requested || second.Running {
+		t.Fatalf("bad replay: %+v vs %+v", first, second)
 	}
 }
 
@@ -315,7 +323,7 @@ func TestPeoplePassWaitsForTheInbox(t *testing.T) {
 	if err := pf.acc.PeoplePass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if pf.relationOf(t, "bob") != RelCollaborator {
+	if pf.relationOf(t, "bob") != store.GitHubDiscussionRelation {
 		t.Fatal("the resumed pass did not finish")
 	}
 	pf.peopleOn = false
@@ -366,41 +374,18 @@ func TestPeopleSchedule(t *testing.T) {
 	}
 }
 
-// TestPeopleOrgSwitchAndForget (github.md "People settings"): organizations are on by default;
-// Forget turns one off and removes what it gave at once.
+// Removing an old organization observation cannot affect verified conversation participants.
 func TestPeopleOrgSwitchAndForget(t *testing.T) {
 	ctx := context.Background()
 	pf := newPeopleFixture(t)
 	if err := pf.acc.PeoplePass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	v, err := pf.acc.People(ctx)
-	if err != nil || len(v.Orgs) != 1 || !v.Orgs[0].On || v.Orgs[0].Members != 5 || v.Every != EveryWeekly {
-		t.Fatalf("view = %+v %v", v, err)
-	}
-	if err = pf.acc.ForgetOrg(ctx, "example-org"); err != nil {
+	if err := pf.acc.ForgetOrg(ctx, "example-org"); err != nil {
 		t.Fatal(err)
 	}
-	for _, login := range []string{"bob", "carol", "erin"} {
-		if rel := pf.relationOf(t, login); rel != "" {
-			t.Fatalf("%s still %q after Forget", login, rel)
-		}
-	}
-	if rel := pf.relationOf(t, "dave"); rel != RelCollaborator {
-		t.Fatalf("dave (another organization) = %q", rel)
-	}
-	v, _ = pf.acc.People(ctx)
-	if v.Orgs[0].On {
-		t.Fatal("the forgotten organization is still on")
-	}
-	// A pass after Forget does not read it again.
-	before := pf.requests("GET /repos/example-org/") + pf.requests("GET /orgs/example-org/")
-	_ = pf.acc.SyncPeopleNow(ctx)
-	if err = pf.acc.PeoplePass(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if after := pf.requests("GET /repos/example-org/") + pf.requests("GET /orgs/example-org/"); after != before {
-		t.Fatalf("a forgotten organization was read again (%d → %d)", before, after)
+	if rel := pf.relationOf(t, "bob"); rel != store.GitHubDiscussionRelation {
+		t.Fatalf("shared conversation relation = %q", rel)
 	}
 }
 
@@ -418,10 +403,10 @@ func TestPeopleWithoutReadOrg(t *testing.T) {
 		t.Fatalf("%d organization requests without read:org", n)
 	}
 	v, _ := pf.acc.People(ctx)
-	if len(v.MissingScopes) != 2 || len(v.Orgs) == 0 || v.Orgs[0].Note != "Needs read:org" {
+	if len(v.Orgs) != 0 {
 		t.Fatalf("view = %+v", v)
 	}
-	if pf.relationOf(t, "bob") != RelCollaborator || pf.relationOf(t, "erin") != "" {
-		t.Fatal("repositories should still give co-contributors, and no teammates without read:org")
+	if pf.relationOf(t, "bob") != store.GitHubDiscussionRelation || pf.relationOf(t, "erin") != store.GitHubDiscussionRelation {
+		t.Fatal("shared conversations still qualify without read:org")
 	}
 }

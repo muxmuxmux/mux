@@ -94,7 +94,7 @@ func TestPassRidesOutABusyDatabase(t *testing.T) {
 	if !released || sleeps == 0 {
 		t.Fatal("the pass never met the lock")
 	}
-	if p := acc.loadPass(ctx); p.Running || p.Last == nil || p.People != 4 {
+	if p := acc.loadPass(ctx); p.Running || p.Last == nil || p.People != 0 {
 		t.Fatalf("pass = %+v", p)
 	}
 }
