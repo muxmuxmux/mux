@@ -39,8 +39,12 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 The Mac hosts the same Compose App, Hub, search, account setup, thread and composer used
 on Android. The desktop shell owns the resizable window, native menus and helper controls.
 The shared layout keeps the channel rail and Hub visible beside the selected destination when
-the window has room for both panes. This also applies to a wide Android window, including
-phone landscape. Narrow windows keep the existing single-screen navigation.
+the window has room for both panes. The Mac opens its sidebar with labels and offers a button to
+switch to icon-only view. A thin line separates the inbox from the destination. On the Mac, the
+empty destination pane shows the mux mark and a prompt to select a conversation. The desktop
+breakpoint leaves room for the full sidebar, inbox and conversation in either sidebar mode.
+Wide Android windows, including phone landscape, keep the swipe drawer. Narrow windows keep
+the existing single-screen navigation.
 Platform adapters provide operating-system services. Android-only controls are hidden
 where their capability is unavailable. The Mac and Android link and sync independently.
 

@@ -4,10 +4,19 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,7 +35,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -216,9 +227,20 @@ private val DetailPaneMinimum = 360.dp
 private val HubPaneMaximum = 520.dp
 
 /** The Hub including its existing rail still needs a readable list beside the destination. */
-internal fun hubPaneWidth(width: Dp): Dp? {
-    if (width < HubPaneMinimum + DetailPaneMinimum) return null
-    return (width * 0.42f).coerceIn(HubPaneMinimum, minOf(HubPaneMaximum, width - DetailPaneMinimum))
+internal fun hubPaneWidth(width: Dp, desktop: Boolean = false): Dp? {
+    val minimum = if (desktop) DesktopExpandedRailWidth + DesktopMinimumInboxWidth else HubPaneMinimum
+    if (width < minimum + DetailPaneMinimum) return null
+    return (width * 0.42f).coerceIn(minimum, minOf(HubPaneMaximum, width - DetailPaneMinimum))
+}
+
+@Composable
+private fun EmptyConversationPane(modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(MuxLogo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(34.dp).alpha(0.48f))
+            Text("Select a conversation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** Each of [entries] in its own saved state, keyed by its id, so its state comes back with it. */
@@ -418,7 +440,11 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
 
     val topId = stack.top.id
     BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val splitWidth = hubPaneWidth(maxWidth)
+        val desktop = platformCapabilities.resizableRail
+        val splitWidth = hubPaneWidth(maxWidth, desktop)
+        if (desktop && splitWidth != null && stack.top.screen == Screen.Hub) {
+            EmptyConversationPane(Modifier.fillMaxSize().padding(start = splitWidth))
+        }
         NavEntries(composedEntries(stack.entries, transition), holder) { e ->
             val background = MaterialTheme.colorScheme.background
             val hub = e.screen == Screen.Hub
@@ -486,6 +512,10 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                     NavScreen(e.screen, content)
                 }
             }
+        }
+        if (splitWidth != null) {
+            Box(Modifier.fillMaxHeight().width(1.dp).offset(x = splitWidth - 1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant))
         }
     }
 }
