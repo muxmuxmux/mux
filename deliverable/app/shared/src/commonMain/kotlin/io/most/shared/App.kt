@@ -28,6 +28,8 @@ sealed interface Screen {
     @Serializable
     data object MuxAccount : Screen
     @Serializable
+    data object MuxImport : Screen
+    @Serializable
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
     @Serializable
     data object TelegramSetup : Screen
@@ -337,14 +339,16 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) })
-                Screen.MuxAccount -> MuxAccountScreen(onBack = { pop() })
+                Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
+                Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTelegramSetup = { push(Screen.TelegramSetup) },
                     onAccount = { push(Screen.AccountSettings(it)) },
                     onGlobalSettings = { settingsNav.go(SettingsSection.AccountsGlobal.target) },
-                    onMuxAccount = { push(Screen.MuxAccount) })
+                    onMuxAccount = { push(Screen.MuxAccount) },
+                    onMuxImport = { push(Screen.MuxImport) })
                 is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTrackingSettings = { push(settingsRouteScreen("tracking")) },
