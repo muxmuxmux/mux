@@ -1,7 +1,17 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-mux-settings-contact-actions",
+  "buildId": "android-20261128-calendar-graph-controls",
   "items": [
+    {
+      "id": "calendar-grid-draft",
+      "description": "In Calendar Day or Week, tap an empty time slot. Move the outline and drag its lower edge. Swipe up on New event and check that the editor keeps the chosen times. Close the draft without saving.",
+      "destination": "calendar"
+    },
+    {
+      "id": "graph-advanced-link-strength",
+      "description": "In Graph → Advanced, adjust Spacing and Link strength multiplier. Look for thicker lines on stronger links. Tap Reset to auto and check Spacing 2.5, Connection strength 0.2, Link strength multiplier 1×, and Cluster pull 0.",
+      "destination": "graph"
+    },
     {
       "id": "contact-typed-field-actions",
       "description": "Open a contact with two different emails, phone numbers or addresses. Check that equivalent values share one row and their sources are listed. Open the exact action menu and confirm Copy or the draft uses the selected value.",
