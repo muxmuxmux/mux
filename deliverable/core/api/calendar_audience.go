@@ -19,34 +19,51 @@ import (
 )
 
 type calendarAudienceParams struct {
-	ProfileID         string            `json:"profile_id"`
-	CalendarAccountID string            `json:"calendar_account_id"`
-	CalendarID        string            `json:"calendar_id"`
-	PersonIDs         []int64           `json:"person_ids"`
-	GroupIDs          []int64           `json:"group_ids"`
-	CanInvite         bool              `json:"can_invite"`
-	Edit              bool              `json:"edit"`
-	ResolveOnly       bool              `json:"resolve_only"`
-	Title             string            `json:"title"`
-	Start             int64             `json:"start"`
-	End               int64             `json:"end"`
-	AllDay            bool              `json:"all_day"`
-	TZ                string            `json:"tz"`
-	ManualEmails      []string          `json:"manual_emails"`
-	ExcludedKeys      []string          `json:"excluded_keys"`
-	EmailOverrides    map[string]string `json:"email_overrides"`
-	frozenChats       map[int64]int64
+	ProfileID         string                                `json:"profile_id"`
+	CalendarAccountID string                                `json:"calendar_account_id"`
+	CalendarID        string                                `json:"calendar_id"`
+	PersonIDs         []int64                               `json:"person_ids"`
+	GroupIDs          []int64                               `json:"group_ids"`
+	CanInvite         bool                                  `json:"can_invite"`
+	Edit              bool                                  `json:"edit"`
+	ResolveOnly       bool                                  `json:"resolve_only"`
+	Title             string                                `json:"title"`
+	Start             int64                                 `json:"start"`
+	End               int64                                 `json:"end"`
+	AllDay            bool                                  `json:"all_day"`
+	TZ                string                                `json:"tz"`
+	ManualEmails      []string                              `json:"manual_emails"`
+	ExcludedKeys      []string                              `json:"excluded_keys"`
+	EmailOverrides    map[string]string                     `json:"email_overrides"`
+	ChatOverrides     map[string]calendarAudienceChatChoice `json:"chat_overrides,omitempty"`
+	frozenChats       map[int64]calendarAudienceDestination
+}
+
+type calendarAudienceChatChoice struct {
+	ConversationID int64  `json:"conversation_id"`
+	Network        string `json:"network"`
+	AccountID      string `json:"account_id"`
+}
+
+type calendarAudienceChatOption struct {
+	calendarInviteRoute
+	AccountLabel string `json:"account_label"`
 }
 
 type calendarAudienceRow struct {
-	Key      string               `json:"key"`
-	PersonID int64                `json:"person_id"`
-	Name     string               `json:"name"`
-	Avatar   string               `json:"avatar,omitempty"`
-	Address  string               `json:"address,omitempty"`
-	Route    *calendarInviteRoute `json:"route,omitempty"`
-	Reason   string               `json:"reason,omitempty"`
+	Key          string                       `json:"key"`
+	PersonID     int64                        `json:"person_id"`
+	Name         string                       `json:"name"`
+	Avatar       string                       `json:"avatar,omitempty"`
+	Address      string                       `json:"address,omitempty"`
+	Route        *calendarInviteRoute         `json:"route,omitempty"`
+	Reason       string                       `json:"reason,omitempty"`
+	EmailOptions []string                     `json:"email_options"`
+	ChatOptions  []calendarAudienceChatOption `json:"chat_options"`
+	StaleChoice  bool                         `json:"stale_choice,omitempty"`
 }
+
+const calendarAudienceStaleChoice = "The chosen destination is no longer available. Choose another destination or remove this guest."
 
 type calendarAudienceReview struct {
 	SnapshotID     string                `json:"snapshot_id,omitempty"`
@@ -121,6 +138,9 @@ func (c *Core) handleCalendarAudience(method string, params json.RawMessage) (an
 		if p.ResolveOnly {
 			return review, nil
 		}
+		if slices.ContainsFunc(review.Rows, func(row calendarAudienceRow) bool { return row.StaleChoice }) {
+			return nil, errors.New(calendarAudienceStaleChoice)
+		}
 		if !validEvent {
 			return nil, errors.New("enter a title, valid time and time zone to review invitations")
 		}
@@ -176,10 +196,25 @@ func (c *Core) currentCalendarAudience(profileID, snapshotID string) (calendarAu
 		return calendarAudienceSnapshot{}, err
 	}
 	review.SnapshotID, review.Text = snapshot.review.SnapshotID, snapshot.review.Text
-	if !reflect.DeepEqual(review, snapshot.review) {
+	if !sameCalendarAudienceReview(review, snapshot.review) {
 		return calendarAudienceSnapshot{}, errCalendarAudienceStale
 	}
 	return snapshot, nil
+}
+
+// Available alternatives are discovery data. Only the selected routes and their
+// frozen proof, attendee set, and review metadata have to survive unchanged.
+func sameCalendarAudienceReview(a, b *calendarAudienceReview) bool {
+	withoutOptions := func(review *calendarAudienceReview) calendarAudienceReview {
+		out := *review
+		out.Rows = slices.Clone(review.Rows)
+		for i := range out.Rows {
+			out.Rows[i].EmailOptions = nil
+			out.Rows[i].ChatOptions = nil
+		}
+		return out
+	}
+	return reflect.DeepEqual(withoutOptions(a), withoutOptions(b))
 }
 
 func (c *Core) calendarAudienceOrganizer(p calendarAudienceParams) (string, bool, error) {
@@ -334,9 +369,11 @@ func (c *Core) projectCalendarAudience(p calendarAudienceParams, organizer strin
 		addresses[email] = true
 	}
 	type candidate struct {
-		row    calendarAudienceRow
-		emails []string
-		lane   *store.BroadcastRecipient
+		row       calendarAudienceRow
+		emails    []string
+		direct    []*store.BroadcastRecipient
+		lastSent  map[int64]int64
+		preferred *store.DefaultChannel
 	}
 	var candidates []candidate
 	ended := p.End > 0 && p.End <= c.now().UnixMilli()
@@ -371,8 +408,9 @@ func (c *Core) projectCalendarAudience(p calendarAudienceParams, organizer strin
 			return err
 		}
 		if !slices.ContainsFunc(convs, visible) {
-			scope.people = nil // Explicit address-only picks still require an eligible in-profile account.
-			available, err := c.pickerPersonVisible(c.ctx, p.ProfileID, scope, person)
+			addressScope := scope
+			addressScope.people = nil // Explicit address-only picks still require an eligible in-profile account.
+			available, err := c.pickerPersonVisible(c.ctx, p.ProfileID, addressScope, person)
 			if err != nil {
 				return err
 			}
@@ -381,14 +419,22 @@ func (c *Core) projectCalendarAudience(p calendarAudienceParams, organizer strin
 				continue
 			}
 		}
-		row := calendarAudienceRow{Key: key, PersonID: person, Name: summary.DisplayName, Avatar: summary.Avatar}
-		emails, err := c.calendarDeviceContactEmails(person)
-		if err != nil {
-			return err
+		row := calendarAudienceRow{Key: key, PersonID: person, Name: summary.DisplayName, Avatar: summary.Avatar,
+			EmailOptions: []string{}, ChatOptions: []calendarAudienceChatOption{}}
+		var emails []string
+		if canInvite {
+			emails, err = c.calendarAudienceEmails(person, scope)
+			if err != nil {
+				return err
+			}
 		}
-		direct, err := c.calendarAudienceRoutes(person, peers, convs, visible, &emails)
-		if err != nil {
-			return err
+		canChat := owned && !p.Edit && !ended
+		var direct []*store.BroadcastRecipient
+		if canInvite || canChat {
+			direct, err = c.calendarAudienceRoutes(person, peers, convs, visible, &emails, canInvite, canChat)
+			if err != nil {
+				return err
+			}
 		}
 		emails = slices.DeleteFunc(emails, func(email string) bool { return email == organizer })
 		slices.Sort(emails)
@@ -396,59 +442,88 @@ func (c *Core) projectCalendarAudience(p calendarAudienceParams, organizer strin
 		for _, email := range emails {
 			addressOwners[email]++
 		}
-		override := p.EmailOverrides[key]
-		if override != "" {
-			override = calendarAudienceEmail(override)
-			if override == "" || !canInvite || !slices.Contains(emails, override) {
-				return errors.New("a selected attendee address is no longer eligible")
-			}
-			emails = []string{override}
-		} else if canInvite && len(emails) > 1 {
-			preferred, err := c.Store.PersonDefaultChannel(c.ctx, person)
+		var preferred *store.DefaultChannel
+		if len(emails) > 1 || len(direct) > 0 {
+			preferred, err = c.Store.PersonDefaultChannel(c.ctx, person)
 			if err != nil {
 				return err
 			}
-			// Addresses explicitly entered in this draft take priority when they match
-			// the person's eligible evidence. Keep the remaining order deterministic.
-			rank := func(email string) int {
-				if addresses[email] {
-					return 0
-				}
-				if preferred != nil && preferred.Address == email {
-					return 1
-				}
-				return 2
-			}
-			slices.SortStableFunc(emails, func(a, b string) int { return rank(a) - rank(b) })
 		}
-		if !canInvite {
-			emails = nil
+		candidates = append(candidates, candidate{row, emails, direct, lastSent, preferred})
+	}
+	pendingChoices := map[string]bool{}
+	for key := range p.EmailOverrides {
+		pendingChoices[key] = true
+	}
+	for key := range p.ChatOverrides {
+		pendingChoices[key] = true
+	}
+	accountLabels := map[string]string{}
+	for _, item := range candidates {
+		row := item.row
+		delete(pendingChoices, row.Key)
+		for _, address := range item.emails {
+			if addressOwners[address] == 1 {
+				row.EmailOptions = append(row.EmailOptions, address)
+			}
+		}
+		if p.frozenChats == nil {
+			for _, lane := range item.direct {
+				label, ok := accountLabels[lane.FrozenAccountID]
+				if !ok {
+					account, err := c.Store.GetAccount(c.ctx, lane.FrozenAccountID)
+					if err != nil {
+						return err
+					}
+					if account != nil {
+						label = personMultiSendAccountLabel(account)
+					}
+					accountLabels[lane.FrozenAccountID] = label
+				}
+				row.ChatOptions = append(row.ChatOptions, calendarAudienceChatOption{calendarAudienceLaneRoute(row, lane), label})
+			}
 		}
 		var lane *store.BroadcastRecipient
-		if owned && !p.Edit && !ended && len(direct) != 0 {
-			if frozen := p.frozenChats[person]; frozen != 0 {
-				for _, route := range direct {
-					if route.ConversationID == frozen {
-						lane = route
+		if frozen, ok := p.frozenChats[row.PersonID]; ok {
+			lane = findCalendarAudienceLane(item.direct, func(candidate *store.BroadcastRecipient) bool {
+				return matchesCalendarAudienceDestination(frozen, candidate)
+			})
+			row.StaleChoice = lane == nil
+		} else if chat, explicit := p.ChatOverrides[row.Key]; explicit {
+			lane = findCalendarAudienceLane(item.direct, func(candidate *store.BroadcastRecipient) bool {
+				return candidate.ConversationID == chat.ConversationID &&
+					candidate.Network == chat.Network && candidate.FrozenAccountID == chat.AccountID
+			})
+			_, hasEmail := p.EmailOverrides[row.Key]
+			row.StaleChoice = lane == nil || hasEmail
+		} else if email, explicit := p.EmailOverrides[row.Key]; explicit {
+			row.Address = calendarAudienceEmail(email)
+			row.StaleChoice = !slices.Contains(row.EmailOptions, row.Address)
+		} else {
+			preferred := ""
+			if item.preferred != nil {
+				preferred = calendarAudienceEmail(item.preferred.Address)
+			}
+			switch {
+			case slices.Contains(row.EmailOptions, preferred):
+				row.Address = preferred
+			case len(row.EmailOptions) > 0:
+				row.Address = row.EmailOptions[0]
+				for _, address := range row.EmailOptions {
+					if addresses[address] {
+						row.Address = address
 						break
 					}
 				}
-			} else {
-				lane, err = c.preferredCalendarAudienceRoute(person, direct, lastSent)
-			}
-			if err != nil {
-				return err
+			default:
+				lane = preferredCalendarAudienceRoute(item.direct, item.lastSent, item.preferred)
 			}
 		}
-		candidates = append(candidates, candidate{row, emails, lane})
-	}
-	for _, item := range candidates {
-		row, lane := item.row, item.lane
-		for _, address := range item.emails {
-			if addressOwners[address] == 1 {
-				row.Address = address
-				break
-			}
+		if row.StaleChoice {
+			row.Address = ""
+			row.Reason = calendarAudienceStaleChoice
+			out.Rows = append(out.Rows, row)
+			continue
 		}
 		if len(item.emails) != 0 && row.Address == "" {
 			row.Reason = "The saved attendee addresses also belong to other selected people"
@@ -457,12 +532,9 @@ func (c *Core) projectCalendarAudience(p calendarAudienceParams, organizer strin
 		case row.Address != "":
 			addresses[row.Address] = true
 		case lane != nil:
-			label := lane.Name
-			if label == "" {
-				label = row.Name
-			}
+			route := calendarAudienceLaneRoute(row, lane)
+			row.Route = &route
 			lane.Name = row.Name
-			row.Route = &calendarInviteRoute{lane.ConversationID, lane.Network, lane.FrozenAccountID, label}
 			row.Reason = ""
 			out.lanes = append(out.lanes, lane)
 		case row.Reason != "":
@@ -479,6 +551,15 @@ func (c *Core) projectCalendarAudience(p calendarAudienceParams, organizer strin
 		}
 		out.Rows = append(out.Rows, row)
 	}
+	var unavailable []string
+	for key := range pendingChoices {
+		unavailable = append(unavailable, key)
+	}
+	slices.Sort(unavailable)
+	for _, key := range unavailable {
+		out.Rows = append(out.Rows, calendarAudienceRow{Key: key, Reason: calendarAudienceStaleChoice, StaleChoice: true,
+			EmailOptions: []string{}, ChatOptions: []calendarAudienceChatOption{}})
+	}
 	for address := range addresses {
 		out.AttendeeEmails = append(out.AttendeeEmails, address)
 	}
@@ -487,10 +568,11 @@ func (c *Core) projectCalendarAudience(p calendarAudienceParams, organizer strin
 }
 
 func (c *Core) calendarAudienceRoutes(person int64, peers map[string]string, convs []*store.Conversation,
-	visible func(*store.Conversation) bool, emails *[]string) ([]*store.BroadcastRecipient, error) {
+	visible func(*store.Conversation) bool, emails *[]string, canInvite, canChat bool) ([]*store.BroadcastRecipient, error) {
 	var direct []*store.BroadcastRecipient
 	for _, conv := range convs {
-		if !visible(conv) || (conv.Kind != "dm" && conv.Kind != "email_thread") {
+		eligibleKind := conv.Kind == "dm" && canChat || conv.Kind == "email_thread" && canInvite
+		if !eligibleKind || !visible(conv) {
 			continue
 		}
 		preview := &broadcastPreviewRecipient{ThreadID: store.PersonThreadID(person), PersonID: &person, ConversationID: conv.ID}
@@ -529,22 +611,69 @@ func (c *Core) calendarAudienceRoutes(person int64, peers map[string]string, con
 	return direct, nil
 }
 
-func (c *Core) preferredCalendarAudienceRoute(person int64, routes []*store.BroadcastRecipient,
-	lastSent map[int64]int64) (*store.BroadcastRecipient, error) {
-	ch, err := c.Store.PersonDefaultChannel(c.ctx, person)
-	if err != nil {
-		return nil, err
+func calendarAudienceLaneRoute(row calendarAudienceRow, lane *store.BroadcastRecipient) calendarInviteRoute {
+	label := lane.Name
+	if label == "" {
+		label = row.Name
 	}
-	best := routes[0]
+	return calendarInviteRoute{lane.ConversationID, lane.Network, lane.FrozenAccountID, label}
+}
+
+func findCalendarAudienceLane(routes []*store.BroadcastRecipient, matches func(*store.BroadcastRecipient) bool) *store.BroadcastRecipient {
+	i := slices.IndexFunc(routes, matches)
+	if i < 0 {
+		return nil
+	}
+	return routes[i]
+}
+
+func preferredCalendarAudienceRoute(routes []*store.BroadcastRecipient, lastSent map[int64]int64,
+	preferred *store.DefaultChannel) *store.BroadcastRecipient {
+	var best *store.BroadcastRecipient
 	for _, route := range routes {
-		if ch != nil && route.ConversationID == ch.ConversationID {
-			return route, nil
+		if preferred != nil && route.ConversationID == preferred.ConversationID && route.FrozenAccountID == preferred.AccountID &&
+			(preferred.Peer == "" || fmt.Sprintf("%x", sha256.Sum256([]byte(route.Network+"/"+preferred.Peer))) == route.ThreadKey) {
+			return route
 		}
-		if lastSent[route.ConversationID] > lastSent[best.ConversationID] {
+		if best == nil || lastSent[route.ConversationID] > lastSent[best.ConversationID] {
 			best = route
 		}
 	}
-	return best, nil
+	return best
+}
+
+func (c *Core) calendarAudienceEmails(person int64, scope newChatScope) ([]string, error) {
+	emails, err := c.calendarDeviceContactEmails(person)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := c.Store.ContactProviderFields(c.ctx, person, scope.accounts, scope.all, c.now())
+	if err != nil {
+		return nil, err
+	}
+	unique := map[int64]bool{}
+	for _, f := range fields {
+		if f.Kind != "contact.email" {
+			continue
+		}
+		address := calendarAudienceEmail(f.Value)
+		if address == "" {
+			continue
+		}
+		ok, checked := unique[f.IdentityID]
+		if !checked {
+			err := c.Store.DB.QueryRowContext(c.ctx, `SELECT NOT EXISTS (
+				SELECT 1 FROM most_person_identity WHERE identity_id = ? AND person_id <> ?)`, f.IdentityID, person).Scan(&ok)
+			if err != nil {
+				return nil, err
+			}
+			unique[f.IdentityID] = ok
+		}
+		if ok {
+			emails = append(emails, address)
+		}
+	}
+	return emails, nil
 }
 
 // This is called only by the device bridge's existing positive save/read-back path.
@@ -662,9 +791,9 @@ func matchesCalendarAudienceDestination(dest calendarAudienceDestination, lane *
 
 func (c *Core) currentRecordedCalendarAudience(proof calendarNoticeProof) (*calendarAudienceReview, error) {
 	input := proof.Audience.Input
-	input.frozenChats = make(map[int64]int64, len(proof.Audience.Destinations))
+	input.frozenChats = make(map[int64]calendarAudienceDestination, len(proof.Audience.Destinations))
 	for _, dest := range proof.Audience.Destinations {
-		input.frozenChats[dest.PersonID] = dest.ConversationID
+		input.frozenChats[dest.PersonID] = dest
 	}
 	return c.resolveCalendarAudience(input)
 }

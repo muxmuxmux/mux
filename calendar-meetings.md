@@ -121,10 +121,15 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   and alerts.
 - **Add people** searches existing people and groups in the active profile. Select several and
   add them together. A group contributes its available members to the same guest list as people
-  chosen individually. The editor displays each guest with their chosen destination. Calendar uses
-  a known eligible email address when possible, then an eligible one-to-one chat. A guest without
-  a usable destination stays visible until the user supplies an exact email or removes the guest.
-  Members outside the active profile appear as a count. Each exact destination appears once.
+  chosen individually. Members outside the active profile appear as a count. Each exact destination
+  appears once.
+- A new event shows each guest's destination. **Change destination** offers eligible attendee
+  emails and verified one-to-one chats from the active profile, labeled with their network and
+  sending account. The default prefers a saved eligible email when the organizer calendar
+  supports attendees, then another eligible email, then an eligible chat. Choosing a chat sends a
+  chat notice only and adds no provider attendee for that guest. An unavailable chosen destination
+  stays unresolved until the user changes or removes it. A guest without a usable destination can
+  be given an exact email or removed. Existing event edits retain their email-only guest flow.
 - Save asks for Android calendar write permission if needed, then writes through the phone calendar
   provider. The editor explains that the calendar service may notify guests when the event is saved.
   Delivery depends on the provider and its sync. Edits keep existing guest responses, organizer,
