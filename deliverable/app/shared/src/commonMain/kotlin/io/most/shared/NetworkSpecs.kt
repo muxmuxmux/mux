@@ -167,6 +167,10 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.No("names from photos, no account to connect to"),
         connectScan = Feature.No("no links"),
         callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
+    NetworkSpec("macphotos", "Apple Photos", NetworkKind.Photos, Color(0xFF8664CF), RailGroup.Chats,
+        connectCode = Feature.No("authorization uses the macOS Photos permission"),
+        connectScan = Feature.No("the local library has no account links"),
+        callApp = NotAChat, liveLocation = NoLive, receiptNote = "A local library does not send receipts."),
     NetworkSpec("gmail", "Gmail", NetworkKind.Email, Color(0xFFD93025), RailGroup.Email,
         connectCode = Feature.No("the address is its own email chip"), connectScan = Feature.No("mailto: reads as an email address"),
         callApp = NotAChat, liveLocation = NoLive, receiptNote = FollowsMode),
@@ -198,7 +202,6 @@ fun sourceLabel(source: String): String? = when (source) {
     "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
     // The names people were given in Google Photos, from a Takeout export (people.md).
     "gphotos" -> "Google Photos"
-    "macphotos" -> "Apple Photos"
     "fbexport" -> "Facebook"
     "igexport" -> "Instagram"
     "linkedinexport" -> "LinkedIn"
