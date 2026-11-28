@@ -545,6 +545,8 @@ A world map of where people live.
   keep the available layers until replacements arrive. Once
   you pan or zoom, background results leave the camera where you put it. A failed read retries
   after 1, 2 and 4 seconds while the map is open.
+  A visibility change during a read restarts marker paging from the first page. A one-shot
+  Map overview or people search retries directly against the updated visibility.
 - **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
   level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
   closer level's four tiles stand in, scaled down. A visible tile that fails retries after 1, 2
