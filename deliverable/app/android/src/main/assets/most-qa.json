@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-calendar-graph-controls",
+  "buildId": "android-20261128-calendar-graph-github",
   "items": [
+    {
+      "id": "graph-github-discussion-people",
+      "description": "Check Graph for people who took part in your GitHub issues or pull requests. Compare with someone you know only as a contributor to the same repository. Confirm that repository membership alone does not add them to Graph.",
+      "destination": "graph"
+    },
     {
       "id": "calendar-grid-draft",
       "description": "In Calendar Day or Week, tap an empty time slot. Move the outline and drag its lower edge. Swipe up on New event and check that the editor keeps the chosen times. Close the draft without saving.",
