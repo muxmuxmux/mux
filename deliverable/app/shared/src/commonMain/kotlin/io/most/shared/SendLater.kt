@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.random.Random
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -65,6 +66,29 @@ fun sendLaterPresets(now: Long, zone: String): List<SnoozePreset> {
 
 /** Why a picked send time is refused, or null when it is in the future. */
 fun sendTimeError(due: Long, now: Long): String? = if (due <= now) "Pick a time in the future." else null
+
+private const val SendLaterRandomWindowMs = 5 * 60_000L
+
+/** The selected time stays stable. Confirmation resolves the optional window only once. */
+internal data class SendLaterTiming(
+    val selectedTs: Long,
+    val randomize: Boolean = false,
+    private val confirmedTs: Long? = null,
+) {
+    val dueTs: Long get() = confirmedTs ?: selectedTs
+
+    fun select(ts: Long) = if (ts == selectedTs) this else copy(selectedTs = ts, confirmedTs = null)
+
+    fun randomize(enabled: Boolean) =
+        if (enabled == randomize) this else copy(randomize = enabled, confirmedTs = null)
+
+    fun confirm(random: Random = Random.Default): SendLaterTiming {
+        if (!randomize || confirmedTs != null) return this
+        val maxOffset = if (selectedTs > Long.MAX_VALUE - SendLaterRandomWindowMs) Long.MAX_VALUE - selectedTs
+            else SendLaterRandomWindowMs
+        return copy(confirmedTs = selectedTs + random.nextLong(maxOffset + 1))
+    }
+}
 
 /**
  * The text send-later mode schedules (outbound.md "Send later"): with translate mode on, only a
@@ -135,7 +159,13 @@ suspend fun Api.scheduleSendNow(id: Long): ScheduledSend =
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SendTimePicker(initialMillis: Long? = null, onDismiss: () -> Unit, onPicked: (Long) -> Unit) {
+fun SendTimePicker(
+    initialMillis: Long? = null,
+    onDismiss: () -> Unit,
+    confirmEnabled: Boolean = true,
+    timeOptions: @Composable () -> Unit = {},
+    onPicked: (Long) -> Unit,
+) {
     var day by remember { mutableStateOf<Long?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val start = initialMillis ?: (nowMillis() + 60 * 60 * 1000)
@@ -155,16 +185,17 @@ fun SendTimePicker(initialMillis: Long? = null, onDismiss: () -> Unit, onPicked:
             text = {
                 Column {
                     TimePicker(timeState)
+                    timeOptions()
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = confirmEnabled, onClick = {
                     val due = localDateTime(picked, timeState.hour, timeState.minute)
                     if (due <= nowMillis()) error = "Pick a time in the future." else onPicked(due)
                 }) { Text("Schedule") }
             },
-            dismissButton = { TextButton(onClick = { day = null }) { Text("Back") } },
+            dismissButton = { TextButton(enabled = confirmEnabled, onClick = { day = null }) { Text("Back") } },
         )
     }
 }
@@ -176,18 +207,39 @@ fun SendTimePicker(initialMillis: Long? = null, onDismiss: () -> Unit, onPicked:
 @Composable
 fun SendLaterFlow(api: Api, conversationId: Long, draft: String, onDone: () -> Unit, onScheduled: (ScheduledSend) -> Unit, onError: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    SendTimePicker(onDismiss = onDone, onPicked = { due ->
-        val text = draft.trim()
-        onDone()
-        scope.launch {
-            try {
-                onScheduled(api.scheduleSend(conversationId, text, due))
-            } catch (e: Exception) {
-                e.rethrowCancellation()
-                onError(e.message ?: "Could not schedule it")
+    var randomize by remember(conversationId) { mutableStateOf(false) }
+    var timing by remember(conversationId) { mutableStateOf<SendLaterTiming?>(null) }
+    var busy by remember(conversationId) { mutableStateOf(false) }
+    SendTimePicker(
+        onDismiss = { if (!busy) onDone() },
+        confirmEnabled = !busy,
+        timeOptions = {
+            SendLaterRandomization(randomize, enabled = !busy, onCheckedChange = {
+                randomize = it
+                timing = null
+            })
+        },
+        onPicked = pick@{ due ->
+            if (busy) return@pick
+            val text = draft.trim()
+            if (text.isEmpty()) return@pick
+            val confirmed = (timing?.select(due) ?: SendLaterTiming(due, randomize)).confirm()
+            timing = confirmed
+            busy = true
+            scope.launch {
+                try {
+                    val scheduled = api.scheduleSend(conversationId, text, confirmed.dueTs)
+                    onScheduled(scheduled)
+                    onDone()
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    onError(e.message ?: "Could not schedule it")
+                } finally {
+                    busy = false
+                }
             }
-        }
-    })
+        },
+    )
 }
 
 /** A small "Later" button beside a plain Send button. */

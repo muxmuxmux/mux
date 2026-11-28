@@ -195,6 +195,10 @@ Send later schedules one message in one conversation for a time the user picks.
   Tomorrow 9:00, Monday 9:00) and a custom date and time; a time in the past is refused (see
   [views.md](views.md#composer)). Send then schedules the composer's text on the composer's
   channel, and the composer clears.
+- For a new scheduled message, **Randomize up to 5 minutes after this time** starts off. Turn it
+  on to choose a time uniformly between the selected time and five minutes after it when
+  scheduling is confirmed. The queue saves that chosen time, and retries and restarts keep it.
+  **Edit** and **Change time** use the exact pending or newly chosen time.
 - Send later combines with the composer's translate mode: what is scheduled is the translation the
   preview shows, not the original. The scheduled message is sent as the translated text; it
   remembers that it was translated, and keeps the original only for that mark.
