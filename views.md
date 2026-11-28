@@ -101,8 +101,9 @@ the date above it when it isn't today: "Mon 23 Nov", plus the year in another ye
 Navigation and window controls are icons, the same on every screen; actions with a meaning of their
 own keep their words.
 
-- Every screen's top bar starts with a back arrow (described as "Back" for accessibility), never a
-  "Back" text button. The same goes for full-screen views: the media viewer, album grid, PDF viewer,
+- A screen's top bar uses a back arrow (described as "Back" for accessibility). A conversation
+  opened directly beside the visible Hub omits that arrow. Narrow views and nested destinations
+  keep it, and system and keyboard Back remain available. The same goes for full-screen views: the media viewer, album grid, PDF viewer,
   full-screen email and story viewer close with an ✕ icon ("Close").
 - Small dismiss and overflow controls are icons too: the ✕ on the one-time code banner and on the
   composer's reply or edit bar, and the "⋯" menus of email attachments and Graph's
@@ -321,6 +322,11 @@ The Incognito page is part of Settings → Privacy & security. It sets the recei
   sees your IP address and that you got the link."
 
 ### Channel rail
+
+On desktop, drag the rail’s edge handle to resize it. Dragging it closed hides the rail.
+Click the handle to hide the rail or restore its last width. The Hub keeps a usable
+minimum width, and resizing preserves the selected account, profile and filter. Phone
+touch gestures continue to open and close the rail.
 
 The **channel rail** is a compact column on the left of the hub with one icon per channel. It is
 part of the page, not a drawer over it: there is no scrim, and while it is open the hub (top bar and
