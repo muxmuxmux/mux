@@ -58,10 +58,12 @@ for member in mux-host mux-auth libmost.dylib; do
     grep -Eq 'flags=.*runtime' <<<"$details"
 done
 
+entitlement_readback=$(mktemp -t mux-entitlements)
+trap 'rm -f "$entitlement_readback"' EXIT
 for member in "$app" "$host"; do
-    granted=$(/usr/bin/codesign --display --entitlements :- "$member" 2>/dev/null)
+    /usr/bin/codesign --display --xml --entitlements - "$member" >"$entitlement_readback"
     for key in addressbook calendars; do
-        value=$(printf "%s" "$granted" | /usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.$key" /dev/stdin)
+        value=$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.$key" "$entitlement_readback")
         [[ "$value" == true ]]
     done
 done
