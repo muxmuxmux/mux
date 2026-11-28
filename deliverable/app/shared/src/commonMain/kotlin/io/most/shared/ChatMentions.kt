@@ -136,12 +136,14 @@ internal fun activateMention(before: String, after: TextFieldValue, activeStart:
     }
 }
 
-internal fun filterMentionCandidates(candidates: List<ChatMentionCandidate>, query: String): List<ChatMentionCandidate> =
-    candidates.filter {
-        it.handle.removePrefix("@").contains(query, ignoreCase = true) || it.name.contains(query, ignoreCase = true)
-    }.sortedWith(compareByDescending<ChatMentionCandidate> {
-        it.handle.removePrefix("@").startsWith(query, ignoreCase = true) || it.name.startsWith(query, ignoreCase = true)
-    }.thenBy { it.name.lowercase() }.thenBy { it.handle.lowercase() }.thenBy { it.id })
+internal fun filterMentionCandidates(candidates: List<ChatMentionCandidate>, query: String): List<ChatMentionCandidate> {
+    val match = LocalNameQuery(query)
+    return candidates.mapNotNull { candidate ->
+        val rank = maxOf(match.name(candidate.name), match.identifier(candidate.handle.removePrefix("@")))
+        if (match.empty || rank != LocalNameMatch.None) candidate to rank else null
+    }.sortedWith(compareByDescending<Pair<ChatMentionCandidate, LocalNameMatch>> { it.second }
+        .thenBy { it.first.name.lowercase() }.thenBy { it.first.handle.lowercase() }.thenBy { it.first.id }).map { it.first }
+}
 
 internal fun insertMention(
     editor: TextFieldValue, token: MentionToken, candidate: ChatMentionCandidate,

@@ -164,35 +164,22 @@ internal fun withFocusedGraphPerson(
     return shown.copy(nodes = nodes, links = links + toFocus, total = maxOf(shown.total, nodes.size))
 }
 
-private const val Accented = "áàâäãåāăąçćčďđéèêëēěęíìîïīľĺłñńňóòôöõøōőŕřśšşťúùûüūůűýÿžźż"
-private const val Plain = "aaaaaaaaacccddeeeeeeeiiiiilllnnnoooooooorrssstuuuuuuuyyzzz"
-
-/** A name or query lowercased with Latin accents removed, so "Zuzana" matches "Žužana". */
-fun foldName(s: String): String {
-    val lower = s.lowercase()
-    val out = StringBuilder(lower.length)
-    for (ch in lower) { val k = Accented.indexOf(ch); out.append(if (k >= 0) Plain[k] else ch) }
-    return out.toString()
-}
-
-/** People on the page whose name contains [query], best matches first (name starts, then contains). */
+// The caller passes the currently shown graph, so search never adds nodes or changes its filters.
 fun searchNetwork(nodes: List<GraphNetworkNode>, query: String, limit: Int = 8): List<GraphNetworkNode> {
-    val q = foldName(query.trim())
-    if (q.isEmpty()) return emptyList()
-    return nodes.filter { foldName(it.person.name).contains(q) }
-        .sortedWith(compareBy({ !foldName(it.person.name).startsWith(q) }, { -it.strength }, { it.person.name }))
-        .take(limit)
+    val match = LocalNameQuery(query)
+    if (match.empty) return emptyList()
+    return nodes.mapNotNull { node ->
+        match.name(node.person.name).takeIf { it != LocalNameMatch.None }?.let { node to it }
+    }.sortedWith(compareByDescending<Pair<GraphNetworkNode, LocalNameMatch>> { it.second }
+        .thenByDescending { it.first.strength }.thenBy { it.first.person.name })
+        .take(limit).map { it.first }
 }
 
-/**
- * The people the picture highlights while the user types (graph.md "Graph page"): everyone whose
- * name contains the text, and nobody else (not their connections); null when there is no text, so
- * the picture shows as usual.
- */
+/** The nodes to highlight while searching, or null for the usual picture with no query. */
 fun searchHighlight(nodes: List<GraphNetworkNode>, query: String): Set<Long>? {
-    val q = foldName(query.trim())
-    if (q.isEmpty()) return null
-    return nodes.filter { foldName(it.person.name).contains(q) }.mapTo(HashSet()) { it.person.id }
+    val match = LocalNameQuery(query)
+    if (match.empty) return null
+    return nodes.asSequence().filter { match.name(it.person.name) != LocalNameMatch.None }.map { it.person.id }.toSet()
 }
 
 /**

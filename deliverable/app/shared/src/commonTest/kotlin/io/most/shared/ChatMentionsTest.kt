@@ -83,6 +83,25 @@ class ChatMentionsTest {
     }
 
     @Test
+    fun minorNameTyposStayWithinTheRosterAndHandlesStayLiteral() {
+        val roster = listOf(
+            ChatMentionCandidate("typo-seat", "Ailce"),
+            candidate,
+            ChatMentionCandidate("exact-seat", "Alice"),
+            ChatMentionCandidate("handle-seat", "Cobalt Example", "@cedarmouse"),
+            ChatMentionCandidate("id-label-seat", "nightjar@example.com"),
+        )
+        assertEquals(listOf("exact-seat", "alice-seat", "typo-seat"), filterMentionCandidates(roster, "alice").map { it.id })
+        assertEquals(listOf("exact-seat", "alice-seat"), filterMentionCandidates(roster, "alcie").map { it.id })
+        assertEquals(listOf("handle-seat"), filterMentionCandidates(roster, "cedarmouse").map { it.id })
+        assertTrue(filterMentionCandidates(roster, "cedramouse").isEmpty())
+        assertTrue(filterMentionCandidates(roster, "ngihtjar").isEmpty())
+        assertTrue(filterMentionCandidates(roster, "alx").isEmpty())
+        assertEquals(LocalNameMatch.Typo, LocalNameQuery("brtholmew").name("Bartholomew"))
+        assertEquals(LocalNameMatch.None, LocalNameQuery("axbcdya").name("aabcdza"))
+    }
+
+    @Test
     fun draftCanRestoreMentionsAlongsideLegacySubjectAndText() {
         val state = DraftState {}
         val editor = SubjectDraft(state)
