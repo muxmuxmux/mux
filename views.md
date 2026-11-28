@@ -1712,10 +1712,10 @@ mutual people and the links returned for them. Map shows their available places 
 location precision and profile rules. Both can expand and let you open the people shown.
 Selecting a Graph node highlights it and shows its connections with an Open profile action.
 
-The **Photos** tab counts and shows photos with everyone selected. It uses the active profile's
-enabled Google Photos source, named Takeout tags, and accepted phone-library links. Photos are
-grouped by date, newest first, with more available on demand. A tile opens the existing photo
-viewer with local media when readable and capture details when a local original is unavailable.
+Overview shows one photo with everyone selected. For two people it prefers a locally matched
+image with no additional known named tags. The preview opens the shared gallery in the existing
+media viewer. The Map’s photo stacks show the same shared set at its recorded coarse locations.
+Photos without a recorded point remain available from the preview gallery.
 Empty sections describe the available evidence in the active profile.
 
 ### All activity
