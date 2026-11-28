@@ -241,6 +241,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var focusedOnOpen by remember(focusPerson) { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var filters by rememberSaveable(stateSaver = jsonSaver(NetworkFilters.serializer())) { mutableStateOf(NetworkFilters()) }
+    var accountRailExpanded by rememberSaveable(networkScope) { mutableStateOf(false) }
     val panel = remember { FilterPanelState() }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchText by rememberSaveable { mutableStateOf("") }
@@ -427,8 +428,10 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                 top = if (waitingForUnlinked || nodes.isEmpty()) 72.dp else 12.dp)
                             .width(48.dp)) {
                             if (maxHeight >= 48.dp) key(accountChoices.first().id) {
-                                GraphAccountRail(accountChoices, filters.account,
-                                    Modifier.align(Alignment.BottomStart).heightIn(max = maxHeight)) { id ->
+                                PlatformBackHandler(enabled = active && !panel.open && accountRailExpanded &&
+                                    maxHeight >= GraphAccountRailMinimumExpandedHeight) { accountRailExpanded = false }
+                                GraphAccountRail(accountChoices, filters.account, accountRailExpanded, maxHeight,
+                                    Modifier.align(Alignment.BottomStart), onExpand = { accountRailExpanded = it }) { id ->
                                     filters = filters.copy(account = exclusiveChoice(filters.account, id))
                                     pickedId = null
                                     pickedCircleId = null
