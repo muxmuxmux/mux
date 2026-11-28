@@ -68,6 +68,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -206,6 +208,11 @@ fun forceDataOf(net: GraphNetwork, showMe: Boolean = false, minStrength: Int = 0
 /** The You node's circle: its own, never a real circle's (whose IDs are person IDs or -1). */
 const val MeGroup = Long.MIN_VALUE
 
+internal fun shownComparisonPeople(selected: List<Long>, nodes: List<ForceNode>): List<Long> {
+    val visible = nodes.asSequence().filterNot { it.me }.map { it.id }.toSet()
+    return comparisonPeople(selected).filter { it in visible }
+}
+
 /** The Show me switch's key in the app's settings (graph.md "Show me"): "1" for on, off by default. */
 const val ShowMePrefKey = "graph.me"
 
@@ -230,7 +237,8 @@ val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.d
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit,
-    onOpenNameGroup: (Long, String, Boolean) -> Unit, focusPerson: Long = 0, profileScope: String? = null) {
+    onOpenNameGroup: (Long, String, Boolean) -> Unit, focusPerson: Long = 0, profileScope: String? = null,
+    onCompare: ((List<Long>) -> Unit)? = null) {
     val active = LocalScreenActive.current
     val currentActive by rememberUpdatedState(active)
     val networkScope = profileScope ?: EverythingProfileId
@@ -238,6 +246,17 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     val initialPerson = focusPerson.takeIf { it > 0 }
     var pickedId by rememberSaveable { mutableStateOf(initialPerson) }
     var pickedCircleId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var comparing by rememberSaveable(networkScope) { mutableStateOf(false) }
+    var compared by rememberSaveable(networkScope, stateSaver = jsonSaver(ListSerializer(Long.serializer()))) {
+        mutableStateOf(emptyList<Long>())
+    }
+    fun closeCompare() {
+        comparing = false
+        compared = emptyList()
+    }
+    fun toggleCompare(id: Long) {
+        compared = if (id in compared) compared - id else compared + id
+    }
     var focusedOnOpen by remember(focusPerson) { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var filters by rememberSaveable(stateSaver = jsonSaver(NetworkFilters.serializer())) { mutableStateOf(NetworkFilters()) }
@@ -320,11 +339,24 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
             }
         }
     }
+    PlatformBackHandler(enabled = active && comparing && !panel.open && !searchOpen) { closeCompare() }
     PlatformBackHandler(enabled = active && panel.open && !searchOpen) { panel.close() }
     PlatformBackHandler(enabled = active && searchOpen) { searchOpen = false; searchText = "" }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Graph") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
+        TopAppBar(title = { Text(if (comparing) "Select people" else "Graph") },
+            navigationIcon = { IconButton(onClick = { if (comparing) closeCompare() else onBack() }) {
+                Icon(Glyphs.Back, contentDescription = if (comparing) "Cancel selection" else "Back", modifier = Modifier.size(22.dp))
+            } },
+            actions = {
+                if (onCompare != null && !comparing && net?.state == "on" && !shareState.framing) {
+                    TextButton(onClick = {
+                        comparing = true
+                        compared = listOfNotNull(pickedId).filter { id -> net?.me?.person?.id != id }
+                        pickedId = null
+                        pickedCircleId = null
+                    }) { Text("Select") }
+                }
+            })
     }) { padding ->
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             val n = if (filters.wantsUnlinked && net?.state == "on") withUnlinked ?: net else net
@@ -350,6 +382,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     }
                     val circleMembers = remember(circlePeople) { circlePeople.mapTo(HashSet()) { it.id } }
                     val circleSelected = circlePeople.isNotEmpty()
+                    val compareIds = remember(nodes, compared) { shownComparisonPeople(compared, nodes) }
+                    val compareOutlines = remember(compareIds) { compareIds.toSet() }
                     if (circleId != null && !circleSelected) LaunchedEffect(circleId) {
                         if (pickedCircleId == circleId) pickedCircleId = null
                     }
@@ -360,11 +394,16 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
                             spacing = overrides.effectiveSpacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
                             circleNames = circleNames, auto = auto, highlightCircle = circleMembers, layoutProfile = networkScope,
+                            outlinedPeople = if (comparing) compareOutlines else emptySet(),
                             onCircleTap = if (shareState.framing) null else { id ->
-                                pickedId = null
-                                pickedCircleId = id
-                                searchOpen = false
-                                searchText = ""
+                                if (comparing) {
+                                    compared = comparisonPeople(compareIds + shownCirclePeople(nodes, id).map { it.id })
+                                } else {
+                                    pickedId = null
+                                    pickedCircleId = id
+                                    searchOpen = false
+                                    searchText = ""
+                                }
                             },
                             onBackground = { pickedId = null; pickedCircleId = null },
                             onReady = {
@@ -373,8 +412,12 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                     controller.focus(initialPerson)
                                 }
                             }) {
-                            pickedCircleId = null
-                            pickedId = it.id
+                            if (comparing) {
+                                if (!it.me) toggleCompare(it.id)
+                            } else {
+                                pickedCircleId = null
+                                pickedId = it.id
+                            }
                         }
                     }
                     if (searchOpen && !shareState.framing) {
@@ -387,15 +430,20 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             }
                             for (hit in searchNetwork(shown.nodes, searchText)) {
                                 Row(Modifier.fillMaxWidth().clickable {
-                                    pickedCircleId = null
-                                    pickedId = hit.person.id
-                                    controller.focus(hit.person.id)
-                                    searchOpen = false
-                                    searchText = ""
+                                    if (comparing) toggleCompare(hit.person.id) else {
+                                        pickedCircleId = null
+                                        pickedId = hit.person.id
+                                        controller.focus(hit.person.id)
+                                        searchOpen = false
+                                        searchText = ""
+                                    }
                                 }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Avatar(hit.person.name, "", hit.person.avatar, api, size = 28)
                                     Spacer(Modifier.width(8.dp))
-                                    Text(hit.person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(hit.person.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (comparing && hit.person.id in compareOutlines) {
+                                        Icon(Glyphs.Check, "Selected", modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }
@@ -408,8 +456,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     controller.insetEnd = panel.insetEndPx
                     val waitingForUnlinked = filters.wantsUnlinked && withUnlinked == null
                     val showWarning = !searchOpen && !waitingForUnlinked && shown.total > shown.nodes.size && !warningDismissed
-                    val showBottomCards = !shareState.framing && (showWarning || picked != null || circleSelected)
-                    val avoidBottomCards = picked != null || circleSelected || (showWarning && maxWidth - clearEnd < 328.dp)
+                    val showBottomCards = !shareState.framing && (showWarning || picked != null || circleSelected || comparing)
+                    val avoidBottomCards = picked != null || circleSelected || comparing || (showWarning && maxWidth - clearEnd < 328.dp)
                     var bottomCardsHeight by remember(showBottomCards) { mutableIntStateOf(0) }
                     val accountGraph = withUnlinked ?: n
                     val accountChoices = remember(accountGraph) { graphAccountChoices(accountGraph) }
@@ -455,7 +503,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             Icon(FilterGlyph, null, Modifier.size(22.dp),
                                 tint = if (filters.narrowing) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
                         }
-                        MapControlButton("Share", enabled = true, onClick = { searchOpen = false; searchText = ""; shareState.start() }) { Icon(MenuGlyphs.Share, null, Modifier.size(22.dp)) }
+                        if (!comparing) MapControlButton("Share", enabled = true, onClick = { searchOpen = false; searchText = ""; shareState.start() }) { Icon(MenuGlyphs.Share, null, Modifier.size(22.dp)) }
                         MapControlButton("Zoom in", enabled = controller.canZoomIn, onClick = { controller.zoom(true) }) { Text("+", fontSize = 22.sp) }
                         MapControlButton("Zoom out", enabled = controller.canZoomOut, onClick = { controller.zoom(false) }) { Text("−", fontSize = 22.sp) }
                     }
@@ -474,6 +522,14 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                 onDismiss = { warningDismissed = true },
                                 onShowAll = { filters = filters.copy(maxPeople = Int.MAX_VALUE) },
                             )
+                        }
+                        if (comparing) {
+                            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 72.dp)
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(start = 12.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text("${compareIds.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                TextButton(enabled = compareIds.size >= 2, onClick = { onCompare?.invoke(compareIds) }) { Text("Compare") }
+                            }
                         }
                         if (picked != null || circleSelected) {
                             val linked = remember(picked, links) {
@@ -546,6 +602,9 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                         CircleNameReason(reason, openGroup, person?.let { { onOpenProfile(it.id) } })
                                     }
                                     CirclePeopleRow(api, circlePeople, onOpenProfile)
+                                    if (onCompare != null && circlePeople.size >= 2) TextButton(onClick = {
+                                        onCompare(comparisonPeople(circlePeople.map { it.id }))
+                                    }) { Text("Compare circle") }
                                 }
                             }
                         }

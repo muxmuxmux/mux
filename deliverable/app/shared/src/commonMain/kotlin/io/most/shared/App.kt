@@ -37,6 +37,8 @@ sealed interface Screen {
     @Serializable
     data class Profile(val personId: Long) : Screen
     @Serializable
+    data class ComparePeople(val personIds: List<Long>, val openPicker: Boolean = false) : Screen
+    @Serializable
     data class Activity(val personId: Long) : Screen
     @Serializable
     data object NewConversation : Screen
@@ -305,7 +307,13 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenPersonGraph = { push(Screen.GraphNetwork(focusPerson = it)) },
                     onOpenPhotoMap = { city, id, name -> push(Screen.GraphMap(city, photos = true, photoPerson = id, photoPersonName = name)) },
                     onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
-                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
+                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
+                    onCompare = { push(Screen.ComparePeople(listOf(it), openPicker = true)) })
+                is Screen.ComparePeople -> androidx.compose.runtime.key(api, profiles.activeProfile.id) {
+                    ComparePeopleScreen(api, s.personIds, s.openPicker, profiles.activeProfile.id, onBack = { pop() },
+                        onOpenProfile = { push(Screen.Profile(it)) },
+                        onOpenGroup = { id, title -> push(Screen.Channel(id, title)) })
+                }
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.NewConversation, Screen.NewBroadcast -> androidx.compose.runtime.key(profiles.active, s) {
@@ -366,7 +374,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) },
                         onOpenNameGroup = { id, title, merged ->
                             push(if (merged) Screen.Group(id) else Screen.Channel(id, title))
-                        }, focusPerson = s.focusPerson, profileScope = profiles.scopeId)
+                        }, focusPerson = s.focusPerson, profileScope = profiles.scopeId,
+                        onCompare = { push(Screen.ComparePeople(it)) })
                 }
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })

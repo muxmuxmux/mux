@@ -1690,6 +1690,23 @@ circumference. In a crowded circle, finer details can give way to a colour for e
   **Use photo** stores the crop as the person's own photo, which wins over every other picture.
 - Tapping a candidate, or Use photo, applies at once and closes the screen.
 
+### Compare people
+
+Open a person's profile menu and choose **Compare** to pick other people in the active profile.
+In Graph, **Select** lets you tap multiple people and then choose **Compare**. A circle's
+**Compare circle** action uses every member that is visible under the current Graph filters.
+The comparison keeps the chosen order and allows adding and removing people.
+
+Profiles appear side by side with their saved details. Direct connections show their recorded
+evidence. Shared groups distinguish current membership from people observed in the chat, and
+mutual people show which selected people they connect to. Shared details such as a company show
+the matching people and the sources that supplied the value.
+
+The **Graph** and **Map** tabs use the comparison's results. Graph shows the selected people,
+mutual people and the links returned for them. Map shows their available places and keeps the usual
+location precision and profile rules. Both can expand and let you open the people shown.
+Empty sections describe the available evidence in the active profile.
+
 ### All activity
 
 All activity is everything the person did or took part in, across 1:1s and groups, in one timeline.

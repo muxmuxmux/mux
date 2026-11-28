@@ -105,7 +105,7 @@ fun noChatsLine(name: String): String = "No chats with ${name.substringBefore(' 
 /** An item of the profile's ⋮ menu (views.md "Profile menu"). */
 enum class ProfileAction(val label: String) {
     Pin("Pin"), Unpin("Unpin"), AllActivity("All activity"),
-    ChooseName("Choose name"), ChoosePhoto("Choose photo"), Merge("Merge with…"),
+    ChooseName("Choose name"), ChoosePhoto("Choose photo"), Merge("Merge with…"), Compare("Compare"),
     Mute("Mute"), Unmute("Unmute"), Snooze("Snooze…"), Unsnooze("Unsnooze"), ClearSnooze("Clear"),
     Archive("Archive conversation"), Unarchive("Unarchive conversation"),
     Labels("Labels…"), Translation("Translation"), RemoteImages("Remote images"),
@@ -129,6 +129,7 @@ data class ProfileMenuState(
     val reminder: ReminderInfo? = null,
     val identityRows: Int = 0,
     val canShare: Boolean = false,
+    val canCompare: Boolean = false,
     val canTranslate: Boolean = false,
     val loadsRemoteImages: Boolean = false,
     val discovery: DiscoveryPreference = DiscoveryPreference(),
@@ -150,6 +151,7 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
             add(ProfileAction.ChooseName)
             add(ProfileAction.ChoosePhoto)
             if (!s.isSelf || s.identityRows > 1) add(ProfileAction.Merge)
+            if (!s.isSelf && s.canCompare) add(ProfileAction.Compare)
         },
         buildList {
             if (thread && s.chats > 0) add(if (s.muted) ProfileAction.Unmute else ProfileAction.Mute)
@@ -190,6 +192,7 @@ fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.ChooseName -> MenuGlyphs.Edit
     ProfileAction.ChoosePhoto -> Glyphs.Gallery
     ProfileAction.Merge -> MenuGlyphs.Merge
+    ProfileAction.Compare -> NetworkGlyph
     ProfileAction.Mute -> Glyphs.BellOff
     ProfileAction.Unmute -> MenuGlyphs.Bell
     ProfileAction.Snooze -> Glyphs.Snooze
