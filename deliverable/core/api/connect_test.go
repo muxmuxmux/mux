@@ -99,7 +99,14 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	}
 	// The self person (an identity of a logged-in account) names the code and gives its photo.
 	selfIdent := connectIdentity(t, c, "telegram", "42", "Matus F", "")
-	_, _ = c.Store.DB.Exec(`UPDATE most_identity SET avatar = 'mxc://most.local/me' WHERE id = ?`, selfIdent)
+	photoHash, err := c.blobs.Put([]byte("self photo fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo := c.blobs.URI(photoHash).String()
+	if err = c.Store.SetIdentityAvatar(ctx, selfIdent, photo); err != nil {
+		t.Fatal(err)
+	}
 	_ = c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:42", Kind: "chat", Network: "telegram", LoginID: "42"})
 	if _, err = c.people.Recompute(ctx); err != nil {
 		t.Fatal(err)
@@ -107,7 +114,7 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	if res, err = c.selfCodesOf(ctx, accounts, profiles); err != nil {
 		t.Fatal(err)
 	}
-	if res.PersonID != personOf(t, c, selfIdent) || res.Avatar != "mxc://most.local/me" || res.Name != "Matus F" {
+	if res.PersonID != personOf(t, c, selfIdent) || res.Avatar != photo || res.Name != "Matus F" {
 		t.Errorf("self person: %+v", res)
 	}
 	if res.BitchatVerify != "" {
