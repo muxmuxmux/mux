@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-telegram-setup-and-search-header",
+  "buildId": "android-20261128-person-matching-and-developer-settings",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -334,7 +334,7 @@
     },
     {
       "id": "sidebar-larger-icons",
-      "description": "Open the sidebar and check the larger network and navigation icons fit without clipping.",
+      "description": "Open the sidebar and check navigation and network icons have consistent scale and room around them.",
       "destination": "qa"
     },
     {
@@ -346,6 +346,21 @@
       "id": "snoozed-search-header",
       "description": "Open Snoozed, scroll and change filters, and check that the search buttons are fully visible or fully hidden.",
       "destination": "inbox"
+    },
+    {
+      "id": "fuzzy-people-search-and-suggestions",
+      "description": "Search for a saved person with a one-letter typo. Check that exact results come first, and that a suggested name match still requires review.",
+      "destination": "inbox"
+    },
+    {
+      "id": "developer-logs-and-release-notes",
+      "description": "Open Settings, then Developer, and check that Logs opens. Toggle What’s new and check that it appears in More only while enabled.",
+      "destination": "settings"
+    },
+    {
+      "id": "perceptual-photo-gradient-matches",
+      "description": "In Merge suggestions, check that a resized or recompressed copy of the same source avatar can appear as “Similar profile pictures.” Review before merging.",
+      "destination": "suggestions"
     }
   ]
 }
