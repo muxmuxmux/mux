@@ -279,14 +279,21 @@ class Updater:
             self.require_private(self.slots)
             self.reconcile(journal)
             installed = read_json(self.receipt)
-        ref = self.pending.read_text().strip()
+        repo = settings["repo"]
+        # The ref is authoritative. The request file only wakes launchd, so a crash
+        # between updating the ref and touching the file doesn't lose a promotion.
+        ref = git(repo, "rev-parse", "--verify", REF)
         if ref == installed["ref"] or (read_json(self.failed) or {}).get("ref") == ref:
             return
-        repo = settings["repo"]
         try:
             target = self.stage_path(ref)
-            if ref != git(repo, "rev-parse", "--verify", REF) or signed(ref, repo) != settings["fingerprint"]:
-                raise RuntimeError("The request does not match the signed local release ref")
+            if signed(ref, repo) != settings["fingerprint"]:
+                raise RuntimeError("The local release ref does not match the approved signer")
+            ancestry = command(
+                "/usr/bin/git", "-C", repo, "merge-base", "--is-ancestor", installed["ref"], ref, check=False,
+            )
+            if ancestry.returncode != 0:
+                raise RuntimeError("The local release must descend from the installed release")
             diff = command(
                 "/usr/bin/git", "-C", repo, "diff", "--quiet", installed["ref"], ref, "--", *MIGRATIONS, check=False,
             )
@@ -310,6 +317,8 @@ class Updater:
                 return
             if bundle_hash(target) != candidate["digest"]:
                 raise RuntimeError("The staged bundle changed after verification")
+            if bundle_hash(self.app) != installed["digest"]:
+                raise RuntimeError("The installed bundle changed while the candidate was building")
             if self.rollback.exists():
                 bundle_hash(self.rollback)
             journal = {"prior": installed, "new": candidate}
