@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-shared-search-and-compare-map",
+  "buildId": "android-20261128-separate-mux-accounts-and-sidebar",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -326,6 +326,16 @@
       "id": "graph-default-physics",
       "description": "Reset Graph Advanced controls to auto and check 300 repulsion, 0.65 connection strength, 63 link distance, and 5× link multiplier.",
       "destination": "graph"
+    },
+    {
+      "id": "separate-mux-import-export",
+      "description": "From Accounts, open Mux Export and Import from Mux separately and confirm each shows its own backup or restore and folder actions.",
+      "destination": "accounts"
+    },
+    {
+      "id": "sidebar-larger-icons",
+      "description": "Open the sidebar and check the larger network and navigation icons fit without clipping.",
+      "destination": "qa"
     }
   ]
 }
