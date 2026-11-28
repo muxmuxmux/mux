@@ -865,7 +865,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "email", "imap", "pop3", "emailsig" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
-    "androidsms" -> Glyphs.Chat
+    "androidsms", "steam" -> Glyphs.Chat
     "quickshare" -> Glyphs.Arrival
     "gphotos" -> Glyphs.Gallery
     TrackingNetwork -> Glyphs.Parcel

@@ -177,3 +177,8 @@ github.com/srwiley/rasterx  v0.0.0-20210519020934-456a8d69b780  456a8d69b780dc66
 # unaltered as core/logos/roots/mvarcs.pem.
 #   mvarcs  https://github.com/markcerts/mvarcs  482fffe648b828b4e918812925737fb6feb48ae2  cacert.pem
 #           sha256 b8eeff0b3f0e43bd9c19a13cd0852bb0750290e0eed60fd68a1493fd9de3e8a8
+
+# Steam Android. The local metadata overloads track the published 1.8.0 JAR.
+in.dragonbra:javasteam  1.8.0  7ead3b704575571f78dfb6450370dbe154c1c58b  https://github.com/Longi94/JavaSteam
+# The Android CM WebSocket class uses the upstream OkHttp implementation.
+# JavaSteam OkHttp transport commit a9c0b1778eb1d126a55cefe52cea68f9132dc273

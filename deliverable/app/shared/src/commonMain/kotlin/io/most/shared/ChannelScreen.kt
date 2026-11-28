@@ -445,7 +445,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 draft = draft, onDraft = { draft = it },
                 emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                 // Send later… and Translate… sit in the Send dropdown as modes (views.md "Composer").
-                onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread") { text, due, original -> pendingSends.schedule(conversationId, text, due, original) } else null,
+                onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread" && conv?.network != "steam") { text, due, original -> pendingSends.schedule(conversationId, text, due, original) } else null,
                 pending = pendingSends,
                 translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" },
                 api = api, onSentInMode = { toNewest(); scope.launch { reloadLatest() } },

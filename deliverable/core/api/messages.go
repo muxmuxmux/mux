@@ -127,6 +127,19 @@ func (c *Core) features(convID int64) (*Features, error) {
 	// The chat in the network's own app, for Open in app and for cards whose buttons only work
 	// there (views.md "Open in app").
 	f.OpenURL = c.chatLink(conv)
+	if conv.Network == steamNetwork {
+		f.NetworkName = "Steam"
+		f.SendTyping, f.ReceiptBanner, f.FetchLinkPreviews = false, false, false
+		account, err := c.Store.GetAccount(c.ctx, conv.AccountID)
+		if err != nil {
+			return f, err
+		}
+		f.Chat = account != nil && account.State == "CONNECTED"
+		if !f.Chat {
+			f.UnavailableReason = "Steam is disconnected"
+		}
+		return f, nil
+	}
 	if conv.Network == androidsms.Network {
 		f.NetworkName = "Phone SMS"
 		f.UnavailableReason = "Open the SMS app to send a text"
