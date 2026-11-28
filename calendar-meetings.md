@@ -296,7 +296,10 @@ the channel view:
 **Mac Calendar** in Accounts reads calendars already available in the Mac's Calendar app through
 EventKit, using the `maccalendar` network and requiring no separate provider sign-in. The user
 grants Calendar access on the Mac. EventKit requires Full Access to read events. Mux uses that
-grant to read calendars and events.
+grant to read calendars and events. The dedicated Calendar views read visible native calendars
+in the active profile by their EventKit identifiers, including identifiers that contain letters.
+These calendars are read-only in Mux, and their visibility follows the workspace's Calendar
+settings for the active profile.
 
 Each sync reads a complete window from 30 days before to 90 days after the sync time. Owned or
 editable calendars can be included by default. Read-only, subscribed, birthday and explicitly

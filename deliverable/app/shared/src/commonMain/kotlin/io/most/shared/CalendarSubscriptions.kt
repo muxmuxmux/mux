@@ -95,7 +95,10 @@ internal fun CalendarWorkspace.forCalendarAccess(phoneAllowed: Boolean): Calenda
     })
 
 internal fun CalendarWorkspace.calendarSourceIds(): CalendarSourceIds = CalendarSourceIds(
-    shown.filter { !it.subscription && it.id.toLongOrNull()?.let { id -> id > 0 } == true }.mapTo(mutableSetOf()) { it.id },
+    shown.filter {
+        !it.subscription && if (it.accountId.startsWith("maccalendar:")) it.id.isNotBlank()
+        else it.id.toLongOrNull()?.let { id -> id > 0 } == true
+    }.mapTo(mutableSetOf()) { it.id },
     shown.filter { it.subscription }.mapTo(mutableSetOf()) { it.id },
 )
 
