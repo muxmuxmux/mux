@@ -11,7 +11,7 @@ import io.most.shared.SettingsExchangeHook
 import kotlinx.coroutines.launch
 
 internal class SettingsExchangeActivity(private val activity: ComponentActivity) : DefaultLifecycleObserver {
-    private val context = activity.applicationContext
+    private val context get() = activity.applicationContext
     private val inbox = registerPicker(ExchangeFolder.Inbox)
     private val outbox = registerPicker(ExchangeFolder.Outbox)
 
