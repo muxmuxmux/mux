@@ -62,7 +62,7 @@ func (c *Core) networkList() []*NetworkInfo {
 	if !c.cfg.MacHost {
 		return out
 	}
-	return slices.DeleteFunc(out, func(info *NetworkInfo) bool {
+	out = slices.DeleteFunc(out, func(info *NetworkInfo) bool {
 		allowed := macLoginFlows[info.ID]
 		if len(allowed) == 0 {
 			return true
@@ -71,5 +71,9 @@ func (c *Core) networkList() []*NetworkInfo {
 			return !slices.Contains(allowed, flow.ID)
 		})
 		return info.Running && len(info.Flows) == 0
+	})
+	return append(out, &NetworkInfo{
+		ID: "imessage", DisplayName: "iMessage", Running: true,
+		Capabilities: &networks.MacMessagesCapabilities, Flows: []LoginFlow{},
 	})
 }

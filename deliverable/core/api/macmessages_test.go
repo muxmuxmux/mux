@@ -8,6 +8,26 @@ import (
 	"most/core/store"
 )
 
+func TestMacMessagesDiscoveryIsMacOnly(t *testing.T) {
+	c, _ := newBareCore(t)
+	found := func() *NetworkInfo {
+		for _, n := range c.networkList() {
+			if n.ID == "imessage" {
+				return n
+			}
+		}
+		return nil
+	}
+	if found() != nil {
+		t.Fatal("iMessage surfaced without a Mac host")
+	}
+	c.cfg.MacHost = true
+	entry := found()
+	if entry == nil || entry.Capabilities == nil || entry.Capabilities.Broadcasts.Supported || len(entry.Flows) != 0 {
+		t.Fatalf("invalid Mac iMessage capability: %+v", entry)
+	}
+}
+
 func TestMacMessagesIngestUsesExactChatAndResumeCursor(t *testing.T) {
 	c, _ := newBareCore(t)
 	c.cfg.MacHost = true
