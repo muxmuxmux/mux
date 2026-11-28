@@ -150,7 +150,7 @@ fun AccountsScreen(
     }
     val nativeStates by SystemSourcesHook.states.collectAsState()
     val systemSetup = SystemSourcesHook.sync.takeIf { platformCapabilities.macSystemSources }
-    val nativeNetworks = if (systemSetup == null) emptySet() else setOf("maccontacts", "maccalendar", "imessage", "macphotos")
+    val nativeNetworks = if (systemSetup == null) emptySet() else nativeMacNetworks
     val sourceSetup = buildMap<String, () -> Unit> {
         if (BitchatHook.requestPermissions != null) put("bitchat") { addingBitchat = true }
         if (LocalSendHook.available) put("localsend") { addingLocalSend = true }
@@ -165,7 +165,7 @@ fun AccountsScreen(
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
     val visibleAccounts = accountsInDisplayOrder(accountsWithNativeSetup(accounts, nativeStates))
-    val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup)
+    val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup + (nativeNetworks - nativeStates.keys))
         .filterNot { it.network == GPhotosNetwork || it.network in nativeStates }
     Scaffold(
         topBar = { TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) }) },
