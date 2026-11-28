@@ -1,0 +1,344 @@
+import AppKit
+import Darwin
+import Foundation
+import Security
+import ServiceManagement
+import UserNotifications
+
+private let service = "io.most.desktop"
+private let launchAgent = "io.most.desktop.host.plist"
+private let maxFrame = 8 * 1024 * 1024
+private let coreReads: Set<String> = [
+    "core.info", "accounts.list", "networks.list", "hub.threads", "search.query",
+    "conversation.get", "channel.items", "draft.get",
+]
+private let coreActions: Set<String> = [
+    "draft.set", "channel.send", "login.start", "login.submit", "login.wait",
+    "login.cancel", "telegram.configure", "email.compose",
+]
+
+private enum HostError: Error {
+    case system(String, Int32), keychain(OSStatus), missingKey, badResponse
+}
+
+private func wrappingKey(at directory: URL) throws -> Data {
+    let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: "core-wrapping-key",
+    ]
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(
+        query.merging([kSecReturnData as String: true]) { _, new in new } as CFDictionary, &item)
+    if status == errSecSuccess, let key = item as? Data, key.count == 32 { return key }
+    guard status == errSecItemNotFound else { throw HostError.keychain(status) }
+    // A missing key must not replace the key for an existing encrypted store.
+    guard (try FileManager.default.contentsOfDirectory(atPath: directory.path)).allSatisfy({
+        $0 == "host.lock"
+    }) else { throw HostError.missingKey }
+    var bytes = [UInt8](repeating: 0, count: 32)
+    let randomStatus = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+    guard randomStatus == errSecSuccess else { throw HostError.keychain(randomStatus) }
+    let key = Data(bytes)
+    let add = SecItemAdd(query.merging([kSecValueData as String: key]) { _, new in new } as CFDictionary, nil)
+    guard add == errSecSuccess else { throw HostError.keychain(add) }
+    return key
+}
+
+private func privateDirectory(_ url: URL) throws {
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                            attributes: [.posixPermissions: 0o700])
+    var info = stat()
+    guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR,
+          info.st_uid == getuid(), (info.st_mode & 0o077) == 0 else {
+        throw HostError.system("private directory", EACCES)
+    }
+}
+
+private func writeFrame(_ data: Data, to fd: Int32) -> Bool {
+    var frame = data
+    frame.append(10)
+    return frame.withUnsafeBytes { bytes in
+        var offset = 0
+        while offset < bytes.count {
+            let sent = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+            if sent < 0 && errno == EINTR { continue }
+            if sent <= 0 { return false }
+            offset += sent
+        }
+        return true
+    }
+}
+
+private func readFrame(from fd: Int32) -> Data? {
+    var frame = Data()
+    var buffer = [UInt8](repeating: 0, count: 8192)
+    while frame.count < maxFrame {
+        let count = Darwin.read(fd, &buffer, buffer.count)
+        if count < 0 && errno == EINTR { continue }
+        guard count > 0 else { return nil }
+        let chunk = buffer.prefix(count)
+        let end = chunk.firstIndex(of: 10)
+        let content = end.map { chunk.prefix(upTo: $0) } ?? chunk
+        guard frame.count + content.count <= maxFrame else { return nil }
+        frame.append(contentsOf: content)
+        if end != nil { return frame }
+    }
+    return nil
+}
+
+private func callABI(_ data: Data, _ call: (UnsafeMutablePointer<CChar>?) -> UnsafeMutablePointer<CChar>?) -> Data? {
+    var request = Array(data) + [0]
+    return request.withUnsafeMutableBytes { bytes in
+        guard let result = call(bytes.baseAddress?.assumingMemoryBound(to: CChar.self)) else { return nil }
+        defer { free(result) }
+        return Data(bytes: result, count: strlen(result))
+    }
+}
+
+private final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        NSWorkspace.shared.open(Bundle.main.bundleURL)
+        completionHandler()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list])
+    }
+}
+
+private final class Host {
+    private let events = DispatchQueue(label: "io.most.desktop.events")
+    private var subscribers: Set<Int32> = []
+    private var wakeObserver: NSObjectProtocol?
+    private var heartbeat: DispatchSourceTimer?
+    private let workers = DispatchSemaphore(value: 24)
+    private let notifications = NotificationHandler()
+    private let synthetic: Bool
+    private var writerLock: Int32 = -1
+    private var listener: Int32 = -1
+
+    init(synthetic: Bool) { self.synthetic = synthetic }
+
+    func start(data: URL, socket: URL) throws {
+        try privateDirectory(data)
+        try privateDirectory(socket.deletingLastPathComponent())
+        writerLock = open(data.appendingPathComponent("host.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard writerLock >= 0, flock(writerLock, LOCK_EX | LOCK_NB) == 0 else {
+            throw HostError.system("Core host lock", errno)
+        }
+
+        let key: Data
+        if synthetic {
+            key = Data(repeating: 1, count: 32)
+        } else {
+            key = try wrappingKey(at: data)
+        }
+        let config = try JSONSerialization.data(withJSONObject: [
+            "data_dir": data.path,
+            "device_name": "mux for Mac",
+            "networks": ["telegram", "imap"],
+            "secrets_key": key.base64EncodedString(),
+        ])
+        // Socket paths are private and short. Take the store lock before removing a stale socket.
+        var address = sockaddr_un()
+        let path = Array(socket.path.utf8CString)
+        guard path.count <= MemoryLayout.size(ofValue: address.sun_path) else {
+            throw HostError.system("socket path", ENAMETOOLONG)
+        }
+        address.sun_family = sa_family_t(AF_UNIX)
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.map { UInt8(bitPattern: $0) }) }
+        listener = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard listener >= 0 else { throw HostError.system("socket", errno) }
+        unlink(socket.path)
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard bound == 0 else { throw HostError.system("bind", errno) }
+        guard let data = callABI(config, most_init),
+              let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              result["ok"] as? Bool == true else { throw HostError.badResponse }
+        currentHost = self
+        most_set_event_callback { pointer in
+            guard let pointer else { return }
+            currentHost?.publish(Data(bytes: pointer, count: strlen(pointer)))
+        }
+        if !synthetic {
+            UNUserNotificationCenter.current().delegate = notifications
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: nil
+            ) { _ in
+                DispatchQueue.global(qos: .utility).async {
+                    _ = callABI(Data(#"{"method":"device.state","params":{"wake":true,"screen_on":true,"reason":"mac_wake"}}"#.utf8),
+                                most_call)
+                }
+            }
+        }
+        let timer = DispatchSource.makeTimerSource(queue: events)
+        timer.schedule(deadline: .now() + 20, repeating: 20)
+        timer.setEventHandler { [weak self] in
+            self?.broadcast(Data(#"{"type":"desktop.heartbeat"}"#.utf8))
+        }
+        timer.resume()
+        heartbeat = timer
+        guard listen(listener, 16) == 0 else { throw HostError.system("listen", errno) }
+        DispatchQueue.global(qos: .userInitiated).async { self.acceptClients() }
+    }
+
+    func acceptClients() {
+        while true {
+            let client = accept(listener, nil, nil)
+            if client < 0 {
+                if errno == EINTR { continue }
+                return
+            }
+            var uid: uid_t = 0
+            var group: gid_t = 0
+            guard getpeereid(client, &uid, &group) == 0, uid == getuid(),
+                  workers.wait(timeout: .now()) == .success else {
+                close(client)
+                continue
+            }
+            var noSignal: Int32 = 1
+            var timeout = timeval(tv_sec: 3, tv_usec: 0)
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer { self.workers.signal() }
+                if !self.handle(client) { close(client) }
+            }
+        }
+    }
+
+    private func handle(_ fd: Int32) -> Bool {
+        guard let request = readFrame(from: fd),
+              let payload = (try? JSONSerialization.jsonObject(with: request)) as? [String: Any],
+              let method = payload["method"] as? String else { return false }
+        switch method {
+        case "desktop.subscribe":
+            return events.sync {
+                guard subscribers.count < 4, writeFrame(Data(#"{"ok":true}"#.utf8), to: fd) else { return false }
+                subscribers.insert(fd)
+                return true
+            }
+        case "desktop.notifications":
+            if !synthetic {
+                DispatchQueue.main.async {
+                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge]) { _, _ in }
+                }
+            }
+            _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+        case "desktop.background.enable", "desktop.background.disable":
+            do {
+                guard !synthetic else { return false }
+                let agent = SMAppService.agent(plistName: launchAgent)
+                if method.hasSuffix(".enable") { try agent.register() }
+                else { try agent.unregister() }
+                _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+            } catch {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Update Login Items in System Settings and try again."}"#.utf8), to: fd)
+            }
+        case "desktop.stop":
+            _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+            kill(getpid(), SIGTERM)
+        case "desktop.background.status":
+            let enabled = !synthetic && SMAppService.agent(plistName: launchAgent).status == .enabled
+            _ = writeFrame(Data((enabled ? #"{"ok":true,"result":true}"# : #"{"ok":true,"result":false}"#).utf8), to: fd)
+        case "desktop.ping":
+            _ = writeFrame(Data(#"{"ok":true,"result":1}"#.utf8), to: fd)
+        default:
+            let params = payload["params"] as? [String: Any] ?? [:]
+            let network = params["network"] as? String
+            let permittedLogin = method != "login.start" || network == "imap" || network == "telegram"
+            let exactEmailRoute = method != "email.compose" ||
+                !(params["account_id"] as? String ?? "").isEmpty
+            let allowed = coreReads.contains(method) ||
+                (!synthetic && coreActions.contains(method) && permittedLogin && exactEmailRoute) ||
+                (synthetic && (method == "draft.set" || (method == "login.start" && network == "imap")))
+            guard allowed else {
+                _ = writeFrame(Data(#"{"ok":false,"error":"This request is unavailable in the Mac preview."}"#.utf8), to: fd)
+                return false
+            }
+            guard let response = callABI(request, most_call) else { return false }
+            _ = writeFrame(response, to: fd)
+        }
+        return false
+    }
+
+    private func broadcast(_ data: Data) {
+        for fd in subscribers.filter({ !writeFrame(data, to: $0) }) {
+            subscribers.remove(fd)
+            close(fd)
+        }
+    }
+
+    private func publish(_ data: Data) {
+        events.async {
+            self.broadcast(data)
+            guard !self.synthetic,
+                  let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  event["type"] as? String == "item.added",
+                  event["notify"] as? Bool == true, event["system_allowed"] as? Bool != false,
+                  let item = event["item"] as? [String: Any], item["from_me"] as? Bool != true,
+                  let itemID = item["id"] as? Int else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "mux"
+            content.body = "New message"
+            DispatchQueue.main.async {
+                UNUserNotificationCenter.current().add(UNNotificationRequest(
+                    identifier: "message-\(itemID)", content: content, trigger: nil))
+            }
+        }
+    }
+}
+
+private var currentHost: Host?
+
+private func run() throws {
+    umask(0o077)
+    let args = Array(CommandLine.arguments.dropFirst())
+    let synthetic = args.first == "--synthetic"
+    let data: URL
+    let socket: URL
+    if synthetic {
+        guard args.count == 3, args[1].hasPrefix("/private/tmp/mux-test.") else {
+            throw HostError.system("synthetic directory", EINVAL)
+        }
+        let root = URL(fileURLWithPath: args[1], isDirectory: true)
+        try privateDirectory(root)
+        data = root.appendingPathComponent("data")
+        socket = root.appendingPathComponent("core.sock")
+        guard args[2] == "offline" else { throw HostError.system("synthetic mode", EINVAL) }
+    } else {
+        guard args.isEmpty else { throw HostError.system("arguments", EINVAL) }
+        data = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/mux")
+        socket = URL(fileURLWithPath: "/private/tmp/io.most.desktop-\(getuid())/core.sock")
+    }
+    let host = Host(synthetic: synthetic)
+    try host.start(data: data, socket: socket)
+
+    signal(SIGTERM, SIG_IGN)
+    let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    stop.setEventHandler {
+        most_set_event_callback(nil)
+        most_shutdown()
+        unlink(socket.path)
+        exit(0)
+    }
+    stop.resume()
+    RunLoop.main.run()
+    withExtendedLifetime(stop) {}
+}
+
+do {
+    try run()
+} catch {
+    fputs("mux host: \(error)\n", stderr)
+    exit(1)
+}

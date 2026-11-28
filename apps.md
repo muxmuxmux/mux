@@ -47,9 +47,16 @@ socket. The host checks the peer user, keeps the socket in a private directory a
 an exclusive store lock. The Keychain holds the secret-wrapping key. A fresh Mac preview
 store uses an independent data directory. The user may enable launch at login from the app.
 
-The preview starts with IMAP and SMTP plus Telegram phone login. Native notifications
-use a generic message and open the inbox. Separate source setup, wake recovery and
-signed distribution are verified before widening the preview.
+The preview starts with IMAP and SMTP plus Telegram phone login. New email uses Command-N
+and a verified IMAP account's SMTP route. The preview renders plain text and has its own
+desktop layout around the shared Core API. Native notifications use a generic message and
+open the inbox. Full shared-screen parity follows in the macOS phase.
+
+On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
+`deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
+Add `--window` to check that the packaged window opens in a logged-in graphical session.
+Separate source setup, wake recovery and signed distribution are verified before widening
+the preview.
 
 ## Network marks
 

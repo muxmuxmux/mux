@@ -1,0 +1,27 @@
+#!/bin/sh
+# Build a local ad-hoc signed Apple Silicon app image.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+output="$root/build/macos"
+app="$root/app/desktop/build/compose/binaries/main/app/mux.app"
+[ "$(uname -sm)" = "Darwin arm64" ] || { echo "Use an Apple Silicon Mac."; exit 1; }
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+mkdir -p "$output"
+
+(cd "$root/core" && CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=13.0 \
+    CGO_CFLAGS=-mmacosx-version-min=13.0 CGO_LDFLAGS=-mmacosx-version-min=13.0 \
+    go build -tags 'goolm no_signal sqlite_fts5' -buildmode=c-shared -o "$output/libmost.dylib" ./libmost)
+install_name_tool -id @rpath/libmost.dylib "$output/libmost.dylib"
+xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
+    -import-objc-header "$output/libmost.h" -L "$output" -lmost \
+    -Xlinker -rpath -Xlinker @executable_path -o "$output/mux-host" "$root/mac/Host.swift"
+
+(cd "$root/app" && ./gradlew --no-daemon -PmuxDesktopOnly :desktop:createDistributable)
+mkdir -p "$app/Contents/Library/LaunchAgents"
+cp "$output/mux-host" "$output/libmost.dylib" "$app/Contents/MacOS/"
+cp "$root/mac/io.most.desktop.host.plist" "$app/Contents/Library/LaunchAgents/"
+codesign --force --sign - "$app/Contents/MacOS/libmost.dylib"
+codesign --force --sign - "$app/Contents/MacOS/mux-host"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+echo "$app"
