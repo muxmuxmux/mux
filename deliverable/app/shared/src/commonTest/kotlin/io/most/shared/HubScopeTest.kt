@@ -1,12 +1,48 @@
 package io.most.shared
 
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** A filtered hub opens a full person timeline and keeps group routing (views.md "Network filter and search"). */
 class HubScopeTest {
     private val nadja = Thread(id = "p:42", kind = "person", personId = 42, networks = listOf("gmail"))
     private val group = Thread(id = "c:7", kind = "group", groupId = 7, networks = listOf("whatsapp"))
+
+    @Test
+    fun railChangesResetScrollingWithoutResettingOnRestoreOrRefresh() = runTest {
+        val steam = RailChannel("acct:steam:one", "Steam", "steam", accountId = "steam:one")
+        val secondSteam = steam.copy(key = "acct:steam:two", accountId = "steam:two")
+        val core = object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject) = when (method) {
+                "prefs.get" -> buildJsonObject { put(HubChrome.CHANNEL, steam.key) }
+                else -> JsonNull
+            }
+        }
+        val chrome = HubChrome(Api(core), this)
+        chrome.load()
+        assertTrue(chrome.resolvePending(listOf(steam, secondSteam)))
+        assertEquals(0, chrome.railScopeRevision)
+
+        val renamed = steam.copy(label = "Steam friends")
+        chrome.refreshSelected(listOf(renamed))
+        chrome.pick(renamed)
+        assertEquals(0, chrome.railScopeRevision)
+
+        chrome.pick(secondSteam)
+        assertEquals(1, chrome.railScopeRevision)
+        chrome.pick(renamed)
+        assertEquals(2, chrome.railScopeRevision)
+        chrome.pick(null)
+        assertEquals(3, chrome.railScopeRevision)
+    }
 
     @Test
     fun unfilteredHubOpensEverything() {

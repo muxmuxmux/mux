@@ -61,6 +61,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -172,6 +173,15 @@ fun HubScreen(
     // The hub stays alive under other screens; this also survives Android stopping the app
     // (views.md "Opening screens").
     val listState = rememberLazyListState()
+    val railScopeRevision = chrome.railScopeRevision
+    var resetRailScopeRevision by remember { mutableIntStateOf(railScopeRevision) }
+    var loadedRailScopeRevision by remember { mutableIntStateOf(railScopeRevision) }
+    LaunchedEffect(railScopeRevision) {
+        if (resetRailScopeRevision != railScopeRevision) {
+            listState.requestScrollToItem(0)
+            resetRailScopeRevision = railScopeRevision
+        }
+    }
     // The muted block starts collapsed (views.md "Hub list").
     var mutedOpen by rememberSaveable { mutableStateOf(false) }
     // Tracking's past trips, below the active ones (tracking.md "Past trips").
@@ -195,7 +205,7 @@ fun HubScreen(
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
-    LaunchedEffect(api, filter, channel, profileId) {
+    LaunchedEffect(api, filter, channel, profileId, railScopeRevision) {
         // The remembered channel applies before the first load, so the hub does not flash unfiltered.
         snapshotFlow { chrome.loaded }.first { it }
         // The remembered profile scopes the first answer too, so an unscoped list never flashes.
@@ -223,6 +233,11 @@ fun HubScreen(
                     answered = true
                 }
                 val t = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId)) }
+                if (loadedRailScopeRevision != railScopeRevision) {
+                    // Put the incoming list at the top even if its previous first row is still present.
+                    listState.requestScrollToItem(0)
+                    loadedRailScopeRevision = railScopeRevision
+                }
                 threads = t
                 pastTrips = if (channel?.network == TrackingNetwork)
                     runCatching { withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId, pastOnly = true)) } }.getOrDefault(pastTrips)
@@ -612,7 +627,7 @@ fun HubScreen(
                             }
                         } else emptyList()
                         UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
-                            rail = searchScope,
+                            rail = searchScope, railScopeRevision = railScopeRevision,
                             destinations = destinations,
                             onOpenDestination = { target ->
                                 if (target.hubChannel() != null) {

@@ -193,11 +193,13 @@ class SearchStateTest {
         s.focused()
         s.edit("lake")
         s.pick("media")
-        s.clearOrExit() // ✕ clears the text
+        s.clear()
         assertEquals("", s.query)
         assertTrue(s.searching)
         assertEquals("media", s.type)
-        s.clearOrExit() // ✕ on an empty field exits
+        s.clear()
+        assertTrue(s.searching)
+        s.exit()
         assertFalse(s.searching)
         assertNull(s.type)
         s.edit("x")
