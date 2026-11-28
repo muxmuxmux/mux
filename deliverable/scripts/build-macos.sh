@@ -17,12 +17,20 @@ MUX_MACOS_LIBSIGNAL_CACHE=${MUX_MACOS_LIBSIGNAL_CACHE:-"$HOME/Library/Caches/mux
 install_name_tool -id @rpath/libmost.dylib "$output/libmost.dylib"
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     -import-objc-header "$output/libmost.h" -L "$output" -lmost \
-    -Xlinker -rpath -Xlinker @executable_path -o "$output/mux-host" "$root/mac/Host.swift"
+    -Xlinker -rpath -Xlinker @executable_path -o "$output/mux-host" "$root/mac/Host.swift" \
+    "$root/mac/MacContactsSource.swift" "$root/mac/MacCalendarSource.swift" \
+    "$root/mac/MacMessagesSource.swift" "$root/mac/MacSystemSources.swift"
 
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     -o "$output/mux-auth" "$root/mac/CookieAuth.swift"
 
 (cd "$root/app" && ./gradlew --no-daemon --max-workers=2 -PmuxDesktopOnly :desktop:createDistributable)
+/usr/libexec/PlistBuddy -c 'Set :NSContactsUsageDescription Import your system contacts into mux when you enable Contacts.' "$app/Contents/Info.plist" ||
+    /usr/libexec/PlistBuddy -c 'Add :NSContactsUsageDescription string Import your system contacts into mux when you enable Contacts.' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :NSCalendarsUsageDescription Read your system calendars in mux when you enable Calendar.' "$app/Contents/Info.plist" ||
+    /usr/libexec/PlistBuddy -c 'Add :NSCalendarsUsageDescription string Read your system calendars in mux when you enable Calendar.' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :NSCalendarsFullAccessUsageDescription Read your system calendars in mux when you enable Calendar. Mux leaves editing to Calendar.' "$app/Contents/Info.plist" ||
+    /usr/libexec/PlistBuddy -c 'Add :NSCalendarsFullAccessUsageDescription string Read your system calendars in mux when you enable Calendar. Mux leaves editing to Calendar.' "$app/Contents/Info.plist"
 mkdir -p "$app/Contents/Library/LaunchAgents"
 cp "$output/mux-host" "$output/mux-auth" "$output/libmost.dylib" "$app/Contents/MacOS/"
 cp "$root/mac/io.most.desktop.host.plist" "$app/Contents/Library/LaunchAgents/"

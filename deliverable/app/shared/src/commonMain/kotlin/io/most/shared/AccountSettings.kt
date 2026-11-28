@@ -308,6 +308,9 @@ fun AccountSettingsScreen(
             if (net?.id == acc.network) {
                 NetworkSettingsSection(api, acc.network, onTelegramSetup)
             }
+            if (acc.network == "imessage") SystemSourcesHook.openMessages?.let { open ->
+                OutlinedButton(onClick = open) { Text("Open Messages") }
+            }
             if (acc.canRemove) {
                 Spacer(Modifier.height(16.dp))
                 HorizontalDivider()
@@ -351,7 +354,11 @@ fun AccountSettingsScreen(
                 confirmButton = {
                     TextButton(onClick = {
                         removeStep = 0
-                        act { api.removeAccount(acc.id); onBack() }
+                        act {
+                            SystemSourcesHook.stop?.invoke(acc.network)
+                            api.removeAccount(acc.id)
+                            onBack()
+                        }
                     }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                 },
                 dismissButton = { TextButton(onClick = { removeStep = 0 }) { Text("Keep it") } },

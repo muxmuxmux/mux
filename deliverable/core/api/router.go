@@ -522,6 +522,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleOTP(method, params); ok {
 			return result, err
 		}
+		if (method == "imessage.cursor" || method == "imessage.ingest") && c.cfg.MacHost {
+			c.macMessagesMu.Lock()
+			defer c.macMessagesMu.Unlock()
+			return c.handleMacMessages(method, params)
+		}
 		if strings.HasPrefix(method, "sms.") {
 			return c.handleAndroidSMS(method, params)
 		}

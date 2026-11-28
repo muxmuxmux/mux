@@ -72,7 +72,7 @@ type Result struct {
 // Phone numbers without a country code are read in region (the SIM's or locale's country).
 func Sync(ctx context.Context, o Options, region string, contacts []Contact) (*Result, error) {
 	st := o.Store
-	acc := &store.Account{ID: AccountID(o.Network), Kind: "contacts", Network: o.Network, RemoteName: "Phone contacts"}
+	acc := &store.Account{ID: AccountID(o.Network), Kind: "contacts", Network: o.Network, RemoteName: sourceName(o.Network)}
 	if err := st.UpsertAccount(ctx, acc); err != nil {
 		return nil, err
 	}
@@ -130,7 +130,7 @@ const (
 
 // SetState records a state the platform reports: access turned off, or a failed sync.
 func SetState(ctx context.Context, st *store.Store, network, state, msg string) error {
-	acc := &store.Account{ID: AccountID(network), Kind: "contacts", Network: network, RemoteName: "Phone contacts"}
+	acc := &store.Account{ID: AccountID(network), Kind: "contacts", Network: network, RemoteName: sourceName(network)}
 	if err := st.UpsertAccount(ctx, acc); err != nil {
 		return err
 	}
@@ -344,4 +344,11 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 		changed = true
 	}
 	return changed, nil
+}
+
+func sourceName(network string) string {
+	if network == "maccontacts" {
+		return "On this Mac"
+	}
+	return "Phone contacts"
 }

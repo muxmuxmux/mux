@@ -81,7 +81,10 @@ func (c *Core) calendarWorkspace(profileID string) (*calendarWorkspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	const network = devicecalendar.NetworkAndroid
+	network := devicecalendar.NetworkAndroid
+	if c.cfg.MacHost {
+		network = devicecalendar.NetworkMac
+	}
 	var calendars []devicecalendar.Calendar
 	if _, err := c.Store.SourceStateJSON(ctx, network, "calendars", &calendars); err != nil {
 		return nil, err
@@ -96,7 +99,7 @@ func (c *Core) calendarWorkspace(profileID string) (*calendarWorkspace, error) {
 		if v := profilePrefs["show/"+cal.ID]; v != "" {
 			shown = v == "on"
 		}
-		writable := cal.Access >= 500
+		writable := network == devicecalendar.NetworkAndroid && cal.Access >= 500
 		out.Calendars = append(out.Calendars, workspaceCalendar{Calendar: cal, AccountID: accountID, Shown: shown, Writable: writable})
 		if shown && writable && (out.DefaultID == "" || cal.ID == profilePrefs["default"]) {
 			out.DefaultID = cal.ID

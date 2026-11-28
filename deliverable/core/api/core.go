@@ -241,6 +241,7 @@ type Core struct {
 
 	// Broadcasts (broadcasts.go): the throttled sender of confirmed broadcasts.
 	broadcasts    *outbound.Runner
+	macMessagesMu sync.Mutex
 	smsMu         sync.Mutex // serializes device SMS imports, account removal and bridge overlap checks
 	broadcastWake chan struct{}
 	blastReviews  blastReviews

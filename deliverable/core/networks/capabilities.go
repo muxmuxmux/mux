@@ -107,6 +107,15 @@ var SteamCapabilities = Capabilities{
 // Source capabilities are declared separately from bridge registration and connector hooks.
 var sourceCapabilities = map[string]Capabilities{
 	"steam": SteamCapabilities,
+	"imessage": {
+		Broadcasts:          No("iMessage reads history from Messages"),
+		Requests:            No("the Messages store supplies local history"),
+		Wake:                No("the Mac host checks the local store"),
+		Directory:           No("local chats supply their own participants"),
+		LiveLocationReceive: No("the Mac source imports plain message content"),
+		LiveLocationSend:    No("sending stays in Messages"),
+		StartByEmail:        No("starting conversations stays in Messages"),
+	},
 	"androidsms": {
 		Broadcasts:          No("Phone SMS reads device history; send from the default SMS app"),
 		Requests:            No("the Android SMS provider holds sent and received messages"),

@@ -1,0 +1,87 @@
+import AppKit
+import Foundation
+
+final class MacSystemSources {
+    private lazy var contacts = MacContactsSource()
+    private lazy var calendar = MacCalendarSource()
+    private let messages = MacMessagesSource(database: FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Messages/chat.db"))
+    private let queue = DispatchQueue(label: "io.most.desktop.system-sources", qos: .utility)
+    private let core: (String, [String: Any]) throws -> Any
+    private var pendingPermission: Set<String> = []
+    private var cachedCalendar: [String: Any]?
+
+    init(core: @escaping (String, [String: Any]) throws -> Any) {
+        self.core = core
+    }
+
+    func run(_ source: String, request: Bool) -> String {
+        queue.sync {
+            if source == "imessage" {
+                do {
+                    var after = try number(core("imessage.cursor", [:]))
+                    // One timer tick can catch up several pages without monopolizing the helper.
+                    for _ in 0..<5 {
+                        let page = try messages.page(after: after)
+                        let next = try number(core("imessage.ingest", page))
+                        if next == after { return "ready" }
+                        after = next
+                    }
+                    return "catching_up"
+                } catch MacSourceError.denied {
+                    return "denied"
+                } catch {
+                    return "error"
+                }
+            }
+            guard source == "maccontacts" || source == "maccalendar" else { return "error" }
+            let isContacts = source == "maccontacts"
+            let method = isContacts ? "contacts" : "calendar"
+            let access = isContacts ? contacts.access() : calendar.access()
+            if access == "needs_access" && request && pendingPermission.insert(source).inserted {
+                DispatchQueue.main.async { [self] in
+                    let completed: (String) -> Void = { [self] _ in
+                        queue.async { [self] in _ = pendingPermission.remove(source) }
+                    }
+                    if isContacts { contacts.requestAccess(completion: completed) }
+                    else { calendar.requestAccess(completion: completed) }
+                }
+            }
+            if access != "ready" {
+                if !isContacts { cachedCalendar = nil }
+                if access == "denied" {
+                    _ = try? core(method + ".device_state", ["network": source, "state": "off"])
+                }
+                return pendingPermission.contains(source) ? "waiting" : access
+            }
+            do {
+                let snapshot = try isContacts ? contacts.snapshot() : calendar.snapshot(now: Date())
+                _ = try core(method + ".device_sync", snapshot)
+                if !isContacts { cachedCalendar = snapshot }
+                return "ready"
+            } catch {
+                _ = try? core(method + ".device_state", [
+                    "network": source, "state": "error", "message": "Could not complete the Mac source read",
+                ])
+                return "error"
+            }
+        }
+    }
+
+    func calendarOccurrences(ids: Set<String>, start: Int64, end: Int64) throws -> [[String: Any]] {
+        try queue.sync {
+            guard calendar.access() == "ready", let cachedCalendar,
+                  let instances = cachedCalendar["instances"] as? [[String: Any]] else { throw MacSourceError.denied }
+            return instances.filter { row in
+                guard let id = row["calendar_id"] as? String, ids.contains(id),
+                      let begin = row["begin"] as? NSNumber, let finish = row["end"] as? NSNumber else { return false }
+                return begin.int64Value < end && max(begin.int64Value + 1, finish.int64Value) > start
+            }
+        }
+    }
+
+    private func number(_ result: Any) throws -> Int64 {
+        guard let value = result as? NSNumber else { throw MacSourceError.provider }
+        return value.int64Value
+    }
+}
