@@ -429,8 +429,8 @@ list) is narrowed to the space beside it.
   Organizations, repositories and guilds stay with their parent account.
 - A group is one tile with its own glyph (a handset, a speech bubble, two people, an envelope,
   GitHub's mark, radio waves, a plane, a tag) and the summed count of its members. Its tile is the
-  group's **header**, drawn to stand out from the entries around it: a little extra space above it,
-  the group's name under the tile in a heavier weight than an account's tag, and a small chevron on
+  group's **header**. It has extra space above and below, the group's name under the tile in a
+  heavier weight than an account's tag, and a small chevron on
   the tile's lower corner that points down while the group is folded and up while it is expanded.
 - **Tapping a folded group** expands it and filters the hub to everything in it (all email
   accounts, every chat network). **Tapping an expanded group** folds it again. Folding never
@@ -441,9 +441,10 @@ list) is narrowed to the space beside it.
   A group whose member is selected is always shown expanded, so Back from a member to its group
   keeps it open. Expanding and folding animate briefly, and happen at once with reduced motion.
 - An expanded group reads as one unit: its header and its members share a softly tinted container
-  with rounded corners and a thin outline, and its members are visually secondary: smaller tiles
-  (32 dp, with a smaller glyph and tag), set in slightly from the header, along a thin guide line
-  on the container's left that runs down past the last member. A folded group is just its header.
+  with rounded corners, a thin outline and extra vertical padding. All glyphs share the header's
+  center line in both rail widths, and the guide line runs beside the members in the left margin.
+  The member tiles are 40 dp with 20 dp glyphs. Other rail tiles are 48 dp with 25 dp glyphs.
+  A folded group is just its header.
 - Which groups are expanded is a global preference (`hub.rail_expanded`, see
   [data-model.md](data-model.md#preferences)) and survives restarts, like the rail's open state.
 - Filtered to Deliveries or Travel, the hub lists trips in place of the items they gather and the

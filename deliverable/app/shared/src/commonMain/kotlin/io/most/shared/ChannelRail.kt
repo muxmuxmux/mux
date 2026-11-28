@@ -328,7 +328,7 @@ val RailGap = 8.dp
 private val RailTile = 48.dp
 
 /** Artwork inside the full hit targets and selection tiles. */
-internal fun railGlyphSize(small: Boolean = false): Int = if (small) 22 else 27
+internal fun railGlyphSize(small: Boolean = false): Int = if (small) 20 else 25
 
 /** The channel rail's width: a tile with [RailGap] on each side (views.md "Channel rail"). */
 val RailWidth = RailTile + RailGap * 2
@@ -411,7 +411,7 @@ fun ChannelRail(
         RailEntry(c.label, c.network.ifBlank { null }, selected?.key == c.key, unread(c), color = c.color,
             icon = railChannelIcon(c), tag = c.tag ?: c.labelId?.let { c.label.take(RailTagLength).trimEnd() },
             modifier = modifier, onLongClick = enterEdit, eye = eyeKey?.let(::eye), rotation = wiggle,
-            enabled = !editing, editing = editing, small = member, slot = if (member) RailMemberSlot else RailWidth,
+            enabled = !editing, editing = editing, small = member, slot = if (member) RailGroupSlot else RailWidth,
             dim = editing && (layout.isHidden(c.key) || hiddenByParent), drag = drag) { onPick(c) }
     }
     Column(
@@ -471,11 +471,11 @@ fun ChannelRail(
                     }
                 } else {
                     val shown = key in openKeys
-                    RailGroupBox(shown, reduced, mod.padding(top = if (key == networkKeys.first()) 0.dp else RailGroupSpace)) {
+                    RailGroupBox(shown, reduced, mod.padding(vertical = RailGroupSpace)) {
                         RailEntry(g.entry.label, null, selected?.key == g.entry.key, if (g.grouped) unread(g.entry) else 0,
                             icon = railGroupIcon(g.group), tag = g.entry.label, onLongClick = enterEdit,
                             eye = eye(key), rotation = wiggle, header = shown.takeIf { g.grouped }, enabled = g.grouped,
-                            slot = RailTile + RailGap, editing = editing, dim = editing && (groupHidden || !g.grouped),
+                            slot = RailGroupSlot, editing = editing, dim = editing && (groupHidden || !g.grouped),
                             drag = drag, grouping = grouping(g)) {
                             val tap = tapRailGroup(g, expanded, selected, sections.groups, editing)
                             onExpanded(tap.expanded)
@@ -523,14 +523,15 @@ fun ChannelRail(
     }
 }
 
-/** The extra space above a group's header, on top of the rail's gap (views.md "Channel rail"). */
+/** The extra space above and below a group, in addition to the rail's gap. */
 private val RailGroupSpace = 4.dp
 
 /** A member's tile inside an expanded group: smaller than a header's (views.md "Channel rail"). */
 private val RailMemberTile = 40.dp
 
-/** The width a member's tile is centred in: the group's container less the guide line's indent. */
-private val RailMemberSlot = RailTile + RailGap - 6.dp
+/** The shared icon column for a group's header and its members. */
+private val RailGroupInset = RailGap / 2
+private val RailGroupSlot = RailWidth - RailGroupInset * 2
 
 /**
  * A group on the rail (views.md "Channel rail"): while [open], its header and members share a softly
@@ -543,26 +544,25 @@ private fun RailGroupBox(open: Boolean, reduced: Boolean, modifier: Modifier, co
     val shape = RoundedCornerShape(16.dp)
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier.padding(horizontal = RailGap / 2).fillMaxWidth()
+        modifier.padding(horizontal = RailGroupInset).fillMaxWidth()
             .background(colors.primary.copy(alpha = 0.07f * t), shape)
             .border(1.dp, colors.outlineVariant.copy(alpha = t), shape)
-            .padding(vertical = (RailGap / 2) * t),
+            .padding(vertical = RailGap * t),
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content,
     )
 }
 
-/** An expanded group's members: set in slightly, along a thin guide line on the left. */
+/** An expanded group's members share the header's center line, with the guide in the margin. */
 @Composable
 private fun RailGroupMembers(content: @Composable () -> Unit) {
     val line = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     Box(
-        Modifier.padding(top = RailGap / 2).fillMaxWidth()
+        Modifier.padding(top = RailGap).fillMaxWidth()
             .drawBehind {
                 val x = 4.dp.toPx()
                 drawLine(line, Offset(x, 2.dp.toPx()), Offset(x, size.height - 2.dp.toPx()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-            }
-            .padding(start = 6.dp),
+            },
         contentAlignment = Alignment.TopCenter,
     ) { content() }
 }
