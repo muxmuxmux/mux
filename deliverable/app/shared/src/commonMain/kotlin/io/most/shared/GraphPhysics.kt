@@ -19,6 +19,8 @@ enum class ForceKnob(val key: String, val label: String, val min: Float, val max
     Radius("radius", "Avatar size", 12f, 48f, { it.radius }, { p, v -> p.copy(radius = v) }),
     Link("link", "Link distance", 30f, 200f, { it.linkLength }, { p, v -> p.copy(linkLength = v) }),
     Connection("strength", "Connection strength", 0f, 3f, { it.connection }, { p, v -> p.copy(connection = v) }),
+    LinkStrength("link_multiplier", "Link strength multiplier", 0f, 3f,
+        { it.linkStrengthMultiplier }, { p, v -> p.copy(linkStrengthMultiplier = v) }),
     Charge("charge", "Repulsion (magnetism)", 100f, 6000f, { it.charge }, { p, v -> p.copy(charge = v) }),
     Gravity("gravity", "Gravity (centre pull)", 0f, 0.15f, { it.gravity }, { p, v -> p.copy(gravity = v) }),
     Cluster("cluster", "Cluster pull", 0f, 0.15f, { it.clusterPull }, { p, v -> p.copy(clusterPull = v) }),
@@ -75,6 +77,7 @@ data class ForceOverrides(
 /** A knob's value as shown beside its slider. */
 fun ForceKnob.format(v: Float): String = when (this) {
     ForceKnob.Gravity, ForceKnob.Cluster, ForceKnob.Cooling -> ((v * 1000).toInt() / 1000.0).toString()
+    ForceKnob.LinkStrength -> "${(v * 100).roundToInt() / 100.0}×"
     ForceKnob.Friction, ForceKnob.Connection -> ((v * 100).toInt() / 100.0).toString()
     else -> v.toInt().toString()
 }

@@ -81,6 +81,7 @@ class ForceGraphTest {
         assertNotEquals(key.fingerprint, key.copy(profile = "profile-b").fingerprint)
         assertNotEquals(key.fingerprint, key.copy(links = links.map { it.copy(weight = 2f) }).fingerprint)
         assertNotEquals(key.fingerprint, key.copy(params = key.params.copy(radius = 75f)).fingerprint)
+        assertNotEquals(key.fingerprint, key.copy(params = key.params.copy(linkStrengthMultiplier = 1.5f)).fingerprint)
     }
 
     private fun dist(s: ForceSim, a: Long, b: Long): Float {

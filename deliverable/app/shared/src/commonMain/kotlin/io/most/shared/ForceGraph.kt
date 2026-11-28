@@ -83,6 +83,7 @@ data class ForceParams(
     val connection: Float = DefaultConnection,
     /** The You node's links' share of a link's usual stiffness (graph.md "Show me"). */
     val meAttraction: Float = MeAttraction,
+    val linkStrengthMultiplier: Float = DefaultLinkStrengthMultiplier,
 ) {
     /** Steps from a fresh start until the picture stops. */
     val settleTicks: Int get() = kotlin.math.ceil(kotlin.math.ln(ForceSim.AlphaMin.toDouble()) / kotlin.math.ln(1.0 - cooling)).toInt()
@@ -90,6 +91,7 @@ data class ForceParams(
     companion object {
         /** The automatic connection strength used by profile graphs (graph.md "Sizing"). */
         const val DefaultConnection = 1f
+        const val DefaultLinkStrengthMultiplier = 1f
 
         /** The main Graph page's automatic values, shared by its drawing and Advanced sliders. */
         fun forNetwork(n: Int): ForceParams = auto(n).copy(
@@ -286,19 +288,20 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
             val dx = x[b] + vx[b] - x[a] - vx[a]
             val dy = y[b] + vy[b] - y[a] - vy[a]
             val d = sqrt(dx * dx + dy * dy).coerceAtLeast(0.01f)
-            val rest = p.linkLength * spacing * springRest(linkS[k], p.connection)
+            val rest = p.linkLength * spacing * springRest(linkS[k], p.connection, p.linkStrengthMultiplier)
+            val stiffness = springStiffness(linkS[k], p.connection, p.linkStrengthMultiplier)
             val f: Float
             val bias: Float
             if (linkMine[k]) {
                 // The user's links pull softly, as a person's link would with their own links,
                 // and move the user little: they are linked to almost everyone.
                 val other = if (a == meIndex) b else a
-                f = (d - rest) / d * alpha * springStiffness(linkS[k], p.connection) * p.meAttraction / degree[other].coerceAtLeast(1)
+                f = (d - rest) / d * alpha * stiffness * p.meAttraction / degree[other].coerceAtLeast(1)
                 val da = if (a == meIndex) meDegree else degree[a] + 1
                 val db = if (b == meIndex) meDegree else degree[b] + 1
                 bias = da.toFloat() / (da + db)
             } else {
-                f = (d - rest) / d * alpha * springStiffness(linkS[k], p.connection) / min(degree[a], degree[b]).coerceAtLeast(1)
+                f = (d - rest) / d * alpha * stiffness / min(degree[a], degree[b]).coerceAtLeast(1)
                 bias = degree[a].toFloat() / (degree[a] + degree[b])
             }
             vx[b] -= dx * f * bias; vy[b] -= dy * f * bias
@@ -746,14 +749,14 @@ fun linkStrengths(weights: FloatArray): FloatArray {
 }
 
 /**
- * A link's rest length as a share of the base length, for strength [s] (0..1) and the Connection
- * strength factor [k]: 1 − k·0.25·(2s − 1), kept between [MinRest] and [MaxRest]. At k = 0 every link
- * is the base length; a stronger link is shorter, a weaker one longer.
+ * The spring's length and stiffness use [s], the link's rank, scaled by [multiplier] after
+ * ranking. [k] controls how the scaled strength affects the spring.
  */
-fun springRest(s: Float, k: Float): Float = (1f - k * 0.25f * (2f * s.coerceIn(0f, 1f) - 1f)).coerceIn(MinRest, MaxRest)
+fun springRest(s: Float, k: Float, multiplier: Float = ForceParams.DefaultLinkStrengthMultiplier): Float =
+    (1f - k * 0.25f * (2f * (multiplier * s.coerceIn(0f, 1f)) - 1f)).coerceIn(MinRest, MaxRest)
 
-/** A link's spring stiffness for strength [s] and factor [k]: 0.25 × (1 + k·s), at most [MaxStiffness]. */
-fun springStiffness(s: Float, k: Float): Float = (BaseStiffness * (1f + k.coerceAtLeast(0f) * s.coerceIn(0f, 1f))).coerceAtMost(MaxStiffness)
+fun springStiffness(s: Float, k: Float, multiplier: Float = ForceParams.DefaultLinkStrengthMultiplier): Float =
+    (BaseStiffness * (1f + k.coerceAtLeast(0f) * (multiplier * s.coerceIn(0f, 1f)))).coerceAtMost(MaxStiffness)
 
 /**
  * The You node's links pull with this share of a link's usual stiffness (graph.md "Show me"), so
@@ -1080,7 +1083,9 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             // The user's links (Show me) are fainter than any other: they reach almost everyone.
             var c = if (sim.linkMine[k]) lineColour.copy(alpha = 0.1f)
                 else if (same) forceGroupColour(na.group).copy(alpha = 0.45f) else lineColour.copy(alpha = 0.18f)
-            var width = (1f + 3.5f * sim.linkW[k]) * scale.coerceIn(0.5f, 1.5f)
+            val emphasis = (sim.linkS[k] + sim.linkW[k]) * 0.5f
+            c = c.copy(alpha = c.alpha * (0.65f + 0.35f * emphasis))
+            var width = (1f + 3.5f * emphasis) * scale.coerceIn(0.5f, 1.5f)
             if (mine) { c = ringColour(sim.nodes[sim.indexOf(highlightId!!)], lineColour).copy(alpha = 0.95f); width *= 2.2f }
             else if (circleEdge) { c = forceGroupColour(na.group).copy(alpha = 0.95f); width *= 2.2f }
             else if (selecting) c = c.copy(alpha = c.alpha * 0.2f)

@@ -50,6 +50,54 @@ class ConnectionStrengthTest {
     }
 
     @Test
+    fun multiplierScalesRankBeforeTheSpringIsBounded() {
+        val connection = 0.2f
+        assertEquals(springRest(0.5f, connection), springRest(0.5f, connection, 1f))
+        assertEquals(springStiffness(0.5f, connection), springStiffness(0.5f, connection, 1f))
+        assertEquals(springRest(1f, connection), springRest(0.5f, connection, 2f))
+        assertEquals(springStiffness(1f, connection), springStiffness(0.5f, connection, 2f))
+        assertTrue(springRest(1f, connection, 2f) < springRest(1f, connection))
+        assertTrue(springStiffness(1f, connection, 2f) > springStiffness(1f, connection))
+        assertEquals(springRest(0f, connection, 0f), springRest(1f, connection, 0f))
+        assertEquals(BaseStiffness, springStiffness(1f, connection, 0f))
+        assertEquals(MinRest, springRest(1f, 3f, 3f))
+        assertEquals(MaxStiffness, springStiffness(1f, 3f, 3f))
+    }
+
+    @Test
+    fun multiplierReachesTheExistingSimulation() {
+        val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"), ForceNode(3, "C"))
+        val links = listOf(ForceLink(1, 2, 0.5f), ForceLink(1, 3, 4f))
+        val auto = ForceParams.forNetwork(nodes.size)
+        val original = ForceSim(nodes, links, params = auto)
+        val adjusted = ForceSim(nodes, links, params = auto)
+        assertTrue(adjusted.applyParams(auto.copy(linkStrengthMultiplier = 2f)))
+        original.tick()
+        adjusted.tick()
+        assertTrue(!original.x.contentEquals(adjusted.x) || !original.y.contentEquals(adjusted.y))
+        assertTrue(original.linkS.contentEquals(adjusted.linkS))
+        assertTrue(original.linkW.contentEquals(adjusted.linkW))
+        assertTrue(original.linkA.contentEquals(adjusted.linkA))
+        assertTrue(original.linkB.contentEquals(adjusted.linkB))
+    }
+
+    @Test
+    fun multiplierPersistsAndResetsIndependently() {
+        val auto = ForceParams.forNetwork(100)
+        val legacy = ForceOverrides.decode("strength=0.8;spacing=1.5")
+        assertEquals(1f, legacy.applyTo(auto).linkStrengthMultiplier)
+        val changed = legacy.with(ForceKnob.LinkStrength, 2.5f)
+        assertEquals("2.5×", ForceKnob.LinkStrength.format(changed.applyTo(auto).linkStrengthMultiplier))
+        assertEquals(changed, ForceOverrides.decode(changed.encode()))
+        assertEquals(0.8f, changed.applyTo(auto).connection)
+        assertEquals(1.5f, changed.effectiveSpacing)
+        assertEquals(3f, ForceOverrides.decode("link_multiplier=4.0").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(0f, ForceOverrides.decode("link_multiplier=-1.0").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(1f, ForceOverrides.decode("link_multiplier=NaN").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(auto, ForceOverrides().applyTo(auto))
+    }
+
+    @Test
     fun sliderKeptInPrefs() {
         val auto = ForceParams.auto(100)
         assertEquals(ForceParams.DefaultConnection, auto.connection)
