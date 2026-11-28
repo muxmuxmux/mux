@@ -844,9 +844,9 @@ intent and sends nothing anywhere itself.
 
 The **Graph** page draws people and their [connections](#connections) as one live picture.
 
-- **What is on it.** The default includes people with no links and links with positive strengths
-  below 1. The picture starts with up to 5,000 of the most connected people and the links among
-  them. When the cap hides people, a subdued yellow warning with a triangle floats at the bottom
+- **What is on it.** The picture starts with up to 5,000 of the most connected people and their
+  positive links, including links with strengths below 1. Use **Show people with no links** to
+  include people without a qualifying link. When the cap hides people, a subdued yellow warning with a triangle floats at the bottom
   center of the available graph. It shows how many of the eligible people are drawn after the
   current filters. **Dismiss** hides the warning. **Show all** removes the cap for this view.
   Imported LinkedIn connections appear under **LinkedIn** when people with no links are shown.
@@ -855,7 +855,7 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   A person is their picture in a ring of their circle's
   colour, sized by [Sizing](#sizing): the more connected are up to 1.3 times larger, a selected
   person 1.5 times; a person with no picture shows their initial. Links within a circle take the circle's colour, links across
-  circles are faint grey, and a stronger link is thicker. Zoomed out, names sit near the visible
+  circles are faint grey, and a stronger link is thicker and more opaque. Zoomed out, names sit near the visible
   circles, using each circle's existing name and colour. Labels avoid covering one another and
   yield when space is tight. As the user zooms in, names show under people, the most connected
   first (from a zoom of 0.45) and everyone's by a zoom of 0.8. A soft halo keeps names legible
