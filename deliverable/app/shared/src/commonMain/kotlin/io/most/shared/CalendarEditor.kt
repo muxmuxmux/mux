@@ -314,7 +314,7 @@ internal fun CalendarEditor(
         mutableStateOf(CalendarAudienceChoice())
     }
     var selectingPeople by rememberSaveable { mutableStateOf(false) }
-    var editingAddress by remember { mutableStateOf<String?>(null) }
+    var choosingDestination by rememberSaveable { mutableStateOf<String?>(null) }
     val guestAccess by produceState<CalendarGuestAccess?>(edit?.guestAccess, calendar, edit) {
         value = edit?.guestAccess
         if (calendar != null && edit == null) value = try {
@@ -588,17 +588,19 @@ internal fun CalendarEditor(
                             guests = guests.filterNot { it.email.equals(address, ignoreCase = true) }
                             choice = choice.removingEmail(address)
                             reviewedInline = null
-                        }) else null, onEmail = null)
+                        }) else null, onDestination = null)
                 }
                 for (row in resolvedRows) {
+                    val override = row.key in choice.emailOverrides || row.key in choice.chatOverrides
+                    val canChoose = !saving && row.key.isNotBlank() && (override ||
+                        canInvite && (row.personId > 0 || row.staleChoice || row.availableEmails.size > 1) ||
+                        canSendNotices && row.availableChats.isNotEmpty())
                     CalendarAudienceLine(api, row, onRemove = if (!saving) ({
                         guests = guests.filterNot { it.email.equals(row.address, ignoreCase = true) }
                         choice = choice.excluding(row)
                         reviewedInline = null
                         message = ""
-                    }) else null, onEmail = if (!saving && canInvite && (row.unresolved || row.chat != null)) ({
-                        editingAddress = row.key
-                    }) else null)
+                    }) else null, onDestination = if (canChoose) ({ choosingDestination = row.key }) else null)
                 }
                 if (request != null && visibleAudience == null && display?.error != true) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (display?.error == true) TextButton(onClick = { retryAudience++ }, enabled = !saving) { Text("Retry guest lookup") }
@@ -624,13 +626,20 @@ internal fun CalendarEditor(
         confirmButton = { TextButton(onClick = onDismiss) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
     )
-    visibleAudience?.rows?.firstOrNull { it.key == editingAddress }?.let { row ->
-        CalendarAudienceEmail(row, organizer, onAddress = { address ->
-            choice = choice.usingManualEmail(row, address)
+    visibleAudience?.rows?.firstOrNull { it.key == choosingDestination }?.let { row ->
+        fun use(next: CalendarAudienceChoice) {
+            choice = next
             reviewedInline = null
             message = ""
-            editingAddress = null
-        }, onDismiss = { editingAddress = null })
+            choosingDestination = null
+        }
+        CalendarAudienceDestinationPicker(row, organizer, canInvite, canSendNotices,
+            hasOverride = row.key in choice.emailOverrides || row.key in choice.chatOverrides,
+            onKnownEmail = { use(choice.usingKnownEmail(row, it)) },
+            onChat = { use(choice.usingChat(row, it)) },
+            onManualEmail = { use(choice.usingManualEmail(row, it)) },
+            onReset = { use(choice.clearingDestination(row.key)) },
+            onDismiss = { choosingDestination = null })
     }
     when (input) {
         CalendarInput.StartDate -> CalendarEditorDate(dayStart, onDismiss = { input = null }) { next ->
