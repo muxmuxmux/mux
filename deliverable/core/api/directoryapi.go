@@ -40,8 +40,9 @@ func (c *Core) live() *directory.Live {
 	defer c.dir.mu.Unlock()
 	if c.dir.live == nil {
 		c.dir.live = &directory.Live{
-			Store: c.Store,
-			Fold:  people.Fold,
+			Store:   c.Store,
+			Context: c.ctx,
+			Fold:    people.Fold,
 			HasLocalAvatar: func(uri string) bool {
 				return c.blobs != nil && c.blobs.HasLocalAvatar(uri)
 			},

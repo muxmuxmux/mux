@@ -70,7 +70,9 @@ The API answers at least these queries:
 - people search (see [directory.md](directory.md#people-search)): one request returns the local
   Chats, People and Messages sections at once with a search ID; live network results arrive as
   events per network and account (results, or limited, or error), and the UI cancels a search when
-  its query changes. A separate request runs the explicit "Search <network> for …" tap. For hub
+  its query changes. The same `search.results` event can update a completed account's results with
+  temporary `avatar_preview` JPEG bytes encoded as base64 for the same search ID and query. A
+  separate request runs the explicit "Search <network> for …" tap. For hub
   search the same request also returns the one ranked list (see [views.md](views.md#hub-search)):
   each result has its kind (person, chat or message), its score, its content type (message, photo, video,
   file, audio, location, link, event or call) and, for a person, the reason it matched. It takes
