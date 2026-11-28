@@ -533,6 +533,26 @@ event.
 
 Every change these actions cause reaches the UI as events, like any other change.
 
+## Compare people
+
+`people.compare` takes `{person_ids:[integer],profile_id:string}` with at least two
+distinct people and an explicit active profile. Everything is accepted while it is
+active. An unavailable person or a different profile makes the request fail. The response is read-only and contains:
+
+- `people`, in selection order, with `id`, `name`, optional `photo` and scoped typed
+  `details`.
+- `direct_links` with `a`, `b` and `kinds` (`kind`, `count`, `evidence`).
+- `mutual_people` with `person`, `selected_ids` and supporting `links`.
+- `shared_groups` with `conversation_id`, `title`, `network`, `selected_ids`,
+  `current_ids` and `observed_ids`.
+- `shared_details` with `kind`, `value`, `selected_ids` and `matches` containing
+  each `person_id` and its typed `sources` (`source`, `network`, optional `label`).
+- `places` with `person_id` and `places` in the person Map place shape.
+
+Membership and matching IDs are distinct selected people. Compare restricts each evidence
+source to the requested profile before constructing links or returning values. It does
+not fetch provider data.
+
 ## The `ingest` API
 
 Native platform code that is not part of the Go core (the macOS Swift helper and Android Kotlin

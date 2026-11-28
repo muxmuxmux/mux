@@ -1,0 +1,456 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"most/core/graph"
+	"most/core/graph/geo"
+	"most/core/store"
+)
+
+type comparePeopleParams struct {
+	PersonIDs []int64 `json:"person_ids"`
+	ProfileID string  `json:"profile_id"`
+}
+
+type compareSource struct {
+	Source  string `json:"source"`
+	Network string `json:"network"`
+	Label   string `json:"label,omitempty"`
+}
+
+type compareDetail struct {
+	Kind    string          `json:"kind"`
+	Value   string          `json:"value"`
+	Sources []compareSource `json:"sources"`
+}
+
+type comparePerson struct {
+	ID      int64           `json:"id"`
+	Name    string          `json:"name"`
+	Details []compareDetail `json:"details,omitempty"`
+}
+
+type compareLinkKind struct {
+	Kind     string   `json:"kind"`
+	Count    int      `json:"count"`
+	Evidence []string `json:"evidence"`
+}
+
+type compareLink struct {
+	A     int64             `json:"a"`
+	B     int64             `json:"b"`
+	Kinds []compareLinkKind `json:"kinds"`
+}
+
+type compareMutual struct {
+	Person      comparePerson `json:"person"`
+	SelectedIDs []int64       `json:"selected_ids"`
+	Links       []compareLink `json:"links"`
+}
+
+type compareGroup struct {
+	ConversationID int64   `json:"conversation_id"`
+	Title          string  `json:"title"`
+	Network        string  `json:"network"`
+	SelectedIDs    []int64 `json:"selected_ids"`
+	CurrentIDs     []int64 `json:"current_ids"`
+	ObservedIDs    []int64 `json:"observed_ids"`
+}
+
+type compareMatch struct {
+	PersonID int64           `json:"person_id"`
+	Sources  []compareSource `json:"sources"`
+}
+
+type compareSharedDetail struct {
+	Kind        string         `json:"kind"`
+	Value       string         `json:"value"`
+	SelectedIDs []int64        `json:"selected_ids"`
+	Matches     []compareMatch `json:"matches"`
+}
+
+type comparePlaces struct {
+	PersonID int64                  `json:"person_id"`
+	Places   []graph.PersonMapPlace `json:"places"`
+}
+
+type comparePeopleResult struct {
+	People        []comparePerson       `json:"people"`
+	DirectLinks   []compareLink         `json:"direct_links"`
+	MutualPeople  []compareMutual       `json:"mutual_people"`
+	SharedGroups  []compareGroup        `json:"shared_groups"`
+	SharedDetails []compareSharedDetail `json:"shared_details"`
+	Places        []comparePlaces       `json:"places"`
+}
+
+var errCompareProfile = errors.New("the active profile changed")
+var errComparePerson = errors.New("a selected person is unavailable in the active profile")
+
+func (c *Core) checkCompareProfile(ctx context.Context, profile string) error {
+	prefs, err := c.reads.Prefs(ctx, "")
+	if err != nil {
+		return err
+	}
+	active := prefs["profile.active"]
+	if active == "" {
+		active = store.GlobalProfile
+	}
+	if profile != active {
+		return errCompareProfile
+	}
+	if profile == store.EverythingProfile || profile == store.GlobalProfile {
+		return nil
+	}
+	p, err := c.reads.GetProfile(ctx, profile)
+	if err == nil && p == nil {
+		return errCompareProfile
+	}
+	return err
+}
+
+func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*comparePeopleResult, error) {
+	if err := c.checkCompareProfile(ctx, p.ProfileID); err != nil {
+		return nil, err
+	}
+	selected := make(map[int64]bool, len(p.PersonIDs))
+	for _, id := range p.PersonIDs {
+		if id <= 0 || selected[id] {
+			return nil, errors.New("select two or more distinct people")
+		}
+		selected[id] = true
+	}
+	if len(selected) < 2 {
+		return nil, errors.New("select two or more distinct people")
+	}
+
+	scope, err := c.newChatSelectionScope(p.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	graphOn := c.graph != nil && c.graph.On()
+	known, err := c.reads.GraphKnownPeople(ctx, p.ProfileID, graphOn && c.graph.SourceOn(ctx, graph.SourceGitHub))
+	if err != nil {
+		return nil, err
+	}
+	if c.graph != nil && c.graph.State() != graph.StateOff {
+		excluded, err := c.graph.DiscoveryExclusions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for id := range excluded {
+			delete(known, id)
+		}
+		hidden, err := c.graph.HiddenPeople(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, person := range hidden {
+			delete(known, person.PersonID)
+		}
+	} else {
+		excluded, err := c.reads.DiscoveryCandidates(ctx, c.now())
+		if err != nil {
+			return nil, err
+		}
+		for id := range excluded {
+			delete(known, id)
+		}
+	}
+	out := &comparePeopleResult{
+		People: []comparePerson{}, DirectLinks: []compareLink{}, MutualPeople: []compareMutual{},
+		SharedGroups: []compareGroup{}, SharedDetails: []compareSharedDetail{}, Places: []comparePlaces{},
+	}
+	for _, id := range p.PersonIDs {
+		if !known[id] {
+			return nil, errComparePerson
+		}
+		person, err := c.compareContact(ctx, p.ProfileID, scope, id)
+		if err != nil {
+			return nil, err
+		}
+		out.People = append(out.People, person)
+		out.Places = append(out.Places, comparePlaces{id, comparePersonPlaces(person)})
+	}
+	out.SharedDetails = compareCommonDetails(out.People)
+
+	evidence, err := c.compareConversationEvidence(ctx, scope, p.PersonIDs)
+	if err != nil {
+		return nil, err
+	}
+	links := compareLinkSet{}
+	for _, record := range evidence {
+		ids := make([]int64, 0, len(record.members))
+		group := compareGroup{record.id, record.title, record.network, []int64{}, []int64{}, []int64{}}
+		for _, id := range p.PersonIDs {
+			current, member := record.members[id]
+			if !member {
+				continue
+			}
+			group.SelectedIDs = append(group.SelectedIDs, id)
+			if current {
+				group.CurrentIDs = append(group.CurrentIDs, id)
+			} else {
+				group.ObservedIDs = append(group.ObservedIDs, id)
+			}
+		}
+		if (record.kind == graph.EdgeGroup || record.kind == "email_group") && len(group.SelectedIDs) > 1 {
+			out.SharedGroups = append(out.SharedGroups, group)
+		}
+		if record.kind == "email_group" {
+			continue // Email links cite the exact item rather than everyone in the thread.
+		}
+		for id := range record.members {
+			if known[id] {
+				ids = append(ids, id)
+			}
+		}
+		for _, a := range group.SelectedIDs {
+			for _, b := range ids {
+				if a != b && (!selected[b] || a < b) {
+					links.add(a, b, record.kind, record.title)
+				}
+			}
+		}
+	}
+	if graphOn {
+		manual, err := c.graph.ManualConnections(ctx, p.ProfileID)
+		if err != nil {
+			return nil, err
+		}
+		for _, link := range manual {
+			a, b := link.A.ID, link.B.ID
+			if known[a] && known[b] && (selected[a] || selected[b]) {
+				links.add(a, b, graph.SourceManualConnection, link.Label)
+			}
+		}
+	}
+	for _, detail := range out.SharedDetails {
+		if detail.Kind == "company" {
+			for i, a := range detail.SelectedIDs {
+				for _, b := range detail.SelectedIDs[i+1:] {
+					links.add(a, b, graph.EdgeOrg, detail.Value)
+				}
+			}
+		}
+	}
+	if err := c.finishCompareLinks(ctx, p, scope, selected, out, links); err != nil {
+		return nil, err
+	}
+	currentScope, err := c.newChatSelectionScope(p.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	if !maps.Equal(scope.accounts, currentScope.accounts) || !maps.Equal(scope.conversations, currentScope.conversations) {
+		return nil, errCompareProfile
+	}
+	if err := c.checkCompareProfile(ctx, p.ProfileID); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *Core) compareContact(ctx context.Context, profile string, scope newChatScope, id int64) (comparePerson, error) {
+	summaries, err := c.peopleReads.Summaries(ctx, []int64{id})
+	if err != nil {
+		return comparePerson{}, err
+	}
+	summary := summaries[id]
+	if summary == nil || summary.IsSelf {
+		return comparePerson{}, errComparePerson
+	}
+	identities := contactIdentitiesInAccounts(summary.Identities, scope.accounts, scope.all)
+	if len(identities) == 0 {
+		return comparePerson{}, errComparePerson
+	}
+	details, err := c.contactDetails(ctx, id, profile, identities)
+	if err != nil {
+		return comparePerson{}, err
+	}
+	// A cached identity header has no per-value account provenance. The typed reader
+	// supplies this for provider values. Device card fields and user corrections are local.
+	sharedIdentity := map[int64]bool{}
+	if !scope.all {
+		for _, identity := range identities {
+			if identity.Network == "androidcontacts" || identity.Network == "maccontacts" || identity.Network == "qrcontacts" {
+				continue
+			}
+			sharedIdentity[identity.ID] = slices.ContainsFunc(identity.Sources, func(src *store.IdentitySource) bool {
+				return !scope.account(strings.TrimPrefix(src.AccountID, "file-import/"))
+			})
+		}
+	}
+	person := comparePerson{ID: id, Name: "Unnamed contact", Details: []compareDetail{}}
+	for _, row := range details.Rows {
+		// Keep the value from an included source, as rows can group display variants.
+		visible := compareDetail{Kind: row.Kind, Sources: []compareSource{}}
+		for _, src := range row.Sources {
+			if src.accountID == "" && src.Network != "most" && sharedIdentity[src.IdentityID] {
+				continue
+			}
+			if visible.Value == "" {
+				visible.Value = src.Value
+			}
+			s := compareSource{Source: src.Collection, Network: src.Network, Label: src.Label}
+			if s.Source == "" {
+				s.Source = src.Network
+			}
+			if !slices.Contains(visible.Sources, s) {
+				visible.Sources = append(visible.Sources, s)
+			}
+		}
+		if visible.Value == "" {
+			continue
+		}
+		if row.Kind == "name" && person.Name == "Unnamed contact" {
+			person.Name = visible.Value
+		}
+		person.Details = append(person.Details, visible)
+	}
+	return person, nil
+}
+
+func compareCommonDetails(persons []comparePerson) []compareSharedDetail {
+	byValue := map[string]*compareSharedDetail{}
+	var order []string
+	for _, person := range persons {
+		for _, detail := range person.Details {
+			if detail.Kind == "custom" || detail.Kind == "note" {
+				continue
+			}
+			key := contactDetailKey(store.ContactDetailValue{Kind: detail.Kind, Value: detail.Value})
+			match := byValue[key]
+			if match == nil {
+				match = &compareSharedDetail{Kind: detail.Kind, Value: detail.Value}
+				byValue[key] = match
+				order = append(order, key)
+			}
+			if !slices.Contains(match.SelectedIDs, person.ID) {
+				match.SelectedIDs = append(match.SelectedIDs, person.ID)
+				match.Matches = append(match.Matches, compareMatch{person.ID, detail.Sources})
+			}
+		}
+	}
+	out := []compareSharedDetail{}
+	for _, key := range order {
+		if item := byValue[key]; len(item.SelectedIDs) > 1 {
+			out = append(out, *item)
+		}
+	}
+	return out
+}
+
+func comparePersonPlaces(person comparePerson) []graph.PersonMapPlace {
+	out := []graph.PersonMapPlace{}
+	seen := map[int]bool{}
+	for _, detail := range person.Details {
+		if detail.Kind != "city" && detail.Kind != "postal" {
+			continue
+		}
+		city, ok := geo.Locate(detail.Value)
+		if !ok || seen[city.ID] {
+			continue
+		}
+		seen[city.ID] = true
+		out = append(out, graph.PersonMapPlace{
+			ID: fmt.Sprintf("compare/%d/%d", person.ID, city.ID), Label: city.Name,
+			City: city.Name, Region: city.Region, Country: city.Country, Lat: city.Lat, Lon: city.Lon,
+			Precision: "city", Approximate: true, Source: detail.Sources[0].Network,
+			Evidence: detail.Value, Primary: len(out) == 0,
+		})
+	}
+	return out
+}
+
+type compareLinkKey struct{ a, b int64 }
+type compareLinkSet map[compareLinkKey]map[string]*compareLinkKind
+
+func (links compareLinkSet) add(a, b int64, kind, title string) {
+	key := compareLinkKey{min(a, b), max(a, b)}
+	if links[key] == nil {
+		links[key] = map[string]*compareLinkKind{}
+	}
+	value := links[key][kind]
+	if value == nil {
+		value = &compareLinkKind{Kind: kind, Evidence: []string{}}
+		links[key][kind] = value
+	}
+	value.Count++
+	if title != "" && !slices.Contains(value.Evidence, title) {
+		value.Evidence = append(value.Evidence, title)
+	}
+}
+
+func (c *Core) finishCompareLinks(ctx context.Context, p comparePeopleParams, scope newChatScope, selected map[int64]bool,
+	out *comparePeopleResult, links compareLinkSet) error {
+	mutuals := map[int64]map[int64]compareLink{}
+	for key, kinds := range links {
+		row := compareLink{A: key.a, B: key.b, Kinds: []compareLinkKind{}}
+		for _, kind := range kinds {
+			slices.Sort(kind.Evidence)
+			row.Kinds = append(row.Kinds, *kind)
+		}
+		slices.SortFunc(row.Kinds, func(a, b compareLinkKind) int { return strings.Compare(a.Kind, b.Kind) })
+		if selected[key.a] && selected[key.b] {
+			out.DirectLinks = append(out.DirectLinks, row)
+			continue
+		}
+		a, b := key.a, key.b
+		if !selected[a] {
+			a, b = b, a
+		}
+		if mutuals[b] == nil {
+			mutuals[b] = map[int64]compareLink{}
+		}
+		mutuals[b][a] = row
+	}
+	slices.SortFunc(out.DirectLinks, func(a, b compareLink) int {
+		if a.A == b.A {
+			return compareID(a.B, b.B)
+		}
+		return compareID(a.A, b.A)
+	})
+	for id, links := range mutuals {
+		if len(links) < 2 {
+			continue
+		}
+		person, err := c.compareContact(ctx, p.ProfileID, scope, id)
+		if errors.Is(err, errComparePerson) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		person.Details = nil
+		row := compareMutual{Person: person, SelectedIDs: []int64{}, Links: []compareLink{}}
+		for _, selectedID := range p.PersonIDs {
+			if link, exists := links[selectedID]; exists {
+				row.SelectedIDs = append(row.SelectedIDs, selectedID)
+				row.Links = append(row.Links, link)
+			}
+		}
+		out.MutualPeople = append(out.MutualPeople, row)
+	}
+	slices.SortFunc(out.MutualPeople, func(a, b compareMutual) int {
+		if len(a.SelectedIDs) != len(b.SelectedIDs) {
+			return len(b.SelectedIDs) - len(a.SelectedIDs)
+		}
+		return compareID(a.Person.ID, b.Person.ID)
+	})
+	return nil
+}
+
+func compareID(a, b int64) int {
+	if a == b {
+		return 0
+	}
+	if a < b {
+		return -1
+	}
+	return 1
+}

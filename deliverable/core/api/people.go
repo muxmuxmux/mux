@@ -361,6 +361,13 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	ctx := c.ctx
 	ok = true
 	switch method {
+	case "people.compare":
+		p, err := parse[comparePeopleParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		out, err := c.comparePeople(ctx, p)
+		return out, ok, err
 	case "person.details", "person.detail_save", "person.detail_remove", "person.detail_website_icon", "person.detail_email":
 		details, err := c.handleContactDetails(method, params)
 		return details, ok, err
