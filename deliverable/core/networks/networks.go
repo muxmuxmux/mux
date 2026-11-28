@@ -177,6 +177,9 @@ type Network struct {
 	// LiveLocation, when set, sends live locations (location-sharing.md "Sending"); only on the
 	// user's Share tap.
 	LiveLocation *LiveSender
+	// CanMentionUser checks local connector data needed to turn a joined ghost into a native
+	// mention. A nil hook means the connector needs only the joined ghost's ID.
+	CanMentionUser func(context.Context, bridgev2.NetworkAPI, networkid.UserID) bool
 	// InvitesAsRequests, when set, makes a room the user is only invited to a pending request that
 	// Requests accepts by joining and declines by leaving, such as a Google Chat space invitation
 	// (requests.md). The network must bridge the user's leave (AdjustBridge) for Decline to reach it.

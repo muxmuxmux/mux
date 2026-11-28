@@ -21,6 +21,15 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
+func TestSignalMentionRequiresACI(t *testing.T) {
+	ctx := context.Background()
+	const peer = "18d674f6-d641-4c87-80bd-741053584749"
+	if !signalCanMentionUser(ctx, nil, peer) || signalCanMentionUser(ctx, nil, "pni_"+peer) ||
+		signalCanMentionUser(ctx, nil, "00000000-0000-0000-0000-000000000000") {
+		t.Fatal("only a nonzero ACI can become a Signal mention")
+	}
+}
+
 // TestSignalRegistered checks the Signal network (chat-networks.md "Signal"): only the linked-device
 // QR login is offered and recommended, nothing that would register most as the primary device.
 func TestSignalRegistered(t *testing.T) {

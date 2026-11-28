@@ -126,11 +126,17 @@ func (c *Core) joinedMentionRecipients(room *chatRoom) ([]mentionRecipient, erro
 		if name == "" {
 			name = strings.TrimPrefix(handle, "@")
 		}
-		if m.Self || m.selfLinked || native == "" || name == "" ||
-			room.login != nil && room.login.Client.IsThisUser(c.ctx, networkid.UserID(native)) {
+		target := networkid.UserID(native)
+		if m.Self || m.selfLinked || target == "" || name == "" {
 			continue
 		}
-		mxid := localmx.GhostMXID(conv.Network, networkid.UserID(native))
+		if room.login != nil && room.login.Client.IsThisUser(c.ctx, target) {
+			continue
+		}
+		if room.h != nil && room.h.net.CanMentionUser != nil && !room.h.net.CanMentionUser(c.ctx, room.login.Client, target) {
+			continue
+		}
+		mxid := localmx.GhostMXID(conv.Network, target)
 		token := sha256.Sum256([]byte(conv.AccountID + "\x00" + conv.NativeID + "\x00" + mxid.String()))
 		candidate := mentionCandidate{ID: fmt.Sprintf("%x", token), Name: name, Handle: handle}
 		if strings.HasPrefix(m.Avatar, "mxc://most.local/") {

@@ -36,11 +36,17 @@ func init() {
 		AdjustLoginStep:    adjustSignalStep,
 		OwnHandle:          signalOwnHandle,
 		CachedProfileAbout: signalCachedAbout,
+		CanMentionUser:     signalCanMentionUser,
 		CanKeepRevokedContent: func(metadata any) bool {
 			meta, ok := metadata.(*signalid.MessageMetadata)
 			return ok && meta != nil && !meta.ViewOnce
 		},
 	})
+}
+
+func signalCanMentionUser(_ context.Context, _ bridgev2.NetworkAPI, target networkid.UserID) bool {
+	aci, err := signalid.ParseUserID(target)
+	return err == nil && aci != uuid.Nil
 }
 
 // signalOwnHandle reads the account's username and its username link, the code Signal itself
