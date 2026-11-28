@@ -165,6 +165,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         }
     }
 
+    val developerFlags = rememberDeveloperFlags(api)
+    val visibleUpdates = developerFlags.whatsNew(qaChecklist)
     val accounts = rememberAccounts(api)
     // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
     val hubChrome = rememberHubChrome(api)
@@ -207,6 +209,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
+        LocalDeveloperFlags provides developerFlags,
         LocalCalendarOpenProfile provides { id -> push(Screen.Profile(id)) },
         LocalCalendarEventEditor provides { form -> push(form) },
     ) {
@@ -239,8 +242,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
                     onOpenSearchDestination = settingsNav::go,
-                    onQa = qaChecklist?.let { { push(Screen.Qa) } },
-                    pendingQa = qaChecklist?.pending?.size ?: 0,
+                    onQa = visibleUpdates?.let { { push(Screen.Qa) } },
+                    pendingQa = visibleUpdates?.pending?.size ?: 0,
                     onSuggestions = { push(Screen.Suggestions) },
                     onConnect = { push(Screen.Connect()) },
                     onOpenMe = {
@@ -405,8 +408,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })
-                Screen.Qa -> if (qaChecklist != null) {
-                    QaChecklistScreen(qaChecklist, onBack = { pop() }, onOpen = { destination ->
+                Screen.Qa -> if (visibleUpdates != null) {
+                    QaChecklistScreen(visibleUpdates, onBack = { pop() }, onOpen = { destination ->
                         when (val target = destination.screen()) {
                             Screen.Hub -> {
                                 hubChrome.pick(
@@ -419,6 +422,10 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                             else -> push(target)
                         }
                     })
+                } else if (developerFlags.loaded) {
+                    androidx.compose.runtime.LaunchedEffect(stack) {
+                        if (stack.top.screen == Screen.Qa) pop()
+                    }
                 } else Unit
                 Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })

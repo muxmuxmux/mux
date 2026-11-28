@@ -27,10 +27,11 @@ enum class SettingsSection(
     Privacy("privacy", "Privacy & security", "Incognito, links, remote images and sender logos"),
     Battery("battery", "Battery & background", "How often mux wakes the phone, background features and system checks"),
     Appearance("appearance", "Appearance", "Colour or one-colour network icons"),
-    Logs("logs", "Logs", "What the app and each network did, and the debug level", Screen.Logs),
+    Developer("developer", "Developer", "Experimental features and logs"),
     About("about", "About", "Version, licence, source code and open-source licences"),
 
     // Sub-pages: reached from a row of their group.
+    Logs("logs", "Logs", "App and network logs and the debug level", Screen.Logs, parent = "developer"),
     AccountsGlobal("account-global-settings", "Global settings", "Inbox sync and default chat history", parent = "accounts"),
     Codes("codes", "One-time codes", "Copying codes, what is never a code, and recent detections", parent = "notifications"),
     Replies("replies", "Suggested replies", "Smart replies in chats and notifications, learned on this device", parent = "messaging"),
@@ -65,7 +66,7 @@ val SettingsGroups: List<SettingsSection> = listOf(
     SettingsSection.Privacy,
     SettingsSection.Battery,
     SettingsSection.Appearance,
-    SettingsSection.Logs,
+    SettingsSection.Developer,
     SettingsSection.About,
 )
 
@@ -248,7 +249,8 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
         keywords = "unrestricted, doze, samsung, sleeping apps, permissions, data saver, battery optimisation"),
     // Appearance.
     si("colour-icons", "Colour network icons", SettingsSection.Appearance, keywords = "color, logos, monochrome, theme, icons"),
-    // Logs.
+    // Developer. Experimental switches are shown only within the page.
+    si("logs", "Logs", SettingsSection.Developer, SettingsSection.Logs.target, keywords = "diagnostics, debug, troubleshooting"),
     si("debug-level", "Debug level", SettingsSection.Logs, keywords = "verbose, diagnostics, troubleshoot"),
     // About.
     si("version", "Version", SettingsSection.About, keywords = "build, commit"),
@@ -272,7 +274,7 @@ private val groupKeywords: Map<SettingsSection, List<String>>
         SettingsSection.Battery to listOf("background", "power", "wake"),
         SettingsSection.Appearance to listOf("look", "theme"),
         SettingsSection.Storage to listOf("disk", "cache", "purge", "space", "size", "quota", "tiles", "previews", "backup", "portable", "history"),
-        SettingsSection.Logs to listOf("diagnostics", "debug"),
+        SettingsSection.Developer to listOf("experimental", "diagnostics", "debug"),
         SettingsSection.About to listOf("version", "licences"),
     )
 

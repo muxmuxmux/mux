@@ -157,6 +157,7 @@ fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.Privacy -> SettingsGlyphs.Shield
     SettingsSection.Battery -> SettingsGlyphs.Battery
     SettingsSection.Appearance -> SettingsGlyphs.Palette
+    SettingsSection.Developer -> MenuGlyphs.Settings
     SettingsSection.Logs -> SettingsGlyphs.Logs
     SettingsSection.About -> SettingsGlyphs.Info
     SettingsSection.Codes -> SettingsGlyphs.Key
