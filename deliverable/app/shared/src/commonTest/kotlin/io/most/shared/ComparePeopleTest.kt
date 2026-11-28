@@ -22,6 +22,7 @@ class ComparePeopleTest {
     fun wireDecodesVisiblePeopleMembershipSourcesAndScopedVisuals() {
         val received = json.decodeFromString<ComparedPeople>("""
             {
+              "graph_projection_limited":true,
               "people":[
                 {"id":2,"name":"Alice","photo":"mxc://most.local/alice","details":[{"kind":"company","value":"BuildCo","sources":[{"source":"provider","network":"linkedin","label":"LinkedIn connections"}]}]},
                 {"id":1,"name":"Alice"}
@@ -37,6 +38,8 @@ class ComparePeopleTest {
               ]
             }
         """)
+        assertTrue(received.graphProjectionLimited)
+        assertFalse(ComparedPeople().graphProjectionLimited)
         assertEquals(listOf(2L, 1L), received.people.map { it.id })
         assertEquals("BuildCo", received.people.first().details.single().value)
         assertEquals(listOf(2L, 1L), received.mutualPeople.single().selectedIds)
