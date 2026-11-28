@@ -574,6 +574,17 @@ subscription. The **New event** plus and **Edit** open a full event page. See
 
 ### Search and filters
 
+Search fields share the Hub's rounded input, keyboard search action, and clear button when text is
+present. Screens supply the hint and retain their existing filters, scope, and results. An exit
+arrow appears when the field enters and exits a separate search mode.
+
+People pickers use saved people from the active scope. A flow can narrow eligibility to known
+contacts, mergeable identities, or candidates for a specific action. Compare keeps its strict
+profile selection. Hub and Directory can also show live provider results with their existing
+account and network constraints. Candidate eligibility applies before the display limit. For
+multi-select, chosen people stay at the top while the query changes. A check in the avatar slot
+marks a selected result, and tapping it again removes that selection.
+
 The search field and the filter chips sit in a search area above the list, as part of the same
 scrolling page.
 

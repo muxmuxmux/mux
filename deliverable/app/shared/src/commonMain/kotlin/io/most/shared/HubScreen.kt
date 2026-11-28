@@ -815,14 +815,6 @@ fun HubScreen(
     }
 }
 
-/** A selected row's picture: a check mark in a filled circle (views.md "Multi-select"). */
-@Composable
-private fun SelectedMark(size: Int = 44) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-        Icon(Glyphs.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size((size / 2).dp))
-    }
-}
-
 /** The "Muted (N)" row above the muted block; tapping it expands or collapses the block. */
 /** Tracking's "Past (N)" section under the active chats (tracking.md "Past trips"). */
 @Composable

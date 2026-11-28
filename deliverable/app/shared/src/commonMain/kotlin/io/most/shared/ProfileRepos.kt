@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +59,7 @@ private fun RepoMembers(api: Api, p: Profile, github: List<Account>, act: (suspe
                 TextButton(onClick = { set(m.accountId, m.repo, false) }) { Text("Remove") }
             }
         }
-        OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search repositories") },
+        SharedSearchField(query, { query = it }, "Search repositories",
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
         val q = query.trim()
         val shown = seen.filter { q.isEmpty() || it.repo.contains(q, ignoreCase = true) }
