@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7fbf8">
-  <title>mux · On-device. Open source.</title>
-  <meta name="description" content="An open-source Android inbox for chats, email, contacts and calendar. Connect directly to each provider and store your data on your phone.">
+  <meta name="theme-color" content="#17152c">
+  <title>Chats and email in one inbox · mux</title>
+  <meta name="description" content="Read and reply to chats and email in one inbox. See your conversations with each person together.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="mux · On-device. Open source.">
-  <meta property="og:description" content="An Android inbox for chats, email, contacts and calendar. Go core, Kotlin front end, local storage.">
+  <meta property="og:title" content="Chats and email in one inbox · mux">
+  <meta property="og:description" content="Read and reply to chats and email in one inbox.">
   <meta property="og:url" content="https://getmux.app/">
   <link rel="canonical" href="https://getmux.app/">
   <link rel="icon" href="/assets/mux-mark.svg" type="image/svg+xml">
@@ -16,152 +16,148 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="header wrap">
-    <a class="wordmark" href="/" aria-label="mux home"><img src="/assets/mux-wordmark.svg" alt="mux" width="108" height="28"></a>
-    <nav aria-label="Main navigation">
-      <a href="#features">Features</a>
-      <a href="#connections">Connections</a>
-      <a class="button small" href="/download/">Download</a>
-    </nav>
+  <header class="header">
+    <div class="wrap">
+      <a class="wordmark" href="/" aria-label="mux home"><img src="/assets/mux-wordmark.svg" alt="mux" width="108" height="28"></a>
+      <nav aria-label="Main navigation">
+        <a href="#connections">Supported apps</a>
+      </nav>
+    </div>
   </header>
-  <main id="main" class="wrap">
-    <section class="intro with-screenshot" aria-labelledby="intro-title">
-      <div class="intro-copy">
-        <h1 id="intro-title">On-device.<br>Open source.</h1>
-        <p class="lead">One Android inbox for chats, email, contacts and calendar.</p>
-        <p>mux uses a Go core and a Kotlin Android client. It stores data in SQLite on your device and connects directly to each provider. There’s no mux server or relay.</p>
-        <div class="actions">
-          <a class="button" href="/download/">Download mux</a>
-          <a class="text-link" href="#features">View features</a>
+  <main id="main">
+    <section class="hero" aria-labelledby="intro-title">
+      <div class="hero-layout wrap">
+        <div class="intro">
+          <h1 id="intro-title">Chats and email <span>in one inbox.</span></h1>
+          <p>Read and reply across WhatsApp, Signal, Gmail and more.</p>
+          <a class="button" href="/download/">Get mux</a>
         </div>
-        <dl class="specs">
-          <div><dt>Platform</dt><dd>Android 10+ · ARM64</dd></div>
-          <div><dt>License</dt><dd>AGPL-3.0</dd></div>
-        </dl>
-      </div>
-      <figure class="app-shot">
-        <a href="/assets/inbox.webp"><img src="/assets/inbox.webp" width="1080" height="2400" alt="Android inbox showing contact rows with stacked network icons and unread counts" decoding="async" fetchpriority="high"></a>
-        <figcaption>Linked chats and email in the inbox</figcaption>
-      </figure>
-    </section>
-
-    <section class="section" id="features" aria-labelledby="features-title">
-      <h2 id="features-title">Features</h2>
-      <div class="feature-grid">
-        <section class="feature with-screenshot" aria-labelledby="feature-inbox">
-          <h3 id="feature-inbox">Contact inbox</h3>
-          <ul>
-            <li>Merge chats by person or group. Review name, address and profile-picture matches.</li>
-            <li>See that person’s messages, email, events and calls in one timeline.</li>
-            <li>Search across accounts or within a conversation. Filter by source and media type.</li>
-            <li>Pin, label, archive and snooze chats. Set reminders.</li>
-            <li>Switch between work and personal profiles. Connect several accounts per network.</li>
-            <li>Start chats or groups and review pending requests and invitations.</li>
-          </ul>
-          <figure class="app-shot">
-            <a href="/assets/timeline.webp"><img src="/assets/timeline.webp" width="1080" height="2400" alt="Person timeline combining WhatsApp, Signal, Gmail and Telegram with a Show deleted message control" decoding="async" loading="lazy"></a>
-            <figcaption>One person’s timeline</figcaption>
+        <div class="hero-art">
+          <div class="routes" aria-hidden="true"><span></span><span></span><span></span></div>
+          <figure class="hero-shot">
+            <a href="/assets/inbox-sidebar.webp" aria-label="Open the full mux inbox screenshot">
+              <img src="/assets/inbox-sidebar.webp" width="1080" height="2400" alt="Mux inbox with the channel sidebar open on the left and conversations from several apps on the right" fetchpriority="high">
+            </a>
           </figure>
-        </section>
-        <section class="feature with-screenshot" aria-labelledby="feature-send">
-          <h3 id="feature-send">Multi-network sending</h3>
-          <ul>
-            <li>Send one message to one contact on several networks. See each delivery status and retry or discard individual failures.</li>
-            <li>Send a Blast separately to several chats. Review the exact destinations before sending.</li>
-            <li>Pick the sending account and a contact’s default reply channel.</li>
-            <li>Keep drafts and schedule messages from the device.</li>
-            <li>Reply, react, edit, forward, share media and send voice notes on supported networks.</li>
-            <li>Share live or one-time locations where supported.</li>
-          </ul>
-          <figure class="app-shot">
-            <a href="/assets/multi-send.webp"><img src="/assets/multi-send.webp" width="1080" height="2400" alt="One outgoing message with separate WhatsApp, Signal and Telegram receipts marked Seen, Delivered and Sent" decoding="async" loading="lazy"></a>
-            <figcaption>One send, three delivery states</figcaption>
-          </figure>
-        </section>
-        <section class="feature" aria-labelledby="feature-history">
-          <h3 id="feature-history">Chat history and privacy</h3>
-          <ul>
-            <li>See deleted messages when retention is enabled and mux already has the content. Supported networks only.</li>
-            <li>Delete locally or for everyone, where supported.</li>
-            <li>Control typing and read receipts. Mark unread from a specific message.</li>
-            <li>Transcribe voice notes and translate messages on-device.</li>
-            <li>Copy one-time codes and get on-device suggested replies.</li>
-            <li>Preview links with warnings for suspicious addresses.</li>
-          </ul>
-        </section>
-        <section class="feature" aria-labelledby="feature-mail">
-          <h3 id="feature-mail">Email</h3>
-          <ul>
-            <li>Read, search, compose and reply from several mail accounts.</li>
-            <li>Choose whether to load remote images. Fetch attachments on demand where supported.</li>
-            <li>Keep drafts and email signatures. Unsubscribe from mailing lists and report mail.</li>
-            <li>Connect Gmail, Outlook, IMAP or POP3. Use SMTP for configured outgoing mail.</li>
-          </ul>
-        </section>
-        <section class="feature with-screenshot" aria-labelledby="feature-calendar">
-          <h3 id="feature-calendar">Calendar</h3>
-          <ul>
-            <li>See phone calendar events in the inbox and in person and group timelines.</li>
-            <li>Add read-only calendars by link. Group matching events and invitations.</li>
-            <li>Create events, invite people and respond to invitations.</li>
-            <li>Set event reminders and open meeting links.</li>
-          </ul>
-          <figure class="app-shot">
-            <a href="/assets/calendar.webp"><img src="/assets/calendar.webp" width="1080" height="2400" alt="Android calendar in Schedule view with timed events" decoding="async" loading="lazy"></a>
-            <figcaption>Calendar schedule</figcaption>
-          </figure>
-        </section>
-        <section class="feature with-screenshot" aria-labelledby="feature-people">
-          <h3 id="feature-people">Contacts and Graph</h3>
-          <ul>
-            <li>Link and edit contacts with source labels. Add custom fields and relationships.</li>
-            <li>Find contacts by company or circle, and see places on a map.</li>
-            <li>View supported stories, statuses and recent activity.</li>
-            <li>Import Google Photos people and place tags. Link matching local photos and videos.</li>
-            <li>Share contact details and account links with QR codes.</li>
-          </ul>
-          <figure class="app-shot">
-            <a href="/assets/profile.webp"><img src="/assets/profile.webp" width="1080" height="2400" alt="Contact profile with linked channels and source labels for details" decoding="async" loading="lazy"></a>
-            <figcaption>Contact details and linked channels</figcaption>
-          </figure>
-        </section>
-        <section class="feature" aria-labelledby="feature-more">
-          <h3 id="feature-more">Tracking and nearby</h3>
-          <ul>
-            <li>Track deliveries, flights, bookings, orders, returns and refunds from mail and texts.</li>
-            <li>Follow GitHub issues, PRs and discussions. Mute team-only notifications.</li>
-            <li>See Android call history. Hand off supported calls to their provider apps.</li>
-            <li>Chat and share files nearby with Bitchat, Bonjour, LocalSend and KDE Connect. Track Quick Share arrivals.</li>
-          </ul>
-        </section>
-        <section class="feature" aria-labelledby="feature-data">
-          <h3 id="feature-data">Storage and notifications</h3>
-          <ul>
-            <li>Schedule portable backups and import selected data.</li>
-            <li>Set cache limits and inspect storage use, background wakes and account health.</li>
-            <li>Choose notification rules by chat, account or profile.</li>
-          </ul>
-        </section>
+        </div>
       </div>
     </section>
 
-    <section class="section connections" id="connections" aria-labelledby="connections-title">
-      <h2 id="connections-title">Connections</h2>
-      <dl class="connection-list">
-        <div><dt>Chats</dt><dd>WhatsApp, Messenger, Instagram, Telegram, Signal, Google Messages (SMS, MMS, RCS), Google Chat, Discord, Slack, LINE, LinkedIn, X, Reddit, Matrix, IRC and XMPP.</dd></div>
-        <div><dt>Email</dt><dd>Gmail, Outlook, IMAP, POP3 and SMTP.</dd></div>
-        <div><dt>On-device sources</dt><dd>Contacts, Android call history, calendars, Google Photos Takeout imports and Quick Share arrivals.</dd></div>
-        <div><dt>Other connections</dt><dd>Calendar links, GitHub, Bitchat, Bonjour, LocalSend and KDE Connect.</dd></div>
-      </dl>
-      <p>Actions and availability vary by network, device and account.</p>
+    <section class="connections wrap" id="connections" aria-labelledby="connections-title">
+      <h2 id="connections-title">Supported apps</h2>
+      <ul class="app-list" role="list">
+        <li><svg role="img" aria-label="WhatsApp" width="36" height="36"><title>WhatsApp</title><use href="/assets/network-marks.svg#whatsapp"/></svg></li>
+        <li><svg role="img" aria-label="Messenger" width="36" height="36"><title>Messenger</title><use href="/assets/network-marks.svg#messenger"/></svg></li>
+        <li><svg role="img" aria-label="Instagram" width="36" height="36"><title>Instagram</title><use href="/assets/network-marks.svg#instagram"/></svg></li>
+        <li><svg role="img" aria-label="Telegram" width="36" height="36"><title>Telegram</title><use href="/assets/network-marks.svg#telegram"/></svg></li>
+        <li><svg role="img" aria-label="Google Messages" width="36" height="36"><title>Google Messages</title><use href="/assets/network-marks.svg#gmessages"/></svg></li>
+        <li><svg role="img" aria-label="Phone SMS" width="36" height="36"><title>Phone SMS</title><use href="/assets/network-marks.svg#androidsms"/></svg></li>
+        <li><svg role="img" aria-label="Steam" width="36" height="36"><title>Steam</title><use href="/assets/network-marks.svg#steam"/></svg></li>
+        <li><svg role="img" aria-label="Signal" width="36" height="36"><title>Signal</title><use href="/assets/network-marks.svg#signal"/></svg></li>
+        <li><svg role="img" aria-label="LinkedIn" width="36" height="36"><title>LinkedIn</title><use href="/assets/network-marks.svg#linkedin"/></svg></li>
+        <li><svg role="img" aria-label="Slack" width="36" height="36"><title>Slack</title><use href="/assets/network-marks.svg#slack"/></svg></li>
+        <li><svg role="img" aria-label="Reddit" width="36" height="36"><title>Reddit</title><use href="/assets/network-marks.svg#reddit"/></svg></li>
+        <li><svg role="img" aria-label="Matrix" width="36" height="36"><title>Matrix</title><use href="/assets/network-marks.svg#matrix"/></svg></li>
+        <li><svg role="img" aria-label="Discord" width="36" height="36"><title>Discord</title><use href="/assets/network-marks.svg#discord"/></svg></li>
+        <li><svg role="img" aria-label="X" width="36" height="36"><title>X</title><use href="/assets/network-marks.svg#x"/></svg></li>
+        <li><svg role="img" aria-label="IRC" width="36" height="36"><title>IRC</title><use href="/assets/network-marks.svg#irc"/></svg></li>
+        <li><svg role="img" aria-label="LINE" width="36" height="36"><title>LINE</title><use href="/assets/network-marks.svg#line"/></svg></li>
+        <li><svg role="img" aria-label="Google Chat" width="36" height="36"><title>Google Chat</title><use href="/assets/network-marks.svg#googlechat"/></svg></li>
+        <li><svg role="img" aria-label="XMPP" width="36" height="36"><title>XMPP</title><use href="/assets/network-marks.svg#xmpp"/></svg></li>
+        <li><img src="/assets/bonjour.png" alt="Bonjour" title="Bonjour" width="36" height="36"></li>
+        <li><svg role="img" aria-label="Bitchat" width="36" height="36"><title>Bitchat</title><use href="/assets/network-marks.svg#bitchat"/></svg></li>
+        <li><svg role="img" aria-label="LocalSend" width="36" height="36"><title>LocalSend</title><use href="/assets/network-marks.svg#localsend"/></svg></li>
+        <li><svg role="img" aria-label="KDE Connect" width="36" height="36"><title>KDE Connect</title><use href="/assets/network-marks.svg#kdeconnect"/></svg></li>
+        <li><svg role="img" aria-label="Quick Share" width="36" height="36"><title>Quick Share</title><use href="/assets/network-marks.svg#quickshare"/></svg></li>
+        <li><svg role="img" aria-label="Google Photos" width="36" height="36"><title>Google Photos</title><use href="/assets/network-marks.svg#gphotos"/></svg></li>
+        <li><svg role="img" aria-label="Gmail" width="36" height="36"><title>Gmail</title><use href="/assets/network-marks.svg#gmail"/></svg></li>
+        <li><svg role="img" aria-label="Outlook" width="36" height="36"><title>Outlook</title><use href="/assets/network-marks.svg#outlook"/></svg></li>
+        <li><svg role="img" aria-label="IMAP" width="36" height="36"><title>IMAP</title><use href="/assets/network-marks.svg#imap"/></svg></li>
+        <li><svg role="img" aria-label="POP3" width="36" height="36"><title>POP3</title><use href="/assets/network-marks.svg#pop3"/></svg></li>
+        <li><svg role="img" aria-label="GitHub" width="36" height="36"><title>GitHub</title><use href="/assets/network-marks.svg#github"/></svg></li>
+        <li><svg role="img" aria-label="Phone" width="36" height="36"><title>Phone</title><use href="/assets/network-marks.svg#androidcalllog"/></svg></li>
+      </ul>
     </section>
+
+    <div class="features wrap" id="features">
+      <section class="feature" aria-labelledby="graph-title">
+        <div class="story-copy">
+          <h2 id="graph-title">See who’s connected</h2>
+          <p>Explore how your contacts connect and filter the Graph by account.</p>
+        </div>
+        <figure class="story-shot">
+          <a href="/assets/graph.webp" aria-label="Open the full Graph screenshot">
+            <img src="/assets/graph.webp" width="1080" height="2400" alt="Graph showing circles of contacts and the connections between them" loading="lazy" decoding="async">
+          </a>
+        </figure>
+      </section>
+
+      <section class="feature" aria-labelledby="map-title">
+        <div class="story-copy">
+          <h2 id="map-title">Find your people on a map</h2>
+          <p>See where your contacts live and zoom in to find people by city.</p>
+        </div>
+        <figure class="story-shot">
+          <a href="/assets/map.webp" aria-label="Open the full Map screenshot">
+            <img src="/assets/map.webp" width="1080" height="2400" alt="Map showing contacts in cities around the Great Lakes" loading="lazy" decoding="async">
+          </a>
+        </figure>
+      </section>
+
+      <section class="feature" aria-labelledby="history-title">
+        <div class="story-copy">
+          <h2 id="history-title">Your history with each person</h2>
+          <p>Read chats and email from your connected accounts in one timeline.</p>
+        </div>
+        <figure class="story-shot">
+          <a href="/assets/timeline.webp" aria-label="Open the full contact timeline screenshot">
+            <img src="/assets/timeline.webp" width="1080" height="2400" alt="Contact timeline with messages from WhatsApp, Signal and Telegram alongside Gmail" loading="lazy" decoding="async">
+          </a>
+        </figure>
+      </section>
+
+      <section class="feature" aria-labelledby="linking-title">
+        <div class="story-copy">
+          <h2 id="linking-title">One contact for all their accounts</h2>
+          <p>Link someone’s profiles so their email, chat handles, and phone number sit together.</p>
+        </div>
+        <figure class="story-shot">
+          <a href="/assets/profile.webp" aria-label="Open the full contact profile screenshot">
+            <img src="/assets/profile.webp" width="1080" height="2400" alt="Contact profile with linked identities and contact details" loading="lazy" decoding="async">
+          </a>
+        </figure>
+      </section>
+
+      <section class="feature" aria-labelledby="multisend-title">
+        <div class="story-copy">
+          <h2 id="multisend-title">Send once across apps</h2>
+          <p>Choose the apps you want to reach someone on and send the same message in one go.</p>
+        </div>
+        <figure class="story-shot">
+          <a href="/assets/multi-send.webp" aria-label="Open the full multi-send screenshot">
+            <img src="/assets/multi-send.webp" width="1080" height="2400" alt="Conversation with one message sent on WhatsApp, Signal and Telegram and a receipt from each app" loading="lazy" decoding="async">
+          </a>
+        </figure>
+      </section>
+
+      <section class="feature" aria-labelledby="calendar-title">
+        <div class="story-copy">
+          <h2 id="calendar-title">Your calendars, together</h2>
+          <p>See events from your connected calendars in one schedule.</p>
+        </div>
+        <figure class="story-shot">
+          <a href="/assets/calendar.webp" aria-label="Open the full calendar screenshot">
+            <img src="/assets/calendar.webp" width="1080" height="2400" alt="Calendar schedule showing events from multiple calendars" loading="lazy" decoding="async">
+          </a>
+        </figure>
+      </section>
+
+    </div>
   </main>
   <footer class="footer wrap">
     <a class="wordmark" href="/" aria-label="mux home"><img src="/assets/mux-wordmark.svg" alt="mux" width="108" height="28"></a>
     <nav aria-label="Footer navigation">
-      <a href="#connections">Connections</a>
-      <a href="#features">Features</a>
-      <a href="/download/">Download</a>
+      <a href="https://github.com/smotanacom/mux/releases">GitHub releases</a>
     </nav>
   </footer>
 </body>
