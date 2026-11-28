@@ -552,6 +552,12 @@ active. An unavailable person or a different profile makes the request fail. The
   covers more than 50 eligible people and is omitted from pairwise link projection.
   Group and shared-detail selection counts remain complete.
 
+`people.compare_candidates` takes `{profile_id:string,query:string,include_ids?:[integer]}`
+and returns a bounded list of eligible people in the same active profile. Results include
+the scoped name and locally available photo, when present, plus source network IDs for
+the picker. The query can also find a saved Google Photos name with no chat. The same
+visibility rules govern requested selection IDs and the final comparison.
+
 Membership and matching IDs are distinct selected people. Compare restricts each evidence
 source to the requested profile before constructing links or returning values. It does
 not fetch provider data.

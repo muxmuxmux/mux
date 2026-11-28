@@ -1695,9 +1695,13 @@ circumference. In a crowded circle, finer details can give way to a colour for e
 Open a person's profile menu and choose **Compare** to pick other people in the active profile.
 In Graph, **Select** lets you tap multiple people and then choose **Compare**. A circle's
 **Compare circle** action uses every member that is visible under the current Graph filters.
-The comparison keeps the chosen order and allows adding and removing people.
+The comparison keeps the chosen order and allows adding and removing people. The picker
+finds eligible saved contacts, including Google Photos names without conversations, within
+the active profile. The selected and mutual people use their saved, locally available
+pictures from eligible sources across the comparison.
 
-Profiles appear side by side with their saved details. Direct connections show their recorded
+Person headers appear side by side. Shared evidence is visible beneath them, with each person's
+individual details available separately. Direct connections show their recorded
 evidence. Shared groups distinguish current membership from people observed in the chat, and
 mutual people show which selected people they connect to. Shared details such as a company show
 the matching people and the sources that supplied the value.
