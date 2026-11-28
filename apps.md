@@ -211,8 +211,11 @@ The build recipe and publication gates are tracked in [F-Droid readiness](plan/f
 
 ### What's new on Android
 
-**What's new** appears in **More** on the hub and Calendar while there are new updates. More
-shows a dot and announces the number of new updates. Dismissing the last update clears both
+**What's new** is off by default on every distribution. Enable it under **Settings → Developer**
+on the current installation to show it in **More** on the hub and Calendar while updates are
+pending. More shows a dot and announces the number of new updates. Turning the feature off hides
+the page and its indicators and keeps pending updates and dismissals. Experimental switches stay
+in the local library. Settings exchange and portable archives leave them behind. Dismissing the last update clears both
 indicators and hides the entry. Calendar hides More when it has no entries. The newest updates
 appear first, with a brief description of each change and a link to its relevant page. The dismiss
 button removes the update from this device's list. Updates and dismissals survive restarts and APK
