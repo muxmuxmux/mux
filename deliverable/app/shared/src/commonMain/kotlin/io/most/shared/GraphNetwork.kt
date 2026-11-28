@@ -88,6 +88,7 @@ data class GraphNetworkNode(
     val city: String = "",
     val country: String = "",
     val profiles: List<String> = emptyList(),
+    @kotlinx.serialization.SerialName("steam_friend") val steamFriend: Boolean = false,
 )
 
 @Serializable

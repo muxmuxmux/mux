@@ -39,6 +39,7 @@ const (
 
 // Policies by network.
 var Policies = map[string]Policy{
+	"steam": {Local: true, DefaultMode: ModeOnDemand},
 	"whatsapp": {DirectoryDay: 0, TriggerMinGap: 10 * time.Minute, MinChars: 1, Debounce: 150 * time.Millisecond,
 		LookupDay: 20, LookupGap: 10 * time.Second, Local: true, DefaultMode: ModeWeekly},
 	"telegram": {DirectoryDay: 4, TriggerMinGap: 6 * time.Hour, MinChars: 3, Debounce: 500 * time.Millisecond,

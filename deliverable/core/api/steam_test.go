@@ -4,13 +4,20 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"testing"
+	"os"
 
+	"slices"
+	"testing"
+	"time"
+
+	"most/core/graph"
 	"most/core/secrets"
 	"most/core/store"
 )
 
 func TestSteamAccountAndMessageCopies(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	c, err := New(Config{DataDir: t.TempDir(), Networks: []string{"none"}, SteamAndroid: true, SecretsKey: key})
 	if err != nil {
@@ -57,5 +64,92 @@ func TestSteamAccountAndMessageCopies(t *testing.T) {
 	call(t, c, "account.remove", map[string]string{"account_id": account})
 	if _, err := c.secrets.Get(steamSecretKey(account)); !errors.Is(err, secrets.ErrNotFound) {
 		t.Fatalf("refresh token survived account removal: %v", err)
+	}
+}
+
+func TestSteamRosterUpdatesGraphWithoutCreatingChats(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	ready := make(chan struct{}, 1)
+	c, err := New(Config{DataDir: t.TempDir(), Networks: []string{"none"}, SteamAndroid: true, SecretsKey: key,
+		OnEvent: func(raw []byte) {
+			var evt struct{ Type string }
+			if json.Unmarshal(raw, &evt) == nil && evt.Type == "core.ready" {
+				ready <- struct{}{}
+			}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	select {
+	case <-ready:
+	case <-time.After(10 * time.Second):
+		t.Fatal("core did not become ready")
+	}
+
+	const account = "steam/76561197960265770"
+	const first = "76561197960265771"
+	const second = "76561197960265772"
+	call(t, c, "steam.register", map[string]any{"id": account, "account": steamCredentials{"fixture", "fixture-only"}})
+	roster := func(friends ...steamRosterFriend) {
+		if friends == nil {
+			friends = []steamRosterFriend{}
+		}
+		call(t, c, "steam.roster", map[string]any{"id": account, "friends": friends})
+	}
+	steamNodes := func() map[string]graph.NetworkNode {
+		var result graph.NetworkResult
+		if err := json.Unmarshal(call(t, c, "graph.network", nil), &result); err != nil {
+			t.Fatal(err)
+		}
+		nodes := map[string]graph.NetworkNode{}
+		for _, node := range result.Nodes {
+			if node.SteamFriend && slices.Contains(node.Networks, "steam") {
+				nodes[node.Person.Name] = node
+			}
+		}
+		return nodes
+	}
+	waitFor := func(check func(map[string]graph.NetworkNode) bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			nodes := steamNodes()
+			if check(nodes) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("unexpected Steam Graph nodes: %+v", nodes)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	roster(steamRosterFriend{first, "Alice"}, steamRosterFriend{second, "Bob"}, steamRosterFriend{"76561197960265770", "Self"})
+	waitFor(func(nodes map[string]graph.NetworkNode) bool {
+		return len(nodes) == 2 && nodes["Alice"].Tier == "directory" && nodes["Bob"].Tier == "directory"
+	})
+	var chats int
+	if err := c.Store.DB.QueryRowContext(c.ctx, "SELECT COUNT(*) FROM most_conversation WHERE account_id = ?", account).Scan(&chats); err != nil || chats != 0 {
+		t.Fatalf("directory made %d chats: %v", chats, err)
+	}
+	r, _ := json.Marshal(map[string]any{"method": "steam.roster", "params": map[string]any{"id": account}})
+	var invalid Response
+	_ = json.Unmarshal(c.Call(r), &invalid)
+	if invalid.OK || len(steamNodes()) != 2 {
+		t.Fatal("missing snapshot cleared the prior roster")
+	}
+	call(t, c, "steam.ingest", map[string]any{"id": account, "messages": []steamMessage{{
+		Peer: first, Timestamp: 1700000000, Ordinal: 1, Text: "Existing chat",
+	}}})
+	roster(steamRosterFriend{second, "Bob Updated"})
+	waitFor(func(nodes map[string]graph.NetworkNode) bool {
+		return len(nodes) == 1 && nodes["Bob Updated"].SteamFriend
+	})
+	roster()
+	waitFor(func(nodes map[string]graph.NetworkNode) bool { return len(nodes) == 0 })
+	if conv, _, err := c.Store.ConversationIDByNativeID(c.ctx, account+"/"+first); err != nil || conv == 0 {
+		t.Fatalf("chat went away with the friend relation: %v", err)
 	}
 }

@@ -98,7 +98,7 @@ var SteamCapabilities = Capabilities{
 	Broadcasts:          No("Steam supports individual text replies only"),
 	Requests:            No("Steam Friends direct messages do not expose pending requests here"),
 	Wake:                No("the Android Steam session reconnects itself"),
-	Directory:           No("friends appear when they have a conversation"),
+	Directory:           Yes("Steam delivers confirmed Friends and persona names through the logged-in session"),
 	LiveLocationReceive: No("Steam Friends text has no live location"),
 	LiveLocationSend:    No("Steam Friends text has no live location"),
 	StartByEmail:        No("Steam Friends uses Steam account IDs"),

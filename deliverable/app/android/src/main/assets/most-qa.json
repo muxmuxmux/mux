@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-contact-save-direct",
+  "buildId": "android-20261127-mux-steam-friends-graph",
   "items": [
+    {
+      "id": "steam-friends-graph",
+      "description": "With Steam connected, open Graph and select Steam. Confirm that a Steam friend you have never chatted with appears and opens as a person.",
+      "destination": "graph"
+    },
     {
       "id": "direct-contact-link-save",
       "description": "When editing a contact link you want to change, toolbar Save and the bottom summary button apply it in one tap.",

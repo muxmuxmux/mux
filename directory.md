@@ -43,6 +43,7 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
 | WhatsApp | The phone's address book as WhatsApp synced it, with push names | The connector's `GetContactList`, which reads whatsmeow's local contact store | none | `address_book` |
 | Telegram | The user's Telegram contacts | `GetContactList`: one `contacts.getContacts` call with a hash, which answers "not modified" when nothing changed | 1 request | `contact` |
 | Google Messages | The paired phone's contacts | `GetContactList`, relayed through the phone in one response | 1 relayed request | `address_book` |
+| Steam | Confirmed Friends | The Steam session delivers a complete roster and relationship changes, with persona names as they arrive (see [Steam](steam.md#friends-in-graph)) | No separate directory request | `friend` |
 | Slack | Workspace members | Slack's `users.list` through the connector's Slack client, 200 per page | 1 request per page | `member` |
 | Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
 | LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. The selected LinkedIn account owns the export's connections and archive history. See [File imports](#file-imports) and [safety.md](safety.md). | none | `connection` |

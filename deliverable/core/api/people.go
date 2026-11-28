@@ -102,14 +102,22 @@ func (c *Core) peopleLoop() {
 		if _, err := c.people.KeysFromLIDMap(c.ctx); err != nil && c.ctx.Err() == nil {
 			c.log.Warn().Err(err).Msg("Failed to read the WhatsApp LID map")
 		}
+		steamRosterChanged := c.steamRosterDirty.Swap(false)
 		change, err := c.people.Recompute(c.ctx)
 		if err != nil {
+			if steamRosterChanged {
+				c.steamRosterDirty.Store(true)
+			}
 			if c.ctx.Err() == nil {
 				c.log.Err(err).Msg("Failed to regroup people")
 			}
 			continue
 		}
 		c.publishPeopleChange(change)
+		if steamRosterChanged && c.graph != nil {
+			c.graph.MainChanged()
+			c.graphChanged()
+		}
 	}
 }
 

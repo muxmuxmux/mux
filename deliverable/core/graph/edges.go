@@ -86,11 +86,12 @@ func pairOf(x, y int64) pair {
 
 // network is the computed edges, kept for an hour.
 type network struct {
-	at      time.Time
-	gen     int64
-	persons map[int64]*Person
-	edges   map[pair]*edge
-	adj     map[int64][]*edge
+	at           time.Time
+	gen          int64
+	persons      map[int64]*Person
+	steamFriends map[int64]bool
+	edges        map[pair]*edge
+	adj          map[int64][]*edge
 	// groups are the group chats that link people: their title and members.
 	groups []groupInfo
 	orgs   map[string][]int64 // org name → persons
@@ -157,14 +158,22 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		return nil, err
 	}
 	n := &network{at: now, gen: gen, persons: map[int64]*Person{}, edges: map[pair]*edge{}, adj: map[int64][]*edge{},
-		orgs: map[string][]int64{}, meEdges: map[int64]*edge{}, isSelf: map[int64]bool{}}
+		orgs: map[string][]int64{}, steamFriends: map[int64]bool{}, meEdges: map[int64]*edge{}, isSelf: map[int64]bool{}}
 	// People the user knows, every Google Photos name, merged or not (google-photos.md), and the
-	// people GitHub's people pass imported (github.md "Who becomes an identity").
+	// people GitHub's people pass imported, plus current Steam directory friends.
 	ghNodes := ""
 	if g.SourceOn(ctx, SourceGitHub) {
 		ghNodes = githubNodesQuery
 	}
-	rows, err := g.main.QueryContext(ctx, `SELECT id FROM most_person WHERE is_self = 0 AND (tier IN ('engaged', 'card')
+	rows, err := g.main.QueryContext(ctx, `WITH steam_friends AS (
+		SELECT DISTINCT pi.person_id FROM most_person_identity pi
+		JOIN most_identity i ON i.id = pi.identity_id AND i.network = 'steam'
+		JOIN most_identity_source s ON s.identity_id = i.id AND s.origin = 'directory' AND s.relation = 'friend'
+		JOIN most_account a ON a.id = s.account_id AND a.network = 'steam'
+	)
+	SELECT id, id IN (SELECT person_id FROM steam_friends)
+	FROM most_person WHERE is_self = 0 AND (tier IN ('engaged', 'card')
+		OR id IN (SELECT person_id FROM steam_friends)
 		OR id IN (SELECT pi.person_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id WHERE i.network = 'gphotos')`+ghNodes+`)`)
 	if err != nil {
 		return nil, err
@@ -172,11 +181,15 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	var ids []int64
 	for rows.Next() {
 		var id int64
-		if err = rows.Scan(&id); err != nil {
+		var steamFriend bool
+		if err = rows.Scan(&id, &steamFriend); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		ids = append(ids, id)
+		if steamFriend {
+			n.steamFriends[id] = true
+		}
 	}
 	rows.Close()
 	ps, err := g.loadPeople(ctx, ids, nil)
@@ -187,8 +200,7 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		return nil, err
 	}
 	for id, p := range ps.byID {
-		// The query above chose the tiers: engaged and card people, Google Photos names and the
-		// people GitHub's pass imported, who are directory tier.
+		// The query above admits engaged and card people and network-specific directory entries.
 		if p != nil && !p.self && !p.hidden(hidden) {
 			n.persons[id] = p
 		}
@@ -761,7 +773,8 @@ type NetworkNode struct {
 	Circle   int64   `json:"circle"`
 	Strength float64 `json:"strength"`
 	// Networks are the chat networks and email the person can be reached on (no address books).
-	Networks []string `json:"networks"`
+	Networks    []string `json:"networks"`
+	SteamFriend bool     `json:"steam_friend,omitempty"`
 	// Tier is engaged (the user talks with them) or card (in the address book only).
 	Tier        string `json:"tier"`
 	Starred     bool   `json:"starred,omitempty"`
@@ -901,19 +914,21 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		}
 	}
 	label := communities(sorted, sub)
-	if unlinked {
-		var lone []int64
-		for id, p := range n.persons {
-			if p != nil && len(n.adj[id]) == 0 {
-				lone = append(lone, id)
+	var lone []int64
+	for id, p := range n.persons {
+		if p != nil && len(n.adj[id]) == 0 && (unlinked || n.steamFriends[id]) {
+			lone = append(lone, id)
+			if n.steamFriends[id] {
+				res.Total++
 			}
 		}
-		sort.Slice(lone, func(i, j int) bool { return lone[i] < lone[j] })
-		for _, id := range lone {
-			label[id] = UnlinkedCircle
-			ids = append(ids, id)
-		}
 	}
+	sort.Slice(lone, func(i, j int) bool { return lone[i] < lone[j] })
+	for _, id := range lone {
+		label[id] = UnlinkedCircle
+		ids = append(ids, id)
+	}
+
 	keeps, err := g.keeps(ctx)
 	if err != nil {
 		return nil, err
@@ -936,6 +951,7 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 	for _, id := range ids {
 		p := n.persons[id]
 		node := networkNodeOf(p, label[id], math.Round(strength[id]*10)/10)
+		node.SteamFriend = n.steamFriends[id]
 		k := keepOf(p, keeps)
 		node.Starred, node.CadenceDays = k.Starred, k.CadenceDays
 		if h, ok := home[id]; ok {

@@ -262,21 +262,70 @@ func importIdentities(ctx context.Context, tx *sql.Tx, accountID, origin string,
 	return ids, changed, nil
 }
 
+// ReplaceDirectorySnapshot applies a complete pushed roster atomically. Names can be refreshed
+// without replacing other identity metadata or any chat provenance.
+func (s *Store) ReplaceDirectorySnapshot(ctx context.Context, accountID string, entries []DirectoryEntry) (bool, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var gen int64
+	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sync_gen), 0) + 1 FROM most_identity_source
+		WHERE account_id = ? AND origin = 'directory'`, accountID).Scan(&gen); err != nil {
+		return false, err
+	}
+	ids, changed, err := importIdentities(ctx, tx, accountID, OriginDirectory, gen, entries, false)
+	if err != nil {
+		return false, err
+	}
+	for i, entry := range entries {
+		if entry.Name == "" {
+			continue
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE most_identity SET display_name = ?
+			WHERE id = ? AND display_name <> ?`, entry.Name, ids[i], entry.Name)
+		if err != nil {
+			return false, err
+		}
+		n, _ := res.RowsAffected()
+		changed = changed || n > 0
+	}
+	removed, err := deleteUnseenDirectory(ctx, tx, accountID, gen)
+	if err != nil {
+		return false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	changed = changed || removed > 0
+	if changed {
+		s.identityChanged(0)
+	}
+	if removed > 0 {
+		_, err = s.CollectOrphanIdentities(ctx)
+	}
+	return changed, err
+}
+
+func deleteUnseenDirectory(ctx context.Context, db execer, accountID string, gen int64) (int, error) {
+	res, err := db.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin = 'directory' AND sync_gen < ?`, accountID, gen)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
 // FinishDirectoryPass removes the account's directory rows that the finished pass gen did not see,
 // then deletes identities left with no provenance, conversation or item. It reports how many
 // directory rows were removed.
 func (s *Store) FinishDirectoryPass(ctx context.Context, accountID string, gen int64) (int, error) {
-	res, err := s.DB.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin = 'directory' AND sync_gen < ?`, accountID, gen)
-	if err != nil {
-		return 0, err
+	n, err := deleteUnseenDirectory(ctx, s.DB, accountID, gen)
+	if err == nil && n > 0 {
+		_, err = s.CollectOrphanIdentities(ctx)
 	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		if _, err = s.CollectOrphanIdentities(ctx); err != nil {
-			return int(n), err
-		}
-	}
-	return int(n), nil
+	return n, err
 }
 
 // RemoveAccountSources drops an account's provenance of the given origins (Remove synced

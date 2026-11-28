@@ -102,9 +102,10 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
-	historyMu      sync.Mutex
-	historyRunning bool
-	steamMu        sync.Mutex
+	historyMu        sync.Mutex
+	historyRunning   bool
+	steamMu          sync.Mutex
+	steamRosterDirty atomic.Bool
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).

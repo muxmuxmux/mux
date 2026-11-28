@@ -17,6 +17,17 @@ import kotlin.time.TimeSource
 
 /** The Graph page (graph.md "Graph page"): Barnes–Hut, filters, selection and share branding. Data is made up. */
 class GraphPageTest {
+    @Test
+    fun steamFilterIncludesConfirmedFriendsWithoutChatLinks() {
+        val friend = GraphNetworkNode(GraphPerson(id = 1), networks = listOf("steam"), steamFriend = true)
+        val other = GraphNetworkNode(GraphPerson(id = 2), networks = listOf("steam"))
+        val graph = GraphNetwork(nodes = listOf(friend, other))
+        assertEquals(listOf(friend), applyNetworkFilters(graph, NetworkFilters(network = "steam")).nodes)
+        assertTrue(applyNetworkFilters(graph, NetworkFilters()).nodes.isEmpty())
+        assertTrue(applyNetworkFilters(graph, NetworkFilters(network = "steam", minStrength = 2)).nodes.isEmpty())
+        assertEquals(listOf(friend, other), applyNetworkFilters(graph, NetworkFilters(network = "steam", minStrength = 0)).nodes)
+    }
+
     private fun points(n: Int, seed: Int = 7): Pair<FloatArray, FloatArray> {
         val r = Random(seed)
         // Clumps, like circles, plus some loners.
