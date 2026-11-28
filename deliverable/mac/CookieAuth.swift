@@ -1,8 +1,10 @@
 import AppKit
 import Foundation
+import JavaScriptCore
 import WebKit
 
 private struct Source: Decodable {
+    let type: String
     let name: String
     let domain: String
 }
@@ -10,7 +12,12 @@ private struct Source: Decodable {
 private struct Field: Decodable {
     let id: String
     let required: Bool
+    let pattern: String
     let sources: [Source]
+
+    func accepts(_ value: String) -> Bool {
+        !value.isEmpty && (pattern.isEmpty || value.range(of: pattern, options: .regularExpression) != nil)
+    }
 }
 
 private struct Request: Decodable {
@@ -24,6 +31,7 @@ private struct Request: Decodable {
         case "instagram": return ["instagram.com"]
         case "x": return ["x.com", "twitter.com"]
         case "reddit": return ["reddit.com"]
+        case "slack": return ["slack.com"]
         default: return []
         }
     }
@@ -42,24 +50,35 @@ private struct Request: Decodable {
         permits(url) && !fields.isEmpty && fields.count <= 32 && Set(fields.map(\.id)).count == fields.count &&
             fields.allSatisfy { field in
                 !field.id.isEmpty && !field.sources.isEmpty && field.sources.allSatisfy {
-                    !$0.name.isEmpty && ($0.domain.isEmpty || includes($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))))
+                    if $0.type == "special" {
+                        return network == "slack" && field.id == "auth_token" && $0.name == "fi.mau.slack.auth_token"
+                    }
+                    return $0.type == "cookie" && !$0.name.isEmpty &&
+                        ($0.domain.isEmpty || includes($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))))
                 }
             }
     }
 
-    func values(from cookies: [HTTPCookie], at page: URL) -> [String: String]? {
+    func values(from cookies: [HTTPCookie], at page: URL, slackToken: String? = nil) -> [String: String]? {
         guard permits(page), let host = page.host?.lowercased() else { return nil }
         let ordered = cookies.sorted { $0.path.count > $1.path.count }
         var values: [String: String] = [:]
         for field in fields {
             for source in field.sources {
+                if source.type == "special" {
+                    if network == "slack", let slackToken, field.accepts(slackToken) {
+                        values[field.id] = slackToken
+                        break
+                    }
+                    continue
+                }
                 let expected = source.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
                 let cookie = ordered.first { cookie in
                     let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
                     let cookieHost = expected.isEmpty ? host : expected
                     let matches = cookieHost == domain || cookieHost.hasSuffix("." + domain)
                     return cookie.name == source.name && includes(domain) && matches &&
-                        !cookie.value.isEmpty && (cookie.expiresDate.map { $0 > Date() } ?? true)
+                        field.accepts(cookie.value) && (cookie.expiresDate.map { $0 > Date() } ?? true)
                 }
                 if let cookie {
                     values[field.id] = cookie.value
@@ -71,6 +90,23 @@ private struct Request: Decodable {
         return values.isEmpty ? nil : values
     }
 }
+
+// Only the user-selected workspace is considered when several Slack teams share this window.
+private let slackTokenScript = #"""
+(() => {
+    try {
+        const config = JSON.parse(localStorage.getItem("localConfig_v2") || "{}");
+        const teams = Object.entries(config.teams || {}).filter(([, team]) =>
+            typeof team?.token === "string" && team.token.startsWith("xoxc-"));
+        const active = location.pathname.match(/^\/client\/([A-Z0-9]+)(?:\/|$)/)?.[1];
+        const eligible = active ? teams.filter(([key, team]) =>
+            active === key || active === team.id || active === team.team_id) : teams;
+        return eligible.length === 1 ? eligible[0][1].token : null;
+    } catch {
+        return null;
+    }
+})()
+"""#
 
 private final class SignInWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
     let request: Request
@@ -140,13 +176,25 @@ private final class SignInWindow: NSObject, WKNavigationDelegate, NSWindowDelega
     @objc func continueSignIn() {
         guard let page = web.url, request.permits(page) else { return }
         proceed.isEnabled = false
+        if request.network == "slack" {
+            web.evaluateJavaScript(slackTokenScript) { [weak self] value, _ in
+                self?.finishSignIn(at: page, slackToken: value as? String)
+            }
+        } else {
+            finishSignIn(at: page, slackToken: nil)
+        }
+    }
+
+    private func finishSignIn(at page: URL, slackToken: String?) {
         web.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
             guard let self else { return }
             defer { self.proceed.isEnabled = true }
             guard self.web.url == page,
-                  let values = self.request.values(from: cookies, at: page),
+                  let values = self.request.values(from: cookies, at: page, slackToken: slackToken),
                   let encoded = try? JSONEncoder().encode(values), encoded.count < 12_000 else {
-                self.notice.stringValue = "Sign-in is incomplete. Finish it here, then click Continue."
+                self.notice.stringValue = self.request.network == "slack"
+                    ? "Open the Slack workspace you want and try again."
+                    : "Sign-in is incomplete. Finish it here, then click Continue."
                 return
             }
             FileHandle.standardOutput.write(encoded)
@@ -161,13 +209,23 @@ private final class SignInWindow: NSObject, WKNavigationDelegate, NSWindowDelega
 
 private func selfTest() -> Bool {
     let request = Request(network: "instagram", url: URL(string: "https://www.instagram.com/")!, fields: [
-        Field(id: "session", required: true, sources: [Source(name: "sessionid", domain: "instagram.com")])
+        Field(id: "session", required: true, pattern: "", sources: [
+            Source(type: "cookie", name: "sessionid", domain: "instagram.com")
+        ])
     ])
     func cookie(_ domain: String) -> HTTPCookie {
         HTTPCookie(properties: [.domain: domain, .path: "/", .name: "sessionid", .value: "fixture"])!
     }
     let foreign = URL(string: "https://instagram.com.example.org/")!
     let sibling = URL(string: "https://instagram.com:1234/")!
+    guard let js = JSContext() else { return false }
+    js.evaluateScript(#"""
+        const localStorage = { getItem: () => '{"teams":{"T1":{"token":"xoxc-fixture1"},"T2":{"token":"xoxc-fixture2"}}}' };
+        const location = { pathname: "/client/T2/channel" };
+        """#)
+    guard js.evaluateScript(slackTokenScript).toString() == "xoxc-fixture2" else { return false }
+    js.evaluateScript(#"location.pathname = "/signin";"#)
+    guard js.evaluateScript(slackTokenScript).isNull else { return false }
     return request.valid && request.values(from: [cookie(".instagram.com")], at: request.url) == ["session": "fixture"] &&
         request.values(from: [cookie("example.org")], at: request.url) == nil &&
         request.values(from: [cookie(".instagram.com")], at: foreign) == nil && !request.permits(sibling)

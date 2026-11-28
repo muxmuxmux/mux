@@ -83,21 +83,29 @@ internal fun desktopRedirectFields(network: String, signIn: String, returned: St
 private suspend fun webCookies(params: CookiesParams): Map<String, String>? = withContext(Dispatchers.IO) {
     val launcher = System.getProperty("jpackage.app-path") ?: error("Open mux from the Mac app bundle.")
     val helper = Path.of(launcher).resolveSibling("mux-auth")
-    val cookies = params.fields.map { field -> field.copy(sources = field.sources.filter { it.type == "cookie" }) }
+    val fields = params.fields.map { field ->
+        field.copy(sources = field.sources.filter { source ->
+            source.type == "cookie" ||
+                (params.networkId == "slack" && field.id == "auth_token" &&
+                    source.type == "special" && source.name == "fi.mau.slack.auth_token")
+        })
+    }
     require(!params.jsRequired && params.initialCookies.isEmpty() &&
-        cookies.any { it.sources.isNotEmpty() } && cookies.none { it.required && it.sources.isEmpty() }
+        fields.any { it.sources.isNotEmpty() } && fields.none { it.required && it.sources.isEmpty() }
     ) { "This provider requires a different sign-in method." }
     val request = buildJsonObject {
         put("network", params.networkId)
         put("url", params.url)
         putJsonArray("fields") {
-            cookies.filter { it.sources.isNotEmpty() }.forEach { field ->
+            fields.filter { it.sources.isNotEmpty() }.forEach { field ->
                 addJsonObject {
                     put("id", field.id)
                     put("required", field.required)
+                    put("pattern", field.pattern)
                     putJsonArray("sources") {
                         field.sources.forEach { source ->
                             addJsonObject {
+                                put("type", source.type)
                                 put("name", source.name)
                                 put("domain", source.cookieDomain)
                             }

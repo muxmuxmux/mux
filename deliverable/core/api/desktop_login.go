@@ -30,6 +30,7 @@ var macLoginFlows = map[string][]string{
 	"x":          {"cookies"},
 	"linkedin":   {"password"},
 	"reddit":     {"browser"},
+	"slack":      {"token"},
 }
 
 func macBridgeNetworks() []string {

@@ -82,7 +82,7 @@ def verify(root):
     assert set(nets) == {
         "telegram", "whatsapp", "signal", "discord", "line", "matrix", "xmpp", "irc",
         "gmail", "imap", "pop3", "outlook", "github", "googlechat", "messenger", "instagram",
-        "linkedin", "x", "reddit",
+        "linkedin", "x", "reddit", "slack",
     }, {key: info.get("start_error") for key, info in nets.items()}
     assert nets["telegram"].get("needs_config") or {row["id"] for row in nets["telegram"]["flows"]} == {"phone", "qr"}
     assert {row["id"] for row in nets["whatsapp"]["flows"]} == {"phone", "qr"}
@@ -106,6 +106,7 @@ def verify(root):
         ("instagram", "instagram", "cookies"),
         ("x", "cookies", "cookies"),
         ("reddit", "browser", "cookies"),
+        ("slack", "token", "cookies"),
     ]:
         response = call(path, "login.start", network=network, flow_id=flow)
         assert response["step"]["type"] == step_type, (network, response["step"]["type"], step_type)
