@@ -147,6 +147,9 @@ fun AccountsScreen(
     LaunchedEffect(phoneSetup) {
         if (addingPhoneSource?.let { it !in phoneSetup } == true) addingPhoneSource = null
     }
+    val nativeStates by SystemSourcesHook.states.collectAsState()
+    val systemSetup = SystemSourcesHook.sync.takeIf { platformCapabilities.macSystemSources }
+    val nativeNetworks = if (systemSetup == null) emptySet() else setOf("maccontacts", "maccalendar", "imessage")
     val sourceSetup = buildMap<String, () -> Unit> {
         if (BitchatHook.requestPermissions != null) put("bitchat") { addingBitchat = true }
         if (LocalSendHook.available) put("localsend") { addingLocalSend = true }
@@ -157,11 +160,12 @@ fun AccountsScreen(
                 catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             }
         }
+        if (systemSetup != null) for (source in nativeNetworks) put(source) { systemSetup(source) }
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
     val visibleAccounts = accountsInDisplayOrder(accounts)
     val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup)
-        .filterNot { it.network == GPhotosNetwork }
+        .filterNot { it.network == GPhotosNetwork || it.network in nativeStates }
     Scaffold(
         topBar = { TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) }) },
         floatingActionButton = {
@@ -174,6 +178,12 @@ fun AccountsScreen(
             item(key = "background") { BackgroundIssues() }
             item(key = "mux-account") {
                 SettingsRow("Mux", "Archives and settings exchange", icon = Glyphs.Layers, onClick = onMuxAccount)
+            }
+            if (systemSetup != null) for ((network, state) in nativeStates) item(key = "system:$network") {
+                SettingsRow("${accountNetworkLabel(network)} · System source", systemSourceSummary(state),
+                    onClick = { systemSetup(network) }, enabled = state !in setOf("waiting", "syncing"))
+                if (state !in setOf("waiting", "syncing")) SettingsRow("Stop syncing ${accountNetworkLabel(network)}",
+                    onClick = { scope.launch { SystemSourcesHook.stop?.invoke(network) } })
             }
             item(key = "global-settings") {
                 SettingsRow(SettingsSection.AccountsGlobal.title, SettingsSection.AccountsGlobal.summary,

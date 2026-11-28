@@ -1,0 +1,21 @@
+package io.most.shared
+
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** Optional local sources registered by the platform host. */
+object SystemSourcesHook {
+    val states = MutableStateFlow<Map<String, String>>(emptyMap())
+    var sync: ((String) -> Unit)? = null
+    var stop: (suspend (String) -> Unit)? = null
+    var openMessages: (() -> Unit)? = null
+}
+
+internal fun systemSourceSummary(state: String): String = when (state) {
+    "ready" -> "Synced from this Mac"
+    "catching_up" -> "Importing history"
+    "denied" -> "Allow access in System Settings → Privacy & Security, then retry"
+    "needs_access" -> "Access is required"
+    "waiting" -> "Waiting for system permission"
+    "syncing" -> "Reading this Mac…"
+    else -> "Could not read this source. Retry"
+}

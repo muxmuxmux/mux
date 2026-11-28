@@ -69,13 +69,17 @@ private fun FrameWindowScope.CoreWindow(
     val exchange = remember(client, prefs, executable) {
         if (prefs != null && executable != null) MacSettingsExchange(client, executable, prefs, window, scope) else null
     }
+    val systemSources = remember(client, prefs, library) {
+        if (prefs != null && library == null) MacSystemSources(client, prefs, scope) else null
+    }
     var archive by remember { mutableStateOf<MacArchive?>(null) }
     val bundle = launcher?.parent?.parent?.parent
     fun openLibrary(id: String) {
         if (bundle != null) ProcessBuilder("/usr/bin/open", "-n", "-a", bundle.toString(), "--args", "--library", id).start()
     }
 
-    DisposableEffect(exchange, executable) {
+    DisposableEffect(exchange, executable, systemSources) {
+        systemSources?.bind()
         exchange?.bind()
         if (executable != null) {
             StorageBackupHook.importData = {
@@ -84,6 +88,7 @@ private fun FrameWindowScope.CoreWindow(
         }
         onDispose {
             exchange?.unbind()
+            systemSources?.unbind()
             StorageBackupHook.importData = null
         }
     }
@@ -98,6 +103,13 @@ private fun FrameWindowScope.CoreWindow(
         if (connected && exchange != null) while (true) {
             exchange.sync()
             delay(60_000)
+        }
+    }
+
+    LaunchedEffect(systemSources, connected) {
+        if (connected && systemSources != null) while (true) {
+            systemSources.refresh()
+            delay(if (systemSources.refreshing()) 2_000 else 60_000)
         }
     }
 

@@ -17,12 +17,16 @@ MUX_MACOS_LIBSIGNAL_CACHE=${MUX_MACOS_LIBSIGNAL_CACHE:-"$HOME/Library/Caches/mux
 install_name_tool -id @rpath/libmost.dylib "$output/libmost.dylib"
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     -import-objc-header "$output/libmost.h" -L "$output" -lmost \
-    -Xlinker -rpath -Xlinker @executable_path -o "$output/mux-host" "$root/mac/Host.swift"
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$root/mac/SystemSourcesInfo.plist" \
+    -Xlinker -rpath -Xlinker @executable_path -o "$output/mux-host" "$root/mac/Host.swift" \
+    "$root/mac/MacContactsSource.swift" "$root/mac/MacCalendarSource.swift" \
+    "$root/mac/MacMessagesSource.swift" "$root/mac/MacSystemSources.swift"
 
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     -o "$output/mux-auth" "$root/mac/CookieAuth.swift"
 
 (cd "$root/app" && ./gradlew --no-daemon --max-workers=2 -PmuxDesktopOnly :desktop:createDistributable)
+/usr/libexec/PlistBuddy -c "Merge '$root/mac/SystemSourcesInfo.plist'" "$app/Contents/Info.plist"
 mkdir -p "$app/Contents/Library/LaunchAgents"
 cp "$output/mux-host" "$output/mux-auth" "$output/libmost.dylib" "$app/Contents/MacOS/"
 cp "$root/mac/io.most.desktop.host.plist" "$app/Contents/Library/LaunchAgents/"

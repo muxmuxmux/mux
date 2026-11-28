@@ -78,6 +78,13 @@ def verify(root):
             raise RuntimeError("Expanded Mac Core did not become ready")
         time.sleep(0.1)
     assert status["version"]
+    for method, params in [
+        ("desktop.sources.run", {"source": "maccontacts", "request": True}),
+        ("desktop.sources.run", {"source": "maccalendar", "request": True}),
+        ("desktop.sources.run", {"source": "imessage", "request": True}),
+    ]:
+        with connect(path, method, **params) as conn, conn.makefile("rb") as incoming:
+            assert not json.loads(incoming.readline())["ok"], method
     nets = {info["id"]: info for info in call(path, "networks.list")}
     assert set(nets) == {
         "telegram", "whatsapp", "signal", "discord", "line", "matrix", "xmpp", "irc",

@@ -118,6 +118,13 @@ private final class Host {
     private let notifications = NotificationHandler()
     private let synthetic: Bool
     private let library: String?
+    private let systemSources = MacSystemSources { method, params in
+        let request = try JSONSerialization.data(withJSONObject: ["method": method, "params": params])
+        guard let raw = callABI(request, most_call),
+              let answer = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              answer["ok"] as? Bool == true else { throw MacSourceError.provider }
+        return answer["result"] ?? NSNull()
+    }
     private var writerLock: Int32 = -1
     private var listener: Int32 = -1
 
@@ -232,6 +239,28 @@ private final class Host {
                 subscribers.insert(fd)
                 if firstSubscriber { setAppVisible(true) }
                 return true
+            }
+        case "desktop.sources.run", "desktop.calendar.occurrences", "desktop.calendar.details":
+            let params = payload["params"] as? [String: Any] ?? [:]
+            do {
+                guard !synthetic && library == nil else { throw MacSourceError.denied }
+                let result: Any
+                if method == "desktop.sources.run" {
+                    guard let source = params["source"] as? String else { throw MacSourceError.provider }
+                    result = systemSources.run(source, request: params["request"] as? Bool == true)
+                } else if method == "desktop.calendar.details" {
+                    guard let id = params["event_id"] as? String else { throw MacSourceError.provider }
+                    result = try systemSources.calendarDetails(id: id)
+                } else {
+                    guard let ids = params["calendar_ids"] as? [String], ids.count <= 512,
+                          let start = params["start"] as? Int64, let end = params["end"] as? Int64,
+                          start < end else { throw MacSourceError.provider }
+                    result = try systemSources.calendarOccurrences(ids: Set(ids), start: start, end: end)
+                }
+                let frame = try JSONSerialization.data(withJSONObject: ["ok": true, "result": result])
+                _ = writeFrame(frame, to: fd)
+            } catch {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Mac system source unavailable."}"#.utf8), to: fd)
             }
         case "desktop.notifications":
             if !synthetic {
@@ -479,9 +508,14 @@ private func run() throws {
     withExtendedLifetime(stop) {}
 }
 
-do {
-    try run()
-} catch {
-    fputs("mux host: \(error)\n", stderr)
-    exit(1)
+@main
+private enum MacHostMain {
+    static func main() {
+        do {
+            try run()
+        } catch {
+            fputs("mux host: \(error)\n", stderr)
+            exit(1)
+        }
+    }
 }

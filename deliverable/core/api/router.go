@@ -522,6 +522,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleOTP(method, params); ok {
 			return result, err
 		}
+		if (method == "imessage.cursor" || method == "imessage.ingest") && c.cfg.MacHost {
+			c.macMessagesMu.Lock()
+			defer c.macMessagesMu.Unlock()
+			return c.handleMacMessages(method, params)
+		}
 		if strings.HasPrefix(method, "sms.") {
 			return c.handleAndroidSMS(method, params)
 		}
@@ -675,6 +680,9 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		return nil, err
 	} else if conv == nil || conv.Kind == store.KindStoryFeed {
 		return nil, errors.New("no such conversation")
+	}
+	if conv.Network == "imessage" {
+		return nil, errors.New("Open Messages to send on iMessage")
 	}
 	if acc := c.gmailAccount(conv); acc != nil {
 		it, err := c.sendEmail(acc, conv, text)

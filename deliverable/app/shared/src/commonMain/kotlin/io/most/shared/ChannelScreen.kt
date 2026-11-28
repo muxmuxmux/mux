@@ -511,6 +511,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             }
             translateSend.Sheet()
             val composeConversation = conv ?: return@Column
+            if (composeConversation.network == "imessage") {
+                SystemSourcesHook.openMessages?.let { open ->
+                    TextButton(onClick = open) { Text("Open Messages") }
+                }
+                return@Column
+            }
             if (composeConversation.network == PhoneSmsNetwork || composeConversation.network == PhoneNetwork ||
                 composeConversation.network == "gmessages" && !hasMessagesAccount(LocalAccounts.current, composeConversation.accountId)
             ) return@Column

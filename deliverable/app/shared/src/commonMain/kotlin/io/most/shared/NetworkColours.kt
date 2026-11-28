@@ -155,6 +155,7 @@ fun networkColours(network: String): NetworkColours? {
         "imap", "pop3" -> networkSpec(network)?.let { NetworkColours(it.colour) }
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
         "androidsms" -> NetworkColours(Color(0xFF3F7E7A))
+        "imessage" -> NetworkColours(Color(0xFF318CE7))
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))
         // Google Photos: its pinwheel's yellow.
         "gphotos" -> NetworkColours(Color(0xFFFBBC04))

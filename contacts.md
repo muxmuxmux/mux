@@ -122,7 +122,10 @@ Contacts.
 ## Device contacts on macOS (P2)
 
 - On macOS, the Swift helper reads Contacts.framework (`CNContactStore`) and pushes contacts through
-  the same request.
+  the same request under the separate `maccontacts` account. Choose **Accounts → Add account → Contacts**
+  to opt in. Mux reads names, phone numbers, email and postal addresses, organization, job title,
+  department, birthday, websites and available thumbnails. It reapplies only a complete snapshot.
+  Thumbnails above the size budget keep their existing mux avatar. A denied or interrupted read keeps the previous snapshot. Mux leaves editing to Contacts.
 
 ## Network contact names
 

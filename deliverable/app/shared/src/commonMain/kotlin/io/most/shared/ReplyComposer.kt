@@ -74,7 +74,7 @@ sealed interface ReplyTarget {
 }
 
 internal fun isPersonComposeNetwork(network: String): Boolean =
-    network !in ReceiveOnlyEmailNetworks && network != PhoneSmsNetwork && when (networkSpec(network)?.kind) {
+    network !in ReceiveOnlyEmailNetworks && network != PhoneSmsNetwork && network != "imessage" && when (networkSpec(network)?.kind) {
         NetworkKind.Chat, NetworkKind.Email, NetworkKind.Code -> true
         NetworkKind.Nearby -> network != ArrivalsNetwork
         else -> false

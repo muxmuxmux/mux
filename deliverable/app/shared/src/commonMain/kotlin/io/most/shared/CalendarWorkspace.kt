@@ -22,6 +22,7 @@ data class WorkspaceCalendar(
     val origin: String = "",
     val status: String = "",
     val refreshedAt: Long = 0L,
+    val accountLabel: String = "",
 ) {
     val subscription get() = source == "subscription"
     val label get() = name.ifBlank {
@@ -43,7 +44,7 @@ internal data class CalendarAccountGroup(val label: String, val calendars: List<
 internal fun calendarAccountGroups(calendars: List<WorkspaceCalendar>): List<CalendarAccountGroup> =
     calendars.groupBy { calendar -> calendar.accountId to calendar.accountName.takeIf { calendar.accountId.isBlank() } }
         .values.map { account ->
-            val label = account.firstNotNullOfOrNull { it.accountName.takeIf(String::isNotBlank) }
+            val label = account.firstNotNullOfOrNull { it.accountLabel.ifBlank { it.accountName }.takeIf(String::isNotBlank) }
             CalendarAccountGroup(label ?: "Phone calendar", account)
         }
 

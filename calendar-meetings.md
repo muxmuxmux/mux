@@ -286,11 +286,22 @@ the channel view:
   Event alerts honor the owning profile's notification schedule and quiet hours. Silent delivery
   shows a silent system notification. Alerts suppressed by quiet hours are skipped.
 
-## Phone calendar on macOS (P2)
+## Calendar on macOS
 
-The Mac app reads the macOS Calendar store through EventKit as the `maccalendar` network, the same
-way and with the same behaviour as the Android source. This gives the Mac every account the Mac's
-Calendar app syncs, without Google sign-in.
+**Mac Calendar** in Accounts reads calendars already available in the Mac's Calendar app through
+EventKit, using the `maccalendar` network and requiring no separate provider sign-in. The user
+grants Calendar access on the Mac. EventKit requires Full Access to read events. Mux uses that
+grant to read calendars and events.
+
+Each sync reads a complete window from 30 days before to 90 days after the sync time. Owned or
+editable calendars can be included by default. Read-only, subscribed, birthday and explicitly
+delegated calendars stay available to opt into. Explicit calendar choices take precedence. A
+cancelled or failed read leaves the previous snapshot in place.
+
+Calendar snapshots carry individual occurrences and keep exceptions with their recurring series
+when EventKit supplies the series identifier. They preserve local all-day dates, time zones,
+event and participant statuses, and Apple Calendar alerts that can be expressed as whole minutes
+before the event. Participant identities use email addresses supplied by the provider.
 
 ## Google Calendar API (deferred)
 
