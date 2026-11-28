@@ -19,6 +19,29 @@ import (
 	"most/core/directory"
 )
 
+func TestSlackDirectoryProfileOnlyUsesNamedFields(t *testing.T) {
+	user := slackgo.User{Name: "alex", RealName: "Alex Example", TZ: "America/Toronto", Profile: slackgo.UserProfile{
+		Email: "ALEX@example.com", Phone: " (613) 555-0101 ", Title: "Designer", Pronouns: "they/them",
+		StatusText: "Do not store this without its expiration", StatusExpiration: 1700000000,
+	}}
+	facts := slackProfileFacts(user, "Example Studio")
+	want := map[string][2]string{
+		"contact.name": {"text", "Alex Example"}, "contact.email": {"email", "alex@example.com"},
+		"contact.phone": {"phone", "(613) 555-0101"}, "contact.pronouns": {"text", "they/them"},
+		"profile.username": {"text", "alex"}, "profile.timezone": {"text", "America/Toronto"},
+		"profile.workspace": {"text", "Example Studio"}, "employment.title": {"text", "Designer"},
+	}
+	for _, fact := range facts {
+		if got := [2]string{fact.ValueType, fact.Value}; got != want[fact.Predicate] {
+			t.Fatalf("unexpected fact: %+v", fact)
+		}
+		delete(want, fact.Predicate)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing facts: %+v", want)
+	}
+}
+
 func TestSlackRegistered(t *testing.T) {
 	n, err := Get("slack")
 	if err != nil {

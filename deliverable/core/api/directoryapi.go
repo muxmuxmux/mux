@@ -558,6 +558,7 @@ func (c *Core) refreshPerson(personID int64, profileID, accountID string) {
 			continue
 		}
 		if mx, ok := login.Bridge.Matrix.(*localmx.Connector); ok && refresh.target.network == "googlechat" {
+			c.recordGoogleChatProfile(ctx, refresh, info)
 			if mx.ApplyProfileRefresh(ctx, ghost, info) {
 				c.markPeopleDirty()
 			}

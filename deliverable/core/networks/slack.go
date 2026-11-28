@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	slackgo "github.com/slack-go/slack"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
@@ -18,6 +19,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/directory"
+	"most/core/knowledge"
+	"most/core/people"
 )
 
 // SlackUserAgent is the desktop Chrome user agent of Slack's cookie steps and of the connector's
@@ -193,6 +196,10 @@ func slackMembers(ctx context.Context, login *bridgev2.UserLogin, cursor string,
 		return directory.Page{}, directory.Classify(err)
 	}
 	out := make([]directory.Entry, 0, len(p.Users))
+	workspace := ""
+	if sc.BootResp != nil {
+		workspace = sc.BootResp.Team.TeamInfo.Name
+	}
 	malformed := false
 	for _, u := range p.Users {
 		if u.ID == "" {
@@ -217,6 +224,7 @@ func slackMembers(ctx context.Context, login *bridgev2.UserLogin, cursor string,
 		if email := strings.ToLower(strings.TrimSpace(u.Profile.Email)); email != "" {
 			e.Keys = [][2]string{{"email", email}}
 		}
+		e.ProfileFacts = slackProfileFacts(u, workspace)
 		out = append(out, e)
 	}
 	page := directory.Page{Entries: out}
@@ -235,6 +243,26 @@ func slackMembers(ctx context.Context, login *bridgev2.UserLogin, cursor string,
 		page.Next = strconv.Itoa(seen+len(out)) + "|" + p.Cursor
 	}
 	return page, nil
+}
+
+func slackProfileFacts(user slackgo.User, workspace string) []knowledge.Fact {
+	var facts []knowledge.Fact
+	for _, field := range []knowledge.Fact{
+		{Predicate: "contact.name", ValueType: "text", Value: user.RealName},
+		{Predicate: "contact.email", ValueType: "email", Value: people.NormalizeEmail(user.Profile.Email)},
+		{Predicate: "contact.pronouns", ValueType: "text", Value: user.Profile.Pronouns},
+		{Predicate: "contact.phone", ValueType: "phone", Value: user.Profile.Phone},
+		{Predicate: "profile.username", ValueType: "text", Value: user.Name},
+		{Predicate: "profile.timezone", ValueType: "text", Value: user.TZ},
+		{Predicate: "profile.workspace", ValueType: "text", Value: workspace},
+		{Predicate: "employment.title", ValueType: "text", Value: user.Profile.Title},
+	} {
+		field.Value = strings.TrimSpace(field.Value)
+		if field.Value != "" && len(field.Value) <= 1024 && utf8.ValidString(field.Value) && !strings.ContainsRune(field.Value, '\x00') {
+			facts = append(facts, field)
+		}
+	}
+	return facts
 }
 
 func adjustSlackStep(step *bridgev2.LoginStep) {

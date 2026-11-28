@@ -56,16 +56,18 @@ capabilities.
 | Signal | Ghost profile display name and cached avatar, known phone when supplied; exact phone lookup and cached About for eligible DMs. | Read-only. |
 | Google Messages | Paired phone contact name and any supplied phone/email identifiers. Directory pass is suppressed when mux already has the Android contact source. | Read-only in the bridge. A writable source contact can be targeted through Android Contacts. |
 | Messenger and Instagram | Ghost profile name, supplied avatar and handle. Searches return connector results. Only phone/email identifiers actually received can become keys. | Read-only. |
-| LinkedIn live | Ghost name, supplied avatar and handle, and typeahead directory search. | Read-only. |
+| LinkedIn live | Ghost name, supplied avatar and handle, and typeahead directory search. The pinned typeahead result exposes no headline. The connector decodes a headline on messaging participants internally and omits it from the exported bridge profile. | Read-only. |
 | LinkedIn connections export | Connection's name, profile link, supplied email, company, position and connection date. | Read-only snapshot. Replace or forget the import to update its evidence. |
 | Facebook friends export | Friend's name and supplied friendship date. | Read-only snapshot. Replace or forget the import to update its evidence. |
-| Slack | Workspace member name and supplied profile identifiers and avatar; email lookup on an eligible account and exact-DM custom-status refresh. | Read-only. |
-| Discord, LINE, and X | The identities received through chat, names and avatars when supplied. Connector-supplied handles, including X handle lookup. | Read-only. |
+| Instagram followers and following exports | Account-scoped handle, profile URL if supplied, relationship and its date. The export has no full contact card or provider avatar. | Read-only snapshot. |
+| Slack | Workspace member name, username, email, phone, pronouns, timezone, title and source workspace when supplied on the existing member page. The phone is display-only. Profiles retain their exact workspace account. Custom status still comes from the exact-DM profile refresh with Slack's expiration. | Read-only. |
+| Discord, LINE, and X | Identities, names and avatars supplied through chat, and connector-supplied handles including X handle lookup. The pinned LINE parser sees a status message on its internal contact object. Its exported user profile and directory responses omit the status. | Read-only. |
 | Reddit and Matrix | Chat profile name, avatar and network handle when appropriate. Matrix IDs are handles. | Read-only. |
-| IRC, XMPP, and Bonjour | Network-scoped handle and display name; Bonjour uses the nearby instance name. Only provider-supplied identifiers contribute other keys. | Read-only. |
-| Google Chat | Chat identity metadata when supplied. A separately known email can start an exact route on a compatible signed-in account. This does not imply that the connector stores other contact fields. | Read-only. |
+| IRC, XMPP, and Bonjour | Network-scoped handle and display name. The pinned XMPP vCard reader exposes full name or nickname as a display-name fallback, plus a photo. It does not expose separate vCard fields. Bonjour uses the nearby instance name. | Read-only. |
+| Google Chat | The existing exact-account profile refresh supplies name, email, and avatar. Name and email are also recorded as typed evidence for that account. The bridge cannot supply job title, organization or phone from this refresh. A separately known email can start an exact route on a compatible account. | Read-only. |
 | Gmail, Outlook, IMAP and POP3 | Sender and recipient names and email addresses from stored mail; correspondents from sent mail. Signatures are a separately sourced suggestion. | Read-only contact evidence. A mail send or reply is not a contact store write. |
 | GitHub | Profile name, login, usable public email, avatar excluding identicons, company, location, blog URL, bio, social links and creation date when returned. Several of these are profile/Graph inputs outside Details. | Read-only for contact fields. |
+| Steam | Account-scoped confirmed friend roster, friend request state, Steam identity, persona name and supplied avatar. The Android Steam persona callback has no postal address, phone, email, or contact card. Presence is session state. | Read-only. Respond to requests in Steam. |
 | Connect codes and manually added recipient addresses | Saved code identity and selected phone/email when present. An exact recipient address saved from a composer has its own local route semantics. | The existing Connect and recipient actions are local. Details does not edit a provider profile through them. |
 | Phone call history and SMS handles | Number or exact sender handle, with a cached caller name when available. | Read-only identity evidence. |
 | Phone Calendar and subscribed events | Organizer/attendee names and email when the event supplies them. Meeting records and events have their own editors. | Read-only contact evidence. Editing an event does not rewrite a contact. |
@@ -77,6 +79,13 @@ Provider scope matters even on the same network. A linked identity may expose a 
 without exposing it to another. A blank directory response establishes neither a new value nor an
 ability to remove an existing one. Transient search and proximity observations are also distinct
 from saved contact records.
+
+Slack member pages write their typed fields in the same transaction as the exact identities and
+directory provenance, in the account's `slack.profile` collection and `directory` scope. A partial
+page leaves omitted values intact. A completed roster pass and **Remove synced contacts** remove
+directory-supplied profile evidence for the affected account. The Google Chat refresh writes its
+observed name and email to the known account and identity in `googlechat.profile`, `refresh` scope.
+Typed observations preserve their source and support display without creating matching keys.
 
 [Bridge directory adapter](deliverable/core/api/directorytargets.go) ·
 [Connector profile input](deliverable/core/localmx/intent.go) ·

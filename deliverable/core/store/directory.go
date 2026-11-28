@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"most/core/knowledge"
 )
 
 // Identity provenance and directory imports (directory.md "Provenance", data-model.md "Identity
@@ -146,6 +148,8 @@ type DirectoryEntry struct {
 	Keys     [][2]string
 	Extra    map[string]string
 	Relation string
+	// ProfileFacts are display-only observations from this account's directory response.
+	ProfileFacts []knowledge.Fact
 }
 
 // ImportIdentities writes a page of directory entries in one transaction: the identities, their
@@ -164,6 +168,11 @@ func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, 
 	ids, changed, err := importIdentities(ctx, tx, accountID, origin, gen, entries, false)
 	if err != nil {
 		return nil, err
+	}
+	if origin == OriginDirectory {
+		if err = applyDirectoryProfiles(ctx, tx, accountID, entries, ids); err != nil {
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
@@ -356,6 +365,9 @@ func (s *Store) finishDirectoryPass(ctx context.Context, accountID string, gen i
 		return 0, err
 	}
 	if n > 0 {
+		if err := removeUnseenDirectoryProfiles(ctx, tx, accountID); err != nil {
+			return 0, err
+		}
 		if _, err := collectOrphanIdentities(ctx, tx); err != nil {
 			return 0, err
 		}
@@ -388,9 +400,15 @@ func (s *Store) RemoveAccountSources(ctx context.Context, accountID string, orig
 	if err != nil {
 		return 0, err
 	}
-	if isSteamAccount(accountID) && slices.Contains(origins, OriginDirectory) {
-		if _, err = tx.ExecContext(ctx, `DELETE FROM most_provider_stream WHERE account_id=? AND collection=?`, accountID, SteamRosterCollection); err != nil {
+	if slices.Contains(origins, OriginDirectory) {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM most_provider_stream WHERE account_id=? AND scope='directory'
+			AND collection=(SELECT network||'.profile' FROM most_account WHERE id=?)`, accountID, accountID); err != nil {
 			return 0, err
+		}
+		if isSteamAccount(accountID) {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM most_provider_stream WHERE account_id=? AND collection=?`, accountID, SteamRosterCollection); err != nil {
+				return 0, err
+			}
 		}
 	}
 	removed, err := collectOrphanIdentities(ctx, tx)
