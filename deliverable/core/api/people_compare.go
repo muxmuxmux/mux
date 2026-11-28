@@ -81,13 +81,16 @@ type comparePlaces struct {
 }
 
 type comparePeopleResult struct {
-	People        []comparePerson       `json:"people"`
-	DirectLinks   []compareLink         `json:"direct_links"`
-	MutualPeople  []compareMutual       `json:"mutual_people"`
-	SharedGroups  []compareGroup        `json:"shared_groups"`
-	SharedDetails []compareSharedDetail `json:"shared_details"`
-	Places        []comparePlaces       `json:"places"`
+	People                 []comparePerson       `json:"people"`
+	DirectLinks            []compareLink         `json:"direct_links"`
+	MutualPeople           []compareMutual       `json:"mutual_people"`
+	SharedGroups           []compareGroup        `json:"shared_groups"`
+	SharedDetails          []compareSharedDetail `json:"shared_details"`
+	Places                 []comparePlaces       `json:"places"`
+	GraphProjectionLimited bool                  `json:"graph_projection_limited"`
 }
+
+const compareProjectionMaxPeople = 50
 
 var errCompareProfile = errors.New("the active profile changed")
 var errComparePerson = errors.New("a selected person is unavailable in the active profile")
@@ -185,38 +188,7 @@ func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*compa
 	}
 	links := compareLinkSet{}
 	for _, record := range evidence {
-		ids := make([]int64, 0, len(record.members))
-		group := compareGroup{record.id, record.title, record.network, []int64{}, []int64{}, []int64{}}
-		for _, id := range p.PersonIDs {
-			current, member := record.members[id]
-			if !member {
-				continue
-			}
-			group.SelectedIDs = append(group.SelectedIDs, id)
-			if current {
-				group.CurrentIDs = append(group.CurrentIDs, id)
-			} else {
-				group.ObservedIDs = append(group.ObservedIDs, id)
-			}
-		}
-		if (record.kind == graph.EdgeGroup || record.kind == "email_group") && len(group.SelectedIDs) > 1 {
-			out.SharedGroups = append(out.SharedGroups, group)
-		}
-		if record.kind == "email_group" {
-			continue // Email links cite the exact item rather than everyone in the thread.
-		}
-		for id := range record.members {
-			if known[id] {
-				ids = append(ids, id)
-			}
-		}
-		for _, a := range group.SelectedIDs {
-			for _, b := range ids {
-				if a != b && (!selected[b] || a < b) {
-					links.add(a, b, record.kind, record.title)
-				}
-			}
-		}
+		out.addConversationEvidence(links, record, p.PersonIDs, selected, known)
 	}
 	if graphOn {
 		manual, err := c.graph.ManualConnections(ctx, p.ProfileID)
@@ -230,15 +202,7 @@ func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*compa
 			}
 		}
 	}
-	for _, detail := range out.SharedDetails {
-		if detail.Kind == "company" {
-			for i, a := range detail.SelectedIDs {
-				for _, b := range detail.SelectedIDs[i+1:] {
-					links.add(a, b, graph.EdgeOrg, detail.Value)
-				}
-			}
-		}
-	}
+	out.projectCompanies(links)
 	if err := c.finishCompareLinks(ctx, p, scope, selected, out, links); err != nil {
 		return nil, err
 	}
@@ -253,6 +217,69 @@ func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*compa
 		return nil, err
 	}
 	return out, nil
+}
+
+// Keep complete selected group membership while limiting inferred pair links.
+func (out *comparePeopleResult) addConversationEvidence(links compareLinkSet, record compareEvidence,
+	order []int64, selected, known map[int64]bool) {
+	isGroup := record.kind == graph.EdgeGroup || record.kind == "email_group"
+	if isGroup {
+		group := compareGroup{record.id, record.title, record.network, []int64{}, []int64{}, []int64{}}
+		for _, id := range order {
+			current, member := record.members[id]
+			if !member {
+				continue
+			}
+			group.SelectedIDs = append(group.SelectedIDs, id)
+			if current {
+				group.CurrentIDs = append(group.CurrentIDs, id)
+			} else {
+				group.ObservedIDs = append(group.ObservedIDs, id)
+			}
+		}
+		if len(group.SelectedIDs) > 1 {
+			out.SharedGroups = append(out.SharedGroups, group)
+		}
+	}
+	if record.kind == "email_group" {
+		return // Email links cite the exact item rather than everyone in the thread.
+	}
+	ids := make([]int64, 0, min(len(record.members), compareProjectionMaxPeople))
+	for id := range record.members {
+		if !known[id] {
+			continue
+		}
+		if len(ids) == compareProjectionMaxPeople {
+			out.GraphProjectionLimited = true
+			return
+		}
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for i, a := range ids {
+		for _, b := range ids[i+1:] {
+			if selected[a] || selected[b] {
+				links.add(a, b, record.kind, record.title)
+			}
+		}
+	}
+}
+
+func (out *comparePeopleResult) projectCompanies(links compareLinkSet) {
+	for _, detail := range out.SharedDetails {
+		if detail.Kind != "company" {
+			continue
+		}
+		if len(detail.SelectedIDs) > compareProjectionMaxPeople {
+			out.GraphProjectionLimited = true
+			continue
+		}
+		for i, a := range detail.SelectedIDs {
+			for _, b := range detail.SelectedIDs[i+1:] {
+				links.add(a, b, graph.EdgeOrg, detail.Value)
+			}
+		}
+	}
 }
 
 func (c *Core) compareContact(ctx context.Context, profile string, scope newChatScope, id int64) (comparePerson, error) {
@@ -330,7 +357,8 @@ func compareCommonDetails(persons []comparePerson) []compareSharedDetail {
 				byValue[key] = match
 				order = append(order, key)
 			}
-			if !slices.Contains(match.SelectedIDs, person.ID) {
+			// Matches are accumulated in person order and deduplicated within each person.
+			if len(match.SelectedIDs) == 0 || match.SelectedIDs[len(match.SelectedIDs)-1] != person.ID {
 				match.SelectedIDs = append(match.SelectedIDs, person.ID)
 				match.Matches = append(match.Matches, compareMatch{person.ID, detail.Sources})
 			}

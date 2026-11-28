@@ -548,6 +548,9 @@ active. An unavailable person or a different profile makes the request fail. The
 - `shared_details` with `kind`, `value`, `selected_ids` and `matches` containing
   each `person_id` and its typed `sources` (`source`, `network`, optional `label`).
 - `places` with `person_id` and `places` in the person Map place shape.
+- `graph_projection_limited`, true when a group, item or shared company value
+  covers more than 50 eligible people and is omitted from pairwise link projection.
+  Group and shared-detail selection counts remain complete.
 
 Membership and matching IDs are distinct selected people. Compare restricts each evidence
 source to the requested profile before constructing links or returning values. It does

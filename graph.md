@@ -1186,5 +1186,9 @@ people's visible, typed location details and resolves them on-device.
 Compare uses only accounts, conversations and details available to the active profile.
 People excluded from Graph discovery are unavailable in the comparison. Current saved
 membership and observed participation have distinct labels. Group email participation is observed. The same group can have both
-kinds of evidence, for different selected people. Compare reads saved data and leaves
-people, groups and links intact.
+kinds of evidence, for different selected people. Compare preserves the complete
+selected membership and matching counts. Groups, email and meeting records, and
+shared company values with more than 50 eligible people do not generate pairwise Graph
+links or mutual acquaintances. Compare marks this limit when it applies. Exact
+manual links and support from smaller records remain available. Compare reads
+saved data and leaves people, groups and links intact.

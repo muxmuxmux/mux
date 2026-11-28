@@ -201,3 +201,59 @@ func TestPeopleCompareEmptyEvidenceUsesArrays(t *testing.T) {
 		t.Fatal("empty compare evidence contains a null field")
 	}
 }
+
+func TestPeopleCompareLargeAggregatesKeepSelectionWithoutCliques(t *testing.T) {
+	const total = 5_000
+	order := make([]int64, 0, total)
+	selected := make(map[int64]bool, total)
+	members := make(map[int64]bool, total)
+	persons := make([]comparePerson, 0, total)
+	for id := int64(1); id <= total; id++ {
+		order = append(order, id)
+		selected[id] = true
+		members[id] = id%2 == 0
+		persons = append(persons, comparePerson{ID: id, Details: []compareDetail{
+			{Kind: "company", Value: "Example Studio"},
+			{Kind: "company", Value: "example studio"},
+		}})
+	}
+	group := compareEvidence{id: 4, title: "Fixture Large Group", kind: graph.EdgeGroup, members: members}
+	out := &comparePeopleResult{SharedDetails: compareCommonDetails(persons)}
+	links := compareLinkSet{}
+	out.addConversationEvidence(links, group, order, selected, selected)
+	out.projectCompanies(links)
+	if !out.GraphProjectionLimited || len(links) != 0 {
+		t.Fatalf("large aggregates projected %d links, disclosure %t", len(links), out.GraphProjectionLimited)
+	}
+	if len(out.SharedGroups) != 1 || len(out.SharedGroups[0].CurrentIDs) != total/2 ||
+		len(out.SharedGroups[0].ObservedIDs) != total/2 || !slices.Equal(out.SharedGroups[0].SelectedIDs, order) {
+		t.Fatal("large group did not preserve all selected membership")
+	}
+	if len(out.SharedDetails) != 1 || !slices.Equal(out.SharedDetails[0].SelectedIDs, order) ||
+		len(out.SharedDetails[0].Matches) != total {
+		t.Fatal("large company did not preserve distinct selected members")
+	}
+	// Neither a large aggregate nor its disclosure suppresses independent exact evidence.
+	links.add(1, 2, graph.SourceManualConnection, "Fixture exact relationship")
+	out.addConversationEvidence(links, compareEvidence{id: 5, title: "Fixture Small Group",
+		kind: graph.EdgeGroup, members: map[int64]bool{1: true, 2: true, 3: false}}, order, selected, selected)
+	if len(links) != 3 || links[compareLinkKey{1, 2}][graph.SourceManualConnection] == nil ||
+		links[compareLinkKey{1, 2}][graph.EdgeGroup] == nil {
+		t.Fatal("independent group or manual links were lost")
+	}
+}
+
+func TestPeopleCompareProjectionThresholdExcludesUnavailablePeople(t *testing.T) {
+	members := map[int64]bool{}
+	for id := int64(1); id <= 100; id++ {
+		members[id] = true
+	}
+	out := &comparePeopleResult{}
+	links := compareLinkSet{}
+	selected := map[int64]bool{1: true, 2: true}
+	out.addConversationEvidence(links, compareEvidence{id: 1, title: "Fixture Group", kind: graph.EdgeGroup, members: members},
+		[]int64{1, 2}, selected, selected)
+	if out.GraphProjectionLimited || len(links) != 1 {
+		t.Fatalf("unavailable people affected projection: links %d, disclosure %t", len(links), out.GraphProjectionLimited)
+	}
+}
