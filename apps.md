@@ -339,7 +339,8 @@ no updates.
   conversation shortcut show the same arrangement of up to four members. A chosen conversation
   photo takes precedence. Member photos come from local storage and a missing photo uses that
   member's letter. Each message keeps its sender's own picture. The public lock-screen version
-  stays free of pictures.
+  stays free of pictures. When the private stack summary shows a single eligible conversation,
+  it uses the same collage. Summaries of several conversations use a generic picture.
 - The sender's picture and a group's picture carry
   the network's icon as a badge at the lower right, like the hub's avatars, following the network
   icon setting (see [views.md](views.md#network-branding)). With colour icons on, the badge is the

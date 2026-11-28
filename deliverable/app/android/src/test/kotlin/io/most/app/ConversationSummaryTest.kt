@@ -58,4 +58,16 @@ class ConversationSummaryTest {
         assertFalse(canRemoveStackSummary(hasGroupedChild = false, hasPendingPost = true))
         assertTrue(canRemoveStackSummary(hasGroupedChild = false, hasPendingPost = false))
     }
+
+    @Test fun onlyASinglePrivateCollageCanAppearOnTheStackSummary() {
+        val group = StackConversation("Study group", "Coffee at noon?", "chat", "conversation/42", hasPrivateCollage = true)
+        val direct = StackConversation("Bob", "A document", "email", "conversation/43")
+        val onlyGroup = conversationSummary(listOf(group))
+        assertTrue(onlyGroup.mirrorChildCollage)
+        assertEquals("1 conversation", onlyGroup.publicTitle)
+        assertFalse(conversationSummary(listOf(direct)).mirrorChildCollage)
+        assertFalse(conversationSummary(listOf(group, direct)).mirrorChildCollage)
+        assertFalse(conversationSummary(listOf(group.copy(title = null, preview = null,
+            destination = null, hasPrivateCollage = false))).mirrorChildCollage)
+    }
 }
