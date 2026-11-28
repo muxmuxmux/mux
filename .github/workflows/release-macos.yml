@@ -1,0 +1,121 @@
+name: Build macOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: macOS version in major.minor.patch form
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mux-macos-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'smotanacom/most' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 120
+    environment: macos-release
+    env:
+      MUX_MACOS_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check the release revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$MUX_MACOS_VERSION" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]
+          test "$(uname -sm)" = "Darwin arm64"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.verification.verified')" = true
+
+      - name: Check out the verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: deliverable/core/go.mod
+          cache-dependency-path: deliverable/core/go.sum
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            deliverable/app/**/*.gradle.kts
+            deliverable/app/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Reuse the pinned static Signal library
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/Library/Caches/mux/libsignal-ffi
+          key: libsignal-macos-arm64-${{ hashFiles('deliverable/deps.lock', 'deliverable/scripts/build-libsignal.sh') }}
+
+      - name: Build mux for Apple Silicon
+        env:
+          CARGO_BUILD_JOBS: '2'
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          command -v rustup >/dev/null || brew install rustup
+          command -v cmake >/dev/null || brew install cmake
+          command -v protoc >/dev/null || brew install protobuf
+          deliverable/scripts/build-macos.sh
+
+      - name: Sign and notarize the public package
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Configure $name in the macos-release environment."
+              exit 1
+            fi
+          done
+          umask 077
+          key_dir=$(mktemp -d "$RUNNER_TEMP/mux-signing.XXXXXXXX")
+          keychain="$key_dir/signing.keychain-db"
+          cleanup() {
+            security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            rm -rf "$key_dir"
+          }
+          trap cleanup EXIT
+          keychain_password=$(openssl rand -hex 32)
+          printf '::add-mask::%s\n' "$keychain_password"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$key_dir/identity.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$key_dir/identity.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -f pkcs12 -k "$keychain"
+          rm -f "$key_dir/identity.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+          export MUX_MACOS_SIGNING_KEYCHAIN="$keychain"
+          export MUX_MACOS_NOTARY_PROFILE=mux-ci
+          xcrun notarytool store-credentials "$MUX_MACOS_NOTARY_PROFILE" --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+          unset APPLE_ID APPLE_PASSWORD APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD keychain_password
+          deliverable/scripts/package-macos-release.sh "$MUX_MACOS_VERSION"
+
+      - name: Upload the verified release package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mux-${{ inputs.version }}-macos-arm64
+          path: deliverable/build/macos/release/mux-${{ inputs.version }}-macos-arm64.zip*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

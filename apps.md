@@ -76,6 +76,30 @@ Add `--window` to exercise the packaged shared UI in a logged-in graphical sessi
 Separate source setup, wake recovery and signed distribution are verified before widening
 the preview.
 
+### Public Mac downloads
+
+The website links to the versioned macOS release in the [public downloads repository](https://github.com/smotanacom/mux/releases).
+The Apple Silicon download requires macOS 13 or later. Open the ZIP and move **mux** to
+Applications. Each release includes a SHA-256 checksum and identifies the exact source revision.
+
+Build from the clean, reviewed source revision with `MUX_MACOS_VERSION` set to the public
+version. The [release packaging script](deliverable/scripts/package-macos-release.sh) copies the
+finished app to a staging directory. It signs the app, bundled runtime and helpers with Developer
+ID, uses Apple notarization, staples the app, and rechecks the extracted public ZIP. Run the
+offline packaged-host smoke test and verify first launch in a clean graphical session before
+publishing. The local updater continues following its reviewed local source ref.
+
+The [macOS release workflow](.github/workflows/release-macos.yml) builds a reviewed signed
+commit on the private repository's default branch. For signing, place the Developer ID
+identity and the Apple notary credentials in that repository's `macos-release` GitHub Actions
+environment. It expects `APPLE_CERTIFICATE` (base64 PKCS#12), `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password), and
+`APPLE_TEAM_ID`. The runner imports the certificate and creates a notary profile in a
+temporary Keychain. A local release can use its existing Developer ID identity and an authorized
+notarytool profile. Publish the verified ZIP and checksum to the public repository alongside
+the approved matching source distribution and licensing information, then link that release
+from the website.
+
 ### Local Mac updates
 
 The local updater follows the reviewed commit in `refs/mux/desktop-release`. Promotion is
