@@ -34,6 +34,8 @@ type SearchResponse struct {
 	Live     []*LiveSearching `json:"live"`
 	// Results is hub search's one ranked list (views.md "Hub search"), for the hub scope only.
 	Results []*RankedResult `json:"results"`
+	// NextOffset is set while more local contacts are available for an empty rail search.
+	NextOffset int `json:"next_offset,omitempty"`
 }
 
 // LiveSearching names an account whose live results will follow as an event.
@@ -50,6 +52,8 @@ type searchQueryParams struct {
 	// Live asks the networks too (directory.md "Live search").
 	Live  bool `json:"live"`
 	Limit int  `json:"limit"`
+	// Offset pages an empty network or account search.
+	Offset int `json:"offset"`
 	// ProfileID scopes the search to a profile (views.md "Search and filters"): Chats, People and
 	// Messages to its conversations, and live network search to its accounts. Empty or Everything
 	// searches everywhere.
@@ -134,6 +138,11 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		}
 	}
 	hub := p.Scope == "hub"
+	browseContacts := hub && len(types) == 0 && railContactScope(p.Rail)
+	if q == "" && browseContacts {
+		res.Results, res.NextOffset, err = c.railContacts(*p.Rail, p.ProfileID, max(0, p.Offset), min(limit, 200))
+		return res, err
+	}
 	if q == "" && (!hub || len(types) == 0) {
 		return res, nil
 	}
@@ -156,6 +165,16 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		liveAccounts = rail.accounts
 		if liveAccounts == nil {
 			liveAccounts = map[string]bool{} // a channel that is not a network asks no network
+		}
+	}
+	if browseContacts && p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+		// The profile's conversation scope omits friends who have no chat in that profile yet.
+		where, args, err := c.railContactWhere(*p.Rail, p.ProfileID)
+		if err != nil {
+			return nil, err
+		}
+		if err := c.collectPersons(inPersons, `SELECT p.id FROM most_person p WHERE `+where, args...); err != nil {
+			return nil, err
 		}
 	}
 	if q == "" || len(types) > 0 {

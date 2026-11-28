@@ -1,7 +1,17 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-steam-friends-graph",
+  "buildId": "android-20261127-mux-scoped-hub-search",
   "items": [
+    {
+      "id": "scoped-hub-contact-search",
+      "description": "Select Steam in the sidebar and open Search. Check that your saved Steam contacts appear before you type.",
+      "destination": "inbox"
+    },
+    {
+      "id": "pull-search-focus",
+      "description": "From the top of the inbox, pull down to open Search. Check that the cursor is in the search field and the keyboard opens.",
+      "destination": "inbox"
+    },
     {
       "id": "steam-friends-graph",
       "description": "With Steam connected, open Graph and select Steam. Confirm that a Steam friend you have never chatted with appears and opens as a person.",

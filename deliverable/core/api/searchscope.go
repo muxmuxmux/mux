@@ -16,6 +16,104 @@ func railActive(f *store.HubFilter) bool {
 		len(f.Spaces) > 0 || len(f.Kinds) > 0 || len(f.TrackingTypes) > 0 || f.HasDraft || f.MutedOnly || f.ArchivedOnly || f.SnoozedOnly)
 }
 
+// An empty query can browse contacts on a provider or account rail, with no narrower thread filter.
+func railContactScope(f *store.HubFilter) bool {
+	if f == nil || (len(f.Networks) == 0 && len(f.AccountIDs) == 0) {
+		return false
+	}
+	other := *f
+	other.Networks, other.AccountIDs = nil, nil
+	return !railActive(&other)
+}
+
+// Match source provenance for an account in both the rail and the active profile. An identity
+// linked to a person through another account in the same network is not proof of membership.
+func (c *Core) railContactWhere(rail store.HubFilter, profileID string) (string, []any, error) {
+	profile, all, err := c.reads.ProfileAccounts(c.ctx, profileID)
+	if err != nil {
+		return "", nil, err
+	}
+	accounts, err := c.reads.ListAccounts(c.ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	var args []any
+	for _, a := range accounts {
+		if (all || profile[a.ID]) && (len(rail.Networks) == 0 || containsStr(rail.Networks, a.Network)) &&
+			(len(rail.AccountIDs) == 0 || containsStr(rail.AccountIDs, a.ID)) {
+			args = append(args, a.ID, store.FileImportAccountID(a.ID))
+		}
+	}
+	if len(args) == 0 {
+		return "0", nil, nil
+	}
+	return `p.is_self = 0 AND EXISTS (
+		SELECT 1 FROM most_person_identity pi JOIN most_identity_source s ON s.identity_id = pi.identity_id
+		WHERE pi.person_id = p.id AND s.origin IN ('chat','directory','card','email')
+		AND s.account_id IN (` + placeholders(len(args)) + `))`, args, nil
+}
+
+func (c *Core) railContacts(rail store.HubFilter, profileID string, offset, limit int) ([]*RankedResult, int, error) {
+	where, args, err := c.railContactWhere(rail, profileID)
+	if err != nil {
+		return nil, 0, err
+	}
+	dbRows, err := c.reads.DB.QueryContext(c.ctx, `SELECT p.id FROM most_person p WHERE `+where+
+		` ORDER BY p.display_name COLLATE NOCASE, p.id LIMIT ? OFFSET ?`, append(args, limit+1, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer dbRows.Close()
+	var ids []int64
+	for dbRows.Next() {
+		var id int64
+		if err := dbRows.Scan(&id); err != nil {
+			return nil, 0, err
+		}
+		ids = append(ids, id)
+	}
+	if err := dbRows.Err(); err != nil {
+		return nil, 0, err
+	}
+	results := make([]*RankedResult, 0, min(limit, len(ids)))
+	if len(ids) == 0 {
+		return results, 0, nil
+	}
+	next := 0
+	if len(ids) > limit {
+		ids = ids[:limit]
+		next = offset + limit
+	}
+	sums, err := c.peopleReads.Summaries(c.ctx, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	ordered := make([]*people.PersonSummary, 0, len(ids))
+	for _, id := range ids {
+		if p := sums[id]; p != nil {
+			ordered = append(ordered, p)
+		}
+	}
+	peopleRows, err := c.peopleRows(ordered)
+	if err != nil {
+		return nil, 0, err
+	}
+	scoped, err := c.railScopeOf(rail, profileID)
+	if err != nil {
+		return nil, 0, err
+	}
+	personThreads := map[int64]*store.Thread{}
+	for _, thread := range scoped.threads {
+		if thread.Kind == "person" && thread.PersonID != nil {
+			personThreads[*thread.PersonID] = thread
+		}
+	}
+	for _, person := range peopleRows {
+		results = append(results, &RankedResult{Kind: "person", Person: person, PersonThread: personThreads[person.ID]})
+	}
+	return results, next, nil
+}
+
 // railScope is what the rail's channel lets search see: its threads, their conversations, the
 // people in them (and, for a network or account, everyone with an identity there), and the
 // accounts live search may ask (nil for none).

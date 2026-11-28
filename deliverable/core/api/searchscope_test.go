@@ -107,6 +107,73 @@ func TestHubSearchFollowsRail(t *testing.T) {
 	}
 }
 
+func TestHubSearchBrowsesSavedRailContacts(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	for _, a := range []store.Account{
+		{ID: "steam:one", Kind: "chat", Network: "steam"},
+		{ID: "steam:two", Kind: "chat", Network: "steam"},
+		{ID: "telegram:one", Kind: "chat", Network: "telegram"},
+	} {
+		if err := c.Store.UpsertAccount(ctx, &a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(account, origin, network, id, name string) {
+		t.Helper()
+		if _, err := c.Store.ImportIdentities(ctx, account, origin, 1, []store.DirectoryEntry{
+			{Network: network, NativeID: id, Name: name, Relation: "friend"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("steam:one", store.OriginDirectory, "steam", "alice", "Alice")
+	add("steam:two", store.OriginDirectory, "steam", "bob", "Bob")
+	add("steam:one", store.OriginSearch, "steam", "stranger", "Abe")
+	add("telegram:one", store.OriginDirectory, "telegram", "other", "Adam")
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := c.Store.CreateProfile(ctx, "One", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetAccountMember(ctx, profile.ID, "steam:one", true); err != nil {
+		t.Fatal(err)
+	}
+	search := func(p searchQueryParams, name string, nextOffset int) {
+		t.Helper()
+		p.Scope = "hub"
+		var res SearchResponse
+		if err := json.Unmarshal(call(t, c, "search.query", p), &res); err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Live) != 0 || res.NextOffset != nextOffset {
+			t.Fatalf("expected local results and offset %d, got live %v and offset %d", nextOffset, res.Live, res.NextOffset)
+		}
+		if name == "" {
+			if len(res.Results) != 0 {
+				t.Fatalf("expected no results:\n%s", describe(res.Results))
+			}
+			return
+		}
+		if len(res.Results) != 1 || res.Results[0].Person == nil || res.Results[0].Person.DisplayName != name ||
+			res.Results[0].PersonThread != nil {
+			t.Fatalf("expected contact without a conversation for %q:\n%s", name, describe(res.Results))
+		}
+	}
+	steam := &store.HubFilter{Networks: []string{"steam"}}
+	secondAccount := &store.HubFilter{AccountIDs: []string{"steam:two"}}
+	search(searchQueryParams{Rail: steam, Limit: 1, Live: true}, "Alice", 1)
+	search(searchQueryParams{Rail: steam, Limit: 1, Offset: 1}, "Bob", 0)
+	search(searchQueryParams{Rail: secondAccount}, "Bob", 0)
+	search(searchQueryParams{Rail: secondAccount, ProfileID: profile.ID}, "", 0)
+	search(searchQueryParams{Rail: steam, ProfileID: profile.ID}, "Alice", 0)
+	search(searchQueryParams{Rail: steam, ProfileID: profile.ID, Query: "ali"}, "Alice", 0)
+	search(searchQueryParams{Rail: &store.HubFilter{Networks: []string{"steam"}, ArchivedOnly: true}}, "", 0)
+	search(searchQueryParams{}, "", 0)
+}
+
 // TestLiveResultsRanked (views.md "Ranking"): live hits from several networks are scored on one
 // scale, a known person above a stranger, and never above a local person or group matching at a
 // word start.
