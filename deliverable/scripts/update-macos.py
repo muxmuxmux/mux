@@ -101,21 +101,28 @@ def stored_schemas(bundle):
             stdout=subprocess.DEVNULL,
         )
         try:
-            deadline = time.monotonic() + 20
+            def call(method):
+                with socket.socket(socket.AF_UNIX) as client:
+                    client.settimeout(5)
+                    client.connect(str(root / "core.sock"))
+                    client.sendall(json.dumps({"method": method}).encode() + b"\n")
+                    with client.makefile("rb") as response:
+                        frame = json.loads(response.readline())
+                    if not frame["ok"]:
+                        raise RuntimeError(f"Offline Core rejected {method} during schema verification")
+                    return frame.get("result")
+
+            deadline = time.monotonic() + 30
             while True:
                 try:
-                    with socket.socket(socket.AF_UNIX) as client:
-                        client.settimeout(5)
-                        client.connect(str(root / "core.sock"))
-                        client.sendall(b'{"method":"desktop.stop"}\n')
-                        with client.makefile("rb") as response:
-                            if not json.loads(response.readline())["ok"]:
-                                raise RuntimeError("Offline Core would not stop")
-                    break
+                    if call("core.info")["ready"]:
+                        break
                 except (FileNotFoundError, ConnectionRefusedError):
-                    if time.monotonic() >= deadline or host.poll() is not None:
-                        raise RuntimeError("Offline Core would not start for schema verification")
-                    time.sleep(0.1)
+                    pass
+                if time.monotonic() >= deadline or host.poll() is not None:
+                    raise RuntimeError("Offline Core would not become ready for schema verification")
+                time.sleep(0.1)
+            call("desktop.stop")
             if host.wait(timeout=15) != 0:
                 raise RuntimeError("Offline Core exited during schema verification")
             fingerprints = {}

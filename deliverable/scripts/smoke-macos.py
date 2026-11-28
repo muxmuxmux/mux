@@ -84,7 +84,7 @@ def verify(root):
         "gmail", "imap", "pop3", "outlook", "github", "googlechat", "messenger", "instagram",
         "linkedin", "x", "reddit",
     }, {key: info.get("start_error") for key, info in nets.items()}
-    assert nets["telegram"]["needs_config"] or {row["id"] for row in nets["telegram"]["flows"]} == {"phone", "qr"}
+    assert nets["telegram"].get("needs_config") or {row["id"] for row in nets["telegram"]["flows"]} == {"phone", "qr"}
     assert {row["id"] for row in nets["whatsapp"]["flows"]} == {"phone", "qr"}
     assert {row["id"] for row in nets["signal"]["flows"]} == {"qr"}
     assert {row["id"] for row in nets["matrix"]["flows"]} == {"password", "sso"}
@@ -113,6 +113,9 @@ def verify(root):
         call(path, "login.cancel", login_id=response_id)
         with connect(path, "login.submit", login_id=response_id, step_id=response["step"]["step_id"], input={}) as conn:
             assert not json.loads(conn.makefile("rb").readline())["ok"]
+    with connect(path, "login.start", network="matrix", flow_id="unsupported") as conn:
+        rejected = json.loads(conn.makefile("rb").readline())
+        assert not rejected["ok"] and "unavailable on Mac" in rejected["error"]
     subprocess.run([APP / "Contents/MacOS/mux-auth", "--self-test"], check=True, timeout=10)
     imap = call(path, "login.start", network="imap", flow_id=nets["imap"]["flows"][0]["id"])
     assert {row["id"] for row in imap["step"]["user_input"]["fields"]} >= {"password", "smtp_mode"}
@@ -202,8 +205,11 @@ with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as dire
         assert host.wait(timeout=10) == 0
         host = start(root)
         assert call(root / "core.sock", "draft.get", conversation_id=1)["text"] == "Hello Alice"
+        before = {account["id"] for account in call(root / "core.sock", "accounts.list")}
+        assert {"imap:alice", "imap:bob"} <= before
         call(root / "core.sock", "account.remove", account_id="imap:alice")
-        assert {account["id"] for account in call(root / "core.sock", "accounts.list")} == {"imap:bob"}
+        after = {account["id"] for account in call(root / "core.sock", "accounts.list")}
+        assert after == before - {"imap:alice"}, (before, after)
     finally:
         if host.poll() is None:
             host.terminate()
