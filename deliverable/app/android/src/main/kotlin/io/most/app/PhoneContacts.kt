@@ -8,6 +8,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Event
+import android.provider.ContactsContract.CommonDataKinds.Im
+import android.provider.ContactsContract.CommonDataKinds.Relation
 import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
@@ -39,7 +42,7 @@ object PhoneContacts {
     // Part of the fingerprint: raising it makes the first start after an update sync in full, so cards
     // pick up what a newer core keeps of them (2: numbers that are not E.164, kept as written;
     // 3: numbers read in a country the contact's address or person hints).
-    private const val SYNC_FORMAT = 4
+    private const val SYNC_FORMAT = 5
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -198,6 +201,10 @@ object PhoneContacts {
         fun detail(field: PhoneContactField, value: String?, label: String, region: String, providerNumber: String? = null) {
             if (details.size < MaxDetailsPerCard) field.detail(value, label, region, providerNumber)?.let(details::add)
         }
+
+        fun readDetail(kind: String, value: String?, label: String = "") {
+            if (details.size < MaxDetailsPerCard) phoneContactReadDetail(kind, value, label)?.let(details::add)
+        }
     }
 
     /** A dated event on a card, for Graph (contacts.md "Graph fields"). */
@@ -223,13 +230,14 @@ object PhoneContacts {
     }
 
     /** Reads the supported contact rows in one pass before publishing the complete address book. */
+    @Suppress("DEPRECATION") // Legacy IM rows are still available in some address books.
     private fun read(region: String): List<Entry> {
         val byKey = LinkedHashMap<String, Entry>()
         val cr = app.contentResolver
         val data = ContactsContract.Data.CONTENT_URI
         val resources = app.resources
         val nameType = ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
-        val mimes = (PhoneContactField.entries.map { it.mime } + nameType).distinct()
+        val mimes = (PhoneContactField.entries.map { it.mime } + listOf(nameType, Relation.CONTENT_ITEM_TYPE, Im.CONTENT_ITEM_TYPE)).distinct()
         val args = mimes.toTypedArray()
         val projection = arrayOf(
             ContactsContract.Data.LOOKUP_KEY, ContactsContract.Data.DISPLAY_NAME_PRIMARY, ContactsContract.Data.MIMETYPE,
@@ -250,13 +258,38 @@ object PhoneContacts {
                 val type = c.getString(5)?.toIntOrNull()
                 val customLabel = c.getString(6)
                 val mime = c.getString(2)
-                val field = PhoneContactField.entries.firstOrNull { it.mime == mime }
-                if (field == null) {
-                    // StructuredName: prefix, given, middle, family, suffix.
-                    e.structured = listOf(c.getString(7), c.getString(5), c.getString(8), c.getString(6), c.getString(9))
-                        .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.joinToString(" ")
-                    continue
+                when (mime) {
+                    nameType -> {
+                        val prefix = c.getString(7)
+                        val given = c.getString(5)
+                        val middle = c.getString(8)
+                        val family = c.getString(6)
+                        val suffix = c.getString(9)
+                        e.structured = listOf(prefix, given, middle, family, suffix)
+                            .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.joinToString(" ")
+                        e.readDetail("name_prefix", prefix)
+                        e.readDetail("given_name", given)
+                        e.readDetail("middle_name", middle)
+                        e.readDetail("family_name", family)
+                        e.readDetail("name_suffix", suffix)
+                        e.readDetail("phonetic_given_name", c.getString(10))
+                        e.readDetail("phonetic_middle_name", c.getString(11))
+                        e.readDetail("phonetic_family_name", c.getString(12))
+                        continue
+                    }
+                    Relation.CONTENT_ITEM_TYPE -> {
+                        val label = type?.let { Relation.getTypeLabel(resources, it, customLabel).toString() }.orEmpty()
+                        e.readDetail("relationship", value, label)
+                        continue
+                    }
+                    Im.CONTENT_ITEM_TYPE -> {
+                        val protocol = c.getString(8)?.toIntOrNull()?.let { Im.getProtocolLabel(resources, it, c.getString(9)).toString() }
+                        val label = type?.let { Im.getTypeLabel(resources, it, customLabel).toString() }
+                        e.readDetail("im", value, listOfNotNull(protocol, label).filter(String::isNotBlank).joinToString(" · "))
+                        continue
+                    }
                 }
+                val field = PhoneContactField.entries.firstOrNull { it.mime == mime } ?: continue
                 val label = field.label(resources, type, customLabel)
                 when (field) {
                     PhoneContactField.PhoneNumber -> {
@@ -275,16 +308,24 @@ object PhoneContacts {
                         if (e.title.isEmpty()) e.title = title
                         e.detail(field, value, label, region)
                         e.detail(PhoneContactField.Title, title, label, region)
+                        e.readDetail("department", c.getString(8), label)
+                        e.readDetail("occupation", c.getString(9), label)
+                        e.readDetail("office_location", c.getString(12), label)
                     }
                     PhoneContactField.Birthday -> {
                         if (value.isNotEmpty()) {
                             val eventType = when (type) {
-                                ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY -> "birthday"
-                                ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY -> "anniversary"
+                                Event.TYPE_BIRTHDAY -> "birthday"
+                                Event.TYPE_ANNIVERSARY -> "anniversary"
                                 else -> "other"
                             }
                             e.events += CardEvent(eventType, customLabel?.trim().orEmpty(), value)
-                            if (eventType == "birthday") e.detail(field, value, label, region)
+                            if (eventType == "birthday") {
+                                e.detail(field, value, label, region)
+                            } else {
+                                val eventLabel = type?.let { Event.getTypeLabel(resources, it, customLabel).toString() }.orEmpty()
+                                e.readDetail(if (eventType == "anniversary") "anniversary" else "contact_event", value, eventLabel)
+                            }
                         }
                     }
                     PhoneContactField.PostalAddress -> {
