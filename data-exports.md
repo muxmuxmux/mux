@@ -7,13 +7,15 @@ their own rows.
 
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
 can save a portable mux archive or manage the device’s settings **Export folder**.
-**Accounts → Import from Mux**, alongside the provider imports, opens archive review and
-restore and the settings **Import folder**. Scheduled backup is available on the export
+The indented **Import from Mux** row below **Mux** opens archive review and restore and the
+settings **Import folder**. Scheduled backup is available on the export
 page where the device supports it. A Mac can review an archive while its current library is open.
 Restore creates a separate fresh Mac library, which the user can open from the File menu.
 Android restores during fresh setup. The user selects categories and networks after verification,
 and unlocks an encrypted archive with its recovery code. Existing libraries and accounts keep
-their local data. Review and preparation stay on the device.
+their local data. Review and preparation stay on the device. Archive review distinguishes empty files and incomplete
+headers from unsupported formats. If a file is still syncing, make the complete copy available
+and retry. Mux asks for a recovery code after identifying an encrypted archive header.
 
 Google Photos Takeout remains under its own account.
 
@@ -34,7 +36,9 @@ contains an opaque source identifier and revisions for the preferences edited on
 Mux applies each file's accepted changes together, ignores its own files and repeated or
 superseded revisions, and leaves received changes out of its own exports. Edits to different
 preferences can transfer independently. Competing edits to one preference use the revision
-and source identifier to select a consistent value. Unrelated files stay in their folders.
+and source identifier to select a consistent value. Unrelated files stay in their folders. The Mac
+settings inbox reports when it finds no settings bundles. If it finds backup archives, use
+**Import mux archive** to select one for manual review.
 
 ## File imports
 
