@@ -251,6 +251,9 @@ data class NewChatOption(
     val handle: String = "",
     val address: String = "",
     val openUrl: String = "",
+    val profileUrl: String = "",
+    val steamStatus: String = "",
+    val steamGame: String = "",
     val available: Boolean = false,
     val reason: String = "",
     /** How the identity is known when there is no conversation yet (directory.md). */
@@ -553,6 +556,15 @@ suspend fun Api.startPersonChat(personId: Long, profileId: String, option: NewCh
         put("address", option.address)
     })
 
+
+internal suspend fun Api.sendFirstSteamMessage(personId: Long, profileId: String, option: NewChatOption, text: String): Item =
+    client.request("steam.friend_send", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+        put("identity_id", option.identityId)
+        put("id", option.accountId)
+        put("text", text)
+    })
 
 /** Starts (or finds) the 1:1 with an identity. Call only after the user tapped to do so. */
 suspend fun Api.startChat(identityId: Long, accountId: String = ""): Conversation =

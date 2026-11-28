@@ -31,7 +31,7 @@ class ProfilesTest {
 
     @Test
     fun aProfileOpensPersonsScopedToIt() {
-        assertEquals(Screen.Person(42, listOf("gmail")), threadScreen(nadja, hubScope(HubFilter(profileId = "p1"), nadja)))
+        assertEquals(Screen.Person(42), threadScreen(nadja, hubScope(HubFilter(profileId = "p1"), nadja)))
         assertEquals(Screen.Person(42), threadScreen(nadja, hubScope(HubFilter(), nadja)))
     }
 

@@ -388,6 +388,7 @@ fun PeopleResultRow(
                                 scope.launch {
                                     try {
                                         if (o.openUrl.isNotBlank()) openUrl(o.openUrl)
+                                        else if (o.network == "steam") onOpenPerson(d.id)
                                         else onOpenChannel(api.startPersonChat(d.id, profileId, o).id, d.displayName)
                                     }
                                     catch (e: Exception) { e.rethrowCancellation(); error = e.message } finally { busy = false }
@@ -547,35 +548,45 @@ suspend fun Api.refreshPerson(personId: Long) {
  * yet, each with how the person is known there and Message, after the tap only.
  */
 @Composable
-fun ProfileReachableChannels(api: Api, p: PersonDetail, onOpenChannel: (Long, String) -> Unit) {
+fun ProfileReachableChannels(
+    api: Api, p: PersonDetail, onOpenChannel: (Long, String) -> Unit, onMessageSteam: (Long, NewChatOption) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val openUrl = rememberUrlOpener { error = it }
     LaunchedEffect(p.id) { try { api.refreshPerson(p.id) } catch (e: Exception) { e.rethrowCancellation() } }
-    val open = p.newChats.filter { it.available }
+    val open = p.newChats.filter { it.available || it.network == "steam" }
     if (open.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        SectionLabel("No conversation yet")
+        SectionLabel("Messaging options")
         for (o in open) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 NetworkIcon(o.network, 18)
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text("${networkWithAccount(LocalAccounts.current, o.network, o.accountId)} · no conversation yet")
-                    Text(o.known.ifBlank { o.handle }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(networkWithAccount(LocalAccounts.current, o.network, o.accountId))
+                    Text(if (o.available) o.known.ifBlank { o.handle } else o.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (o.steamStatus.isNotBlank()) {
+                        Text(listOf(o.steamStatus, o.steamGame).filter(String::isNotBlank).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                Button(enabled = !busy, onClick = {
+                if (o.available) Button(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         try {
                             if (o.openUrl.isNotBlank()) openUrl(o.openUrl)
+                            else if (o.network == "steam") onMessageSteam(p.id, o)
                             else onOpenChannel(api.startPersonChat(p.id, profileId, o).id, p.displayName)
                         }
                         catch (e: Exception) { e.rethrowCancellation(); error = e.message } finally { busy = false }
                     }
                 }) { Text(if (busy) "Starting…" else "Message") }
             }
+        }
+        for (url in open.map { it.profileUrl }.filter { it.isNotBlank() }.distinct()) {
+            TextButton(onClick = { openUrl(url) }) { Text("Open Steam profile") }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }

@@ -256,6 +256,7 @@ func (c *Core) removeAccount(id string) error {
 	c.keeper.forget(id)
 	log.Info().Msg("Removed account from this device (no remote logout)")
 	if acc.Network == steamNetwork {
+		c.steamPresence.Delete(id)
 		c.steamRosterDirty.Store(true)
 	}
 	c.markPeopleDirty()

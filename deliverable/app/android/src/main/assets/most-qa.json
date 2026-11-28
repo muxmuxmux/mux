@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-graph-accounts-steam-contacts",
+  "buildId": "android-20261127-mux-steam-first-message-full-timeline",
   "items": [
+    {
+      "id": "steam-first-message-full-timeline",
+      "description": "Open a Steam friend you have never chatted with and tap Message. Check that the correct Steam account is selected and the inbox stays unchanged until a message is sent. In Steam-filtered search, open a merged person and check that their other conversations in this profile also appear.",
+      "destination": "graph"
+    },
     {
       "id": "phone-contacts-retry-sync",
       "description": "In Accounts, check Phone Contacts offers Sync now. If the sync has failed, check More marks Accounts red and Retry sync returns the row to Synced when the reread succeeds.",

@@ -81,6 +81,8 @@ fun PersonScreen(
     onOpenProfile: (Long) -> Unit,
     initialNetworks: List<String> = emptyList(),
     initialAccountIds: List<String> = emptyList(),
+    preferredSteamAccount: String = "",
+    preferredSteamIdentity: Long = 0,
 ) {
     // The networks shown: a filtered hub passes the networks of the row it opened (views.md).
     val nets = initialNetworks
@@ -97,6 +99,9 @@ fun PersonScreen(
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
+    var honorSteamSelection by remember(personId, preferredSteamAccount, preferredSteamIdentity) {
+        mutableStateOf(preferredSteamAccount.isNotBlank())
+    }
     var sending by remember { mutableStateOf(false) }
     var multiOffered by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(emptyList<PersonMultiSendOption>()) }
     var multiMode by rememberSaveable(personId, profileId) { mutableStateOf(false) }
@@ -204,8 +209,11 @@ fun PersonScreen(
         emails = if (p.isSelf) emptyList() else try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
         // Opening: a network filter wins, then the contact's default, then the last used (views.md).
         val composerPerson = p.forPersonComposer(accountsNow)
-        reply = if (reply == null) network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
-            else resolveReply(composerPerson, reply, emails)
+        reply = when {
+            honorSteamSelection -> steamReplyTarget(composerPerson, preferredSteamAccount, preferredSteamIdentity)
+            reply == null -> network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
+            else -> resolveReply(composerPerson, reply, emails)
+        }
         val latest = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = 60))
         val oldest = latest.firstOrNull()
         val latestKeys = latest.mapTo(HashSet(), ::personTimelineKey)
@@ -251,7 +259,8 @@ fun PersonScreen(
             api.client.events.collect { evt ->
                 val t = evt.type()
                 if (t == "hub.changed" || t == "people.changed") refreshAllDispatches.value = true
-                if (t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed") refresh.trySend(Unit)
+                if (t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed" || t == "account.changed" ||
+                    (honorSteamSelection && t == "steam.presence.changed")) refresh.trySend(Unit)
                 if (t == "item.added" || t == "item.changed" || t == "conversation.changed") {
                     val conv = evt.long("conversation_id") ?: (evt["conversation"] as? JsonObject)?.long("id")
                     val p = person
@@ -292,7 +301,8 @@ fun PersonScreen(
     LaunchedEffect(network, person, emails, messagesAccounts) {
         val p = person?.forPersonComposer(accountsNow) ?: return@LaunchedEffect
         val preferred = network?.takeIf { it != reply?.network }?.let { filterTarget(p, emails, it) }
-        reply = preferred ?: resolveReply(p, reply, emails)
+        reply = if (honorSteamSelection) steamReplyTarget(p, preferredSteamAccount, preferredSteamIdentity)
+            else preferred ?: resolveReply(p, reply, emails)
     }
 
     fun act(block: suspend () -> Unit) {
@@ -312,6 +322,7 @@ fun PersonScreen(
     val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
     val pendingSends = rememberPendingSends(api, shownChannels.map { it.id }.toSet())
     fun pickReply(next: ReplyTarget) {
+        honorSteamSelection = false
         val nextEmail = (next as? ReplyTarget.Email)?.option
         if (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId) {
             standaloneReady = false
@@ -501,6 +512,9 @@ fun PersonScreen(
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+            if (honorSteamSelection && reply == null && person != null) {
+                Text("The selected Steam account is unavailable for this friend.", modifier = Modifier.padding(horizontal = 12.dp))
+            }
             val target = reply?.takeIf { route -> when (route) {
                 is ReplyTarget.Existing -> route.channel.canUseComposer(accounts)
                 is ReplyTarget.New -> route.option.canUseComposer(accounts)
@@ -527,6 +541,14 @@ fun PersonScreen(
                         api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), subject, text, draftId, profileId)
                     } catch (e: Exception) { standaloneId = draftId; throw e }
                     subject = ""
+                    error = null
+                    refresh.trySend(Unit)
+                    toNewest()
+                    return sent
+                }
+                if (t is ReplyTarget.New && t.network == "steam") {
+                    val sent = api.sendFirstSteamMessage(personId, profileId, t.option, text)
+                    reply = ReplyTarget.Existing(PersonChannel(id = sent.conversationId, accountId = t.option.accountId, network = t.network, kind = "dm"))
                     error = null
                     refresh.trySend(Unit)
                     toNewest()
@@ -600,7 +622,7 @@ fun PersonScreen(
                             ComposerMediaButtons(api, targetConv, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                                 replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
                                 onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
-                                startConversation = newChat?.let { o -> { api.startPersonChat(personId, profileId, o).id } })
+                                startConversation = newChat?.takeUnless { it.network == "steam" }?.let { o -> { api.startPersonChat(personId, profileId, o).id } })
                         }
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an

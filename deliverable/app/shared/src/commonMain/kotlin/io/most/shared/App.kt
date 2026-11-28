@@ -30,7 +30,8 @@ sealed interface Screen {
     @Serializable
     data object TelegramSetup : Screen
     @Serializable
-    data class Person(val personId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList()) : Screen
+    data class Person(val personId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList(),
+        val steamAccount: String = "", val steamIdentity: Long = 0) : Screen
     @Serializable
     data class Profile(val personId: Long) : Screen
     @Serializable
@@ -214,7 +215,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenScheduled = { conversation, id -> push(Screen.Channel(conversation.id, conversation.title, scheduledId = id)) },
                     onOpenPerson = { openPerson(it) },
-                    onOpenContactChat = { id, networks, accounts -> push(Screen.Person(id, networks, accounts)) },
+                    onOpenContactChat = { id -> push(Screen.Person(id)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },
@@ -266,11 +267,12 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onDone = { pop() })
                 is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
                     onDone = { pop() })
-                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetworks = s.networks, initialAccountIds = s.accountIds,
+                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, preferredSteamAccount = s.steamAccount, preferredSteamIdentity = s.steamIdentity,
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
                     onMessage = { id -> stack.openChatFromProfile(id) },
+                    onMessageSteam = { id, option -> push(Screen.Person(id, steamAccount = option.accountId, steamIdentity = option.identityId)) },
                     onAllActivity = { push(Screen.Activity(it)) },
                     onEdit = { push(Screen.EditPerson(it)) },
                     onShare = { push(Screen.Connect(sharePersonId = it)) },
@@ -421,7 +423,7 @@ fun networkColor(network: String): Color = networkSpec(network)?.colour ?: Color
 fun threadScreen(t: Thread, networks: List<String> = emptyList(), accountIds: List<String> = emptyList()): Screen {
     val person = t.personId
     return when {
-        t.kind == "person" && person != null -> Screen.Person(person, networks, accountIds)
+        t.kind == "person" && person != null -> Screen.Person(person)
         t.groupId != 0L -> Screen.Group(t.groupId, networks, accountIds)
         else -> Screen.Channel(t.conversationId, t.title)
     }

@@ -66,6 +66,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -98,7 +99,7 @@ fun HubScreen(
     onOpenConversation: (Conversation) -> Unit,
     onOpenScheduled: (Conversation, Long) -> Unit,
     onOpenPerson: (Long) -> Unit,
-    onOpenContactChat: (Long, List<String>, List<String>) -> Unit,
+    onOpenContactChat: (Long) -> Unit,
     onAccounts: () -> Unit,
     /** The rail's + in edit mode: New label opens the Labels screen (views.md "Channel rail"). */
     onLabels: () -> Unit = {},
@@ -165,6 +166,7 @@ fun HubScreen(
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
+    val currentSearchProfile by rememberUpdatedState(profileId)
     var suggestionCount by remember(profileId) { mutableStateOf(0) }
     val profileActions = rememberProfileActions(api)
     // The hub stays alive under other screens; this also survives Android stopping the app
@@ -619,7 +621,24 @@ fun HubScreen(
                             },
                             onOpenThread = { onOpenThread(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },
                             onOpenPerson = onOpenPerson,
-                            onOpenContactChat = { onOpenContactChat(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },
+                            onOpenContactChat = { id ->
+                                scope.launch {
+                                    val target = try {
+                                        val person = api.person(id, profileId.orEmpty())
+                                        if (person.channels.isNotEmpty() || person.newChats.any { it.canUseComposer(accounts) }) {
+                                            Screen.Person(id)
+                                        } else {
+                                            personEntryScreen(person.forPersonComposer(accounts), api.emailAddresses(id, profileId.orEmpty()))
+                                        }
+                                    } catch (e: Exception) {
+                                        e.rethrowCancellation()
+                                        Screen.Profile(id)
+                                    }
+                                    if (currentSearchProfile == profileId) {
+                                        if (target is Screen.Person) onOpenContactChat(id) else onOpenProfile(id)
+                                    }
+                                }
+                            },
                             onOpenProfile = onOpenProfile,
                             savedContactMenu = { person, thread, dismiss ->
                                 MenuItem("Open profile", Glyphs.Contact, { dismiss(); onOpenProfile(person.id) })

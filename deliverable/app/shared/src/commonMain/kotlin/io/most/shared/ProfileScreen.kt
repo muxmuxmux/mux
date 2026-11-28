@@ -118,6 +118,7 @@ internal fun ProfileScreen(
     personId: Long,
     onBack: () -> Unit,
     onMessage: (Long) -> Unit,
+    onMessageSteam: (Long, NewChatOption) -> Unit,
     onAllActivity: (Long) -> Unit,
     onEdit: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
@@ -185,7 +186,7 @@ internal fun ProfileScreen(
         load()
         loadFacts()
         api.client.events.collect {
-            if (it.isPeopleEvent()) load()
+            if (it.isPeopleEvent() || it.type() == "account.changed" || it.type() == "steam.presence.changed") load()
             if (it.type() == "graph.changed") loadFacts()
         }
     }
@@ -334,7 +335,7 @@ internal fun ProfileScreen(
             stories.indexOfFirst { it.key == key }.coerceAtLeast(0), onDismiss = { storyAt = null }) }
         val content = ProfileContent(
             isSelf = p.isSelf, recent = recent.size, identityRows = rows.size,
-            reachable = p.newChats.count { it.available }, graphOn = graphOn,
+            reachable = p.newChats.count { it.available || it.network == "steam" }, graphOn = graphOn,
             aboutFacts = facts.count { it.predicate != "photo_place" }, showContactLanguage = !p.isSelf,
             places = facts.count { it.predicate == "photo_place" },
             googlePhotos = p.identities.any { it.network == "gphotos" },
@@ -377,7 +378,7 @@ internal fun ProfileScreen(
                                 ContactDetailsContent(api, p.id, profileId) { scope.launch { load() } }
                             }
                             ProfileSection.Channels -> ProfileCard(section) {
-                                ChannelsAndIdentities(api, p, profileId, rows, onOpenConversation, onMarkMine = { ids ->
+                                ChannelsAndIdentities(api, p, profileId, rows, onOpenConversation, onMessageSteam, onMarkMine = { ids ->
                                     act { api.markSelf(identityIds = ids) }
                                 }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
                                 if (!p.isSelf) SignatureSuggestions(api, p.id)
@@ -608,6 +609,7 @@ private fun ChannelsAndIdentities(
     profileId: String,
     rows: List<IdentityRow>,
     onOpenConversation: (Long, String) -> Unit,
+    onMessageSteam: (Long, NewChatOption) -> Unit,
     onMarkMine: (List<Long>) -> Unit,
     onCopy: (String) -> Unit,
     act: (suspend () -> Unit) -> Unit,
@@ -640,7 +642,7 @@ private fun ChannelsAndIdentities(
         for (route in p.defaultRoutes.filterNot { it in shown }) {
             ProfileDefaultRouteRow(route, p.defaultChannel == route.channel, { changeDefault(route) }, null)
         }
-        ProfileReachableChannels(api, p, onOpenConversation)
+        ProfileReachableChannels(api, p, onOpenConversation, onMessageSteam)
     }
     detaching?.let { row ->
         val destination = row.handles.joinToString(", ").ifBlank { row.name }
