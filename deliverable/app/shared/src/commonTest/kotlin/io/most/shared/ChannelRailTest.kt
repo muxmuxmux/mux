@@ -226,8 +226,8 @@ class ChannelRailTest {
         assertEquals("99", railCountText(99))
         assertEquals("99+", railCountText(100))
         assertEquals("99+", railCountText(12_345))
-        // A 40 dp tile with the one gap on each side.
-        assertEquals(RailGap * 2 + 40.dp, RailWidth)
+        // A 48 dp tile with one gap on each side.
+        assertEquals(RailGap * 2 + 48.dp, RailWidth)
     }
 
     @Test
