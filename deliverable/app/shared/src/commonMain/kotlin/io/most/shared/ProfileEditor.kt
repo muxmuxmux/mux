@@ -536,7 +536,7 @@ private fun AddPersonDialog(api: Api, exclude: Set<Long>, onDismiss: () -> Unit,
     var results by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
     LaunchedEffect(query) {
         delay(200)
-        results = try { api.searchPeople(query, limit = 20, contacts = true).filter { !it.isSelf && it.id !in exclude } }
+        results = try { api.searchPeopleCandidates(query, null, PeopleCandidateMode.Contacts, limit = 20).filter { !it.isSelf && it.id !in exclude } }
         catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
     AlertDialog(
@@ -544,10 +544,10 @@ private fun AddPersonDialog(api: Api, exclude: Set<Long>, onDismiss: () -> Unit,
         title = { Text("Add person") },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search contacts") })
+                SharedSearchField(query, { query = it }, "Search contacts")
                 LazyColumn(Modifier.padding(top = 8.dp).fillMaxWidth().size(width = 320.dp, height = 320.dp)) {
                     items(results, key = { it.id }) { ps ->
-                        PersonRow(ps, api, onClick = { onPick(ps.id) })
+                        CandidatePersonRow(ps, api, onClick = { onPick(ps.id) }, showIdentities = true)
                     }
                 }
             }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -341,6 +343,8 @@ fun PeopleResultRow(
     onOpenPerson: (Long) -> Unit,
     onOpenChannel: (Long, String) -> Unit,
     openDirectly: Boolean = false,
+    selected: Boolean = false,
+    onSelect: (() -> Unit)? = null,
     menuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
 ) {
     var menuOpen by remember(p.id) { mutableStateOf(false) }
@@ -355,16 +359,25 @@ fun PeopleResultRow(
         if (open && !openDirectly && detail == null) detail = try { api.person(p.id, profileId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null }
     }
     val onTap = { if (openDirectly) onOpenPerson(p.id) else open = !open }
-    val rowActions = if (menuItems == null) {
-        Modifier.clickable(onClick = onTap)
-    } else {
-        Modifier.combinedClickable(onClick = onTap, onLongClickLabel = "Contact actions", onLongClick = { menuOpen = true })
+    val rowActions = when {
+        menuItems != null -> Modifier.combinedClickable(
+            onClick = onTap, onLongClickLabel = "Contact actions", onLongClick = { menuOpen = true },
+        )
+        onSelect != null -> Modifier.combinedClickable(
+            onClick = onTap, onLongClickLabel = if (selected) "Deselect contact" else "Select contact", onLongClick = onSelect,
+        )
+        else -> Modifier.clickable(onClick = onTap)
     }
     Column {
         Box {
             Row(Modifier.fillMaxWidth().then(rowActions).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Avatar(p.displayName, p.reach.firstOrNull() ?: "", p.avatar, api, size = 40, networks = p.reach)
+                val avatarAction = if (onSelect == null) Modifier else
+                    Modifier.toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() })
+                Box(avatarAction) {
+                    if (selected) SelectedMark(40)
+                    else Avatar(p.displayName, p.reach.firstOrNull().orEmpty(), p.avatar, api, size = 40, networks = p.reach)
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)

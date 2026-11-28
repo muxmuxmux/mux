@@ -77,7 +77,7 @@ internal fun GraphConnectionEditor(
         val term = query.trim()
         delay(180)
         try {
-            results = api.searchPeople(term, limit = 40, contacts = true, profileId = profileId, forMerge = true, newChat = true)
+            results = api.searchPeopleCandidates(term, profileId, PeopleCandidateMode.Audience, limit = 40)
                 .filterNot { it.id == personId || it.isSelf }
         } catch (e: Exception) {
             e.rethrowCancellation()
@@ -91,18 +91,17 @@ internal fun GraphConnectionEditor(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val person = target
                 if (person == null) {
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Search contacts") })
+                    SharedSearchField(query, { query = it }, "Search contacts")
                     val matches = results
                     when {
                         matches == null && error == null -> Text("Searching…")
                         matches?.isEmpty() == true -> Text("No matching contacts")
                         !matches.isNullOrEmpty() -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
                             items(matches, key = { it.id }) { match ->
-                                PersonRow(match, api, onClick = {
+                                CandidatePersonRow(match, api, onClick = {
                                     target = GraphPerson(match.id, match.displayName, match.avatar)
                                     error = null
-                                })
+                                }, showIdentities = true)
                             }
                         }
                     }

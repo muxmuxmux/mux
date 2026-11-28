@@ -1,27 +1,20 @@
 package io.most.shared
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,9 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -99,8 +90,8 @@ private fun EditLayout(
                 pinned()
                 item {
                     HorizontalDivider()
-                    OutlinedTextField(value = query, onValueChange = onQuery, singleLine = true, placeholder = { Text(searchHint) },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp))
+                    SharedSearchField(query, onQuery, searchHint,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), enabled = !busy)
                 }
                 others()
             }
@@ -119,14 +110,6 @@ private fun EditLayout(
             confirmButton = { TextButton(onClick = { confirm = false; onSave() }) { Text(action) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
-    }
-}
-
-@Composable
-private fun CheckRow(checked: Boolean, onToggle: () -> Unit, content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = checked, onCheckedChange = { onToggle() })
-        content()
     }
 }
 
@@ -151,7 +134,7 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
     LaunchedEffect(query) {
         if (query.isNotBlank()) delay(250)
         results = try {
-            api.searchPeople(query, limit = 60, forMerge = true).filter { !it.isSelf && it.id != personId }
+            api.searchPeopleCandidates(query, null, PeopleCandidateMode.Merge, limit = 60).filter { !it.isSelf && it.id != personId }
         } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
     }
     val p = person
@@ -184,24 +167,22 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
         pinned = {
             items(rows.size) { i ->
                 val row = rows[i]
-                CheckRow(i !in unlinked, onToggle = { if (i in unlinked) unlinked.remove(i) else unlinked.add(i) }) {
-                    NetworkIcon(row.network, 20)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(row.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(networkLabel(row.network) + " · " + row.handles.joinToString(", "), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                PersonSearchRow(
+                    api, row.name.ifBlank { "Unknown" }, row.identities.firstNotNullOfOrNull { it.avatar.ifBlank { null } }.orEmpty(),
+                    listOf(row.network), onClick = { if (i in unlinked) unlinked.remove(i) else unlinked.add(i) },
+                    selected = i !in unlinked, enabled = !busy,
+                    description = listOf(networkLabel(row.network), row.handles.joinToString(", "))
+                        .filter(String::isNotBlank).joinToString(" · "),
+                )
             }
         },
         others = {
-            val shown = (added + results.filter { r -> added.none { it.id == r.id } })
+            val selectedIds = added.map(PersonSummary::id)
+            val shown = retainedSearchRows(results, selectedIds, added, PersonSummary::id)
             items(shown, key = { "p${it.id}" }) { other ->
-                val checked = added.any { it.id == other.id }
-                CheckRow(checked, onToggle = { if (checked) added.removeAll { it.id == other.id } else added.add(other) }) {
-                    PersonRow(other, api, onClick = { if (checked) added.removeAll { it.id == other.id } else added.add(other) })
-                }
+                val checked = other.id in selectedIds
+                CandidatePersonRow(other, api, selected = checked, showIdentities = true, enabled = !busy,
+                    onClick = { if (checked) added.removeAll { it.id == other.id } else added.add(other) })
             }
         },
     )
@@ -262,28 +243,20 @@ fun EditGroupScreen(api: Api, conversationId: Long, onBack: () -> Unit, onDone: 
         },
         pinned = {
             items(convs, key = { "c${it.id}" }) { c ->
-                CheckRow(c.id !in unlinked, onToggle = { if (c.id in unlinked) unlinked.remove(c.id) else unlinked.add(c.id) }) {
-                    NetworkIcon(c.network, 20)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(c.title.ifBlank { "Unnamed group" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(networkLabel(c.network), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                PersonSearchRow(api, c.title.ifBlank { "Unnamed group" }, c.avatar, listOf(c.network),
+                    onClick = { if (c.id in unlinked) unlinked.remove(c.id) else unlinked.add(c.id) },
+                    selected = c.id !in unlinked, description = networkLabel(c.network), enabled = !busy)
             }
         },
         others = {
-            val shown = others.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
-            items(shown, key = { it.id }) { t ->
-                val id = t.groupId.takeIf { it != 0L } ?: t.conversationId
-                CheckRow(id in added, onToggle = { if (id in added) added.remove(id) else added.add(id) }) {
-                    Avatar(t.title, t.networks.firstOrNull() ?: "", t.avatar, api, size = 36)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(t.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        NetworkBadges(t.networks)
-                    }
-                }
+            fun groupId(group: Thread): Long = group.groupId.takeIf { it != 0L } ?: group.conversationId
+            val matches = others.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
+            val shown = retainedSearchRows(matches, added, others, ::groupId)
+            items(shown, key = { "group-${groupId(it)}" }) { t ->
+                val id = groupId(t)
+                PersonSearchRow(api, t.title.ifBlank { "Unnamed group" }, t.avatar, t.networks,
+                    onClick = { if (id in added) added.remove(id) else added.add(id) },
+                    selected = id in added, enabled = !busy)
             }
         },
     )

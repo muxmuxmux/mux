@@ -23,7 +23,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -264,60 +266,80 @@ internal fun CalendarPeoplePicker(
     onBack: () -> Unit, onAdd: (CalendarAudienceSelection) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var selection by rememberSaveable(stateSaver = jsonSaver(CalendarAudienceSelection.serializer())) { mutableStateOf(existing) }
+    var selection by rememberSaveable(profileId, stateSaver = jsonSaver(CalendarAudienceSelection.serializer())) { mutableStateOf(existing) }
+    var retainedPeople by remember(api, profileId) { mutableStateOf<List<ChatPick>>(emptyList()) }
     val term = query.trim()
-    var peopleError by remember(term) { mutableStateOf(false) }
-    var groupsError by remember(profileId) { mutableStateOf(false) }
-    val people by produceState<List<PersonSummary>?>(null, api, term, profileId) {
-        value = null
-        if (term.isNotEmpty()) delay(190)
-        value = try {
-            api.searchPeople(term, limit = 80, contacts = true, profileId = profileId, forMerge = true, newChat = true)
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            peopleError = true
-            emptyList()
+    var peopleError by remember(api, profileId, term) { mutableStateOf(false) }
+    var groupsError by remember(api, profileId) { mutableStateOf(false) }
+    val people by key(api, profileId, term) {
+        produceState<List<PersonSummary>?>(null) {
+            if (term.isNotEmpty()) delay(190)
+            value = try {
+                api.searchPeopleCandidates(term, profileId, PeopleCandidateMode.Audience, limit = 80)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                peopleError = true
+                emptyList()
+            }
         }
     }
-    val groupThreads by produceState<List<Thread>?>(null, api, profileId) {
-        value = try {
-            api.threads(HubFilter(kinds = listOf("group"), profileId = profileId))
-                .filter { it.groupId != 0L || it.conversationKind == "group" }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            groupsError = true
-            emptyList()
+    val groupThreads by key(api, profileId) {
+        produceState<List<Thread>?>(null) {
+            value = try {
+                api.threads(HubFilter(kinds = listOf("group"), profileId = profileId))
+                    .filter { it.groupId != 0L || it.conversationKind == "group" }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                groupsError = true
+                emptyList()
+            }
         }
     }
-    val groups = groupThreads.orEmpty().filter { it.title.contains(term, ignoreCase = true) }
     val typed = if (canInvite) calendarGuestEmail(term)?.takeUnless { it.equals(organizer, ignoreCase = true) } else null
-    val count = selection.personIds.size + selection.groupIds.size + selection.manualEmails.size
+    LaunchedEffect(people, selection.personIds) {
+        val current = people.orEmpty().filter { it.id in selection.personIds }.map { it.chatPick() }
+        retainedPeople = (current + retainedPeople.filter { it.id in selection.personIds }).distinctBy(ChatPick::id)
+    }
+    val selectedIds = selection.personIds.map { "p:$it" } + selection.groupIds.map { "c:$it" } +
+        selection.manualEmails.map { "email:${it.lowercase()}" }
+    fun groupPick(group: Thread): ChatPick? {
+        val id = group.groupId.takeIf { it > 0 } ?: group.conversationId
+        return if (id <= 0) null else ChatPick(id, group.title.ifBlank { "Unnamed group" }, group = true,
+            avatar = group.avatar, networks = group.networks)
+    }
+    val groups = groupThreads.orEmpty().filter { it.title.contains(term, ignoreCase = true) }.mapNotNull(::groupPick)
+    val emailPicks = selection.manualEmails.map { ChatPick(0, it, email = it) }
+    val matches = listOfNotNull(typed?.let { ChatPick(0, it, email = it) }) + people.orEmpty().map { it.chatPick() } + groups
+    val retained = retainedPeople + groupThreads.orEmpty().mapNotNull(::groupPick) + emailPicks +
+        selection.personIds.map { ChatPick(it, "Selected contact") } +
+        selection.groupIds.map { ChatPick(it, "Selected group", group = true) }
+    val rows = retainedSearchRows(matches, selectedIds, retained.distinctBy(ChatPick::threadId), ChatPick::threadId)
     PlatformBackHandler(enabled = LocalScreenActive.current, onBack = onBack)
     NewChatFrame(title = "Add people", onBack = onBack, action = "Add", actionEnabled = selection != existing,
         onAction = { onAdd(selection) }) {
-        OutlinedTextField(query, { query = it }, placeholder = { Text(if (canInvite) "Search people, groups, or email" else "Search people or groups") },
-            singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
-        if (count > 0) PickerReason("$count selected")
+        SharedSearchField(query, { query = it }, if (canInvite) "Search people, groups, or email" else "Search people or groups",
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        if (selectedIds.isNotEmpty()) PickerReason("${selectedIds.size} selected")
         LazyColumn(Modifier.fillMaxSize().padding(bottom = 72.dp)) {
-            if (typed != null) item("typed") {
-                val checked = selection.manualEmails.any { it.equals(typed, ignoreCase = true) }
-                ChatPickRow(api, typed, "", emptyList(), checked, {
-                    selection = selection.copy(manualEmails = if (checked) selection.manualEmails.filterNot { it.equals(typed, ignoreCase = true) }
-                        else selection.manualEmails + typed)
-                }, description = "Email address")
-            }
-            items(people.orEmpty(), key = { "person/${it.id}" }) { person ->
-                val checked = person.id in selection.personIds
-                NewGroupContactRow(person, api, checked) {
-                    selection = selection.copy(personIds = if (checked) selection.personIds - person.id else selection.personIds + person.id)
-                }
-            }
-            items(groups, key = { "group/${it.id}" }) { group ->
-                val id = group.groupId.takeIf { it > 0 } ?: group.conversationId
-                val checked = id in selection.groupIds
-                ChatPickRow(api, group.title.ifBlank { "Unnamed group" }, group.avatar, group.networks, checked, {
-                    selection = selection.copy(groupIds = if (checked) selection.groupIds - id else selection.groupIds + id)
-                }, description = "Group")
+            items(rows, key = ChatPick::threadId) { row ->
+                val checked = row.threadId in selectedIds
+                ChatPickRow(api, row.title, row.avatar, row.networks, checked, {
+                    selection = when {
+                        row.email.isNotBlank() -> selection.copy(
+                            manualEmails = if (checked) selection.manualEmails.filterNot { it.equals(row.email, ignoreCase = true) }
+                                else selection.manualEmails + row.email,
+                        )
+                        row.group -> selection.copy(groupIds = if (checked) selection.groupIds - row.id else selection.groupIds + row.id)
+                        else -> {
+                            retainedPeople = if (checked) retainedPeople.filterNot { it.id == row.id } else retainedPeople + row
+                            selection.copy(personIds = if (checked) selection.personIds - row.id else selection.personIds + row.id)
+                        }
+                    }
+                }, description = when {
+                    row.email.isNotBlank() -> "Email address"
+                    row.group -> "Group"
+                    else -> null
+                })
             }
             if (people == null || groupThreads == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (peopleError || groupsError) item { PickerReason("Some local contacts or groups could not be loaded.", error = true) }

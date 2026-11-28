@@ -15,14 +15,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -136,7 +134,7 @@ fun PeopleDirectoryScreen(
     var statuses by remember { mutableStateOf<List<DirectoryStatus>>(emptyList()) }
     var reloadKey by remember { mutableStateOf(0) }
     var endReached by remember { mutableStateOf(false) }
-    val selected = remember { mutableStateListOf<Long>() }
+    val selected = remember(api) { mutableStateListOf<PeopleRow>() }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val (_, live) = rememberPeopleSearch(api, query, "directory")
@@ -154,10 +152,12 @@ fun PeopleDirectoryScreen(
             error = null
         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
     }
+    val selectedIds = selected.map(PeopleRow::id)
+    val directoryRows = retainedSearchRows(rows, selectedIds, selected, PeopleRow::id)
     val listState = rememberLazyListState()
     val nearEnd by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 } }
     LaunchedEffect(nearEnd) {
-        if (!endReached && rows.isNotEmpty() && nearEnd >= rows.size - 10) {
+        if (!endReached && rows.isNotEmpty() && nearEnd >= directoryRows.size - 10) {
             try {
                 val more = api.peopleDirectory(query, networks.toList(), origins.toList(), everyone || query.isNotBlank(), rows.size, 100)
                 endReached = more.size < 100
@@ -173,7 +173,7 @@ fun PeopleDirectoryScreen(
             actions = {
                 if (selected.size >= 2) TextButton(onClick = {
                     scope.launch {
-                        try { onMerged(api.merge(selected.toList()).personId); selected.clear() }
+                        try { onMerged(api.merge(selectedIds).personId); selected.clear() }
                         catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
                 }) { Text("Merge") }
@@ -182,9 +182,8 @@ fun PeopleDirectoryScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text("Search everyone") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
+            SharedSearchField(query, { query = it }, "Search everyone",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = !everyone, onClick = { everyone = false }, label = { Text("People you talk to") })
@@ -203,11 +202,11 @@ fun PeopleDirectoryScreen(
                     Text(directoryLine(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().clickable(onClick = onAccounts).padding(horizontal = 12.dp, vertical = 4.dp))
                 }
-                items(rows, key = { "dir-${it.id}" }) { p ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { PeopleResultRow(api, p, onOpenPerson, onOpenChannel) }
-                        Checkbox(checked = p.id in selected, onCheckedChange = { if (it) selected.add(p.id) else selected.remove(p.id) })
-                    }
+                items(directoryRows, key = { "dir-${it.id}" }) { p ->
+                    val checked = p.id in selectedIds
+                    PeopleResultRow(api, p, onOpenPerson, onOpenChannel, selected = checked, onSelect = {
+                        if (checked) selected.removeAll { it.id == p.id } else selected.add(p)
+                    })
                     HorizontalDivider(thickness = 0.5.dp)
                 }
                 if (query.isNotBlank()) liveSections(api, live, rows, onOpenChannel, onOpenPerson, onAddTo)
