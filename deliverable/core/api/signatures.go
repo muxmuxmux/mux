@@ -11,6 +11,7 @@ import (
 	"most/core/graph"
 	"most/core/mailtext"
 	"most/core/signatures"
+	"most/core/store"
 )
 
 // Email signatures (email.md "Signatures", people.md "Email signatures"): the global setting, the
@@ -210,10 +211,15 @@ func (c *Core) handleSignatures(method string, params json.RawMessage) (any, boo
 
 	case "signatures.person":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
+		}
+		visible, err := c.profileAllowsAggregateSource(ctx, p.ProfileID, func(a *store.Account) bool { return a.Kind == "email" })
+		if err != nil || !visible {
+			return []*signatures.Suggestion{}, ok, err
 		}
 		addrs, err := c.personAddresses(ctx, p.PersonID)
 		if err != nil {

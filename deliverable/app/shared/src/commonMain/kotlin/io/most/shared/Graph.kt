@@ -164,8 +164,11 @@ suspend fun Api.graphFeeds(): List<GraphIcsFeed> = client.request("graph.ics.lis
 suspend fun Api.graphAddFeed(url: String): List<GraphIcsFeed> = client.request("graph.ics.add", buildJsonObject { put("url", url) })
 suspend fun Api.graphRemoveFeed(url: String): List<GraphIcsFeed> = client.request("graph.ics.remove", buildJsonObject { put("url", url) })
 
-suspend fun Api.graphFacts(personId: Long): List<GraphFact> =
-    client.request("graph.facts", buildJsonObject { put("person_id", personId) })
+suspend fun Api.graphFacts(personId: Long, profileId: String = EverythingProfileId): List<GraphFact> =
+    client.request("graph.facts", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+    })
 
 /** A moment's mark in a thread: a small sun. */
 val MomentGlyph: ImageVector = ImageVector.Builder("graph_moment", 24.dp, 24.dp, 24f, 24f).apply {
@@ -423,9 +426,8 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
 
 /** The contact profile's About (graph.md "Profile"): the person's facts with their sources, while Graph is on. */
 @Composable
-fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, include: (GraphFact) -> Boolean = { true },
+fun ProfileGraphFacts(api: Api, personId: Long, facts: List<GraphFact>, onMap: ((String) -> Unit)? = null,
     onPhotoMap: ((String) -> Unit)? = null, location: Boolean = false, onPickOnMap: ((Long) -> Unit)? = null) {
-    var facts by remember(personId) { mutableStateOf<List<GraphFact>>(emptyList()) }
     // Where they live, combined from every source (graph.md "Where people live").
     var hasLocation by remember(personId) { mutableStateOf(false) }
     if (location) LaunchedEffect(personId) {
@@ -435,24 +437,16 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, incl
     var why by remember { mutableStateOf<GraphFact?>(null) }
     val maps = rememberMapsOpener()
     var mapsNote by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(personId) {
-        facts = runCatching { api.graphFacts(personId) }.getOrDefault(emptyList())
-        api.client.events.collect {
-            if (it.type() == "graph.changed") facts = runCatching { api.graphFacts(personId) }.getOrDefault(facts)
-        }
-    }
-    val shown = facts.filter(include)
-    if (shown.isEmpty() && !hasLocation) return
+    if (facts.isEmpty() && !hasLocation) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (LocalShowSectionTitle.current) Text("About", style = MaterialTheme.typography.titleSmall)
         if (hasLocation) PersonLocationRow(api, personId, onMap, onPickOnMap)
-        for (f in shown) {
+        for (f in facts) {
             Row(Modifier.fillMaxWidth().clickable { why = f }.padding(vertical = 4.dp)) {
                 Text(f.label, Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(Modifier.weight(1f)) {
                     Text(f.text, style = MaterialTheme.typography.bodyMedium)
-                    Text(f.sources.firstOrNull()?.label ?: "", style = MaterialTheme.typography.labelSmall,
+                    Text(f.sources.map { it.label }.distinct().joinToString(" • "), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (f.others.isNotEmpty()) Text("Also " + f.others.joinToString(", ") { it.text },
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

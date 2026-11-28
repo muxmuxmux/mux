@@ -359,10 +359,15 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	case "graph.github":
 		// The profile's GitHub block (graph.md "GitHub").
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
+		}
+		visible, err := c.profileAllowsAggregateSource(ctx, p.ProfileID, func(a *store.Account) bool { return a.Network == "github" })
+		if err != nil || !visible {
+			return []graph.GitHubSection{}, ok, err
 		}
 		secs, err := c.graph.GitHub(ctx, p.PersonID)
 		return secs, ok, err
@@ -853,12 +858,28 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.facts":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		facts, err := c.graph.PersonFacts(ctx, p.PersonID)
+		accounts, all, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		var anchors map[string]bool
+		if !all {
+			identities, err := c.contactDetailIdentities(ctx, p.PersonID, p.ProfileID)
+			if err != nil {
+				return nil, ok, err
+			}
+			anchors = make(map[string]bool, len(identities))
+			for _, identity := range identities {
+				anchors[identity.Network+"/"+identity.NativeID] = true
+			}
+		}
+		facts, err := c.graph.PersonFactsInScope(ctx, p.PersonID, anchors, accounts)
 		return facts, ok, err
 
 	case "graph.photo_home":
