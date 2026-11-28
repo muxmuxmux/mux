@@ -5,6 +5,8 @@ private const val Plain = "aaaaaaaaacccddeeeeeeeiiiiilllnnnoooooooorrssstuuuuuuu
 
 private val nameCharacters = Regex("[\\p{L} '’ʼ-]+")
 private val nameWords = Regex("[\\p{L}\\p{N}]+")
+private val titleLetters = Regex("\\p{L}+")
+private val identifierPunctuation = setOf('@', ':', '/', '\\', '+', '#')
 private const val MaximumTypoWord = 64
 
 /** A name or query, lowercased with Latin accents removed. */
@@ -44,6 +46,50 @@ internal class LocalNameQuery(query: String) {
 
     /** Handles are compared as typed, with the existing case-insensitive literal lookup. */
     fun identifier(value: String): LocalNameMatch = literalMatch(value, original)
+}
+
+/** Rank only the group rows already offered by the picker's scoped thread list. */
+internal fun matchingGroupTitles(groups: List<Thread>, query: String): List<Thread> {
+    if (query.isBlank()) return groups
+    val matcher = LocalGroupTitleQuery(query)
+    return groups.mapNotNull { group ->
+        val rank = matcher.title(group.title)
+        if (rank == LocalNameMatch.None) null else group to rank
+    }.sortedByDescending { it.second }.map { it.first }
+}
+
+internal class LocalGroupTitleQuery(query: String) {
+    private val text = foldedNameText(query)
+    private val nameQuery = LocalNameQuery(query)
+    private val compact = nameWords.findAll(text).joinToString("") { it.value }
+        .takeIf { it.scalars().size >= 4 && titleLetters.containsMatchIn(it) && text.none { ch -> ch in identifierPunctuation } }
+    private val allowTypo = compact != null && titleLetters.matches(compact)
+
+    fun title(title: String): LocalNameMatch {
+        val folded = foldedNameText(title)
+        val literal = literalMatch(folded, text)
+        if (literal >= LocalNameMatch.Prefix || text.any { it in identifierPunctuation } || !titleLetters.containsMatchIn(text)) return literal
+        var best = nameQuery.name(title)
+        val needle = compact ?: return best
+        if (best >= LocalNameMatch.WordPrefix) return best
+
+        val words = nameWords.findAll(folded).map { it.value }.toList()
+        for (start in words.indices) {
+            val joined = StringBuilder()
+            for (end in start until words.size) {
+                joined.append(words[end])
+                val candidate = joined.toString()
+                if (candidate.startsWith(needle)) return LocalNameMatch.WordPrefix
+                if (allowTypo && best < LocalNameMatch.Typo) {
+                    val letters = titleLetters.find(candidate)?.takeIf { it.range.first == 0 }?.value.orEmpty()
+                    if (typoPrefix(needle, letters)) best = LocalNameMatch.Typo
+                }
+                // With two edits, at most four additional UTF-16 units can belong to the match.
+                if (joined.length >= needle.length + 4) break
+            }
+        }
+        return best
+    }
 }
 
 private fun foldedNameText(value: String): String = buildString(value.length) {

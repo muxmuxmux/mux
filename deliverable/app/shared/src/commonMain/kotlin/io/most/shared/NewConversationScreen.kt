@@ -382,7 +382,7 @@ private fun ChatPicker(
 ) {
     val accounts = LocalAccounts.current
     val (people, groups, email, emailPending, emailError, peopleError, groupsError) = results
-    val matchingGroups = groups.orEmpty().filter { it.title.contains(chatPickerQueryKey(query), ignoreCase = true) }
+    val matchingGroups = remember(groups, query) { matchingGroupTitles(groups.orEmpty(), query) }
     val emailPick = email?.let { target ->
         val network = accounts.firstOrNull { it.id == target.defaultAccountId }?.network
         ChatPick(0, target.contactName.ifBlank { target.address }, email = target.address,

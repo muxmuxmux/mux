@@ -50,6 +50,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextOverflow
 
+private val AccountImportIndent = 24.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsScreen(
@@ -186,6 +188,13 @@ fun AccountsScreen(
             item(key = "mux-account") {
                 SettingsRow("Mux", "Backup and settings outbox", icon = MuxLogo, onClick = onMuxAccount)
             }
+            item(key = "mux-import") {
+                Box(Modifier.padding(start = AccountImportIndent)) {
+                    AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
+                        icon = { Icon(MuxLogo, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                        onOpen = onMuxImport)
+                }
+            }
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
             if (nets.isEmpty()) item(key = "starting") { Text("Starting networks…", modifier = Modifier.padding(16.dp)) }
             for (net in nets.filter { it.startError.isNotBlank() }) item(key = "start:${net.id}") {
@@ -203,19 +212,14 @@ fun AccountsScreen(
                         nativeState = state, onClick = { open(acc) })
                 }
                 if (importNetwork != null) item(key = "import:${acc.id}") {
-                    Box(Modifier.padding(start = if (legacyImport) 0.dp else 24.dp)) {
+                    Box(Modifier.padding(start = if (legacyImport) 0.dp else AccountImportIndent)) {
                         FileImportRow(api, acc, importNetwork) { importAccountId = acc.id }
                     }
                 } else if (acc.network == GPhotosNetwork) item(key = "import:${acc.id}") {
-                    Box(Modifier.padding(start = 24.dp)) {
+                    Box(Modifier.padding(start = AccountImportIndent)) {
                         SettingsRow("Takeout import", onClick = { open(acc) })
                     }
                 }
-            }
-            item(key = "mux-import") {
-                AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
-                    icon = { Icon(MuxLogo, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                    onOpen = onMuxImport)
             }
             if (visibleAccounts.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
                 Text("No saved accounts",

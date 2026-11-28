@@ -28,6 +28,15 @@ def helper(root, identifier, method, **fields):
 
 with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
     root = pathlib.Path(directory)
+    for name, contents, expected in [
+        ("empty.age", b"", "archive is empty (0 bytes)"),
+        ("partial.age", b"age-encryption.org/v1", "archive appears incomplete"),
+        ("wrong.age", b"PK\x03\x04", "not a supported Mux archive"),
+    ]:
+        archive = root / name
+        archive.write_bytes(contents)
+        response = helper(root, str(uuid.uuid4()), "unified.verify", path=str(archive))
+        assert not response["ok"] and expected in response["error"], response
     outbox = root / "outbox"
     outbox.mkdir()
     final = outbox / ("mux-settings-v1-" + "a" * 64 + ".json")

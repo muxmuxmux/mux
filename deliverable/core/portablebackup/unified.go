@@ -35,7 +35,12 @@ type UnifiedSelection struct {
 	Networks   []string `json:"networks"`
 }
 
-var ErrUnifiedCodeRequired = errors.New("Backup recovery code required")
+var (
+	ErrUnifiedCodeRequired = errors.New("Backup recovery code required")
+	ErrUnifiedEmpty        = errors.New("This archive is empty (0 bytes). If it is still syncing, make the complete copy available and try again.")
+	ErrUnifiedIncomplete   = errors.New("This archive appears incomplete. Wait for it to finish syncing or choose a complete copy.")
+	ErrUnifiedUnsupported  = errors.New("This file is not a supported Mux archive. Choose a data archive exported by Mux.")
+)
 
 func (m UnifiedManifest) valid() bool {
 	created, err := time.Parse(time.RFC3339, m.CreatedAt)

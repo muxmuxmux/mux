@@ -250,7 +250,7 @@ fun EditGroupScreen(api: Api, conversationId: Long, onBack: () -> Unit, onDone: 
         },
         others = {
             fun groupId(group: Thread): Long = group.groupId.takeIf { it != 0L } ?: group.conversationId
-            val matches = others.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
+            val matches = matchingGroupTitles(others, query)
             val shown = retainedSearchRows(matches, added, others, ::groupId)
             items(shown, key = { "group-${groupId(it)}" }) { t ->
                 val id = groupId(t)
