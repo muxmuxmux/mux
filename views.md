@@ -1719,7 +1719,8 @@ In Graph, **Select** lets you tap multiple people and then choose **Compare**. A
 **Compare circle** action uses every member that is visible under the current Graph filters.
 The comparison keeps the chosen order and allows adding and removing people. The picker
 finds eligible saved contacts, including Google Photos names without conversations, within
-the active profile. The selected and mutual people use their saved, locally available
+the active profile. It tolerates small typos in visible names and aliases, with exact and
+prefix matches first. The selected and mutual people use their saved, locally available
 pictures from eligible sources across the comparison. Checked contacts appear first as full
 contact rows and stay visible as the search changes. Tap the checked row again to deselect it.
 
