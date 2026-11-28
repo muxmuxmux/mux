@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -213,6 +214,7 @@ internal fun SettingsRow(
     icon: ImageVector? = null,
     trailingIcon: ImageVector? = if (onClick != null) SettingsGlyphs.Chevron else null,
     enabled: Boolean = true,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val faded = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
@@ -222,7 +224,7 @@ internal fun SettingsRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = iconTint)
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
