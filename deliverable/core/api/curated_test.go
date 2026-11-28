@@ -126,6 +126,77 @@ func TestDraftsAreDebouncedAndSurviveRestart(t *testing.T) {
 	}
 }
 
+func TestDraftMentionsKeepPlainTextAndExpireOnLegacyWrites(t *testing.T) {
+	c, _ := newBareCore(t)
+	conv := groupConversation(t, c, "!mentions:most.local", "Fixture group")
+	key := "conv:!mentions:most.local"
+	text := "🙂 @Alice after"
+	context := store.DraftMentionContext{ConversationID: conv, ProfileID: store.EverythingProfile,
+		Mentions: []store.DraftMentionSpan{{ID: "alice-seat", Start: 3, End: 9}}}
+	params := map[string]any{"conversation_id": conv}
+	call(t, c, "draft.set", map[string]any{"conversation_id": conv, "text": text, "mention_context": context})
+	assertVisible := func() {
+		t.Helper()
+		var got store.ComposerDraft
+		if err := json.Unmarshal(call(t, c, "draft.get", params), &got); err != nil ||
+			got.Text != text || got.MentionContext == nil ||
+			got.MentionContext.ConversationID != conv || got.MentionContext.ProfileID != store.EverythingProfile ||
+			len(got.MentionContext.Mentions) != 1 || got.MentionContext.Mentions[0] != context.Mentions[0] {
+			t.Fatalf("draft did not preserve chat context: %+v, %v", got, err)
+		}
+	}
+	assertVisible()
+	c.flushDrafts()
+	assertVisible()
+	plain, err := c.Store.Draft(c.ctx, key)
+	if err != nil || plain != text {
+		t.Fatalf("plain draft = %q, %v", plain, err)
+	}
+	hub := string(call(t, c, "hub.threads", map[string]any{}))
+	if !strings.Contains(hub, text) || strings.Contains(hub, "alice-seat") {
+		t.Fatalf("wrong hub draft preview: %s", hub)
+	}
+	if _, err = c.Store.DB.ExecContext(c.ctx, `UPDATE most_draft SET text = ? WHERE thread_key = ?`, "@Other", key); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(call(t, c, "draft.get", params)); got != `{"text":"@Other"}` {
+		t.Fatalf("draft metadata should not survive an older edit: %s", got)
+	}
+	call(t, c, "draft.set", map[string]any{"conversation_id": conv, "text": text, "mention_context": context})
+	c.flushDrafts()
+	if _, err = c.Store.DB.ExecContext(c.ctx, `UPDATE most_draft SET updated_ts = updated_ts + 1 WHERE thread_key = ?`, key); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(call(t, c, "draft.get", params)); strings.Contains(got, "mention_context") {
+		t.Fatalf("legacy rewrite of the same text retained metadata: %s", got)
+	}
+	call(t, c, "draft.set", map[string]any{"conversation_id": conv, "text": text, "mention_context": context})
+	call(t, c, "draft.set", map[string]any{"conversation_id": conv, "text": text})
+	c.flushDrafts()
+	if got := string(call(t, c, "draft.get", params)); strings.Contains(got, "mention_context") {
+		t.Fatalf("plain replacement retained metadata: %s", got)
+	}
+	call(t, c, "draft.set", map[string]any{"conversation_id": conv, "text": text, "mention_context": context})
+	call(t, c, "draft.set", map[string]any{"conversation_id": conv, "text": ""})
+	c.flushDrafts()
+	if got := string(call(t, c, "draft.get", params)); got != `{"text":""}` {
+		t.Fatalf("cleared draft returned from debounce: %s", got)
+	}
+
+	invalid := []store.DraftMentionSpan{
+		{ID: "bad", Start: 1, End: 9},
+		{ID: "bad", Start: int(^uint(0) >> 1), End: 9},
+		{ID: "bad", Start: 3, End: 300},
+	}
+	for _, span := range invalid {
+		context.Mentions = []store.DraftMentionSpan{span}
+		raw, _ := json.Marshal(map[string]any{"conversation_id": conv, "text": text, "mention_context": context})
+		if _, _, err = c.handleCurated("draft.set", raw); err == nil {
+			t.Fatalf("invalid range accepted: %+v", span)
+		}
+	}
+}
+
 // testClock is a settable clock for the core (Config.Now), so timer tests never depend on the
 // wall clock, the time of day or the machine's time zone.
 type testClock struct{ ms atomic.Int64 }

@@ -48,8 +48,11 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -64,18 +67,26 @@ data class ReminderInfo(val dueTs: Long = 0, val notify: Boolean = false, val ar
 data class ThreadState(val threadId: String = "", val archived: Boolean = false, val reminder: ReminderInfo? = null, val labels: List<Long> = emptyList())
 
 @Serializable
-private data class DraftText(val text: String = "")
+internal data class ComposerDraft(
+    val text: String = "",
+    @SerialName("mention_context") val mentionContext: ChatMentionContext? = null,
+)
 
 /** Names a thread, or the thread of a conversation. */
 private fun threadParams(threadId: String?, conversationId: Long): JsonObject = buildJsonObject {
     if (!threadId.isNullOrEmpty()) put("thread_id", threadId) else put("conversation_id", conversationId)
 }
 
-suspend fun Api.draft(threadId: String?, conversationId: Long = 0): String =
-    client.request<DraftText>("draft.get", threadParams(threadId, conversationId)).text
+private suspend fun Api.composerDraft(threadId: String?, conversationId: Long): ComposerDraft =
+    client.request("draft.get", threadParams(threadId, conversationId))
 
-suspend fun Api.setDraft(threadId: String?, conversationId: Long, text: String) {
-    client.call("draft.set", JsonObject(threadParams(threadId, conversationId) + ("text" to kotlinx.serialization.json.JsonPrimitive(text))))
+private suspend fun Api.setComposerDraft(threadId: String?, conversationId: Long, draft: ComposerDraft) {
+    val params = buildJsonObject {
+        threadParams(threadId, conversationId).forEach { (key, value) -> put(key, value) }
+        put("text", draft.text)
+        draft.mentionContext?.let { put("mention_context", Json.encodeToJsonElement(it)) }
+    }
+    client.call("draft.set", params)
 }
 
 suspend fun Api.threadState(threadId: String?, conversationId: Long = 0): ThreadState =
@@ -102,17 +113,24 @@ suspend fun Api.clearReminder(threadId: String?, conversationId: Long = 0): Thre
 private val draftScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
 /** A composer's text that the core keeps as a draft (views.md "Drafts"). */
-class DraftState internal constructor(private val save: (String) -> Unit) : MutableState<String> {
-    internal val local = mutableStateOf("")
+class DraftState internal constructor(private val save: (ComposerDraft) -> Unit) : MutableState<String> {
+    internal val local = mutableStateOf(ComposerDraft())
     internal var touched = false
+    internal val mentionContext get() = local.value.mentionContext
+
     override var value: String
-        get() = local.value
-        set(v) {
-            if (v == local.value) return
-            touched = true
-            local.value = v
-            save(v)
+        get() = local.value.text
+        set(text) {
+            setComposerText(text, mentionContext?.updated(value, text))
         }
+
+    internal fun setComposerText(text: String, mentions: ChatMentionContext?) {
+        val draft = ComposerDraft(text, mentions)
+        if (draft == local.value) return
+        touched = true
+        local.value = draft
+        save(draft)
+    }
 
     override fun component1(): String = value
     override fun component2(): (String) -> Unit = { value = it }
@@ -127,14 +145,14 @@ class DraftState internal constructor(private val save: (String) -> Unit) : Muta
 fun rememberDraft(api: Api, threadId: String? = null, conversationId: Long = 0): DraftState {
     val state = remember(api, threadId, conversationId) {
         val lock = Mutex() // fair, so writes reach the core in typing order
-        DraftState { text ->
+        DraftState { draft ->
             draftScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                lock.withLock { runCatching { api.setDraft(threadId, conversationId, text) } }
+                lock.withLock { runCatching { api.setComposerDraft(threadId, conversationId, draft) } }
             }
         }
     }
     LaunchedEffect(state) {
-        val saved = runCatching { api.draft(threadId, conversationId) }.getOrDefault("")
+        val saved = runCatching { api.composerDraft(threadId, conversationId) }.getOrDefault(ComposerDraft())
         if (!state.touched) state.local.value = saved
     }
     return state

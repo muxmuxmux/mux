@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
+	"unicode/utf16"
 )
 
 // User-curated state keyed by stable thread keys (data-model.md "Drafts", "Archive, reminders and
@@ -143,16 +146,117 @@ func (s *Store) Draft(ctx context.Context, key string) (string, error) {
 	return text, err
 }
 
-// SetDraft writes a draft; empty text deletes it.
+// DraftMentionSpan uses UTF-16 offsets into the plain draft text.
+type DraftMentionSpan struct {
+	ID    string `json:"id"`
+	Start int    `json:"start"`
+	End   int    `json:"end"`
+}
+
+type DraftMentionContext struct {
+	ConversationID int64              `json:"conversation_id"`
+	ProfileID      string             `json:"profile_id"`
+	Mentions       []DraftMentionSpan `json:"mentions"`
+}
+
+func (m *DraftMentionContext) validFor(text string) bool {
+	if m.ConversationID <= 0 || len(m.ProfileID) > 256 || len(m.Mentions) == 0 || len(m.Mentions) > 32 {
+		return false
+	}
+	units := utf16.Encode([]rune(text))
+	end := 0
+	for _, mention := range m.Mentions {
+		if mention.ID == "" || len(mention.ID) > 1024 || mention.Start < end || mention.Start >= len(units) ||
+			mention.End <= mention.Start+1 || mention.End > len(units) || mention.End-mention.Start > 512 ||
+			units[mention.Start] != '@' || mention.End < len(units) && units[mention.End] >= 0xdc00 && units[mention.End] <= 0xdfff {
+			return false
+		}
+		end = mention.End
+	}
+	return true
+}
+
+// ComposerDraft is the text plus local, chat-scoped mention ranges. Portable drafts use plain text.
+type ComposerDraft struct {
+	Text           string               `json:"text"`
+	MentionContext *DraftMentionContext `json:"mention_context,omitempty"`
+}
+
+func (d ComposerDraft) Validate() error {
+	if d.MentionContext != nil && !d.MentionContext.validFor(d.Text) {
+		return errors.New("invalid draft mentions")
+	}
+	return nil
+}
+
+const draftMentionScope = "draft:"
+const draftMentionKey = "chat_mentions_v1"
+
+type draftMentionMetadata struct {
+	Digest    [32]byte
+	UpdatedTS int64
+	Context   DraftMentionContext
+}
+
+func (s *Store) ComposerDraft(ctx context.Context, key string) (ComposerDraft, error) {
+	var draft ComposerDraft
+	var metadata string
+	var updatedTS int64
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT d.text, d.updated_ts, coalesce(p.value, '') FROM most_draft d
+		LEFT JOIN most_pref p ON p.scope = ? AND p.key = ?
+		WHERE d.thread_key = ?`, draftMentionScope+key, draftMentionKey, key).Scan(&draft.Text, &updatedTS, &metadata)
+	if errors.Is(err, sql.ErrNoRows) {
+		return draft, nil
+	}
+	var stored draftMentionMetadata
+	if err == nil && metadata != "" && json.Unmarshal([]byte(metadata), &stored) == nil &&
+		stored.UpdatedTS == updatedTS && stored.Digest == sha256.Sum256([]byte(draft.Text)) && stored.Context.validFor(draft.Text) {
+		draft.MentionContext = &stored.Context
+	}
+	return draft, err
+}
+
+// SetDraft writes a plain draft. Empty text deletes it.
 func (s *Store) SetDraft(ctx context.Context, key, text string) error {
-	if strings.TrimSpace(text) == "" {
-		_, err := s.DB.ExecContext(ctx, `DELETE FROM most_draft WHERE thread_key = ?`, key)
+	return s.SetComposerDraft(ctx, key, ComposerDraft{Text: text})
+}
+
+// SetComposerDraft changes the plain row and the private local metadata together.
+func (s *Store) SetComposerDraft(ctx context.Context, key string, draft ComposerDraft) error {
+	if err := draft.Validate(); err != nil {
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `
-		INSERT INTO most_draft (thread_key, text, updated_ts) VALUES (?, ?, ?)
-		ON CONFLICT (thread_key) DO UPDATE SET text = excluded.text, updated_ts = excluded.updated_ts`, key, text, now())
-	return err
+	updatedTS := now()
+	var metadata []byte
+	if draft.MentionContext != nil {
+		var err error
+		metadata, err = json.Marshal(draftMentionMetadata{
+			Digest: sha256.Sum256([]byte(draft.Text)), UpdatedTS: updatedTS, Context: *draft.MentionContext,
+		})
+		if err != nil {
+			return err
+		}
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if strings.TrimSpace(draft.Text) == "" {
+		_, err = tx.ExecContext(ctx, `DELETE FROM most_draft WHERE thread_key = ?`, key)
+	} else {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO most_draft (thread_key, text, updated_ts) VALUES (?, ?, ?)
+			ON CONFLICT (thread_key) DO UPDATE SET text = excluded.text, updated_ts = excluded.updated_ts`, key, draft.Text, updatedTS)
+	}
+	if err != nil {
+		return err
+	}
+	if err = setPref(ctx, tx, draftMentionScope+key, draftMentionKey, string(metadata)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ThreadDraft is the newest draft of a thread, for the hub preview.
