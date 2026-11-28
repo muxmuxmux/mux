@@ -10,11 +10,33 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"most/core/graph"
 	"most/core/store"
 )
+
+func TestUnifiedArchiveHeaderDiagnostics(t *testing.T) {
+	for _, fixture := range []struct {
+		name  string
+		input string
+		want  error
+	}{
+		{"empty file", "", ErrUnifiedEmpty},
+		{"truncated encrypted header", "age-encryption.org/v1", ErrUnifiedIncomplete},
+		{"header without archive body", unifiedPlainMagic, ErrUnifiedIncomplete},
+		{"unsupported file", "PK\x03\x04", ErrUnifiedUnsupported},
+		{"encrypted file", "age-encryption.org/v1\n->", ErrUnifiedCodeRequired},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			_, err := VerifyUnified(t.Context(), strings.NewReader(fixture.input), t.TempDir(), "")
+			if !errors.Is(err, fixture.want) {
+				t.Fatalf("verify error = %v, want %v", err, fixture.want)
+			}
+		})
+	}
+}
 
 func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	ctx := t.Context()

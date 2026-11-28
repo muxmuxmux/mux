@@ -307,7 +307,7 @@ internal fun CalendarPeoplePicker(
         return if (id <= 0) null else ChatPick(id, group.title.ifBlank { "Unnamed group" }, group = true,
             avatar = group.avatar, networks = group.networks)
     }
-    val groups = groupThreads.orEmpty().filter { it.title.contains(term, ignoreCase = true) }.mapNotNull(::groupPick)
+    val groups = remember(groupThreads, term) { matchingGroupTitles(groupThreads.orEmpty(), term) }.mapNotNull(::groupPick)
     val emailPicks = selection.manualEmails.map { ChatPick(0, it, email = it) }
     val matches = listOfNotNull(typed?.let { ChatPick(0, it, email = it) }) + people.orEmpty().map { it.chatPick() } + groups
     val retained = retainedPeople + groupThreads.orEmpty().mapNotNull(::groupPick) + emailPicks +

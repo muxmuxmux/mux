@@ -101,10 +101,9 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
         if (query.isNotBlank()) delay(250)
         try {
             if (groupsPage) {
-                groups = api.threads(HubFilter(kinds = listOf("group")), limit = 200).filter {
-                    (it.conversationKind == "group" || it.groupId != 0L) &&
-                        it.title.contains(query.trim(), ignoreCase = true)
-                }
+                val offered = api.threads(HubFilter(kinds = listOf("group")), limit = 200)
+                    .filter { it.conversationKind == "group" || it.groupId != 0L }
+                groups = matchingGroupTitles(offered, query)
             } else {
                 val mode = if (query.isBlank()) PeopleCandidateMode.Contacts else PeopleCandidateMode.People
                 people = api.searchPeopleCandidates(query, null, mode, limit = 80).filterNot { it.isSelf }

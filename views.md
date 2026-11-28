@@ -839,9 +839,11 @@ list position.
 
 Calendar audience, contact and group linking, Merge contacts, Search everyone, Blast audience,
 Graph connection, Connect, and profile rules use the same search field and person rows.
-Selected people stay visible while filtering a multi-select list. Each picker keeps its current
-search scope, eligibility checks and confirmation action. A selection alone does not send or
-invite anyone.
+Selected people stay visible while filtering a multi-select list. The New chat, group merge,
+Calendar audience, and Blast audience pickers find group titles across word separators, so
+`kselby` finds `K-Selby` and `K Selby 2`. Literal exact and prefix matches rank first. Longer
+queries can also match a small spelling error. Each picker keeps its current search scope,
+eligibility checks and confirmation action. A selection alone does not send or invite anyone.
 
 - **Conversation**, **Group**, and **Blast** share a row with an info button. A Blast sends separate
   messages to the selected chats across networks. A Group is one shared conversation where members
@@ -2519,8 +2521,8 @@ The groups, in order, and what each page holds:
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page) lists saved accounts with
   their status and available recovery actions. **Global settings** opens the shared inbox sync
   and default history controls. The **Mux** row directly below it opens archive export, backup
-  and the settings Export folder where supported. **Import from Mux** opens archive restore
-  and the settings Import folder alongside provider imports. Supported provider export setup
+  and the settings Export folder where supported. Its indented **Import from Mux** row opens
+  archive restore and the settings Import folder. Supported provider export setup
   and import status appear in an indented row under the owning account.
 - **Import:** Google Photos Takeout setup and mux archive restore. See
   [Data exports](data-exports.md).

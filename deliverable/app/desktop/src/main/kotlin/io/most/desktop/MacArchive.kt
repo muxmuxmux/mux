@@ -17,6 +17,9 @@ import kotlinx.serialization.json.*
 import java.nio.file.Path
 import java.util.UUID
 
+private const val ArchiveCodeRequired = "Backup recovery code required"
+private const val ArchiveGenericFailure = "The backup operation could not be completed"
+
 internal class MacArchive(private val executable: Path, private val source: Path) {
     val id: String = UUID.randomUUID().toString()
 
@@ -67,8 +70,19 @@ internal fun MacArchiveDialog(archive: MacArchive, onClose: () -> Unit, openLibr
             if (response["ok"]?.jsonPrimitive?.booleanOrNull == true) {
                 response["result"] as? JsonObject ?: buildJsonObject {}
             } else {
-                if (response.text("error") == "Backup recovery code required") needsCode = true
-                issue = response.text("error").takeUnless { it == "Backup recovery code required" }
+                val error = response.text("error")
+                if (method == "unified.verify") {
+                    needsCode = error == ArchiveCodeRequired || (needsCode && error == ArchiveGenericFailure)
+                    if (!needsCode) code = ""
+                    issue = when {
+                        error == ArchiveCodeRequired -> null
+                        error == ArchiveGenericFailure && needsCode ->
+                            "Couldn’t unlock this archive. Check the recovery code or try a complete copy."
+                        error == ArchiveGenericFailure ->
+                            "Couldn’t verify this Mux archive. Try a complete copy or make a new backup."
+                        else -> error
+                    }
+                } else issue = error
                 null
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
@@ -82,7 +96,7 @@ internal fun MacArchiveDialog(archive: MacArchive, onClose: () -> Unit, openLibr
     }
 
     suspend fun verify() {
-        val review = request("unified.verify", buildJsonObject { if (code.isNotEmpty()) put("code", code) }) ?: return
+        val review = request("unified.verify", buildJsonObject { if (needsCode && code.isNotEmpty()) put("code", code) }) ?: return
         receipt = review
         needsCode = false
         val rows = review.getValue("manifest").jsonObject["coverage"]?.jsonArray.orEmpty()
@@ -169,6 +183,7 @@ internal fun MacArchiveDialog(archive: MacArchive, onClose: () -> Unit, openLibr
                 }) { Text("Review restore") }
                 needsCode -> TextButton(enabled = !busy && code.isNotBlank(),
                     onClick = { scope.launch { verify() } }) { Text("Verify") }
+                issue != null -> TextButton(enabled = !busy, onClick = { scope.launch { verify() } }) { Text("Try again") }
             }
         },
     )

@@ -129,14 +129,25 @@ internal class MacSettingsExchange(
     private suspend fun scan(folder: Path): String {
         var applied = 0
         var rejected = 0
+        var foundSettings = false
+        var foundArchive = false
         require(Files.isDirectory(folder, NOFOLLOW_LINKS))
-        Files.newDirectoryStream(folder) { exchangeName.matches(it.fileName.toString()) }.use { entries ->
+        Files.newDirectoryStream(folder) {
+            val name = it.fileName.toString()
+            exchangeName.matches(name) || isMuxArchiveName(name)
+        }.use { entries ->
             for (entry in entries) {
                 if (!Files.isRegularFile(entry, NOFOLLOW_LINKS)) continue
+                val name = entry.fileName.toString()
+                if (!exchangeName.matches(name)) {
+                    foundArchive = true
+                    continue
+                }
+                foundSettings = true
                 val result = attempt("rejected") {
                     val bytes = read(entry)
                     core.call("settings.exchange.import", buildJsonObject {
-                        put("file_name", entry.fileName.toString())
+                        put("file_name", name)
                         put("contents", bytes.decodeToString(throwOnInvalidSequence = true))
                     }).jsonObject.getValue("status").jsonPrimitive.content
                 }
@@ -147,6 +158,8 @@ internal class MacSettingsExchange(
         return when {
             rejected > 0 -> "Inbox applied $applied, skipped $rejected"
             applied > 0 -> "Inbox applied $applied"
+            !foundSettings && foundArchive -> "No settings bundles found. Open backups with Import mux archive."
+            !foundSettings -> "No settings bundles found."
             else -> "Inbox up to date"
         }
     }
@@ -187,6 +200,9 @@ internal class MacSettingsExchange(
         }
     }
 }
+
+private fun isMuxArchiveName(name: String): Boolean =
+    name.substringAfterLast('.', "").lowercase() in setOf("age", "most", "mux")
 
 internal fun chooseMacPath(window: Frame, title: String): Path? =
     FileDialog(window, title, FileDialog.LOAD).let { dialog ->
