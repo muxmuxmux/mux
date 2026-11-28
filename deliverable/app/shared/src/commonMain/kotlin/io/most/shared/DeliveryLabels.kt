@@ -70,12 +70,13 @@ internal fun messageStatus(item: Item, source: String): MessageStatus? {
 @Composable
 internal fun MessageWithStatus(
     item: Item, source: String, account: String?, onSelectSource: (() -> Unit)? = null,
-    reactions: @Composable () -> Unit = {}, reactionOverlap: Dp = 0.dp, bubble: @Composable () -> Unit,
+    reactions: @Composable () -> Unit = {}, reactionOverlap: Dp = 0.dp,
+    showDelivery: Boolean = true, bubble: @Composable () -> Unit,
 ) {
     MessageWithStatus(
         fromMe = item.fromMe,
         sourceBadge = { MessageSourceIcon(source, account, onSelectSource, badge = true) },
-        statusFooter = { MessageStatusBelow(item) },
+        statusFooter = { MessageStatusBelow(item, showDelivery) },
         reactions = reactions,
         reactionOverlap = reactionOverlap,
         bubble = bubble,
@@ -133,15 +134,17 @@ internal fun MessageWithStatus(
 }
 
 @Composable
-private fun MessageStatusBelow(item: Item) {
+private fun MessageStatusBelow(item: Item, showDelivery: Boolean) {
     val status = messageStatus(item, "") ?: return
+    val delivery = status.delivery.takeIf { showDelivery }
+    if (!status.edited && delivery == null) return
     val style = MaterialTheme.typography.labelSmall
     MessageStatusFooter(item.fromMe) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (status.edited) Text("Edited", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            status.delivery?.let { MessageDeliveryText(it.text, it.tone) }
+            delivery?.let { MessageDeliveryText(it.text, it.tone) }
         }
-        if (status.error.isNotBlank()) {
+        if (showDelivery && status.error.isNotBlank()) {
             Text(status.error, style = style, color = MaterialTheme.colorScheme.error,
                 textAlign = if (item.fromMe) TextAlign.End else TextAlign.Start)
         }
