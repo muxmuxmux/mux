@@ -234,8 +234,8 @@ class ChannelRailTest {
     fun providerArtworkFitsTheSameSizeAsNavigationGlyphs() {
         val regular = railGlyphSize().dp
         val compact = railGlyphSize(small = true).dp
-        assertEquals(27.dp, regular)
-        assertEquals(22.dp, compact)
+        assertEquals(25.dp, regular)
+        assertEquals(20.dp, compact)
         assertEquals(regular, networkTileMarkSize(48.dp, 1f, regular))
         assertEquals(compact, networkTileMarkSize(40.dp, 0.75f, compact))
         assertEquals(16.dp, networkTileMarkSize(40.dp, 0.4f, compact))
