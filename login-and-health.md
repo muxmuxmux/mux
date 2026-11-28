@@ -187,7 +187,7 @@ fields or web page, in an error block whose text can be selected and copied:
   domain.
 
 The block's **Details** shows the raw text behind the message (the full error or the step's
-instructions), **Copy** copies both, and **Settings → Logs** provides the network filter. A call that takes more than 45 seconds says it is taking longer
+instructions), **Copy** copies both, and **Settings → Developer → Logs** provides the network filter. A call that takes more than 45 seconds says it is taking longer
 than usual.
 
 ## Several accounts per network
@@ -243,7 +243,7 @@ Takeout setup and mux archive restore.
 - An account that needs attention keeps its existing recovery action. For Google Photos,
   **Sign in again** opens the Takeout browser and a successful sign-in resumes its export.
 - Startup errors and failed phone background checks can appear above the list. Diagnostic logs
-  are in **Settings → Logs**, where the network can be selected as a filter.
+  are in **Settings → Developer → Logs**, where the network can be selected as a filter.
 
 ### Sign-in methods
 
@@ -415,7 +415,7 @@ accounts that need attention by account ID, network and reason code.
 ## Diagnostic log
 
 The core writes one log for itself and every bridge. The app shows it on a **Logs** screen, reached
-from **Settings → Logs**, where a stuck login or a dropped connection can be diagnosed:
+from **Settings → Developer → Logs**, where a stuck login or a dropped connection can be diagnosed:
 
 - The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn,
   Slack, Reddit) or to the core alone, and to warnings and errors only.

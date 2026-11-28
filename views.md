@@ -270,7 +270,7 @@ Everything the hub shows is stored on the device, so opening the app never waits
   Tapping the wordmark or channel name opens or closes the channel rail. The active profile is
   marked in the rail's [profile switcher](#switching-profile).
 - The overflow menu is short and holds only quick, frequent actions, in this order:
-  - **What's new**, while there are [new updates](apps.md#whats-new-on-android);
+  - **What's new**, while enabled in Developer and there are [new updates](apps.md#whats-new-on-android);
   - **Search**, which reveals the search area with the field focused (see
     [Search and filters](#search-and-filters));
   - **Incognito**, a toggle (below);
@@ -287,7 +287,7 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot: red (the error colour) while any account is
   [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions
-  or What's new updates are present. The overflow button shows one dot. Inside the menu,
+  or visible What's new updates are present. The overflow button shows one dot. Inside the menu,
   Accounts, Merge suggestions and What's new show their own counts.
 
 #### Failing accounts
@@ -2564,7 +2564,8 @@ The groups, in order, and what each page holds:
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
-- **Logs:** the Logs screen, which also holds the debug level.
+- **Developer:** local experimental switches and **Logs**, including the app and network logs
+  and debug level.
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 
 ### Storage settings
@@ -2812,7 +2813,7 @@ A search field filters the list by name or licence.
 | Broadcasts | Settings → Messaging, and New conversation → **Blast** |
 | Accounts | Settings → Accounts (also the channel rail's **+**) |
 | Voice and translation | Settings → Messaging → **Voice and translation** |
-| Logs | Settings → Logs |
+| Logs | Settings → Developer → Logs |
 
 The other entry points stay: the rail's **+** opens Accounts, the profile switcher opens Edit
 profiles…, a hub row's long-press **Edit…** opens the Edit screen, and New conversation's **Browse

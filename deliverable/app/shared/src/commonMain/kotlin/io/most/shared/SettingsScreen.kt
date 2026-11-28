@@ -311,6 +311,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         if (NetworkLogos.colour) "Each network's mark in white on its brand colour" else "Each network's mark in the text colour",
                         NetworkLogos.colour) { want -> scope.launch { NetworkLogos.set(api, want) } }
                 }
+                SettingsSection.Developer -> DeveloperSettingsRows(api, nav)
                 SettingsSection.About -> AboutRows(
                     onLicence = { nav.go(settingsItem("licence").destination()) },
                     onOpenSource = { nav.go(settingsItem("open-source").destination()) },

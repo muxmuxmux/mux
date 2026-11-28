@@ -31,6 +31,19 @@ class SettingsRoutesTest {
     }
 
     @Test
+    fun developerKeepsLogsReachableAndDoesNotAdvertiseExperimentalSwitches() {
+        assertTrue(SettingsSection.Developer in SettingsGroups)
+        assertTrue(SettingsSection.Logs !in SettingsGroups)
+        assertEquals(SettingsSection.Developer, SettingsSection.Logs.parentSection)
+        assertEquals(Screen.SettingsPage(SettingsSection.Developer), settingsRouteScreen("developer"))
+        assertEquals(Screen.Logs, settingsRouteScreen("logs"))
+        assertEquals(Screen.Logs, settingsRouteScreen("diagnostics"))
+        assertEquals("Developer › Logs", settingsPath(settingsItem("logs")))
+        assertTrue(searchSettings("what's new").isEmpty())
+        assertNull(settingsRoute("developer.whats_new"))
+    }
+
+    @Test
     fun everyRouteResolves() {
         for ((key, target) in SettingsRoutes) {
             assertEquals(target, settingsRoute(key), key)
