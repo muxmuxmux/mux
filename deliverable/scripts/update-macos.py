@@ -134,12 +134,16 @@ def stored_schemas(bundle):
                 if not path.is_file():
                     fingerprints[name] = None
                     continue
-                # The host has exited and finished checkpointing this disposable store.
-                # The system SQLite cannot read WAL-mode headers read-only without sidecars.
+                # Only the stopped disposable host ever writes this fixture. Fold its WAL
+                # into the snapshot before immutable inspection; immutable mode ignores WAL.
+                uri = path.as_uri()
                 wal = path.with_name(f"{name}-wal")
                 if wal.exists() and wal.stat().st_size:
-                    raise RuntimeError(f"Offline {name} has uncheckpointed WAL data")
-                uri = f"{path.as_uri()}?mode=ro&immutable=1"
+                    with contextlib.closing(sqlite3.connect(f"{uri}?mode=rw", uri=True)) as writable:
+                        checkpoint = writable.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                    if checkpoint is None or checkpoint[0] or (wal.exists() and wal.stat().st_size):
+                        raise RuntimeError(f"Offline {name} could not checkpoint its WAL")
+                uri += "?mode=ro&immutable=1"
                 with contextlib.closing(sqlite3.connect(uri, uri=True)) as db:
                     if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                         raise RuntimeError(f"Offline {name} failed integrity verification")
