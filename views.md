@@ -482,13 +482,11 @@ list) is narrowed to the space beside it.
   in the label's colour with the same unread badge. Labels are not gathered under a Labels group, so
   each is one tap away and can be moved and hidden on its own. Tapping one filters the hub to the
   threads with that label, and the top bar shows the label's name.
-- The rail is compact: each entry is a small tile with its glyph (see
-  [Network branding](#network-branding)) and a badge with the number of unread threads on that
-  channel within the active profile, packed tightly, with no name under it (only a group's header
-  has its name, see above). The tile's description names it for accessibility.
-- The rail's width stays 56 dp. Its spacing is one even gap of 8 dp: the margin on the left and
-  right of the tiles, at the top and bottom of the rail, between two tiles, and on each side of a
-  divider (which adds no gap of its own).
+- The rail uses a 48 dp tile for each main entry and a 40 dp tile for a group member. Navigation
+  glyphs and provider marks fit within 27 dp on main entries and 22 dp on group members. The tile's
+  description names it for accessibility. Counts reflect the active profile.
+- The icon-only rail is 64 dp wide. An 8 dp gap separates the tiles and provides the rail's outer
+  margins. Both Android drawer stages and desktop sidebar widths use the same icon and tile sizes.
 - Every count on the rail (unread on a channel, group or label, and the Drafts, Send later, Snoozed
   and Requests counts) is a small, quiet badge: about 10 sp, in the secondary text colour on a
   neutral pill with even padding and a thin ring in the rail's colour, never the accent fill. It
