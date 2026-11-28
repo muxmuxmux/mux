@@ -556,7 +556,10 @@ active. An unavailable person or a different profile makes the request fail. The
 and returns a bounded list of eligible people in the same active profile. Results include
 the scoped name and locally available photo, when present, plus source network IDs for
 the picker. The query can also find a saved Google Photos name with no chat. The same
-visibility rules govern requested selection IDs and the final comparison.
+visibility rules govern requested selection IDs and the final comparison. When
+`include_ids` is supplied, the lookup is limited to those selection IDs. With the Graph
+Google Photos source enabled, Map can show city-level tagged photo evidence from
+that profile. It reports photo counts and the most recent tagged photo date.
 
 Membership and matching IDs are distinct selected people. Compare restricts each evidence
 source to the requested profile before constructing links or returning values. It does

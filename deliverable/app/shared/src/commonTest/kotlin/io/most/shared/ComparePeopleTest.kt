@@ -24,11 +24,11 @@ class ComparePeopleTest {
             {
               "graph_projection_limited":true,
               "people":[
-                {"id":2,"name":"Alice","photo":"mxc://most.local/alice","details":[{"kind":"company","value":"BuildCo","sources":[{"source":"provider","network":"linkedin","label":"LinkedIn connections"}]}]},
+                {"id":2,"name":"Alice","photo":"mxc://most.local/alice","networks":["gphotos"],"details":[{"kind":"company","value":"BuildCo","sources":[{"source":"provider","network":"linkedin","label":"LinkedIn connections"}]}]},
                 {"id":1,"name":"Alice"}
               ],
               "direct_links":[{"a":2,"b":1,"weight":0.25,"kinds":[{"kind":"manual","count":1,"evidence":["Saved relationship"]}]}],
-              "mutual_people":[{"person":{"id":3,"name":"Jamie"},"selected_ids":[2,1],"links":[{"a":3,"b":2,"weight":1.2},{"a":2,"b":3,"weight":1.1},{"a":1,"b":3},{"a":3,"b":8}]}],
+              "mutual_people":[{"person":{"id":3,"name":"Jamie","photo":"mxc://most.local/jamie"},"selected_ids":[2,1],"links":[{"a":3,"b":2,"weight":1.2},{"a":2,"b":3,"weight":1.1},{"a":1,"b":3},{"a":3,"b":8}]}],
               "shared_groups":[{"conversation_id":50,"title":"Workshop","network":"signal","selected_ids":[1,2],"current_ids":[2],"observed_ids":[1,2]}],
               "shared_details":[{"kind":"company","value":"BuildCo","selected_ids":[1,2],"matches":[{"person_id":2,"sources":[{"source":"provider","network":"linkedin","label":"Work profile"}]},{"person_id":1,"sources":[{"source":"manual","network":""}]}]}],
               "places":[
@@ -42,6 +42,7 @@ class ComparePeopleTest {
         assertFalse(ComparedPeople().graphProjectionLimited)
         assertEquals(listOf(2L, 1L), received.people.map { it.id })
         assertEquals("BuildCo", received.people.first().details.single().value)
+        assertEquals(listOf("gphotos"), received.people.first().networks)
         assertEquals(listOf(2L, 1L), received.mutualPeople.single().selectedIds)
         assertEquals(listOf(2L), received.sharedGroups.single().currentIds)
         assertEquals(listOf(1L, 2L), received.sharedGroups.single().observedIds)
@@ -49,10 +50,12 @@ class ComparePeopleTest {
         assertEquals("Added by you", comparisonSourceLabels(received.sharedDetails.single().matches.last().sources))
         val (nodes, links) = comparisonGraph(received)
         assertEquals(listOf(2L, 1L, 3L), nodes.map { it.id })
+        assertEquals(listOf("mxc://most.local/alice", "", "mxc://most.local/jamie"), nodes.map { it.avatar })
         assertEquals(setOf(ForceLink(1, 2, 0.25f), ForceLink(2, 3, 1.2f), ForceLink(1, 3, 1f)), links.toSet())
         val markers = comparisonMap(received).people
         assertEquals(setOf("2", "1"), markers.keys)
         assertEquals("Ottawa", markers.getValue("2").city)
+        assertEquals("mxc://most.local/alice", markers.getValue("2").avatar)
         assertTrue(markers.getValue("1").exact)
         assertEquals(43.6, markers.getValue("1").lat)
         assertEquals(43.7, markers.getValue("1").exactLat)

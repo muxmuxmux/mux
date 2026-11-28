@@ -10,6 +10,7 @@ import (
 
 	"most/core/graph"
 	"most/core/knowledge"
+	"most/core/sources/gphotos"
 	"most/core/store"
 )
 
@@ -255,5 +256,122 @@ func TestPeopleCompareProjectionThresholdExcludesUnavailablePeople(t *testing.T)
 		[]int64{1, 2}, selected, selected)
 	if out.GraphProjectionLimited || len(links) != 1 {
 		t.Fatalf("unavailable people affected projection: links %d, disclosure %t", len(links), out.GraphProjectionLimited)
+	}
+}
+
+func TestCompareCandidatesIncludeScopedPhotoContactsAndSafePictures(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(gphotos.EnsureAccount(ctx, c.Store))
+	picture := func(content string) string {
+		t.Helper()
+		hash, err := c.blobs.Put([]byte(content))
+		must(err)
+		return string(c.blobs.URI(hash))
+	}
+
+	photoIdentity := func(key, name string) int64 {
+		t.Helper()
+		id, _, err := c.Store.EnsureIdentity(ctx, gphotos.Network, key, "")
+		must(err)
+		must(c.Store.SetIdentityName(ctx, id, name))
+		return id
+	}
+	photoID := photoIdentity("celeste example", "Céleste Example")
+	photoIdentity("unnamed/fixture-face", "Unknown Fixture")
+	photo := picture("synthetic saved photo crop")
+	_, err := gphotos.SetFace(ctx, c.Store, "celeste example", photo, 0)
+	must(err)
+	_, err = c.Store.DB.ExecContext(ctx, `INSERT INTO most_gphotos_photo (id,photo_key,title,taken_ts,updated_ts,city,lat1,lon1)
+		VALUES (1,'fixture','Synthetic trip',471,471,'Ottawa',45.4,-75.7)`)
+	must(err)
+	_, err = c.Store.DB.ExecContext(ctx, "INSERT INTO most_gphotos_tag (photo_id,name_key) VALUES (1,'celeste example')")
+	must(err)
+	_, err = c.people.Recompute(ctx)
+	must(err)
+	var personID int64
+	must(c.Store.DB.QueryRowContext(ctx, "SELECT person_id FROM most_person_identity WHERE identity_id=?", photoID).Scan(&personID))
+
+	visiblePerson, _ := netPerson(t, c, "telegram", "Public Fixture", "compare-visible", "Fixture")
+	hiddenPerson, _ := netPerson(t, c, "whatsapp", "Private Fixture", "compare-hidden", "Fixture")
+	hiddenPhoto := picture("synthetic other profile photo")
+	visiblePhoto := picture("synthetic visible provider photo")
+	var visibleID, hiddenID int64
+	must(c.Store.DB.QueryRowContext(ctx, "SELECT id FROM most_identity WHERE network='telegram' AND native_id='compare-visible'").Scan(&visibleID))
+	must(c.Store.DB.QueryRowContext(ctx, "SELECT id FROM most_identity WHERE network='whatsapp' AND native_id='compare-hidden'").Scan(&hiddenID))
+	must(c.Store.SetIdentityAvatar(ctx, visibleID, visiblePhoto))
+	must(c.Store.SetIdentityAvatar(ctx, hiddenID, hiddenPhoto))
+	must(c.Store.AddIdentitySource(ctx, visibleID, "telegram:1", store.OriginDirectory, "friend", 0))
+	must(c.Store.AddIdentitySource(ctx, hiddenID, "whatsapp:1", store.OriginDirectory, "friend", 0))
+	merged, _, err := c.people.Merge(ctx, []int64{hiddenPerson, visiblePerson}, nil)
+	must(err)
+	// A global winning identity choice must fall back to a profile-visible picture.
+	must(c.Store.SetPersonPhoto(ctx, merged, &store.PhotoChoice{Identity: "whatsapp/compare-hidden"}))
+	_, err = c.people.Recompute(ctx)
+	must(err)
+
+	profile, err := c.Store.CreateProfile(ctx, "Scoped photo fixture", "", "")
+	must(err)
+	must(c.Store.SetAccountMember(ctx, profile.ID, "telegram:1", true))
+	must(c.Store.SetAccountMember(ctx, profile.ID, gphotos.AccountID, true))
+	must(c.Store.SetPref(ctx, "", "profile.active", profile.ID))
+	find := func(query string) []comparePerson {
+		t.Helper()
+		var out []comparePerson
+		must(json.Unmarshal(call(t, c, "people.compare_candidates", compareCandidateParams{ProfileID: profile.ID, Query: query}), &out))
+		return out
+	}
+	if out := find("celeste example"); len(out) != 1 || out[0].ID != personID || out[0].Photo != photo ||
+		!slices.Equal(out[0].Networks, []string{gphotos.Network}) {
+		t.Fatalf("legacy photo-only picker result = %+v", out)
+	}
+	if out := find("unknown fixture"); len(out) != 0 {
+		t.Fatalf("unnamed face appeared: %+v", out)
+	}
+	if out := find("private fixture"); len(out) != 0 {
+		t.Fatalf("out-of-profile alias appeared: %+v", out)
+	}
+	if out := find("public fixture"); len(out) != 1 || out[0].ID != merged || out[0].Photo != visiblePhoto {
+		t.Fatalf("profile picture inherited private choice: %+v", out)
+	}
+	_, err = c.people.Rename(ctx, personID, "Saved Example")
+	must(err)
+	if out := find("saved example"); len(out) != 1 || out[0].Name != "Saved Example" {
+		t.Fatalf("scoped manual name is unavailable: %+v", out)
+	}
+	override := picture("synthetic manual profile picture")
+	must(c.Store.SetPersonPhoto(ctx, personID, &store.PhotoChoice{Blob: override}))
+	params := comparePeopleParams{ProfileID: profile.ID, PersonIDs: []int64{personID, merged}}
+	var compared comparePeopleResult
+	must(json.Unmarshal(call(t, c, "people.compare", params), &compared))
+	if len(compared.People) != 2 || compared.People[0].Photo != override || compared.People[1].Photo != visiblePhoto ||
+		len(compared.Places) != 2 || len(compared.Places[0].Places) != 1 {
+		t.Fatalf("Compare picture or photo place missing: %+v", compared)
+	}
+	place := compared.Places[0].Places[0]
+	if place.Source != gphotos.Network || place.Label != "Ottawa" || place.Precision != graph.PrecisionCity ||
+		!place.HasPhotoEvidence || place.Evidence != "1 photo" || place.TS != 471 {
+		t.Fatalf("Compare photo place lacks coarse provenance: %+v", place)
+	}
+	must(c.graph.SetSourceOn(ctx, graph.SourceGPhotos, false))
+	must(json.Unmarshal(call(t, c, "people.compare", params), &compared))
+	if len(compared.Places[0].Places) != 0 {
+		t.Fatalf("disabled Graph Photos source returned a place: %+v", compared.Places)
+	}
+	must(c.Store.SetAccountMember(ctx, profile.ID, gphotos.AccountID, false))
+	if out := find("celeste example"); len(out) != 0 || callErr(c, "people.compare", params) == "" {
+		t.Fatalf("out-of-profile Photos contact still accessible: %+v", out)
+	}
+	must(c.Store.SetAccountMember(ctx, profile.ID, gphotos.AccountID, true))
+	_, err = c.Store.SetAccountState(ctx, gphotos.AccountID, "LOGGED_OUT", "", "", "")
+	must(err)
+	if out := find("celeste example"); len(out) != 0 || callErr(c, "people.compare", params) == "" {
+		t.Fatalf("logged-out Photos contact still accessible: %+v", out)
 	}
 }

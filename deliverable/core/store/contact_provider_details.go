@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
@@ -46,4 +47,37 @@ func (s *Store) ContactProviderFields(ctx context.Context, personID int64, accou
 		}
 	}
 	return fields, rows.Err()
+}
+
+// ScopedContactNames reads provider names for shared identities using only authorized accounts.
+func (s *Store) ScopedContactNames(ctx context.Context, ids []int64, accounts map[string]bool) (map[int64][]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	keys, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.identity_id, p.account_id, f.value
+		FROM json_each(?) wanted
+		JOIN most_provider_record r ON r.identity_id = wanted.value AND r.kind = 'identity'
+		JOIN most_provider_fact f USING (stream_id,native_key)
+		JOIN most_provider_stream p ON p.id = r.stream_id
+		WHERE f.predicate = 'contact.name' ORDER BY r.identity_id, p.account_id, f.value`, string(keys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]string{}
+	for rows.Next() {
+		var id int64
+		var account, name string
+		if err := rows.Scan(&id, &account, &name); err != nil {
+			return nil, err
+		}
+		if accounts[account] {
+			out[id] = append(out[id], name)
+		}
+	}
+	return out, rows.Err()
 }

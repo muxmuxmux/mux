@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,6 +63,7 @@ internal data class ComparedPerson(
     val id: Long,
     val name: String = "",
     val photo: String = "",
+    val networks: List<String> = emptyList(),
     val details: List<ComparedDetail> = emptyList(),
 ) {
     val label get() = name.ifBlank { "Unknown person" }
@@ -146,6 +146,13 @@ private suspend fun Api.comparePeople(personIds: List<Long>, profileId: String):
     client.request("people.compare", buildJsonObject {
         put("profile_id", profileId)
         put("person_ids", longs(personIds))
+    })
+
+private suspend fun Api.compareCandidates(query: String, profileId: String, includeIds: List<Long> = emptyList()): List<ComparedPerson> =
+    client.request("people.compare_candidates", buildJsonObject {
+        put("profile_id", profileId)
+        put("query", query)
+        if (includeIds.isNotEmpty()) put("include_ids", longs(includeIds))
     })
 
 internal fun comparisonGraph(data: ComparedPeople): Pair<List<ForceNode>, List<ForceLink>> {
@@ -265,21 +272,20 @@ private fun ComparePeoplePicker(api: Api, profileId: String, initial: List<Long>
     }
     var query by rememberSaveable(profileId) { mutableStateOf("") }
     var labels by remember(profileId, initial) { mutableStateOf(known.associate { it.id to it.label }) }
-    val results by produceState<Result<List<PersonSummary>>?>(null, api, profileId, query.trim()) {
+    val results by produceState<Result<List<ComparedPerson>>?>(null, api, profileId, query.trim()) {
         value = null
         if (query.isNotBlank()) delay(180)
-        value = try { Result.success(api.searchPeople(query.trim(), contacts = true, profileId = profileId).filterNot { it.isSelf }) }
+        value = try { Result.success(api.compareCandidates(query.trim(), profileId)) }
         catch (e: Exception) { e.rethrowCancellation(); Result.failure(e) }
     }
     LaunchedEffect(api, profileId, initial) {
-        val missingSeed = initial.singleOrNull()?.takeIf { it !in labels } ?: return@LaunchedEffect
-        try {
-            val person = api.person(missingSeed, profileId)
-            labels = labels + (person.id to person.displayName)
+        val missing = initial.filterNot { it in labels }
+        if (missing.isNotEmpty()) try {
+            labels = labels + api.compareCandidates("", profileId, missing).associate { it.id to it.label }
         } catch (e: Exception) { e.rethrowCancellation() }
     }
-    fun toggle(person: PersonSummary) {
-        labels = labels + (person.id to person.displayName)
+    fun toggle(person: ComparedPerson) {
+        labels = labels + (person.id to person.label)
         selected = if (person.id in selected) selected - person.id else selected + person.id
     }
 
@@ -289,7 +295,7 @@ private fun ComparePeoplePicker(api: Api, profileId: String, initial: List<Long>
                 label = { Text("Find a person") }, singleLine = true)
             if (selected.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(selected, key = { it }) { id ->
-                    val name = labels[id] ?: results?.getOrNull()?.firstOrNull { it.id == id }?.displayName
+                    val name = labels[id] ?: results?.getOrNull()?.firstOrNull { it.id == id }?.label
                     TextButton(onClick = { selected = selected - id }) {
                         Text(name?.let { "Remove $it" } ?: "Remove selected person", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -301,7 +307,9 @@ private fun ComparePeoplePicker(api: Api, profileId: String, initial: List<Long>
                 found == null -> Text("Couldn’t load people.")
                 found.isEmpty() -> Text("No people found.")
                 else -> LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(found, key = { it.id }) { person -> NewGroupContactRow(person, api, person.id in selected) { toggle(person) } }
+                    items(found, key = { it.id }) { person ->
+                        ChatPickRow(api, person.label, person.photo, person.networks, person.id in selected, { toggle(person) })
+                    }
                 }
             }
         }
@@ -316,6 +324,7 @@ private fun ComparePeoplePicker(api: Api, profileId: String, initial: List<Long>
 private fun ComparisonOverview(api: Api, data: ComparedPeople, people: List<ComparedPerson>,
     onOpenProfile: (Long) -> Unit, onOpenGroup: (Long, String) -> Unit) {
     val labels = remember(people) { people.associate { it.id to it.label } }
+    var showDetails by rememberSaveable(people.map { it.id }) { mutableStateOf(false) }
     fun names(ids: List<Long>) = ids.distinct().mapNotNull(labels::get).joinToString(", ")
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item("people") {
@@ -383,25 +392,34 @@ private fun ComparisonOverview(api: Api, data: ComparedPeople, people: List<Comp
                 }
             }
         }
+        if (people.any { it.details.isNotEmpty() }) {
+            item("person-details-toggle") {
+                TextButton(onClick = { showDetails = !showDetails }) {
+                    Text(if (showDetails) "Hide individual details" else "Show individual details")
+                }
+            }
+            if (showDetails) items(people, key = { "person-details-${it.id}" }) { person ->
+                if (person.details.isNotEmpty()) ComparisonCard {
+                    Text(person.label, style = MaterialTheme.typography.titleMedium)
+                    for (detail in person.details) {
+                        ComparisonNote(comparisonDetailLabel(detail.kind))
+                        Text(detail.value, style = MaterialTheme.typography.bodyMedium)
+                        comparisonSourceLabels(detail.sources).takeIf(String::isNotBlank)?.let { ComparisonNote(it) }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun ComparisonPersonCard(api: Api, person: ComparedPerson, modifier: Modifier, onOpenProfile: (Long) -> Unit) {
-    Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Avatar(person.label, "", person.photo, api, size = 48)
-            Text(person.label, style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { onOpenProfile(person.id) }, contentPadding = PaddingValues(horizontal = 2.dp)) {
-                Text("Open profile")
-            }
-            if (person.details.isEmpty()) ComparisonNote("No saved details.")
-            for (detail in person.details) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                ComparisonNote(comparisonDetailLabel(detail.kind))
-                Text(detail.value, style = MaterialTheme.typography.bodyMedium)
-                comparisonSourceLabels(detail.sources).takeIf(String::isNotBlank)?.let { ComparisonNote(it) }
-            }
+    Surface(onClick = { onOpenProfile(person.id) }, modifier = modifier,
+        shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Avatar(person.label, "", person.photo, api, size = 38)
+            Text(person.label, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -456,13 +474,34 @@ private fun ComparisonCard(onClick: (() -> Unit)? = null, content: @Composable (
 private fun ComparisonGraph(api: Api, data: ComparedPeople, expanded: Boolean, onExpand: () -> Unit, onOpenProfile: (Long) -> Unit) {
     val (nodes, links) = remember(data) { comparisonGraph(data) }
     val selected = remember(data.people) { data.people.mapTo(mutableSetOf()) { it.id } }
+    var focus by rememberSaveable(data.people.map { it.id }) { mutableStateOf<Long?>(null) }
+    val people = remember(data) { data.allPeople.associateBy { it.id } }
+    val focused = people[focus]
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ComparisonPanelHeader("Selected people have an extra ring.", expanded, onExpand)
-        val canvas = if (expanded) Modifier.weight(1f) else Modifier.height(350.dp)
+        val canvas = Modifier.weight(1f)
         Box(Modifier.fillMaxWidth().then(canvas).clip(RoundedCornerShape(14.dp))) {
             ForceGraphView(api, nodes, links, Modifier.fillMaxSize().semantics {
                 contentDescription = "Graph with ${nodes.size} people and ${links.size} connections"
-            }, outlinedPeople = selected) { onOpenProfile(it.id) }
+            }, highlightId = focused?.id, outlinedPeople = selected, onBackground = { focus = null }) { focus = it.id }
+        }
+        if (focused != null) {
+            ComparisonCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Avatar(focused.label, "", focused.photo, api, size = 34)
+                    Text(focused.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = { onOpenProfile(focused.id) }) { Text("Open profile") }
+                }
+                val evidence = (data.directLinks + data.mutualPeople.flatMap { it.links })
+                    .filter { it.a == focused.id || it.b == focused.id }
+                if (evidence.isEmpty()) ComparisonNote("No connections recorded for this person.")
+                for (link in evidence.take(3)) {
+                    val other = people[if (link.a == focused.id) link.b else link.a] ?: continue
+                    val kinds = link.kinds.joinToString(", ") { comparisonDetailLabel(it.kind) }
+                    ComparisonNote(listOf(other.label, kinds).filter(String::isNotBlank).joinToString(" · "))
+                }
+                if (evidence.size > 3) ComparisonNote("${evidence.size - 3} more connections in Overview")
+            }
         }
         if (data.graphProjectionLimited) {
             ComparisonNote("Overview lists large shared groups. Graph omits the individual links implied by those groups.")
@@ -502,7 +541,10 @@ private fun ComparisonMap(api: Api, data: ComparedPeople, expanded: Boolean, onE
                 val person = people[row.personId] ?: return@items
                 if (row.places.isEmpty()) return@items
                 ComparisonCard(onClick = { onOpenProfile(person.id) }) {
-                    Text(person.label, style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Avatar(person.label, "", person.photo, api, size = 32)
+                        Text(person.label, style = MaterialTheme.typography.titleMedium)
+                    }
                     for (place in row.places.filterNot { it.redundantMarker }) {
                         val source = place.source.takeIf(String::isNotBlank)?.let(::networkLabel).orEmpty()
                         val detail = listOf(place.label, source, place.evidence).filter(String::isNotBlank).distinct().joinToString(" · ")

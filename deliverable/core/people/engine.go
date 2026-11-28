@@ -875,17 +875,54 @@ func pickAvatar(snap *snapshot, ids []int, available func(string) bool) string {
 		if id.Avatar == "" {
 			continue
 		}
-		r := rank(avatarOrder, id.Ref.Network)
-		if id.Ref.Network == "github" {
-			// A GitHub avatar is often a logo or a cartoon: after every other network's picture
-			// (people.md "Person name and picture").
-			r = len(avatarOrder) + 1
-		}
-		if id.Ref.Network == "steam" {
-			r = len(avatarOrder) + 2
-		}
+		r := avatarRank(id.Ref.Network)
 		if r < bestRank && available(id.Avatar) {
 			best, bestRank = id.Avatar, r
+		}
+	}
+	return best
+}
+
+func avatarRank(network string) int {
+	switch network {
+	// GitHub and Steam often use a logo or cartoon. Prefer other pictures.
+	case "github":
+		return len(avatarOrder) + 1
+	case "steam":
+		return len(avatarOrder) + 2
+	default:
+		return rank(avatarOrder, network)
+	}
+}
+
+// ScopedAvatar picks a locally available photo from identities already filtered by the caller.
+// Source-avatar references and the identity carrying a choice must both be eligible.
+func ScopedAvatar(ids []*IdentityInfo, choices map[string]store.PhotoPref, available func(string) bool) string {
+	var pinned *store.PhotoPref
+	best, bestRank := "", 1<<30
+	for _, id := range ids {
+		if photo, ok := choices[store.PersonPinKey(id.Network, id.NativeID)]; ok && (pinned == nil || photo.UpdatedTS > pinned.UpdatedTS) {
+			pinned = &photo
+		}
+		r := avatarRank(id.Network)
+		if r < bestRank && id.Avatar != "" && available(id.Avatar) {
+			best, bestRank = id.Avatar, r
+		}
+	}
+	if pinned == nil {
+		return best
+	}
+	if pinned.Choice.Logo == "initials" {
+		return ""
+	}
+	if pinned.Choice.Blob != "" && available(pinned.Choice.Blob) {
+		return pinned.Choice.Blob
+	}
+	if network, native, ok := store.PhotoIdentity(pinned.Choice.Identity); ok {
+		for _, id := range ids {
+			if id.Network == network && id.NativeID == native && id.Avatar != "" && available(id.Avatar) {
+				return id.Avatar
+			}
 		}
 	}
 	return best

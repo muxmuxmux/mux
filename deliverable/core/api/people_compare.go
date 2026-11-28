@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
 	"most/core/graph"
 	"most/core/graph/geo"
+	"most/core/people"
+	"most/core/sources/gphotos"
 	"most/core/store"
 )
 
@@ -31,9 +32,12 @@ type compareDetail struct {
 }
 
 type comparePerson struct {
-	ID      int64           `json:"id"`
-	Name    string          `json:"name"`
-	Details []compareDetail `json:"details,omitempty"`
+	ID        int64           `json:"id"`
+	Name      string          `json:"name"`
+	Photo     string          `json:"photo,omitempty"`
+	Networks  []string        `json:"networks,omitempty"`
+	Details   []compareDetail `json:"details,omitempty"`
+	photoKeys []string
 }
 
 type compareLinkKind struct {
@@ -132,39 +136,12 @@ func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*compa
 		return nil, errors.New("select two or more distinct people")
 	}
 
-	scope, err := c.newChatSelectionScope(p.ProfileID)
+	scope, err := c.newCompareScope(ctx, p.ProfileID)
 	if err != nil {
 		return nil, err
 	}
+	known := scope.known
 	graphOn := c.graph != nil && c.graph.On()
-	known, err := c.reads.GraphKnownPeople(ctx, p.ProfileID, graphOn && c.graph.SourceOn(ctx, graph.SourceGitHub))
-	if err != nil {
-		return nil, err
-	}
-	if c.graph != nil && c.graph.State() != graph.StateOff {
-		excluded, err := c.graph.DiscoveryExclusions(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for id := range excluded {
-			delete(known, id)
-		}
-		hidden, err := c.graph.HiddenPeople(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, person := range hidden {
-			delete(known, person.PersonID)
-		}
-	} else {
-		excluded, err := c.reads.DiscoveryCandidates(ctx, c.now())
-		if err != nil {
-			return nil, err
-		}
-		for id := range excluded {
-			delete(known, id)
-		}
-	}
 	out := &comparePeopleResult{
 		People: []comparePerson{}, DirectLinks: []compareLink{}, MutualPeople: []compareMutual{},
 		SharedGroups: []compareGroup{}, SharedDetails: []compareSharedDetail{}, Places: []comparePlaces{},
@@ -178,11 +155,15 @@ func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*compa
 			return nil, err
 		}
 		out.People = append(out.People, person)
-		out.Places = append(out.Places, comparePlaces{id, comparePersonPlaces(person)})
+		places, err := c.comparePlacesFor(ctx, person)
+		if err != nil {
+			return nil, err
+		}
+		out.Places = append(out.Places, comparePlaces{id, places})
 	}
 	out.SharedDetails = compareCommonDetails(out.People)
 
-	evidence, err := c.compareConversationEvidence(ctx, scope, p.PersonIDs)
+	evidence, err := c.compareConversationEvidence(ctx, scope.newChatScope, p.PersonIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -206,14 +187,7 @@ func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*compa
 	if err := c.finishCompareLinks(ctx, p, scope, selected, out, links); err != nil {
 		return nil, err
 	}
-	currentScope, err := c.newChatSelectionScope(p.ProfileID)
-	if err != nil {
-		return nil, err
-	}
-	if !maps.Equal(scope.accounts, currentScope.accounts) || !maps.Equal(scope.conversations, currentScope.conversations) {
-		return nil, errCompareProfile
-	}
-	if err := c.checkCompareProfile(ctx, p.ProfileID); err != nil {
+	if err := c.checkCompareScope(ctx, p.ProfileID, scope); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -282,37 +256,35 @@ func (out *comparePeopleResult) projectCompanies(links compareLinkSet) {
 	}
 }
 
-func (c *Core) compareContact(ctx context.Context, profile string, scope newChatScope, id int64) (comparePerson, error) {
+func (c *Core) compareContact(ctx context.Context, profile string, scope compareScope, id int64) (comparePerson, error) {
 	summaries, err := c.peopleReads.Summaries(ctx, []int64{id})
 	if err != nil {
 		return comparePerson{}, err
 	}
-	summary := summaries[id]
-	if summary == nil || summary.IsSelf {
-		return comparePerson{}, errComparePerson
-	}
-	identities := contactIdentitiesInAccounts(summary.Identities, scope.accounts, scope.all)
+	identities := scope.identities(summaries[id])
 	if len(identities) == 0 {
 		return comparePerson{}, errComparePerson
 	}
-	details, err := c.contactDetails(ctx, id, profile, identities)
+	return c.compareContactProjection(ctx, profile, scope, summaries[id], identities)
+}
+
+func (c *Core) compareContactProjection(ctx context.Context, profile string, scope compareScope, summary *people.PersonSummary, identities []*people.IdentityInfo) (comparePerson, error) {
+	details, err := c.contactDetails(ctx, summary.ID, profile, identities)
 	if err != nil {
 		return comparePerson{}, err
 	}
-	// A cached identity header has no per-value account provenance. The typed reader
-	// supplies this for provider values. Device card fields and user corrections are local.
-	sharedIdentity := map[int64]bool{}
-	if !scope.all {
-		for _, identity := range identities {
-			if identity.Network == "androidcontacts" || identity.Network == "maccontacts" || identity.Network == "qrcontacts" {
-				continue
-			}
-			sharedIdentity[identity.ID] = slices.ContainsFunc(identity.Sources, func(src *store.IdentitySource) bool {
-				return !scope.account(strings.TrimPrefix(src.AccountID, "file-import/"))
-			})
+	safe := scope.safeIdentities(identities)
+	person := c.compareHeader(scope, summary, identities, safe, c.compareSavedName(summary, safe))
+	person.Details = []compareDetail{}
+	for _, identity := range safe {
+		if identity.Network == gphotos.Network {
+			person.photoKeys = append(person.photoKeys, identity.NativeID)
 		}
 	}
-	person := comparePerson{ID: id, Name: "Unnamed contact", Details: []compareDetail{}}
+	sharedIdentity := map[int64]bool{}
+	for _, identity := range identities {
+		sharedIdentity[identity.ID] = scope.sharedIdentity(identity)
+	}
 	for _, row := range details.Rows {
 		// Keep the value from an included source, as rows can group display variants.
 		visible := compareDetail{Kind: row.Kind, Sources: []compareSource{}}
@@ -334,10 +306,13 @@ func (c *Core) compareContact(ctx context.Context, profile string, scope newChat
 		if visible.Value == "" {
 			continue
 		}
-		if row.Kind == "name" && person.Name == "Unnamed contact" {
+		if row.Kind == "name" && person.Name == "" {
 			person.Name = visible.Value
 		}
 		person.Details = append(person.Details, visible)
+	}
+	if person.Name == "" {
+		person.Name = "Unnamed contact"
 	}
 	return person, nil
 }
@@ -373,26 +348,48 @@ func compareCommonDetails(persons []comparePerson) []compareSharedDetail {
 	return out
 }
 
-func comparePersonPlaces(person comparePerson) []graph.PersonMapPlace {
+func (c *Core) comparePlacesFor(ctx context.Context, person comparePerson) ([]graph.PersonMapPlace, error) {
 	out := []graph.PersonMapPlace{}
-	seen := map[int]bool{}
-	for _, detail := range person.Details {
-		if detail.Kind != "city" && detail.Kind != "postal" {
-			continue
+	seen := map[int]int{}
+	add := func(value, source, evidence string, ts int64) {
+		city, ok := geo.Locate(value)
+		if !ok {
+			return
 		}
-		city, ok := geo.Locate(detail.Value)
-		if !ok || seen[city.ID] {
-			continue
+		if index, exists := seen[city.ID]; exists {
+			if source == gphotos.Network {
+				out[index].HasPhotoEvidence = true
+				out[index].SupportingEvidence = append(out[index].SupportingEvidence, graph.Evidence{Source: source, Label: evidence, TS: ts})
+			}
+			return
 		}
-		seen[city.ID] = true
+		seen[city.ID] = len(out)
 		out = append(out, graph.PersonMapPlace{
 			ID: fmt.Sprintf("compare/%d/%d", person.ID, city.ID), Label: city.Name,
 			City: city.Name, Region: city.Region, Country: city.Country, Lat: city.Lat, Lon: city.Lon,
-			Precision: "city", Approximate: true, Source: detail.Sources[0].Network,
-			Evidence: detail.Value, Primary: len(out) == 0,
+			Precision: graph.PrecisionCity, Approximate: true, Source: source, Evidence: evidence,
+			TS: ts, Primary: len(out) == 0, HasPhotoEvidence: source == gphotos.Network,
 		})
 	}
-	return out
+	for _, detail := range person.Details {
+		if detail.Kind == "city" || detail.Kind == "postal" {
+			add(detail.Value, detail.Sources[0].Network, detail.Value, 0)
+		}
+	}
+	if len(person.photoKeys) > 0 && c.graph != nil && c.graph.On() && c.graph.SourceOn(ctx, graph.SourceGPhotos) {
+		cities, err := gphotos.TaggedCities(ctx, c.reads, person.photoKeys)
+		if err != nil {
+			return nil, err
+		}
+		for _, city := range cities {
+			label := "1 photo"
+			if city.Count > 1 {
+				label = fmt.Sprintf("%d photos", city.Count)
+			}
+			add(city.Name, gphotos.Network, label, city.Last)
+		}
+	}
+	return out, nil
 }
 
 type compareLinkKey struct{ a, b int64 }
@@ -414,7 +411,7 @@ func (links compareLinkSet) add(a, b int64, kind, title string) {
 	}
 }
 
-func (c *Core) finishCompareLinks(ctx context.Context, p comparePeopleParams, scope newChatScope, selected map[int64]bool,
+func (c *Core) finishCompareLinks(ctx context.Context, p comparePeopleParams, scope compareScope, selected map[int64]bool,
 	out *comparePeopleResult, links compareLinkSet) error {
 	mutuals := map[int64]map[int64]compareLink{}
 	for key, kinds := range links {

@@ -510,6 +510,14 @@ type NameChoice struct {
 	Custom     string `json:"custom,omitempty"`
 }
 
+// SavedNameChoice returns the existing local name choice for a person.
+func (e *Engine) SavedNameChoice(personID int64) NameChoice {
+	if choices := e.nameChoices.Load(); choices != nil {
+		return (*choices)[personID]
+	}
+	return NameChoice{}
+}
+
 // PersonDetail is everything the person view's header needs.
 type PersonDetail struct {
 	*PersonSummary
@@ -535,10 +543,8 @@ func (e *Engine) Person(ctx context.Context, personID int64) (*PersonDetail, err
 		return nil, nil
 	}
 	d := &PersonDetail{PersonSummary: p, ThreadID: store.PersonThreadID(personID), Channels: []*Channel{}}
-	if choices := e.nameChoices.Load(); choices != nil {
-		if choice, ok := (*choices)[personID]; ok {
-			d.NameChoice = &choice
-		}
+	if choice := e.SavedNameChoice(personID); choice != (NameChoice{}) {
+		d.NameChoice = &choice
 	}
 	pins, err := e.s.PinnedThreads(ctx)
 	if err != nil {

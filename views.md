@@ -1709,6 +1709,7 @@ the matching people and the sources that supplied the value.
 The **Graph** and **Map** tabs use the comparison's results. Graph shows the selected people,
 mutual people and the links returned for them. Map shows their available places and keeps the usual
 location precision and profile rules. Both can expand and let you open the people shown.
+Selecting a Graph node highlights it and shows its connections with an Open profile action.
 Empty sections describe the available evidence in the active profile.
 
 ### All activity
