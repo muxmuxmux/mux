@@ -31,7 +31,13 @@ func TestGroupReadPositionsSchemaUpgradePreservesAggregateStatus(t *testing.T) {
 	if _, err := s.InsertItem(ctx, item, false); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
+	for pass := range 2 {
+		if pass == 1 {
+			// Reapply v48 when the migration marker is older than the physical schema.
+			if _, err := db.ExecContext(ctx, "UPDATE most_version SET version = 47"); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := s.Upgrade(ctx); err != nil {
 			t.Fatal(err)
 		}

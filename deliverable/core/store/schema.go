@@ -1072,7 +1072,7 @@ WHERE network='` + LinkedInExportNetwork + `' AND native_id LIKE 'owner/%';
 	providerMetaArchiveSchema,
 	// v48: exact incoming read positions for group readers.
 	`
-CREATE TABLE most_group_read_position (
+CREATE TABLE IF NOT EXISTS most_group_read_position (
 	conversation_id    INTEGER NOT NULL REFERENCES most_conversation(id) ON DELETE CASCADE,
 	reader_identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
 	item_native_id     TEXT NOT NULL,
@@ -1080,7 +1080,7 @@ CREATE TABLE most_group_read_position (
 	item_ts            INTEGER NOT NULL,
 	PRIMARY KEY (conversation_id, reader_identity_id)
 );
-CREATE INDEX most_group_read_position_identity_idx ON most_group_read_position(reader_identity_id);
+CREATE INDEX IF NOT EXISTS most_group_read_position_identity_idx ON most_group_read_position(reader_identity_id);
 `,
 }
 
