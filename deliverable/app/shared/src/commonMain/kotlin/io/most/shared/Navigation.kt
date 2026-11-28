@@ -65,6 +65,12 @@ class BackStack private constructor(initial: List<StackEntry>, private var nextI
         entries.add(StackEntry(nextId++, screen))
     }
 
+    /** Picking a different conversation beside the Hub replaces its detail stack. */
+    internal fun openHubConversation(screen: Screen, split: Boolean) {
+        if (split) popToRoot()
+        push(screen)
+    }
+
     /** Closes the top screen; the bottom one stays. */
     fun pop(): Boolean {
         if (entries.size <= 1) return false
@@ -200,6 +206,10 @@ fun <T> jsonSaver(serializer: KSerializer<T>): Saver<T, String> = Saver(
 val LocalScreenActive = compositionLocalOf { true }
 
 internal val LocalPersistentHubRail = compositionLocalOf { false }
+internal val LocalConversationBackVisible = compositionLocalOf { true }
+
+internal fun showConversationBack(split: Boolean, previous: Screen?): Boolean =
+    !split || previous != Screen.Hub
 
 private val HubPaneMinimum = 300.dp
 private val DetailPaneMinimum = 360.dp
@@ -468,6 +478,10 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                     LocalScreenActive provides active,
                     LocalReadOpening provides reading,
                     LocalPersistentHubRail provides (splitWidth != null),
+                    LocalConversationBackVisible provides showConversationBack(
+                        splitWidth != null,
+                        stack.entries.getOrNull(stack.entries.indexOf(e) - 1)?.screen,
+                    ),
                 ) {
                     NavScreen(e.screen, content)
                 }

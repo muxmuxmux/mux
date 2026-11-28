@@ -3,6 +3,7 @@ package io.most.shared
 internal data class PlatformCapabilities(
     val deviceSources: Boolean = true,
     val htmlMail: Boolean = true,
+    val resizableRail: Boolean = false,
     val linkableNetworks: Set<String>? = null,
 )
 

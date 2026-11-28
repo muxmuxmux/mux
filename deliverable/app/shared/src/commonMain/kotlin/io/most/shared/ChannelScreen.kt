@@ -345,7 +345,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 }
             },
-            navigationIcon = { BackIconButton(onBack) },
+            navigationIcon = { if (LocalConversationBackVisible.current) BackIconButton(onBack) },
             actions = {
                 // A 1:1's Call button, next to the "…" menu (views.md "Call").
                 val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId

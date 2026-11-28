@@ -200,7 +200,7 @@ fun GroupScreen(
                     }
                 }
             },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+            navigationIcon = { if (LocalConversationBackVisible.current) IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
                 // Open in <Network>, for the member chats that have a link (views.md "Open in app").
                 val openInApp = rememberOpenInApp(api, g?.conversations.orEmpty())

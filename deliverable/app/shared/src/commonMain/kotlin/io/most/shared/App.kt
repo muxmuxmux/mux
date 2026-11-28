@@ -145,12 +145,12 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     // Opening a person: their person view while there is a way to message them, else their
     // profile, so a person known only from Google Photos never lands on an empty chat (views.md).
     val navScope = androidx.compose.runtime.rememberCoroutineScope()
-    fun openPerson(id: Long, replaceTop: Boolean = false) {
+    fun openPerson(id: Long, replaceTop: Boolean = false, fromSplitHub: Boolean = false) {
         navScope.launch {
             val screen = try {
                 personEntryScreen(api.person(id), try { api.emailAddresses(id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() })
             } catch (e: Exception) { e.rethrowCancellation(); Screen.Person(id) }
-            if (replaceTop) replace(screen) else push(screen)
+            if (replaceTop) replace(screen) else stack.openHubConversation(screen, fromSplitHub)
         }
     }
 
@@ -208,14 +208,17 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 selectHubRail(channel)
                 stack.popToRoot()
             })
-            render = { screen -> when (val s = screen) {
+            render = { screen ->
+            val split = LocalPersistentHubRail.current
+            fun openHubConversation(destination: Screen) = stack.openHubConversation(destination, split)
+            when (val s = screen) {
                 is Screen.CalendarEventForm -> CalendarEventPage(api, s, onBack = { pop() })
                 Screen.Hub -> HubScreen(api,
-                    onOpenThread = { t, networks, accounts -> push(threadScreen(t, networks, accounts)) },
-                    onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
-                    onOpenScheduled = { conversation, id -> push(Screen.Channel(conversation.id, conversation.title, scheduledId = id)) },
-                    onOpenPerson = { openPerson(it) },
-                    onOpenContactChat = { id -> push(Screen.Person(id)) },
+                    onOpenThread = { t, networks, accounts -> openHubConversation(threadScreen(t, networks, accounts)) },
+                    onOpenConversation = { openHubConversation(Screen.Channel(it.id, it.title)) },
+                    onOpenScheduled = { conversation, id -> openHubConversation(Screen.Channel(conversation.id, conversation.title, scheduledId = id)) },
+                    onOpenPerson = { openPerson(it, fromSplitHub = split) },
+                    onOpenContactChat = { id -> openHubConversation(Screen.Person(id)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },
