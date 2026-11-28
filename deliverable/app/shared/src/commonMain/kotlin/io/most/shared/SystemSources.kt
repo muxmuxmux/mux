@@ -23,6 +23,8 @@ internal fun systemSourceSummary(state: String): String = when (state) {
     else -> "Could not read this source. Retry"
 }
 
+internal val nativeMacNetworks = setOf("maccontacts", "maccalendar", "imessage")
+
 private const val SetupAccountPrefix = "mac-source:"
 
 internal fun setupSourceFromAccountId(id: String): String? =

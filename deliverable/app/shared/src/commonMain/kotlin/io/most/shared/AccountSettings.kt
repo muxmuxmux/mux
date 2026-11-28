@@ -116,8 +116,10 @@ fun AccountSettingsScreen(
     val setupNetwork = setupSourceFromAccountId(accountId)
     val acc = accounts.firstOrNull { it.id == accountId }
     val nativeStates by SystemSourcesHook.states.collectAsState()
-    val nativeNetwork = setupNetwork ?: acc?.network
-    val nativeState = nativeNetwork?.let(nativeStates::get)
+    val nativeNetwork = (setupNetwork ?: acc?.network)?.takeIf {
+        SystemSourcesHook.sync != null && it in nativeMacNetworks
+    }
+    val nativeState = nativeNetwork?.let { nativeStates[it] ?: "stopped" }
     val contactsAccess by PhoneContactsHook.access.collectAsState()
     val contactsSyncing by PhoneContactsHook.syncing.collectAsState()
 
@@ -153,14 +155,14 @@ fun AccountSettingsScreen(
             info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             if (nativeNetwork != null && nativeState != null) {
                 Section("System access")
-                Text(systemSourceSummary(nativeState))
+                Text(if (nativeState == "stopped") "Sync is off" else systemSourceSummary(nativeState))
                 val busy = systemSourceBusy(nativeState)
                 SystemSourcesHook.sync?.let { sync ->
                     OutlinedButton(onClick = { sync(nativeNetwork) }, enabled = !busy) {
-                        Text(if (nativeState == "ready") "Sync now" else "Retry")
+                        Text(when (nativeState) { "ready" -> "Sync now"; "stopped" -> "Resume sync"; else -> "Retry" })
                     }
                 }
-                SystemSourcesHook.stop?.let { stop ->
+                SystemSourcesHook.stop?.takeUnless { nativeState == "stopped" }?.let { stop ->
                     TextButton(onClick = { act { stop(nativeNetwork); onBack() } }, enabled = !busy) {
                         Text("Stop syncing")
                     }
