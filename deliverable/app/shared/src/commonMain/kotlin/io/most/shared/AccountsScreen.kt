@@ -56,7 +56,7 @@ fun AccountsScreen(
     api: Api,
     onBack: () -> Unit,
     onLogin: (String, LoginFlow) -> Unit,
-    onTelegramSetup: () -> Unit,
+    onTelegramSetup: (Boolean) -> Unit,
     onAccount: (String) -> Unit = {},
     onGlobalSettings: () -> Unit = {},
     onMuxAccount: () -> Unit = {},
@@ -96,7 +96,9 @@ fun AccountsScreen(
     }
 
     fun add(net: NetworkInfo) {
-        if (net.needsConfig == "telegram_api_keys") onTelegramSetup() else adding = net
+        if (net.needsConfig == "telegram_api_keys") {
+            onTelegramSetup(accounts.any { it.network == "telegram" && it.state != "UNCONFIGURED" })
+        } else adding = net
     }
     fun reconnect(acc: Account) {
         scope.launch {
@@ -459,13 +461,24 @@ fun healthOf(state: String): Health = when (state) {
 }
 
 /** Telegram app keys: the user creates them at my.telegram.org; most never creates them (safety.md). */
+internal fun telegramSignInNetwork(networks: List<NetworkInfo>): NetworkInfo? =
+    networks.firstOrNull { it.id == "telegram" && it.running && it.needsConfig.isBlank() }
+        ?.let { network ->
+            network.copy(flows = network.flows.filter { it.id == "phone" || it.id == "qr" })
+                .takeIf { it.flows.isNotEmpty() }
+        }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TelegramSetupScreen(api: Api, onDone: () -> Unit) {
+fun TelegramSetupScreen(
+    api: Api, onDone: () -> Unit, hasAccount: Boolean = false, onSignIn: ((LoginFlow) -> Unit)? = null,
+) {
     var apiId by remember { mutableStateOf("") }
     var apiHash by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var saved by remember { mutableStateOf(false) }
+    var signIn by remember { mutableStateOf<NetworkInfo?>(null) }
     val scope = rememberCoroutineScope()
     Scaffold(topBar = {
         TopAppBar(title = { Text("Set up Telegram") }, navigationIcon = { BackIconButton(onDone) })
@@ -477,23 +490,46 @@ fun TelegramSetupScreen(api: Api, onDone: () -> Unit) {
                     "3. Copy the api_id and api_hash here. They stay on this device.",
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(apiId, { apiId = it.filter(Char::isDigit) }, label = { Text("api_id") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(apiHash, { apiHash = it.trim() }, label = { Text("api_hash") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (!saved) {
+                OutlinedTextField(apiId, { apiId = it.filter(Char::isDigit) }, label = { Text("api_id") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(apiHash, { apiHash = it.trim() }, label = { Text("api_hash") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            } else Text("App keys saved. Continue to sign in to your Telegram account.")
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(12.dp))
-            Button(enabled = !busy && apiId.isNotBlank() && apiHash.length >= 16, onClick = {
+            Button(enabled = !busy && (saved || apiId.toIntOrNull()?.let { it > 0 } == true && apiHash.length >= 16), onClick = {
                 busy = true
                 scope.launch {
                     try {
-                        api.configureTelegram(apiId.toInt(), apiHash)
-                        onDone()
+                        error = null
+                        if (!saved) {
+                            api.configureTelegram(apiId.toInt(), apiHash)
+                            saved = true
+                            apiId = ""
+                            apiHash = ""
+                        }
+                        if (onSignIn == null) onDone()
+                        else {
+                            signIn = telegramSignInNetwork(api.networks())
+                            if (signIn == null) error = "Telegram sign-in is unavailable. Try again."
+                        }
                     } catch (e: Exception) {
-                        error = e.message
+                        e.rethrowCancellation()
+                        error = e.message ?: "Telegram setup could not finish."
+                    } finally {
+                        busy = false
                     }
-                    busy = false
                 }
-            }) { Text(if (busy) "Starting Telegram…" else "Save") }
+            }) {
+                Text(when {
+                    busy -> "Starting Telegram…"
+                    saved -> "Continue to sign in"
+                    else -> "Save"
+                })
+            }
         }
+    }
+    if (onSignIn != null) signIn?.let { network ->
+        SignInSheet(network, hasAccount, onDismiss = onDone, onPick = onSignIn)
     }
 }
