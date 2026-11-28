@@ -15,3 +15,5 @@ The primary mark color is deep teal, `#17645A`.
 In square app tiles, center the body of the **m**. Its short connector extends
 to the left. In the Android launcher icon, the complete mark spans 46 dp of the
 adaptive icon's 108 dp viewport and approximately 53% of the legacy tile width.
+
+The Mac icon keeps the dark teal plate and enlarges the centered mark by 23%.

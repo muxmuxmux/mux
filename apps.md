@@ -74,8 +74,8 @@ Native notifications use the enclosing mux application's bundle identifier. Core
 when the notification center cannot initialize. Contacts and Calendar usage descriptions belong in
 the application bundle's Info.plist.
 
-Adding Mac Contacts or Calendar shows setup status immediately in Accounts. The foreground app
-starts the macOS permission request. Accounts distinguishes a declined grant, a restricted grant,
+Adding Mac Contacts or Calendar shows setup status immediately in Accounts. The Mac app and its helper
+carry the hardened-runtime privacy entitlements. Accounts distinguishes a declined grant, a restricted grant,
 a failed request, and a local Core connection problem. After granting access in System Settings,
 select the source in Accounts to retry. The login item uses the application’s bundle identity.
 
