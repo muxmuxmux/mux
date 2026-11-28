@@ -2342,8 +2342,9 @@ code where it can be used at once. The research and the options weighed are in
 
 Full-text search uses the FTS5 index over item summaries, stripped bodies, voice-note transcripts
 (see [Voice notes and translation](#voice-notes-and-translation)), person names, and identity
-names and handles. A light in-memory rerank on top of it adds typo-tolerant name matching and the
-ranking below.
+names and handles. Hub search and people pickers share typo-tolerant name matching. Exact and
+prefix name matches rank above typos. An edited word needs at least four letters, and two edits
+are allowed from eight letters. A swap of adjacent letters counts as one edit.
 
 ### Hub search
 

@@ -31,24 +31,6 @@ func TestNameMatch(t *testing.T) {
 	}
 }
 
-func TestEditDistance(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		max  int
-		want int
-	}{
-		{"kitten", "sitting", 3, 3},
-		{"kitten", "sitting", 1, 2},
-		{"abcd", "abdc", 2, 1},
-		{"žena", "zena", 1, 1},
-		{"same", "same", 0, 0},
-	} {
-		if got := editDistance(c.a, c.b, c.max); got != c.want {
-			t.Errorf("editDistance(%q, %q, %d) = %d, want %d", c.a, c.b, c.max, got, c.want)
-		}
-	}
-}
-
 // fixture is a ranked result built from the scoring inputs, for ordering tests.
 type fixture struct {
 	label         string

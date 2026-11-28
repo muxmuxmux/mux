@@ -4,7 +4,8 @@ import (
 	"math"
 	"sort"
 	"strings"
-	"unicode/utf8"
+
+	"most/core/people"
 )
 
 // Hub search ranking (views.md "Ranking"). Every weight of the score is here, so the documented
@@ -73,8 +74,6 @@ const (
 	maxHubResults       = 60
 	liveWeight          = 0.5 // a live network result scores this much of the same local match…
 	liveCap             = 45  // …and never more, below a decent local person or group (66 or more)
-	typoMinLen          = 4   // query words shorter than this never match by typo
-	typoTwoEditsFrom    = 8   // query words this long allow two edits
 )
 
 // closenessIn are the facts closeness is computed from.
@@ -141,34 +140,22 @@ func liveScore(match, field, close float64) float64 {
 	return math.Round(math.Min(liveCap, liveWeight*score("person", match, field, close, 0))*100) / 100
 }
 
-// nameMatch rates how well a folded query matches a folded name: exact, prefix, word prefix, typo
-// or substring, 0 for none. Every query word must match for a word or typo match.
+// nameMatch maps shared name evidence onto the existing Hub ranking weights.
 func nameMatch(name, q string) float64 {
-	if q == "" || name == "" {
-		return 0
-	}
-	if name == q {
+	switch people.MatchFoldedName(name, q) {
+	case people.NameExact:
 		return matchExact
-	}
-	if strings.HasPrefix(name, q) {
+	case people.NamePrefix:
 		return matchPrefix
-	}
-	words := splitWords(name)
-	terms := splitWords(q)
-	if len(terms) == 0 {
+	case people.NameWordPrefix:
+		return matchWordPrefix
+	case people.NameTypo:
+		return matchTypo
+	case people.NameSubstring:
+		return matchSubstring
+	default:
 		return 0
 	}
-	if allTerms(terms, words, func(t, w string) bool { return strings.HasPrefix(w, t) }) {
-		return matchWordPrefix
-	}
-	if allTerms(terms, words, func(t, w string) bool { return strings.HasPrefix(w, t) || typoMatch(t, w) }) &&
-		anyTerm(terms, func(t string) bool { return utf8.RuneCountInString(t) >= typoMinLen }) {
-		return matchTypo
-	}
-	if strings.Contains(name, q) {
-		return matchSubstring
-	}
-	return 0
 }
 
 // textMatch rates a message the full-text index matched: every query word a whole word of the text,
@@ -198,15 +185,6 @@ func allTerms(terms, words []string, ok func(t, w string) bool) bool {
 	return true
 }
 
-func anyTerm(terms []string, ok func(string) bool) bool {
-	for _, t := range terms {
-		if ok(t) {
-			return true
-		}
-	}
-	return false
-}
-
 // splitWords splits folded text into words at anything that is not a letter or digit.
 func splitWords(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool {
@@ -220,63 +198,6 @@ func isSpaceOrPunct(r rune) bool {
 		return true
 	}
 	return false
-}
-
-// typoMatch reports whether a query word is within the allowed edits of a word, or of the word's
-// start as long as the query word (so a typo while still typing matches too).
-func typoMatch(t, w string) bool {
-	n := utf8.RuneCountInString(t)
-	if n < typoMinLen {
-		return false
-	}
-	max := 1
-	if n >= typoTwoEditsFrom {
-		max = 2
-	}
-	if editDistance(t, w, max) <= max {
-		return true
-	}
-	wr := []rune(w)
-	if len(wr) > n {
-		return editDistance(t, string(wr[:n]), max) <= max
-	}
-	return false
-}
-
-// editDistance is the Damerau–Levenshtein (optimal string alignment) distance of a and b, or max+1
-// as soon as it must exceed max.
-func editDistance(a, b string, max int) int {
-	ar, br := []rune(a), []rune(b)
-	if d := len(ar) - len(br); d > max || -d > max {
-		return max + 1
-	}
-	prev2 := make([]int, len(br)+1)
-	prev := make([]int, len(br)+1)
-	cur := make([]int, len(br)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(ar); i++ {
-		cur[0] = i
-		rowMin := cur[0]
-		for j := 1; j <= len(br); j++ {
-			cost := 1
-			if ar[i-1] == br[j-1] {
-				cost = 0
-			}
-			v := min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-			if i > 1 && j > 1 && ar[i-1] == br[j-2] && ar[i-2] == br[j-1] {
-				v = min(v, prev2[j-2]+1)
-			}
-			cur[j] = v
-			rowMin = min(rowMin, v)
-		}
-		if rowMin > max {
-			return max + 1
-		}
-		prev2, prev, cur = prev, cur, prev2
-	}
-	return prev[len(br)]
 }
 
 // ranked is one scored hub search result before it is sent.
