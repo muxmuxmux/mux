@@ -73,21 +73,21 @@ internal fun GraphAccountRail(
                 tooltip = { PlainTooltip { Text(label) } },
                 state = rememberTooltipState(),
             ) {
-                FilledTonalIconToggleButton(
-                    checked = checked,
-                    onCheckedChange = { onSelect(account.id) },
-                    modifier = Modifier.size(48.dp).semantics { contentDescription = label },
-                ) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    FilledTonalIconToggleButton(
+                        checked = checked,
+                        onCheckedChange = { onSelect(account.id) },
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+                    ) {
                         NetworkTile(account.network, 48.dp, selected = checked, contentDescription = null)
-                        if (account.badge.isNotEmpty()) {
-                            Box(Modifier.align(Alignment.BottomEnd).defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                                .background(MaterialTheme.colorScheme.surface, CircleShape).padding(horizontal = 2.dp),
-                                contentAlignment = Alignment.Center) {
-                                Text(account.badge, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.clearAndSetSemantics {})
-                            }
+                    }
+                    if (account.badge.isNotEmpty()) {
+                        Box(Modifier.align(Alignment.BottomEnd).defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                            .background(MaterialTheme.colorScheme.surface, CircleShape).padding(horizontal = 2.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(account.badge, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.clearAndSetSemantics {})
                         }
                     }
                 }
