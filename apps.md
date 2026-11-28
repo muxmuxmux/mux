@@ -68,6 +68,10 @@ It stages the verified bundle while mux is open and waits for both the app and i
 to exit before atomically swapping `/Applications/mux.app`. The previous verified bundle
 is kept in `/Applications/.mux-local-update/rollback.app`. App data and Keychain identifiers
 stay in place. Quit the app and pause the helper to apply a pending build.
+The local bundle uses ad hoc signing, so a changed helper can trigger a fresh Keychain
+approval prompt the next time mux opens. The updater leaves Keychain access and login
+item settings to the user. A stable signing identity requires a separately approved
+signing configuration.
 
 A revision that changes SQLite migrations or database dependencies requires the manual
 release procedure. The operator takes a protected cold snapshot, rehearses the upgrade
