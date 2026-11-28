@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-graph-source-coverage",
+  "buildId": "android-20261128-mux-provider-avatars",
   "items": [
+    {
+      "id": "google-chat-linkedin-provider-avatars",
+      "description": "Refresh a Google Chat contact whose picture is visible in Google Chat, or open a live LinkedIn search result whose picture LinkedIn returned. Check that the photo appears on the person card.",
+      "destination": "inbox"
+    },
     {
       "id": "graph-directory-only-contacts",
       "description": "With No links enabled in Graph, open the account shortcuts and select an account with a saved contact you have never chatted with. Confirm that the contact appears.",
