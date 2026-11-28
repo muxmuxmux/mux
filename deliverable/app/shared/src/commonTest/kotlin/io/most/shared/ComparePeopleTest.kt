@@ -62,6 +62,18 @@ class ComparePeopleTest {
     }
 
     @Test
+    fun comparisonCirclesUseExistingGroupsOrPlacesWithoutAddingLinks() {
+        val place = PersonMapPlace(id = "Ottawa", city = "Ottawa", country = "Canada")
+        val four = (1L..4L).map { ComparedPerson(it) }
+        val data = ComparedPeople(people = four, sharedGroups = listOf(ComparedGroup(55, title = "Workshop", selectedIds = listOf(1, 2, 999))),
+            places = listOf(ComparedPlaces(2, listOf(place)), ComparedPlaces(3, listOf(place)), ComparedPlaces(4, listOf(place))))
+        val (members, circles) = comparisonGraphCircles(data)
+        assertEquals(mapOf(1L to "Workshop", 2L to "Ottawa"), circles)
+        assertEquals(mapOf(1L to 1L, 2L to 1L, 3L to 2L, 4L to 2L), members)
+        assertTrue(comparisonGraph(data).second.isEmpty())
+    }
+
+    @Test
     fun comparisonRouteSurvivesNavigationSaveWithoutChangingSeedOrder() {
         val route: Screen = Screen.ComparePeople(listOf(90, 2, 21), openPicker = true)
         assertEquals(route, json.decodeFromString<Screen>(json.encodeToString(route)))

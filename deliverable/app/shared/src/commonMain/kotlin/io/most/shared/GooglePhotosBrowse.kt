@@ -260,7 +260,7 @@ private fun PhotoGalleryDay(api: Api, day: PhotoDay, viewable: List<ViewerMedia>
 }
 
 @Composable
-private fun TimelineTile(
+internal fun TimelineTile(
     api: Api, p: GPhotosPersonPhoto, modifier: Modifier = Modifier.size(104.dp), preview: Boolean = false,
     onOpen: (() -> Unit)? = null,
 ) {

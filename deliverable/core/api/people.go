@@ -368,6 +368,13 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		out, err := c.comparePeople(ctx, p)
 		return out, ok, err
+	case "people.compare_photos":
+		p, err := parse[comparePhotosParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		out, err := c.comparePhotos(ctx, p)
+		return out, ok, err
 	case "people.compare_candidates":
 		p, err := parse[compareCandidateParams](params)
 		if err != nil {

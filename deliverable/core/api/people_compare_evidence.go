@@ -11,6 +11,7 @@ type compareEvidence struct {
 	id      int64
 	title   string
 	network string
+	avatar  string
 	kind    string
 	members map[int64]bool // current membership, or observed participation
 }
@@ -36,7 +37,7 @@ func (c *Core) compareConversationEvidence(ctx context.Context, scope newChatSco
 		accounts(id) AS MATERIALIZED (SELECT key FROM json_each(?)),
 		conversations(id) AS MATERIALIZED (SELECT CAST(key AS INTEGER) FROM json_each(?)),
 		visible AS MATERIALIZED (
-			SELECT c.id, c.native_id, c.title, c.kind, c.thread_kind, a.network FROM most_conversation c
+			SELECT c.id, c.native_id, c.title, c.kind, c.thread_kind, a.network, c.avatar FROM most_conversation c
 			JOIN most_account a ON a.id = c.account_id
 			WHERE (? OR (c.id IN conversations AND c.account_id IN accounts))
 				AND NOT c.archived
@@ -91,30 +92,30 @@ func (c *Core) compareConversationEvidence(ctx context.Context, scope newChatSco
 					OR (it.kind = 'event' AND ii.role IN ('host','attendee')))
 		),
 		email_groups AS MATERIALIZED (
-			SELECT DISTINCT v.id, v.title, v.network
+			SELECT DISTINCT v.id, v.title, v.network, v.avatar
 			FROM relevant_items it JOIN visible v ON v.id = it.conversation_id
 			WHERE it.kind = 'email' AND v.thread_kind = 'group'
 				AND v.kind NOT IN ('dm','group')
 		)
-		SELECT v.id, v.title, v.network, 'group', m.person_id, MAX(m.current)
+		SELECT v.id, v.title, v.network, v.avatar, 'group', m.person_id, MAX(m.current)
 		FROM relevant_groups rg JOIN visible v ON v.id = rg.id JOIN group_members m ON m.id = v.id
 		GROUP BY v.id, m.person_id
 		UNION ALL
-		SELECT it.id, it.summary, it.network, CASE it.kind WHEN 'email' THEN 'thread' ELSE 'meeting' END, pi.person_id, 0
+		SELECT it.id, it.summary, it.network, '', CASE it.kind WHEN 'email' THEN 'thread' ELSE 'meeting' END, pi.person_id, 0
 		FROM relevant_items it JOIN most_item_identity ii ON ii.item_id = it.id
 		JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE (it.kind = 'email' AND ii.role IN ('from','to','cc'))
 			OR (it.kind = 'event' AND ii.role IN ('host','attendee'))
 		GROUP BY it.id, pi.person_id
 		UNION ALL
-		SELECT g.id, g.title, g.network, 'email_group', pi.person_id, 0
+		SELECT g.id, g.title, g.network, g.avatar, 'email_group', pi.person_id, 0
 		FROM email_groups g JOIN most_item it ON it.conversation_id = g.id
 		JOIN most_item_identity ii ON ii.item_id = it.id
 		JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE it.kind = 'email' AND it.relation_type = ''
 			AND ii.role IN ('from','to','cc') AND (? OR it.account_id IN accounts)
 		GROUP BY g.id, pi.person_id
-		ORDER BY 4, 1, 5`, string(ids), string(accounts), string(conversations), scope.all, scope.all, scope.all, scope.all, scope.all)
+		ORDER BY 5, 1, 6`, string(ids), string(accounts), string(conversations), scope.all, scope.all, scope.all, scope.all, scope.all)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +125,7 @@ func (c *Core) compareConversationEvidence(ctx context.Context, scope newChatSco
 		var record compareEvidence
 		var personID int64
 		var current bool
-		if err := rows.Scan(&record.id, &record.title, &record.network, &record.kind, &personID, &current); err != nil {
+		if err := rows.Scan(&record.id, &record.title, &record.network, &record.avatar, &record.kind, &personID, &current); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].id != record.id || out[len(out)-1].kind != record.kind {

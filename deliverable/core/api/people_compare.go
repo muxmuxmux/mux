@@ -62,6 +62,7 @@ type compareGroup struct {
 	ConversationID int64   `json:"conversation_id"`
 	Title          string  `json:"title"`
 	Network        string  `json:"network"`
+	Avatar         string  `json:"avatar,omitempty"`
 	SelectedIDs    []int64 `json:"selected_ids"`
 	CurrentIDs     []int64 `json:"current_ids"`
 	ObservedIDs    []int64 `json:"observed_ids"`
@@ -121,12 +122,9 @@ func (c *Core) checkCompareProfile(ctx context.Context, profile string) error {
 	return err
 }
 
-func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*comparePeopleResult, error) {
-	if err := c.checkCompareProfile(ctx, p.ProfileID); err != nil {
-		return nil, err
-	}
-	selected := make(map[int64]bool, len(p.PersonIDs))
-	for _, id := range p.PersonIDs {
+func compareSelection(ids []int64) (map[int64]bool, error) {
+	selected := make(map[int64]bool, len(ids))
+	for _, id := range ids {
 		if id <= 0 || selected[id] {
 			return nil, errors.New("select two or more distinct people")
 		}
@@ -134,6 +132,18 @@ func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*compa
 	}
 	if len(selected) < 2 {
 		return nil, errors.New("select two or more distinct people")
+	}
+
+	return selected, nil
+}
+
+func (c *Core) comparePeople(ctx context.Context, p comparePeopleParams) (*comparePeopleResult, error) {
+	if err := c.checkCompareProfile(ctx, p.ProfileID); err != nil {
+		return nil, err
+	}
+	selected, err := compareSelection(p.PersonIDs)
+	if err != nil {
+		return nil, err
 	}
 
 	scope, err := c.newCompareScope(ctx, p.ProfileID)
@@ -198,7 +208,7 @@ func (out *comparePeopleResult) addConversationEvidence(links compareLinkSet, re
 	order []int64, selected, known map[int64]bool) {
 	isGroup := record.kind == graph.EdgeGroup || record.kind == "email_group"
 	if isGroup {
-		group := compareGroup{record.id, record.title, record.network, []int64{}, []int64{}, []int64{}}
+		group := compareGroup{record.id, record.title, record.network, record.avatar, []int64{}, []int64{}, []int64{}}
 		for _, id := range order {
 			current, member := record.members[id]
 			if !member {

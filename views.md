@@ -1716,18 +1716,25 @@ In Graph, **Select** lets you tap multiple people and then choose **Compare**. A
 The comparison keeps the chosen order and allows adding and removing people. The picker
 finds eligible saved contacts, including Google Photos names without conversations, within
 the active profile. The selected and mutual people use their saved, locally available
-pictures from eligible sources across the comparison.
+pictures from eligible sources across the comparison. Checked contacts appear first as full
+contact rows and stay visible as the search changes. Tap the checked row again to deselect it.
 
 Person headers appear side by side. Shared evidence is visible beneath them, with each person's
 individual details available separately. Direct connections show their recorded
 evidence. Shared groups distinguish current membership from people observed in the chat, and
-mutual people show which selected people they connect to. Shared details such as a company show
+shared group rows use the inbox's group presentation. Shared details such as a company show
 the matching people and the sources that supplied the value.
 
 The **Graph** and **Map** tabs use the comparison's results. Graph shows the selected people,
-mutual people and the links returned for them. Map shows their available places and keeps the usual
+mutual people and their recorded connections to the selection. Graph shows direct
+connection evidence and groups people by shared chat or recorded place when possible. Map shows their available places and keeps the usual
 location precision and profile rules. Both can expand and let you open the people shown.
 Selecting a Graph node highlights it and shows its connections with an Open profile action.
+
+Overview shows one photo with everyone selected. For two people it prefers a locally matched
+image with no additional known named tags. The preview opens the shared gallery in the existing
+media viewer. The Map’s photo stacks show the same shared set at its recorded coarse locations.
+Photos without a recorded point remain available from the preview gallery.
 Empty sections describe the available evidence in the active profile.
 
 ### All activity

@@ -543,7 +543,7 @@ active. An unavailable person or a different profile makes the request fail. The
   `details`.
 - `direct_links` with `a`, `b` and `kinds` (`kind`, `count`, `evidence`).
 - `mutual_people` with `person`, `selected_ids` and supporting `links`.
-- `shared_groups` with `conversation_id`, `title`, `network`, `selected_ids`,
+- `shared_groups` with `conversation_id`, `title`, `network`, optional scoped `avatar`, `selected_ids`,
   `current_ids` and `observed_ids`.
 - `shared_details` with `kind`, `value`, `selected_ids` and `matches` containing
   each `person_id` and its typed `sources` (`source`, `network`, optional `label`).
@@ -560,6 +560,19 @@ visibility rules govern requested selection IDs and the final comparison. When
 `include_ids` is supplied, the lookup is limited to those selection IDs. With the Graph
 Google Photos source enabled, Map can show city-level tagged photo evidence from
 that profile. It reports photo counts and the most recent tagged photo date.
+
+`people.compare_photos` takes the active profile and complete selection
+(`{profile_id:string,person_ids:[integer]}`) and lazily reads photos shared by
+every selected person. Optional `preview` selects one cover. Optional `zoom`
+and `south`, `west`, `north`, `east` select Map stacks, and `cells`
+restricts gallery reads to the chosen stacks. Gallery pages take `cursor`
+and `limit` and return `{enabled,photos,total,next_cursor?}`.
+The Google Photos account must be enabled and in the active profile. Matches use
+named Takeout tags or accepted phone-library links through eligible identities.
+An exact local media match counts once across both indexes. Only selected people are
+returned with the photo. The cover prefers a local image with only the two selected
+people when two are selected. Map uses saved coarse coordinates. The gallery never
+starts an import or obtains remote media. Graph drawing settings do not control it.
 
 Membership and matching IDs are distinct selected people. Compare restricts each evidence
 source to the requested profile before constructing links or returning values. It does
