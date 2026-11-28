@@ -1698,7 +1698,8 @@ In Graph, **Select** lets you tap multiple people and then choose **Compare**. A
 The comparison keeps the chosen order and allows adding and removing people. The picker
 finds eligible saved contacts, including Google Photos names without conversations, within
 the active profile. The selected and mutual people use their saved, locally available
-pictures from eligible sources across the comparison.
+pictures from eligible sources across the comparison. Checked contacts appear first as full
+contact rows and stay visible as the search changes. Tap the checked row again to deselect it.
 
 Person headers appear side by side. Shared evidence is visible beneath them, with each person's
 individual details available separately. Direct connections show their recorded
@@ -1710,6 +1711,11 @@ The **Graph** and **Map** tabs use the comparison's results. Graph shows the sel
 mutual people and the links returned for them. Map shows their available places and keeps the usual
 location precision and profile rules. Both can expand and let you open the people shown.
 Selecting a Graph node highlights it and shows its connections with an Open profile action.
+
+The **Photos** tab counts and shows photos with everyone selected. It uses the active profile's
+enabled Google Photos source, named Takeout tags, and accepted phone-library links. Photos are
+grouped by date, newest first, with more available on demand. A tile opens the existing photo
+viewer with local media when readable and capture details when a local original is unavailable.
 Empty sections describe the available evidence in the active profile.
 
 ### All activity

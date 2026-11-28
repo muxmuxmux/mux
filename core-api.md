@@ -561,6 +561,16 @@ visibility rules govern requested selection IDs and the final comparison. When
 Google Photos source enabled, Map can show city-level tagged photo evidence from
 that profile. It reports photo counts and the most recent tagged photo date.
 
+`people.compare_photos` takes `{profile_id:string,person_ids:[integer],cursor?:string,limit?:integer}`
+and lazily reads the existing local photo index for the complete Compare selection. It
+returns `{enabled,photos,total,next_cursor?}`. The Google Photos account must be
+enabled and in the active profile. Each photo has a named Takeout tag or accepted
+phone-library link for every selected person through their eligible identities.
+An exact local media match counts once across both indexes. Results are newest
+first, and the cursor continues from the last returned row. Photo metadata uses the
+gallery shape. The comparison exposes only the selected people and never starts an import
+or obtains remote media. Graph's drawing settings do not control this gallery.
+
 Membership and matching IDs are distinct selected people. Compare restricts each evidence
 source to the requested profile before constructing links or returning values. It does
 not fetch provider data.
