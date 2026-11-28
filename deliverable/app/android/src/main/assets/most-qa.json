@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-graph-hub-search",
+  "buildId": "android-20261127-mux-phone-contacts-recovery",
   "items": [
+    {
+      "id": "phone-contacts-retry-sync",
+      "description": "In Accounts, check Phone Contacts offers Sync now. If the sync has failed, check More marks Accounts red and Retry sync returns the row to Synced when the reread succeeds.",
+      "destination": "accounts"
+    },
     {
       "id": "scoped-hub-contact-search",
       "description": "Select Steam in the sidebar and open Search. Check that your saved Steam contacts appear before you type.",

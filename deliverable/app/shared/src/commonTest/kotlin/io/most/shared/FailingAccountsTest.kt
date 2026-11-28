@@ -39,6 +39,42 @@ class FailingAccountsTest {
     }
 
     @Test
+    fun phoneContactsRetryUsesReadAccessAndAppearsInMore() {
+        val failure = acc("androidcontacts:device", "UNKNOWN_ERROR",
+            AccountAttention("contacts_sync_error", "Contact sync failed", "contacts_sync"), "androidcontacts")
+        val request = PhoneContactsHook.request
+        val resync = PhoneContactsHook.resync
+        try {
+            var asked = 0
+            var synced = 0
+            PhoneContactsHook.request = { asked++ }
+            PhoneContactsHook.resync = { synced++ }
+            assertEquals(OverflowDot.Failing, overflowDot(failingAccountCount(listOf(failure)), suggestionCount = 0))
+            assertEquals("Contact sync failed", accountHealth(failure).label)
+            assertEquals(null, phoneContactsFix(failure.copy(id = "maccontacts:device", network = "maccontacts"), ContactsAccess.On, syncing = false))
+            requireNotNull(phoneContactsFix(failure, ContactsAccess.NotGranted, syncing = false)).let { fix ->
+                assertEquals("Use phone contacts", fix.label)
+                fix.run()
+            }
+            requireNotNull(phoneContactsFix(failure, ContactsAccess.On, syncing = false)).let { fix ->
+                assertEquals("Retry sync", fix.label)
+                fix.run()
+            }
+            val waiting = requireNotNull(phoneContactsFix(failure, ContactsAccess.On, syncing = true))
+            assertEquals("Syncing…", waiting.label)
+            assertFalse(waiting.enabled)
+            assertEquals(1, asked)
+            assertEquals(1, synced)
+            val healthy = failure.copy(state = "CONNECTED", attention = null)
+            assertEquals("Sync now", phoneContactsFix(healthy, ContactsAccess.On, syncing = false)?.label)
+            assertEquals(OverflowDot.None, overflowDot(failingAccountCount(listOf(healthy)), suggestionCount = 0))
+        } finally {
+            PhoneContactsHook.request = request
+            PhoneContactsHook.resync = resync
+        }
+    }
+
+    @Test
     fun whatTheCoreDoesNotCountIsNotRed() {
         // A short reconnect stays amber; an installed network with no login is grey, not red.
         assertEquals(HealthLevel.Busy, accountHealth(mixed[2]).level)

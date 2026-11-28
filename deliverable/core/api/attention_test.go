@@ -1,9 +1,11 @@
 package api
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
+	"most/core/sources/devicecontacts"
 	"most/core/sources/gphotos"
 	"most/core/store"
 )
@@ -59,6 +61,59 @@ func TestAccountAttention(t *testing.T) {
 	if got := at(photos, 0, false); got != nil {
 		t.Errorf("Google Photos with nothing waiting: got %+v", got)
 	}
+}
+
+func TestPhoneContactsSyncRecovery(t *testing.T) {
+	c, events := newBareCore(t)
+	const network = "androidcontacts"
+	accountID := devicecontacts.AccountID(network)
+	check := func(state string, attention *Attention) {
+		t.Helper()
+		var views []AccountView
+		if err := json.Unmarshal(call(t, c, "accounts.list", nil), &views); err != nil {
+			t.Fatal(err)
+		}
+		assert := func(source string, account AccountView) {
+			t.Helper()
+			if account.State != state || (account.Attention == nil) != (attention == nil) ||
+				(attention != nil && *account.Attention != *attention) {
+				t.Errorf("%s: state %q, attention %+v; want %q, %+v", source, account.State, account.Attention, state, attention)
+			}
+		}
+		found := false
+		for _, a := range views {
+			if a.ID == accountID {
+				assert("accounts.list", a)
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("accounts.list is missing %s", accountID)
+		}
+		published := events()
+		for i := len(published) - 1; i >= 0; i-- {
+			evt := published[i]
+			account, ok := evt["account"].(map[string]any)
+			if evt["type"] != "account.changed" || !ok || account["id"] != accountID {
+				continue
+			}
+			data, _ := json.Marshal(account)
+			var view AccountView
+			if err := json.Unmarshal(data, &view); err != nil {
+				t.Fatal(err)
+			}
+			assert("account.changed", view)
+			return
+		}
+		t.Fatalf("no account.changed for %s", accountID)
+	}
+
+	call(t, c, "contacts.device_state", map[string]any{"network": network, "state": "off"})
+	check(devicecontacts.StateAccessOff, &Attention{Reason: "contacts_off", Text: "Contacts access off", Fix: "contacts"})
+	call(t, c, "contacts.device_state", map[string]any{"network": network, "state": "error", "message": "Couldn't read the Android address book"})
+	check(devicecontacts.StateError, &Attention{Reason: "contacts_sync_error", Text: "Contact sync failed", Fix: "contacts_sync"})
+	call(t, c, "contacts.device_sync", map[string]any{"network": network, "region": "CA", "contacts": []devicecontacts.Contact{{Key: "fixture", Name: "Fixture Contact"}}})
+	check(devicecontacts.StateSynced, nil)
 }
 
 func TestStateWatchRestartsOnChange(t *testing.T) {

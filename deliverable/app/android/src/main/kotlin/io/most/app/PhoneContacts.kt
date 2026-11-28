@@ -46,7 +46,9 @@ object PhoneContacts {
     private var observer: ContentObserver? = null
     private val pending = Runnable { syncNow(force = true) }
     // One sync at a time: a request while one runs (or is queued) only marks it to run once more.
-    private val queued = java.util.concurrent.atomic.AtomicBoolean(false)
+    private enum class SyncRequest { Normal, Forced }
+    private val syncLock = Any()
+    private var queued: SyncRequest? = null
     private lateinit var app: Context
 
     fun granted(context: Context) =
@@ -79,7 +81,7 @@ object PhoneContacts {
                 }
             }
         }
-        PhoneContactsHook.resync = { if (granted(app)) syncNow(force = true) }
+        PhoneContactsHook.resync = { syncNow(force = true) }
         val on = granted(app)
         PhoneContactsHook.access.value = if (on) ContactsAccess.On else ContactsAccess.NotGranted
         if (on) {
@@ -95,6 +97,7 @@ object PhoneContacts {
                 val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 try {
                     // Access was revoked: the cards go too, and Accounts says access is off.
+                    prefs.edit().remove(LAST_SYNC).apply()
                     if (prefs.getBoolean(SYNCED, false)) send(emptyList(), region())
                     reportState("off", "")
                 } catch (e: Exception) {
@@ -127,28 +130,48 @@ object PhoneContacts {
     }
 
     private fun syncNow(force: Boolean) {
-        if (!queued.compareAndSet(false, true)) return // one is already waiting to run
+        synchronized(syncLock) {
+            val alreadyQueued = queued != null
+            if (force) queued = SyncRequest.Forced else if (!alreadyQueued) queued = SyncRequest.Normal
+            if (alreadyQueued) return
+            PhoneContactsHook.syncing.value = true
+        }
         worker.execute {
-            queued.set(false)
+            val request = synchronized(syncLock) { queued.also { queued = null } }
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            var failureMessage = "Couldn't read the Android address book"
             try {
-                if (!granted(app)) return@execute
-                val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                if (!hasSyncAccess()) return@execute
                 val fp = runCatching { fingerprint() }.getOrDefault("")
                 val recent = System.currentTimeMillis() - prefs.getLong(LAST_SYNC, 0) < STARTUP_SKIP_MS
-                if (!force && recent && fp.isNotEmpty() && fp == prefs.getString(FINGERPRINT, null)) {
+                if (request == SyncRequest.Normal && recent && fp.isNotEmpty() && fp == prefs.getString(FINGERPRINT, null)) {
                     Log.i(TAG, "Phone contacts unchanged since the last sync; skipped")
                     return@execute
                 }
                 val country = region()
                 val entries = read(country)
-                if (!granted(app)) return@execute
+                if (!hasSyncAccess()) return@execute
+                failureMessage = "Couldn't save phone contacts"
                 send(entries, country)
                 prefs.edit().putString(FINGERPRINT, fp).putLong(LAST_SYNC, System.currentTimeMillis()).apply()
             } catch (e: Exception) {
-                Log.w(TAG, "Phone contacts sync failed: " + e.javaClass.simpleName)
-                runCatching { reportState("error", "Sync failed: " + e.javaClass.simpleName) }
+                prefs.edit().remove(LAST_SYNC).apply()
+                Log.w(TAG, "$failureMessage: ${e.javaClass.simpleName}")
+                runCatching { if (hasSyncAccess()) reportState("error", failureMessage) }
+                    .onFailure { Log.w(TAG, "Couldn't report the phone contacts state: ${it.javaClass.simpleName}") }
+            } finally {
+                synchronized(syncLock) {
+                    if (queued == null) PhoneContactsHook.syncing.value = false
+                }
             }
         }
+    }
+
+    private fun hasSyncAccess(): Boolean {
+        if (granted(app)) return true
+        PhoneContactsHook.access.value = ContactsAccess.NotGranted
+        reportState("off", "")
+        return false
     }
 
     /** Tells the core what it can't see itself: access off, or a failed sync (shown on Accounts). */
