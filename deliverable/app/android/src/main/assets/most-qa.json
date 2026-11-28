@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-person-matching-and-developer-settings",
+  "buildId": "android-20261128-group-read-positions-and-scheduling",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -360,6 +360,21 @@
     {
       "id": "perceptual-photo-gradient-matches",
       "description": "In Merge suggestions, check that a resized or recompressed copy of the same source avatar can appear as “Similar profile pictures.” Review before merging.",
+      "destination": "inbox"
+    },
+    {
+      "id": "chat-consecutive-message-bubbles",
+      "description": "Find adjacent messages by the same sender in a short run. Check for separate bubbles with one sender header and one source or delivery footer.",
+      "destination": "inbox"
+    },
+    {
+      "id": "group-seen-reader-positions",
+      "description": "In a group with live reader positions, check that member avatars sit below the exact messages they reached and move as those members read further.",
+      "destination": "inbox"
+    },
+    {
+      "id": "send-later-random-window",
+      "description": "Open Send later and check that Randomize within 5 minutes starts off. Turn it on and confirm the menu explains the send will be up to five minutes later. Dismiss the draft without scheduling a real send.",
       "destination": "inbox"
     }
   ]
