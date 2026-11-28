@@ -72,7 +72,6 @@ fun AccountsScreen(
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
     val contactsAccess by PhoneContactsHook.access.collectAsState()
-    val contactsSyncing by PhoneContactsHook.syncing.collectAsState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(api) {
@@ -100,8 +99,10 @@ fun AccountsScreen(
     }
     // The fix an account's problem offers inline, if any: the one the core names with its attention.
     fun fixFor(acc: Account, net: NetworkInfo?): AccountFix? {
-        if (acc.isPhoneContactsAccount()) return phoneContactsFix(acc, contactsAccess, contactsSyncing)
-        val fix = acc.attention?.fix ?: return null
+        val fix = if (acc.isPhoneContactsAccount()) {
+            if (contactsAccess != ContactsAccess.NotGranted) return null
+            "contacts"
+        } else acc.attention?.fix ?: return null
         val label = attentionFixLabel(fix) ?: return null
         return when (fix) {
             "contacts" -> PhoneContactsHook.request?.let { r -> AccountFix(label) { r() } }

@@ -85,11 +85,10 @@ for the Google account in the phone's settings.
   read when a sync ran in the last 10 minutes and nothing changed. The fingerprint includes a format
   version, raised when a newer version keeps more of a card, so the first start after such an update
   syncs in full and fills in existing cards.
-- **Health.** Accounts shows when Phone Contacts last synced. A failed read or save shows
-  **Contact sync failed** and **Retry sync**. The red dot on More and the Accounts count include
-  this failure until a sync succeeds. The Phone Contacts account row and its settings offer
-  **Sync now** while access is on. **Sync now** and **Retry sync** reread the full address book
-  with the existing Android read permission. **Contacts access off** offers **Use phone contacts**
+- **Health.** The Accounts row shows when Phone Contacts last synced or reports **Contact sync
+  failed**. The red dot on More and the Accounts count include this failure until a sync succeeds.
+  Open the Phone Contacts account for **Sync now**, or **Retry sync** after a failure. Both actions
+  reread the full address book with the existing Android read permission. **Contacts access off** offers **Use phone contacts**
   to restore permission.
 - **Turning it off.** If the permission is revoked, the next start removes every phone-contact card.
 - Settings → People & contacts (see [views.md](views.md#contact-settings)) shows **Phone contacts**: on, or
