@@ -140,7 +140,7 @@ class MessageActions(
  */
 @Composable
 internal fun MessageRow(
-    api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
+    api: Api, item: Item, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
     /** The album this message starts (views.md "Albums"): drawn as a stack, with all its reactions. */
     album: Album? = null,
     network: String? = null,
@@ -150,30 +150,29 @@ internal fun MessageRow(
     senderAvatar: SenderAvatar? = null,
     showGroupAvatar: Boolean = isGroup,
     canRevealDeleted: Boolean = false,
+    run: MessageRunPosition = MessageRunPosition.Single,
 ) {
     val mine = item.fromMe
     val receivedGroup = isGroup && !mine
     val useAvatar = isGroup && showGroupAvatar && usesGroupSenderAvatar(item)
     val source = if (useAvatar) groupSenderNetwork(item, network) else network
-    val statusNetwork = source.orEmpty().takeIf { showSource || useAvatar }.orEmpty()
-    val startsRun = older == null || older.fromMe || older.kind == "email" ||
-        older.senderIdentityId != item.senderIdentityId || (useAvatar && older.conversationId != item.conversationId)
+    val statusNetwork = source.orEmpty().takeIf { run.endsRun && (showSource || useAvatar) }.orEmpty()
     // An album shows the reactions of all its items; toggling one acts on its first item.
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
         .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
     val body: @Composable () -> Unit = {
         MessageWithStatus(item, statusNetwork, account, onSelectSource.takeIf { showSource }, reactions = {
             if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
-        }, reactionOverlap = 8.dp) {
+        }, reactionOverlap = 8.dp, showDelivery = run.endsRun) {
             MessageBubble(api, shown, actions, album, canRevealDeleted)
         }
     }
     RevealRow(reveal, item.ts, source, account, showNetworkIcon = statusNetwork.isBlank()) {
         if (useAvatar) {
-            GroupSenderRow(api, item, senderAvatar, startsRun, actions.onSender, body)
+            GroupSenderRow(api, item, senderAvatar, run.startsRun, actions.onSender, body)
         } else {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                if (receivedGroup && startsRun && item.senderName.isNotBlank()) {
+                if (receivedGroup && run.startsRun && item.senderName.isNotBlank()) {
                     val sender = item.senderIdentityId
                     val openSender = actions.onSender
                     Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,

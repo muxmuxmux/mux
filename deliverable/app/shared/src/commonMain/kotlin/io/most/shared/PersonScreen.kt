@@ -435,6 +435,8 @@ fun PersonScreen(
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                val runs = timelineMessageRuns(entries, albums, opener.mark?.firstUnreadId,
+                    hasSeparator = { older, newer -> moments.any { it.ts > older && it.ts <= newer } })
                 val showSources = showTimelineSources(shownChannels.map { it.id }, entries)
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
                 val newestTs = reversed.firstOrNull()?.ts ?: 0L
@@ -485,14 +487,14 @@ fun PersonScreen(
                         if (system != null) {
                             SystemLine(system)
                         } else if (item.kind == "message") {
-                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
+                            MessageRow(api, item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
                                     onReply = { multiMode = false; if (channel != null) pickReply(ReplyTarget.Existing(channel)) },
                                     onEdit = { multiMode = false; draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),
                                 network = sourceNetwork, account = sourceAccount, showSource = showSources, onSelectSource = selectSource,
-                                canRevealDeleted = true)
+                                canRevealDeleted = true, run = runs[item.id] ?: MessageRunPosition.Single)
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> multiMode = false; emailReply = r }) {

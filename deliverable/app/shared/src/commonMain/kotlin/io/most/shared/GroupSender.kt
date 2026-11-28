@@ -105,12 +105,14 @@ internal fun SenderAvatarRow(
         Modifier.clickable(onClickLabel = "Open sender profile", onClick = onOpen)
     } else Modifier
     Row(Modifier.fillMaxWidth().padding(top = if (startsRun) 4.dp else 0.dp), verticalAlignment = Alignment.Top) {
-        Box(openPerson) {
-            Avatar(name, "", avatar, api, size = 32)
-        }
+        if (startsRun) {
+            Box(openPerson) {
+                Avatar(name, "", avatar, api, size = 32)
+            }
+        } else Spacer(Modifier.width(32.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (startsRun) Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).then(openPerson))
