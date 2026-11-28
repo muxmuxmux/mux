@@ -23,7 +23,7 @@ func (c *Connector) projectCachedAvatar(ctx context.Context, user networkid.User
 // ApplyProfileRefresh uses the bridge's normal update and repairs the case where it considers a
 // provider picture unchanged although Mux lost its projection or its local file. ExtraUpdates
 // runs under bridgev2's ghost lock, with the caller's existing refresh deadline and avatar source.
-func (c *Connector) ApplyProfileRefresh(ctx context.Context, ghost *bridgev2.Ghost, info *bridgev2.UserInfo) {
+func (c *Connector) ApplyProfileRefresh(ctx context.Context, ghost *bridgev2.Ghost, info *bridgev2.UserInfo) (restoredFile bool) {
 	copyInfo := *info
 	copyInfo.ExtraUpdates = func(ctx context.Context, ghost *bridgev2.Ghost) bool {
 		changed := info.ExtraUpdates != nil && info.ExtraUpdates(ctx, ghost)
@@ -43,7 +43,9 @@ func (c *Connector) ApplyProfileRefresh(ctx context.Context, ghost *bridgev2.Gho
 			return changed
 		}
 		ghost.AvatarMXC, ghost.AvatarHash = uri, hash
+		restoredFile = true
 		return true
 	}
 	ghost.UpdateInfo(ctx, &copyInfo)
+	return restoredFile
 }

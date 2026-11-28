@@ -23,6 +23,7 @@ func (c *Core) startPeople() {
 	c.people = people.NewEngine(c.Store)
 	if c.blobs != nil {
 		c.people.AvatarIndex = people.NewAvatarIndex(c.blobs.ReadBounded)
+		c.people.AvatarAvailable = c.blobs.HasLocalAvatar
 	}
 	c.peopleReads = people.NewEngine(c.reads)
 	c.peopleDirty = make(chan struct{}, 1)

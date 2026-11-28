@@ -80,5 +80,7 @@ func (c *Core) useLinkedInAvatar(target *bridgeTarget, user networkid.UserID) {
 	if err != nil || ghost == nil || !c.claimProfileRefresh(profileRefresh{target, user}, c.now()) {
 		return
 	}
-	mx.ApplyProfileRefresh(ctx, ghost, &bridgev2.UserInfo{Avatar: photo})
+	if mx.ApplyProfileRefresh(ctx, ghost, &bridgev2.UserInfo{Avatar: photo}) {
+		c.markPeopleDirty()
+	}
 }

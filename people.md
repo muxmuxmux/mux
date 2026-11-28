@@ -319,6 +319,9 @@ and off (on by default).
 - Names are shown in full: a name with an apostrophe or a business name ("Dave's Auto Repair") is
   never cut at the first word or at the apostrophe. When names are compared for the full-name link,
   an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
+- Manual and automatic links recompute the person's automatic picture from the identities in the
+  resulting contact. A photo whose local file is unavailable is skipped so it cannot hide another
+  linked account's picture. A saved photo choice still takes priority when it is available.
 - The person's picture is the best available identity picture: a contact card photo first, then
   WhatsApp, Telegram, Messenger, Google Messages, the rest of the chat networks except Steam, and a GitHub avatar
   after those (it is often a logo or a cartoon; default identicons are never used, see

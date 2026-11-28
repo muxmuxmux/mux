@@ -55,8 +55,10 @@ type Engine struct {
 	// automatic person suggestions without changing grouping or deliberate searches.
 	DiscoveryExcluded func(context.Context) map[int64]bool
 	AvatarIndex       *AvatarIndex
-	s                 *store.Store
-	mu                sync.Mutex
+	// AvatarAvailable checks whether the app can open a saved photo from its local blob store.
+	AvatarAvailable func(string) bool
+	s               *store.Store
+	mu              sync.Mutex
 
 	suggestions      []*Suggestion
 	groupSuggestions []*GroupSuggestion
@@ -746,6 +748,21 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 	snap.logos.DomainPersons = logos.CountDomainPersons(addrs)
 	snap.logos.DomainPersonal = logos.CountDomainPersons(personalAddrs)
 	snap.logoTargets = bimiTargets(snap.logos)
+	checkedAvatars := map[string]bool{}
+	available := func(uri string) bool {
+		if uri == "" {
+			return false
+		}
+		if e.AvatarAvailable == nil {
+			return true
+		}
+		if ok, checked := checkedAvatars[uri]; checked {
+			return ok
+		}
+		ok := e.AvatarAvailable(uri)
+		checkedAvatars[uri] = ok
+		return ok
+	}
 	for gi, p := range plans {
 		p.name = pickName(snap, p.members)
 		selection := g.renames[gi]
@@ -769,7 +786,10 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 			snap.logoTargets.Favicon = append(snap.logoTargets.Favicon, pl.Domain)
 		}
 		pinned, pinnedAvatar := chosenAvatar(snap, p.members)
-		p.avatar = logos.Pick(pinned, pinnedAvatar, pickAvatar(snap, p.members), pl, snap.logos.Settings)
+		if !available(pinnedAvatar) {
+			pinnedAvatar = ""
+		}
+		p.avatar = logos.Pick(pinned, pinnedAvatar, pickAvatar(snap, p.members, available), pl, snap.logos.Settings)
 		p.tier = planTier(snap, p.members)
 		for _, i := range p.members {
 			if r := snap.idents[i].Ref; snap.selfRefs[r] || snap.markedRefs[selfKey(r.Network, r.NativeID)] {
@@ -837,7 +857,7 @@ func pickName(snap *snapshot, ids []int) string {
 	return ""
 }
 
-func pickAvatar(snap *snapshot, ids []int) string {
+func pickAvatar(snap *snapshot, ids []int, available func(string) bool) string {
 	best, bestRank := "", 1<<30
 	for _, i := range ids {
 		id := snap.idents[i]
@@ -853,7 +873,7 @@ func pickAvatar(snap *snapshot, ids []int) string {
 		if id.Ref.Network == "steam" {
 			r = len(avatarOrder) + 2
 		}
-		if r < bestRank {
+		if r < bestRank && available(id.Avatar) {
 			best, bestRank = id.Avatar, r
 		}
 	}
