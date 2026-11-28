@@ -64,6 +64,8 @@ them into the network's own action. Each one is sent only when the user taps it.
   allow native user links. Only the explicitly selected person is mentioned. The picker uses
   the exact sending account and saved membership. Text typed without a selection stays plain
   text. A person who left the room or an unavailable sending account requires a fresh selection.
+  Signal needs the person's account identifier (ACI). Telegram needs the person's access hash
+  under the sending account. The picker reads these from existing sync data.
 - On a network that allows one reaction per person, a new reaction replaces the user's previous
   one; bridgev2 redacts the old reaction itself.
 - **Keep deleted messages** is local to this device. It applies to confirmed **Delete for everyone**
