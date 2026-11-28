@@ -8,6 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** A filtered hub opens a full person timeline and keeps group routing (views.md "Network filter and search"). */
@@ -42,6 +43,35 @@ class HubScopeTest {
         assertEquals(2, chrome.railScopeRevision)
         chrome.pick(null)
         assertEquals(3, chrome.railScopeRevision)
+    }
+
+    @Test
+    fun snoozedRailClosesAnInactivePartialSearchAndKeepsAnActiveSearchFullyOpen() = runTest {
+        val chrome = HubChrome(Api(FakeCore()), this)
+        chrome.search.extent = 100f
+        chrome.search.dragBy(24f)
+        assertTrue(chrome.search.isPartial)
+
+        chrome.pick(SnoozedChannel, rememberChannel = false)
+        assertEquals(0f, chrome.search.fraction)
+        assertFalse(chrome.search.hasUnreleasedDrag)
+        assertFalse(chrome.searchSession.searching)
+        assertTrue(railSearchFilter(chrome.channel)?.snoozedOnly == true)
+
+        chrome.searchSession.edit("Trip")
+        chrome.search.dragBy(24f)
+        chrome.pick(ArchivedChannel, rememberChannel = false)
+        assertEquals(1f, chrome.search.fraction)
+        assertFalse(chrome.search.hasUnreleasedDrag)
+        assertEquals("Trip", chrome.searchSession.query)
+        assertTrue(railSearchFilter(chrome.channel)?.archivedOnly == true)
+
+        chrome.searchSession.exit()
+        chrome.filter = HubFilter(unreadOnly = true)
+        chrome.search.dragBy(-24f)
+        chrome.pick(SnoozedChannel, rememberChannel = false)
+        assertEquals(1f, chrome.search.fraction)
+        assertTrue(chrome.filter.unreadOnly)
     }
 
     @Test
