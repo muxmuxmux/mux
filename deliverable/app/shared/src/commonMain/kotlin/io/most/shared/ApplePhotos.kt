@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -29,7 +30,7 @@ private data class ApplePhotoPage(val assets: List<ApplePhoto> = emptyList(), va
 
 @Composable
 internal fun ApplePhotosAccountSection(api: Api, nativeState: String?) {
-    if (nativeState !in setOf("ready", "catching_up")) return
+    if (nativeState !in setOf("ready", "catching_up") || !LocalWindowInfo.current.isWindowFocused) return
     val profile = LocalProfiles.current?.activeProfile?.id
     var photos by remember(profile) { mutableStateOf<List<ApplePhoto>>(emptyList()) }
     var next by remember(profile) { mutableStateOf<String?>(null) }

@@ -335,6 +335,10 @@ private final class Host {
                 return false
             }
             guard let response = callABI(request, most_call) else { return false }
+            if method == "macphotos.list", !systemSources.canBrowsePhotos() {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Apple Photos is unavailable."}"#.utf8), to: fd)
+                return false
+            }
             _ = writeFrame(response, to: fd)
         }
         return false
