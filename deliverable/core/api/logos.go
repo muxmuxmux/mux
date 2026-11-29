@@ -34,7 +34,7 @@ const (
 	logoBackfillDone = "2"
 	// logoIconRulesMeta marks the one-time re-check after sender icon selection or rendering changes.
 	logoIconRulesMeta = "logos.icon_rules"
-	logoIconRulesDone = "4"
+	logoIconRulesDone = "5"
 	// logosOnDelay is how soon a pass runs after a source is turned on.
 	logosOnDelay = 5 * time.Second
 )

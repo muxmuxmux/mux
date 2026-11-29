@@ -174,7 +174,7 @@ func RasterizeSVG(svg []byte) (out []byte, err error) {
 			out, err = nil, fmt.Errorf("%w: drawing failed", ErrUnsafeSVG)
 		}
 	}()
-	icon, err := oksvg.ReadIconStream(bytes.NewReader(svg), oksvg.IgnoreErrorMode)
+	icon, err := oksvg.ReadIconStream(bytes.NewReader(spaceSVGArcFlags(svg)), oksvg.IgnoreErrorMode)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnsafeSVG, err)
 	}
