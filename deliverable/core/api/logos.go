@@ -32,10 +32,9 @@ const (
 	// again.
 	logoBackfillMeta = "logos.backfill"
 	logoBackfillDone = "2"
-	// logoIconRulesMeta marks the one-time re-check of cached website icons after the way icons are
-	// found changed; logoIconRulesDone is its value once done.
+	// logoIconRulesMeta marks the one-time re-check after sender icon selection or rendering changes.
 	logoIconRulesMeta = "logos.icon_rules"
-	logoIconRulesDone = "3"
+	logoIconRulesDone = "4"
 	// logosOnDelay is how soon a pass runs after a source is turned on.
 	logosOnDelay = 5 * time.Second
 )
@@ -110,7 +109,7 @@ func (c *Core) runLogos() {
 func (c *Core) logosPass(ctx context.Context) bool {
 	// Each pass also looks at the email thread mosaics, so existing threads get theirs after an update.
 	defer c.kickEmailMosaics()
-	c.recheckWebsiteIcons(ctx)
+	c.recheckLogoImages(ctx)
 	changed := c.backfillSenderAuth(ctx)
 	if changed {
 		c.recomputeForLogos(ctx)
@@ -249,16 +248,17 @@ func (c *Core) recomputeForLogos(ctx context.Context) {
 	c.publishPeopleChange(change)
 }
 
-// recheckWebsiteIcons makes every cached website icon due once per database after the way icons are
-// found changed (logoIconRulesDone), so sharper icons and newly reachable ones arrive at the next
-// passes instead of a day later; a cached icon keeps showing until its lookup is redone.
-func (c *Core) recheckWebsiteIcons(ctx context.Context) {
+// recheckLogoImages makes cached logo lookups due once per renderer revision. The current pictures
+// stay available until each normal policy-eligible lookup finishes.
+func (c *Core) recheckLogoImages(ctx context.Context) {
 	if done, err := c.Store.Meta(ctx, logoIconRulesMeta); err != nil || done == logoIconRulesDone {
 		return
 	}
-	if err := c.Store.ExpireSenderLogos(ctx, store.LogoFavicon); err != nil {
-		c.log.Warn().Err(err).Msg("Failed to expire cached website icons")
-		return
+	for _, kind := range []string{store.LogoBIMI, store.LogoFavicon} {
+		if err := c.Store.ExpireSenderLogos(ctx, kind); err != nil {
+			c.log.Warn().Err(err).Str("kind", kind).Msg("Failed to expire cached sender logos")
+			return
+		}
 	}
 	_ = c.Store.SetMeta(ctx, logoIconRulesMeta, logoIconRulesDone)
 }

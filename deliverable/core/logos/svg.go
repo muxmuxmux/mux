@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math"
 	"regexp"
 	"strings"
 
@@ -182,13 +183,10 @@ func RasterizeSVG(svg []byte) (out []byte, err error) {
 		return nil, fmt.Errorf("%w: no size", ErrUnsafeSVG)
 	}
 	side := float64(LogoPixels)
-	tw, th := side, side
-	if w > h {
-		th = side * h / w
-	} else if h > w {
-		tw = side * w / h
-	}
-	icon.SetTarget((side-tw)/2, (side-th)/2, tw, th)
+	tw, th := logoAvatarFrame(w, h, side)
+	// Convert the view-box origin to zero before scaling into the centered avatar frame.
+	icon.Transform = rasterx.Identity.Translate((side-tw)/2, (side-th)/2).Scale(tw/w, th/h).
+		Translate(-icon.ViewBox.X, -icon.ViewBox.Y)
 	img := image.NewRGBA(image.Rect(0, 0, LogoPixels, LogoPixels))
 	scanner := rasterx.NewScannerGV(LogoPixels, LogoPixels, img, img.Bounds())
 	icon.Draw(rasterx.NewDasher(LogoPixels, LogoPixels, scanner), 1)
@@ -197,4 +195,13 @@ func RasterizeSVG(svg []byte) (out []byte, err error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func logoAvatarFrame(width, height, side float64) (float64, float64) {
+	if width == height {
+		return side, side
+	}
+	// Fit the non-square artwork's diagonal into the avatar circle.
+	ratio := side / math.Hypot(width, height)
+	return width * ratio, height * ratio
 }
