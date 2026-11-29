@@ -232,14 +232,15 @@ this release stamp. The normal Android build packages this file:
   "items": [
     {
       "id": "calendar-period-controls",
-      "description": "Calendar has clearer controls for changing the period.",
+      "description": "Change Calendar periods with clearer controls",
       "destination": "calendar"
     }
   ]
 }
 ```
 
-Give each user-visible change a stable, unique item ID and a short factual description. Use
+Give each user-visible change a stable, unique item ID and a short, standalone description of
+what changed, like a git commit subject. Keep test steps in verification notes. Use
 `inbox`, `map`, `calendar`, `graph`, `accounts`, `settings`, `new-conversation` or `qa` for the
 destination. Keep personal data out of the entries. An absent, empty or unreadable manifest adds
 no updates.
