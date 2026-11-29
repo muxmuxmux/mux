@@ -30,7 +30,7 @@ const (
 	AccountID = Network + ":device"
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
-	backfillVersion = "12"
+	backfillVersion = "13"
 	scanBatch       = 400
 )
 

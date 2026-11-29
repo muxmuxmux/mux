@@ -114,6 +114,10 @@ func ShopByKey(key string) *ShopStore {
 	return nil
 }
 
+var ikeaEstimateRe = regexp.MustCompile(`(?im)^[\p{Zs}\t]*estimated delivery date[\p{Zs}\t]*:[\p{Zs}\t]*` +
+	`(?:\r?\n[\p{Zs}\t]*)?([^\r\n]{1,64})\r?` +
+	`(?:\n[\p{Zs}\t]*([0-9]{1,2}:[0-9]{2})[\p{Zs}\t]*[-–—][\p{Zs}\t]*([0-9]{1,2}:[0-9]{2})[\p{Zs}\t]*\r?)?$`)
+
 var (
 	totalRe      = regexp.MustCompile(`(?i)\b(?:order total|grand total|total charged|amount paid|total paid|you paid|total)\b\s*(?:\([^)]*\))?\s*:?\s*((?:CA|US|C|A)?\$|€|£|CAD|USD|EUR|GBP)\s?(\d{1,3}(?:[ ,]\d{3})*[.,]\d{2})`)
 	refundAmtRe  = regexp.MustCompile(`(?i)\brefund(?:ed)?\b[^\n]{0,30}?((?:CA|US|C|A)?\$|€|£)\s?(\d{1,3}(?:,\d{3})*\.\d{2})|((?:CA|US|C|A)?\$|€|£)\s?(\d{1,3}(?:,\d{3})*\.\d{2})\s+(?:has been |was |will be )?refunded`)
@@ -267,6 +271,15 @@ func orderRules(in *Input) []Finding {
 	if f.Status == StageOrdered || f.Status == "" {
 		f.Start = atLocal(in.TS, nil, in.Zone)
 	}
+	if shop != nil && shop.Key == "ikea" && f.Status == StageOrdered {
+		start, end := ikeaOrderEstimate(in)
+		if !start.IsZero() {
+			f.ExpectedTS = start.UnixMilli()
+		}
+		if !end.IsZero() {
+			f.ExpectedEnd = end.UnixMilli()
+		}
+	}
 	if m := totalRe.FindStringSubmatch(text); m != nil {
 		f.Total = money(m[1], m[2])
 	}
@@ -300,6 +313,50 @@ func orderRules(in *Input) []Finding {
 		f.Line = StatusLabel(KindOrder, f.Status)
 	}
 	return []Finding{f}
+}
+
+// IKEA supplies a complete calendar date under a dedicated label. Repeated
+// copies can agree when both the stored preview and MIME body contain it.
+func ikeaOrderEstimate(in *Input) (time.Time, time.Time) {
+	loc := zoneOf(in)
+	var estimate, start, end time.Time
+	var conflictingWindow bool
+	for _, match := range ikeaEstimateRe.FindAllStringSubmatch(in.Text, -1) {
+		value := strings.Join(strings.Fields(match[1]), " ")
+		var day time.Time
+		for _, layout := range []string{"Monday, January 2, 2006", "January 2, 2006"} {
+			parsed, err := time.ParseInLocation(layout, value, loc)
+			if err == nil {
+				day = parsed
+				break
+			}
+		}
+		if day.IsZero() {
+			continue
+		}
+		if !estimate.IsZero() && !estimate.Equal(day) {
+			return time.Time{}, time.Time{}
+		}
+		estimate = day
+		if match[2] == "" {
+			continue
+		}
+		const layout = "2006-01-02 15:04"
+		iso := day.Format("2006-01-02") + " "
+		a, errStart := time.ParseInLocation(layout, iso+match[2], loc)
+		b, errEnd := time.ParseInLocation(layout, iso+match[3], loc)
+		if errStart != nil || errEnd != nil || !b.After(a) {
+			continue
+		}
+		if !start.IsZero() && (!start.Equal(a) || !end.Equal(b)) {
+			conflictingWindow = true
+		}
+		start, end = a, b
+	}
+	if start.IsZero() || conflictingWindow {
+		return estimate, time.Time{}
+	}
+	return start, end
 }
 
 func zoneOf(in *Input) *time.Location {
