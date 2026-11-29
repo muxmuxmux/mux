@@ -29,7 +29,7 @@ func testPNG(side int) []byte {
 
 func TestFetcherBIMI(t *testing.T) {
 	pki := logostest.NewPKI(t, "Trusted")
-	svg := []byte(logostest.SVG)
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="120 -80 40 20"><title>Bank</title><rect x="120" y="-80" width="40" height="20" fill="#0a4"/><circle cx="140" cy="-70" r="4" fill="#fff"/></svg>`)
 	chain := pki.LeafPEM(t, logostest.Leaf{SANs: []string{"bank.example"}, MarkType: "Government Mark", NotAfter: time.Now().Add(time.Hour), Logo: svg, EKU: true})
 	mux := http.NewServeMux()
 	mux.HandleFunc("/logo.svg", func(w http.ResponseWriter, _ *http.Request) { w.Write(svg) })
@@ -53,6 +53,14 @@ func TestFetcherBIMI(t *testing.T) {
 	r := f.BIMI(ctx, "bank.example")
 	if r.Status != "ok" || !r.Verified || len(r.PNG) == 0 {
 		t.Fatalf("bank = %+v", r.Detail)
+	}
+	picture, err := png.Decode(bytes.NewReader(r.PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const center = LogoPixels / 2
+	if rgb := color.NRGBAModel.Convert(picture.At(center, center)); rgb != (color.NRGBA{255, 255, 255, 255}) {
+		t.Fatalf("non-zero viewBox origin misplaced the brand mark: %v", rgb)
 	}
 	if r = f.BIMI(ctx, "none.example"); r.Status != "none" {
 		t.Fatalf("no record = %+v", r)

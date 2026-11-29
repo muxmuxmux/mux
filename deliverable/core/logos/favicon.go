@@ -241,8 +241,7 @@ func DecodeIcon(data []byte) ([]byte, error) {
 }
 
 // DecodeAnyIcon decodes a PNG, JPEG, GIF or ICO icon, or an SVG that passes CheckSVG (rasterised by
-// RasterizeSVG; any other SVG is skipped), and re-encodes it as a PNG scaled down to at most
-// LogoPixels on its long side.
+// RasterizeSVG; any other SVG is skipped) and fits it in a square PNG up to LogoPixels.
 func DecodeAnyIcon(data []byte) (DecodedIcon, error) {
 	if looksSVG(data) {
 		out, err := RasterizeSVG(data)
@@ -264,16 +263,12 @@ func DecodeAnyIcon(data []byte) (DecodedIcon, error) {
 	if b.Dx() < 16 || b.Dy() < 16 {
 		return DecodedIcon{}, ErrNoIcon // too small to show as a picture
 	}
-	w, h := b.Dx(), b.Dy()
-	if w > LogoPixels || h > LogoPixels {
-		if w >= h {
-			w, h = LogoPixels, max(1, h*LogoPixels/w)
-		} else {
-			w, h = max(1, w*LogoPixels/h), LogoPixels
-		}
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	side := min(LogoPixels, max(b.Dx(), b.Dy()))
+	tw, th := logoAvatarFrame(float64(b.Dx()), float64(b.Dy()), float64(side))
+	w, h := max(1, int(tw)), max(1, int(th))
+	x, y := (side-w)/2, (side-h)/2
+	dst := image.NewRGBA(image.Rect(0, 0, side, side))
+	draw.CatmullRom.Scale(dst, image.Rect(x, y, x+w, y+h), img, b, draw.Src, nil)
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, dst); err != nil {
 		return DecodedIcon{}, err

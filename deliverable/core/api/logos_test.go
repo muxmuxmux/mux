@@ -151,30 +151,35 @@ func TestSenderLogosEndToEnd(t *testing.T) {
 	}
 }
 
-// TestWebsiteIconsRecheckedOnce (sender-logos.md "Lookups and caching"): after the way icons are
-// found changed, every cached website icon is due once, keeping its picture until it is redone.
-func TestWebsiteIconsRecheckedOnce(t *testing.T) {
+func TestSenderLogoImagesRecheckedOnce(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := c.ctx
+	kinds := []string{store.LogoBIMI, store.LogoFavicon}
 	set := func() {
 		t.Helper()
-		if err := c.Store.SetSenderLogo(ctx, &store.SenderLogo{OrgDomain: "shop.example", Kind: store.LogoFavicon,
-			Status: store.LogoOK, Blob: "mxc://x/icon", CheckedTS: time.Now().UnixMilli()}); err != nil {
-			t.Fatal(err)
+		for _, kind := range kinds {
+			if err := c.Store.SetSenderLogo(ctx, &store.SenderLogo{OrgDomain: "shop.example", Kind: kind,
+				Status: store.LogoOK, Blob: "mxc://x/icon", CheckedTS: time.Now().UnixMilli()}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	set()
-	c.recheckWebsiteIcons(ctx)
-	if !c.logoDue(ctx, "shop.example", store.LogoFavicon) {
-		t.Fatal("cached icon not due after the rules changed")
-	}
-	if l, _ := c.Store.SenderLogo(ctx, "shop.example", store.LogoFavicon); !l.Usable() {
-		t.Fatalf("cached icon lost: %+v", l)
+	c.recheckLogoImages(ctx)
+	for _, kind := range kinds {
+		if !c.logoDue(ctx, "shop.example", kind) {
+			t.Fatalf("cached %s logo not due after the renderer changed", kind)
+		}
+		if l, _ := c.Store.SenderLogo(ctx, "shop.example", kind); !l.Usable() {
+			t.Fatalf("cached %s logo lost: %+v", kind, l)
+		}
 	}
 	set()
-	c.recheckWebsiteIcons(ctx)
-	if c.logoDue(ctx, "shop.example", store.LogoFavicon) {
-		t.Fatal("icons re-checked twice")
+	c.recheckLogoImages(ctx)
+	for _, kind := range kinds {
+		if c.logoDue(ctx, "shop.example", kind) {
+			t.Fatalf("%s logo re-checked twice", kind)
+		}
 	}
 }
 

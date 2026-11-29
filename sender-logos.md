@@ -86,7 +86,10 @@ animation. The core checks and rasterises them itself, so the app only ever sees
   (`#id`).
 - An accepted SVG is rasterised to a 256 × 256 PNG in Go with `github.com/srwiley/oksvg` and
   `github.com/srwiley/rasterx` (BSD-3-Clause), pure Go libraries that never load anything from
-  outside the document. Elements they do not support are skipped.
+  outside the document. Rendering respects the view box origin, keeps non-square artwork
+  inside the round avatar, and reads compact SVG elliptical-arc flags as separate tokens.
+  Certificate verification uses the original SVG bytes. Elements the libraries do not support
+  are skipped.
 - The app has no SVG renderer on Android, and rendering in Go keeps the check and the drawing in one
   place, testable on the host.
 
@@ -124,7 +127,8 @@ to a person for whom the domain heuristic makes the domain a candidate.
   ended on.
 - PNG, JPEG, GIF and ICO icons (PNG entries, and bitmap entries of 1, 4 or 8 bits per pixel with a
   palette or of 24 or 32 bits, with their transparency mask) are decoded and re-encoded as a
-  PNG, scaled down to at most 256 px. An SVG icon is used only when it passes the same safety
+  square PNG of at most 256 px. A non-square image is fitted within the avatar circle so its
+  edges stay visible. An SVG icon is used only when it passes the same safety
   check as a BIMI logo (see [Rendering the SVG](#rendering-the-svg)) and is rasterised the same
   way, at 256 px; any other SVG is skipped. A mask icon is drawn in the SVG's own colours. Anything
   else is ignored.
@@ -231,9 +235,9 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 - Website icons are fetched in the background only while the global switch is on, and only for
   domains that are a candidate for some person; the picker fetches one on demand for the person it
   is open for (see [views.md](views.md#choose-photo)), within the same daily cache.
-- When the way website icons are found changes in an update, every cached website icon is looked
-  up again once, over the following passes; a cached icon keeps showing until its new lookup is
-  done.
+- After a sender logo rendering update, existing BIMI and website icon lookups become due once.
+  The usual authentication and settings still govern which logos are fetched. The prior cached
+  picture stays available until the lookup completes.
 - Turning BIMI or website icons on starts a lookup pass within seconds, not at the next hourly
   poll; if a pass is running at that moment, another follows right after it.
 - Turning BIMI off stops every BIMI lookup and hides every BIMI logo, pinned ones included: a person

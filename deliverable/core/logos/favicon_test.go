@@ -83,6 +83,38 @@ func pngSide(t *testing.T, b []byte) (int, int) {
 	return cfg.Width, cfg.Height
 }
 
+func TestWideWebsiteIconFitsARoundAvatar(t *testing.T) {
+	const w, h = 240, 80
+	icon := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 20; y < 60; y++ {
+		for x := 8; x < 38; x++ {
+			icon.SetNRGBA(x, y, color.NRGBA{R: 255, A: 255})
+			icon.SetNRGBA(w-x-1, y, color.NRGBA{B: 255, A: 255})
+		}
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, icon); err != nil {
+		t.Fatal(err)
+	}
+	site := newFakeSite(t, `<link rel="icon" href="/wide.png">`, map[string][]byte{"/wide.png": encoded.Bytes()})
+	result := site.fetcher().Favicon(t.Context(), "brand.example")
+	if result.Status != statusOK {
+		t.Fatalf("website icon lookup failed: %s", result.Detail)
+	}
+	if width, height := pngSide(t, result.PNG); width != w || height != w {
+		t.Fatalf("round avatar source is %d x %d, want %d x %d", width, height, w, w)
+	}
+	picture, err := png.Decode(bytes.NewReader(result.PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := color.NRGBAModel.Convert(picture.At(w/10, w/2)).(color.NRGBA)
+	right := color.NRGBAModel.Convert(picture.At(w-w/10, w/2)).(color.NRGBA)
+	if left.R != 255 || left.A != 255 || right.B != 255 || right.A != 255 {
+		t.Fatalf("side marks cropped or misplaced: left %v, right %v", left, right)
+	}
+}
+
 // TestFaviconPicksSharpest (sender-logos.md "Website icons"): the largest square icon of at least
 // 96 px wins over a small favicon; an apple-touch-icon wins at equal size; a safe SVG is rasterised
 // sharp, an unsafe one skipped; og:image counts only when square.

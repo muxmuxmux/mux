@@ -60,3 +60,34 @@ func TestRasterizeSVG(t *testing.T) {
 		t.Fatalf("centre = %v", img.At(128, 128))
 	}
 }
+
+func TestRasterizeSVGCompactArcFlags(t *testing.T) {
+	const prefix = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path aria-label="Keep d='literal'" fill="#123abc" d='`
+	const suffix = `'/></svg>`
+	const compact = "M20 50a30 30 0 0160 0 30 30 0 01-60 0z"
+	const spaced = "M20 50a30 30 0 0 1 60 0 30 30 0 0 1 -60 0z"
+	want, err := RasterizeSVG([]byte(prefix + spaced + suffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := RasterizeSVG([]byte(prefix + compact + suffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("compact arcs rendered differently from their separated form")
+	}
+}
+
+func TestSpacePathArcFlagsKeepsCoordinatesAndSeparators(t *testing.T) {
+	for _, tc := range []struct{ before, want string }{
+		{"M1 2A3 4 5 10.6.8Z", "M1 2A 3 4 5 1 0 .6 .8Z"},
+		{"a1e2 2 -3 017e-1-8", "a 1e2 2 -3 0 1 7e-1 -8"},
+		{"M1 2a3 4 5 0 1 7 8z", "M1 2a3 4 5 0 1 7 8z"},
+		{"M1 2a3 4 5 227 8z", "M1 2a3 4 5 227 8z"},
+	} {
+		if got := spacePathArcFlags(tc.before); got != tc.want {
+			t.Errorf("spacePathArcFlags(%q) = %q, want %q", tc.before, got, tc.want)
+		}
+	}
+}
