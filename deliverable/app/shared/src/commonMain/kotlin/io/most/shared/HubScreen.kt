@@ -343,8 +343,8 @@ fun HubScreen(
     // A rail entry that opens another screen leaves search first (views.md "Search and filters").
     fun leaveSearchFor(go: () -> Unit) { if (session.searching) { session.rail(RailTap.Destination); exitSearch() }; go() }
     fun setIncognito(show: Boolean) {
-        act {
-            IncognitoState.privacy = api.setPrivacy(incognito = show)
+        scope.launch {
+            error = runAction { IncognitoState.privacy = api.setPrivacy(incognito = show) }
         }
     }
     // The networks a person or merged group opens filtered to (views.md "Search in conversation"):
