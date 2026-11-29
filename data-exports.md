@@ -141,7 +141,9 @@ A selected category has to match the saved scope. If Meta opens a broader scope 
 a narrower recurring setup needs review. A ready archive stays visible while Facebook asks for
 password confirmation. **Continue in Facebook** reopens that export in the provider browser,
 where the user can finish the check. The completed import is recorded after verification.
-The Android browser shows progress until the provider page appears. If loading fails or the page stays blank, setup
+Once a ready download is verified, **Continue import** handles the download in that same browser and
+shows the current phase. A provider password prompt stays visible for the user. After confirmation,
+Mux verifies the same account and archive again before continuing. The Android browser shows progress until the provider page appears. If loading fails or the page stays blank, setup
 offers **Open in browser** and **Try again**. The user can also open the provider page in their
 regular browser at any point, including on platforms without the in-app setup.
 

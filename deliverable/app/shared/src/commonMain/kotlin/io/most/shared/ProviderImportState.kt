@@ -51,7 +51,7 @@ internal fun providerArchiveLabel(entry: ProviderArchiveEntry, status: FileImpor
     else -> "Unavailable"
 }
 
-internal fun providerImportProblem(detail: String): String = when (detail) {
+fun providerImportProblem(detail: String): String = when (detail) {
     "page" -> "Couldn’t verify the provider’s export page"
     "link" -> "Mux didn’t receive a verified download link"
     "link_timeout" -> "The provider didn’t start the archive download"
@@ -63,6 +63,7 @@ internal fun providerImportProblem(detail: String): String = when (detail) {
     "storage" -> "Couldn’t save the import. Check available storage."
     "expired" -> "The provider’s download expired"
     "unavailable" -> "The provider’s download is no longer available"
-    "account" -> "Sign in with the same provider account as this Mux connection"
+    "account", "sign_in" -> "Sign in with the same provider account as this Mux connection"
+    "confirmation" -> "The provider hasn’t confirmed the download yet"
     else -> "Export import needs attention"
 }

@@ -57,6 +57,8 @@ import io.most.shared.AccountExportGuide
 import io.most.shared.AccountExportMode
 import io.most.shared.MostTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -95,6 +97,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var onPageReady: () -> Unit = {}
     private var exportRun: AccountExportRun? = null
     private var metaSetupOpen = false
+    private var linkedInSetupOpen = false
+    private var foregroundProgress by mutableStateOf<String?>(null)
+    private var foregroundConfirmation by mutableStateOf<CompletableDeferred<Unit>?>(null)
     private var acceptedSetup = false
     private var resumedArchive: MetaReadyPickup.Pending? = null
     private var resumeStatus by mutableStateOf("Continue on the provider page to confirm this download.")
@@ -127,6 +132,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
         if (guide != AccountExportGuide.LinkedIn) {
             MetaMonthlyExports.setupOpened()
             metaSetupOpen = true
+        } else {
+            LinkedInDeferredExports.setupOpened()
+            linkedInSetupOpen = true
         }
         reportLoadIssue = {
             if (accountId.isNotBlank() && pickup == null) lifecycleScope.launch {
@@ -210,9 +218,37 @@ class AccountExportBrowserActivity : ComponentActivity() {
             },
             saveReady = { page ->
                 check(accountId.isNotBlank())
-                if (guide == AccountExportGuide.LinkedIn)
-                    acceptLinkedInExport(applicationContext, accountId, web.settings.userAgentString, connectedOnly = true)
-                else check(MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page, connectedOnly = true))
+                val ready = metaReadyArchive(guide, accountName, page)
+                try {
+                    if (guide == AccountExportGuide.LinkedIn) {
+                        importLinkedInReadyInBrowser(applicationContext, accountId, web, page) { foregroundProgress = it }
+                    } else {
+                        if (ready == null) throw ReadyArchiveFailure("page")
+                        if (!MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page, connectedOnly = true)) {
+                            throw ReadyArchiveFailure("account")
+                        }
+                        val profile = currentMetaSession(guide)?.profile ?: throw ReadyArchiveFailure("sign_in")
+                        if (!verifyMetaExportProfile(accountId, profile)) throw ReadyArchiveFailure("account")
+                        MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready,
+                            onStatus = { foregroundProgress = it }, confirmContinuation = {
+                                foregroundProgress = "The same archive is ready. Continue to finish its download."
+                                val confirmed = CompletableDeferred<Unit>()
+                                foregroundConfirmation = confirmed
+                                try { withTimeoutOrNull(120_000) { confirmed.await() } != null }
+                                finally { foregroundConfirmation = null }
+                            })
+                        MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.operationKey)
+                    }
+                } catch (failure: ReadyArchiveFailure) {
+                    when (failure.issue) {
+                        "sign_in" -> setProviderExportPhase(accountId, "sign_in")
+                        "confirmation" -> if (ready != null) setProviderExportPhase(accountId, "reauth_required", key = ready.operationKey)
+                        else -> setProviderExportPhase(accountId, "error", detail = failure.issue)
+                    }
+                    throw failure
+                } finally {
+                    foregroundProgress = null
+                }
             },
             saveConnection = { page ->
                 check(accountId.isNotBlank())
@@ -228,6 +264,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             },
             saveReconnect = { check(MetaMonthlyExports.reconnect(applicationContext, accountId, guide)) },
             onAccepted = { acceptedSetup = true; finish() },
+            onImported = ::finish,
         )
         exportRun = run
         lifecycleScope.launch {
@@ -312,8 +349,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         }
                         if ((!typing || run.phase == ExportRunPhase.Running) && pageLoad != PageLoad.Failed) {
                             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (pickup == null) run.status else resumeStatus, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                if (canContinueDownload) {
+                                Text(if (pickup == null) foregroundProgress ?: run.status else resumeStatus, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                val confirmation = foregroundConfirmation
+                                if (confirmation != null) {
+                                    TextButton(onClick = { confirmation.complete(Unit) }) { Text("Continue download") }
+                                } else if (canContinueDownload) {
                                     TextButton(onClick = { followDownload(explicitContinue = true) }) { Text("Continue download") }
                                 } else if (pickup == null) when (run.phase) {
                                     ExportRunPhase.Ready, ExportRunPhase.Waiting -> {
@@ -480,6 +520,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         main.removeCallbacksAndMessages(null)
         exportRun?.close()
         if (metaSetupOpen) MetaMonthlyExports.setupClosed()
+        if (linkedInSetupOpen) LinkedInDeferredExports.setupClosed()
         resumedArchive?.download?.close()
         if (::web.isInitialized) {
             (web.parent as? ViewGroup)?.removeView(web)

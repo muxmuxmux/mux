@@ -10,6 +10,7 @@ import io.most.shared.AccountExportGuide
 import io.most.shared.AccountExportMode
 import io.most.shared.MostJson
 import io.most.shared.PageSnapshot
+import io.most.shared.providerImportProblem
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,7 @@ internal class AccountExportRun(
     private val canReconnect: () -> Boolean,
     private val saveReconnect: suspend () -> Unit,
     private val onAccepted: () -> Unit,
+    private val onImported: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val poll = Runnable { read() }
@@ -85,9 +87,12 @@ internal class AccountExportRun(
             scope.launch {
                 try {
                     saveReady(page)
-                    onAccepted()
+                    onImported()
                 } catch (error: CancellationException) {
                     throw error
+                } catch (failure: ReadyArchiveFailure) {
+                    phase = ExportRunPhase.ImportReady
+                    status = providerImportProblem(failure.issue)
                 } catch (_: Exception) {
                     phase = ExportRunPhase.ImportReady
                     status = "Mux couldn’t verify this account and ready archive. Check which account is signed in."

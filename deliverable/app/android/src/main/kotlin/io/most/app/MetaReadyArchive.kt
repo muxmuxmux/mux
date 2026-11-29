@@ -2,6 +2,7 @@ package io.most.app
 
 import android.content.Context
 import android.content.MutableContextWrapper
+import android.os.SystemClock
 import android.webkit.CookieManager
 import android.webkit.WebView
 import io.most.shared.AccountExportGuide
@@ -137,8 +138,44 @@ internal object MetaReadyPickup {
         return result
     }
 
+    suspend fun importVisible(
+        web: WebView, owner: String, guide: AccountExportGuide, name: String, profile: String,
+        page: PageSnapshot, ready: MetaReadyEvidence, onStatus: (String) -> Unit,
+        confirmContinuation: suspend () -> Boolean,
+    ) {
+        val signal = Channel<ArchiveDownloadSignal>(1)
+        val entry = Pending(owner, guide, name, profile, ready, web, signal, { false })
+        web.setDownloadListener { url, agent, _, _, _ ->
+            if (!url.isNullOrBlank() && !agent.isNullOrBlank()) signal.trySend(ArchiveDownloadSignal(url, agent))
+        }
+        try {
+            ready.key?.let { key ->
+                if (archivePreviouslyImported(owner, key)) return
+                observeProviderArchive(owner, key, "ready", ready.requested)
+            }
+            onStatus("Waiting for ${guide.provider} to start the archive download…")
+            val option = ExportBrowser.clickScript(exportPolicy(guide), page, ready.control, allowSubmit = false, exactPage = true)
+            if (currentMetaSession(guide)?.profile != profile || web.readyEvaluate(option) != "true") {
+                throw ReadyArchiveFailure("page")
+            }
+            var result = await(entry, visible = true, onStatus = onStatus)
+            if (result == MetaReadyResult.ReadyAgain && confirmContinuation()) {
+                result = continueReady(entry) ?: await(entry, visible = true, onStatus = onStatus)
+            }
+            when (result) {
+                MetaReadyResult.Imported -> Unit
+                is MetaReadyResult.Failure -> throw ReadyArchiveFailure(result.reason)
+                else -> throw ReadyArchiveFailure("confirmation")
+            }
+        } finally {
+            web.setDownloadListener(null)
+            signal.close()
+        }
+    }
+
     suspend fun await(entry: Pending, visible: Boolean, onStatus: (String) -> Unit = {}): MetaReadyResult {
         var passedChallenge = false
+        val handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
         return try {
             withTimeoutOrNull(if (visible) 300_000L else 12_000L) {
                 while (true) {
@@ -180,11 +217,14 @@ internal object MetaReadyPickup {
                             }
                         }
                     }
+                    if (visible && !passedChallenge && SystemClock.elapsedRealtime() >= handoffDeadline) {
+                        return@withTimeoutOrNull MetaReadyResult.Failure("link_timeout")
+                    }
                     delay(400)
                 }
                 @Suppress("UNREACHABLE_CODE")
                 MetaReadyResult.Failure("link_timeout")
-            } ?: MetaReadyResult.Failure(if (visible) "confirmation" else "link_timeout")
+            } ?: MetaReadyResult.Failure(if (visible && passedChallenge) "confirmation" else "link_timeout")
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             MetaReadyResult.Failure("download")
