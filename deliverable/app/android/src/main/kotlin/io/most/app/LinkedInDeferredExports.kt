@@ -202,13 +202,17 @@ internal suspend fun importLinkedInReadyInBrowser(
     if (linkedInArchiveImported(accountId, key)) return
     observeProviderArchive(accountId, key, "ready", ready.requestTime)
     if (currentLinkedInSession() != session) throw ReadyArchiveFailure("sign_in")
-    onStatus("Waiting for LinkedIn to start the archive download…")
-    if (!manual && (web.linkedInPage() != page ||
-            web.evaluateLinkedIn(linkedInExactPageClickScript(page, ready.control, allowSubmit = false)) != "true")) {
-        throw ReadyArchiveFailure("page")
-    }
-    val download = withTimeoutOrNull(PROBE_TIMEOUT_MS) { downloads.receive() }
-        ?: throw ReadyArchiveFailure("link_timeout")
+    onStatus(if (manual) "Waiting for the LinkedIn file…" else "Starting the LinkedIn download…")
+    val download = withTimeoutOrNull(PROBE_TIMEOUT_MS) {
+        if (!manual) {
+            if (web.linkedInPage() != page ||
+                web.evaluateLinkedIn(linkedInExactPageClickScript(page, ready.control, allowSubmit = false)) != "true") {
+                throw ReadyArchiveFailure("page")
+            }
+            android.util.Log.i("MuxProviderExport", "linkedin assisted download control clicked")
+        }
+        downloads.receive()
+    } ?: throw ReadyArchiveFailure("link_timeout")
     val url = verifiedLinkedInDownloadUrl(download.url, page.url) ?: throw ReadyArchiveFailure("link_origin")
     val cookies = CookieManager.getInstance().getCookie(url.toString())
     if (linkedInSession(cookies) != session || cookies == null) throw ReadyArchiveFailure("sign_in")

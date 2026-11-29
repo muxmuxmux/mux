@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
-internal enum class ExportRunPhase { SignIn, Ready, Running, Review, ImportReady, Waiting, AcceptRequest, Reconnect, Saving }
+internal enum class ExportRunPhase { SignIn, Ready, Running, Review, ImportReady, AwaitDownload, Waiting, AcceptRequest, Reconnect, Saving }
 
 internal class AccountExportRun(
     private val guide: AccountExportGuide,
@@ -49,6 +49,10 @@ internal class AccountExportRun(
     private var submittedMetaScope: Boolean? = null
     private var unchanged = 0
     private var awaitingReadySnapshot = false
+    private val downloadNeeded = if (guide == AccountExportGuide.LinkedIn)
+        "LinkedIn didn’t hand off the file. Tap Download archive on the LinkedIn page."
+    else
+        "${guide.provider} didn’t hand off the file. Tap Download on the ready archive."
     private var closed = false
     var phase by mutableStateOf(ExportRunPhase.SignIn)
         private set
@@ -79,7 +83,10 @@ internal class AccountExportRun(
 
     fun manualDownload(page: PageSnapshot) {
         if (guide == AccountExportGuide.LinkedIn && page.dialogOpen) return
-        if ((providerStep(page) as? GuidedExportStep.AwaitArchive)?.ready == true) importReady(page)
+        if ((providerStep(page) as? GuidedExportStep.AwaitArchive)?.ready == true) {
+            android.util.Log.i("MuxProviderExport", "${guide.network} manual archive control verified")
+            importReady(page)
+        }
     }
 
     private fun importReady(manualPage: PageSnapshot? = null) {
@@ -97,6 +104,7 @@ internal class AccountExportRun(
                 return
             }
             authorizeDownload()
+            android.util.Log.i("MuxProviderExport", "${guide.network} ready import bound ${if (manualPage == null) "assisted" else "manual"}")
             scope.launch {
                 try {
                     saveReady(page, manualPage != null)
@@ -104,10 +112,14 @@ internal class AccountExportRun(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (failure: ReadyArchiveFailure) {
-                    phase = ExportRunPhase.ImportReady
-                    status = if (failure.issue == "link_timeout")
-                        "Tap Download on the provider page to import the ready archive."
-                    else providerImportProblem(failure.issue)
+                    if (failure.issue == "link_timeout") {
+                        phase = ExportRunPhase.AwaitDownload
+                        status = downloadNeeded
+                    } else {
+                        phase = ExportRunPhase.ImportReady
+                        status = providerImportProblem(failure.issue)
+                    }
+                    android.util.Log.i("MuxProviderExport", "${guide.network} ready import stopped ${failure.issue}")
                 } catch (_: Exception) {
                     phase = ExportRunPhase.ImportReady
                     status = "Mux couldn’t verify this account and ready archive. Check which account is signed in."
@@ -225,11 +237,12 @@ internal class AccountExportRun(
                 is GuidedExportStep.SetDates -> review("Choose the custom dates on the provider page.")
                 is GuidedExportStep.AwaitArchive -> {
                     phase = when {
+                        step.ready && phase == ExportRunPhase.AwaitDownload -> ExportRunPhase.AwaitDownload
                         step.ready -> ExportRunPhase.ImportReady
                         mode == AccountExportMode.Request && submitted.isNotEmpty() -> ExportRunPhase.AcceptRequest
                         else -> ExportRunPhase.Waiting
                     }
-                    status = step.message
+                    status = if (phase == ExportRunPhase.AwaitDownload) downloadNeeded else step.message
                 }
                 is GuidedExportStep.Click -> {
                     if (phase == ExportRunPhase.Running) {
