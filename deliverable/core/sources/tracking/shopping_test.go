@@ -236,15 +236,15 @@ func TestIKEANoticePersistsItsDeliveryWindowOnTheOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	from := time.Date(2026, 12, 11, 0, 0, 0, 0, toronto)
-	outlook, err := f.st.CalendarDeliveryEstimates(ctx, store.GlobalProfile, from.UnixMilli(),
-		from.AddDate(0, 0, 1).UnixMilli(), f.now, toronto, toronto)
+	day := time.Date(2026, 12, 11, 0, 0, 0, 0, toronto)
+	outlook, err := f.st.CalendarDeliveryEstimates(ctx, store.GlobalProfile, day.UnixMilli(),
+		day.AddDate(0, 0, 1).UnixMilli(), f.now, toronto, toronto)
 	if err != nil || len(outlook) != 1 {
 		t.Fatalf("stored order should produce one estimate: %+v, %v", outlook, err)
 	}
 	entry := outlook[0]
-	if entry.ConversationID != orders[0].conv || entry.AllDay || entry.Start != from.Add(10*time.Hour+15*time.Minute).UnixMilli() ||
-		entry.End != from.Add(14*time.Hour+30*time.Minute).UnixMilli() || entry.Source == nil || entry.Source.ItemID <= 0 {
+	if entry.ConversationID != orders[0].conv || entry.AllDay || entry.Start != day.Add(10*time.Hour+15*time.Minute).UnixMilli() ||
+		entry.End != day.Add(14*time.Hour+30*time.Minute).UnixMilli() || entry.Source == nil || entry.Source.ItemID <= 0 {
 		t.Fatalf("Calendar lost explicit IKEA source times or provenance: %+v", entry)
 	}
 	for _, row := range card.Rows {
