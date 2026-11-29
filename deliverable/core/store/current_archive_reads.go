@@ -13,6 +13,7 @@ type CurrentArchivePage[T any] struct {
 type CurrentArchiveContactView struct {
 	ID         int64                        `json:"id"`
 	Name       string                       `json:"name"`
+	ImportedAt int64                        `json:"imported_at"`
 	Identities []CurrentArchiveIdentityView `json:"identities"`
 }
 
@@ -23,12 +24,13 @@ type CurrentArchiveIdentityView struct {
 }
 
 type CurrentArchiveConversationView struct {
-	ID       int64  `json:"id"`
-	Network  string `json:"network"`
-	Kind     string `json:"kind"`
-	Title    string `json:"title"`
-	LastTS   int64  `json:"last_ts"`
-	Messages int64  `json:"messages"`
+	ID         int64  `json:"id"`
+	Network    string `json:"network"`
+	Kind       string `json:"kind"`
+	Title      string `json:"title"`
+	ImportedAt int64  `json:"imported_at"`
+	LastTS     int64  `json:"last_ts"`
+	Messages   int64  `json:"messages"`
 }
 
 type CurrentArchiveItemView struct {
@@ -58,7 +60,7 @@ func (s *Store) CurrentArchiveContacts(ctx context.Context, profileID string, af
 	owner, all, pageSize := currentArchiveScope(profileID, limit)
 	out := CurrentArchivePage[CurrentArchiveContactView]{Rows: []CurrentArchiveContactView{}}
 	rows, err := s.queryer().QueryContext(ctx, `
-		SELECT c.id,c.name,COALESCE((
+		SELECT c.id,c.name,a.imported_ts,COALESCE((
 			SELECT json_group_array(json_object('network',network,'name',name,'fields',json(fields)) ORDER BY source_id)
 			FROM most_current_archive_identity WHERE contact_id=c.id
 		),'[]')
@@ -74,7 +76,7 @@ func (s *Store) CurrentArchiveContacts(ctx context.Context, profileID string, af
 	for rows.Next() {
 		var contact CurrentArchiveContactView
 		var identities string
-		if err = rows.Scan(&contact.ID, &contact.Name, &identities); err != nil {
+		if err = rows.Scan(&contact.ID, &contact.Name, &contact.ImportedAt, &identities); err != nil {
 			return out, err
 		}
 		if len(out.Rows) == pageSize {
@@ -100,7 +102,7 @@ func (s *Store) CurrentArchiveConversations(ctx context.Context, profileID strin
 	owner, all, pageSize := currentArchiveScope(profileID, limit)
 	out := CurrentArchivePage[CurrentArchiveConversationView]{Rows: []CurrentArchiveConversationView{}}
 	rows, err := s.queryer().QueryContext(ctx, `
-		SELECT c.id,c.network,c.kind,c.title,
+		SELECT c.id,c.network,c.kind,c.title,a.imported_ts,
 			COALESCE((SELECT MAX(i.timestamp) FROM most_current_archive_item i WHERE i.conversation_id=c.id),0),
 			(SELECT COUNT(*) FROM most_current_archive_item i WHERE i.conversation_id=c.id)
 		FROM most_current_archive_conversation c JOIN most_current_archive a ON a.id=c.archive_id
@@ -113,7 +115,7 @@ func (s *Store) CurrentArchiveConversations(ctx context.Context, profileID strin
 	defer rows.Close()
 	for rows.Next() {
 		var conv CurrentArchiveConversationView
-		if err = rows.Scan(&conv.ID, &conv.Network, &conv.Kind, &conv.Title, &conv.LastTS, &conv.Messages); err != nil {
+		if err = rows.Scan(&conv.ID, &conv.Network, &conv.Kind, &conv.Title, &conv.ImportedAt, &conv.LastTS, &conv.Messages); err != nil {
 			return out, err
 		}
 		if len(out.Rows) == pageSize {

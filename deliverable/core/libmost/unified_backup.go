@@ -8,6 +8,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
+
+	"most/core/store"
 
 	"most/core/portablebackup"
 )
@@ -40,6 +43,8 @@ func runUnifiedBackup(req backupRequest) (any, error) {
 		return nil, portablebackup.CleanupUnified(req.Parent, req.Token)
 	case "unified.discard":
 		return nil, portablebackup.DiscardUnified(req.Parent, req.Token)
+	case "unified.current_preview", "unified.current_apply":
+		return runCurrentArchive(req)
 	case "unified.prepare_staged":
 		if req.Encrypted == nil || req.FD != 0 || req.Code != "" {
 			return nil, os.ErrInvalid
@@ -117,4 +122,45 @@ func runUnifiedBackup(req backupRequest) (any, error) {
 		return portablebackup.PrepareUnified(ctx, file, req.Parent, scratch, req.Code, req.Selection, expected)
 	}
 	return nil, os.ErrInvalid
+}
+
+func runCurrentArchive(req backupRequest) (any, error) {
+	apply := req.Method == "unified.current_apply"
+	if req.Encrypted == nil || req.FD != 0 || req.Code != "" || (apply && req.ProfileID == "") {
+		return nil, os.ErrInvalid
+	}
+	// most_backup_call holds backupMu, which also protects shutdown while this uses Core.
+	mu.Lock()
+	live := core
+	same := coreDataDir == req.ActiveData
+	mu.Unlock()
+	if live == nil || !same {
+		return nil, os.ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	active, destination, err := live.CurrentArchiveProfile(ctx, req.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	expected := portablebackup.UnifiedInputReceipt{Digest: req.Digest, Bytes: req.Bytes, Encrypted: *req.Encrypted}
+	var response any
+	err = portablebackup.WithCurrentArchive(ctx, req.Parent, req.StageToken, expected, req.Selection,
+		func(preview portablebackup.CurrentArchivePreview, archive store.CurrentArchiveImport) error {
+			if !apply {
+				preview.ProfileID, preview.ProfileName = destination.ID, destination.Name
+				response = struct {
+					portablebackup.CurrentArchivePreview
+					ActiveProfile string `json:"active_profile"`
+				}{preview, active}
+				return nil
+			}
+			if preview.Contacts+preview.Conversations == 0 {
+				return store.ErrCurrentArchive
+			}
+			archive.ExpectedActiveProfile = active
+			response, err = live.ApplyCurrentArchive(ctx, destination.ID, archive)
+			return err
+		})
+	return response, err
 }

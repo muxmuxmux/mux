@@ -30,6 +30,8 @@ sealed interface NavRequest {
     /** Open the existing import for a user-chosen account from a verified ready email. */
     data class EmailExportImport(val itemId: Long) : NavRequest
 
+    data object ImportedArchive : NavRequest
+
     /** Back to the hub on the Requests filter (a new request's notification, requests.md "Notifications"). */
     data object Requests : NavRequest
 
@@ -81,6 +83,10 @@ fun applyNavRequest(stack: BackStack, r: NavRequest, onHubRail: (RailChannel) ->
         is NavRequest.Profile -> if (stack.top.screen != Screen.Profile(r.personId)) stack.push(Screen.Profile(r.personId))
         is NavRequest.EmailExportImport -> {
             val screen = Screen.EmailExportImport(r.itemId)
+            if (stack.top.screen != screen) stack.push(screen)
+        }
+        NavRequest.ImportedArchive -> {
+            val screen = Screen.ImportedArchive()
             if (stack.top.screen != screen) stack.push(screen)
         }
         NavRequest.Requests -> stack.popToRoot()

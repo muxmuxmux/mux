@@ -34,7 +34,7 @@ object SettingsExchangeHook {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MuxArchiveScreen(folder: ExchangeFolder, onBack: () -> Unit) {
+internal fun MuxArchiveScreen(folder: ExchangeFolder, onBack: () -> Unit, onImportedArchive: (() -> Unit)? = null) {
     val importing = folder == ExchangeFolder.Inbox
     val title = if (importing) "Import from Mux" else "Export from Mux"
     val exchange by SettingsExchangeHook.folders.collectAsState()
@@ -47,7 +47,12 @@ internal fun MuxArchiveScreen(folder: ExchangeFolder, onBack: () -> Unit) {
             if (importing) {
                 StorageBackupHook.importData?.let { open ->
                     SettingsHeader("Mux archive")
-                    SettingsRow("Import mux archive", "Review or restore a mux data archive", onClick = open)
+                    val description = if (ArchiveInboxHook.pickFolder != null) "Add contacts and messages to this library"
+                    else "Review or restore a mux data archive"
+                    SettingsRow("Import Mux archive", description, onClick = open)
+                }
+                if (ArchiveInboxHook.pickFolder != null && onImportedArchive != null) {
+                    SettingsRow("Imported archive data", "Contacts and read-only conversations", onClick = onImportedArchive)
                 }
                 ArchiveFolderImport(exchange.inbox)
             } else {

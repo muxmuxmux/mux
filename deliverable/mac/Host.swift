@@ -13,6 +13,7 @@ private let syntheticReads: Set<String> = [
     "conversation.get", "conversation.participants", "channel.items", "channel.timeline", "thread.get",
     "draft.get", "profiles.list", "graph.status", "scheduled.list", "people.clusters", "groups.suggestions", "labels.list",
     "email.attachments", "email.html", "person.timeline", "person.get",
+    "archive.current.contacts", "archive.current.conversations", "archive.current.items", "media.path",
 ]
 
 private enum HostError: Error {
@@ -119,6 +120,8 @@ private final class Host {
     private var notificationCenter: UNUserNotificationCenter?
     private let synthetic: Bool
     private let library: String?
+    private let archiveRoot: URL
+    private var activeData: URL?
     private let systemSources = MacSystemSources { method, params in
         let request = try JSONSerialization.data(withJSONObject: ["method": method, "params": params])
         guard let raw = callABI(request, most_call),
@@ -129,9 +132,10 @@ private final class Host {
     private var writerLock: Int32 = -1
     private var listener: Int32 = -1
 
-    init(synthetic: Bool, library: String?) {
+    init(synthetic: Bool, library: String?, archiveRoot: URL) {
         self.synthetic = synthetic
         self.library = library
+        self.archiveRoot = archiveRoot
     }
 
     func start(data: URL, socket: URL, notificationProbe: String?) throws {
@@ -181,6 +185,7 @@ private final class Host {
         if !synthetic && notificationCenter == nil {
             fputs("mux host: native notifications unavailable\n", stderr)
         }
+        activeData = data
         currentHost = self
         most_set_event_callback { pointer in
             guard let pointer else { return }
@@ -275,6 +280,25 @@ private final class Host {
                 _ = writeFrame(frame, to: fd)
             } catch {
                 _ = writeFrame(Data(#"{"ok":false,"error":"Mac system source unavailable."}"#.utf8), to: fd)
+            }
+        case "desktop.archive.preview", "desktop.archive.apply":
+            do {
+                guard library == nil, let data = activeData,
+                      let params = payload["params"] as? [String: Any],
+                      let id = params["review_id"] as? String else { throw HostError.badResponse }
+                let response = try withArchiveLock(at: archiveRoot, id: id, create: false) { parent -> Data in
+                    var fields: [String: Any] = ["parent": parent.path, "active_data": data.path,
+                        "method": method == "desktop.archive.apply" ? "unified.current_apply" : "unified.current_preview"]
+                    for key in ["bytes", "digest", "encrypted", "selection", "stageToken", "profile_id"] {
+                        fields[key] = params[key]
+                    }
+                    let input = try JSONSerialization.data(withJSONObject: fields)
+                    guard let response = callABI(input, most_backup_call) else { throw HostError.badResponse }
+                    return response
+                }
+                _ = writeFrame(response, to: fd)
+            } catch {
+                _ = writeFrame(Data(#"{"ok":false,"error":"This archive review is unavailable. Open the backup for review again."}"#.utf8), to: fd)
             }
         case "desktop.notifications.status":
             _ = writeFrame(Data((notificationCenter == nil ? #"{"ok":true,"result":false}"#
@@ -460,16 +484,35 @@ private func manageArchiveRecoveryCode() throws {
     }
 }
 
-private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) throws {
+private func withArchiveLock<T>(at root: URL, id: String, create: Bool, action: (URL) throws -> T) throws -> T {
     let parent = try archiveLibrary(at: root, id: id)
+    if !create {
+        var info = stat()
+        guard lstat(parent.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else {
+            throw HostError.badResponse
+        }
+    }
     try privateDirectory(root)
     try privateDirectory(parent)
     let lock = open(parent.appendingPathComponent("archive.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard lock >= 0 else { throw HostError.system("archive lock", errno) }
     defer { close(lock) }
     guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw HostError.system("archive lock", errno) }
+    return try action(parent)
+}
+
+private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil, reviewOnly: Bool = false) throws {
     let request = try boundedInput(64_000)
     guard let method = request["method"] as? String else { throw HostError.badResponse }
+    if reviewOnly && !["unified.stage", "unified.verify", "archive.close"].contains(method) {
+        throw HostError.badResponse
+    }
+    try withArchiveLock(at: root, id: id, create: true) { parent in
+        try performArchiveRequest(parent: parent, request: request, method: method, fixtureSource: fixtureSource)
+    }
+}
+
+private func performArchiveRequest(parent: URL, request: [String: Any], method: String, fixtureSource: URL?) throws {
     let live = parent.appendingPathComponent("most", isDirectory: true)
     var liveInfo = stat()
     let exists = lstat(live.path, &liveInfo) == 0 || errno != ENOENT
@@ -507,7 +550,7 @@ private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) thr
         guard fd >= 3, fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
             throw HostError.system("archive file", EINVAL)
         }
-        if automatic {
+        if method == "unified.stage" || automatic {
             // The archive is uncompressed, so the encoded file bounds verification scratch.
             let reserve = UInt64(256) << 20
             var disk = statfs()
@@ -583,6 +626,16 @@ private func run() throws {
         try runArchive(at: applicationSupport.appendingPathComponent("mux-libraries"), id: args[1])
         return
     }
+    if args.count == 2 && args.first == "--archive-review" {
+        try runArchive(at: applicationSupport.appendingPathComponent("mux-archive-reviews"), id: args[1], reviewOnly: true)
+        return
+    }
+    if args.count == 3 && args.first == "--archive-review-fixture", args[1].hasPrefix("/private/tmp/mux-test.") {
+        let testRoot = URL(fileURLWithPath: args[1], isDirectory: true)
+        try privateDirectory(testRoot)
+        try runArchive(at: testRoot.appendingPathComponent("reviews"), id: args[2], fixtureSource: testRoot, reviewOnly: true)
+        return
+    }
     if args == ["--archive-import-recovery"] {
         try manageArchiveRecoveryCode()
         return
@@ -597,6 +650,7 @@ private func run() throws {
     let library = args.count == 2 && args.first == "--library" ? args[1] : nil
     let data: URL
     let socket: URL
+    var archiveRoot = applicationSupport.appendingPathComponent("mux-archive-reviews")
     var notificationProbe: String?
     if synthetic {
         guard args.count == 3, args[1].hasPrefix("/private/tmp/mux-test.") else {
@@ -604,6 +658,7 @@ private func run() throws {
         }
         let root = URL(fileURLWithPath: args[1], isDirectory: true)
         try privateDirectory(root)
+        archiveRoot = root.appendingPathComponent("reviews")
         data = root.appendingPathComponent("data")
         socket = root.appendingPathComponent("core.sock")
         guard ["offline", "notifications", "notifications-unavailable"].contains(args[2]) else { throw HostError.system("synthetic mode", EINVAL) }
@@ -623,7 +678,7 @@ private func run() throws {
         data = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/mux")
         socket = URL(fileURLWithPath: "/private/tmp/io.most.desktop-\(getuid())/core.sock")
     }
-    let host = Host(synthetic: synthetic, library: library)
+    let host = Host(synthetic: synthetic, library: library, archiveRoot: archiveRoot)
     try host.start(data: data, socket: socket, notificationProbe: notificationProbe)
 
     signal(SIGTERM, SIG_IGN)

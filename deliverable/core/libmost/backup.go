@@ -20,6 +20,7 @@ import (
 
 	"most/core/api"
 	"most/core/portablebackup"
+	"most/core/store"
 )
 
 var backupMu sync.Mutex
@@ -31,6 +32,8 @@ type backupRequest struct {
 	Scratch    string                          `json:"scratch"`
 	Code       string                          `json:"code"`
 	Token      string                          `json:"token"`
+	ProfileID  string                          `json:"profile_id"`
+	ActiveData string                          `json:"active_data"`
 	StageToken string                          `json:"stageToken"`
 	FD         int                             `json:"fd"`
 	ProgressFD int                             `json:"progress_fd"`
@@ -65,7 +68,7 @@ func most_backup_call(raw *C.char) *C.char {
 	out, err := runBackup(req)
 	if err != nil {
 		for _, diagnostic := range []error{portablebackup.ErrUnifiedCodeRequired, portablebackup.ErrUnifiedEmpty,
-			portablebackup.ErrUnifiedIncomplete, portablebackup.ErrUnifiedUnsupported} {
+			portablebackup.ErrUnifiedIncomplete, portablebackup.ErrUnifiedUnsupported, store.ErrCurrentArchiveProfile} {
 			if errors.Is(err, diagnostic) {
 				return result(api.Response{Error: diagnostic.Error()})
 			}

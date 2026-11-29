@@ -12,6 +12,33 @@ import (
 	"most/core/store"
 )
 
+// CurrentArchiveProfile binds preview and apply to the running Mac's selected profile.
+func (c *Core) CurrentArchiveProfile(ctx context.Context, expected string) (string, *store.Profile, error) {
+	if !c.cfg.MacHost {
+		return "", nil, store.ErrCurrentArchive
+	}
+	prefs, err := c.reads.Prefs(ctx, "")
+	if err != nil {
+		return "", nil, err
+	}
+	active := prefs["profile.active"]
+	if active == "" {
+		active = store.GlobalProfile
+	}
+	if expected != "" && expected != active {
+		return "", nil, store.ErrCurrentArchiveProfile
+	}
+	destination := active
+	if active == store.EverythingProfile {
+		destination = store.GlobalProfile
+	}
+	profile, err := c.reads.GetProfile(ctx, destination)
+	if err == nil && profile == nil {
+		err = store.ErrCurrentArchiveProfile
+	}
+	return active, profile, err
+}
+
 // ApplyCurrentArchive runs only after the native host has proven the staged selection.
 // Its streams must be repeatable because the attachment pass precedes the Store transaction.
 func (c *Core) ApplyCurrentArchive(ctx context.Context, profileID string, archive store.CurrentArchiveImport) (store.CurrentArchiveReceipt, error) {

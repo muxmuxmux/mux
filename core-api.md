@@ -34,12 +34,12 @@ The core library exports these functions:
   Closing the review clears the private snapshot.
   `unified.activate` and `unified.discard` take `parent` and `token`. Activation requires a
   fresh destination and no running Core. `unified.cleanup` takes `parent` and an optional token
+  to retain while removing expired stages and interrupted scratch.
   The Mac host's authenticated socket accepts `desktop.archive.preview` and `desktop.archive.apply`
   for a private review session, receipt and checked contacts/history selection. The live helper
   resolves the session and binds it to the named active profile for both calls, then reads the
   retained checked projection, without opening the source file again. Apply appends archive-owned
   records in one transaction. The normal Core JSON router exposes only read-only archive methods.
-  to retain while removing expired stages and interrupted scratch.
 - `most_backup_call(request_json)` serves the Android host's portable backup flow. The host
   supplies a document descriptor for writing, reopening for verification, or staging an import.
   Legacy Photos staging and all activation run before Core starts. Activation requires a fresh

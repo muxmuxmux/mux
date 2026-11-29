@@ -73,15 +73,17 @@ CREATE INDEX IF NOT EXISTS most_current_archive_item_conversation_idx
 `
 
 var ErrCurrentArchive = errors.New("invalid current-library archive import")
+var ErrCurrentArchiveProfile = errors.New("The active profile changed. Review the archive again.")
 
 // CurrentArchiveImport is read from a trusted, verified portable stage. Source IDs are
 // local to that archive, and the same content ID may be applied in multiple selections.
 type CurrentArchiveImport struct {
-	ID            string
-	Contacts      iter.Seq2[CurrentArchiveContact, error]
-	Conversations iter.Seq2[CurrentArchiveConversation, error]
-	Items         iter.Seq2[CurrentArchiveItem, error]
-	OpenBlob      func(hash string) (io.ReadCloser, error)
+	ID                    string
+	ExpectedActiveProfile string
+	Contacts              iter.Seq2[CurrentArchiveContact, error]
+	Conversations         iter.Seq2[CurrentArchiveConversation, error]
+	Items                 iter.Seq2[CurrentArchiveItem, error]
+	OpenBlob              func(hash string) (io.ReadCloser, error)
 }
 
 type CurrentArchiveContact struct {
@@ -144,6 +146,22 @@ func (s *Store) ApplyCurrentArchive(ctx context.Context, profileID string, archi
 		return CurrentArchiveReceipt{}, err
 	}
 	defer tx.Rollback()
+	if archive.ExpectedActiveProfile != "" {
+		var active string
+		err = tx.QueryRowContext(ctx, `SELECT coalesce(nullif((SELECT value FROM most_pref
+			WHERE scope='' AND key='profile.active'),''),?)`, GlobalProfile).Scan(&active)
+		if err != nil {
+			return CurrentArchiveReceipt{}, err
+		}
+		destination := active
+		if destination == EverythingProfile {
+			destination = GlobalProfile
+		}
+		if active != archive.ExpectedActiveProfile || destination != profileID {
+			return CurrentArchiveReceipt{}, ErrCurrentArchiveProfile
+		}
+	}
+
 	if profileID != GlobalProfile {
 		var exists bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_profile WHERE id = ?)`, profileID).Scan(&exists); err != nil {
