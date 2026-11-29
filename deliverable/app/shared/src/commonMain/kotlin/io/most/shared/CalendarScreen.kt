@@ -132,7 +132,7 @@ internal fun CalendarWorkspaceContent(
     var pickerMonth by remember { mutableStateOf<Long?>(null) }
     var showCalendars by remember { mutableStateOf(false) }
     val editor = LocalCalendarEventEditor.current
-    var selected by remember(profileId) { mutableStateOf<CalendarOccurrence?>(null) }
+    val openEvent = LocalCalendarOpenEvent.current
     val changeVersion by CalendarHook.changed.collectAsState()
     var retry by remember { mutableIntStateOf(0) }
     val calendars = settings.calendars.associateBy { it.id }
@@ -209,7 +209,11 @@ internal fun CalendarWorkspaceContent(
                     onCalendars = { showCalendars = true },
                 )
             }
-            val open: (CalendarOccurrence) -> Unit = { selected = it }
+            val open: (CalendarOccurrence) -> Unit = { event ->
+                calendars[event.calendarId]?.let { calendar ->
+                    openEvent?.invoke(CalendarEventReference.Occurrence(event, calendar.accountId, zone))
+                }
+            }
             if (read.failed && read.events != null) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Some calendars could not be loaded.", modifier = Modifier.weight(1f),
@@ -270,11 +274,7 @@ internal fun CalendarWorkspaceContent(
     }
     if (showCalendars) CalendarChooser(settings, onCalendarChange, onSubscriptionChange, requestPhoneAccess,
         onDismiss = { showCalendars = false })
-    selected?.let { event ->
-        CalendarDetails(api, event, calendars[event.calendarId], zone, changeVersion,
-            onEdit = { option -> selected = null; editor?.invoke(calendarEventForm(profileId, settings, day, zone, option)) },
-            onDismiss = { selected = null }, providerAvailable = event.calendarId in sources.phone)
-    }
+
 }
 
 @Composable

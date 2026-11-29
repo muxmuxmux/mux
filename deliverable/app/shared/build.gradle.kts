@@ -80,7 +80,7 @@ val gitCommit: String = runCatching {
 
 android {
     namespace = "io.most.shared"
-    sourceSets["main"].resources.srcDir("src/$edition/resources")
+    sourceSets["main"].resources.srcDirs("src/$edition/resources", "src/commonMain/resources")
     compileSdk = 36
     defaultConfig {
         minSdk = 29

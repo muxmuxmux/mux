@@ -78,6 +78,8 @@ data class CalendarOccurrence(
     val originalStart: Long = 0,
     val providerStart: Long = start,
     val providerEnd: Long = end,
+    val recurring: Boolean = false,
+    val recurrenceRule: String = "",
 ) {
     val key get() = "$calendarId/$eventId/$start"
     val label get() = title.ifBlank { "Untitled event" }

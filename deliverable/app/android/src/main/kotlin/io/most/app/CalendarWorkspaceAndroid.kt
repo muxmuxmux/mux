@@ -78,7 +78,7 @@ object CalendarWorkspaceAndroid {
             Instances.EVENT_ID, Instances.CALENDAR_ID, Instances.BEGIN, Instances.END, Instances.ALL_DAY,
             Instances.TITLE, Instances.EVENT_LOCATION, Instances.DESCRIPTION, Instances.ORGANIZER,
             Instances.EVENT_TIMEZONE, Instances.STATUS, Instances.UID_2445, Instances.ORIGINAL_INSTANCE_TIME,
-            Instances.ORIGINAL_ID,
+            Instances.ORIGINAL_ID, Instances.RRULE, Instances.RDATE,
         )
         val resolver = context.contentResolver
         val workingLocations = CalendarWorkingLocations.read(resolver)
@@ -101,6 +101,9 @@ object CalendarWorkspaceAndroid {
                             cursor.getInt(10) == Events.STATUS_CANCELED, uid = cursor.text(11),
                             originalStart = if (cursor.isNull(12)) 0 else cursor.getLong(12).let { if (allDay) allDayInZone(it, zone) else it },
                             providerStart = cursor.getLong(2), providerEnd = cursor.getLong(3),
+                            recurring = originalId != null || !cursor.isNull(12) ||
+                                cursor.text(14).isNotBlank() || cursor.text(15).isNotBlank(),
+                            recurrenceRule = cursor.text(14),
                         )
                     }
                 } ?: error("Calendar could not be read")

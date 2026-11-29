@@ -49,6 +49,8 @@ sealed interface Screen {
     @Serializable
     data class CalendarDate(val day: Long) : Screen
     @Serializable
+    data class CalendarEventDetails(val profileId: String?, val event: CalendarEventReference) : Screen
+    @Serializable
     data class CalendarEventForm(
         val profileId: String?, val date: Long, val zone: String, val target: CalendarEventTarget? = null,
         val gridDraft: CalendarGridDraft? = null,
@@ -212,6 +214,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         LocalDeveloperFlags provides developerFlags,
         LocalCalendarOpenProfile provides { id -> push(Screen.Profile(id)) },
         LocalCalendarEventEditor provides { form -> push(form) },
+        LocalCalendarOpenEvent provides { event -> push(Screen.CalendarEventDetails(profiles.scopeId, event)) },
+        LocalCalendarOpenSource provides { source -> push(Screen.Channel(source.conversationId, source.title)) },
     ) {
         Surface {
             LinkSheetHost(api) // every link's tap and long-press (links.md)
@@ -228,9 +232,14 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
             when (val s = screen) {
                 is Screen.CalendarDate -> ProfileCalendarDate(api, profiles.scopeId, s.day, onBack = { pop() })
                 is Screen.CalendarEventForm -> CalendarEventPage(api, s, onBack = { pop() })
+                is Screen.CalendarEventDetails -> CalendarEventDetailsPage(api, s, onBack = { pop() })
                 Screen.Hub -> HubScreen(api,
-                    onOpenThread = { t, networks, accounts -> openHubConversation(threadScreen(t, networks, accounts)) },
-                    onOpenConversation = { openHubConversation(Screen.Channel(it.id, it.title)) },
+                    onOpenThread = { t, networks, accounts -> openHubConversation(threadScreen(t, networks, accounts, profiles.scopeId)) },
+                    onOpenConversation = { conversation ->
+                        openHubConversation(if (conversation.kind == "event")
+                            Screen.CalendarEventDetails(profiles.scopeId, CalendarEventReference.Timeline(conversation.id))
+                        else Screen.Channel(conversation.id, conversation.title))
+                    },
                     onOpenScheduled = { conversation, id -> openHubConversation(Screen.Channel(conversation.id, conversation.title, scheduledId = id)) },
                     onOpenPerson = { openPerson(it, fromSplitHub = split) },
                     onOpenContactChat = { id -> openHubConversation(Screen.Person(id)) },
@@ -407,7 +416,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
-                    onOpenThread = { push(threadScreen(it)) })
+                    onOpenThread = { push(threadScreen(it, profileId = profiles.scopeId)) })
                 Screen.Qa -> if (visibleUpdates != null) {
                     QaChecklistScreen(visibleUpdates, onBack = { pop() }, onOpen = { destination ->
                         when (val target = destination.screen()) {
@@ -463,11 +472,15 @@ fun mostColorScheme(dark: Boolean) = if (dark) {
 fun networkColor(network: String): Color = networkSpec(network)?.colour ?: Color(0xFF888888)
 
 /** The screen a hub row opens: the person view, a merged group, or the channel view. */
-fun threadScreen(t: Thread, networks: List<String> = emptyList(), accountIds: List<String> = emptyList()): Screen {
+fun threadScreen(
+    t: Thread, networks: List<String> = emptyList(), accountIds: List<String> = emptyList(), profileId: String? = null,
+): Screen {
     val person = t.personId
     return when {
         t.kind == "person" && person != null -> Screen.Person(person)
         t.groupId != 0L -> Screen.Group(t.groupId, networks, accountIds)
+        t.conversationKind == "event" && t.conversationId > 0 ->
+            Screen.CalendarEventDetails(profileId, CalendarEventReference.Timeline(t.conversationId))
         else -> Screen.Channel(t.conversationId, t.title)
     }
 }

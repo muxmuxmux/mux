@@ -127,3 +127,69 @@ func (c *Core) calendarWorkspace(profileID string) (*calendarWorkspace, error) {
 	}
 	return out, nil
 }
+
+func (c *Core) calendarActivitySources(params json.RawMessage) ([]store.ActivitySource, error) {
+	p, err := parse[struct {
+		ItemID     int64  `json:"item_id"`
+		ProfileID  string `json:"profile_id"`
+		AccountID  string `json:"account_id"`
+		CalendarID string `json:"calendar_id"`
+		EventID    string `json:"event_id"`
+		Start      *int64 `json:"start"`
+	}](params)
+	if err != nil {
+		return nil, err
+	}
+	ctx := c.ctx
+	accounts, all, err := c.Store.ProfileAccounts(ctx, p.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	empty := []store.ActivitySource{}
+	itemID := p.ItemID
+	if itemID == 0 {
+		if p.AccountID == "" || p.CalendarID == "" || p.EventID == "" || p.Start == nil {
+			return empty, nil
+		}
+		if !all && !accounts[p.AccountID] {
+			return empty, nil
+		}
+		scope := p.ProfileID
+		if scope == "" {
+			scope = store.EverythingProfile
+		}
+		workspace, err := c.calendarWorkspace(scope)
+		if err != nil {
+			return nil, err
+		}
+		visible := false
+		for _, calendar := range workspace.Calendars {
+			if calendar.ID == p.CalendarID && calendar.AccountID == p.AccountID && calendar.Shown {
+				visible = true
+				break
+			}
+		}
+		if !visible {
+			return empty, nil
+		}
+		itemID, err = c.Store.CalendarOccurrenceItemID(ctx, p.AccountID, p.CalendarID, p.EventID, *p.Start)
+		if err != nil || itemID == 0 {
+			return empty, err
+		}
+	} else if !all {
+		item, err := c.Store.GetItem(ctx, itemID)
+		if err != nil || item == nil || !accounts[item.AccountID] {
+			return empty, err
+		}
+	}
+	sources, err := c.Store.ActivitySources(ctx, itemID)
+	if all || err != nil {
+		return sources, err
+	}
+	for _, source := range sources {
+		if accounts[source.AccountID] {
+			empty = append(empty, source)
+		}
+	}
+	return empty, nil
+}

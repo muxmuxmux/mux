@@ -138,13 +138,7 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		return res, true, err
 
 	case "calendar.sources":
-		p, err := parse[struct {
-			ItemID int64 `json:"item_id"`
-		}](params)
-		if err != nil {
-			return nil, true, err
-		}
-		res, err := c.Store.ActivitySources(ctx, p.ItemID)
+		res, err := c.calendarActivitySources(params)
 		return res, true, err
 
 	case "calendar.settings":

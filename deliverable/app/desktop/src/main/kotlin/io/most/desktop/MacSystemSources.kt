@@ -155,6 +155,7 @@ internal class MacSystemSources(
                 title = text("title"), location = text("location"), description = text("description"),
                 organizer = text("organizer"), zone = text("tz").ifBlank { zone },
                 cancelled = value["status"]?.jsonPrimitive?.intOrNull == 2, uid = text("uid"),
+                recurring = value["recurring"]?.jsonPrimitive?.booleanOrNull == true,
             )
         }
     }
