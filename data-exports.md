@@ -8,7 +8,11 @@ recent successful import remains visible after its link expires. Only timestamps
 ranges shown by the provider appear as provider dates. Import times and totals come from the
 last verified local import. When the provider offers a new request and there is no ready or
 pending archive, the user can review requesting a new export in the provider's page.
-Sign-in and download problems stay with the account. **Open in-app browser** shows the provider
+Sign-in and download problems stay with the account. The status distinguishes a missing
+download handoff from a rejected destination. Re-verifying a browser session clears the
+previous recoverable issue while preserving a pending request or completed import.
+Diagnostics record browser and download milestones without page text, account identifiers,
+links, or authentication data. **Open in-app browser** shows the provider
 page again from import activity. If **Check status** cannot find a verified browser session, Mux
 opens that provider page so the user can sign in. If launching fails, the import activity shows
 an error and a retry action. The activity remains open when the user returns from the browser.
