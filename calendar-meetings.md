@@ -61,6 +61,19 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   app's search surface and matches event titles, locations, and descriptions across the selected
   calendars, grouping results by date. Calendar search covers one year on either side of today.
   It includes upcoming events before they would surface in the inbox.
+- Calendar includes **Delivery estimates** from Tracking in every view and in search. An estimate
+  with a date and no window appears above the timed grid on that date. A provider-supplied start
+  and end appear in the timed grid, using the displayed time zone. The package marker distinguishes
+  estimates from events. They show without access to a phone calendar.
+- Open an estimate for its current shipment status, expected date or window, tracking numbers
+  when known, and a link to the source message when available in the profile. Back keeps the current
+  Calendar date and scroll. Estimates have no guest, alert, edit or move actions. Reading and
+  opening them make no calendar writes, send no invitations and schedule no notifications.
+- Only source evidence visible in the current profile contributes to an estimate. Calendar uses
+  Tracking's existing orders and parcels. An order can supply its own estimate until linked
+  parcels are available in that profile. It never adds a second row for the same order once
+  those parcels are known. An updated window replaces the old one. Delivered, canceled, archived
+  and expired estimates leave Calendar. Tracking retains their history.
 - **Calendars** lists the calendars under their provider accounts with a colour and visibility
   control. Visibility and the default calendar for new events belong to the selected profile.
   Global starts with calendars from accounts unclaimed by another profile. A custom profile uses

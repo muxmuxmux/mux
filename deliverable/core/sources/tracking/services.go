@@ -407,10 +407,12 @@ type Checkpoint struct {
 
 // parcelUpdate is a delivery service's answer.
 type parcelUpdate struct {
-	Status      string
-	ExpectedTS  int64
-	ExpectedEnd int64
-	Checkpoints []Checkpoint
+	Status          string
+	ExpectedTS      int64
+	ExpectedEnd     int64
+	ExpectedDate    string
+	ExpectedEndDate string
+	Checkpoints     []Checkpoint
 }
 
 func (e *Engine) pollDelivery(ctx context.Context, s *Service, r *row) (bool, error) {
@@ -451,6 +453,8 @@ func (e *Engine) pollDelivery(ctx context.Context, s *Service, r *row) (bool, er
 		f.Status = cp.Status
 		if i == len(up.Checkpoints)-1 {
 			f.ExpectedTS, f.ExpectedEnd = up.ExpectedTS, up.ExpectedEnd
+			f.ExpectedDate, f.ExpectedEndDate = up.ExpectedDate, up.ExpectedEndDate
+			f.ExpectedWindow = f.ExpectedEnd > f.ExpectedTS && f.ExpectedDate == "" && f.ExpectedEndDate == ""
 			if up.Status != "" {
 				f.Status = up.Status
 			}
@@ -691,11 +695,13 @@ func (e *Engine) fetchParcel(ctx context.Context, s *Service, ref string, p trk.
 		}
 		up.Status = aftershipTag(t.Tag)
 		if ed := t.LatestEstimatedDelivery; ed != nil {
-			if ts := parseAny(firstNonEmpty(ed.Datetime, ed.DatetimeMin), loc); ts > 0 {
-				up.ExpectedTS = ts
+			start := firstNonEmpty(ed.Datetime, ed.DatetimeMin)
+			if ts := parseAny(start, loc); ts > 0 {
+				up.ExpectedTS, up.ExpectedDate = ts, trk.DeliveryCivilDate(start)
 			}
 			if ed.DatetimeMax != "" && ed.Datetime == "" {
 				up.ExpectedEnd = parseAny(ed.DatetimeMax, loc)
+				up.ExpectedEndDate = trk.DeliveryCivilDate(ed.DatetimeMax)
 			}
 		}
 		for _, c := range t.Checkpoints {
@@ -719,6 +725,7 @@ func (e *Engine) fetchParcel(ctx context.Context, s *Service, ref string, p trk.
 		t := out.Data.Trackings[0]
 		up.Status = ship24Milestone(t.Shipment.StatusMilestone)
 		up.ExpectedTS = parseAny(t.Shipment.Delivery.EstimatedDeliveryDate, loc)
+		up.ExpectedDate = trk.DeliveryCivilDate(t.Shipment.Delivery.EstimatedDeliveryDate)
 		// Ship24 lists events newest first.
 		for i := len(t.Events) - 1; i >= 0; i-- {
 			ev := t.Events[i]

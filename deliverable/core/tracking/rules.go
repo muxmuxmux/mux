@@ -179,6 +179,9 @@ func deliveryRules(in *Input) []Finding {
 		}
 		if m := arrivingRe.FindStringSubmatch(text); m != nil {
 			t.ExpectedTS = expectedDay(m[1], in)
+			if t.ExpectedTS > 0 {
+				t.ExpectedDate = time.UnixMilli(t.ExpectedTS).In(zoneOf(in)).Format(time.DateOnly)
+			}
 		}
 		return []Finding{t}
 	}
@@ -195,6 +198,9 @@ func deliveryRules(in *Input) []Finding {
 	}
 	if m := arrivingRe.FindStringSubmatch(text); m != nil {
 		f.ExpectedTS = expectedDay(m[1], in)
+		if f.ExpectedTS > 0 {
+			f.ExpectedDate = time.UnixMilli(f.ExpectedTS).In(zoneOf(in)).Format(time.DateOnly)
+		}
 	}
 	return []Finding{f}
 }

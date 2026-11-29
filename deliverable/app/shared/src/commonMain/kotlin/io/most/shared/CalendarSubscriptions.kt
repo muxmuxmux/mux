@@ -108,8 +108,9 @@ internal suspend fun readCalendarSources(
     sources: CalendarSourceIds,
     phone: suspend (Set<String>) -> List<CalendarOccurrence>,
     subscriptions: suspend (Set<String>) -> List<CalendarOccurrence>,
+    deliveries: (suspend () -> List<CalendarOccurrence>)? = null,
 ): CalendarSourceRead = coroutineScope {
-    if (sources.isEmpty) return@coroutineScope CalendarSourceRead(emptyList())
+    if (sources.isEmpty && deliveries == null) return@coroutineScope CalendarSourceRead(emptyList())
     suspend fun read(ids: Set<String>, load: suspend (Set<String>) -> List<CalendarOccurrence>): Result<List<CalendarOccurrence>> =
         try {
             Result.success(load(ids).filter { it.calendarId in ids })
@@ -119,7 +120,8 @@ internal suspend fun readCalendarSources(
         }
     val native = sources.phone.takeIf { it.isNotEmpty() }?.let { ids -> async { read(ids, phone) } }
     val linked = sources.subscriptions.takeIf { it.isNotEmpty() }?.let { ids -> async { read(ids, subscriptions) } }
-    val reads = listOfNotNull(native?.await(), linked?.await())
+    val tracking = deliveries?.let { load -> async { read(setOf(CalendarDeliverySourceId)) { load() } } }
+    val reads = listOfNotNull(native?.await(), linked?.await(), tracking?.await())
     val events = reads.mapNotNull { it.getOrNull() }.takeIf { it.isNotEmpty() }
         ?.flatten()?.distinctBy { it.key }?.sortedBy { it.start }
     CalendarSourceRead(events, failed = reads.any { it.isFailure })

@@ -694,7 +694,7 @@ private fun SegmentTime(label: String, time: String, note: String) {
 
 /** A label and its value, with Copy for tracking numbers and booking codes. */
 @Composable
-private fun TrackingRowView(r: TrackingRow) {
+internal fun TrackingRowView(r: TrackingRow) {
     val clipboard = LocalClipboardManager.current
     var copied by remember(r.value) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }

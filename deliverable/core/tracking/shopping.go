@@ -275,9 +275,11 @@ func orderRules(in *Input) []Finding {
 		start, end := ikeaOrderEstimate(in)
 		if !start.IsZero() {
 			f.ExpectedTS = start.UnixMilli()
-		}
-		if !end.IsZero() {
-			f.ExpectedEnd = end.UnixMilli()
+			if end.IsZero() {
+				f.ExpectedDate = start.Format(time.DateOnly)
+			} else {
+				f.ExpectedEnd, f.ExpectedWindow = end.UnixMilli(), true
+			}
 		}
 	}
 	if m := totalRe.FindStringSubmatch(text); m != nil {

@@ -115,12 +115,14 @@ func parcelFinding(m map[string]any, order map[string]any, in *Input) Finding {
 		f.Status = StageShipped
 	}
 	if t := parseISO(str(m, "expectedArrivalUntil"), nil, in.Zone); t.TS > 0 {
-		f.ExpectedEnd = t.TS
+		f.ExpectedEnd, f.ExpectedEndDate = t.TS, DeliveryCivilDate(t.Local)
 	}
 	if t := parseISO(str(m, "expectedArrivalFrom"), nil, in.Zone); t.TS > 0 {
-		f.ExpectedTS = t.TS
+		f.ExpectedTS, f.ExpectedDate = t.TS, DeliveryCivilDate(t.Local)
+		f.ExpectedWindow = f.ExpectedEnd > f.ExpectedTS && f.ExpectedDate == "" && f.ExpectedEndDate == ""
 	} else if f.ExpectedEnd > 0 {
 		f.ExpectedTS, f.ExpectedEnd = f.ExpectedEnd, 0
+		f.ExpectedDate, f.ExpectedEndDate = f.ExpectedEndDate, ""
 	}
 	if f.Status == StageDelivered {
 		f.DeliveredTS = in.TS.UnixMilli()

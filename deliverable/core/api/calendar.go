@@ -21,6 +21,10 @@ const reminderLead = 7 * 24 * time.Hour
 func (c *Core) handleCalendar(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ctx := c.ctx
 	switch method {
+	case "calendar.delivery_estimates", "calendar.delivery_estimate":
+		res, err := c.handleCalendarDeliveries(method, params)
+		return res, true, err
+
 	case "calendar.subscription_add", "calendar.subscription_update", "calendar.subscription_refresh",
 		"calendar.subscription_remove", "calendar.subscription_occurrences":
 		res, err := c.handleCalendarSubscription(method, params)

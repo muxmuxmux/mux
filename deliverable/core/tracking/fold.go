@@ -42,6 +42,7 @@ func Fold(ev []Evidence) Details {
 		d.Parcels = unionParcels(d.Parcels, f.Parcels)
 		if f.ExpectedTS > 0 {
 			d.ExpectedTS, d.ExpectedEnd = f.ExpectedTS, f.ExpectedEnd
+			d.ExpectedDate, d.ExpectedEndDate, d.ExpectedWindow = f.ExpectedDate, f.ExpectedEndDate, f.ExpectedWindow
 		}
 		if f.DeliveredTS > 0 {
 			d.DeliveredTS = f.DeliveredTS
