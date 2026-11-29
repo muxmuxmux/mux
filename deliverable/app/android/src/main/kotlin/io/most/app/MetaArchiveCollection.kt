@@ -19,14 +19,16 @@ internal class MetaArchiveCollection(
         manifest == metaArchiveManifest(candidate, profile)
 
     suspend fun refresh(owner: String) {
-        val result = AndroidCore.call("directory.archive_collection", buildJsonObject {
+        val result = try { AndroidCore.call("directory.archive_collection", buildJsonObject {
             put("account_id", owner)
             put("archive_key", key)
             put("manifest_digest", manifest)
             put("part_count", page.parts.size)
-        }).jsonObject
-        check(result["manifest_digest"]?.jsonPrimitive?.content == manifest)
-        check(result["part_count"]?.jsonPrimitive?.content?.toIntOrNull() == page.parts.size)
+        }).jsonObject } catch (error: kotlinx.coroutines.CancellationException) { throw error }
+        catch (_: Exception) { throw ReadyArchiveFailure("collection") }
+        if (result["manifest_digest"]?.jsonPrimitive?.content != manifest ||
+            result["part_count"]?.jsonPrimitive?.content?.toIntOrNull() != page.parts.size)
+            throw ReadyArchiveFailure("collection")
         completed = (result["parts"] as? JsonArray).orEmpty().mapNotNull { part ->
             val row = part.jsonObject
             val index = row["index"]?.jsonPrimitive?.content?.toIntOrNull()

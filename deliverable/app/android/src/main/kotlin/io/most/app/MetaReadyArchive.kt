@@ -341,7 +341,7 @@ internal object MetaReadyPickup {
             })
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
-            MetaReadyResult.Failure("download")
+            MetaReadyResult.Failure((failure as? ReadyArchiveFailure)?.issue ?: "download")
         }
     }
 
