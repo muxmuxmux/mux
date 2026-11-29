@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 sys.dont_write_bytecode = True
@@ -38,6 +39,50 @@ def start_empty(root):
     fixture.call(root / "core.sock", "desktop.stop")
     assert proc.wait(timeout=15) == 0
     return root / "data/most.db"
+
+
+def live_accounts(database):
+    with sqlite3.connect(database) as db:
+        return db.execute("SELECT id,kind,network,login_id FROM most_account ORDER BY id").fetchall()
+
+
+def verify_window(root, archive_id):
+    log = root / "archive-window.log"
+    with log.open("w") as output:
+        app = subprocess.Popen(
+            [fixture.APP / "Contents/MacOS/mux", root / "core.sock", f"archive:{archive_id}"], stdout=output, stderr=output,
+        )
+        try:
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline and app.poll() is None:
+                if "Shared Core call: archive.current.items" in log.read_text():
+                    break
+                time.sleep(0.2)
+            else:
+                raise RuntimeError("The packaged window did not open imported history: " + log.read_text())
+            time.sleep(1)
+            script = """
+                import CoreGraphics
+                import Foundation
+                let pid = Int(CommandLine.arguments[1])!
+                let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0)
+                    as? [[String: Any]] ?? []
+                if let window = windows.first(where: {
+                    $0[kCGWindowOwnerPID as String] as? Int == pid &&
+                    $0[kCGWindowLayer as String] as? Int == 0
+                }), let id = window[kCGWindowNumber as String] as? Int { print(id) }
+            """
+            window = subprocess.run(["xcrun", "swift", "-e", script, str(app.pid)],
+                capture_output=True, text=True, timeout=12, check=True).stdout.strip()
+            assert window.isdecimal()
+            screenshot = fixture.APP.parent / "imported-archive-smoke.png"
+            subprocess.run(["/usr/sbin/screencapture", "-x", "-l", window, screenshot], timeout=12, check=True)
+            assert screenshot.stat().st_size > 1000
+            print(f"Packaged imported conversation: {screenshot}")
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                app.wait(timeout=10)
 
 
 with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
@@ -92,6 +137,8 @@ with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as dire
     socket = root / "core.sock"
     proc = fixture.start(root)
     try:
+        accounts_before = live_accounts(current)
+        assert {row[0] for row in accounts_before} >= {"imap:alice", "imap:bob"}
         preview = fixture.call(socket, "desktop.archive.preview", **payload)
         assert (preview["contacts"], preview["conversations"], preview["items"], preview["attachments"]) == (1, 2, 3, 1), preview
         assert preview["unsupported"]["photos"] > 0 and preview["profile_id"] == "global", preview
@@ -134,13 +181,15 @@ with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as dire
     proc = fixture.start(root)
     try:
         assert len(fixture.call(socket, "archive.current.conversations", profile_id="global")["rows"]) == 2
+        assert live_accounts(current) == accounts_before
+        if "--window" in sys.argv[2:]:
+            verify_window(root, history[0]["id"])
     finally:
         fixture.call(socket, "desktop.stop")
         assert proc.wait(timeout=15) == 0
     with sqlite3.connect(current) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert db.execute("SELECT count(*) FROM most_item").fetchone() == (2,)
-        assert db.execute("SELECT count(*) FROM most_account").fetchone() == (2,)
         assert db.execute("SELECT count(*) FROM sqlite_master WHERE name='fixture_session'").fetchone() == (0,)
         assert db.execute("SELECT count(*) FROM most_current_archive").fetchone() == (1,)
     assert not list(root.glob("reviews/*/most"))

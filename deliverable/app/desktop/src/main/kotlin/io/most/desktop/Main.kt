@@ -33,9 +33,15 @@ fun main(args: Array<String>) {
         args.size == 2 && args[0] == "--library" && runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)
     }
     require(library != null || args.isEmpty() || (synthetic != null && args.size in 1..3))
-    val testWidth = args.getOrNull(1)?.takeIf { synthetic != null }?.toInt()
+    val fixtureTarget = args.getOrNull(1)?.takeIf { synthetic != null }
+    val fixtureArchive = fixtureTarget?.takeIf { it.startsWith("archive:") }?.substringAfter(':')?.toLong()
+    val testWidth = fixtureTarget?.takeIf { fixtureArchive == null }?.toInt()
     val testHeight = args.getOrNull(2)?.toInt()
-    val testScreen = if (testWidth != null) Screen.Channel(1L, "Alice") else null
+    val testScreen = when {
+        fixtureArchive != null -> Screen.ImportedArchive(fixtureArchive, "Imported conversation")
+        testWidth != null -> Screen.Channel(1L, "Alice")
+        else -> null
+    }
     val uid = ProcessBuilder("/usr/bin/id", "-u").start().inputReader().use { it.readText().trim() }
     val suffix = library?.let { "-$it" }.orEmpty()
     val client = HostClient(Path.of(synthetic ?: "/private/tmp/io.most.desktop-$uid$suffix/core.sock"), synthetic != null)
