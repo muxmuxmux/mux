@@ -86,8 +86,8 @@ internal data class MetaMonthlySchedule(
 }
 
 internal data class MetaCoreExportStatus(val state: String, val issue: String, val archiveKey: String = "") {
-    val hasConsent: Boolean get() = state == "waiting" || state == "complete"
-    val canSubmit: Boolean get() = hasConsent && issue.isEmpty()
+    val hasConsent: Boolean get() = state in setOf("connected", "waiting", "complete")
+    val canSubmit: Boolean get() = (state == "waiting" || state == "complete") && issue.isEmpty()
 }
 
 internal data class MetaSession(val profile: String, val session: String)
@@ -179,7 +179,7 @@ internal object MetaMonthlyExports {
     }
 
     fun hasSchedule(context: Context, accountId: String, guide: AccountExportGuide): Boolean =
-        preferences(context).schedule(accountId)?.network == guide.network
+        preferences(context).schedule(accountId)?.let { it.network == guide.network && it.monthlyEnabled } == true
 
     fun lastRequested(context: Context, accountId: String, guide: AccountExportGuide): MetaRequestedExport? =
         preferences(context).schedule(accountId)?.takeIf { it.network == guide.network }?.lastRequested
@@ -203,7 +203,8 @@ internal object MetaMonthlyExports {
 
     fun canReconnect(context: Context, accountId: String, guide: AccountExportGuide): Boolean {
         val schedule = preferences(context).schedule(accountId) ?: return false
-        return schedule.network == guide.network && currentMetaSession(guide)?.profile == schedule.providerProfile
+        val session = currentMetaSession(guide) ?: return false
+        return schedule.network == guide.network && session.profile == schedule.providerProfile && session.session != schedule.session
     }
 
     suspend fun accept(
@@ -221,7 +222,9 @@ internal object MetaMonthlyExports {
         val today = LocalDate.now()
         if (date < today.minusDays(1) || date > today) return@withLock false
         val storage = preferences(context)
-        if (storage.schedule(accountId) != null && exportStatus(accountId)?.hasConsent == true) return@withLock false
+        val previous = storage.schedule(accountId)
+        if (previous != null && (previous.network != guide.network || previous.providerProfile != session.profile)) return@withLock false
+        if (previous?.monthlyEnabled == true && exportStatus(accountId)?.hasConsent == true) return@withLock false
         for (other in storage.schedules()) {
             if (other.owner != accountId && other.providerProfile == session.profile &&
                 exportStatus(other.owner)?.hasConsent == true
@@ -240,7 +243,7 @@ internal object MetaMonthlyExports {
         } catch (failure: Exception) {
             // Keep the schedule if the Core call was cancelled while committing its acceptance.
             if (failure is CancellationException) throw failure
-            storage.removeSchedule(accountId)
+            if (previous == null) storage.removeSchedule(accountId) else storage.save(previous)
             false
         }
     }
@@ -258,11 +261,13 @@ internal object MetaMonthlyExports {
 
     suspend fun acceptExisting(
         context: Context, accountId: String, guide: AccountExportGuide, accountName: String, page: PageSnapshot,
+        connectedOnly: Boolean = false,
     ): Boolean = lock.withLock {
         if (accountId.isBlank() || guide == AccountExportGuide.LinkedIn) return@withLock false
-        val ready = metaReadyArchive(guide, accountName, page) ?: return@withLock false
+        val ready = metaReadyArchive(guide, accountName, page)
+        if (ready == null && !connectedOnly) return@withLock false
         val status = exportStatus(accountId) ?: return@withLock false
-        if (status.issue == "reauth_required" && status.archiveKey != ready.operationKey) return@withLock false
+        if (status.issue == "reauth_required" && status.archiveKey != ready?.operationKey) return@withLock false
         val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock false
         if (!verifyMetaExportProfile(accountId, session.profile)) return@withLock false
         val storage = preferences(context)
@@ -272,12 +277,16 @@ internal object MetaMonthlyExports {
             if (other.owner != accountId && other.providerProfile == session.profile &&
                 exportStatus(other.owner)?.hasConsent == true) return@withLock false
         }
-        val binding = previous?.copy(session = session.session, importedReadyOperation = null) ?: MetaMonthlySchedule(
+        val binding = previous?.copy(session = session.session,
+            importedReadyOperation = previous.importedReadyOperation.takeIf { connectedOnly }) ?: MetaMonthlySchedule(
             guide.network, accountId, accountName, session.profile, session.session, false, "", "", monthlyEnabled = false,
         )
         if (!storage.save(binding)) return@withLock false
         try {
-            AndroidCore.call("directory.accept_export", buildJsonObject { put("account_id", accountId) })
+            AndroidCore.call("directory.accept_export", buildJsonObject {
+                put("account_id", accountId)
+                if (connectedOnly) put("connected_only", true)
+            })
             true
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
@@ -450,6 +459,10 @@ internal object MetaMonthlyExports {
                                 setProviderExportPhase(schedule.owner, "error", detail = outcome.reason)
                             }
                         }
+                        return@withTimeoutOrNull MetaProbe.Waiting
+                    }
+                    if (containsMetaReadyDownloads(page)) {
+                        setProviderExportPhase(schedule.owner, "error", detail = "page")
                         return@withTimeoutOrNull MetaProbe.Waiting
                     }
                     val receiptDate = metaRequestedDate(guide, schedule.profileName, page)

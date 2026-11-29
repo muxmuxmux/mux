@@ -239,3 +239,28 @@ func TestMetaReadyImportBindsChallengeAndReceiptToTheSameAccount(t *testing.T) {
 		t.Fatal("archive history crossed accounts")
 	}
 }
+
+func TestFileExportConnectionDoesNotClaimARequestWasSubmitted(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t)
+	const owner = "linkedin:fixture"
+	if err := s.UpsertAccount(ctx, &Account{ID: owner, Network: "linkedin", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	connected, err := s.ConnectFileExport(ctx, owner)
+	if err != nil || connected.ExportState != FileExportConnected || connected.At != 0 {
+		t.Fatalf("connected: %+v, %v", connected, err)
+	}
+	pickups, err := s.LinkedInExportPickups(ctx)
+	if err != nil || len(pickups) != 1 || pickups[0].Waiting || pickups[0].Completed {
+		t.Fatalf("ready-only eligibility: %+v, %v", pickups, err)
+	}
+	waiting, err := s.AcceptFileExport(ctx, owner)
+	if err != nil || waiting.ExportState != FileExportWaiting {
+		t.Fatalf("waiting for a verified request: %+v, %v", waiting, err)
+	}
+	again, err := s.ConnectFileExport(ctx, owner)
+	if err != nil || again != waiting {
+		t.Fatalf("connecting again lost existing pending state: %+v, %v", again, err)
+	}
+}

@@ -53,8 +53,8 @@ internal fun linkedInDesktopUserAgent(userAgent: String): String =
     userAgent.replaceFirst(Regex("\\([^)]*\\)"), "(X11; Linux x86_64)")
         .replace(" Mobile ", " ").replace(" Version/4.0", "")
 
-internal suspend fun acceptLinkedInExport(context: Context, accountId: String, userAgent: String) =
-    LinkedInDeferredExports.accept(context, accountId, userAgent)
+internal suspend fun acceptLinkedInExport(context: Context, accountId: String, userAgent: String, connectedOnly: Boolean = false) =
+    LinkedInDeferredExports.accept(context, accountId, userAgent, connectedOnly)
 
 /** Record a request attempt before clicking. An ambiguous result cannot repeat after reopening. */
 internal suspend fun claimLinkedInArchiveRequest(context: Context, accountId: String, requestKey: String): Boolean {
@@ -74,7 +74,7 @@ internal object LinkedInDeferredExports {
     private val lastCheck = mutableMapOf<String, Long>()
 
     @Serializable
-    private data class ExportPickup(val accountId: String, val waiting: Boolean)
+    private data class ExportPickup(val accountId: String, val waiting: Boolean, val completed: Boolean = false)
 
     private fun bindings(context: Context) =
         context.getSharedPreferences("linkedin_export_sessions", Context.MODE_PRIVATE)
@@ -84,7 +84,7 @@ internal object LinkedInDeferredExports {
         lastCheck.remove(accountId)
     }
 
-    suspend fun accept(context: Context, accountId: String, userAgent: String) = lock.withLock {
+    suspend fun accept(context: Context, accountId: String, userAgent: String, connectedOnly: Boolean) = lock.withLock {
         check(accountId.isNotBlank())
         val cookies = withContext(Dispatchers.Main.immediate) { CookieManager.getInstance().getCookie(linkedin.url) }
             ?: error("LinkedIn needs you to sign in")
@@ -98,7 +98,10 @@ internal object LinkedInDeferredExports {
         check(storage.all.none { (owner, value) -> owner != key && value == session })
         withContext(Dispatchers.IO) { check(storage.edit().putString(key, session).commit()) }
         try {
-            AndroidCore.call("directory.accept_export", buildJsonObject { put("account_id", accountId) })
+            AndroidCore.call("directory.accept_export", buildJsonObject {
+                put("account_id", accountId)
+                if (connectedOnly) put("connected_only", true)
+            })
             lastCheck.remove(accountId)
         } catch (failure: Exception) {
             storage.edit().putString(key, previous).apply()
@@ -135,12 +138,14 @@ internal object LinkedInDeferredExports {
         if (!owner.waiting && session == null) return
         val result = if (session == null) LinkedInDownloadCheck.SignIn else withContext(Dispatchers.Main.immediate) {
             if (currentLinkedInSession() != session) LinkedInDownloadCheck.SignIn
-            else probeLinkedInArchive(context, accountId, session, owner.waiting) {
+            else probeLinkedInArchive(context, accountId, session, owner.waiting, owner.completed) { partial ->
+                if (partial) setExportState(accountId, "waiting")
                 setExportState(accountId, "reading", detail = "reading")
             }
         }
         when (result) {
             LinkedInDownloadCheck.Waiting -> Unit
+            LinkedInDownloadCheck.Pending -> if (!owner.completed) setExportState(accountId, "waiting") else Unit
             LinkedInDownloadCheck.SignIn -> setExportState(accountId, "sign_in")
             is LinkedInDownloadCheck.Failure -> setExportState(accountId, "error", detail = result.issue)
             is LinkedInDownloadCheck.Imported -> {
@@ -161,6 +166,7 @@ internal object LinkedInDeferredExports {
 
 private sealed interface LinkedInDownloadCheck {
     data object Waiting : LinkedInDownloadCheck
+    data object Pending : LinkedInDownloadCheck
     data object SignIn : LinkedInDownloadCheck
     data class Failure(val issue: String) : LinkedInDownloadCheck
     data class Imported(val archiveKey: String, val partial: Boolean) : LinkedInDownloadCheck
@@ -170,7 +176,8 @@ private data class LinkedInDownloadResponse(val url: String, val agent: String)
 
 @SuppressLint("SetJavaScriptEnabled")
 private suspend fun probeLinkedInArchive(
-    context: Context, accountId: String, expectedSession: String, waiting: Boolean, onDownload: suspend () -> Unit,
+    context: Context, accountId: String, expectedSession: String, waiting: Boolean, completed: Boolean,
+    onDownload: suspend (Boolean) -> Unit,
 ): LinkedInDownloadCheck {
     var pageFailed = false
     var transportFailed = false
@@ -223,7 +230,7 @@ private suspend fun probeLinkedInArchive(
                 when (val state = linkedInArchiveAction(readablePage, Instant.now())) {
                     LinkedInArchiveAction.Unverified -> Unit
                     LinkedInArchiveAction.Pending -> {
-                        terminal = LinkedInDownloadCheck.Waiting
+                        terminal = LinkedInDownloadCheck.Pending
                         break
                     }
                     is LinkedInArchiveAction.RequestNew -> {
@@ -237,7 +244,7 @@ private suspend fun probeLinkedInArchive(
             ready
         } ?: return terminal
         val (page, ready) = candidate
-        if (!waiting && ready.partial) return LinkedInDownloadCheck.Waiting
+        if (completed && ready.partial) return LinkedInDownloadCheck.Waiting
         val archiveKey = ready.archiveKey ?: return LinkedInDownloadCheck.Failure("page")
         if (linkedInArchiveImported(accountId, archiveKey)) return LinkedInDownloadCheck.Imported(archiveKey, ready.partial)
         if (currentLinkedInSession() != expectedSession) return LinkedInDownloadCheck.SignIn
@@ -254,7 +261,7 @@ private suspend fun probeLinkedInArchive(
         val cookies = CookieManager.getInstance().getCookie(url.toString())
         if (cookies == null || linkedInSession(cookies) != expectedSession) return LinkedInDownloadCheck.SignIn
         observeProviderArchive(accountId, archiveKey, "ready", ready.requestTime)
-        onDownload()
+        onDownload(ready.partial)
         downloadLinkedInArchive(context, accountId, archiveKey, url, cookies, download.agent, ready.partial)
         return LinkedInDownloadCheck.Imported(archiveKey, ready.partial)
     } catch (failure: ReadyArchiveFailure) {

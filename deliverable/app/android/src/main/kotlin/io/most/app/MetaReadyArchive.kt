@@ -26,6 +26,9 @@ internal data class MetaReadyEvidence(
 
 private fun String.readyLine() = replace(Regex("[\\s\\u00a0]+"), " ").trim()
 
+internal fun containsMetaReadyDownloads(page: PageSnapshot): Boolean =
+    page.text.lineSequence().any { it.readyLine() == "Available downloads" }
+
 internal fun metaReadyKey(guide: AccountExportGuide, accountName: String, date: String): String =
     linkedInArchiveKey("${guide.network}\n${accountName.readyLine()}\nExport to Device · Once · JSON\n$date")
 

@@ -200,6 +200,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 else if (metaScope != null) check(MetaMonthlyExports.accept(applicationContext, accountId, guide, accountName, metaScope, page))
                 else AndroidCore.call("directory.accept_export", buildJsonObject { put("account_id", accountId) })
             },
+            saveConnection = { page ->
+                check(accountId.isNotBlank())
+                if (guide == AccountExportGuide.LinkedIn)
+                    acceptLinkedInExport(context = applicationContext, accountId = accountId,
+                        userAgent = web.settings.userAgentString, connectedOnly = true)
+                else check(MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page, connectedOnly = true))
+            },
             canReconnect = {
                 guide != AccountExportGuide.LinkedIn && accountId.isNotBlank() &&
                     MetaMonthlyExports.hasSchedule(applicationContext, accountId, guide) &&
@@ -290,8 +297,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 if (canContinueDownload) {
                                     TextButton(onClick = { followDownload(explicitContinue = true) }) { Text("Continue download") }
                                 } else if (pickup == null) when (run.phase) {
-                                    ExportRunPhase.Ready -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
-                                        onClick = { includeAllInformation = false; confirmingOption = true }) { Text("Request export") }
+                                    ExportRunPhase.Ready -> {
+                                        TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                            onClick = run::checkConnectedAccount) { Text("Check status") }
+                                        TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                            onClick = { includeAllInformation = false; confirmingOption = true }) { Text("Request export") }
+                                    }
                                     ExportRunPhase.Running -> TextButton(onClick = run::stop) { Text("Stop") }
                                     ExportRunPhase.Accept -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
                                         onClick = run::accept) { Text("Continue import") }

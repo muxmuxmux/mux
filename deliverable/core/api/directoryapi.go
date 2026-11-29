@@ -393,17 +393,22 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 
 	case "directory.accept_export", "directory.set_export_state":
 		p, err := parse[struct {
-			AccountID  string                `json:"account_id"`
-			State      store.FileExportState `json:"state"`
-			ArchiveKey string                `json:"archive_key"`
-			Detail     string                `json:"detail"`
+			AccountID     string                `json:"account_id"`
+			State         store.FileExportState `json:"state"`
+			ArchiveKey    string                `json:"archive_key"`
+			Detail        string                `json:"detail"`
+			ConnectedOnly bool                  `json:"connected_only"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		var status store.FileImportStatus
 		if method == "directory.accept_export" {
-			status, err = c.Store.AcceptFileExport(c.ctx, p.AccountID)
+			if p.ConnectedOnly {
+				status, err = c.Store.ConnectFileExport(c.ctx, p.AccountID)
+			} else {
+				status, err = c.Store.AcceptFileExport(c.ctx, p.AccountID)
+			}
 		} else {
 			status, err = c.Store.SetFileExportProgress(c.ctx, p.AccountID, p.State, p.ArchiveKey, p.Detail)
 		}

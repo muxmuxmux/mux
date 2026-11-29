@@ -28,6 +28,7 @@ internal class AccountExportRun(
     private val scope: CoroutineScope,
     private val claimRequest: suspend (String) -> Boolean,
     private val saveAcceptance: suspend (PageSnapshot, Boolean?) -> Unit,
+    private val saveConnection: suspend (PageSnapshot) -> Unit,
     private val canReconnect: () -> Boolean,
     private val saveReconnect: suspend () -> Unit,
     private val onAccepted: () -> Unit,
@@ -87,6 +88,31 @@ internal class AccountExportRun(
                 } catch (_: Exception) {
                     phase = ExportRunPhase.Accept
                     status = "Couldn’t save export setup. Try again."
+                }
+            }
+        }
+    }
+
+    fun checkConnectedAccount() {
+        if (!canReadPage() || phase != ExportRunPhase.Ready) return
+        run++
+        phase = ExportRunPhase.Saving
+        status = "Verifying your provider account…"
+        snapshot { page ->
+            if (page == null || providerStep(page) !is GuidedExportStep.Click) {
+                review("The provider’s export status changed. Check the page again.")
+                observe()
+                return@snapshot
+            }
+            scope.launch {
+                try {
+                    saveConnection(page)
+                    onAccepted()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    phase = ExportRunPhase.Ready
+                    status = "Mux couldn’t verify the signed-in provider account."
                 }
             }
         }
@@ -159,7 +185,7 @@ internal class AccountExportRun(
                         review("Waiting for the provider to confirm the request.")
                     } else {
                         if (phase != ExportRunPhase.Ready) phase = ExportRunPhase.Ready
-                        if (!status.startsWith("Automation stopped")) status = "Ready to automate"
+                        if (!status.startsWith("Automation stopped")) status = "The provider offers a new export request."
                     }
                 }
             }
@@ -171,6 +197,8 @@ internal class AccountExportRun(
         if (guide == AccountExportGuide.LinkedIn) linkedInStep(page)
         else if (metaReadyArchive(guide, accountName, page) != null)
             GuidedExportStep.AwaitArchive("This export is ready. Confirm the account to import it.")
+        else if (containsMetaReadyDownloads(page))
+            GuidedExportStep.Review("A ready export is shown, but Mux couldn’t verify it for this account.")
         else metaGuidedExportStep(guide, accountName, page, allowAllInformation)
 
     private fun linkedInStep(page: PageSnapshot): GuidedExportStep {

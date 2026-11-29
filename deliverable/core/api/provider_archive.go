@@ -86,7 +86,7 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		return nil, err
 	}
 	status, err := c.Store.FileImportStatus(c.ctx, store.FileImportAccountID(p.AccountID))
-	if err != nil || (status.ExportState != store.FileExportWaiting && status.ExportState != store.FileExportComplete) {
+	if err != nil || status.ExportState == "" {
 		return nil, errors.New("Accept export setup for this account first")
 	}
 	u, ok := exports.HTTPS(p.URL)

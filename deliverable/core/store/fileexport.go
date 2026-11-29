@@ -11,6 +11,7 @@ type FileExportState string
 
 const (
 	FileExportWaiting        FileExportState = "waiting"
+	FileExportConnected      FileExportState = "connected"
 	FileExportComplete       FileExportState = "complete"
 	FileExportSignIn         FileExportState = "sign_in"
 	FileExportError          FileExportState = "error"
@@ -36,6 +37,10 @@ type FileExportAccount struct {
 // AcceptFileExport saves the user's final acceptance for the exact connected account.
 func (s *Store) AcceptFileExport(ctx context.Context, owner string) (FileImportStatus, error) {
 	return s.setFileExportState(ctx, owner, FileExportWaiting, "", "", true)
+}
+
+func (s *Store) ConnectFileExport(ctx context.Context, owner string) (FileImportStatus, error) {
+	return s.setFileExportState(ctx, owner, FileExportConnected, "", "", true)
 }
 
 // SetFileExportState records progress or a recovery issue without accepting a setup.
@@ -76,6 +81,11 @@ func (s *Store) setFileExportState(ctx context.Context, owner string, state File
 	status.ExportDetail = detail
 	status.ExportArchiveKey = ""
 	switch state {
+	case FileExportConnected:
+		if !accept || status.ExportState != "" {
+			return previous, nil
+		}
+		status.ExportState, status.ExportIssue = state, ""
 	case FileExportSignIn, FileExportError:
 		status.ExportIssue = state
 	case FileExportReauthRequired:
@@ -120,15 +130,17 @@ func (s *Store) setFileExportState(ctx context.Context, owner string, state File
 type LinkedInExportPickup struct {
 	AccountID string `json:"account_id"`
 	Waiting   bool   `json:"waiting"`
+	Completed bool   `json:"completed"`
 }
 
 // LinkedInExportPickups includes an accepted setup even when its first export
 // finished or a previous attempt reported an issue.
 func (s *Store) LinkedInExportPickups(ctx context.Context) ([]LinkedInExportPickup, error) {
-	rows, err := s.queryer().QueryContext(ctx, `SELECT a.id, json_extract(f.value, '$.export_state') = 'waiting'
+	rows, err := s.queryer().QueryContext(ctx, `SELECT a.id, json_extract(f.value, '$.export_state') = 'waiting',
+			json_extract(f.value, '$.export_state') = 'complete'
 		FROM most_account a JOIN most_source_state f ON f.account_id = 'file-import/' || a.id
 		WHERE a.network = 'linkedin' AND f.key = 'file_import'
-		  AND json_extract(f.value, '$.export_state') IN ('waiting', 'complete') ORDER BY a.id`)
+		  AND json_extract(f.value, '$.export_state') IN ('connected','waiting', 'complete') ORDER BY a.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +148,7 @@ func (s *Store) LinkedInExportPickups(ctx context.Context) ([]LinkedInExportPick
 	out := []LinkedInExportPickup{}
 	for rows.Next() {
 		var pickup LinkedInExportPickup
-		if err = rows.Scan(&pickup.AccountID, &pickup.Waiting); err != nil {
+		if err = rows.Scan(&pickup.AccountID, &pickup.Waiting, &pickup.Completed); err != nil {
 			return nil, err
 		}
 		out = append(out, pickup)

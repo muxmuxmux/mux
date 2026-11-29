@@ -61,6 +61,7 @@ internal data class FileImportStatus(
         folderIssue == "access" -> "Check export folder access"
         folderIssue == "unreadable" -> "Couldn't read the export file"
         exportState == "waiting" -> "Waiting for export"
+        exportState == "connected" -> "Provider account verified. Check for ready exports."
         else -> null
     }
 
