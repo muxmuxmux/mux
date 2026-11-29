@@ -176,8 +176,8 @@ private final class Host {
             }
         }
         guard bound == 0 else { throw HostError.system("bind", errno) }
-        guard let data = callABI(config, most_init),
-              let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let response = callABI(config, most_init),
+              let result = try JSONSerialization.jsonObject(with: response) as? [String: Any],
               result["ok"] as? Bool == true else { throw HostError.badResponse }
         if (!synthetic || notificationProbe == "notifications"), Bundle.main.bundleIdentifier == "io.most.desktop" {
             notificationCenter = muxNotificationCenter(notifications)
