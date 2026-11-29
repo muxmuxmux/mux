@@ -91,7 +91,13 @@ func newSignal(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}
-	return connector, nil
+	return &signalConnector{SignalConnector: connector}, nil
+}
+
+type signalConnector struct{ *signal.SignalConnector }
+
+func (c *signalConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
+	return explicitReadCapabilities(c.SignalConnector.GetCapabilities())
 }
 
 func adjustSignalStep(step *bridgev2.LoginStep) {

@@ -513,17 +513,13 @@ func (c *Core) notificationReplies(ctx context.Context, conv *store.Conversation
 	c.log.Debug().Int("count", len(texts)).Dur("took", time.Since(start)).Msg("Reply suggestions for a notification")
 }
 
-// replyNote says what replying from a notification reveals in Incognito or Manual mode, or "".
-// The Reply action marks the chat read after sending, as the user's own Mark read.
+// replyNote labels the read action released by a confirmed post while in Incognito.
 func (c *Core) replyNote(conv *store.Conversation) string {
-	switch c.chatMode(conv) {
-	case ModeManual:
+	if !store.IncognitoEligible(conv) || c.receiptsDisabled() || c.chatMode(conv) != ModeNever {
+		return ""
+	}
+	if f, err := c.features(conv.ID); err == nil && f.ReadReceipts {
 		return "sends a read receipt"
-	case ModeNever:
-		switch conv.Network {
-		case "whatsapp", "signal", "instagram":
-			return "marks read on " + networkDisplayName(conv.Network)
-		}
 	}
 	return ""
 }

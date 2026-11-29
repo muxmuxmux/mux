@@ -526,15 +526,18 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - edit the user's own message;
 - delete the user's own message for everyone;
 - mark a conversation read locally. With Incognito receipt suppression active, keep a covered
-  incoming receipt for that conversation on this device;
+  incoming receipt for that conversation on this device. An inline notification reply can clear
+  its local notification with `after_notification_reply` while the provider confirms the post;
 - `channel.send_receipt {conversation_id}` explicitly sends the covered read receipt once. A
   confirmed new outgoing post can advance the exact conversation's earlier incoming receipts;
 - typing started and stopped follow the Incognito typing control and provider capabilities;
 - `settings.set_privacy` accepts `incognito`, `suppress_read_receipts`,
   `suppress_typing_indicators` and `receipt_banner`. Store other privacy preferences alongside
   them. `chat.set_incognito {conversation_id,show,profile_id?}` changes whether that exact chat
-  appears in the Incognito inbox. `hub.threads` with `incognito_only` filters before aggregation.
-  Scoped thread rows carry `incognito_option_ids` and `incognito_conversation_ids`. Conversation
+  appears in the Incognito inbox and publishes `chat.incognito_changed`. `hub.threads` with
+  `incognito_only` filters before aggregation.
+  Scoped thread rows carry `incognito_option_ids` and `incognito_conversation_ids`. The same
+  `incognito_only` rail filter in `search.query` searches only locally marked chats. Conversation
   features include `show_in_incognito` and `receipt_pending`;
 - delete one message for me (this device only), and forward one message to another conversation;
 - mute or unmute a conversation, mark it unread, and delete it (see

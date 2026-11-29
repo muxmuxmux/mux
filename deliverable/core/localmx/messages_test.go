@@ -103,8 +103,7 @@ func TestReadReceiptReachesConnector(t *testing.T) {
 	}
 }
 
-// TestSendReadReceiptReachesConnector covers the explicit "Send read receipt": it reaches the
-// connector before returning, for the exact message, and goes again when the chat is already read.
+// TestSendReadReceiptReachesConnector covers exact owner, target, and duplicate handling.
 func TestSendReadReceiptReachesConnector(t *testing.T) {
 	ctx := context.Background()
 	fb := startFakeBridge(t)
@@ -115,22 +114,26 @@ func TestSendReadReceiptReachesConnector(t *testing.T) {
 	if err != nil || portal == nil {
 		t.Fatal(portal, err)
 	}
-	for i := 0; i < 2; i++ {
-		if err = SendReadReceipt(ctx, portal, target, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case e := <-fb.net.events:
-			rr, ok := e.(*bridgev2.MatrixReadReceipt)
-			if !ok || rr.EventID != target || rr.ExactMessage == nil || rr.ExactMessage.ID != "m1" {
-				t.Fatalf("receipt %d: %+v", i, e)
-			}
-			if !rr.ReadUpTo.After(rr.LastRead) {
-				t.Fatalf("receipt %d: read up to %v, last read %v: a connector would skip it", i, rr.ReadUpTo, rr.LastRead)
-			}
-		default:
-			t.Fatalf("receipt %d did not reach the connector before SendReadReceipt returned", i)
-		}
+	if err = SendAccountReadReceipt(ctx, portal, nil, target); err == nil {
+		t.Fatal("a receipt selected a fallback login")
+	}
+	if err = SendAccountReadReceipt(ctx, portal, fb.login, RandomEventID()); err == nil {
+		t.Fatal("a receipt selected a fallback native event")
+	}
+	if err = SendAccountReadReceipt(ctx, portal, fb.login, target); err != nil {
+		t.Fatal(err)
+	}
+	rr := nextEvent[*bridgev2.MatrixReadReceipt](t, fb)
+	if rr.EventID != target || rr.ExactMessage == nil || rr.ExactMessage.ID != "m1" || !rr.ReadUpTo.After(rr.LastRead) {
+		t.Fatalf("receipt: %+v", rr)
+	}
+	if err = SendAccountReadReceipt(ctx, portal, fb.login, target); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case repeated := <-fb.net.events:
+		t.Fatalf("duplicated a receipt: %+v", repeated)
+	default:
 	}
 }
 

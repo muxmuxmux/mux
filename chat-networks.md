@@ -240,8 +240,7 @@ Stickers and GIFs never join an album.
 - For a link without one, `mux` can fetch the page's OpenGraph tags (`og:title`, `og:description`,
   `og:image`, `og:site_name`) on the device. This is **off by default**: fetching tells the site
   this phone's IP address and that someone received the link. A Privacy setting turns it on.
-- Even when it is on, nothing is fetched in chats whose receipt mode is Incognito or Manual, or in
-  Bitchat chats. Only `http` and `https` pages are fetched, with the app's `User-Agent`, reading at
+- Fetching stays off while Incognito is active and in Bitchat chats. Only `http` and `https` pages are fetched, with the app's `User-Agent`, reading at
   most the first 256 KB, and each result is cached on the device for a week.
 - YouTube links show a video card with the video's thumbnail; the thumbnail comes from YouTube
   (`i.ytimg.com`) only when fetching is on.
@@ -431,8 +430,8 @@ the portal and drops the live copy), or the catch-up after a reconnect.
 - A message that notifies carries the reply suggestions for its notification (see
   [suggested-replies.md](suggested-replies.md)): whether the system may add its own smart replies
   and actions (on by default), the learned suggestions that clear the confidence threshold (also
-  on by default), and the Reply action's note when replying would reveal a read in Incognito or
-  Manual mode. Suggestions are computed only then, never in the background.
+  on by default), and the Reply action's note when a successful post can release a read receipt
+  in Incognito. Suggestions are computed only for the notification.
 
 ### Profiles and notifications
 

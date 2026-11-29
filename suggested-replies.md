@@ -290,10 +290,9 @@ about ten features and compares one vector with each answered message, from an i
 - **In notifications:** the suggestions become the Reply action's choices
   (`RemoteInput.setChoices`), next to any system suggestions. Tapping one sends it, like typed text,
   then marks the chat read the way the Reply action does; once the user has replied, the choices go.
-  When the chat is in Incognito or Manual mode, the Reply action's label says what replying
-  reveals: "Reply · sends a read receipt" in Manual mode, and "Reply · marks read on WhatsApp"
-  (Signal, Instagram) in Incognito, where those networks mark a chat read whenever the user sends
-  (see [chat-networks.md](chat-networks.md#incognito)). **Show in notifications** turns it off.
+  In Incognito, **Reply · sends a read receipt** explains what a successful send can release in
+  a chat with receipt support. [Incognito](chat-networks.md#incognito) describes the receipt scope.
+  **Show in notifications** turns suggestions off.
 
 ### Shown this week
 

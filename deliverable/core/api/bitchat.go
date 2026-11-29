@@ -145,7 +145,7 @@ func (c *Core) bitchatRunLocked() error {
 	if err = c.Store.UpsertAccount(c.ctx, acc); err != nil {
 		return err
 	}
-	b.inbox = &bitchat.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
+	b.inbox = &bitchat.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c), PostConfirmed: c.postConfirmed}
 	if _, err = b.inbox.MeshConversation(c.ctx); err != nil {
 		return err
 	}
@@ -352,43 +352,50 @@ func (c *Core) sendBitchat(conv *store.Conversation, text string) (*store.Item, 
 	return last, nil
 }
 
-// bitchatMarkRead sends read receipts for a DM's messages of the last day; the caller has applied the
-// receipt policy.
-func (c *Core) bitchatMarkRead(conv *store.Conversation) {
-	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
-		return
-	}
+// bitchatMarkRead sends a DM's recent receipts no later than the covered incoming item.
+func (c *Core) bitchatMarkRead(conv *store.Conversation, through store.ReceiptPosition) error {
 	node, in := c.bitchatNode()
-	if node == nil || conv.AccountID != in.AccountID {
-		return
+	if node == nil || in == nil || conv.AccountID != in.AccountID {
+		return errors.New("Bitchat is off")
 	}
 	peer, ok := in.PeerOfConversation(conv.NativeID)
 	if !ok {
-		return
+		return errors.New("Bitchat receipts are only available in direct chats")
 	}
-	rows, err := c.Store.DB.QueryContext(c.ctx, `SELECT native_id FROM most_item WHERE conversation_id = ? AND from_me = 0
-		AND ts > ? ORDER BY ts DESC LIMIT 20`, conv.ID, time.Now().Add(-24*time.Hour).UnixMilli())
+	rows, err := c.Store.DB.QueryContext(c.ctx, `SELECT native_id FROM most_item WHERE conversation_id = ? AND account_id = ?
+		AND kind = 'message' AND from_me = 0 AND relation_type = '' AND ts > ? AND ts <= ? AND id <= ?
+		ORDER BY ts DESC, id DESC LIMIT 20`, conv.ID, conv.AccountID, time.Now().Add(-24*time.Hour).UnixMilli(), through.TS, through.ID)
 	if err != nil {
-		return
+		return err
 	}
 	defer rows.Close()
 	var ids []string
-	b := &c.bitchat
-	b.mu.Lock()
 	for rows.Next() {
 		var native string
-		if rows.Scan(&native) != nil {
-			continue
+		if err := rows.Scan(&native); err != nil {
+			return err
 		}
-		if id, ok := in.MessageIDOf(native); ok && !b.receipted[id] {
-			b.receipted[id] = true
+		if id, ok := in.MessageIDOf(native); ok {
 			ids = append(ids, id)
 		}
 	}
-	b.mu.Unlock()
-	if len(ids) > 0 {
-		node.SendReadReceipts(peer, ids)
+	if err := rows.Err(); err != nil {
+		return err
 	}
+	b := &c.bitchat
+	b.mu.Lock()
+	unsent := ids[:0]
+	for _, id := range ids {
+		if !b.receipted[id] {
+			b.receipted[id] = true
+			unsent = append(unsent, id)
+		}
+	}
+	b.mu.Unlock()
+	if len(unsent) > 0 {
+		node.SendReadReceipts(peer, unsent)
+	}
+	return nil
 }
 
 func (c *Core) bitchatFeatures(conv *store.Conversation, f *Features) {

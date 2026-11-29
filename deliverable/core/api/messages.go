@@ -38,10 +38,10 @@ type Features struct {
 	UnavailableReason string   `json:"unavailable_reason,omitempty"`
 	// NetworkName names the network in the reasons the UI shows for an action it greys out.
 	NetworkName string `json:"network_name,omitempty"`
-	// The chat's receipt policy (chat-networks.md "Incognito"): its effective mode, its own
-	// override, whether typing goes out, and whether the receipts banner shows.
+	// The chat's exact receipt state and its membership in the Incognito inbox.
 	ReceiptMode     string `json:"receipt_mode"`
-	ReceiptOverride string `json:"receipt_override,omitempty"`
+	ShowInIncognito bool   `json:"show_in_incognito"`
+	ReceiptPending  bool   `json:"receipt_pending"`
 	SendTyping      bool   `json:"send_typing"`
 	ReceiptBanner   bool   `json:"receipt_banner"`
 	// FetchLinkPreviews: the app may fetch previews for links without one (chat-networks.md).
@@ -106,25 +106,25 @@ func (c *Core) chatRoomFor(conv *store.Conversation) (*chatRoom, error) {
 	return r, nil
 }
 
-func (c *Core) hideReceiptBanner() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.settings.HideReceiptBanner
-}
-
 func (c *Core) features(convID int64) (*Features, error) {
 	f := &Features{}
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil || conv == nil {
 		return f, err
 	}
-	mode := c.chatMode(conv)
 	policy := c.receiptPolicy()
-	f.ReceiptMode, f.ReceiptOverride = string(mode), c.chatOverride(convID)
-	f.Incognito = mode != ModeNormal
-	f.SendTyping = policy.TypingAllowed(mode)
-	f.ReceiptBanner = !c.hideReceiptBanner()
-	f.FetchLinkPreviews = c.mayFetchLinkPreviews(conv, mode)
+	f.ReceiptMode = string(policy.mode(conv))
+	f.Incognito = policy.Incognito || conv.Request
+	f.SendTyping = !conv.Request && !(policy.Incognito && policy.SuppressType)
+	f.ReceiptBanner = policy.Incognito && policy.SuppressRead && policy.ShowBanner && !c.receiptsDisabled()
+	f.FetchLinkPreviews = policy.LinkPreviews && !f.Incognito && !bitchatConversation(conv)
+	if store.IncognitoEligible(conv) {
+		f.ShowInIncognito, _ = c.Store.ShowInIncognito(c.ctx, conv)
+		if f.ReceiptBanner {
+			p, _ := c.Store.WithheldReceipt(c.ctx, conv)
+			f.ReceiptPending = p.ID != 0
+		}
+	}
 	if conv.UnreadCount > 0 {
 		f.UnreadFrom = c.unreadFrom(convID)
 	}
@@ -393,38 +393,8 @@ func (c *Core) typing(convID int64, typing bool) error {
 	return nil
 }
 
-// sendReadReceipt tells the network the conversation was read up to its newest message. Callers have
-// applied the receipt policy. It is queued: a failure is only logged (the explicit tap uses
-// sendReceiptNow, which reports it).
-func (c *Core) sendReadReceipt(convID int64) error {
-	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
-		return nil
-	}
-	if c.receiptHook != nil {
-		c.receiptHook(convID)
-	}
-	latest, _, err := c.Store.LatestIncomingItem(c.ctx, convID)
-	if err != nil || latest == "" {
-		return err
-	}
-	r, err := c.chatRoom(convID)
-	if err != nil {
-		return nil // not a chat, or the network is down; the local unread count is still cleared
-	}
-	r.h.br.QueueMatrixEvent(c.ctx, localmx.ReadReceiptEvent(r.roomID, id.EventID(latest)))
-	return nil
-}
-
 func (c *Core) setIncognito(on bool) error {
-	c.mu.Lock()
-	c.settings.Incognito = on
-	err := c.saveSettings()
-	c.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	c.publish(map[string]any{"type": "settings.changed", "settings": c.settingsView()})
-	return nil
+	return c.setPrivacy(privacyParams{Incognito: &on})
 }
 
 func (c *Core) settingsView() map[string]any {

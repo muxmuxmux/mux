@@ -77,6 +77,8 @@ type Connector struct {
 	// RequestChanged, when set, is told when a conversation becomes or stops being a pending message
 	// request (requests.md). ConversationChanged follows as usual.
 	RequestChanged func(ctx context.Context, conversationID int64, request bool)
+	// PostConfirmed is notified after the first provider confirmation of a locally queued post.
+	PostConfirmed func(conversationID int64, nativeID string)
 	// InvitesAsRequests makes a room the user is only invited to a pending request until the user
 	// joins it, such as a Google Chat space invitation (requests.md). AnswerInviteEvent answers it.
 	InvitesAsRequests bool
@@ -193,13 +195,16 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 			ctx = store.WithMessageDeletion(ctx, c.BridgeID, true, false, c.deletionMediaExists)
 		}
 	}
-	convID, err := c.Store.SetItemSendStatus(ctx, string(evt.SourceEventID), statusText, errText)
+	convID, post, err := c.Store.SetItemSendStatusWithPost(ctx, string(evt.SourceEventID), statusText, errText)
 	if err != nil {
 		c.Log.Err(err).Msg("Failed to save message status")
 		return
 	}
 	if convID != 0 {
 		c.Sink.ItemChanged(ctx, convID, string(evt.SourceEventID))
+		if post && c.PostConfirmed != nil {
+			c.PostConfirmed(convID, string(evt.SourceEventID))
+		}
 	}
 }
 

@@ -303,10 +303,10 @@ no updates.
       either way. **System suggestions in notifications** turns the system's off (see
       [suggested-replies.md](suggested-replies.md#system-suggestions-android)). A choice is sent
       only when the user taps it, like typed text.
-    - In Incognito or Manual mode its label says what replying reveals: "Reply · sends a read
-      receipt" (Manual) or "Reply · marks read on WhatsApp" (Incognito, on WhatsApp, Signal and
-      Instagram).
-  - **Mark read** marks the conversation read on its network and dismisses the notification.
+    - In Incognito, the Reply action says **Reply · sends a read receipt** when the connector
+      supports receipts. The send has to succeed before this can release the earlier receipt.
+  - **Mark read** clears the local mark and dismisses the notification. Incognito receipt
+    suppression also applies to this action.
 - A notification is dismissed when the conversation is read, in `mux` or on another device.
 - **Multi-send failures** post one notification for each definite, retryable
   attempt, following the Chat or Email notification switch. A new failure after a retry can post

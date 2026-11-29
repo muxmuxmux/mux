@@ -45,7 +45,7 @@ func TestSignalRegistered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, ok := connector.(*signal.SignalConnector)
+	sc, ok := connector.(*signalConnector)
 	if !ok {
 		t.Fatalf("connector is %T", connector)
 	}
