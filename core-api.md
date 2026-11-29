@@ -195,6 +195,9 @@ It also offers the actions the hub, person view and merge screens need:
   to the same contact. The lookup neither writes an event nor sends anything.
   `calendar.workspace_default` chooses an eligible writable calendar for new events. The Android
   view reads its date ranges, search results, and event details from the phone provider.
+  `calendar.sources` accepts a timeline item ID or the exact calendar account, calendar,
+  provider event ID and occurrence start. Related activity is limited to the active profile
+  when a profile ID is supplied.
   `calendar.pending_reminders` returns unhandled alert notices after Android registers its event
   listener, and `calendar.reminder_ack` removes a handled notice.
 - Inline Calendar audience: `calendar.audience_review` takes the active profile, organizer

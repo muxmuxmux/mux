@@ -257,28 +257,21 @@ Each event item is attached to an activity (see [dedup.md](dedup.md)) with these
 - `meet_code`, for a Meet link of an event that does not repeat (a recurring event reuses its code).
 
 So the invitation email in Gmail, the calendar event and the meeting are one activity. The event
-card shows the other sources of its activity as chips ("Invite · Gmail"); tapping one opens that
-conversation.
+page shows related sources visible in the active profile as chips ("Invite · Gmail"); tapping
+one opens that conversation. Calendar and the Inbox resolve related sources against the same
+saved event occurrence.
 
 ### Event card
 
-An event item shows as an event card in the person view, a group or merged group, All activity and
-the channel view:
+The person view, group or merged group, All activity, and channel view show compact event cards.
+A card shows the title (struck through when cancelled), the date and time or **All day**, the
+calendar name and colour, and **Join** when a current meeting has a link. Occasion artwork is
+shown with the title when the event has a recognized occasion. The Inbox row keeps the event
+participant picture.
 
-- the title (struck through when cancelled), when it is ("Tomorrow 14:00–15:00", "All day"), and
-  where;
-- the calendar's colour as a small mark, with the calendar's name;
-- the organizer and up to three other saved participants as the same avatar collage used for
-  group chats. An exact, unique contact email match in the active profile can supply a saved
-  photo. Otherwise the avatar uses the participant's initials. With no saved people it shows a
-  calendar icon. A standalone event in the Inbox uses the same picture;
-- the attendees, up to three names and "+N", and the user's own RSVP as a plain line (Going, Maybe,
-  Declined, or "Not answered"); answering is done in the calendar app;
-- **Join** when it has a meeting link, the source chips of its activity, and **Open in calendar**,
-  which opens the event in the phone's calendar app.
-- Tap the event to see its full Calendar details, including participants, location, alerts and any
-  matching invitation response. If the original occurrence is still available in the active profile,
-  the same edit permissions and recurrence options apply from the Inbox.
+Tap the card to open the shared event page, including participants, location, alerts, related
+activity and any matching invitation response. Access to the original occurrence in the active
+profile determines edit permissions and recurrence options from either entry point.
 
 ### Event reminders
 
