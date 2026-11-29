@@ -528,8 +528,17 @@ fun TypingLine(names: List<String>, isGroup: Boolean) {
 fun TypingSender(api: Api, conversationId: Long, draft: String, enabled: Boolean) {
     val lastSent = remember(conversationId) { mutableLongStateOf(0L) }
     var active by remember(conversationId) { mutableStateOf(false) }
+    var previousDraft by remember(conversationId) { mutableStateOf(draft) }
     LaunchedEffect(conversationId, draft, enabled) {
-        if (!enabled || draft.isBlank()) {
+        val draftChanged = previousDraft != draft
+        previousDraft = draft
+        if (!enabled) {
+            active = false
+            lastSent.longValue = 0L
+            return@LaunchedEffect
+        }
+        if (!draftChanged) return@LaunchedEffect
+        if (draft.isBlank()) {
             if (active) {
                 active = false
                 lastSent.longValue = 0L
