@@ -2524,8 +2524,13 @@ The groups, in order, and what each page holds:
   and default history controls. The **Mux** row directly below it opens archive export, backup
   and the settings Export folder where supported. Its indented **Import from Mux** row opens
   archive restore and the settings Import folder. Both rows show the white Mux mark on its teal
-  tile in light and dark themes. Supported provider export setup
-  and import status appear in an indented row under the owning account.
+  tile in light and dark themes. LinkedIn, Facebook and Instagram each show an indented import
+  row under the exact owning account. On Android the first visit opens sign-in in the provider
+  browser. The import view shows the last successful import and the provider's dated export
+  activity. It offers one primary action for the current state, checking for ready exports
+  before requesting another. When Facebook asks for a password during download, the existing
+  export stays ready and its action returns to Facebook for confirmation. Manual files, watched
+  folders and removal are available under import options.
 - **Import:** Google Photos Takeout setup and mux archive restore. See
   [Data exports](data-exports.md).
 - **Notifications:** the [notification settings](#notification-settings) page: everything that

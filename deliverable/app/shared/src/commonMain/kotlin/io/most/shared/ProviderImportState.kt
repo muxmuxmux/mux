@@ -1,0 +1,61 @@
+package io.most.shared
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal data class ProviderArchiveEntry(
+    val key: String,
+    val state: String = "",
+    val requested: String? = null,
+    val ready: String? = null,
+    val expires: String? = null,
+    val rangeStart: String? = null,
+    val rangeEnd: String? = null,
+    val importedAt: Long = 0,
+    val people: Int = 0,
+    val messages: Int = 0,
+    val invitations: Int = 0,
+)
+
+internal enum class ProviderImportAction { SignIn, ConfirmPassword, Check, ImportReady, Request, Retry }
+
+internal fun providerImportAction(status: FileImportStatus, history: List<ProviderArchiveEntry>?): ProviderImportAction {
+    if (status.exportIssue == "reauth_required") return ProviderImportAction.ConfirmPassword
+    if (status.exportIssue == "sign_in") return ProviderImportAction.SignIn
+    val outstanding = history.orEmpty().filter { it.importedAt == 0L }
+    if (outstanding.any { it.state == "ready" }) {
+        return if (status.exportIssue == "error") ProviderImportAction.Retry else ProviderImportAction.ImportReady
+    }
+    if (status.exportIssue == "error") return ProviderImportAction.Retry
+    if (history != null && status.at == 0L && status.exportState.isBlank() && status.exportDetail.isBlank() && history.isEmpty()) {
+        return ProviderImportAction.SignIn
+    }
+    if (outstanding.isNotEmpty() && outstanding.all { it.state in setOf("expired", "unavailable") }) {
+        return ProviderImportAction.Request
+    }
+    return ProviderImportAction.Check
+}
+
+internal fun providerArchiveLabel(entry: ProviderArchiveEntry, status: FileImportStatus): String = when {
+    entry.importedAt > 0L -> "Imported"
+    entry.key.isNotBlank() && entry.key == status.exportArchiveKey && entry.state == "ready" -> when {
+        status.exportIssue == "reauth_required" -> "Ready · Waiting for password confirmation"
+        status.exportDetail == "reading" -> "Importing…"
+        else -> "Ready"
+    }
+    entry.state == "ready" -> "Ready"
+    entry.state == "pending" -> "Pending"
+    entry.state == "expired" -> "Expired"
+    else -> "Unavailable"
+}
+
+internal fun providerImportProblem(detail: String): String = when (detail) {
+    "page" -> "Couldn’t verify the provider’s export page"
+    "link" -> "The provider’s download link couldn’t be verified"
+    "download" -> "The download didn’t finish"
+    "ranges" -> "The provider couldn’t supply the requested parts of this archive"
+    "archive" -> "Couldn’t read the downloaded archive"
+    "storage" -> "Couldn’t save the import. Check available storage."
+    "expired" -> "The provider’s download expired"
+    else -> "Export import needs attention"
+}

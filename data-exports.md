@@ -105,8 +105,8 @@ Google Photos Takeout signs in through its in-app browser, confirms the account,
 export after it verifies each selection. Its export schedule and download flow are described in
 [Google Photos](google-photos.md#setup).
 
-**Start browser setup** opens the selected account's LinkedIn or Meta export settings. On Android,
-the in-app browser keeps the provider page visible below a compact toolbar. **Options** opens the
+On Android, opening a new LinkedIn or Meta import shows the selected provider's sign-in page.
+The in-app browser keeps the provider page visible below a compact toolbar. **Options** opens the
 setup guide or regular browser. After sign-in, mux can open **Export your information** when that
 entry is uniquely visible on the expected Meta **Your information and permissions** page and
 there is no dialog already open. The toolbar reports when the browser is waiting for sign-in.
@@ -128,8 +128,9 @@ attempt before submission and advances the date only after it verifies the provi
 If the session expires or the account changes, setup asks the user to sign in again. If the
 provider cannot verify the range or receipt, the account shows that the export needs attention.
 A selected category has to match the saved scope. If Meta opens a broader scope by default,
-a narrower recurring setup needs review. When the archive is ready, open the provider's Download
-flow and complete any password check there, then choose the appropriate archive type in mux.
+a narrower recurring setup needs review. A ready archive stays visible while Facebook asks for
+password confirmation. **Continue in Facebook** reopens that export in the provider browser,
+where the user can finish the check. The completed import is recorded after verification.
 The Android browser shows progress until the provider page appears. If loading fails or the page stays blank, setup
 offers **Open in browser** and **Try again**. The user can also open the provider page in their
 regular browser at any point, including on platforms without the in-app setup.
@@ -165,9 +166,9 @@ archive can replace the previous imported directory only after the provider pars
 For a Meta monthly archive, use **Choose monthly archive**. It adds entries to the account's
 existing import and preserves people and relationships absent from the smaller date range. Mux
 skips files already checked and copies older than the last successful import. A separate folder is
-required for each account. **Choose file**, at the top of the import panel, imports a file
-immediately. **Check folder** shows whether a new export was found and retries a previously unreadable
-export. **Stop watching** stops future folder imports. **Forget** stops the watcher as well.
+required for each account. **Import options** exposes the file picker, watched folder controls,
+and **Forget**. **Check folder** shows whether a new export was found and retries a previously
+unreadable export. **Stop watching** stops future folder imports. **Forget** stops the watcher as well.
 
 The [export survey](plan/data-exports.md#2-what-each-provider-exports) records potential sources
 and their verification gaps.
