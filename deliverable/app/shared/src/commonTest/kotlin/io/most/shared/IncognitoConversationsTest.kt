@@ -64,6 +64,28 @@ class IncognitoConversationsTest {
     }
 
     @Test
+    fun incognitoSearchKeepsTheRailAndProfileScopeAndDisablesLiveLookup() = runTest {
+        val core = RecordingCore()
+        val api = Api(core)
+        val rail = HubFilter(networks = listOf("signal"), accountIds = listOf("signal:work"))
+        api.searchQuery("Alice", "hub", profileId = "work", rail = rail.copy(incognitoOnly = true))
+        api.searchQuery("Alice", "hub", profileId = "work", rail = rail)
+
+        val (method, params) = core.calls.first()
+        assertEquals("search.query", method)
+        assertEquals(JsonPrimitive("work"), params["profile_id"])
+        assertEquals(JsonPrimitive(false), params["live"])
+        assertEquals(buildJsonObject {
+            put("networks", strings(listOf("signal")))
+            put("account_ids", strings(listOf("signal:work")))
+            put("incognito_only", true)
+        }, params["rail"])
+        assertEquals(JsonPrimitive(true), core.calls.last().second["live"])
+        assertEquals(railJson(rail), core.calls.last().second["rail"])
+        assertFalse(rail.copy(incognitoOnly = true).canBrowseContacts())
+    }
+
+    @Test
     fun switchesSaveOnlyTheirOwnSettingAndIgnoreLegacyModes() = runTest {
         val core = RecordingCore()
         val api = Api(core)
@@ -89,7 +111,11 @@ class IncognitoConversationsTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         override suspend fun call(method: String, params: JsonObject): JsonElement {
             calls += method to params
-            return if (method == "hub.threads") JsonArray(emptyList()) else JsonNull
+            return when (method) {
+                "hub.threads" -> JsonArray(emptyList())
+                "search.query" -> JsonObject(emptyMap())
+                else -> JsonNull
+            }
         }
     }
 }

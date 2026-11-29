@@ -160,7 +160,8 @@ fun HubScreen(
     val query = session.query
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
-    val searchScope = railSearchFilter(channel)
+    val railSearchScope = railSearchFilter(channel)
+    val searchScope = if (incognitoView) (railSearchScope ?: HubFilter()).copy(incognitoOnly = true) else railSearchScope
     val effectiveFilter = (channel?.apply(filter) ?: filter).copy(incognitoOnly = incognitoView)
     val showPins = effectiveFilter.networks.isEmpty()
     val blastGroups = rememberBlastGroups(api)
@@ -299,6 +300,14 @@ fun HubScreen(
         }
     }
     val chatActions = rememberChatActions(api) { refresh.trySend(Unit) }
+    fun openIncognitoChat(thread: Thread) {
+        chatActions.chooseIncognitoChat(incognitoTargets(thread, show = false), "Open Incognito chat", profileId) { id ->
+            act {
+                val chat = api.conversation(id, profileId) ?: throw CoreError("This chat is unavailable")
+                if (currentSearchProfile == profileId) onOpenConversation(chat)
+            }
+        }
+    }
 
     // Search and filters stay hidden until the user pulls the list down or asks for search (views.md).
     val search = chrome.search
@@ -642,7 +651,7 @@ fun HubScreen(
                 session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
                     if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
-                        val destinations = if (channel == null && filter == HubFilter() && session.type == null &&
+                        val destinations = if (!incognitoView && channel == null && filter == HubFilter() && session.type == null &&
                             onOpenSearchDestination != null
                         ) {
                             val memberships = profiles?.custom.orEmpty().takeIf { profiles?.loaded != false }
@@ -661,10 +670,13 @@ fun HubScreen(
                                     onOpenSearchDestination?.invoke(target)
                                 }
                             },
-                            onOpenThread = { onOpenThread(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },
+                            onOpenThread = {
+                                if (incognitoView) openIncognitoChat(it)
+                                else onOpenThread(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty())
+                            },
                             onOpenPerson = onOpenPerson,
                             onOpenContactChat = { id ->
-                                scope.launch {
+                                if (incognitoView) onOpenProfile(id) else scope.launch {
                                     val target = try {
                                         val person = api.person(id, profileId.orEmpty())
                                         if (person.channels.isNotEmpty() || person.newChats.any { it.canUseComposer(accounts) }) {
@@ -692,7 +704,10 @@ fun HubScreen(
                                 }
                             },
                             onOpenConversation = onOpenConversation,
-                            onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } })
+                            onOpenChannel = { id, _ -> scope.launch {
+                                val chat = api.conversation(id, profileId.takeIf { incognitoView })
+                                if (chat != null && currentSearchProfile == profileId) onOpenConversation(chat)
+                            } })
                     }
                 }
                 // The Requests filter shows the pending requests in place of the threads (requests.md).
@@ -719,14 +734,8 @@ fun HubScreen(
                     fun openRow(thread: Thread) {
                         // Opening a thread whose reminder came due clears its mark (views.md).
                         if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
-                        if (incognitoView) {
-                            chatActions.chooseIncognitoChat(incognitoTargets(thread, show = false), "Open Incognito chat", profileId) { id ->
-                                act {
-                                    val chat = api.conversation(id, profileId) ?: throw CoreError("This chat is unavailable")
-                                    onOpenConversation(chat)
-                                }
-                            }
-                        } else onOpenThread(thread, scopeOf(thread), effectiveFilter.accountIds)
+                        if (incognitoView) openIncognitoChat(thread)
+                        else onOpenThread(thread, scopeOf(thread), effectiveFilter.accountIds)
                     }
                     fun movePin(thread: Thread, delta: Int) {
                         val i = pinnedIds.indexOf(thread.id)
