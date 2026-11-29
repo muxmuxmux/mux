@@ -8,8 +8,11 @@ recent successful import remains visible after its link expires. Only timestamps
 ranges shown by the provider appear as provider dates. Import times and totals come from the
 last verified local import. When the provider offers a new request and there is no ready or
 pending archive, the user can review requesting a new export in the provider's page.
-Sign-in and download problems stay with the account. Earlier standalone imports and recovery
-controls remain available separately from the normal flow.
+Sign-in and download problems stay with the account. **Open in-app browser** shows the provider
+page again from import activity. If **Check status** cannot find a verified browser session, Mux
+opens that provider page so the user can sign in. If launching fails, the import activity shows
+an error and a retry action. The activity remains open when the user returns from the browser.
+Earlier standalone imports and recovery controls remain available separately from the normal flow.
 
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
 can save a portable mux archive or manage the device’s settings **Export folder**.
