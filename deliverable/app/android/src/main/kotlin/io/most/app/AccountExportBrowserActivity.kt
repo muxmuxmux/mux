@@ -410,6 +410,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 if (pickup == null) openGuide()
                                 else {
                                     pageLoad = PageLoad.Ready
+                                    web.evaluateJavascript(installDownloadObserver(), null)
                                     followDownload()
                                 }
                             } } }, modifier = Modifier.fillMaxSize())
