@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"most/core/sources/devicecalendar"
+	"most/core/store"
 )
 
 // The phone calendar through the API: a sync, the calendar settings, and event reminders that are
@@ -105,3 +106,15 @@ func countType(evts []map[string]any, typ string) int {
 }
 
 func itoa64(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+func TestCalendarParticipantChatsRejectInactiveProfile(t *testing.T) {
+	c, _ := newBareCore(t)
+	payload := map[string]any{"profile_id": store.EverythingProfile, "emails": []string{"fixture@example.com"}}
+	if callErr(c, "calendar.participant_chats", payload) == "" {
+		t.Fatal("requested profile bypassed active profile")
+	}
+	payload["profile_id"] = store.GlobalProfile
+	if raw := call(t, c, "calendar.participant_chats", payload); string(raw) != "{}" {
+		t.Fatalf("unmatched addresses should return an empty object: %s", raw)
+	}
+}

@@ -84,10 +84,11 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - Chat and contact timelines show a compact card with the same title, occurrence time and
   calendar marker. It opens the full event details page. Birthday, anniversary and travel events
   with a known occasion use bundled Mux artwork in the page and a thumbnail in the card.
-- People have an avatar or initials and show
-  their role and response when available. An exact, unique address match in the active profile opens
-  that person's profile. Other rows show the participant's address with **Copy email**. A location
-  can open the device's Maps app on tap. Joining an online meeting is a separate action.
+- People have an avatar or initials and show their role and response when available. A participant
+  opens the existing merged chat when their verified email uniquely matches a person with a chat in
+  the active profile. Other participants have no chat action. **Copy email** remains available when
+  an unmatched participant has a valid address. **Back** returns to the same event occurrence. A location can open the device's Maps app on tap. Joining an online meeting is a
+  separate action.
 - For a recurring event the editor identifies whether it changes **This event** or the
   **Entire series**. A separated occurrence keeps its original recurrence link. An entire series
   edit changes details, guests or alerts without shifting the schedule. **Open in calendar** hands

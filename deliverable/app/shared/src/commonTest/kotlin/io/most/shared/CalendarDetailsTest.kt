@@ -16,12 +16,14 @@ class CalendarDetailsTest {
     }
 
     @Test
-    fun profileNavigationRequiresOneExactAddressMatchAmongScopedPeople() {
-        val alice = PersonSummary(1, "Alice", identities = listOf(IdentityInfo(10, emails = listOf("ALICE@example.com"))))
-        val similar = PersonSummary(2, "Alice B", identities = listOf(IdentityInfo(20, emails = listOf("aliceb@example.com"))))
-        assertEquals(alice, calendarExactContact("alice@example.com", listOf(alice, similar)))
-        assertNull(calendarExactContact("alice@example.com", listOf(similar)))
-        assertNull(calendarExactContact("alice@example.com", listOf(alice, alice.copy(id = 3))))
+    fun participantChatBackKeepsTheExactOccurrence() {
+        val detail = Screen.CalendarEventDetails("fixture-profile", CalendarEventReference.Occurrence(
+            CalendarOccurrence("repeating-event", "calendar", 1000L, 2000L), "fixture-account", "UTC",
+        ))
+        val stack = BackStack(Screen.Hub, detail)
+        stack.push(Screen.Person(42))
+        assertTrue(stack.pop())
+        assertEquals(detail, stack.top.screen)
     }
 
     @Test
