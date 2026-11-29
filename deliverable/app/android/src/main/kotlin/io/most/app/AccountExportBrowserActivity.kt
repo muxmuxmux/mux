@@ -334,7 +334,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         else "Sign in below with the same provider account as $accountName in Mux."
                     Column(Modifier.safeDrawingPadding().imePadding()) {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${guide.provider} export", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                            val title = if (mode == AccountExportMode.Request) "${guide.provider} export request" else "${guide.provider} import"
+                            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!typing && pageLoad != PageLoad.Failed) Box {
                                 TextButton(onClick = { menuOpen = true }) { Text("Options") }

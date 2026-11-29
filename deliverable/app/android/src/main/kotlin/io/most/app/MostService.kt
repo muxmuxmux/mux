@@ -201,11 +201,13 @@ class MostService : Service() {
                 }
             }
             scope.launch {
+                var periodic = false
                 while (true) {
                     AccountExportFolders.scan(this@MostService, AndroidCore)
                     LinkedInDeferredExports.scan(this@MostService)
-                    MetaMonthlyExports.scan(this@MostService, allowMonthlyRequest = true)
+                    MetaMonthlyExports.scan(this@MostService, allowMonthlyRequest = periodic)
                     kotlinx.coroutines.delay(AccountExportFolders.PeriodMs)
+                    periodic = true
                 }
             }
             // Quick Share arrivals scan on change, at start and every 15 minutes (nearby-share.md).
