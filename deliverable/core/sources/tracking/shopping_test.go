@@ -197,3 +197,31 @@ func TestCrossBorderParcelJoinsItsOrder(t *testing.T) {
 		t.Fatalf("its parcel: %+v", oc.Legs)
 	}
 }
+
+func TestIKEANoticePersistsItsDeliveryWindowOnTheOrder(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	const from = "orders@notice.ikea.com"
+	const subject = "Your IKEA order 804661523"
+	const prefix = "Your order details\nOrder number: 804661523\n\nEstimated delivery date:\n"
+	f.email(f.now, from, "IKEA", subject, prefix+"Friday, December 11, 2026\n10:15-14:30", "", dmarc("notice.ikea.com"))
+	f.email(f.now.Add(time.Hour), from, "IKEA", "Invoice for your order", "Order number: 804661523\nThank you for your purchase.", "", dmarc("notice.ikea.com"))
+	f.email(f.now.Add(2*time.Hour), from, "IKEA", subject, prefix+"Saturday, December 12, 2026\n11:00-19:00", "",
+		"mx.google.com; dmarc=fail header.from=notice.ikea.com")
+	f.scan()
+	orders := f.orders()
+	if len(orders) != 1 || len(f.all()) != 0 || orders[0].status != trk.StageOrdered {
+		t.Fatalf("wanted one placed order and no parcel: %+v", orders)
+	}
+	card, err := f.e.Card(ctx, orders[0].conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range card.Rows {
+		if row.Label == "Expected delivery" && row.Value == "Fri 11 Dec · 10:15–14:30" {
+			return
+		}
+	}
+	t.Fatalf("trusted delivery window missing: %+v", card.Rows)
+}
