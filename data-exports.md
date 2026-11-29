@@ -6,8 +6,11 @@ is confirmed, **Check status** reconciles the provider's visible exports with th
 import history. A ready archive can import automatically. A pending archive waits and a
 recent successful import remains visible after its link expires. Only timestamps and date
 ranges shown by the provider appear as provider dates. Import times and totals come from the
-last verified local import. When the provider offers a new request and there is no ready or
-pending archive, the user can review requesting a new export in the provider's page.
+last verified local import. **Continue import**, **Check status**, and **Retry** can check or
+resume an existing archive. They leave archive creation to a separate **Request new export**
+action and its confirmation. Only the periodic job can submit a previously enabled and due
+monthly request. A first-use or reopened browser that loses a ready page asks to check the
+provider again without switching to the request workflow.
 Sign-in and download problems stay with the account. The status distinguishes a missing
 download handoff from a rejected destination. Re-verifying a browser session clears the
 previous recoverable issue while preserving a pending request or completed import.
