@@ -107,6 +107,8 @@ class ProviderArchiveInstrumentation : Instrumentation() {
         onMain { AndroidCore.ensureStarted(targetContext) }
         require(archiveHistory().none { it.long("imported_at") > 0L })
         require(collections().isEmpty())
+        // Fixture modes reuse URLs; cached errors from another mode are unrelated evidence.
+        onMain { WebView(targetContext).apply { clearCache(true); destroy() } }
         checkpoint = "provider-ready"
         val intent = Intent(targetContext, AccountExportBrowserActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
