@@ -136,10 +136,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
         android.util.Log.i("MuxProviderExport", "${guide.network} browser opened")
         val policy = exportPolicy(guide)
         val gestureToken = "mux-archive-" + UUID.randomUUID()
+        val partGestureToken = "$gestureToken-parts"
         installDownloadObserver = {
             if (policy.acceptsSetup(web.url.orEmpty())) {
                 val label = if (guide == AccountExportGuide.LinkedIn) "Download archive" else "Download"
-                ExportBrowser.manualArchiveGestureScript(policy, label, gestureToken)
+                ExportBrowser.manualArchiveGestureScript(policy, label, gestureToken) + ";" +
+                    if (guide == AccountExportGuide.LinkedIn) "true" else
+                        MetaArchiveParts.manualGestureScript(policy, accountName, partGestureToken)
             } else "true"
         }
         val mode = AccountExportMode.entries.firstOrNull { it.name == intent.getStringExtra(MODE) } ?: AccountExportMode.Check
@@ -218,17 +221,31 @@ class AccountExportBrowserActivity : ComponentActivity() {
 
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
                     if (request.isForMainFrame) failLoad("The provider page couldn’t load.")
+                    else if (guide == AccountExportGuide.LinkedIn && downloadSelected && request.method == "GET") {
+                        linkedInArchiveHttpIssue(request.url.toString(), error.statusCode)?.let {
+                            visibleDownloads.trySend(ArchiveDownloadSignal("", "", it))
+                        }
+                    }
                 }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onJsPrompt(
                     view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult,
                 ): Boolean {
-                    if (message != gestureToken) {
+                    if (message != gestureToken && message != partGestureToken) {
                         result.cancel()
                         return true
                     }
                     result.confirm("")
+                    if (message == partGestureToken) {
+                        if (accountId.isNotBlank() && canReadProviderPage() && url == view.url &&
+                            policy.acceptsSetup(url) && defaultValue != null && defaultValue.length <= 100_000 &&
+                            MetaReadyPickup.manualPart(view, defaultValue)) {
+                            downloadSelected = true
+                            exportRun?.continueImport()
+                        }
+                        return true
+                    }
                     if (pendingConfirmation != null || accountId.isBlank() || !canReadProviderPage() ||
                         url != view.url || !policy.acceptsSetup(url) || defaultValue == null || defaultValue.length > 100_000) return true
                     val page = runCatching { MostJson.decodeFromString(PageSnapshot.serializer(), defaultValue) }.getOrNull()
@@ -267,6 +284,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             foregroundProgress = it
                         }
                     } else {
+                        if (MetaReadyPickup.hasBoundCollection(web)) {
+                            MetaReadyPickup.resumeVisible(web) { foregroundProgress = it }
+                            MetaReadyPickup.boundOperation(web)?.let {
+                                MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, it)
+                            }
+                            return@AccountExportRun
+                        }
                         if (ready == null) throw ReadyArchiveFailure("page")
                         if (!MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page, connectedOnly = true)) {
                             throw ReadyArchiveFailure("account")
@@ -306,6 +330,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             saveReconnect = { check(MetaMonthlyExports.reconnect(applicationContext, accountId, guide)) },
             onAccepted = { acceptedSetup = true; finish() },
             onImported = ::finish,
+            canResumeImport = { guide != AccountExportGuide.LinkedIn && MetaReadyPickup.hasBoundCollection(web) },
         )
         exportRun = run
         lifecycleScope.launch {
@@ -563,6 +588,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         if (metaSetupOpen) MetaMonthlyExports.setupClosed()
         if (linkedInSetupOpen) LinkedInDeferredExports.setupClosed()
         visibleDownloads.close()
+        if (::web.isInitialized) MetaReadyPickup.release(web)
         resumedArchive?.download?.close()
         if (::web.isInitialized) {
             (web.parent as? ViewGroup)?.removeView(web)

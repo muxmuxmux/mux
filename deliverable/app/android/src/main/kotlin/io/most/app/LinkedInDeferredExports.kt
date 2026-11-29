@@ -181,7 +181,7 @@ private sealed interface LinkedInDownloadCheck {
     data class Imported(val archiveKey: String, val partial: Boolean) : LinkedInDownloadCheck
 }
 
-private data class LinkedInDownloadResponse(val url: String, val agent: String)
+private data class LinkedInDownloadResponse(val url: String, val agent: String, val issue: String? = null)
 
 
 internal suspend fun importLinkedInReadyInBrowser(
@@ -213,6 +213,7 @@ internal suspend fun importLinkedInReadyInBrowser(
         }
         downloads.receive()
     } ?: throw ReadyArchiveFailure("link_timeout")
+    download.issue?.let { throw ReadyArchiveFailure(it) }
     val url = verifiedLinkedInDownloadUrl(download.url, page.url) ?: throw ReadyArchiveFailure("link_origin")
     val cookies = CookieManager.getInstance().getCookie(url.toString())
     if (linkedInSession(cookies) != session || cookies == null) throw ReadyArchiveFailure("sign_in")
@@ -261,6 +262,10 @@ private suspend fun probeLinkedInArchive(
                 if (request.isForMainFrame) {
                     pageFailed = true
                     transportFailed = error.statusCode >= 500
+                } else if (request.method == "GET") {
+                    linkedInArchiveHttpIssue(request.url.toString(), error.statusCode)?.let {
+                        response.trySend(LinkedInDownloadResponse("", "", it))
+                    }
                 }
             }
         }
@@ -310,6 +315,7 @@ private suspend fun probeLinkedInArchive(
         android.util.Log.i("MuxProviderExport", "linkedin ready download selected")
         val download = withTimeoutOrNull(PROBE_TIMEOUT_MS) { response.receive() }
             ?: return LinkedInDownloadCheck.Failure(if (downloadDestinationRejected) "link_origin" else "link_timeout")
+        download.issue?.let { return LinkedInDownloadCheck.Failure(it) }
         android.util.Log.i("MuxProviderExport", "linkedin browser reported download")
         val url = verifiedLinkedInDownloadUrl(download.url, page.url) ?: return LinkedInDownloadCheck.Failure("link_origin")
         val cookies = CookieManager.getInstance().getCookie(url.toString())
