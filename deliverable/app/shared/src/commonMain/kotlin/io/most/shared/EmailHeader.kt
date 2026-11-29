@@ -30,6 +30,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -41,7 +42,14 @@ internal data class EmailHeaderContact(val personId: Long, val name: String, val
 internal data class EmailDisplay(
     val bcc: List<EmailAddress> = emptyList(),
     val contacts: Map<String, EmailHeaderContact> = emptyMap(),
+    @SerialName("export_import") val exportImport: EmailExportImport? = null,
 )
+
+internal suspend fun Api.emailDisplay(itemId: Long, profileId: String): EmailDisplay =
+    client.request("email.display", buildJsonObject {
+        put("item_id", itemId)
+        put("profile_id", profileId)
+    })
 
 internal fun EmailAddress.displayAddress(): String = when {
     name.isBlank() -> addr
@@ -69,10 +77,7 @@ internal fun rememberEmailDisplay(api: Api, item: Item): EmailDisplay {
             if (profileId != null && !item.redacted) {
                 suspend fun load() {
                     value = try {
-                        api.client.request("email.display", buildJsonObject {
-                            put("item_id", item.id)
-                            put("profile_id", profileId)
-                        })
+                        api.emailDisplay(item.id, profileId)
                     } catch (e: Exception) {
                         e.rethrowCancellation()
                         EmailDisplay()
@@ -114,6 +119,7 @@ internal fun EmailMetadataHeader(
     subject: String,
     onReport: () -> Unit,
     onOpenContact: (Long) -> Unit = { AppNavigation.request(NavRequest.Profile(it)) },
+    onOpenExportImport: (Long) -> Unit = { AppNavigation.request(NavRequest.EmailExportImport(it)) },
 ) {
     val participants = remember(item, email, display) {
         emailHeaderAddresses(item, email, display.bcc).drop(1)
@@ -132,6 +138,9 @@ internal fun EmailMetadataHeader(
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             if (email.starred) Text("★", color = Color(0xFFE0A100), modifier = Modifier.padding(horizontal = 4.dp))
             EmailReportIconButton(onReport)
+        }
+        if (!item.fromMe && !item.redacted && display.exportImport != null) {
+            TextButton(onClick = { onOpenExportImport(item.id) }) { Text("Open import") }
         }
         if (participants.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

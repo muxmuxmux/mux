@@ -35,6 +35,20 @@ class AppNavigationTest {
     }
 
     @Test
+    fun theExportShortcutKeepsItsSourceEmailOnTheBackStack() {
+        val email = Screen.Channel(42, "Export archive")
+        val stack = BackStack(Screen.Hub, email)
+        val route: Screen = Screen.EmailExportImport(84)
+        val request = NavRequest.EmailExportImport(84)
+        applyNavRequest(stack, request)
+        applyNavRequest(stack, request)
+        assertEquals(listOf(Screen.Hub, email, route), stack.screens)
+        assertEquals(route, MostJson.decodeFromString<Screen>(MostJson.encodeToString(route)))
+        stack.pop()
+        assertEquals(email, stack.top.screen)
+    }
+
+    @Test
     fun theHubRequestReturnsToTheHub() {
         val stack = BackStack(Screen.Hub, Screen.Accounts, Screen.Channel(1, ""))
         applyNavRequest(stack, NavRequest.Hub("work"))

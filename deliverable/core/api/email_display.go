@@ -19,9 +19,10 @@ type emailHeaderContact struct {
 }
 
 type emailDisplay struct {
-	Avatar   string                        `json:"avatar,omitempty"`
-	BCC      []gmail.Address               `json:"bcc,omitempty"`
-	Contacts map[string]emailHeaderContact `json:"contacts,omitempty"`
+	Avatar       string                        `json:"avatar,omitempty"`
+	BCC          []gmail.Address               `json:"bcc,omitempty"`
+	Contacts     map[string]emailHeaderContact `json:"contacts,omitempty"`
+	ExportImport *emailExportImport            `json:"export_import,omitempty"`
 }
 
 func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, error) {
@@ -44,6 +45,10 @@ func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, er
 		}
 	}
 	var display emailDisplay
+	display.ExportImport, err = c.emailExportImportFor(item, payload, accounts, all)
+	if err != nil {
+		return display, err
+	}
 	if item.FromMe {
 		// Some providers strip BCC even from Sent. Use the cached outgoing header as evidence.
 		display.BCC = c.cachedOutgoingBCC(item)
