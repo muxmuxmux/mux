@@ -204,7 +204,7 @@ class MostService : Service() {
                 while (true) {
                     AccountExportFolders.scan(this@MostService, AndroidCore)
                     LinkedInDeferredExports.scan(this@MostService)
-                    MetaMonthlyExports.scan(this@MostService)
+                    MetaMonthlyExports.scan(this@MostService, allowMonthlyRequest = true)
                     kotlinx.coroutines.delay(AccountExportFolders.PeriodMs)
                 }
             }

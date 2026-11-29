@@ -54,6 +54,7 @@ import androidx.core.view.doOnLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import io.most.shared.AccountExportGuide
+import io.most.shared.AccountExportMode
 import io.most.shared.MostTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -68,6 +69,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         private const val GUIDE = "guide"
         private const val ACCOUNT_ID = "account_id"
         private const val ACCOUNT_NAME = "account_name"
+        private const val MODE = "mode"
         private const val LOAD_TIMEOUT_MS = 15_000L
         private const val PROBE_INTERVAL_MS = 400L
         private const val META_ENTRY_PROBES = 8
@@ -76,9 +78,10 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 !!(document.body && document.body.innerText.trim());
         })()"""
 
-        fun open(context: Context, guide: AccountExportGuide, accountId: String, accountName: String) {
+        fun open(context: Context, guide: AccountExportGuide, accountId: String, accountName: String, mode: AccountExportMode) {
             context.startActivity(Intent(context, AccountExportBrowserActivity::class.java)
-                .putExtra(GUIDE, guide.name).putExtra(ACCOUNT_ID, accountId).putExtra(ACCOUNT_NAME, accountName))
+                .putExtra(GUIDE, guide.name).putExtra(ACCOUNT_ID, accountId).putExtra(ACCOUNT_NAME, accountName)
+                .putExtra(MODE, mode.name))
         }
     }
 
@@ -118,7 +121,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
         val accountId = intent.getStringExtra(ACCOUNT_ID).orEmpty()
         android.util.Log.i("MuxProviderExport", "${guide.network} browser opened")
         val policy = exportPolicy(guide)
-        val pickup = MetaReadyPickup.take(accountId, guide, this)
+        val mode = AccountExportMode.entries.firstOrNull { it.name == intent.getStringExtra(MODE) } ?: AccountExportMode.Check
+        val pickup = if (mode == AccountExportMode.Resume) MetaReadyPickup.take(accountId, guide, this) else null
         resumedArchive = pickup
         if (guide != AccountExportGuide.LinkedIn) {
             MetaMonthlyExports.setupOpened()
@@ -196,16 +200,19 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 notice = "Use Mux’s import action for the verified ready export."
             }
         }
-        val run = AccountExportRun(guide, accountName, policy, web,
+        val run = AccountExportRun(guide, accountName, mode, policy, web,
             canReadPage = ::canReadProviderPage, pageNavigation = { navigation }, scope = lifecycleScope,
             claimRequest = { claimLinkedInArchiveRequest(applicationContext, accountId, it) },
             saveAcceptance = { page, metaScope ->
                 check(accountId.isNotBlank())
                 if (guide == AccountExportGuide.LinkedIn) acceptLinkedInExport(applicationContext, accountId, web.settings.userAgentString)
-                else if (metaReadyArchive(guide, accountName, page) != null)
-                    check(MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page))
-                else if (metaScope != null) check(MetaMonthlyExports.accept(applicationContext, accountId, guide, accountName, metaScope, page))
-                else AndroidCore.call("directory.accept_export", buildJsonObject { put("account_id", accountId) })
+                else check(metaScope != null && MetaMonthlyExports.accept(applicationContext, accountId, guide, accountName, metaScope, page))
+            },
+            saveReady = { page ->
+                check(accountId.isNotBlank())
+                if (guide == AccountExportGuide.LinkedIn)
+                    acceptLinkedInExport(applicationContext, accountId, web.settings.userAgentString, connectedOnly = true)
+                else check(MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page, connectedOnly = true))
             },
             saveConnection = { page ->
                 check(accountId.isNotBlank())
@@ -309,15 +316,19 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 if (canContinueDownload) {
                                     TextButton(onClick = { followDownload(explicitContinue = true) }) { Text("Continue download") }
                                 } else if (pickup == null) when (run.phase) {
-                                    ExportRunPhase.Ready -> {
+                                    ExportRunPhase.Ready, ExportRunPhase.Waiting -> {
                                         TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
                                             onClick = run::checkConnectedAccount) { Text("Check status") }
-                                        TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
-                                            onClick = { includeAllInformation = false; confirmingOption = true }) { Text("Request export") }
+                                        if (mode == AccountExportMode.Request && run.phase == ExportRunPhase.Ready) {
+                                            TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                                onClick = { includeAllInformation = false; confirmingOption = true }) { Text("Request export") }
+                                        }
                                     }
                                     ExportRunPhase.Running -> TextButton(onClick = run::stop) { Text("Stop") }
-                                    ExportRunPhase.Accept -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
-                                        onClick = run::accept) { Text("Continue import") }
+                                    ExportRunPhase.ImportReady -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                        onClick = run::continueImport) { Text("Continue import") }
+                                    ExportRunPhase.AcceptRequest -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                        onClick = run::acceptRequest) { Text("Save confirmed request") }
                                     ExportRunPhase.Reconnect -> TextButton(onClick = run::reconnect) { Text("Reconnect") }
                                     else -> Unit
                                 }

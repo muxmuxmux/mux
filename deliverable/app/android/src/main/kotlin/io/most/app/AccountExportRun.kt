@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.most.shared.AccountExportGuide
+import io.most.shared.AccountExportMode
 import io.most.shared.MostJson
 import io.most.shared.PageSnapshot
 import java.time.Instant
@@ -16,11 +17,12 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
-internal enum class ExportRunPhase { SignIn, Ready, Running, Review, Accept, Reconnect, Saving }
+internal enum class ExportRunPhase { SignIn, Ready, Running, Review, ImportReady, Waiting, AcceptRequest, Reconnect, Saving }
 
 internal class AccountExportRun(
     private val guide: AccountExportGuide,
     private val accountName: String,
+    private val mode: AccountExportMode,
     private val policy: ExportBrowserPolicy,
     private val web: WebView,
     private val canReadPage: () -> Boolean,
@@ -28,6 +30,7 @@ internal class AccountExportRun(
     private val scope: CoroutineScope,
     private val claimRequest: suspend (String) -> Boolean,
     private val saveAcceptance: suspend (PageSnapshot, Boolean?) -> Unit,
+    private val saveReady: suspend (PageSnapshot) -> Unit,
     private val saveConnection: suspend (PageSnapshot) -> Unit,
     private val canReconnect: () -> Boolean,
     private val saveReconnect: suspend () -> Unit,
@@ -51,7 +54,7 @@ internal class AccountExportRun(
     fun observe() = schedule(0)
 
     fun start(includeAllInformation: Boolean = false) {
-        if (!canReadPage() || phase != ExportRunPhase.Ready) return
+        if (mode != AccountExportMode.Request || !canReadPage() || phase != ExportRunPhase.Ready) return
         run++
         chosen.clear()
         allowAllInformation = includeAllInformation
@@ -68,13 +71,38 @@ internal class AccountExportRun(
         observe()
     }
 
-    fun accept() {
-        if (!canReadPage() || phase != ExportRunPhase.Accept) return
+    fun continueImport() {
+        if (!canReadPage() || phase != ExportRunPhase.ImportReady) return
+        run++
+        phase = ExportRunPhase.Saving
+        status = "Verifying the ready archive…"
+        snapshot { page ->
+            if (page == null || (providerStep(page) as? GuidedExportStep.AwaitArchive)?.ready != true) {
+                review("The previously ready archive is no longer verified. Check the export activity again.")
+                observe()
+                return@snapshot
+            }
+            scope.launch {
+                try {
+                    saveReady(page)
+                    onAccepted()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    phase = ExportRunPhase.ImportReady
+                    status = "Mux couldn’t verify this account and ready archive. Check which account is signed in."
+                }
+            }
+        }
+    }
+
+    fun acceptRequest() {
+        if (mode != AccountExportMode.Request || submitted.isEmpty() || !canReadPage() || phase != ExportRunPhase.AcceptRequest) return
         run++
         phase = ExportRunPhase.Saving
         status = "Saving export setup…"
         snapshot { page ->
-            if (page == null || providerStep(page) !is GuidedExportStep.AwaitArchive) {
+            if (page == null || (providerStep(page) as? GuidedExportStep.AwaitArchive)?.ready != false) {
                 review("Check the export status on the provider page.")
                 observe()
                 return@snapshot
@@ -86,20 +114,21 @@ internal class AccountExportRun(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
-                    phase = ExportRunPhase.Accept
-                    status = "Couldn’t save export setup. Try again."
+                    phase = ExportRunPhase.AcceptRequest
+                    status = "Couldn’t save the confirmed request. Try again."
                 }
             }
         }
     }
 
     fun checkConnectedAccount() {
-        if (!canReadPage() || phase != ExportRunPhase.Ready) return
+        if (!canReadPage() || phase !in setOf(ExportRunPhase.Ready, ExportRunPhase.Waiting)) return
         run++
         phase = ExportRunPhase.Saving
         status = "Verifying your provider account…"
         snapshot { page ->
-            if (page == null || providerStep(page) !is GuidedExportStep.Click) {
+            val step = page?.let(::providerStep)
+            if (page == null || step !is GuidedExportStep.Click && (step as? GuidedExportStep.AwaitArchive)?.ready != false) {
                 review("The provider’s export status changed. Check the page again.")
                 observe()
                 return@snapshot
@@ -166,17 +195,19 @@ internal class AccountExportRun(
                     status = "Waiting for sign-in"
                 }
                 is GuidedExportStep.Review -> {
-                    if (step.canApproveAllInformation && phase != ExportRunPhase.Running && "meta-submit" !in submitted) {
+                    if (mode == AccountExportMode.Request && step.canApproveAllInformation && phase != ExportRunPhase.Running && "meta-submit" !in submitted) {
                         phase = ExportRunPhase.Ready
                         status = step.message
                     } else review(step.message)
                 }
                 is GuidedExportStep.SetDates -> review("Choose the custom dates on the provider page.")
                 is GuidedExportStep.AwaitArchive -> {
-                    phase = ExportRunPhase.Accept
-                    status = if (submittedMetaScope != null) {
-                        "Accept to check and import ready archives and reuse this sign-in for monthly requests."
-                    } else step.message
+                    phase = when {
+                        step.ready -> ExportRunPhase.ImportReady
+                        mode == AccountExportMode.Request && submitted.isNotEmpty() -> ExportRunPhase.AcceptRequest
+                        else -> ExportRunPhase.Waiting
+                    }
+                    status = step.message
                 }
                 is GuidedExportStep.Click -> {
                     if (phase == ExportRunPhase.Running) {
@@ -185,7 +216,9 @@ internal class AccountExportRun(
                         review("Waiting for the provider to confirm the request.")
                     } else {
                         if (phase != ExportRunPhase.Ready) phase = ExportRunPhase.Ready
-                        if (!status.startsWith("Automation stopped")) status = "The provider offers a new export request."
+                        if (!status.startsWith("Automation stopped")) status =
+                            if (mode == AccountExportMode.Request) "The provider offers a new export request."
+                            else "No ready archive is visible. Check the signed-in provider account."
                     }
                 }
             }
@@ -196,7 +229,7 @@ internal class AccountExportRun(
     private fun providerStep(page: PageSnapshot): GuidedExportStep =
         if (guide == AccountExportGuide.LinkedIn) linkedInStep(page)
         else if (metaReadyArchive(guide, accountName, page) != null)
-            GuidedExportStep.AwaitArchive("This export is ready. Confirm the account to import it.")
+            GuidedExportStep.AwaitArchive("This export is ready. Continue to import the existing archive.", ready = true)
         else if (containsMetaReadyDownloads(page))
             GuidedExportStep.Review("A ready export is shown, but Mux couldn’t verify it for this account.")
         else metaGuidedExportStep(guide, accountName, page, allowAllInformation)
@@ -205,8 +238,8 @@ internal class AccountExportRun(
         if (!hasLinkedInBrowserSession()) return GuidedExportStep.SignIn
         when (val action = linkedInArchiveAction(page, Instant.now())) {
             is LinkedInArchiveAction.Ready -> return GuidedExportStep.AwaitArchive(
-                if (action.partial) "The first LinkedIn archive is ready. Accept to import it when checked."
-                else "The LinkedIn archive is ready. Accept to import it when checked.",
+                if (action.partial) "The first LinkedIn archive is ready to import."
+                else "The LinkedIn archive is ready to import.", ready = true,
             )
             LinkedInArchiveAction.Pending -> return GuidedExportStep.AwaitArchive("LinkedIn is preparing the archive.")
             is LinkedInArchiveAction.RequestNew -> {
@@ -240,6 +273,7 @@ internal class AccountExportRun(
     }
 
     private fun apply(page: PageSnapshot, step: GuidedExportStep.Click) {
+        if (mode != AccountExportMode.Request) return
         val seen = if (step.submit) submitted else chosen
         if (!seen.add(step.key)) {
             waitForChange()

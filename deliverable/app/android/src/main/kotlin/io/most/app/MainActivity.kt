@@ -258,8 +258,8 @@ class MainActivity : ComponentActivity() {
                     .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))
                     .putExtra(TakeoutBrowserActivity.EXTRA_SETUP, true))
             }
-            io.most.shared.AccountExportBrowserHook.open = { guide, accountId, accountName ->
-                AccountExportBrowserActivity.open(this, guide, accountId, accountName)
+            io.most.shared.AccountExportBrowserHook.open = { guide, accountId, accountName, mode ->
+                AccountExportBrowserActivity.open(this, guide, accountId, accountName, mode)
             }
             io.most.shared.AccountExportBrowserHook.check = { guide, accountId ->
                 checkProviderArchive(applicationContext, guide, accountId)

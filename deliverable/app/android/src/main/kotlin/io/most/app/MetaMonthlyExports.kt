@@ -295,7 +295,8 @@ internal object MetaMonthlyExports {
         }
     }
 
-    suspend fun scan(context: Context, accountId: String? = null): Boolean {
+    suspend fun scan(context: Context, accountId: String? = null, allowMonthlyRequest: Boolean = false): Boolean {
+        require(!allowMonthlyRequest || accountId == null)
         if (accountId != null) lock.lock()
         else if (!lock.tryLock()) return false
         try {
@@ -314,7 +315,7 @@ internal object MetaMonthlyExports {
                 if (state.issue == "reauth_required") continue
                 checked = true
                 val result = withContext(Dispatchers.Main.immediate) {
-                    checkSchedule(context.applicationContext, storage, guide, schedule, state, accountId == null)
+                    checkSchedule(context.applicationContext, storage, guide, schedule, state, allowMonthlyRequest)
                 }
                 when (result) {
                     MetaProbe.Waiting -> Unit

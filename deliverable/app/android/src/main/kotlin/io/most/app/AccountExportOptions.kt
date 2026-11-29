@@ -56,7 +56,7 @@ internal data class MetaExportDateRange(val start: LocalDate, val end: LocalDate
 internal sealed interface GuidedExportStep {
     data object SignIn : GuidedExportStep
     data class Review(val message: String, val canApproveAllInformation: Boolean = false) : GuidedExportStep
-    data class AwaitArchive(val message: String) : GuidedExportStep
+    data class AwaitArchive(val message: String, val ready: Boolean = false) : GuidedExportStep
     data class SetDates(
         val range: MetaExportDateRange,
         val start: PageDateInput,

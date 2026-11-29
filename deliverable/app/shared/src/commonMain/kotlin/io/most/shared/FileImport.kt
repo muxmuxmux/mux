@@ -220,14 +220,15 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     val canSetUp = !legacy && guide != null
     val chooseArchiveType = !legacy && status.requiresMetaArchiveType(network)
     val setupFirst = canSetUp && status.needsSetup(watching)
-    val startSetup: () -> Unit = {
+    fun openSetup(mode: AccountExportMode = AccountExportMode.Check) {
         if (guide != null) {
             error = null
             runCatching {
-                if (browserOpen != null) browserOpen(guide, accountId, accountName) else browser.openUri(guide.url)
+                if (browserOpen != null) browserOpen(guide, accountId, accountName, mode) else browser.openUri(guide.url)
             }.onFailure { error = "Couldn’t open the ${guide.provider} export page" }
         }
     }
+    val startSetup = { openSetup() }
     val title = "${guide?.provider ?: networkLabel(network)} Import"
 
     if (viewArchive) {
@@ -248,8 +249,9 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
             loading = !loaded && activityError == null, checking = checking, action = action, error = error ?: activityError,
             onAction = {
                 when (action) {
-                    ProviderImportAction.SignIn, ProviderImportAction.ConfirmPassword,
-                    ProviderImportAction.Request, ProviderImportAction.Retry -> startSetup()
+                    ProviderImportAction.SignIn, ProviderImportAction.Retry -> openSetup()
+                    ProviderImportAction.ConfirmPassword -> openSetup(AccountExportMode.Resume)
+                    ProviderImportAction.Request -> openSetup(AccountExportMode.Request)
                     else -> scope.launch {
                         if (checking) return@launch
                         checking = true
@@ -257,7 +259,8 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
                         try {
                             val checked = checkBrowser(guide, accountId)
                             load()
-                            if (!checked || status.exportIssue in setOf("sign_in", "reauth_required", "error")) startSetup()
+                            if (status.exportIssue == "reauth_required") openSetup(AccountExportMode.Resume)
+                            else if (!checked || status.exportIssue in setOf("sign_in", "error")) openSetup()
                         } catch (e: Exception) {
                             e.rethrowCancellation()
                             error = "Couldn’t check the export. Try again."
