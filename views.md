@@ -1527,10 +1527,15 @@ The same composer serves the channel view, the person view and the merged group 
   target chat is someone else's, a row of small chips sits above the toolbar, one per suggestion
   (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). In the
   channel view the target chat is the channel; in the person and merged group views it is the chat
-  the Send dropdown targets, and only that chat's messages count. Tapping a chip puts its text in
-  the field; long-pressing it sends it at once to that chat. The row hides while the field has
-  text, while replying to or editing a message, for a new chat or an email address, and in email
-  and GitHub threads.
+  the Send dropdown targets, and only that chat's messages count. Tapping a chip immediately sends
+  that exact text to the selected existing conversation/account route, using the normal validated
+  send path. Long-press deliberately edits it in an empty composer. Generation never sends.
+  Revalidate the active profile, route and incoming turn at activation; never choose a fallback
+  route or transmit stale reply/edit/attachment context. Keep unsent custom drafts and show send
+  failures. Disable repeated activation while in flight and suppress the accepted chip for that
+  turn. The row hides while the field has text, while replying to or editing a message, for a new
+  chat or an email address, and in email and GitHub threads. Incognito successful-post receipt
+  behavior is identical to the normal Send action.
 - The composer sits on the screen's background, with no tinted or raised surface and no line; the
   field and the Send pill carry the only fills.
 

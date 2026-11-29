@@ -284,9 +284,9 @@ about ten features and compares one vector with each answered message, from an i
 - **In a chat:** when the last message of the target chat is someone else's, a row of chips sits
   above the composer, one per suggestion. The target chat is the channel in the channel view, and
   the chat the Send dropdown targets in the person and merged group views; the suggestions are
-  ranked for that chat, with its language and contact. Tapping a chip puts its text in the composer; a
-  long-press sends it at once, as the user's explicit action. The row hides while the user types,
-  replies to or edits a message, and once the user sends. **Show in chats** turns it off.
+  ranked for that chat, with its language and contact. Tap a chip to send its text to the selected
+  existing chat. Long-press the chip to edit the text in the composer. The row hides while the user
+  types, replies to or edits a message, and once the user sends. **Show in chats** turns it off.
 - **In notifications:** the suggestions become the Reply action's choices
   (`RemoteInput.setChoices`), next to any system suggestions. Tapping one sends it, like typed text,
   then marks the chat read the way the Reply action does; once the user has replied, the choices go.
