@@ -259,6 +259,10 @@ func TestFileExportConnectionDoesNotClaimARequestWasSubmitted(t *testing.T) {
 	if err != nil || waiting.ExportState != FileExportWaiting {
 		t.Fatalf("waiting for a verified request: %+v, %v", waiting, err)
 	}
+	failed, err := s.SetFileExportProgress(ctx, owner, FileExportError, "", "link_timeout")
+	if err != nil || failed.ExportIssue != FileExportError || failed.ExportDetail != "link_timeout" {
+		t.Fatalf("download handoff error: %+v, %v", failed, err)
+	}
 	again, err := s.ConnectFileExport(ctx, owner)
 	if err != nil || again != waiting {
 		t.Fatalf("connecting again lost existing pending state: %+v, %v", again, err)

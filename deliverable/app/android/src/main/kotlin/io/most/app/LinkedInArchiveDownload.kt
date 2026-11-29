@@ -79,7 +79,7 @@ internal suspend fun downloadLinkedInArchive(
         connection.setRequestProperty("Cookie", scopedCookies)
         connection.setRequestProperty("Accept", "application/zip, application/octet-stream")
         if (connection.responseCode != HttpURLConnection.HTTP_OK) throw ReadyArchiveFailure("download")
-        if (connection.contentType.orEmpty().startsWith("text/html", ignoreCase = true)) throw ReadyArchiveFailure("link")
+        if (connection.contentType.orEmpty().startsWith("text/html", ignoreCase = true)) throw ReadyArchiveFailure("link_response")
         val length = connection.contentLengthLong
         if (length < 0) throw ReadyArchiveFailure("ranges")
         if (length !in 4..MAX_ARCHIVE_BYTES || length + ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {

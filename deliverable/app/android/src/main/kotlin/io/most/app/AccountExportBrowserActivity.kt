@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,8 @@ import io.most.shared.MostTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** An account's setup page. Each assisted click follows the user's review of the visible profile. */
@@ -113,6 +116,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         val accountName = intent.getStringExtra(ACCOUNT_NAME).orEmpty()
         val accountId = intent.getStringExtra(ACCOUNT_ID).orEmpty()
+        android.util.Log.i("MuxProviderExport", "${guide.network} browser opened")
         val policy = exportPolicy(guide)
         val pickup = MetaReadyPickup.take(accountId, guide, this)
         resumedArchive = pickup
@@ -123,10 +127,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
         reportLoadIssue = {
             if (accountId.isNotBlank() && pickup == null) lifecycleScope.launch {
                 try {
-                    AndroidCore.call("directory.set_export_state", buildJsonObject {
+                    val status = AndroidCore.call("directory.import_status", buildJsonObject {
                         put("account_id", accountId)
-                        put("state", "error")
-                    })
+                    }).jsonObject
+                    if (status["export_issue"]?.jsonPrimitive?.content.isNullOrBlank()) {
+                        setProviderExportPhase(accountId, "error", detail = "page")
+                    }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
@@ -186,6 +192,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 }
             }
             if (pickup == null) setDownloadListener { _, _, _, _, _ ->
+                android.util.Log.i("MuxProviderExport", "${guide.network} provider download tapped before Mux verified archive")
                 notice = "Use Mux’s import action for the verified ready export."
             }
         }
@@ -216,6 +223,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
             onAccepted = { acceptedSetup = true; finish() },
         )
         exportRun = run
+        lifecycleScope.launch {
+            snapshotFlow { run.phase }.collect { phase ->
+                android.util.Log.i("MuxProviderExport", "${guide.network} browser step ${phase.name}")
+            }
+        }
         onPageReady = {
             if (pickup == null) {
                 openMetaEntry(guide, policy)

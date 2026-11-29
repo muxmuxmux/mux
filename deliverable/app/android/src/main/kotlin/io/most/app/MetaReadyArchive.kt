@@ -82,6 +82,7 @@ internal object MetaReadyPickup {
     data class Pending(
         val owner: String, val guide: AccountExportGuide, val name: String, val profile: String,
         val evidence: MetaReadyEvidence, val web: WebView, val download: Channel<ArchiveDownloadSignal>,
+        val destinationRejected: () -> Boolean,
     )
 
     private val pending = mutableMapOf<String, Pending>()
@@ -104,9 +105,10 @@ internal object MetaReadyPickup {
     suspend fun start(
         web: WebView, accountId: String, guide: AccountExportGuide, profileName: String,
         profile: String, page: PageSnapshot, ready: MetaReadyEvidence, requestedRange: MetaRequestedExport?,
+        destinationRejected: () -> Boolean,
     ): MetaReadyResult {
         val download = Channel<ArchiveDownloadSignal>(1)
-        val entry = Pending(accountId, guide, profileName, profile, ready, web, download)
+        val entry = Pending(accountId, guide, profileName, profile, ready, web, download, destinationRejected)
         web.setDownloadListener { url, agent, _, _, _ ->
             if (!url.isNullOrBlank() && !agent.isNullOrBlank()) download.trySend(ArchiveDownloadSignal(url, agent))
         }
@@ -123,6 +125,7 @@ internal object MetaReadyPickup {
             download.close()
             return MetaReadyResult.Failure("page")
         }
+        android.util.Log.i("MuxProviderExport", "${guide.network} ready download selected")
         val result = await(entry, visible = false)
         if (result == MetaReadyResult.Password || result == MetaReadyResult.Checkpoint) {
             pending.put(accountId, entry)?.let {
@@ -140,8 +143,8 @@ internal object MetaReadyPickup {
             withTimeoutOrNull(if (visible) 300_000L else 12_000L) {
                 while (true) {
                     val location = entry.web.url.orEmpty()
-                    if (!exportPolicy(entry.guide).allows(location)) {
-                        return@withTimeoutOrNull MetaReadyResult.Failure("link")
+                    if (entry.destinationRejected() || !exportPolicy(entry.guide).allows(location)) {
+                        return@withTimeoutOrNull MetaReadyResult.Failure("link_origin")
                     }
                     val session = currentMetaSession(entry.guide)
                     if (session != null && session.profile != entry.profile) {
@@ -149,6 +152,7 @@ internal object MetaReadyPickup {
                     }
                     val link = entry.download.tryReceive().getOrNull()
                     if (link != null) {
+                        android.util.Log.i("MuxProviderExport", "${entry.guide.network} browser reported download")
                         if (session == null) return@withTimeoutOrNull MetaReadyResult.Failure("sign_in")
                         onStatus("Importing the ready archive…")
                         return@withTimeoutOrNull import(entry, link)
@@ -179,8 +183,8 @@ internal object MetaReadyPickup {
                     delay(400)
                 }
                 @Suppress("UNREACHABLE_CODE")
-                MetaReadyResult.Failure("link")
-            } ?: MetaReadyResult.Failure(if (visible) "confirmation" else "link")
+                MetaReadyResult.Failure("link_timeout")
+            } ?: MetaReadyResult.Failure(if (visible) "confirmation" else "link_timeout")
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             MetaReadyResult.Failure("download")
@@ -202,9 +206,9 @@ internal object MetaReadyPickup {
     }
 
     private suspend fun import(entry: Pending, signal: ArchiveDownloadSignal): MetaReadyResult {
-        val url = runCatching { URI(signal.url) }.getOrNull() ?: return MetaReadyResult.Failure("link")
+        val url = runCatching { URI(signal.url) }.getOrNull() ?: return MetaReadyResult.Failure("link_origin")
         if (!exportPolicy(entry.guide).allows(url.toString()) || url.rawFragment != null ||
-            exportPolicy(entry.guide).acceptsSetup(url.toString())) return MetaReadyResult.Failure("link")
+            exportPolicy(entry.guide).acceptsSetup(url.toString())) return MetaReadyResult.Failure("link_origin")
         val cookies = CookieManager.getInstance().getCookie(url.toString()).orEmpty()
         if (metaSession(entry.guide, cookies)?.profile != entry.profile) return MetaReadyResult.Failure("sign_in")
         setProviderExportPhase(entry.owner, "reading", detail = "reading", key = entry.evidence.operationKey)

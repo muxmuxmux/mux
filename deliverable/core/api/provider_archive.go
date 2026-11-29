@@ -93,7 +93,7 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 	hosts := archiveDownloadHosts(kind)
 	if !ok || len(p.URL) > 16384 || u.Fragment != "" || !slices.Contains(hosts, u.Hostname()) ||
 		!strings.HasPrefix(u.Path, "/") || len(p.Cookie) > 16384 || len(p.UserAgent) > 1024 {
-		return map[string]string{"issue": "link"}, nil
+		return map[string]string{"issue": "link_origin"}, nil
 	}
 	endpoints := exports.Endpoints{Downloads: hosts}
 	client := endpoints.Client(nil, nil, 20*time.Second, exports.ErrSignIn)

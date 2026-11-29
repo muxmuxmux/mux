@@ -185,6 +185,7 @@ private suspend fun probeLinkedInArchive(
 ): LinkedInDownloadCheck {
     var pageFailed = false
     var transportFailed = false
+    var downloadDestinationRejected = false
     val response = Channel<LinkedInDownloadResponse>(1)
     val web = WebView(context)
     try {
@@ -200,7 +201,9 @@ private suspend fun probeLinkedInArchive(
         web.layout(0, 0, 1280, 900)
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame && !policy.allows(request.url.toString())
+                (request.isForMainFrame && !policy.allows(request.url.toString())).also { blocked ->
+                    if (blocked) downloadDestinationRejected = true
+                }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) {
@@ -259,9 +262,11 @@ private suspend fun probeLinkedInArchive(
             linkedInExactPageClickScript(page, ready.control, allowSubmit = false),
         ) == "true"
         if (!clicked) return LinkedInDownloadCheck.Failure("page")
+        android.util.Log.i("MuxProviderExport", "linkedin ready download selected")
         val download = withTimeoutOrNull(PROBE_TIMEOUT_MS) { response.receive() }
-            ?: return LinkedInDownloadCheck.Failure("link")
-        val url = verifiedLinkedInDownloadUrl(download.url, page.url) ?: return LinkedInDownloadCheck.Failure("link")
+            ?: return LinkedInDownloadCheck.Failure(if (downloadDestinationRejected) "link_origin" else "link_timeout")
+        android.util.Log.i("MuxProviderExport", "linkedin browser reported download")
+        val url = verifiedLinkedInDownloadUrl(download.url, page.url) ?: return LinkedInDownloadCheck.Failure("link_origin")
         val cookies = CookieManager.getInstance().getCookie(url.toString())
         if (cookies == null || linkedInSession(cookies) != expectedSession) return LinkedInDownloadCheck.SignIn
         observeProviderArchive(accountId, archiveKey, "ready", ready.requestTime)

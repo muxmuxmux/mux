@@ -387,6 +387,7 @@ internal object MetaMonthlyExports {
         var authenticationRejected = false
         var transportFailed = false
         var rendererGone = false
+        var downloadDestinationRejected = false
         val web = WebView(MutableContextWrapper(context))
         var retainWeb = false
         try {
@@ -407,7 +408,10 @@ internal object MetaMonthlyExports {
             web.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                     (request.isForMainFrame && !policy.allows(request.url.toString())).also { blocked ->
-                        if (blocked) failed = true
+                        if (blocked) {
+                            failed = true
+                            downloadDestinationRejected = true
+                        }
                     }
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -450,7 +454,7 @@ internal object MetaMonthlyExports {
                     if (ready != null && openSetups == 0 && currentMetaSession(guide)?.session == schedule.session) {
                         if (ready.operationKey == schedule.importedReadyOperation) return@withTimeoutOrNull MetaProbe.Waiting
                         when (val outcome = MetaReadyPickup.start(web, schedule.owner, guide, schedule.profileName,
-                            schedule.providerProfile, page, ready, schedule.lastRequested)) {
+                            schedule.providerProfile, page, ready, schedule.lastRequested, { downloadDestinationRejected })) {
                             MetaReadyResult.Imported -> storage.save(schedule.copy(importedReadyOperation = ready.operationKey))
                             MetaReadyResult.Password, MetaReadyResult.Checkpoint -> {
                                 retainWeb = true

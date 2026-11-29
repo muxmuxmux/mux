@@ -53,7 +53,10 @@ internal fun providerArchiveLabel(entry: ProviderArchiveEntry, status: FileImpor
 
 internal fun providerImportProblem(detail: String): String = when (detail) {
     "page" -> "Couldn’t verify the provider’s export page"
-    "link" -> "The provider’s download link couldn’t be verified"
+    "link" -> "Mux didn’t receive a verified download link"
+    "link_timeout" -> "The provider didn’t start the archive download"
+    "link_origin" -> "The download destination couldn’t be verified"
+    "link_response" -> "The provider returned a page instead of an archive"
     "download" -> "The download didn’t finish"
     "ranges" -> "The provider couldn’t supply the requested parts of this archive"
     "archive" -> "Couldn’t read the downloaded archive"
