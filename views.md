@@ -2048,8 +2048,9 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   cannot follow says where to follow it (see [location-sharing.md](location-sharing.md#in-the-chat)).
 - A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add
   to calendar**, which opens the phone's calendar with the event filled in.
-- A calendar event from the phone's calendar shows as an event card with **Join** for its meeting
-  link. Tap the card to open the same details used in Calendar.
+- A calendar event from the phone's calendar shows a compact title, occurrence time, and
+  calendar marker. Tap the card to open the same event details page as in Calendar and the
+  standalone Inbox event row. **Join** remains available for its meeting link.
   [Event card](calendar-meetings.md#event-card)
 - A message the app cannot render shows "Unsupported message (<type>)". Every message's long-press
   menu has **View raw data**, which shows the message's stored event JSON, scrollable, selectable

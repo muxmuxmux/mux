@@ -74,10 +74,17 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   the most recent refresh. The row shows the feed host. It offers **Refresh** and **Remove** with
   confirmation. Subscription events can be opened in Calendar and searched. Event creation,
   editing, moves and RSVP use eligible phone-calendar sources.
-- Select an event to see its date, time, location, description, calendar, attendees, and reminders
-  when available. **Join** opens a meeting link. **Edit** is available when the phone calendar
-  account and event permit it. It keeps the event in its original calendar.
-- Calendar and the Inbox use the same event details. People have an avatar or initials and show
+- Select an event from Calendar or its standalone Inbox row to open the same event details page.
+  The page opens in the detail pane when the layout has one. Back returns to the source with
+  its current Calendar date and scroll or chat position. The page leads with the title and
+  occurrence date and time, then shows recurrence, location, people, alerts, description and
+  calendar when available. For all-day alerts with a time of day, show the number of calendar
+  days before the event and the local alert time. **Join** opens a meeting link. **Edit** is
+  available when the phone calendar account and event permit it and keeps the original calendar.
+- Chat and contact timelines show a compact card with the same title, occurrence time and
+  calendar marker. It opens the full event details page. Birthday, anniversary and travel events
+  with a known occasion use bundled Mux artwork in the page and a thumbnail in the card.
+- People have an avatar or initials and show
   their role and response when available. An exact, unique address match in the active profile opens
   that person's profile. Other rows show the participant's address with **Copy email**. A location
   can open the device's Maps app on tap. Joining an online meeting is a separate action.
