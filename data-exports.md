@@ -23,8 +23,8 @@ an existing settings import folder or an independently chosen folder. Set or rem
 backups on that device. The entered code is never included in settings exchange or a backup.
 The app checks for changed files while it runs, identifies the newest backup it can verify,
 and reports newer files it could not use, including empty or incomplete sync copies. Verification
-uses bounded temporary storage. Open **Review latest backup** to choose what to restore and
-confirm creation of a separate library. The current library stays open and unchanged.
+uses bounded temporary storage. Open **Review latest backup** to inspect what is available
+before confirming an import. Folder checks and verification leave the current library unchanged.
 
 Google Photos Takeout remains under its own account.
 
