@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -21,13 +22,13 @@ import kotlin.test.assertEquals
 class IncognitoTypingOffscreenTest {
     @Test
     fun switchingPrivacyWithAnExistingDraftDoesNotSendTyping() = runTest {
-        val requests = mutableListOf<JsonElement?>()
+        val requests = mutableListOf<Boolean>()
         val api = Api(object : CoreClient {
             override val events = MutableSharedFlow<JsonObject>()
             override suspend fun call(method: String, params: JsonObject): JsonElement {
                 assertEquals("channel.typing", method)
                 assertEquals(17L, params.long("conversation_id"))
-                requests += params["typing"]
+                requests += (params.getValue("typing") as JsonPrimitive).boolean
                 return JsonNull
             }
         })
@@ -47,20 +48,20 @@ class IncognitoTypingOffscreenTest {
             frame()
             canType = true
             frame()
-            assertEquals(emptyList(), requests)
+            assertEquals(emptyList<Boolean>(), requests)
             draft = "An intentional edit"
             frame()
-            assertEquals(listOf(JsonPrimitive(true)), requests)
+            assertEquals(listOf(true), requests)
             canType = false
             frame()
             draft = "Local edit during Incognito"
             frame()
             canType = true
             frame()
-            assertEquals(listOf(JsonPrimitive(true)), requests)
+            assertEquals(listOf(true), requests)
             draft += "!"
             frame()
-            assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(true)), requests)
+            assertEquals(listOf(true, true), requests)
         } finally {
             scene.close()
         }
