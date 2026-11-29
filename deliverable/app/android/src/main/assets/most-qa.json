@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261129-chat-calendar-and-inbox",
+  "buildId": "android-20261129-calendar-deliveries-and-email-notifications",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -460,6 +460,16 @@
     {
       "id": "ikea-delivery-window",
       "description": "IKEA order cards show the expected delivery window",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-delivery-estimates",
+      "description": "Calendar shows delivery estimates and their source details",
+      "destination": "calendar"
+    },
+    {
+      "id": "email-notification-regular-subject",
+      "description": "Email notifications show the subject in regular text below the sender",
       "destination": "inbox"
     }
   ]
