@@ -180,20 +180,99 @@ func TestInlineReplyDefersChatReceiptUntilProviderConfirmation(t *testing.T) {
 	}
 }
 
-func TestIncognitoSearchUsesOnlyMarkedNativeChats(t *testing.T) {
+func TestIncognitoPreservesHubRowsAndSearch(t *testing.T) {
 	c, _ := newBareCore(t)
 	const account = "telegram:fixture"
-	shown := incognitoFixture(t, c, account, "!marked:most.local")
-	other := incognitoFixture(t, c, account, "!outside:most.local")
-	receiptFixtureItem(t, c, shown, account, "selected-content", 10, "")
-	receiptFixtureItem(t, c, other, account, "outside-content", 11, "")
-	if err := c.setChatIncognito(shown, "", true); err != nil {
+	first := incognitoFixture(t, c, account, "!marked:most.local")
+	second := incognitoFixture(t, c, account, "!other:most.local")
+	receiptFixtureItem(t, c, first, account, "first-content", 10, "")
+	receiptFixtureItem(t, c, second, account, "second-content", 11, "")
+	check := func() {
+		t.Helper()
+		// An old client may still send the obsolete filter. Neither endpoint changes its scope.
+		raw := call(t, c, "hub.threads", map[string]any{"account_ids": []string{account}, "incognito_only": true})
+		var rows []store.Thread
+		if err := json.Unmarshal(raw, &rows); err != nil || len(rows) != 2 ||
+			rows[0].ConversationID != second || rows[1].ConversationID != first {
+			t.Fatalf("Incognito changed the Hub order or scope: %+v %v", rows, err)
+		}
+		raw = call(t, c, "search.query", map[string]any{"query": "Fixture", "scope": "hub",
+			"rail": map[string]any{"account_ids": []string{account}, "incognito_only": true}})
+		var result struct {
+			Messages []struct {
+				Item store.Item `json:"item"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil || len(result.Messages) != 2 {
+			t.Fatalf("Incognito changed search visibility: %+v %v", result, err)
+		}
+	}
+	check()
+	if err := c.setIncognito(true); err != nil {
 		t.Fatal(err)
 	}
-	res, err := c.searchQuery(searchQueryParams{Query: "Fixture", Scope: "hub", Live: true,
-		Rail: &store.HubFilter{AccountIDs: []string{account}, IncognitoOnly: true}})
-	if err != nil || len(res.Live) != 0 || len(res.Messages) != 1 || res.Messages[0].Item.ConversationID != shown {
-		t.Fatalf("Incognito search escaped the marked native chat: %+v %v", res, err)
+	check()
+	if err := c.setChatIncognito(first, "", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.setIncognito(false); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestPerChatIncognitoAppliesItsPrivacyWithGlobalOff(t *testing.T) {
+	c, _ := newBareCore(t)
+	const account = "telegram:fixture"
+	selected := incognitoFixture(t, c, account, "!saved:most.local")
+	other := incognitoFixture(t, c, account, "!other:most.local")
+	if err := c.setChatIncognito(selected, "", true); err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	c.explicitReceipt = func(_ *store.Conversation, native string) error {
+		sent = append(sent, native)
+		return nil
+	}
+	check := func(conv int64, active, saved bool) {
+		t.Helper()
+		f, err := c.features(conv)
+		if err != nil || f.Incognito != active || f.ShowInIncognito != saved ||
+			(f.ReceiptMode == "never") != active || f.SendTyping == active ||
+			f.ReceiptBanner != active {
+			t.Fatalf("unexpected effective privacy for %d: %+v %v", conv, f, err)
+		}
+	}
+	check(selected, true, true)
+	check(other, false, false)
+	receiptFixtureItem(t, c, selected, account, "private-chat", 10, "")
+	receiptFixtureItem(t, c, other, account, "normal-chat", 12, "")
+	if err := c.markRead(selected, true); err != nil {
+		t.Fatal(err)
+	}
+	if cv, _ := c.Store.GetConversation(c.ctx, selected); cv.UnreadCount != 0 || len(sent) != 0 {
+		t.Fatalf("per-chat Incognito did not clear locally: %+v %v", cv, sent)
+	}
+	if err := c.setIncognito(true); err != nil {
+		t.Fatal(err)
+	}
+	check(other, true, false)
+	if err := c.markRead(other, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.setIncognito(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.setChatIncognito(selected, "", false); err != nil {
+		t.Fatal(err)
+	}
+	check(selected, false, false)
+	check(other, false, false)
+	if len(sent) != 0 {
+		t.Fatal("a mode switch emitted a receipt")
+	}
+	if err := c.sendReceiptNow(selected); err != nil || !reflect.DeepEqual(sent, []string{"private-chat"}) {
+		t.Fatalf("explicit receipt did not keep the exact saved anchor: %v %v", sent, err)
 	}
 }
 
@@ -227,7 +306,7 @@ func TestIncognitoControlsWithLegacySettingsAndScopedSelection(t *testing.T) {
 	if c.setChatIncognito(other, store.EverythingProfile, true) != nil {
 		t.Fatal("selected chat could not be added to all profiles")
 	}
-	rows, err := c.reads.ListThreads(c.ctx, store.HubFilter{IncognitoOnly: true, ProfileID: profile.ID})
+	rows, err := c.reads.ListThreads(c.ctx, store.HubFilter{ProfileID: profile.ID})
 	if err != nil || len(rows) != 1 || !reflect.DeepEqual(rows[0].IncognitoConversationIDs, []int64{conv}) {
 		t.Fatalf("incognito row exposed out-of-profile chats: %+v %v", rows, err)
 	}

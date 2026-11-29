@@ -46,7 +46,21 @@ func (c *Core) receiptPolicyLocked() ReceiptPolicy {
 		ShowBanner: !c.settings.HideReceiptBanner, LinkPreviews: c.settings.FetchLinkPreviews}
 }
 
-func (c *Core) chatMode(conv *store.Conversation) ReceiptMode { return c.receiptPolicy().mode(conv) }
+// chatPrivacy combines the global switch and the saved choice for this exact chat.
+func (c *Core) chatPrivacy(conv *store.Conversation) (ReceiptPolicy, bool) {
+	policy := c.receiptPolicy()
+	if !store.IncognitoEligible(conv) {
+		return policy, false
+	}
+	saved, err := c.Store.ShowInIncognito(c.ctx, conv)
+	policy.Incognito = policy.Incognito || saved || err != nil
+	return policy, saved
+}
+
+func (c *Core) chatMode(conv *store.Conversation) ReceiptMode {
+	policy, _ := c.chatPrivacy(conv)
+	return policy.mode(conv)
+}
 
 func (c *Core) setChatIncognito(convID int64, profileID string, show bool) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
@@ -68,8 +82,7 @@ func (c *Core) setChatIncognito(convID int64, profileID string, show bool) error
 	if err := c.Store.SetShowInIncognito(c.ctx, conv, show); err != nil {
 		return err
 	}
-	(*sink)(c).ConversationChanged(c.ctx, convID)
-	c.publish(map[string]any{"type": "chat.incognito_changed", "conversation_id": convID})
+	c.publish(map[string]any{"type": "chat.incognito_changed", "conversation_id": convID, "show": show})
 	return nil
 }
 

@@ -251,7 +251,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 			return nil, err
 		}
 	}
-	if p.Live && (p.Rail == nil || !p.Rail.IncognitoOnly) {
+	if p.Live {
 		// The live part leaves out everyone the local results already show.
 		local := append([]*PeopleRow(nil), res.People...)
 		for _, r := range res.Results {

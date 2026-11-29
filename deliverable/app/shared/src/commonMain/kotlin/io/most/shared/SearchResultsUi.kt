@@ -146,9 +146,8 @@ internal fun UnifiedSearchResults(
 ) {
     val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, listOfNotNull(type), rail)
     val scope = rememberCoroutineScope()
-    val incognitoOnly = rail?.incognitoOnly == true
     val openItem: (Item) -> Unit = { item -> scope.launch {
-        api.conversation(item.conversationId, profileId.takeIf { incognitoOnly })?.let(onOpenConversation)
+        api.conversation(item.conversationId)?.let(onOpenConversation)
     } }
     if (res == null && destinations.isEmpty()) {
         SearchNote("Searching…", modifier)
@@ -197,7 +196,7 @@ internal fun UnifiedSearchResults(
                 when (row) {
                     is SearchRow.MediaStrip -> MediaStrip(api, row.results.mapNotNull { it.message?.item })
                     is SearchRow.Live -> LiveHitRow(api, row.hit, onOpenChannel, onOpenPerson)
-                    is SearchRow.Local -> LocalRow(api, row.result, incognitoOnly, onOpenThread,
+                    is SearchRow.Local -> LocalRow(api, row.result, onOpenThread,
                         onOpenContactChat, onOpenProfile, onOpenChannel, openItem, savedContactMenu)
                 }
             }
@@ -252,7 +251,7 @@ private fun HubSearchDestinationRow(destination: HubSearchDestination, onOpen: (
 
 @Composable
 private fun LocalRow(
-    api: Api, r: RankedResult, incognitoOnly: Boolean, onOpenThread: (Thread) -> Unit,
+    api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit,
     onOpenContactChat: (Long) -> Unit, onOpenProfile: (Long) -> Unit, onOpenChannel: (Long, String) -> Unit,
     openItem: (Item) -> Unit,
     savedContactMenu: @Composable (PeopleRow, Thread?, () -> Unit) -> Unit,
@@ -264,7 +263,7 @@ private fun LocalRow(
     when {
         tracking != null -> TrackingResult(tracking, onOpen = { openItem(Item(id = 0, conversationId = tracking.conversationId)) })
         person != null -> {
-            val thread = if (incognitoOnly) r.contactActionThread else r.mergedPersonChat
+            val thread = r.mergedPersonChat
             val saved = person.isSavedSearchContact
             val photosOnly = person.identities.isNotEmpty() && person.identities.all { it.network == GPhotosNetwork }
             val open = when {

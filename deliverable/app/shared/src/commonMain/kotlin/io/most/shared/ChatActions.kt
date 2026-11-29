@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -30,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -67,8 +69,14 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
         internal set
     private var deleting by mutableStateOf<Pair<Long, String>?>(null)
     private var incognitoChoice by mutableStateOf<IncognitoChatChoice?>(null)
+    // The inbox and search keep their existing results when the user changes this preference.
+    private val updatedIncognito = mutableStateMapOf<Long, Boolean>()
 
-    internal fun chooseIncognitoChat(ids: List<Long>, title: String, profileId: String?, onPick: (Long) -> Unit) {
+    internal fun observeIncognito(id: Long, show: Boolean) {
+        updatedIncognito[id] = show
+    }
+
+    private fun chooseIncognitoChat(ids: List<Long>, title: String, profileId: String?, onPick: (Long) -> Unit) {
         val choices = ids.distinct()
         when (choices.size) {
             0 -> Unit
@@ -80,6 +88,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     private fun setIncognito(id: Long, show: Boolean, profileId: String?) {
         act {
             api.setChatIncognito(id, show, profileId)
+            observeIncognito(id, show)
             IncognitoState.revision++
         }
     }
@@ -93,7 +102,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     fun RowItems(thread: Thread, dismiss: () -> Unit) {
         val profileId = LocalProfiles.current?.scopeId
         for (show in listOf(true, false)) {
-            val choices = incognitoTargets(thread, show)
+            val choices = incognitoTargets(thread, show, updatedIncognito)
             if (choices.isNotEmpty()) IncognitoConversationMenuItem(show) {
                 dismiss()
                 chooseIncognitoChat(choices, incognitoChatAction(show), profileId) { id ->
@@ -130,7 +139,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
         }
         if (features.readReceipts || features.typing || features.showInIncognito) {
             val profileId = LocalProfiles.current?.scopeId
-            val show = !features.showInIncognito
+            val show = !(updatedIncognito[conv.id] ?: features.showInIncognito)
             IncognitoConversationMenuItem(show) {
                 dismiss()
                 setIncognito(conv.id, show, profileId)
@@ -183,10 +192,10 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     }
 }
 
-internal fun incognitoTargets(thread: Thread, show: Boolean): List<Long> {
+internal fun incognitoTargets(thread: Thread, show: Boolean, updated: Map<Long, Boolean> = emptyMap()): List<Long> {
     val visible = thread.conversationIds.ifEmpty { listOf(thread.conversationId) }
     return thread.incognitoOptionIds.distinct().filter { id ->
-        id > 0 && id in visible && (id in thread.incognitoConversationIds) != show
+        id > 0 && id in visible && (updated[id] ?: (id in thread.incognitoConversationIds)) != show
     }
 }
 
@@ -237,7 +246,17 @@ private fun IncognitoConversationPicker(api: Api, choice: IncognitoChatChoice, o
 @Composable
 fun rememberChatActions(api: Api, onDeleted: (Long) -> Unit = {}): ChatActions {
     val scope = rememberCoroutineScope()
-    return remember(api) { ChatActions(api, scope, onDeleted) }
+    val actions = remember(api) { ChatActions(api, scope, onDeleted) }
+    LaunchedEffect(api, actions) {
+        api.client.events.collect { event ->
+            if (event.type() == "chat.incognito_changed") {
+                val id = event.long("conversation_id")
+                val show = (event["show"] as? JsonPrimitive)?.booleanOrNull
+                if (id != null && show != null) actions.observeIncognito(id, show)
+            }
+        }
+    }
+    return actions
 }
 
 /** Picks the conversation a message is forwarded to: recent chat threads, newest first. */

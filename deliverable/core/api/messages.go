@@ -38,7 +38,7 @@ type Features struct {
 	UnavailableReason string   `json:"unavailable_reason,omitempty"`
 	// NetworkName names the network in the reasons the UI shows for an action it greys out.
 	NetworkName string `json:"network_name,omitempty"`
-	// The chat's exact receipt state and its membership in the Incognito inbox.
+	// The chat's exact receipt state and its saved Incognito preference.
 	ReceiptMode     string `json:"receipt_mode"`
 	ShowInIncognito bool   `json:"show_in_incognito"`
 	ReceiptPending  bool   `json:"receipt_pending"`
@@ -112,14 +112,14 @@ func (c *Core) features(convID int64) (*Features, error) {
 	if err != nil || conv == nil {
 		return f, err
 	}
-	policy := c.receiptPolicy()
+	policy, saved := c.chatPrivacy(conv)
+	f.ShowInIncognito = saved
 	f.ReceiptMode = string(policy.mode(conv))
 	f.Incognito = policy.Incognito || conv.Request
 	f.SendTyping = !conv.Request && !(policy.Incognito && policy.SuppressType)
 	f.ReceiptBanner = policy.Incognito && policy.SuppressRead && policy.ShowBanner && !c.receiptsDisabled()
 	f.FetchLinkPreviews = policy.LinkPreviews && !f.Incognito && !bitchatConversation(conv)
 	if store.IncognitoEligible(conv) {
-		f.ShowInIncognito, _ = c.Store.ShowInIncognito(c.ctx, conv)
 		if f.ReceiptBanner {
 			p, _ := c.Store.WithheldReceipt(c.ctx, conv)
 			f.ReceiptPending = p.ID != 0
