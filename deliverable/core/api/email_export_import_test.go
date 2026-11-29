@@ -39,11 +39,17 @@ func TestEmailDisplayScopesProviderExportShortcut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	insert := func(id, subject string, fromMe bool) int64 {
+	insert := func(id, subject, html string, fromMe bool) int64 {
 		t.Helper()
+		from, domain := "notice@facebookmail.com", "facebookmail.com"
+		if html != "" {
+			from, domain = "export-notice@account.meta.com", "meta.com"
+		}
+		text, quoted := gmail.Strip("", html)
 		payload, err := json.Marshal(gmail.Payload{
-			Subject: subject, From: gmail.Address{Addr: "notice@facebookmail.com"}, To: []gmail.Address{{Addr: mailbox}},
-			Auth: &gmail.AuthResult{DMARC: "pass", Domain: "facebookmail.com", Server: "mx.google.com"},
+			Subject: subject, From: gmail.Address{Addr: from}, To: []gmail.Address{{Addr: mailbox}},
+			Auth: &gmail.AuthResult{DMARC: "pass", Domain: domain, Server: "mx.google.com"},
+			Text: text, Quoted: quoted, HasHTML: html != "",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -62,14 +68,25 @@ func TestEmailDisplayScopesProviderExportShortcut(t *testing.T) {
 			t.Fatalf("export shortcut = %+v, want %+v, err %v", got.ExportImport, want, err)
 		}
 	}
-	facebook := insert("facebook-ready", "Your Facebook download is ready", false)
+	facebook := insert("facebook-ready", "Your Facebook download is ready", "", false)
 	assert(facebook, profile.ID, &emailExportImport{"messenger", []string{"messenger:alice"}})
 	assert(facebook, store.EverythingProfile, &emailExportImport{"messenger", []string{"messenger:alice", "messenger:bob"}})
 	assert(facebook, store.GlobalProfile, nil)
-	instagram := insert("instagram-ready", "Your Instagram information is ready to download", false)
+	instagram := insert("instagram-ready", "Your Instagram information is ready to download", "", false)
 	assert(instagram, profile.ID, &emailExportImport{"instagram", []string{"instagram:alice"}})
-	assert(insert("sent", "Your Facebook download is ready", true), profile.ID, nil)
-	assert(insert("generic", "Your Meta information is ready", false), profile.ID, nil)
+	for _, fixture := range []struct {
+		provider, network string
+	}{
+		{"Facebook", "messenger"},
+		{"Instagram", "instagram"},
+	} {
+		html := `<p>Hello,</p><p>The information you requested for <strong>` + fixture.provider + `</strong> is now available to download. Keep a copy for your records.</p><p><a href="https://example.com/ready?opaque=fixture">Review export</a></p>`
+		metaReady := insert("meta-"+fixture.network, "Your information is ready to download", html, false)
+		assert(metaReady, profile.ID, &emailExportImport{fixture.network, []string{fixture.network + ":alice"}})
+		assert(metaReady, store.GlobalProfile, nil)
+	}
+	assert(insert("sent", "Your Facebook download is ready", "", true), profile.ID, nil)
+	assert(insert("generic", "Your Meta information is ready", "", false), profile.ID, nil)
 	if err := c.Store.SetAccountMember(ctx, profile.ID, "messenger:alice", false); err != nil {
 		t.Fatal(err)
 	}
