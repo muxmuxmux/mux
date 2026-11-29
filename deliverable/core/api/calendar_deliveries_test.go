@@ -10,8 +10,6 @@ import (
 )
 
 func TestCalendarDeliveryEstimatesUseCurrentScopedTrackingEvidence(t *testing.T) {
-	c, _ := newBareCore(t)
-	ctx := c.ctx
 	local := func(day string) time.Time {
 		t.Helper()
 		d, err := time.Parse(time.DateOnly, day)
@@ -23,8 +21,8 @@ func TestCalendarDeliveryEstimatesUseCurrentScopedTrackingEvidence(t *testing.T)
 	today := local("2026-12-02")
 	third := local("2026-12-03")
 	fourth := local("2026-12-04")
-	c.cfg.Now = func() time.Time { return today }
-	c.cfg.Location = time.UTC
+	c, _ := newBareCoreWith(t, func() time.Time { return today }, time.UTC)
+	ctx := c.ctx
 
 	const home = "gmail:home@example.com"
 	const work = "gmail:work@example.com"

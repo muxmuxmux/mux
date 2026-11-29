@@ -21,16 +21,18 @@ func (c *Core) handleCalendarDeliveries(method string, params json.RawMessage) (
 	if p.Zone == "" || err != nil {
 		return nil, errors.New("invalid Calendar display time zone")
 	}
+	var from, to int64
 	if method == "calendar.delivery_estimates" {
-		if p.ConversationID != 0 || p.From < 0 || p.To <= p.From || p.To-p.From > (734*24*time.Hour).Milliseconds() {
+		interval := p.To - p.From
+		if p.ConversationID != 0 || p.To <= p.From || interval <= 0 || interval > (734*24*time.Hour).Milliseconds() {
 			return nil, errors.New("invalid delivery estimate interval")
 		}
-	}
-	if method == "calendar.delivery_estimate" && p.ConversationID <= 0 {
+		from, to = p.From, p.To
+	} else if p.ConversationID <= 0 {
 		return nil, errors.New("invalid delivery conversation")
 	}
 
-	estimates, err := c.reads.CalendarDeliveryEstimates(c.ctx, p.ProfileID, p.From, p.To, c.now(), c.location(), zone)
+	estimates, err := c.reads.CalendarDeliveryEstimates(c.ctx, p.ProfileID, from, to, c.now(), c.location(), zone)
 	if err != nil {
 		return nil, err
 	}
