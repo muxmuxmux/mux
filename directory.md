@@ -181,8 +181,10 @@ accounts; for Global, the accounts no custom profile claims; every account for E
   [Signal contact discovery](#signal-contact-discovery)), a Telegram `@username` or `t.me/` link, or
   an email address (Slack, Google Messages).
 - Each request obeys its network's minimum length, debounce, per-minute cap and daily budget. A
-  request whose query changed before it answered is cancelled. A query that extends one asked in the
-  last 5 minutes filters the cached results instead of asking again.
+  request whose query changed before it answered is cancelled. LinkedIn searches each settled query
+  within its budget and reuses responses for an identical query for up to five minutes. Its typeahead
+  can return different results for a full name than for either word. Other networks with prefix
+  reuse can filter the cached results of an earlier query for up to five minutes.
 - When a network's budget is spent or it is backing off, its section shows **Search <network> for
   "<query>"**; tapping it runs one request outside the per-minute cap, within a hard daily ceiling
   of twice the budget.
