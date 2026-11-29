@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261129-provider-direct-download",
+  "buildId": "android-20261129-chat-calendar-and-inbox",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -431,6 +431,36 @@
       "id": "provider-direct-archive-download",
       "description": "Direct provider downloads and import guidance below the browser",
       "destination": "accounts"
+    },
+    {
+      "id": "chat-swipe-timestamps-only",
+      "description": "Chat swipe gutter shows message timestamps",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-shared-event-page",
+      "description": "Calendar events have the same details page in Calendar and Inbox",
+      "destination": "calendar"
+    },
+    {
+      "id": "incognito-conversation-controls",
+      "description": "Conversations can appear in Incognito with receipt and typing controls",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-provider-ready-shortcut",
+      "description": "Authenticated ready emails open the matching provider import settings",
+      "destination": "inbox"
+    },
+    {
+      "id": "suggested-reply-tap-to-send",
+      "description": "Tap sends a suggested reply, and long press opens it for editing",
+      "destination": "inbox"
+    },
+    {
+      "id": "ikea-delivery-window",
+      "description": "IKEA order cards show the expected delivery window",
+      "destination": "inbox"
     }
   ]
 }
