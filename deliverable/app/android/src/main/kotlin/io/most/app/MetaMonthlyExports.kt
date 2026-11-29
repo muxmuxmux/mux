@@ -295,11 +295,12 @@ internal object MetaMonthlyExports {
         }
     }
 
-    suspend fun scan(context: Context, accountId: String? = null) {
+    suspend fun scan(context: Context, accountId: String? = null): Boolean {
         if (accountId != null) lock.lock()
-        else if (!lock.tryLock()) return
+        else if (!lock.tryLock()) return false
         try {
-            if (withContext(Dispatchers.Main.immediate) { openSetups != 0 }) return
+            if (withContext(Dispatchers.Main.immediate) { openSetups != 0 }) return false
+            var checked = false
             val storage = preferences(context)
             for (schedule in storage.schedules()) {
                 if (accountId != null && accountId != schedule.owner) continue
@@ -311,6 +312,7 @@ internal object MetaMonthlyExports {
                     continue
                 }
                 if (state.issue == "reauth_required") continue
+                checked = true
                 val result = withContext(Dispatchers.Main.immediate) {
                     checkSchedule(context.applicationContext, storage, guide, schedule, state, accountId == null)
                 }
@@ -320,8 +322,10 @@ internal object MetaMonthlyExports {
                     MetaProbe.Review -> setState(schedule.owner, "error")
                 }
             }
+            return checked
         } catch (failure: Exception) {
-            if (failure is CancellationException) throw failure
+            if (failure is CancellationException || accountId != null) throw failure
+            return false
         } finally {
             lock.unlock()
         }

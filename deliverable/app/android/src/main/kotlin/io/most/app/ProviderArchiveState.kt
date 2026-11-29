@@ -16,12 +16,11 @@ import kotlinx.serialization.json.putJsonObject
 
 private val providerChecks = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-internal suspend fun checkProviderArchive(context: Context, guide: AccountExportGuide, accountId: String) {
+internal suspend fun checkProviderArchive(context: Context, guide: AccountExportGuide, accountId: String): Boolean =
     when (guide) {
         AccountExportGuide.LinkedIn -> LinkedInDeferredExports.scan(context, accountId)
         AccountExportGuide.Facebook, AccountExportGuide.Instagram -> MetaMonthlyExports.scan(context, accountId)
     }
-}
 
 internal fun launchProviderArchiveCheck(context: Context, guide: AccountExportGuide, accountId: String) {
     providerChecks.launch { checkProviderArchive(context, guide, accountId) }

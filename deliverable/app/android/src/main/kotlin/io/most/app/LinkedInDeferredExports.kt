@@ -109,10 +109,11 @@ internal object LinkedInDeferredExports {
         }
     }
 
-    suspend fun scan(context: Context, onlyAccount: String? = null) {
+    suspend fun scan(context: Context, onlyAccount: String? = null): Boolean {
         if (onlyAccount != null) lock.lock()
-        else if (!lock.tryLock()) return
+        else if (!lock.tryLock()) return false
         try {
+            var checked = false
             val result = AndroidCore.call("directory.linkedin_export_pickups", buildJsonObject {})
             val waiting = MostJson.decodeFromJsonElement(
                 kotlinx.serialization.builtins.ListSerializer(ExportPickup.serializer()), result,
@@ -123,19 +124,21 @@ internal object LinkedInDeferredExports {
                 val now = SystemClock.elapsedRealtime()
                 if (onlyAccount == null && lastCheck[owner.accountId]?.let { now - it < 120_000L } == true) continue
                 lastCheck[owner.accountId] = now
-                checkAccount(context.applicationContext, owner)
+                checked = checkAccount(context.applicationContext, owner) || checked
             }
+            return checked
         } catch (failure: Exception) {
-            if (failure is CancellationException) throw failure
+            if (failure is CancellationException || onlyAccount != null) throw failure
+            return false
         } finally {
             lock.unlock()
         }
     }
 
-    private suspend fun checkAccount(context: Context, owner: ExportPickup) {
+    private suspend fun checkAccount(context: Context, owner: ExportPickup): Boolean {
         val accountId = owner.accountId
         val session = bindings(context).getString(linkedInArchiveKey(accountId), null)
-        if (!owner.waiting && session == null) return
+        if (!owner.waiting && session == null) return false
         val result = if (session == null) LinkedInDownloadCheck.SignIn else withContext(Dispatchers.Main.immediate) {
             if (currentLinkedInSession() != session) LinkedInDownloadCheck.SignIn
             else probeLinkedInArchive(context, accountId, session, owner.waiting, owner.completed) { partial ->
@@ -152,6 +155,7 @@ internal object LinkedInDeferredExports {
                 if (!result.partial) setExportState(accountId, "complete", result.archiveKey)
             }
         }
+        return true
     }
 
     private suspend fun setExportState(accountId: String, state: String, archiveKey: String? = null, detail: String = "") {
