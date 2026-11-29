@@ -610,10 +610,11 @@ they can later sync between devices (see [sync.md](sync.md)).
 - A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
   `unread_from`, key the conversation id, value the message's native id. Marking the conversation
   read removes it.
-- A chat's read receipt override is a `most_pref` row: scope `receipts`, key the chat's stable
-  thread key, value `always` or `never`. The global receipt policy is not a row; it lives in the
-  core's settings (see [chat-networks.md](chat-networks.md#incognito)).
-- `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
+- Incognito visibility and read receipt positions use local `most_pref` entries bound to the
+  conversation's native identity and owning account. A covered position records the exact incoming
+  item. Receipt position updates for the same conversation cannot move backward. Global Incognito
+  options are in the core settings. Existing receipt overrides do not set provider receipts or
+  typing under the new policy.
 - `group_read_position(conversation_id, reader_identity_id, item_native_id, item_id, item_ts)`
   keeps one provider-confirmed position per reader in each native group. A newer message by
   timeline order replaces the position. A missing or removed message hides the position while

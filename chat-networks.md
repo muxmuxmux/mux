@@ -256,50 +256,26 @@ copies its key; the free tier is enough for one person. The core never creates o
 
 ## Incognito
 
-The core's receipt policy decides, for every chat, whether opening it marks it read and whether a
-read receipt goes to the network. It is set on the Incognito page (see [views.md](views.md#incognito))
-and kept in the core's settings.
+**Show in incognito** adds a native conversation to the Incognito inbox. A merged inbox row
+keeps the choice per constituent conversation. The normal Inbox still includes those chats.
+Incognito has three global controls: **Suppress read receipts**, **Suppress typing indicators**,
+and **Show Send receipts now**. The suppressions apply while Incognito is active, including when
+opening a chat from a notification. Opening a conversation always clears its local unread mark.
+The scope of a read and the message it points to stay with that conversation and account.
 
-**Read receipt modes:**
+With receipts suppressed, a local read records the covered incoming message on this device.
+**Send receipts now** explicitly sends the latest covered receipt for the open chat. Switching
+Incognito or its options does not flush previously withheld receipts. A confirmed outgoing post
+from Mux sends a receipt through the same account for incoming messages that were present before
+the post in that conversation, including in Incognito. Failed or pending sends, reactions, edits,
+deletions, drafts and scheduled posts waiting to send cannot trigger that receipt. A repeated
+acknowledgment and unrelated conversations cannot advance it. Mux's bridge integration handles
+this rule after confirmation. Logins that lack a receipt capability have no receipt action.
 
-| Mode | Opening a chat | Read receipt |
-|---|---|---|
-| **Normal** | marks it read | sent |
-| **Incognito** | marks it read on this device only | never sent |
-| **Manual** | leaves it unread | sent only with **Mark as read** |
-
-- In **Manual** mode a chat stays unread until the user taps **Mark as read**, which clears the
-  unread count and sends the receipt together.
-- The hub's **Incognito** toggle switches between the user's chosen mode (Incognito or Manual) and
-  Normal.
-- **Per network:** each network can follow the global mode or have its own.
-- **Per chat:** a chat can follow the policy, **Always send receipts here** or **Never send receipts
-  here**. The choice is kept by the chat's stable thread key in `most_pref`, so it survives a
-  re-created portal.
-- **Send read receipt now**, from the chat's banner, sends a receipt for that chat once, whatever the
-  mode. It is always an explicit tap. The receipt is for the newest message someone else sent, and
-  the core hands it to the connector directly rather than through bridgev2's queue, so the tap
-  learns whether it went out: no such message, a disconnected account, a network without read
-  receipts or the connector's own error is reported back.
-- **Typing** has its own switch, on by default. It is always off in Incognito mode.
-- Email is still marked `\Seen` whenever a thread is marked read, as before.
-- The core never uses bridgev2's `ChatViewing`, whatever the mode.
-- Nothing is ever sent automatically in Incognito or Manual mode: no receipt and no typing, except
-  for what the networks below send on their own.
-
-Some networks reveal activity on their own, and the Incognito page says so next to each one:
-
-- **WhatsApp**, **Signal** and **Instagram** mark a chat read whenever the user sends anything in
-  it: a message, a reaction, an edit or a delete. bridgev2 sends this implicit receipt because the
-  connector declares `ImplicitReadReceipts`, and the connector has no option to turn it off.
-- **Messenger** does the same in end-to-end encrypted chats, but not in normal chats.
-- **Telegram** shows "online" and "last seen" from any active session, regardless of receipts.
-- **Google Messages** sends reads only through receipts, so the modes cover it fully.
-- **Matrix** reveals reads only through receipts too (public `m.read`, or `m.read.private` with
-  Private read receipts on; see [matrix.md](matrix.md#messages)).
-- **Google Chat**'s connector does not declare implicit receipts, so bridgev2 sends none. Whether
-  Google Chat marks a chat read when the user posts in it, and shows the user as active while the
-  connector's event stream is open, is **[unverified]** (see [Google Chat](#google-chat-p1)).
+A pending message request sends neither reads nor typing. Email normally synchronizes IMAP
+`\Seen`. Link preview fetches remain off in Incognito. The core does not send bridgev2
+`ChatViewing`. A provider may still show independent presence, such as Telegram's online and last
+seen information, while the session is connected.
 
 ## Networks and priorities
 

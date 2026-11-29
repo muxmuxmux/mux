@@ -525,16 +525,17 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;
 - delete the user's own message for everyone;
-- mark a conversation read, as opening the chat (the receipt policy decides whether it is marked
-  read and whether a receipt goes out) or as the user's **Mark as read** (marked read, and the
-  receipt goes out unless the chat's mode is Incognito);
-- send a read receipt for a conversation now, as an explicit user action;
-- typing started and stopped (dropped when the typing switch is off or the chat's mode is
-  Incognito);
-- get and set the receipt policy: the quick Incognito toggle, the chosen mode, the typing switch,
-  per-network modes and the banner switch, and a chat's own override (see
-  [chat-networks.md](chat-networks.md#incognito)); the features of a conversation include its
-  effective mode;
+- mark a conversation read locally. With Incognito receipt suppression active, keep a covered
+  incoming receipt for that conversation on this device;
+- `channel.send_receipt {conversation_id}` explicitly sends the covered read receipt once. A
+  confirmed new outgoing post can advance the exact conversation's earlier incoming receipts;
+- typing started and stopped follow the Incognito typing control and provider capabilities;
+- `settings.set_privacy` accepts `incognito`, `suppress_read_receipts`,
+  `suppress_typing_indicators` and `receipt_banner`. Store other privacy preferences alongside
+  them. `chat.set_incognito {conversation_id,show,profile_id?}` changes whether that exact chat
+  appears in the Incognito inbox. `hub.threads` with `incognito_only` filters before aggregation.
+  Scoped thread rows carry `incognito_option_ids` and `incognito_conversation_ids`. Conversation
+  features include `show_in_incognito` and `receipt_pending`;
 - delete one message for me (this device only), and forward one message to another conversation;
 - mute or unmute a conversation, mark it unread, and delete it (see
   [chat-networks.md](chat-networks.md#chat-actions)); the features also say which of these reach
