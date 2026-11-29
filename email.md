@@ -638,9 +638,9 @@ the count, and the grouping under the profile's summary.
   [apps.md](apps.md#android-notifications)). When the in-app thread shows multiple participant
   pictures, the private notification's conversation picture and shortcut show their collage.
   Other email notifications use the newest sender's picture.
-- **One new email:** the title is the sender and the message shows the subject in bold, then the
+- **One new email:** the title is the sender and the message shows the subject at regular weight, then the
   body. A thread with a participant collage is a group conversation even with one unread sender.
-- **Several new emails in the thread:** each email is a message from its sender, the subject in bold;
+- **Several new emails in the thread:** each email is a message from its sender, the subject at regular weight;
   the newest also shows its body. With more than one sender, the conversation's title lists the
   distinct senders, newest first, joined with commas. Up to the last 7 emails show.
 - A reply sent from the notification, or why it failed, shows as the user's own message.
