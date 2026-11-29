@@ -70,11 +70,15 @@ func (s *Store) MergeMetaFileImport(ctx context.Context, owner string, entries [
 	return status, err
 }
 
-type MetaArchiveReceipt struct{ Key, ContentDigest string }
+type MetaArchiveReceipt struct {
+	Key, ContentDigest            string
+	CollectionKey, ManifestDigest string
+	PartIndex, PartCount          int
+}
 
 func (s *Store) ApplyReadyMetaArchive(ctx context.Context, owner string, entries []DirectoryEntry, receipt MetaArchiveReceipt,
 	incremental bool) (FileImportStatus, bool, error) {
-	if entries == nil || !validLinkedInDigest(receipt.Key) || !validLinkedInDigest(receipt.ContentDigest) {
+	if entries == nil || (!validLinkedInDigest(receipt.Key) && receipt.CollectionKey == "") || !validLinkedInDigest(receipt.ContentDigest) {
 		return FileImportStatus{}, false, errors.New("Select a verified Meta archive")
 	}
 	return s.applyFileImport(ctx, owner, entries, nil, nil, nil, &receipt, incremental)
@@ -117,19 +121,41 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		if (network != "messenger" && network != "instagram") || status.ExportState == "" {
 			return FileImportStatus{}, false, errors.New("Accept this Meta export setup first")
 		}
-		previous, err := archiveHistoryRow(ctx, tx, id, metaReceipt.Key)
-		if err != nil {
-			return FileImportStatus{}, false, err
-		}
-		if previous.ImportedAt > 0 {
-			if previous.ContentDigest != metaReceipt.ContentDigest {
-				return FileImportStatus{}, false, errors.New("The verified provider archive content changed")
+		if metaReceipt.CollectionKey != "" {
+			if !incremental {
+				return FileImportStatus{}, false, errors.New("Archive parts must preserve earlier imports")
 			}
-			status.ExportState, status.ExportIssue, status.ExportDetail, status.ExportArchiveKey = FileExportComplete, "", "", ""
-			if err = writeFileImportStatus(ctx, tx, id, status); err != nil {
+			collection, err := metaCollectionRow(ctx, tx, id, metaReceipt)
+			if err != nil {
 				return FileImportStatus{}, false, err
 			}
-			return status, true, tx.Commit()
+			for _, previous := range collection.Parts {
+				if previous.Index != metaReceipt.PartIndex && previous.ImportedAt > 0 && previous.ContentDigest == metaReceipt.ContentDigest {
+					return FileImportStatus{}, false, ErrMetaArchiveCollection
+				}
+			}
+			part := collection.Parts[metaReceipt.PartIndex-1]
+			if part.ImportedAt > 0 {
+				if part.ContentDigest != metaReceipt.ContentDigest {
+					return FileImportStatus{}, false, ErrMetaArchiveCollection
+				}
+				return status, false, tx.Commit()
+			}
+		} else {
+			previous, err := archiveHistoryRow(ctx, tx, id, metaReceipt.Key)
+			if err != nil {
+				return FileImportStatus{}, false, err
+			}
+			if previous.ImportedAt > 0 {
+				if previous.ContentDigest != metaReceipt.ContentDigest {
+					return FileImportStatus{}, false, errors.New("The verified provider archive content changed")
+				}
+				status.ExportState, status.ExportIssue, status.ExportDetail, status.ExportArchiveKey = FileExportComplete, "", "", ""
+				if err = writeFileImportStatus(ctx, tx, id, status); err != nil {
+					return FileImportStatus{}, false, err
+				}
+				return status, true, tx.Commit()
+			}
 		}
 	}
 	if incremental {
@@ -241,11 +267,16 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		if status.ExportState != "" && (receipt == nil || !receipt.KeepWaiting) {
 			status.ExportState = FileExportComplete
 		}
+		if metaReceipt != nil && metaReceipt.CollectionKey != "" {
+			if err = recordMetaCollectionPart(ctx, tx, id, metaReceipt, &status, len(incoming)); err != nil {
+				return FileImportStatus{}, false, err
+			}
+		}
 		err = writeFileImportStatus(ctx, tx, id, status)
 		if err == nil && receipt != nil {
 			err = recordFileArchiveImport(ctx, tx, id, receipt.ArchiveKey, receipt.ContentHash, status)
 		}
-		if err == nil && metaReceipt != nil {
+		if err == nil && metaReceipt != nil && metaReceipt.CollectionKey == "" {
 			err = recordFileArchiveImport(ctx, tx, id, metaReceipt.Key, metaReceipt.ContentDigest, status)
 		}
 	}
