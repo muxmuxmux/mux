@@ -1346,8 +1346,8 @@ that places it. `mux` never places a call itself and never dials on its own.
   of the first outgoing bubble in a run. Reactions have their own space at the bubble's lower
   edge. Delivery and edit status stay below the bubble decorations. Tapping the badge selects
   its exact send route in the current composer when available. Email also shows its badge in
-  single-source timelines. The badge has an accessible network label. Swipe left for time, date,
-  network and account details, or press **Info** for the complete message details.
+  single-source timelines. The badge names its network and account for accessibility. Swipe
+  left for the message time and date, or press **Info** for its source and other details.
 - In received email and GitHub messages, the sender uses the standard left avatar and name.
   Tapping a linked sender opens their contact profile. Email bubbles and the reader show a
   subject, **Report email**, and a compact list of the other participants. Tapping a participant
@@ -1369,7 +1369,7 @@ that places it. `mux` never places a call itself and never dials on its own.
   bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), and the same
-  swipe-left reveal with each message's network. Each message offers the actions of its own conversation's network. Reply
+  swipe-left timestamp reveal. Each message offers the actions of its own conversation's network. Reply
   points the composer at that message's conversation; Edit puts the text into the composer. The
   composer has the same attachment, emoji and microphone buttons, for the chosen channel.
 
@@ -1826,8 +1826,8 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - Each message keeps its bubble, reactions, actions, edit label, and its own reader receipts.
   Incoming bubbles keep a consistent sender gutter. An outgoing run shows its source icon at
   the top of its first bubble. The icons name the source for accessibility and select the exact
-  send route where the current composer supports it. Each message retains its own swipe time
-  and network information.
+  send route where the current composer supports it. Each message retains its own timestamp
+  and source details.
 - A chat shows **Sending**, **Retrying**, **Sent**, **Delivered**, **Failed** or **Unconfirmed** as
   text only when its newest message is yours. A synced outgoing message without a receipt shows
   **Sent**. **Delivered** requires a network receipt. A failed older message still offers its
@@ -1835,9 +1835,8 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   result. A scheduled bubble keeps its existing time and actions, with the schedule or sending
   label below its text.
 - Swiping the message list left slides every bubble over together. The gutter shows each
-  message's clock time ("14:05") and the date when it isn't today. It uses the network's
-  name if its icon is already visible in the row, or the icon otherwise. It also shows the
-  account's short name when several accounts use that network.
+  message's clock time ("14:05") and the date when it isn't today. The source stays in the
+  message's badge and **Info** view.
   The reveal follows the finger and springs back on release. With reduced motion it snaps back.
   It is a horizontal drag on the whole list, decided by the first movement, so it never fights
   vertical scrolling. There is no swipe-right gesture on the timeline, so nothing competes with it.
