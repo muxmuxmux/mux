@@ -182,6 +182,13 @@ It also offers the actions the hub, person view and merge screens need:
   the list on queue changes or `person.multi_send_failures.changed`
   from a linked item's updated status. The scoped timeline and source locator project only
   currently visible routes. Aggregate attachment metadata omits any local draft file path.
+- `calendar.delivery_estimates` reads Tracking's delivery outlook for the active
+  `profile_id` and half-open `from` / `to` window (epoch milliseconds), in the display time
+  `zone`. A row has a stable Tracking conversation ID, a title, start and end, and
+  `all_day` for a date without a clock window. `calendar.delivery_estimate` reads one current
+  estimate by `conversation_id` and repeats the active profile's evidence checks before
+  returning status, order and parcel details, and a source item when available. These reads
+  create no Calendar events, reminders or invitations.
 - Calendar view settings: `calendar.workspace` takes the active profile and returns its phone
   calendars with account, visibility, and writability, and the saved default when valid.
   `calendar.workspace_visibility` changes one calendar's visibility in this profile.
