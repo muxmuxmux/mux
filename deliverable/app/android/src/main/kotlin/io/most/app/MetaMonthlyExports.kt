@@ -2,6 +2,7 @@ package io.most.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.content.SharedPreferences
 import android.view.View
 import android.webkit.CookieManager
@@ -63,9 +64,10 @@ internal data class MetaMonthlySchedule(
     val nextRequest: String,
     val attempt: MetaMonthlyAttempt? = null,
     val lastRequested: MetaRequestedExport? = null,
+    val monthlyEnabled: Boolean = true,
 ) {
     internal fun dueRange(today: LocalDate): MetaExportDateRange? {
-        if (attempt != null || today.isBefore(LocalDate.parse(nextRequest))) return null
+        if (!monthlyEnabled || attempt != null || today.isBefore(LocalDate.parse(nextRequest))) return null
         val start = LocalDate.parse(coveredThrough).plusDays(1)
         val end = today.minusDays(1)
         return if (end.isBefore(start)) null else MetaExportDateRange(start, end)
@@ -107,7 +109,7 @@ internal fun metaSession(guide: AccountExportGuide, cookies: String?): MetaSessi
     return MetaSession(metaDigest("${guide.network}/profile\n$profile"), metaDigest("${guide.network}/session\n$profile\n$session"))
 }
 
-private fun currentMetaSession(guide: AccountExportGuide): MetaSession? {
+internal fun currentMetaSession(guide: AccountExportGuide): MetaSession? {
     if (guide == AccountExportGuide.LinkedIn) return null
     val manager = CookieManager.getInstance()
     val host = URI(guide.url).host.removePrefix("accountscenter.")
@@ -181,6 +183,16 @@ internal object MetaMonthlyExports {
         lock.withLock {
             val storage = preferences(context)
             if (storage.schedule(accountId)?.network == guide.network) storage.removeSchedule(accountId)
+            withContext(Dispatchers.Main.immediate) { MetaReadyPickup.discard(guide, accountId) }
+        }
+    }
+
+    suspend fun finishReadySession(context: Context, accountId: String, guide: AccountExportGuide) = lock.withLock {
+        val storage = preferences(context)
+        val schedule = storage.schedule(accountId) ?: return@withLock
+        val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock
+        if (schedule.network == guide.network && schedule.providerProfile == session.profile) {
+            storage.save(schedule.copy(session = session.session))
         }
     }
 
@@ -237,12 +249,39 @@ internal object MetaMonthlyExports {
         true
     }
 
-    suspend fun scan(context: Context) {
+    suspend fun acceptExisting(
+        context: Context, accountId: String, guide: AccountExportGuide, accountName: String, page: PageSnapshot,
+    ): Boolean = lock.withLock {
+        if (accountId.isBlank() || guide == AccountExportGuide.LinkedIn || metaReadyArchive(guide, accountName, page) == null) return@withLock false
+        val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock false
+        val storage = preferences(context)
+        val previous = storage.schedule(accountId)
+        if (previous != null && (previous.network != guide.network || previous.providerProfile != session.profile)) return@withLock false
+        for (other in storage.schedules()) {
+            if (other.owner != accountId && other.providerProfile == session.profile &&
+                exportStatus(other.owner)?.hasConsent == true) return@withLock false
+        }
+        val binding = previous?.copy(session = session.session) ?: MetaMonthlySchedule(
+            guide.network, accountId, accountName, session.profile, session.session, false, "", "", monthlyEnabled = false,
+        )
+        if (!storage.save(binding)) return@withLock false
+        try {
+            AndroidCore.call("directory.accept_export", buildJsonObject { put("account_id", accountId) })
+            true
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            if (previous == null) storage.removeSchedule(accountId) else storage.save(previous)
+            false
+        }
+    }
+
+    suspend fun scan(context: Context, accountId: String? = null) {
         if (!lock.tryLock()) return
         try {
             if (withContext(Dispatchers.Main.immediate) { openSetups != 0 }) return
             val storage = preferences(context)
             for (schedule in storage.schedules()) {
+                if (accountId != null && accountId != schedule.owner) continue
                 val guide = AccountExportGuide.forNetwork(schedule.network) ?: continue
                 if (guide == AccountExportGuide.LinkedIn) continue
                 val state = exportStatus(schedule.owner) ?: continue
@@ -250,9 +289,9 @@ internal object MetaMonthlyExports {
                     storage.removeSchedule(schedule.owner)
                     continue
                 }
-                if (!state.canSubmit) continue
+                if (state.issue == "reauth_required") continue
                 val result = withContext(Dispatchers.Main.immediate) {
-                    checkSchedule(context.applicationContext, storage, guide, schedule)
+                    checkSchedule(context.applicationContext, storage, guide, schedule, state, accountId == null)
                 }
                 when (result) {
                     MetaProbe.Waiting -> Unit
@@ -272,12 +311,13 @@ internal object MetaMonthlyExports {
         storage: SharedPreferences,
         guide: AccountExportGuide,
         schedule: MetaMonthlySchedule,
+        status: MetaCoreExportStatus,
+        allowMonthlyRequest: Boolean,
     ): MetaProbe {
         if (openSetups != 0) return MetaProbe.Waiting
         val today = LocalDate.now()
-        val range = schedule.dueRange(today)
+        val range = schedule.dueRange(today).takeIf { status.canSubmit && allowMonthlyRequest }
         if (currentMetaSession(guide)?.session != schedule.session) return MetaProbe.SignIn
-        if (range == null && schedule.attempt == null) return MetaProbe.Waiting
         return probe(context, storage, guide, schedule, today, range)
     }
 
@@ -317,7 +357,8 @@ internal object MetaMonthlyExports {
         var authenticationRejected = false
         var transportFailed = false
         var rendererGone = false
-        val web = WebView(context)
+        val web = WebView(MutableContextWrapper(context))
+        var retainWeb = false
         try {
             web.settings.apply {
                 javaScriptEnabled = true
@@ -374,6 +415,22 @@ internal object MetaMonthlyExports {
                     if (!policy.acceptsSetup(location)) continue
                     val page = decodeAccountExportPage(web.evaluate(ExportBrowser.snapshotScript(policy))) ?: continue
                     if (page.url != web.url) continue
+                    val ready = metaReadyArchive(guide, schedule.profileName, page)
+                    if (ready != null && openSetups == 0 && currentMetaSession(guide)?.session == schedule.session) {
+                        when (val outcome = MetaReadyPickup.start(web, schedule.owner, guide, schedule.profileName,
+                            schedule.providerProfile, page, ready)) {
+                            MetaReadyResult.Imported -> Unit
+                            MetaReadyResult.Password, MetaReadyResult.Checkpoint -> {
+                                retainWeb = true
+                                setProviderExportPhase(schedule.owner, "reauth_required", key = ready.operationKey)
+                            }
+                            is MetaReadyResult.Failure -> {
+                                if (outcome.reason == "sign_in") return@withTimeoutOrNull MetaProbe.SignIn
+                                setProviderExportPhase(schedule.owner, "error", detail = outcome.reason)
+                            }
+                        }
+                        return@withTimeoutOrNull MetaProbe.Waiting
+                    }
                     val receiptDate = metaRequestedDate(guide, schedule.profileName, page)
                     val pending = attempt
                     if (pending?.acceptsReceipt(receiptDate) == true) {
@@ -392,7 +449,12 @@ internal object MetaMonthlyExports {
                         continue
                     }
                     // On a restart after an uncertain submit, inspect receipt status without submitting again.
-                    if (range == null || attempt != null) continue
+                    if (range == null || attempt != null) {
+                        if (page.dialogOpen && page.text.lineSequence().any { it.trim() == "Export your information" }) {
+                            return@withTimeoutOrNull MetaProbe.Waiting
+                        }
+                        continue
+                    }
                     val step = metaGuidedExportStep(guide, schedule.profileName, page, schedule.allInformation, range)
                     val script = when (step) {
                         is GuidedExportStep.SetDates -> {
@@ -435,8 +497,10 @@ internal object MetaMonthlyExports {
             if (failure is CancellationException) throw failure
             return MetaProbe.Review
         } finally {
-            if (!rendererGone) web.stopLoading()
-            web.destroy()
+            if (!retainWeb) {
+                if (!rendererGone) web.stopLoading()
+                web.destroy()
+            }
         }
     }
 }

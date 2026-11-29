@@ -127,7 +127,8 @@ internal class AccountExportRun(
             return
         }
         snapshot { page ->
-            if (phase != ExportRunPhase.Running && submittedMetaScope == null && canReconnect()) {
+            val ready = page?.let { metaReadyArchive(guide, accountName, it) } != null
+            if (!ready && phase != ExportRunPhase.Running && submittedMetaScope == null && canReconnect()) {
                 phase = ExportRunPhase.Reconnect
                 status = "Use this sign-in to reconnect monthly exports."
                 schedule()
@@ -148,7 +149,7 @@ internal class AccountExportRun(
                 is GuidedExportStep.AwaitArchive -> {
                     phase = ExportRunPhase.Accept
                     status = if (submittedMetaScope != null) {
-                        "Accept to reuse this sign-in for monthly requests. Download each ready archive and choose its type in Mux."
+                        "Accept to check and import ready archives and reuse this sign-in for monthly requests."
                     } else step.message
                 }
                 is GuidedExportStep.Click -> {
@@ -168,6 +169,8 @@ internal class AccountExportRun(
 
     private fun providerStep(page: PageSnapshot): GuidedExportStep =
         if (guide == AccountExportGuide.LinkedIn) linkedInStep(page)
+        else if (metaReadyArchive(guide, accountName, page) != null)
+            GuidedExportStep.AwaitArchive("This export is ready. Confirm the account to import it.")
         else metaGuidedExportStep(guide, accountName, page, allowAllInformation)
 
     private fun linkedInStep(page: PageSnapshot): GuidedExportStep {

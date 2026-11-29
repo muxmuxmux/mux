@@ -1,9 +1,15 @@
 # Account data exports
 
-**Settings → Accounts** shows supported exports beneath the exact LinkedIn, Messenger or
-Instagram account. The indented row opens optional browser setup, file import, progress, errors
-and **Forget**. An import sign-in problem stays in the import. Earlier standalone imports have
-their own rows.
+**Settings → Accounts** shows exports beneath the exact LinkedIn, Messenger or Instagram
+account. The import opens the provider in Mux on first use. After the correct provider account
+is confirmed, **Check status** reconciles the provider's visible exports with the account's
+import history. A ready archive can import automatically. A pending archive waits and a
+recent successful import remains visible after its link expires. Only timestamps and date
+ranges shown by the provider appear as provider dates. Import times and totals come from the
+last verified local import. When the provider offers a new request and there is no ready or
+pending archive, the user can review requesting a new export in the provider's page.
+Sign-in and download problems stay with the account. Earlier standalone imports and recovery
+controls remain available separately from the normal flow.
 
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
 can save a portable mux archive or manage the device’s settings **Export folder**.
@@ -136,11 +142,13 @@ archive once when the latest verified request is older than the provider's downl
 The browser verifies the exact request control, its dated archive summary, and the account again
 before applying the request. A changed or unrecognized page stays available for manual setup.
 After the user accepts the deferred download, mux checks the verified LinkedIn session for the
-selected account even after the setup page closes. It downloads a ready archive only through a
-same-origin HTTPS link triggered by that archive's verified control. It skips a request and category
-set already imported for that account, and saves that receipt only after a successful import. If
-the session changes or LinkedIn cannot provide a verified download, the user can continue in the
-browser and use **Choose file**.
+selected account even after the setup page closes. The same setup can pick up a larger ready archive
+after importing a first archive and retry transient download failures. It skips a request and category
+set already imported for that account. The ready-only check can download an existing archive when
+its dated summary and download control are verified. It cannot submit a request. Import first tries
+to read the required ZIP entries directly. A complete private copy is possible only within the
+download limit and available device space. The receipt is saved only after successful import.
+The import shows whether the session, provider page, download, or archive needs attention.
 
 LinkedIn's larger archive includes Connections. In Facebook Accounts Center choose the Facebook
 profile, a device export in JSON, and Friends if offered. For Instagram choose the Instagram profile

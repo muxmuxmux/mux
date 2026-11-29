@@ -16,6 +16,26 @@ import kotlin.coroutines.coroutineContext
 
 private const val MAX_ARCHIVE_BYTES = 512L * 1024 * 1024
 private const val DOWNLOAD_TIMEOUT_MS = 20_000
+private const val ARCHIVE_SPACE_RESERVE = 96L * 1024 * 1024
+
+internal class ReadyArchiveFailure(val issue: String) : Exception()
+
+internal suspend fun importReadyArchive(
+    accountId: String, archiveKey: String, url: URI, cookies: String, userAgent: String,
+    keepWaiting: Boolean = false, incremental: Boolean = false,
+): String {
+    val result = AndroidCore.call("directory.import_ready_archive", buildJsonObject {
+        put("account_id", accountId)
+        put("archive_key", archiveKey)
+        put("url", url.toString())
+        put("cookie", cookies)
+        put("user_agent", userAgent)
+        put("keep_waiting", keepWaiting)
+        put("incremental", incremental)
+    }).jsonObject
+    if (result["status"]?.jsonPrimitive?.content == "imported") return ""
+    return result["issue"]?.jsonPrimitive?.content ?: "archive"
+}
 
 internal fun verifiedLinkedInDownloadUrl(url: String, pageUrl: String): URI? = runCatching {
     val page = URI(pageUrl)
@@ -44,6 +64,11 @@ internal suspend fun downloadLinkedInArchive(
     partial: Boolean,
 ) = withContext(Dispatchers.IO) {
     if (linkedInArchiveImported(accountId, archiveKey)) return@withContext
+    when (val issue = importReadyArchive(accountId, archiveKey, url, scopedCookies, userAgent, keepWaiting = partial)) {
+        "" -> return@withContext
+        "ranges" -> Unit
+        else -> throw ReadyArchiveFailure(issue)
+    }
     val connection = url.toURL().openConnection() as HttpURLConnection
     val staging = File.createTempFile("linkedin-archive-", ".zip", context.cacheDir)
     try {
@@ -53,10 +78,13 @@ internal suspend fun downloadLinkedInArchive(
         connection.setRequestProperty("User-Agent", userAgent)
         connection.setRequestProperty("Cookie", scopedCookies)
         connection.setRequestProperty("Accept", "application/zip, application/octet-stream")
-        check(connection.responseCode == HttpURLConnection.HTTP_OK)
-        check(!connection.contentType.orEmpty().startsWith("text/html", ignoreCase = true))
+        if (connection.responseCode != HttpURLConnection.HTTP_OK) throw ReadyArchiveFailure("download")
+        if (connection.contentType.orEmpty().startsWith("text/html", ignoreCase = true)) throw ReadyArchiveFailure("link")
         val length = connection.contentLengthLong
-        check(length in -1..MAX_ARCHIVE_BYTES)
+        if (length < 0) throw ReadyArchiveFailure("ranges")
+        if (length !in 4..MAX_ARCHIVE_BYTES || length + ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
+            throw ReadyArchiveFailure("storage")
+        }
         connection.inputStream.buffered().use { input ->
             val signature = ByteArray(4)
             var filled = 0
@@ -75,10 +103,12 @@ internal suspend fun downloadLinkedInArchive(
                     val read = input.read(buffer)
                     if (read < 0) break
                     written += read
-                    check(written <= MAX_ARCHIVE_BYTES)
+                    if (written > length || read + ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
+                        throw ReadyArchiveFailure("storage")
+                    }
                     output.write(buffer, 0, read)
                 }
-                check(length < 0 || written == length)
+                check(written == length)
             }
         }
         AndroidCore.call("directory.import", buildJsonObject {

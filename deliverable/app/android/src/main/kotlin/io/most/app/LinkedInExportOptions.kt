@@ -26,7 +26,7 @@ internal sealed interface LinkedInArchiveAction {
 }
 
 private val linkedInReadySummary = Regex(
-    """Your request that was made at (.+?) is now available for download\. """ +
+    """Your request that was made at\s+([\s\S]+?)\s+is now available for download\.\s+""" +
         """By clicking the button below you will begin downloading the following items:""",
 )
 private val linkedInRequestTime = DateTimeFormatter
@@ -104,18 +104,19 @@ internal fun linkedInArchiveAction(page: PageSnapshot, now: Instant): LinkedInAr
     }
     val download = actions.singleOrNull { !it.disabled && it.label.linkedInLine() == "Download archive" }
         ?: return LinkedInArchiveAction.Unverified
-    val body = lines.joinToString(" ")
+    val body = lines.joinToString("\n")
     val summary = linkedInReadySummary.findAll(body).singleOrNull() ?: return LinkedInArchiveAction.Unverified
-    val displayedTime = summary.groupValues[1]
+    val displayedTime = summary.groupValues[1].linkedInLine()
     val requested = runCatching { LocalDateTime.parse(displayedTime, linkedInRequestTime) }.getOrNull()
     val sections = body.substring(summary.range.last + 1)
         .substringBefore(download.label.linkedInLine(), "")
-        .split(",")
-        .map { it.trim().removeSuffix(".") }
+        .split(',', '\n')
+        .map { it.trim().trimStart('•', '◦', '-').trim().removeSuffix(".") }
+        .filter(String::isNotEmpty)
     val verifiedSections = sections.takeIf { parts ->
         parts.all(linkedInCategory::matches) && parts.distinct().size == parts.size &&
             // Concatenated list-items without punctuation do not reliably describe coverage.
-            (parts.size > 1 || parts.single() in importedLinkedInSections)
+            (parts.size > 1 || parts.singleOrNull() in importedLinkedInSections)
     }?.toSet().orEmpty()
     val partial = verifiedSections.isNotEmpty() &&
         (!verifiedSections.contains("Connections") || !verifiedSections.contains("Messages"))

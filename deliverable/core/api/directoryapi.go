@@ -344,11 +344,41 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		imported, err := c.Store.LinkedInArchiveImported(c.ctx, p.AccountID, p.ArchiveKey)
 		return map[string]bool{"imported": imported}, ok, err
 
+	case "directory.import_ready_archive":
+		p, err := parse[providerArchiveRequest](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		result, err := c.importProviderArchive(p)
+		return result, ok, err
+
+	case "directory.archive_history", "directory.archive_observation":
+		p, err := parse[struct {
+			AccountID string                   `json:"account_id"`
+			Archive   store.FileArchiveHistory `json:"archive"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if _, err = c.fileImportKind(p.AccountID); err != nil {
+			return nil, ok, err
+		}
+		if method == "directory.archive_observation" {
+			err = c.Store.ObserveFileArchive(c.ctx, p.AccountID, p.Archive)
+			if err == nil {
+				c.fileExportStatusChanged(p.AccountID)
+			}
+			return nil, ok, err
+		}
+		history, err := c.Store.FileArchiveHistory(c.ctx, p.AccountID)
+		return history, ok, err
+
 	case "directory.accept_export", "directory.set_export_state":
 		p, err := parse[struct {
 			AccountID  string                `json:"account_id"`
 			State      store.FileExportState `json:"state"`
 			ArchiveKey string                `json:"archive_key"`
+			Detail     string                `json:"detail"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -357,7 +387,7 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		if method == "directory.accept_export" {
 			status, err = c.Store.AcceptFileExport(c.ctx, p.AccountID)
 		} else {
-			status, err = c.Store.SetFileExportState(c.ctx, p.AccountID, p.State, p.ArchiveKey)
+			status, err = c.Store.SetFileExportProgress(c.ctx, p.AccountID, p.State, p.ArchiveKey, p.Detail)
 		}
 		if err == nil {
 			c.fileExportStatusChanged(p.AccountID)
@@ -387,6 +417,10 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 			}
 		}
 		return waiting, ok, err
+
+	case "directory.linkedin_export_pickups":
+		pickups, err := c.Store.LinkedInExportPickups(c.ctx)
+		return pickups, ok, err
 
 	case "directory.linkedin_archive":
 		p, err := parse[struct {
