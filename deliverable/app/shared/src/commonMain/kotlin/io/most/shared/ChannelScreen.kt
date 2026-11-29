@@ -264,7 +264,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     )
     val calendarItem = if (conv?.kind == "event") items.lastOrNull { it.kind == "event" && !it.redacted } else null
     val calendarEvent = remember(calendarItem) { calendarItem?.eventPayload() }
-    var showEventDetails by remember(conversationId, profileId) { mutableStateOf(false) }
+    val openCalendarEvent = LocalCalendarOpenEvent.current
     val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar, active) {
         if (isGroup) value = try {
             api.group(conversationId)
@@ -297,7 +297,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     channel?.hasThreadProfile() == true -> Modifier.clickable(onClickLabel = "Open conversation profile") {
                         onOpenThreadProfile(conversationId, chatTitle)
                     }
-                    calendarEvent != null -> Modifier.clickable(onClickLabel = "Open event details") { showEventDetails = true }
+                    calendarItem != null && calendarEvent != null && openCalendarEvent != null ->
+                        Modifier.clickable(onClickLabel = "Open event details") { openCalendarEvent(calendarItem.eventReference()) }
                     else -> Modifier
                 }
                 Row(openHeader, verticalAlignment = Alignment.CenterVertically) {
@@ -475,7 +476,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 onLeave = onBack, images = emailImages, onReport = { emailReport = item.reportTarget() },
                                 onMarkedUnread = opener::apply)
                         }
-                        else if (item.kind == "event") CalendarEventCard(api, item)
+                        else if (item.kind == "event") CalendarEventCard(item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
                         // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
                         else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
@@ -615,11 +616,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 })
         }
         }
-    }
-    if (showEventDetails && calendarItem != null && calendarEvent != null) {
-        InboxCalendarDetails(api, calendarItem, calendarEvent,
-            response = rsvpLabel(calendarEvent.selfStatus).takeIf { !calendarEvent.organizedByMe && !calendarEvent.cancelled },
-            onDismiss = { showEventDetails = false })
     }
     emailReport?.let { target ->
         EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { unsubscribe?.reload() })

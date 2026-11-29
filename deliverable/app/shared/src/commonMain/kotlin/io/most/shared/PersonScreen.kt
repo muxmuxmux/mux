@@ -514,7 +514,7 @@ fun PersonScreen(
                                     onMarkedUnread = opener::apply)
                             }
                         } else if (item.kind == "event") {
-                            CalendarEventCard(api, item, onOpenConversation)
+                            CalendarEventCard(item)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
                         } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {

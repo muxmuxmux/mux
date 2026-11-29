@@ -2,17 +2,28 @@ package io.most.shared
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,15 +37,38 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.Serializable
 
 internal val LocalCalendarOpenProfile = staticCompositionLocalOf<((Long) -> Unit)?> { null }
+internal val LocalCalendarOpenEvent = staticCompositionLocalOf<((CalendarEventReference) -> Unit)?> { null }
+internal val LocalCalendarOpenSource = staticCompositionLocalOf<((ActivitySource) -> Unit)?> { null }
 
-internal data class CalendarDetailsFallback(
-    val calendarName: String, val color: Color?, val details: CalendarOccurrenceDetails,
-    val meetingUrl: String, val response: String?,
+@Serializable
+sealed interface CalendarEventReference {
+    @Serializable
+    data class Occurrence(val event: CalendarOccurrence, val accountId: String, val zone: String) : CalendarEventReference
+
+    @Serializable
+    data class Timeline(
+        val conversationId: Long, val itemId: Long = 0, val timestamp: Long = 0,
+    ) : CalendarEventReference
+}
+
+internal fun Item.eventReference() = CalendarEventReference.Timeline(conversationId, id, ts)
+
+internal data class CalendarEventDetail(
+    val event: CalendarOccurrence,
+    val zone: String,
+    val calendar: WorkspaceCalendar? = null,
+    val settings: CalendarWorkspace? = null,
+    val calendarName: String = "",
+    val color: Color? = null,
+    val details: CalendarOccurrenceDetails? = null,
+    val meetingUrl: String = "",
+    val sources: List<ActivitySource> = emptyList(),
+    val editOptions: List<CalendarEditOption> = emptyList(),
+    val native: Boolean = false,
 )
-
-private data class InboxCalendarEvent(val settings: CalendarWorkspace, val calendar: WorkspaceCalendar, val event: CalendarOccurrence)
 
 internal fun EventPayload.inboxOccurrence(timestamp: Long, zone: String): CalendarOccurrence {
     val begin = if (start != 0L) start else timestamp
@@ -43,54 +77,174 @@ internal fun EventPayload.inboxOccurrence(timestamp: Long, zone: String): Calend
         organizer?.email.orEmpty(), tz, cancelled, uid,
         providerStart = if (allDay) calendarDay(begin, zone) * CalendarDayMs else begin,
         providerEnd = if (allDay) calendarDay(finish, zone) * CalendarDayMs else finish,
+        recurring = recurring,
     )
 }
 
-internal fun inboxEventMatches(candidate: CalendarOccurrence, expected: CalendarOccurrence): Boolean =
+internal fun inboxEventMatches(candidate: CalendarOccurrence, expected: CalendarOccurrence, mac: Boolean = false): Boolean =
     candidate.calendarId == expected.calendarId && candidate.eventId == expected.eventId &&
-        candidate.providerStart == expected.providerStart && candidate.allDay == expected.allDay &&
+        candidate.allDay == expected.allDay &&
+        (if (mac && expected.allDay) candidate.start == expected.start else candidate.providerStart == expected.providerStart) &&
         (expected.uid.isBlank() || candidate.uid == expected.uid)
 
-@Composable
-internal fun InboxCalendarDetails(api: Api, item: Item, payload: EventPayload, response: String?, onDismiss: () -> Unit) {
-    val profiles = LocalProfiles.current
-    val profile = profiles?.takeIf { it.loaded }?.activeProfile?.id
-    val zone = localZoneId()
-    val access by CalendarHook.access.collectAsState()
-    val version by CalendarHook.changed.collectAsState()
-    val snapshot = remember(payload, item.ts, zone) { payload.inboxOccurrence(item.ts, zone) }
-    val fallback = remember(payload, response) { CalendarDetailsFallback(
-        payload.calendar, parseHexColor(payload.color),
-        CalendarOccurrenceDetails(payload.attendees, payload.reminders, payload.organizer), payload.joinUrl, response,
-    ) }
-    val live by produceState<InboxCalendarEvent?>(null, api, profile, access, version, snapshot) {
-        value = null
-        if (item.accountId.isNotBlank() && profile != null && access == CalendarAccess.On) {
-            value = try {
-                val settings = api.calendarWorkspace(profile)
-                val calendar = settings.shown.firstOrNull {
+private suspend fun Api.resolveCalendarEvent(
+    reference: CalendarEventReference, profile: String?, access: CalendarAccess,
+): CalendarEventDetail? {
+    suspend fun readNative(
+        expected: CalendarOccurrence, calendar: WorkspaceCalendar, zone: String, fromTimeline: Boolean,
+    ): CalendarOccurrence? {
+        val from = zoneMillis(calendarDay(expected.start, zone), 0, 0, zone)
+        val to = zoneMillis(calendarDay(expected.start, zone) + 1, 0, 0, zone)
+        val ids = setOf(calendar.id)
+        val events = if (calendar.subscription) calendarSubscriptionOccurrences(profile, ids, from, to, zone)
+        else CalendarHook.occurrences?.invoke(ids, from, to, zone).orEmpty()
+        return events.singleOrNull {
+            inboxEventMatches(it, expected, mac = fromTimeline && calendar.accountId.startsWith("maccalendar:"))
+        }
+    }
+
+    suspend fun details(
+        event: CalendarOccurrence, zone: String, calendar: WorkspaceCalendar,
+        settings: CalendarWorkspace, fallback: CalendarEventDetail? = null,
+    ): CalendarEventDetail {
+        val native = !calendar.subscription
+        val loaded = if (native) try {
+            CalendarHook.details?.invoke(event.eventId)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            null
+        } else null
+        val editable = if (native && calendar.writable && !event.cancelled) try {
+            CalendarHook.editOptions?.invoke(event, calendar, zone).orEmpty()
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            emptyList()
+        } else emptyList()
+        val sources = fallback?.sources ?: try {
+            calendarOccurrenceSources(event, calendar, profile)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            emptyList()
+        }
+        return CalendarEventDetail(
+            event = event.copy(recurring = event.recurring || fallback?.event?.recurring == true),
+            zone, calendar, settings,
+            details = loaded ?: fallback?.details,
+            meetingUrl = fallback?.meetingUrl.orEmpty(),
+            sources = sources,
+            editOptions = editable,
+            native = native,
+        )
+    }
+
+    return when (reference) {
+        is CalendarEventReference.Occurrence -> {
+            val settings = calendarWorkspace(profile).forCalendarAccess(access == CalendarAccess.On)
+            val calendar = settings.shown.singleOrNull {
+                it.id == reference.event.calendarId && it.accountId == reference.accountId
+            } ?: return null
+            val event = readNative(reference.event, calendar, reference.zone, fromTimeline = false) ?: return null
+            details(event, reference.zone, calendar, settings)
+        }
+        is CalendarEventReference.Timeline -> {
+            val events = if (reference.itemId == 0L) items(reference.conversationId)
+            else channelTimeline(reference.conversationId,
+                TimelineQuery(afterTs = reference.timestamp, afterId = reference.itemId, limit = 1))
+            val item = events.lastOrNull {
+                it.kind == "event" && !it.redacted && it.conversationId == reference.conversationId &&
+                    (reference.itemId == 0L || it.id == reference.itemId)
+            } ?: return null
+            val payload = item.eventPayload() ?: return null
+            val zone = localZoneId()
+            val snapshot = payload.inboxOccurrence(item.ts, zone)
+            val sources = try { activitySources(item.id, profile) } catch (e: Exception) {
+                e.rethrowCancellation()
+                emptyList()
+            }
+            val fallback = CalendarEventDetail(
+                snapshot, zone, calendarName = payload.calendar, color = parseHexColor(payload.color),
+                details = CalendarOccurrenceDetails(payload.attendees, payload.reminders, payload.organizer,
+                    selfStatus = payload.selfStatus.takeUnless { payload.organizedByMe }),
+                meetingUrl = payload.joinUrl, sources = sources,
+            )
+            try {
+                if (item.accountId.isBlank() || access != CalendarAccess.On) return fallback
+                val settings = calendarWorkspace(profile)
+                val calendar = settings.shown.singleOrNull {
                     !it.subscription && it.id == snapshot.calendarId && it.accountId == item.accountId
-                }
-                val found = calendar?.let {
-                    CalendarHook.occurrences?.invoke(setOf(it.id), snapshot.start - CalendarDayMs,
-                        snapshot.start + CalendarDayMs, zone)?.singleOrNull { event -> inboxEventMatches(event, snapshot) }
-                }
-                if (calendar != null && found != null) InboxCalendarEvent(settings, calendar, found) else null
+                } ?: return fallback
+                val live = readNative(snapshot, calendar, zone, fromTimeline = true) ?: return fallback
+                details(live, zone, calendar, settings, fallback)
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                null
+                fallback
             }
         }
     }
-    val accountEvent = live
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetails, onBack: () -> Unit) {
+    val profiles = LocalProfiles.current
     val editor = LocalCalendarEventEditor.current
-    CalendarDetails(api, accountEvent?.event ?: snapshot, accountEvent?.calendar, zone, version,
-        onEdit = { option ->
-            if (accountEvent != null && editor != null) {
-                onDismiss()
-                editor(calendarEventForm(profile, accountEvent.settings, calendarDay(snapshot.start, zone), zone, option))
+    val access by CalendarHook.access.collectAsState()
+    val version by CalendarHook.changed.collectAsState()
+    val profileReady = profiles?.loaded != false && profiles?.scopeId == route.profileId
+    var retry by remember(route) { mutableIntStateOf(0) }
+    var revision by remember(route) { mutableIntStateOf(0) }
+    LaunchedEffect(api, route) {
+        api.client.events.collect { event ->
+            if (event.type() in CalendarSettingsEvents) revision++
+        }
+    }
+    val result by produceState<Result<CalendarEventDetail?>?>(null, api, route, profileReady, access, version, retry, revision) {
+        value = null
+        if (profileReady) value = try {
+            Result.success(api.resolveCalendarEvent(route.event, route.profileId, access))
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            Result.failure(e)
+        }
+    }
+    val detail = result?.getOrNull().takeIf { profileReady }
+    var scopeMenu by remember(route) { mutableStateOf(false) }
+    val editOptions = detail?.editOptions.orEmpty()
+    fun edit(option: CalendarEditOption) {
+        val shown = detail ?: return
+        val settings = shown.settings ?: return
+        scopeMenu = false
+        editor?.invoke(calendarEventForm(
+            route.profileId, settings, calendarDay(shown.event.start, shown.zone), shown.zone, option,
+        ))
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text("Event details") }, navigationIcon = { BackIconButton(onBack) },
+                actions = {
+                    if (editor != null && editOptions.isNotEmpty()) Box {
+                        IconButton(onClick = {
+                            editOptions.singleOrNull()?.let(::edit) ?: run { scopeMenu = true }
+                        }) { Icon(Glyphs.Compose, contentDescription = "Edit event") }
+                        DropdownMenu(expanded = scopeMenu, onDismissRequest = { scopeMenu = false }) {
+                            for (option in editOptions) DropdownMenuItem(
+                                text = { Text(option.scope.label) }, onClick = { edit(option) },
+                            )
+                        }
+                    }
+                })
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            when {
+                detail != null -> CalendarEventDetailContent(api, detail)
+                profiles?.loaded != false && !profileReady -> CalendarMessage("This event belongs to another profile")
+                result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                result?.isFailure == true -> CalendarMessage("Event details could not be loaded", onRetry = { retry++ })
+                else -> CalendarMessage("This event is no longer available", onRetry = { retry++ })
             }
-        }, onDismiss = onDismiss, fallback = fallback, providerAvailable = accountEvent != null)
+        }
+    }
 }
 
 internal fun calendarParticipants(organizerAddress: String, details: CalendarOccurrenceDetails?): List<EventPerson> {
@@ -118,7 +272,7 @@ internal fun calendarExactContact(email: String, people: List<PersonSummary>): P
 }
 
 @Composable
-internal fun CalendarParticipants(api: Api, organizer: String, details: CalendarOccurrenceDetails?, onOpenProfile: (Long) -> Unit) {
+internal fun CalendarParticipants(api: Api, organizer: String, details: CalendarOccurrenceDetails?) {
     val people = remember(organizer, details) { calendarParticipants(organizer, details) }
     if (people.isEmpty()) return
     val profiles = LocalProfiles.current
@@ -161,7 +315,6 @@ internal fun CalendarParticipants(api: Api, organizer: String, details: Calendar
             Row(
                 Modifier.fillMaxWidth().clickable(onClickLabel = if (match != null && openProfile != null) "Open profile" else "Show participant details") {
                     if (match != null && openProfile != null) {
-                        onOpenProfile(match.id)
                         openProfile(match.id)
                     } else selected = person
                 }.padding(vertical = 6.dp),

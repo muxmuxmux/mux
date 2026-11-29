@@ -165,6 +165,16 @@ func (s *Store) EventsBetween(ctx context.Context, from, to int64, limit int) ([
 	return out, rows.Err()
 }
 
+// CalendarOccurrenceItemID resolves the saved item for an exact provider occurrence.
+func (s *Store) CalendarOccurrenceItemID(ctx context.Context, accountID, calendarID, eventID string, start int64) (int64, error) {
+	var itemID int64
+	err := s.DB.QueryRowContext(ctx, `SELECT CASE WHEN COUNT(*) = 1 THEN MIN(id) ELSE 0 END
+		FROM most_item WHERE account_id = ? AND ts = ? AND kind = 'event' AND relation_type = ''
+		AND json_extract(payload, '$.calendar_id') = ? AND json_extract(payload, '$.event_id') = ?`,
+		accountID, start, calendarID, eventID).Scan(&itemID)
+	return itemID, err
+}
+
 // ActivitySource is another item of an item's activity: an invitation email, or the same event
 // from another calendar (dedup.md).
 type ActivitySource struct {

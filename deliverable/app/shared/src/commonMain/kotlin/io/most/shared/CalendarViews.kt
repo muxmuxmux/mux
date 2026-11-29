@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -351,7 +352,7 @@ internal fun CalendarTimeGrid(
     onExpandDraft: (() -> Unit)? = null,
 ) {
     val baseHourHeight = 52.dp
-    var scale by remember { mutableFloatStateOf(1f) }
+    var scale by rememberSaveable { mutableFloatStateOf(1f) }
     val hourHeight = baseHourHeight * scale
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
