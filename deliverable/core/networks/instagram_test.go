@@ -28,7 +28,7 @@ func TestInstagramRegistered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ic, ok := connector.(*igconnector.IGConnector)
+	ic, ok := connector.(*instagramConnector)
 	if !ok {
 		t.Fatalf("connector is %T", connector)
 	}

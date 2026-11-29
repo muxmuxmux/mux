@@ -237,7 +237,13 @@ func TestBridgev2RoundTrip(t *testing.T) {
 		t.Fatalf("identifier key = %q", phone)
 	}
 
-	// A message typed in the UI goes out through the connector.
+	// A locally queued post is announced only after the connector's confirmed status is stored.
+	type confirmation struct {
+		conversationID int64
+		nativeID       string
+	}
+	posts := make(chan confirmation, 2)
+	fb.mx.PostConfirmed = func(convID int64, nativeID string) { posts <- confirmation{convID, nativeID} }
 	evtID := RandomEventID()
 	_, _ = st.InsertItem(ctx, &store.Item{AccountID: conv.AccountID, ConversationID: convID, Kind: "message", NativeID: string(evtID),
 		EventType: "m.room.message", FromMe: true, TS: time.Now().UnixMilli(), Summary: "hi alice", SendStatus: "pending"}, false)
@@ -260,6 +266,21 @@ func TestBridgev2RoundTrip(t *testing.T) {
 		it, _ := st.ItemByNativeID(ctx, string(evtID))
 		return it != nil && it.SendStatus == "sent"
 	})
+	select {
+	case got := <-posts:
+		if got != (confirmation{convID, string(evtID)}) {
+			t.Fatalf("wrong confirmed post %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("an acknowledged local post was not announced")
+	}
+	fb.mx.SendMessageStatus(ctx, &bridgev2.MessageStatus{Status: event.MessageStatusSuccess},
+		&bridgev2.MessageStatusEventInfo{SourceEventID: evtID})
+	select {
+	case got := <-posts:
+		t.Fatalf("duplicate acknowledgement announced another post: %+v", got)
+	default:
+	}
 
 	// Account health arrives through SendBridgeStatus.
 	waitFor(t, "bridge state", func() bool {

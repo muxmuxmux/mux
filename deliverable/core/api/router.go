@@ -395,12 +395,23 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		p, err := parse[struct {
 			ConversationID int64 `json:"conversation_id"`
 			// Auto is true when the chat was only opened, false for the user's Mark as read.
-			Auto bool `json:"auto"`
+			Auto                   bool `json:"auto"`
+			AfterNotificationReply bool `json:"after_notification_reply"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		err = c.markRead(p.ConversationID, p.Auto)
+		if p.AfterNotificationReply {
+			// The reply's confirmed post owns chat receipts. The notification can clear locally
+			// while the bridge is still waiting for the provider.
+			conv, getErr := c.Store.GetConversation(ctx, p.ConversationID)
+			if getErr != nil || conv == nil || conv.Kind == store.KindStoryFeed {
+				return nil, getErr
+			}
+			err = c.markReadLocally(conv)
+		} else {
+			err = c.markRead(p.ConversationID, p.Auto)
+		}
 		// A trip is read with the item chats it gathers (tracking.md "Trips").
 		if c.tracking != nil {
 			c.tracking.MarkRead(ctx, p.ConversationID)
@@ -799,28 +810,28 @@ func (c *Core) sendChatEventContext(ctx context.Context, conv *store.Conversatio
 	return it, nil
 }
 
-// markRead clears the unread count and, unless disabled or Incognito, tells the network the chat was read.
-// The receipt policy decides (chat-networks.md "Incognito"): auto is an opening, which in Manual mode
-// leaves the chat unread; a receipt goes only when the chat's mode allows it.
+// markRead clears local unread state and applies the independently scoped receipt policy.
 func (c *Core) markRead(convID int64, auto bool) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil || conv == nil || conv.Kind == store.KindStoryFeed {
 		return err
 	}
-	d := DecideRead(c.chatMode(conv), auto)
-	if !d.MarkLocal {
-		return nil
+	if !store.IncognitoEligible(conv) {
+		return c.markReadLocally(conv)
 	}
-	if err = c.markReadLocally(conv); err != nil {
+	withhold := c.chatMode(conv) == ModeNever
+	p, err := c.Store.ReadChatLocally(c.ctx, conv, auto, withhold)
+	if err != nil {
 		return err
 	}
-	if !d.SendReceipt {
-		return nil
+	c.clearFiredReminder(convID)
+	(*sink)(c).ConversationChanged(c.ctx, convID)
+	if !withhold && !c.receiptsDisabled() && p.ID != 0 {
+		if err := c.dispatchReadReceipt(conv, p); err != nil {
+			c.log.Debug().Err(err).Int64("conversation_id", convID).Msg("Could not send a read receipt")
+		}
 	}
-	if bitchatConversation(conv) {
-		c.bitchatMarkRead(conv)
-	}
-	return c.sendReadReceipt(convID)
+	return nil
 }
 
 // markReadLocally clears the unread count and marks email and GitHub threads read at their source.

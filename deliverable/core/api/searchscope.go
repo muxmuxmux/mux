@@ -13,7 +13,7 @@ import (
 // railActive reports whether the channel rail narrows the hub (views.md "Search and filters").
 func railActive(f *store.HubFilter) bool {
 	return f != nil && (len(f.Networks) > 0 || len(f.AccountIDs) > 0 || len(f.LabelIDs) > 0 || len(f.Repos) > 0 ||
-		len(f.Spaces) > 0 || len(f.Kinds) > 0 || len(f.TrackingTypes) > 0 || f.HasDraft || f.MutedOnly || f.ArchivedOnly || f.SnoozedOnly)
+		f.IncognitoOnly || len(f.Spaces) > 0 || len(f.Kinds) > 0 || len(f.TrackingTypes) > 0 || f.HasDraft || f.MutedOnly || f.ArchivedOnly || f.SnoozedOnly)
 }
 
 // An empty query can browse contacts on a provider or account rail, with no narrower thread filter.
@@ -128,7 +128,7 @@ func (c *Core) railScopeOf(rail store.HubFilter, profileID string) (*railScope, 
 	ctx := c.ctx
 	f := store.HubFilter{Networks: rail.Networks, AccountIDs: rail.AccountIDs, LabelIDs: rail.LabelIDs, Repos: rail.Repos,
 		Spaces: rail.Spaces, Kinds: rail.Kinds, HasDraft: rail.HasDraft, MutedOnly: rail.MutedOnly,
-		ArchivedOnly: rail.ArchivedOnly, SnoozedOnly: rail.SnoozedOnly, TrackingTypes: rail.TrackingTypes,
+		ArchivedOnly: rail.ArchivedOnly, SnoozedOnly: rail.SnoozedOnly, TrackingTypes: rail.TrackingTypes, IncognitoOnly: rail.IncognitoOnly,
 		ProfileID: profileID, IncludeArchived: true, SearchTitles: true, Limit: 1 << 30}
 	if err := c.fillHubMutes(&f); err != nil {
 		return nil, err
@@ -145,6 +145,10 @@ func (c *Core) railScopeOf(rail store.HubFilter, profileID string) (*railScope, 
 		if t.PersonID != nil {
 			sc.persons[*t.PersonID] = true
 		}
+	}
+	if rail.IncognitoOnly {
+		// Search only saved marked chats and their messages. The rail cannot start live lookup.
+		return sc, nil
 	}
 	if len(sc.convs) > 0 {
 		var ids []any

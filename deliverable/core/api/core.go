@@ -156,6 +156,9 @@ type Core struct {
 	// explicitReceipt, when set (tests), stands in for the network in the user's explicit "Send read
 	// receipt": it gets the event the receipt is for.
 	explicitReceipt func(conv *store.Conversation, eventID string) error
+	receiptLocks    [32]sync.Mutex
+	receiptWorkMu   sync.Mutex
+	receiptWork     sync.WaitGroup
 
 	device    deviceTracker
 	keepalive keepaliveState
@@ -599,6 +602,7 @@ func (c *Core) startBridge(networkID string) error {
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
 	mx.StartMuted = h.net.StartMuted
 	mx.RequestChanged = c.requestChanged
+	mx.PostConfirmed = c.postConfirmed
 	mx.InvitesAsRequests = h.net.InvitesAsRequests
 	mx.StoriesChanged = c.storiesChanged
 	mx.CanKeepRevokedContent = h.net.CanKeepRevokedContent
@@ -698,6 +702,8 @@ func (c *Core) bridge(networkID string) (*bridgeHandle, error) {
 // Shutdown stops every bridge and closes the database.
 func (c *Core) Shutdown() {
 	c.cancel()
+	c.receiptWorkMu.Lock()
+	c.receiptWorkMu.Unlock()
 	// Close admission to history workers before waiting for them below.
 	c.historyMu.Lock()
 	c.historyMu.Unlock()
@@ -723,6 +729,7 @@ func (c *Core) Shutdown() {
 	if t := c.trk.kickTimer.Swap(nil); t != nil {
 		t.Stop()
 	}
+	c.receiptWork.Wait()
 	c.sourcesWG.Wait()
 	c.bitchat.mu.Lock()
 	c.bitchatStopLocked()

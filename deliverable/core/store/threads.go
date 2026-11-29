@@ -15,23 +15,25 @@ type Thread struct {
 	// GroupID is the anchor conversation of a merged group thread (views.md "Merged groups").
 	GroupID int64 `json:"group_id,omitempty"`
 	// ConversationID is the thread's most recently active conversation.
-	ConversationID   int64          `json:"conversation_id"`
-	ConversationKind string         `json:"conversation_kind"`
-	ConversationIDs  []int64        `json:"conversation_ids"`
-	Title            string         `json:"title"`
-	Avatar           string         `json:"avatar,omitempty"`
-	AvatarMembers    []AvatarMember `json:"avatar_members,omitempty"`
-	Networks         []string       `json:"networks"`
-	AccountIDs       []string       `json:"account_ids"`
-	LastActivityTS   int64          `json:"last_activity_ts"`
-	UnreadCount      int            `json:"unread_count"`
-	Muted            bool           `json:"muted"`
-	Preview          string         `json:"preview"`
-	PreviewFromMe    bool           `json:"preview_from_me"`
-	PreviewSender    string         `json:"preview_sender,omitempty"`
-	PreviewNetwork   string         `json:"preview_network,omitempty"`
-	Pinned           bool           `json:"pinned"`
-	PinPosition      int            `json:"pin_position,omitempty"`
+	ConversationID           int64          `json:"conversation_id"`
+	ConversationKind         string         `json:"conversation_kind"`
+	ConversationIDs          []int64        `json:"conversation_ids"`
+	IncognitoOptionIDs       []int64        `json:"incognito_option_ids,omitempty"`
+	IncognitoConversationIDs []int64        `json:"incognito_conversation_ids,omitempty"`
+	Title                    string         `json:"title"`
+	Avatar                   string         `json:"avatar,omitempty"`
+	AvatarMembers            []AvatarMember `json:"avatar_members,omitempty"`
+	Networks                 []string       `json:"networks"`
+	AccountIDs               []string       `json:"account_ids"`
+	LastActivityTS           int64          `json:"last_activity_ts"`
+	UnreadCount              int            `json:"unread_count"`
+	Muted                    bool           `json:"muted"`
+	Preview                  string         `json:"preview"`
+	PreviewFromMe            bool           `json:"preview_from_me"`
+	PreviewSender            string         `json:"preview_sender,omitempty"`
+	PreviewNetwork           string         `json:"preview_network,omitempty"`
+	Pinned                   bool           `json:"pinned"`
+	PinPosition              int            `json:"pin_position,omitempty"`
 
 	// SearchAliases are the titles of visible member chats used by Hub search before ranking.
 	SearchAliases []string `json:"-"`
@@ -62,10 +64,11 @@ type Thread struct {
 
 // HubFilter narrows the hub list. Empty fields do not filter.
 type HubFilter struct {
-	Networks   []string `json:"networks,omitempty"`
-	AccountIDs []string `json:"account_ids,omitempty"`
-	Kinds      []string `json:"kinds,omitempty"`
-	UnreadOnly bool     `json:"unread_only,omitempty"`
+	Networks      []string `json:"networks,omitempty"`
+	AccountIDs    []string `json:"account_ids,omitempty"`
+	Kinds         []string `json:"kinds,omitempty"`
+	UnreadOnly    bool     `json:"unread_only,omitempty"`
+	IncognitoOnly bool     `json:"incognito_only,omitempty"`
 	// MutedOnly keeps only muted rows (views.md "Hub list", the Muted filter).
 	MutedOnly bool `json:"muted_only,omitempty"`
 	// HasDraft keeps only the threads with a composer draft (views.md "Drafts").
@@ -245,6 +248,10 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		convs = kept
 	}
+	incognito, err := s.Prefs(ctx, incognitoScope)
+	if err != nil {
+		return nil, err
+	}
 	persons, err := s.personInfos(ctx)
 	if err != nil {
 		return nil, err
@@ -263,6 +270,11 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	photoConvs := map[string][]*Conversation{}
 	var order []*Thread
 	for _, c := range convs {
+		eligible := IncognitoEligible(c)
+		marked := eligible && incognito[incognitoKey(c)] == "1"
+		if f.IncognitoOnly && !marked {
+			continue
+		}
 		tid := ThreadIDOf(c)
 		t := byID[tid]
 		if t == nil {
@@ -301,6 +313,12 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			order = append(order, t)
 		}
 		t.ConversationIDs = append(t.ConversationIDs, c.ID)
+		if eligible {
+			t.IncognitoOptionIDs = append(t.IncognitoOptionIDs, c.ID)
+		}
+		if marked {
+			t.IncognitoConversationIDs = append(t.IncognitoConversationIDs, c.ID)
+		}
 		usesTitleAlias := (t.PersonID != nil && c.Kind == "dm") || (t.Kind == "group" && c.Kind == "group")
 		if f.SearchTitles && usesTitleAlias && c.Title != "" && c.Title != t.Title && !containsStr(t.SearchAliases, c.Title) {
 			t.SearchAliases = append(t.SearchAliases, c.Title)

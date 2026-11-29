@@ -1,0 +1,248 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"reflect"
+	"testing"
+
+	"most/core/store"
+)
+
+func incognitoFixture(t *testing.T, c *Core, account, native string) int64 {
+	t.Helper()
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: account, Kind: "chat", Network: "telegram"}); err != nil {
+		t.Fatal(err)
+	}
+	conv, _, err := c.Store.EnsureConversation(c.ctx, native, account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conv
+}
+
+func receiptFixtureItem(t *testing.T, c *Core, conv int64, account, native string, ts int64, mode string) *store.Item {
+	t.Helper()
+	item := &store.Item{AccountID: account, ConversationID: conv, Kind: "message", NativeID: native, TS: ts, Summary: "Fixture"}
+	if mode != "" {
+		item.FromMe = true
+		item.SendStatus = mode
+	}
+	if inserted, err := c.Store.InsertItem(c.ctx, item, !item.FromMe); err != nil || !inserted {
+		t.Fatalf("fixture did not insert: %v %v", inserted, err)
+	}
+	return item
+}
+
+func TestIncognitoLocalReadAndManualFlush(t *testing.T) {
+	c, _ := newBareCore(t)
+	const account = "telegram:fixture"
+	conv := incognitoFixture(t, c, account, "!fixture:most.local")
+	if err := c.setIncognito(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.setChatIncognito(conv, "", true); err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	var failure error
+	c.explicitReceipt = func(cv *store.Conversation, event string) error {
+		if cv.AccountID != account || cv.ID != conv {
+			t.Fatal("receipt crossed a route")
+		}
+		sent = append(sent, event)
+		return failure
+	}
+	if err := c.sendReceiptNow(conv); err == nil {
+		t.Fatal("there is no covered receipt")
+	}
+	receiptFixtureItem(t, c, conv, account, "incoming-1", 10, "")
+	if err := c.markRead(conv, true); err != nil {
+		t.Fatal(err)
+	}
+	cv, _ := c.Store.GetConversation(c.ctx, conv)
+	f, _ := c.features(conv)
+	if len(sent) != 0 || cv.UnreadCount != 0 || f.SendTyping || !f.ReceiptPending || !f.ShowInIncognito {
+		t.Fatalf("local read: unread=%d, sent=%v, features=%+v", cv.UnreadCount, sent, f)
+	}
+	if err := c.setIncognito(false); err != nil {
+		t.Fatal(err)
+	}
+	// A provider can re-report the already covered item as unread during its next sync.
+	if err := c.Store.SetConversationUnreadCount(c.ctx, conv, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.markRead(conv, true); err != nil || len(sent) != 0 {
+		t.Fatalf("toggle followed by a passive open flushed a covered receipt: %v, %v", sent, err)
+	}
+	if err := c.setIncognito(true); err != nil {
+		t.Fatal(err)
+	}
+	receiptFixtureItem(t, c, conv, account, "newer-unseen", 20, "")
+	failure = errors.New("fixture receipt failure")
+	if err := c.sendReceiptNow(conv); !errors.Is(err, failure) {
+		t.Fatalf("manual failure was not reported: %v", err)
+	}
+	failure = nil
+	if err := c.sendReceiptNow(conv); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.sendReceiptNow(conv); err == nil {
+		t.Fatal("already sent receipt is still eligible")
+	}
+	cv, _ = c.Store.GetConversation(c.ctx, conv)
+	f, _ = c.features(conv)
+	if !reflect.DeepEqual(sent, []string{"incoming-1", "incoming-1"}) || cv.UnreadCount == 0 || f.ReceiptPending {
+		t.Fatalf("covered manual flush: sent=%v, unread=%d, pending=%v", sent, cv.UnreadCount, f.ReceiptPending)
+	}
+}
+
+func TestSuccessfulIncognitoPostSendsCoveredEarlierReceipts(t *testing.T) {
+	c, _ := newBareCore(t)
+	const account = "telegram:fixture"
+	const other = "telegram:other"
+	conv := incognitoFixture(t, c, account, "!fixture:most.local")
+	otherConv := incognitoFixture(t, c, other, "!unrelated:most.local")
+	if err := c.setIncognito(true); err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	c.explicitReceipt = func(cv *store.Conversation, event string) error {
+		if cv.AccountID != account || cv.ID != conv {
+			t.Fatal("receipt crossed a route")
+		}
+		sent = append(sent, event)
+		return nil
+	}
+	receiptFixtureItem(t, c, conv, account, "earlier", 10, "")
+	receiptFixtureItem(t, c, otherConv, other, "other-account", 12, "")
+	if err := c.markRead(conv, true); err != nil {
+		t.Fatal(err)
+	}
+	post := receiptFixtureItem(t, c, conv, account, "post", 20, "pending")
+	failed := receiptFixtureItem(t, c, conv, account, "failed", 25, "pending")
+	receiptFixtureItem(t, c, conv, account, "after-post", 30, "")
+	receiptFixtureItem(t, c, conv, account, "backfill-after-post", 15, "")
+	checkStatus := func(native, status string, want bool) {
+		t.Helper()
+		id, confirmed, err := c.Store.SetItemSendStatusWithPost(c.ctx, native, status, "")
+		if err != nil || confirmed != want || id != conv {
+			t.Fatalf("%s %s: id=%d confirmed=%v err=%v", native, status, id, confirmed, err)
+		}
+		if confirmed {
+			if err := c.receiptAfterPost(id, native); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := c.receiptAfterPost(conv, post.NativeID); err != nil || len(sent) != 0 {
+		t.Fatalf("pending invoked a receipt: %v, %v", sent, err)
+	}
+	checkStatus(failed.NativeID, "failed", false)
+	checkStatus(post.NativeID, "retrying", false)
+	checkStatus(post.NativeID, "sent", true)
+	checkStatus(post.NativeID, "delivered", false)
+	if err := c.receiptAfterPost(conv, post.NativeID); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(sent, []string{"earlier"}) {
+		t.Fatalf("receipt targeted later or unrelated data: %v", sent)
+	}
+	if err := c.setIncognito(false); err != nil {
+		t.Fatal(err)
+	}
+	normal := receiptFixtureItem(t, c, conv, account, "normal-post", 40, "pending")
+	checkStatus(normal.NativeID, "delivered", true)
+	if !reflect.DeepEqual(sent, []string{"earlier", "after-post"}) {
+		t.Fatalf("confirmed normal post did not release an earlier receipt: %v", sent)
+	}
+}
+
+func TestInlineReplyDefersChatReceiptUntilProviderConfirmation(t *testing.T) {
+	c, _ := newBareCore(t)
+	const account = "telegram:fixture"
+	conv := incognitoFixture(t, c, account, "!notification:most.local")
+	receiptFixtureItem(t, c, conv, account, "incoming", 10, "")
+	post := receiptFixtureItem(t, c, conv, account, "inline-reply", 20, "pending")
+	var got []string
+	c.explicitReceipt = func(_ *store.Conversation, event string) error { got = append(got, event); return nil }
+	call(t, c, "channel.mark_read", map[string]any{"conversation_id": conv, "after_notification_reply": true})
+	cv, _ := c.Store.GetConversation(c.ctx, conv)
+	if cv.UnreadCount != 0 || len(got) != 0 {
+		t.Fatalf("notification reply marked the pending chat read remotely: unread=%d, receipts=%v", cv.UnreadCount, got)
+	}
+	if _, confirmed, err := c.Store.SetItemSendStatusWithPost(c.ctx, post.NativeID, "sent", ""); err != nil || !confirmed {
+		t.Fatalf("missing confirmation: %v %v", confirmed, err)
+	}
+	if err := c.receiptAfterPost(conv, post.NativeID); err != nil || !reflect.DeepEqual(got, []string{"incoming"}) {
+		t.Fatalf("confirmed reply did not release the receipt: %v %v", got, err)
+	}
+}
+
+func TestIncognitoSearchUsesOnlyMarkedNativeChats(t *testing.T) {
+	c, _ := newBareCore(t)
+	const account = "telegram:fixture"
+	shown := incognitoFixture(t, c, account, "!marked:most.local")
+	other := incognitoFixture(t, c, account, "!outside:most.local")
+	receiptFixtureItem(t, c, shown, account, "selected-content", 10, "")
+	receiptFixtureItem(t, c, other, account, "outside-content", 11, "")
+	if err := c.setChatIncognito(shown, "", true); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.searchQuery(searchQueryParams{Query: "Fixture", Scope: "hub", Live: true,
+		Rail: &store.HubFilter{AccountIDs: []string{account}, IncognitoOnly: true}})
+	if err != nil || len(res.Live) != 0 || len(res.Messages) != 1 || res.Messages[0].Item.ConversationID != shown {
+		t.Fatalf("Incognito search escaped the marked native chat: %+v %v", res, err)
+	}
+}
+
+func TestIncognitoControlsWithLegacySettingsAndScopedSelection(t *testing.T) {
+	c, _ := newBareCore(t)
+	if err := os.WriteFile(c.settingsPath(), []byte(`{"incognito":true,"receipt_mode":"manual","network_receipt_modes":{"telegram":"normal"},"typing_off":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.loadSettings(); err != nil {
+		t.Fatal(err)
+	}
+	const account = "telegram:example"
+	conv := incognitoFixture(t, c, account, "!fixture:most.local")
+	other := incognitoFixture(t, c, "telegram:excluded", "!outside:most.local")
+	receiptFixtureItem(t, c, conv, account, "one", 10, "")
+	receiptFixtureItem(t, c, other, "telegram:excluded", "two", 11, "")
+	view := c.settingsView()
+	if view["incognito"] != true || view["suppress_read_receipts"] != true || view["suppress_typing_indicators"] != true || view["network_receipt_modes"] != nil {
+		t.Fatalf("legacy controls were applied as overrides: %v", view)
+	}
+	profile, err := c.Store.CreateProfile(c.ctx, "Fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetAccountMember(c.ctx, profile.ID, account, true); err != nil {
+		t.Fatal(err)
+	}
+	if c.setChatIncognito(other, profile.ID, true) == nil || c.setChatIncognito(conv, profile.ID, true) != nil {
+		t.Fatal("incognito selection did not honor profile membership")
+	}
+	if c.setChatIncognito(other, store.EverythingProfile, true) != nil {
+		t.Fatal("selected chat could not be added to all profiles")
+	}
+	rows, err := c.reads.ListThreads(c.ctx, store.HubFilter{IncognitoOnly: true, ProfileID: profile.ID})
+	if err != nil || len(rows) != 1 || !reflect.DeepEqual(rows[0].IncognitoConversationIDs, []int64{conv}) {
+		t.Fatalf("incognito row exposed out-of-profile chats: %+v %v", rows, err)
+	}
+	var p privacyParams
+	if err := json.Unmarshal([]byte(`{"suppress_read_receipts":false,"suppress_typing_indicators":false,"receipt_banner":false}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.setPrivacy(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.loadSettings(); err != nil {
+		t.Fatal(err)
+	}
+	view = c.settingsView()
+	if view["suppress_read_receipts"] != false || view["suppress_typing_indicators"] != false || view["receipt_banner"] != false {
+		t.Fatalf("controls did not persist: %v", view)
+	}
+}

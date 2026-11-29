@@ -64,11 +64,16 @@ func (s *Store) ReadConversation(ctx context.Context, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `DELETE FROM most_pref WHERE scope = ? AND key = CAST(? AS TEXT)`, UnreadFromScope, id); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE most_conversation SET unread_count = 0 WHERE id = ?`, id); err != nil {
+	if err = readConversation(ctx, tx, id); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func readConversation(ctx context.Context, tx *sql.Tx, id int64) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM most_pref WHERE scope = ? AND key = CAST(? AS TEXT)`, UnreadFromScope, id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE most_conversation SET unread_count = 0 WHERE id = ?`, id)
+	return err
 }

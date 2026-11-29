@@ -34,7 +34,8 @@ Accounts.
   of every Bitchat conversation.
 - Messages notify through a "Bitchat messages" channel, like other networks.
 - Sent private messages show sent, delivered and read, from Bitchat's delivery and read receipts.
-  Opening a DM sends read receipts unless Incognito is on.
+  Opening a DM sends read receipts unless Incognito suppresses them. A delivered post can
+  release earlier receipts in that DM.
 
 ## Identity
 

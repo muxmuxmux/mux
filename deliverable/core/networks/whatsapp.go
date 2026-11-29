@@ -60,6 +60,10 @@ type waConnector struct {
 	profileAbout func(ProfileAboutEvent)
 }
 
+func (wa *waConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
+	return explicitReadCapabilities(wa.WhatsAppConnector.GetCapabilities())
+}
+
 func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
 	if err := wa.WhatsAppConnector.LoadUserLogin(ctx, login); err != nil {
 		return err

@@ -85,8 +85,8 @@ One flow, **JID and password**, through the generic login UI (see
 ### Receipts, typing and Incognito
 
 - Read markers and typing go out only when `localmx` hands them to the connector, which follows the
-  receipt policy (see [chat-networks.md](chat-networks.md#incognito)): never in Incognito, read
-  markers only with **Mark as read** in Manual.
+  receipt and typing controls. A confirmed post can release its earlier read marker while
+  Incognito is active. See [Incognito](chat-networks.md#incognito).
 - Delivery receipts (XEP-0184) are answered when a contact asks, in every mode, as WhatsApp's
   delivery ticks are: they say a message arrived, not that it was read.
 

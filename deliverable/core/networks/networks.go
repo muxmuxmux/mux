@@ -50,13 +50,11 @@ type Settings struct {
 	// ProfileAbout passes a profile update the already connected account received. It never
 	// persists in settings or requests additional profile information.
 	ProfileAbout func(ProfileAboutEvent) `json:"-"`
-	// The receipt policy (chat-networks.md "Incognito"). Incognito is the hub's quick toggle: on, it
-	// applies ReceiptMode ("never", the default, or "manual"); off is Normal.
-	Incognito           bool              `json:"incognito,omitempty"`
-	ReceiptMode         string            `json:"receipt_mode,omitempty"`
-	TypingOff           bool              `json:"typing_off,omitempty"`
-	NetworkReceiptModes map[string]string `json:"network_receipt_modes,omitempty"`
-	HideReceiptBanner   bool              `json:"hide_receipt_banner,omitempty"`
+	// The Incognito inbox and its global settings (chat-networks.md "Incognito").
+	Incognito                bool  `json:"incognito,omitempty"`
+	SuppressReadReceipts     *bool `json:"suppress_read_receipts,omitempty"`
+	SuppressTypingIndicators *bool `json:"suppress_typing_indicators,omitempty"`
+	HideReceiptBanner        bool  `json:"hide_receipt_banner,omitempty"`
 	// FetchLinkPreviews lets the app fetch OpenGraph tags for links without a network preview
 	// (chat-networks.md "Link previews"). Off by default: the site sees the phone's IP.
 	FetchLinkPreviews bool `json:"fetch_link_previews,omitempty"`
@@ -80,6 +78,13 @@ type ProfileAboutEvent struct {
 	NativeIDs []string
 	Text      string
 	Updated   time.Time
+}
+
+// Explicit receipts follow confirmed posts in Mux instead of running before every bridge event.
+func explicitReadCapabilities(caps *bridgev2.NetworkGeneralCapabilities) *bridgev2.NetworkGeneralCapabilities {
+	copy := *caps
+	copy.ImplicitReadReceipts = false
+	return &copy
 }
 
 // Network is one linked chat network.

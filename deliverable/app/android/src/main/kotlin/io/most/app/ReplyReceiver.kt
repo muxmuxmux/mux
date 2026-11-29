@@ -50,9 +50,13 @@ class ReplyReceiver : BroadcastReceiver() {
             try {
                 AndroidCore.ensureStarted(context)
                 AndroidCore.call("channel.send", buildJsonObject { put("conversation_id", conversationId); put("text", text) })
-                // Shown before marking read, so the read does not take the reply off screen.
+                // Keep the sent line visible while clearing the local notification. A chat's
+                // provider receipt is tied to its confirmed outgoing post by Core.
                 Notifications.addOwnReply(context, conversationId, text)
-                AndroidCore.call("channel.mark_read", buildJsonObject { put("conversation_id", conversationId) })
+                AndroidCore.call("channel.mark_read", buildJsonObject {
+                    put("conversation_id", conversationId)
+                    put("after_notification_reply", true)
+                })
             } catch (e: Exception) {
                 Log.w("most", "Reply failed", e)
                 Notifications.replyFailed(context, conversationId, e.message ?: "send failed")

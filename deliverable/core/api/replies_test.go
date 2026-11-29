@@ -309,26 +309,20 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	}
 }
 
-func TestReplyNoteFollowsIncognito(t *testing.T) {
+func TestReplyNoteOmitsUnsupportedOrPendingChats(t *testing.T) {
 	c, _ := newBareCore(t)
-	conv := &store.Conversation{ID: 1, Network: "whatsapp", Kind: "dm"}
+	conv := &store.Conversation{ID: 1, AccountID: "steam:example", Network: "steam", Kind: "dm"}
 	if got := c.replyNote(conv); got != "" {
 		t.Fatalf("normal: %q", got)
 	}
-	c.mu.Lock()
-	c.settings.Incognito = true
-	c.settings.ReceiptMode = string(ModeNever)
-	c.mu.Unlock()
-	if got := c.replyNote(conv); got != "marks read on WhatsApp" {
-		t.Fatalf("incognito on WhatsApp: %q", got)
+	if err := c.setIncognito(true); err != nil {
+		t.Fatal(err)
 	}
-	if got := c.replyNote(&store.Conversation{ID: 2, Network: "telegram", Kind: "dm"}); got != "" {
-		t.Fatalf("incognito on Telegram: %q", got)
+	if got := c.replyNote(conv); got != "" {
+		t.Fatalf("unsupported receipt warning: %q", got)
 	}
-	c.mu.Lock()
-	c.settings.ReceiptMode = string(ModeManual)
-	c.mu.Unlock()
-	if got := c.replyNote(conv); got != "sends a read receipt" {
-		t.Fatalf("manual: %q", got)
+	conv.Request = true
+	if got := c.replyNote(conv); got != "" {
+		t.Fatalf("pending request receipt warning: %q", got)
 	}
 }

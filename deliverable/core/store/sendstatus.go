@@ -12,7 +12,18 @@ import (
 // SetItemSendStatus records the connector's reported state. SQLite contention is retried here,
 // independently of the transport send. Returns zero when nothing changed.
 func (s *Store) SetItemSendStatus(ctx context.Context, nativeID, status, errMsg string) (int64, error) {
-	id, err := s.writeSendStatus(ctx, nativeID, status, errMsg, false)
+	return s.setItemSendStatus(ctx, nativeID, status, errMsg, nil)
+}
+
+// SetItemSendStatusWithPost also reports the first provider confirmation of a queued local post.
+func (s *Store) SetItemSendStatusWithPost(ctx context.Context, nativeID, status, errMsg string) (int64, bool, error) {
+	var post bool
+	id, err := s.setItemSendStatus(ctx, nativeID, status, errMsg, &post)
+	return id, post, err
+}
+
+func (s *Store) setItemSendStatus(ctx context.Context, nativeID, status, errMsg string, confirmed *bool) (int64, error) {
+	id, err := s.writeSendStatus(ctx, nativeID, status, errMsg, false, confirmed)
 	for _, wait := range []time.Duration{100 * time.Millisecond, 500 * time.Millisecond, 2 * time.Second} {
 		var sqliteErr sqlite3.Error
 		if !errors.As(err, &sqliteErr) || (sqliteErr.Code != sqlite3.ErrBusy && sqliteErr.Code != sqlite3.ErrLocked) {
@@ -25,17 +36,26 @@ func (s *Store) SetItemSendStatus(ctx context.Context, nativeID, status, errMsg 
 			return 0, ctx.Err()
 		case <-timer.C:
 		}
-		id, err = s.writeSendStatus(ctx, nativeID, status, errMsg, true)
+		id, err = s.writeSendStatus(ctx, nativeID, status, errMsg, true, confirmed)
 	}
 	return id, err
 }
 
-func (s *Store) writeSendStatus(ctx context.Context, nativeID, status, errMsg string, retry bool) (int64, error) {
+func (s *Store) writeSendStatus(ctx context.Context, nativeID, status, errMsg string, retry bool, confirmed *bool) (int64, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var firstPost bool
+	if confirmed != nil && (status == "sent" || status == "delivered" || status == "read") {
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_item WHERE native_id = ?
+			AND from_me = 1 AND kind = 'message' AND relation_type = ''
+			AND send_status IN ('pending', 'retrying', 'uncertain'))`, nativeID).Scan(&firstPost)
+		if err != nil {
+			return 0, err
+		}
+	}
 	var newPersonMultiFailure bool
 	if status == "failed" {
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_blast_attempt a
@@ -72,5 +92,11 @@ func (s *Store) writeSendStatus(ctx context.Context, nativeID, status, errMsg st
 	if err = applyMessageDeletion(ctx, tx, &rel); err != nil {
 		return 0, err
 	}
-	return rel.ConversationID, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	if confirmed != nil {
+		*confirmed = firstPost
+	}
+	return rel.ConversationID, nil
 }

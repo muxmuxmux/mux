@@ -171,18 +171,9 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 
 ## Incognito mode
 
-The receipt policy is built and described in [chat-networks.md](chat-networks.md#incognito): the
-Normal, Incognito and Manual modes, the typing switch, per-network modes and per-chat overrides. The
-rest of this section is P2:
-
-- When incognito is switched off, the user chooses whether the withheld read receipts are sent or
-  stay unsent.
-- The UI tells the user that sending a reply implicitly marks the chat read on most networks
-  (WhatsApp, Messenger).
-- The UI tells the user that some networks (Telegram) show "online" and "last seen" from any active
-  session, regardless of receipts. Each connector is checked for whether presence can be suppressed,
-  through bridgev2 presence settings and Telegram's privacy settings.
-- For email, incognito also blocks remote images, which are blocked by default anyway.
+The [Incognito receipt policy](chat-networks.md#incognito) keeps local unread state and provider
+receipts separate. A successful post through Mux releases the earlier receipt in that same
+conversation and account. Pending, failed and cancelled posts do not release receipts.
 
 ## Send later
 
