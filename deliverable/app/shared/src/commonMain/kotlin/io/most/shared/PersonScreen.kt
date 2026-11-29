@@ -333,6 +333,9 @@ fun PersonScreen(
     val p = person
     // Pending scheduled messages of the shown channels (views.md "Pending scheduled messages").
     val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
+    val seenPositions = rememberChatReadPositions(api, directSources = shownChannels.asSequence()
+        .filter { it.kind == "dm" && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds) }
+        .map { it.id }.toSet())
     val pendingSends = rememberPendingSends(api, shownChannels.map { it.id }.toSet())
     fun pickReply(next: ReplyTarget) {
         honorSteamSelection = false
@@ -434,9 +437,12 @@ fun PersonScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
-                val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                val items = entries.mapNotNull { it.item }
+                val albums = groupAlbums(items) // views.md "Albums"
                 val runs = timelineMessageRuns(entries, albums, opener.mark?.firstUnreadId,
                     hasSeparator = { older, newer -> moments.any { it.ts > older && it.ts <= newer } })
+                val deliveryTail = chatMessageTail(entries)
+                val readers = visibleChatReadPositions(seenPositions, items, albums)
                 val showSources = showTimelineSources(shownChannels.map { it.id }, entries)
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
                 val newestTs = reversed.firstOrNull()?.ts ?: 0L
@@ -458,10 +464,12 @@ fun PersonScreen(
                     e.multiSend?.let { dispatch ->
                         Column {
                             Box(highlightModifier) {
-                                PersonMultiSendBubble(dispatch, reveal,
+                                PersonMultiSendBubble(api, dispatch, reveal,
                                     selectRoute = { route -> sourceSelection { person?.multiSendReplyTarget(route, emails, accountsNow) } },
                                     onRetry = { route -> retryRoute = dispatch to route },
-                                    onDiscard = { route -> discardRoute = dispatch.id to route })
+                                    onDiscard = { route -> discardRoute = dispatch.id to route },
+                                    showDelivery = deliveryTail?.multiSend?.id == dispatch.id,
+                                    readers = multiSendReadPositions(dispatch, seenPositions))
                             }
                             if (i > 0) MomentLines(api, momentsBetween(moments, e.ts, reversed[i - 1].ts))
                         }
@@ -492,9 +500,12 @@ fun PersonScreen(
                                     onReply = { multiMode = false; if (channel != null) pickReply(ReplyTarget.Existing(channel)) },
                                     onEdit = { multiMode = false; draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
-                                    onSender = {}),
-                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onSelectSource = selectSource,
-                                canRevealDeleted = true, run = runs[item.id] ?: MessageRunPosition.Single)
+                                    onSender = { onOpenProfile(personId) }),
+                                network = sourceNetwork, account = sourceAccount, onSelectSource = selectSource,
+                                directName = p?.displayName.orEmpty(), directAvatar = p?.avatar.orEmpty().ifBlank { channel?.avatar.orEmpty() },
+                                canRevealDeleted = true, run = runs[item.id] ?: MessageRunPosition.Single,
+                                deliveryItem = chatDeliveryItem(deliveryTail?.item, item, albums),
+                                readers = readers[item.id].orEmpty())
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> multiMode = false; emailReply = r }) {

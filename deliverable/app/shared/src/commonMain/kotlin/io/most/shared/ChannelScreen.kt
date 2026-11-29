@@ -257,10 +257,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val unsubscribe = rememberUnsubscribe(api, conv)
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
-    val groupMessages = conv?.kind == "group"
-    val senderAvatars = rememberGroupSenderAvatars(api, items, enabled = groupMessages || conv?.isGitHubThread() == true)
-    val seenPositions = rememberGroupReadPositions(
-        api, conversationId, setOf(conversationId), exact = true, enabled = groupMessages,
+    val senderAvatars = rememberGroupSenderAvatars(api, items)
+    val seenPositions = rememberChatReadPositions(
+        api, groupId = conversationId.takeIf { conv?.kind == "group" },
+        directSources = if (conv?.kind == "dm") setOf(conversationId) else emptySet(),
     )
     val calendarItem = if (conv?.kind == "event") items.lastOrNull { it.kind == "event" && !it.redacted } else null
     val calendarEvent = remember(calendarItem) { calendarItem?.eventPayload() }
@@ -459,9 +459,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 )
                 // Photos and videos sent together show as one album (views.md "Albums").
                 val albums = groupAlbums(items)
-                val runs = timelineMessageRuns(
-                    items.map { TimelineEntry("item", it.ts, conv?.network.orEmpty(), it) }, albums, unread?.firstUnreadId,
-                )
+                val entries = items.map { TimelineEntry("item", it.ts, conv?.network.orEmpty(), it) }
+                val runs = timelineMessageRuns(entries, albums, unread?.firstUnreadId)
+                val deliveryTail = chatMessageTail(entries)?.item
+                val readers = visibleChatReadPositions(seenPositions, items, albums)
                 items.asReversed().forEach { item ->
                     item(key = item.id) { Column(searchHighlightModifier(item.id == searchHighlight)) {
                         // A tracking chat or trip gathers the emails and texts themselves (tracking.md "What is in a chat").
@@ -485,12 +486,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (!albums.hides(item)) MessageRow(api, item, isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
                             actions = actions, album = albums.albumOf(item),
-                            showGroupAvatar = groupMessages, senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
+                            senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
+                            directName = conv?.title.orEmpty().takeIf { !isGroup }.orEmpty(),
+                            directAvatar = conv?.avatar.orEmpty().takeIf { !isGroup }.orEmpty(),
                             canRevealDeleted = item.conversationId == conversationId,
-                            run = runs[item.id] ?: MessageRunPosition.Single)
-                        if (groupMessages && item.kind == "message" && !item.redacted && !albums.hides(item)) {
-                            SeenAvatarRow(api, seenPositions[item.id].orEmpty(), item.fromMe)
-                        }
+                            run = runs[item.id] ?: MessageRunPosition.Single,
+                            deliveryItem = chatDeliveryItem(deliveryTail, item, albums),
+                            readers = readers[item.id].orEmpty())
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }

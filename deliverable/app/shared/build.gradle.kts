@@ -43,6 +43,9 @@ kotlin {
             resources.srcDir("src/androidStandard/resources")
             dependencies { implementation("com.google.zxing:core:3.5.3") }
         }
+        if (!fdroid) named("desktopTest") {
+            dependencies { runtimeOnly(compose.desktop.currentOs) }
+        }
         if (fdroid) androidUnitTest {
             kotlin.srcDir("src/androidFdroidTest/kotlin")
         }

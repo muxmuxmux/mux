@@ -13,6 +13,7 @@ type GroupReadPosition struct {
 	Network        string `json:"network"`
 	Name           string `json:"name"`
 	Avatar         string `json:"avatar,omitempty"`
+	FallbackAvatar string `json:"fallback_avatar,omitempty"`
 }
 
 // GroupSeen scopes native group rooms and their readers in one read snapshot.
@@ -55,14 +56,19 @@ const joinedGroupReadUsersSQL = `
 	JOIN most_mx_state owner ON owner.room_id = c.native_id AND owner.type = 'm.room.member' AND owner.state_key = ?
 	JOIN most_mx_state reader ON reader.room_id = c.native_id AND reader.type = 'm.room.member' AND reader.state_key = i.mxid`
 
-const visibleGroupReadUsersSQL = `c.kind = 'group' AND i.network = a.network
-	AND i.native_id <> COALESCE(a.login_id, '') AND i.mxid <> owner.state_key
-	AND CASE WHEN json_valid(owner.content) THEN json_extract(owner.content, '$.membership') = 'join' END
-	AND CASE WHEN json_valid(reader.content) THEN json_extract(reader.content, '$.membership') = 'join' END
+const visibleReadIdentitySQL = `i.network = a.network AND i.native_id <> COALESCE(a.login_id, '')
 	AND NOT EXISTS (SELECT 1 FROM most_request_chat req WHERE req.conversation_id = c.id)
 	AND NOT EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_person p ON p.id = pi.person_id
 		WHERE pi.identity_id = i.id AND p.is_self = 1)
 	AND NOT EXISTS (SELECT 1 FROM most_self_identity s WHERE s.network = i.network AND s.native_id = i.native_id AND s.state = 'mine')`
+
+const visibleGroupReadUsersSQL = `c.kind = 'group' AND i.mxid <> owner.state_key
+	AND CASE WHEN json_valid(owner.content) THEN json_extract(owner.content, '$.membership') = 'join' END
+	AND CASE WHEN json_valid(reader.content) THEN json_extract(reader.content, '$.membership') = 'join' END
+	AND ` + visibleReadIdentitySQL
+
+const readPersonPhotoJoin = ` LEFT JOIN most_person person ON person.id = (
+	SELECT MIN(pi.person_id) FROM most_person_identity pi WHERE pi.identity_id = i.id)`
 
 // AdvanceGroupReadPosition records an explicit receipt target from the owning provider route.
 // Timeline order is stable when events share the same timestamp. Keep the prior position even
@@ -102,12 +108,13 @@ func (s *Store) GroupReadPositions(ctx context.Context, convIDs []int64, ownerMX
 	rows, err := s.queryer().QueryContext(ctx, `
 		SELECT c.id, it.id, i.id, i.network,
 			COALESCE(NULLIF(json_extract(reader.content, '$.displayname'), ''), i.display_name),
+			COALESCE(NULLIF(person.avatar, ''), NULLIF(i.avatar, ''), json_extract(reader.content, '$.avatar_url'), ''),
 			COALESCE(NULLIF(i.avatar, ''), json_extract(reader.content, '$.avatar_url'), '')
 		FROM most_group_read_position p JOIN most_conversation c ON c.id = p.conversation_id
 		JOIN most_account a ON a.id = c.account_id
 		JOIN most_item it ON it.id = p.item_id AND it.native_id = p.item_native_id
 			AND it.conversation_id = c.id AND it.account_id = c.account_id
-		JOIN most_identity i ON i.id = p.reader_identity_id`+joinedGroupReadUsersSQL+`
+		JOIN most_identity i ON i.id = p.reader_identity_id`+joinedGroupReadUsersSQL+readPersonPhotoJoin+`
 		WHERE c.id IN (SELECT value FROM json_each(?)) AND it.kind = 'message'
 			AND `+searchableItemSQL+` AND `+visibleGroupReadUsersSQL+`
 		ORDER BY c.id, it.ts, it.id, i.id`, ownerMXID, string(ids))
@@ -117,7 +124,7 @@ func (s *Store) GroupReadPositions(ctx context.Context, convIDs []int64, ownerMX
 	defer rows.Close()
 	for rows.Next() {
 		var pos GroupReadPosition
-		if err := rows.Scan(&pos.ConversationID, &pos.ItemID, &pos.IdentityID, &pos.Network, &pos.Name, &pos.Avatar); err != nil {
+		if err := rows.Scan(&pos.ConversationID, &pos.ItemID, &pos.IdentityID, &pos.Network, &pos.Name, &pos.Avatar, &pos.FallbackAvatar); err != nil {
 			return nil, err
 		}
 		out = append(out, pos)

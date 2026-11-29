@@ -443,7 +443,6 @@ private fun BlastIncomingBubble(
     val network = groupSenderNetwork(item, source?.network)
     val account = accountLabel(LocalAccounts.current, item.accountId)
     val quote = item.blastReply()
-    val hasSenderBadge = usesGroupSenderAvatar(item)
     val interaction = MessageActions(
         features = ChatFeatures.Unknown,
         onReply = {}, onEdit = {}, onReact = { _, _ -> }, onDelete = {},
@@ -478,7 +477,7 @@ private fun BlastIncomingBubble(
             }
         } else {
             MessageRow(api, item, isGroup = true, reveal, interaction, network = network, account = account,
-                showSource = !hasSenderBadge, senderAvatar = senderAvatar)
+                senderAvatar = senderAvatar)
         }
     }
 }
