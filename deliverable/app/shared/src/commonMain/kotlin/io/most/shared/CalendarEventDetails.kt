@@ -46,6 +46,9 @@ internal val LocalCalendarOpenSource = staticCompositionLocalOf<((ActivitySource
 @Serializable
 sealed interface CalendarEventReference {
     @Serializable
+    data class Delivery(val conversationId: Long) : CalendarEventReference
+
+    @Serializable
     data class Occurrence(val event: CalendarOccurrence, val accountId: String, val zone: String) : CalendarEventReference
 
     @Serializable
@@ -138,6 +141,7 @@ private suspend fun Api.resolveCalendarEvent(
     }
 
     return when (reference) {
+        is CalendarEventReference.Delivery -> null
         is CalendarEventReference.Occurrence -> {
             val settings = calendarWorkspace(profile).forCalendarAccess(access == CalendarAccess.On)
             val calendar = settings.shown.singleOrNull {
@@ -186,6 +190,11 @@ private suspend fun Api.resolveCalendarEvent(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetails, onBack: () -> Unit) {
+    val delivery = route.event as? CalendarEventReference.Delivery
+    if (delivery != null) {
+        CalendarDeliveryDetailsPage(api, route.profileId, delivery.conversationId, onBack)
+        return
+    }
     val profiles = LocalProfiles.current
     val editor = LocalCalendarEventEditor.current
     val access by CalendarHook.access.collectAsState()

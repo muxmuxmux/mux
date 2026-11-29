@@ -135,6 +135,10 @@ internal fun CalendarWorkspaceContent(
     val openEvent = LocalCalendarOpenEvent.current
     val changeVersion by CalendarHook.changed.collectAsState()
     var retry by remember { mutableIntStateOf(0) }
+    var deliveryVersion by remember(api, profileId) { mutableIntStateOf(0) }
+    LaunchedEffect(api, profileId) {
+        api.client.events.filter { it.type() == TrackingChangedEvent }.collect { deliveryVersion++ }
+    }
     val calendars = settings.calendars.associateBy { it.id }
     val sources = settings.calendarSourceIds()
     val dates = calendarViewDates(view, day)
@@ -182,19 +186,21 @@ internal fun CalendarWorkspaceContent(
         return readCalendarSources(sources,
             phone = { CalendarHook.occurrences?.invoke(it, from, to, zone) ?: error("Phone calendar unavailable") },
             subscriptions = { api.calendarSubscriptionOccurrences(profileId, it, from, to, zone) },
+            deliveries = { api.calendarDeliveryEstimates(profileId, from, to, zone) },
         )
     }
     val phoneVersion = changeVersion.takeIf { sources.phone.isNotEmpty() }
     val linkedVersion = subscriptionVersion.takeIf { sources.subscriptions.isNotEmpty() }
-    val read by produceState(CalendarSourceRead(null), api, profileId, sources, loadRange, shouldRead, phoneVersion, linkedVersion, zone, retry) {
+    val read by produceState(CalendarSourceRead(null), api, profileId, sources, loadRange, shouldRead, phoneVersion, linkedVersion, zone, retry, deliveryVersion) {
         value = CalendarSourceRead(null)
         value = if (!shouldRead) CalendarSourceRead(emptyList()) else load(loadRange)
     }
-    val results by produceState(emptyList<CalendarOccurrence>(), query, read.events) {
+    val events = remember(read.events, now) { read.events.orEmpty().filter { !it.isDelivery || it.effectiveEnd > now } }
+    val results by produceState(emptyList<CalendarOccurrence>(), query, events) {
         value = emptyList()
         if (!query.isNullOrBlank()) {
             delay(170)
-            value = read.events.orEmpty().filter { calendarMatch(it, query) }
+            value = events.filter { calendarMatch(it, query) }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
@@ -210,35 +216,36 @@ internal fun CalendarWorkspaceContent(
                 )
             }
             val open: (CalendarOccurrence) -> Unit = { event ->
-                calendars[event.calendarId]?.let { calendar ->
+                if (event.isDelivery) openEvent?.invoke(CalendarEventReference.Delivery(event.deliveryId))
+                else calendars[event.calendarId]?.let { calendar ->
                     openEvent?.invoke(CalendarEventReference.Occurrence(event, calendar.accountId, zone))
                 }
             }
             if (read.failed && read.events != null) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Some calendars could not be loaded.", modifier = Modifier.weight(1f),
+                    Text("Some calendar items could not be loaded.", modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { retry++ }) { Text("Retry") }
                 }
             }
             when {
-                query != null && query.isBlank() -> CalendarMessage("Search calendar events")
-                read.failed && read.events == null -> CalendarMessage("Events could not be loaded", onRetry = { retry++ })
+                query != null && query.isBlank() -> CalendarMessage("Search Calendar")
+                read.failed && read.events == null -> CalendarMessage("Calendar items could not be loaded", onRetry = { retry++ })
                 read.events == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 query != null -> CalendarAgenda(results, zone, today, now, onOpen = open, calendars = calendars, searching = true)
-                sources.isEmpty -> {
+                sources.isEmpty && events.isEmpty() -> {
                     if (requestPhoneAccess) PhoneCalendarCard(Modifier.padding(top = 12.dp))
                     CalendarMessage(
                         if (calendars.isEmpty()) "No calendars in this profile" else "No calendars are visible",
                         retryLabel = "Manage calendars", onRetry = { showCalendars = true })
                 }
-                view == CalendarView.Month -> CalendarMonth(dates, day, today, read.events.orEmpty(), calendars, zone,
+                view == CalendarView.Month -> CalendarMonth(dates, day, today, events, calendars, zone,
                     onChooseDay = { day = it; onView(CalendarView.Day) }, onOpenEvent = open,
                     bottomSpacing = bottomSpacing, move = move)
-                view == CalendarView.Schedule -> CalendarAgenda(read.events.orEmpty(), zone, dates.first, now,
+                view == CalendarView.Schedule -> CalendarAgenda(events, zone, dates.first, now,
                     onOpen = open, calendars = calendars, bottomSpacing = bottomSpacing)
                 else -> CalendarTimeGrid(
-                    dates, today, now, zone, read.events.orEmpty(), calendars, open, bottomSpacing, move,
+                    dates, today, now, zone, events, calendars, open, bottomSpacing, move,
                     draft = gridDraft,
                     onDraft = if (showNewEvent) ({ gridDraft = it }) else null,
                     onExpandDraft = ::expandGridDraft,
@@ -263,7 +270,7 @@ internal fun CalendarWorkspaceContent(
     CalendarMoveDialog(move, zone)
     val picker = pickerMonth
     if (picker != null) {
-        val markers by produceState(emptyList<CalendarOccurrence>(), api, profileId, picker, sources, phoneVersion, linkedVersion, zone) {
+        val markers by produceState(emptyList<CalendarOccurrence>(), api, profileId, picker, sources, phoneVersion, linkedVersion, zone, deliveryVersion) {
             value = load(calendarViewDates(CalendarView.Month, picker)).events.orEmpty()
         }
         CalendarDatePicker(
