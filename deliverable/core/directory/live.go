@@ -173,7 +173,7 @@ func (l *Live) run(ctx context.Context, searchID string, t Target, query string,
 	now := l.now()
 
 	if !lookup {
-		if hits, ok := l.fromCache(t.AccountID(), query, now); ok {
+		if hits, ok := l.fromCache(res.AccountID, res.Network, query, now); ok {
 			res.Hits = l.visibleHits(ctx, res.AccountID, res.Network, hits, exclude)
 			return res
 		}
@@ -331,12 +331,22 @@ func (l *Live) store(ctx context.Context, t Target, origin string, entries []Ent
 	return hits, nil
 }
 
-func (l *Live) fromCache(accountID, query string, now time.Time) ([]*Hit, bool) {
+func (l *Live) fromCache(accountID, network, query string, now time.Time) ([]*Hit, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	q := l.fold(query)
 	for _, c := range l.cache[accountID] {
-		if now.Sub(c.at) > cacheFor || !strings.HasPrefix(q, l.fold(c.query)) {
+		if now.Sub(c.at) > cacheFor {
+			continue
+		}
+		// LinkedIn typeahead is a bounded set for the exact query the provider ranked.
+		if network == "linkedin" {
+			if c.query == query {
+				return c.hits, true
+			}
+			continue
+		}
+		if !strings.HasPrefix(q, l.fold(c.query)) {
 			continue
 		}
 		var out []*Hit

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -234,6 +236,73 @@ func TestHubSearchOpensOneMergedPersonAcrossNetworks(t *testing.T) {
 	rows = hubSearch(t, c, map[string]any{"query": "Bob Dune", "rail": store.HubFilter{Networks: []string{"telegram"}}})
 	if len(rows) != 0 {
 		t.Fatal("a chat outside the search scope supplied a result or action target")
+	}
+}
+
+func TestLinkedInHubFullNamesUseAnEligibleSavedAlias(t *testing.T) {
+	c, _ := newBareCore(t)
+	const work = "linkedin:work-fixture"
+	const outside = "linkedin:outside-fixture"
+	for _, owner := range []string{work, outside} {
+		if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: owner, Network: "linkedin", Kind: "chat"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var profile store.Profile
+	if err := json.Unmarshal(call(t, c, "profiles.create", map[string]any{"name": "Work"}), &profile); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "profiles.set_account", map[string]any{"profile_id": profile.ID, "account_id": work, "member": true})
+	importCSV := func(owner, rows string) {
+		path := filepath.Join(t.TempDir(), "Connections.csv")
+		contents := "First Name,Last Name,URL,Connected On\n" + rows
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+		call(t, c, "directory.import", map[string]any{"account_id": owner, "path": path})
+	}
+	importCSV(work, "Nóra,Reed,https://www.linkedin.com/in/nora-fixture,11 Feb 2024\n"+
+		"Marta,Willow,https://www.linkedin.com/in/marta-fixture,12 Feb 2024\n"+
+		"Oren,,https://www.linkedin.com/in/oren-fixture,12 Feb 2024\n"+
+		",Marsh,https://www.linkedin.com/in/marsh-fixture,12 Feb 2024\n")
+	importCSV(outside, "Hazel,Reed,https://www.linkedin.com/in/hazel-fixture,11 Feb 2024\n")
+	if _, err := c.people.Recompute(c.ctx); err != nil {
+		t.Fatal(err)
+	}
+	search := func(query string) []*RankedResult {
+		return hubSearch(t, c, map[string]any{"query": query, "profile_id": profile.ID,
+			"rail": store.HubFilter{Networks: []string{"linkedin"}}, "live": false})
+	}
+	one := func(query string) int64 {
+		t.Helper()
+		hits := search(query)
+		if len(hits) != 1 || hits[0].Person == nil {
+			t.Fatalf("%q should return one local person:\n%s", query, describe(hits))
+		}
+		return hits[0].Person.ID
+	}
+	merge := func(a, b int64, label string) int64 {
+		t.Helper()
+		var merged struct {
+			ID int64 `json:"person_id"`
+		}
+		if err := json.Unmarshal(call(t, c, "people.merge", map[string]any{"person_ids": []int64{a, b}}), &merged); err != nil {
+			t.Fatal(err)
+		}
+		call(t, c, "people.rename", map[string]any{"person_id": merged.ID, "name": label})
+		return merged.ID
+	}
+	known := merge(one("Nóra Reed"), one("Marta Willow"), "Lab contact")
+	for _, query := range []string{"Nora Reed", "Reed Nora", "Nor Ree", "NORA   REED"} {
+		if matched := one(query); matched != known {
+			t.Fatalf("%q did not resolve the same merged archive contact", query)
+		}
+	}
+	merge(one("Oren"), one("Marsh"), "Two aliases")
+	for _, query := range []string{"Hazel Reed", "Nora Willow", "Oren Marsh"} {
+		if hits := search(query); len(hits) != 0 {
+			t.Fatalf("%q should not match out of profile or join separate names:\n%s", query, describe(hits))
+		}
 	}
 }
 
