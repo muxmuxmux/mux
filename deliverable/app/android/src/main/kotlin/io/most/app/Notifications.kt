@@ -810,7 +810,7 @@ object Notifications {
 
         // An email thread is a conversation with its senders (email.md "Notifications"): each email
         // is a message from its sender's person, with the sender's picture as the app shows it, the
-        // subject in bold and, on the newest, the body.
+        // subject and, on the newest, the body.
         val emailLines = lines.filter { it.email != null }
         val emailText = io.most.shared.emailNotificationText(emailLines.mapNotNull { it.email })
         val appearance = notificationConversationAppearance(
@@ -830,10 +830,7 @@ object Notifications {
                     Person.Builder().setName(name).setKey(key).setIcon(avatarIcon(context, l.avatar, conv.network, name)).build()
                 }
             }
-            val text: CharSequence = if (email == null) l.text else android.text.SpannableStringBuilder().apply {
-                append(email.subject, android.text.style.StyleSpan(android.graphics.Typeface.BOLD), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                if (l === emailLines.last() && email.body.isNotBlank()) append("\n").append(email.body)
-            }
+            val text = email?.messageText(showBody = l === emailLines.last()) ?: l.text
             val message = NotificationCompat.MessagingStyle.Message(text, l.ts, sender)
             l.picture?.let { message.setData(it.mime, it.uri) }
             messaging.addMessage(message)
