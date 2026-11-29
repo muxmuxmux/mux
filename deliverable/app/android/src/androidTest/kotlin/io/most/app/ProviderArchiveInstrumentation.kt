@@ -41,10 +41,13 @@ import kotlin.coroutines.resume
 class ProviderArchiveInstrumentation : Instrumentation() {
     private lateinit var arguments: Bundle
     private var activity: Activity? = null
-    private val owner = "fixture-messenger"
-    private val name = "Alice Facebook Fixture"
-    private val guide = AccountExportGuide.Facebook
-    private val url = "https://accountscenter.facebook.com/info_and_permissions/"
+    private val linkedIn get() = arguments.getString("fixture") == "synthetic-linkedin-fetch500"
+    private val owner get() = if (linkedIn) "fixture-linkedin" else "fixture-messenger"
+    private val name get() = if (linkedIn) "Alice LinkedIn Fixture" else "Alice Facebook Fixture"
+    private val guide get() = if (linkedIn) AccountExportGuide.LinkedIn else AccountExportGuide.Facebook
+    private val url get() = if (linkedIn) "https://www.linkedin.com/mypreferences/m/download-my-data/"
+        else "https://accountscenter.facebook.com/info_and_permissions/"
+    private val mode get() = arguments.getString("mode", if (linkedIn) "fetch500" else "normal")
     private val modes = setOf("normal", "no_ranges", "changed_account", "changed_archive", "empty_part", "unavailable")
 
     override fun onCreate(arguments: Bundle?) {
@@ -60,7 +63,7 @@ class ProviderArchiveInstrumentation : Instrumentation() {
                 withTimeout(150_000L) { verifyFixture() }
             }
             report.putString("result", "passed")
-            report.putString("mode", arguments.getString("mode", "normal"))
+            report.putString("mode", mode)
             report.putString("evidence", "synthetic production-WebView instrumentation; not live provider or human QA")
             resultCode = Activity.RESULT_OK
         } catch (error: Throwable) {
@@ -77,9 +80,8 @@ class ProviderArchiveInstrumentation : Instrumentation() {
 
     private var checkpoint = "safety"
     private suspend fun verifyFixture() {
-        require(arguments.getString("fixture") == "synthetic-meta-multipart")
-        val mode = arguments.getString("mode", "normal")
-        require(mode in modes)
+        require(arguments.getString("fixture") in setOf("synthetic-meta-multipart", "synthetic-linkedin-fetch500"))
+        require(if (linkedIn) mode == "fetch500" else mode in modes)
         require(Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator"))
         val emulator = Runtime.getRuntime().exec(arrayOf("getprop", "ro.kernel.qemu"))
             .inputStream.bufferedReader().use { it.readText().trim() }
@@ -95,12 +97,13 @@ class ProviderArchiveInstrumentation : Instrumentation() {
                     val id = rows.getString(0)
                     val network = rows.getString(1)
                     require(id in setOf("fixture-messenger", "fixture-linkedin", "fixture-instagram", "tracking:device", "androidcontacts:device"))
-                    if (id == owner && network == "messenger") found = true
+                    if (id == owner && network == guide.network) found = true
                 }
                 require(found)
             }
         }
         onMain { AndroidCore.ensureStarted(targetContext) }
+        require(archiveHistory().none { it.long("imported_at") > 0L })
         require(collections().isEmpty())
         checkpoint = "provider-ready"
         val intent = Intent(targetContext, AccountExportBrowserActivity::class.java)
@@ -115,6 +118,10 @@ class ProviderArchiveInstrumentation : Instrumentation() {
                 isAccessible = true
                 get(activity) as WebView
             }
+        }
+        if (linkedIn) {
+            verifyLinkedInFailure(web)
+            return
         }
         until {
             evaluate(web, """!!(document.getElementById('ready')&&typeof showFiles==='function'&&typeof confirmFixture==='function'&&typeof window.__muxArchiveGestureToken==='string')""") == "true"
@@ -217,14 +224,38 @@ class ProviderArchiveInstrumentation : Instrumentation() {
         checkpoint = "verified"
     }
 
+    private suspend fun verifyLinkedInFailure(web: WebView) {
+        checkpoint = "linkedin-ready"
+        until {
+            evaluate(web, """!!(document.querySelector('h1')?.innerText==='Download my data'&&document.querySelectorAll('button').length===1&&document.querySelector('button')?.innerText==='Download archive'&&typeof window.__muxArchiveGestureToken==='string')""") == "true"
+        }
+        require(onMain { exportPolicy(guide).acceptsSetup(web.url.orEmpty()) })
+        val cookie = onMain { CookieManager.getInstance().getCookie(url).orEmpty() }
+        require(cookie.split(';').map(String::trim).containsAll(listOf("li_at=mux-fixture-linkedin", "JSESSIONID=ajax:mui-test")))
+        checkpoint = "linkedin-trusted-pointer"
+        val started = SystemClock.elapsedRealtime()
+        tapFixture(web, "button")
+        checkpoint = "linkedin-native-fetch500"
+        until(18) {
+            evaluate(web, "document.documentElement.dataset.fixtureFailed==='http500'") == "true" &&
+                status().let { it.string("export_detail") == "provider_error" || it.string("export_issue") == "provider_error" }
+        }
+        require(SystemClock.elapsedRealtime() - started < 20_000L)
+        require(status().string("export_state") != "complete")
+        require(archiveHistory().none { it.long("imported_at") > 0L })
+        checkpoint = "linkedin-provider-error-without-receipt"
+    }
+
     private suspend fun currentProfile(web: WebView): String = onMain {
         require(web.url?.startsWith(url.removeSuffix("/")) == true)
         currentMetaSession(guide)?.profile ?: error("synthetic-profile")
     }
 
-    private suspend fun collections(): List<JsonObject> =
+    private suspend fun archiveHistory(): List<JsonObject> =
         (AndroidCore.call("directory.archive_history", buildJsonObject { put("account_id", owner) }) as JsonArray)
-            .map { it.jsonObject }.filter { it.int("part_count") > 0 }
+            .map { it.jsonObject }
+
+    private suspend fun collections(): List<JsonObject> = archiveHistory().filter { it.int("part_count") > 0 }
 
     private suspend fun status(): JsonObject =
         AndroidCore.call("directory.import_status", buildJsonObject { put("account_id", owner) }).jsonObject
@@ -251,9 +282,12 @@ class ProviderArchiveInstrumentation : Instrumentation() {
     private suspend fun <T> onMain(block: () -> T): T = withContext(Dispatchers.Main) { block() }
 
     private suspend fun tapFixture(web: WebView, selector: String) {
-        require(selector in setOf("#ready button", "#files li:nth-child(2) button", "#files li:nth-child(3) button"))
+        require(if (linkedIn) selector == "button" else selector in setOf("#ready button", "#files li:nth-child(2) button", "#files li:nth-child(3) button"))
+        val guard = if (linkedIn)
+            "location.hostname!=='www.linkedin.com'||document.querySelectorAll('button').length!==1||document.querySelector('button')?.innerText!=='Download archive'"
+        else "typeof showFiles!=='function'||typeof confirmFixture!=='function'"
         val raw = evaluate(web, """(function(){
- if(typeof showFiles!=='function'||typeof confirmFixture!=='function')return null;
+ if($guard)return null;
  var e=document.querySelector(${JsonPrimitive(selector)});if(!e)return null;
  e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();
  return JSON.stringify([r.left+r.width/2,r.top+r.height/2]);
