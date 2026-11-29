@@ -86,8 +86,10 @@ animation. The core checks and rasterises them itself, so the app only ever sees
   (`#id`).
 - An accepted SVG is rasterised to a 256 × 256 PNG in Go with `github.com/srwiley/oksvg` and
   `github.com/srwiley/rasterx` (BSD-3-Clause), pure Go libraries that never load anything from
-  outside the document. Rendering respects the view box origin and keeps non-square artwork
-  inside the round avatar. Elements the libraries do not support are skipped.
+  outside the document. Rendering respects the view box origin, keeps non-square artwork
+  inside the round avatar, and reads compact SVG elliptical-arc flags as separate tokens.
+  Certificate verification uses the original SVG bytes. Elements the libraries do not support
+  are skipped.
 - The app has no SVG renderer on Android, and rendering in Go keeps the check and the drawing in one
   place, testable on the host.
 
