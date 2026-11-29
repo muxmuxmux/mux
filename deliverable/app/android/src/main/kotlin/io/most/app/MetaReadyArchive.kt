@@ -165,7 +165,6 @@ internal object MetaReadyPickup {
         entry: Pending, visible: Boolean, awaitingConfirmation: Boolean = false, onStatus: (String) -> Unit = {},
     ): MetaReadyResult {
         var confirming = awaitingConfirmation
-        var enteredChallenge = awaitingConfirmation
         var providerChallenge = ""
         var verifyingReturn = false
         var handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
@@ -187,10 +186,10 @@ internal object MetaReadyPickup {
                             MetaReadyResult.Password else MetaReadyResult.Checkpoint
                         if (!confirming || providerChallenge != challenge) {
                             setProviderExportPhase(entry.owner, "reauth_required",
-                                detail = challenge, key = entry.evidence.operationKey)
+                                detail = if (challenge == "checkpoint") "checkpoint" else "",
+                                key = entry.evidence.operationKey)
                         }
                         confirming = true
-                        enteredChallenge = true
                         providerChallenge = challenge
                         verifyingReturn = false
                         onStatus(if (challenge == "password") "Enter your password on the provider page."
@@ -231,7 +230,7 @@ internal object MetaReadyPickup {
                 MetaReadyResult.Failure("link_timeout")
             } ?: MetaReadyResult.Failure(when {
                 confirming && verifyingReturn -> "page"
-                confirming && enteredChallenge -> "confirmation"
+                confirming -> "confirmation"
                 else -> "link_timeout"
             })
         } catch (failure: Exception) {
