@@ -23,12 +23,12 @@ Earlier standalone imports and recovery controls remain available separately fro
 
 An authenticated export-ready email can offer **Open import** in the email header. Mux
 checks the receiving mailbox, recognizes supported ready notices and distinguishes Facebook
-from Instagram before offering the shortcut. A ready notice from Meta's account service can
-identify the provider in the body when the subject names Meta. It lists only matching provider
-accounts in the active profile and lets the user choose which account requested the export. The selected
-account opens its existing import page. The shortcut leaves the original email and its links
-intact, and takes no action on the archive. **Check status** verifies availability directly
-with the provider.
+from Instagram before offering the shortcut. An authenticated ready notice from Meta's account
+service with a generic subject can identify the provider in an explicit ready statement in the
+body. Conflicting statements suppress the shortcut. Mux lists only matching provider accounts
+in the active profile and lets the user choose which account requested the export. The selected
+account opens its existing import page. The email's links remain in the original message.
+**Check status** verifies availability directly with the provider.
 
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
 can save a portable mux archive or manage the device’s settings **Export folder**.
