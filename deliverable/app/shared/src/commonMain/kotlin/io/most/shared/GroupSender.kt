@@ -77,22 +77,6 @@ internal fun rememberGroupSenderAvatars(api: Api, items: List<Item>, enabled: Bo
 }
 
 @Composable
-internal fun GroupSenderRow(
-    api: Api,
-    item: Item,
-    senderAvatar: SenderAvatar?,
-    startsRun: Boolean,
-    onSender: ((Long) -> Unit)?,
-    content: @Composable () -> Unit,
-) {
-    val sender = item.senderIdentityId
-    val openPerson = if (sender != null && senderAvatar?.personId?.let { it > 0 } == true && onSender != null) {
-        { onSender(sender) }
-    } else null
-    SenderAvatarRow(api, item.senderName.ifBlank { "Unknown sender" }, senderAvatar?.avatar.orEmpty(), startsRun, openPerson, content)
-}
-
-@Composable
 internal fun SenderAvatarRow(
     api: Api,
     name: String,

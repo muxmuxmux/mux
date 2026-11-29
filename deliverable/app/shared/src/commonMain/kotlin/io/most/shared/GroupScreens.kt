@@ -174,9 +174,9 @@ fun GroupScreen(
     val accountsNow by rememberUpdatedState(accounts)
     // Pending scheduled messages of the group's conversations (views.md "Pending scheduled messages").
     val senderAvatars = rememberGroupSenderAvatars(api, remember(entries) { entries.mapNotNull { it.item } })
-    val seenPositions = rememberGroupReadPositions(
-        api, conversationId, g?.conversations.orEmpty().map { it.id }.toSet(),
-        exact = false, enabled = g != null, networks = nets, accountIds = initialAccountIds,
+    val seenPositions = rememberChatReadPositions(
+        api, groupId = conversationId.takeIf { g != null }, groupSources = g?.conversations.orEmpty().map { it.id }.toSet(),
+        exactGroup = false, networks = nets, accountIds = initialAccountIds,
     )
     val pendingSends = rememberPendingSends(api, g?.conversations?.map { it.id }?.toSet().orEmpty())
     fun badgeChannel(item: Item): PersonChannel? {
@@ -250,8 +250,11 @@ fun GroupScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
-                val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                val items = entries.mapNotNull { it.item }
+                val albums = groupAlbums(items) // views.md "Albums"
                 val runs = timelineMessageRuns(entries, albums, opener.mark?.firstUnreadId)
+                val deliveryTail = chatMessageTail(entries)?.item
+                val readers = visibleChatReadPositions(seenPositions, items, albums)
                 val shownGroupChannels = g?.conversations.orEmpty().filter { nets.isEmpty() || it.network in nets }
                 val showSources = showTimelineSources(shownGroupChannels.map { it.id }, entries)
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
@@ -293,9 +296,11 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
-                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onSelectSource = selectSource,
+                                network = sourceNetwork, account = sourceAccount, onSelectSource = selectSource,
                                 senderAvatar = item.senderIdentityId?.let(senderAvatars::get), canRevealDeleted = true,
-                                run = runs[item.id] ?: MessageRunPosition.Single)
+                                run = runs[item.id] ?: MessageRunPosition.Single,
+                                deliveryItem = chatDeliveryItem(deliveryTail, item, albums),
+                                readers = readers[item.id].orEmpty())
                         } else if (item.kind == "email") {
                             EmailBubble(api, item, reveal, images = emailImages,
                                 onReport = { emailReport = item.reportTarget() }, onSelectSource = selectSource,
@@ -308,7 +313,6 @@ fun GroupScreen(
                             GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource, onSender)
                         }
                     }
-                    if (item.kind == "message" && !item.redacted) SeenAvatarRow(api, seenPositions[item.id].orEmpty(), item.fromMe)
                     }
                 }
             } }

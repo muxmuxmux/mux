@@ -9,6 +9,14 @@ internal enum class MessageRunPosition(val startsRun: Boolean, val endsRun: Bool
     Last(false, true),
 }
 
+/** The last actual message in the oldest-first view, independent of typing and system rows. */
+internal fun chatMessageTail(entries: List<TimelineEntry>): TimelineEntry? = entries.lastOrNull { entry ->
+    entry.multiSend != null || entry.item?.let { it.kind in setOf("message", "email") && it.systemLine() == null } == true
+}
+
+internal fun chatDeliveryItem(tail: Item?, visibleItem: Item, albums: AlbumIndex): Item? =
+    tail?.takeIf { it.fromMe && !it.redacted && albums.visibleRowId(it) == visibleItem.id }
+
 /** Positions for joined chat bubbles in an oldest-first timeline. Each item retains its own row. */
 internal fun timelineMessageRuns(
     entries: List<TimelineEntry>,

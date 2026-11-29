@@ -385,6 +385,11 @@ It also offers the actions the hub, person view and merge screens need:
   group. It takes `conversation_id` and optional `profile_id`, `account_ids`, `networks`, and
   `exact` to select only the displayed conversations. Each result identifies the item and the
   source reader. `group.seen_changed` carries the native conversation ID when a reader advances.
+
+- `chat.direct_seen` accepts `conversation_ids` and optional `profile_id`. For each visible direct
+  conversation with exactly one known remote recipient, it returns that reader and the newest
+  outgoing message the provider reported read. Both read-position methods can include a contact
+  photo and a network photo fallback; they retain the exact source conversation and item IDs.
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions

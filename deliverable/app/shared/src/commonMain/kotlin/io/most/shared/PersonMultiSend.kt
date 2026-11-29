@@ -272,19 +272,29 @@ internal fun personMultiRouteLabel(route: PersonMultiSendRoute): DeliveryLabel =
 
 private val personMultiAcknowledged = listOf(DeliveryLabel.Seen, DeliveryLabel.Delivered, DeliveryLabel.Sent)
 
-internal fun personMultiSendSummary(routes: List<PersonMultiSendRoute>): String {
+internal fun personMultiSendSummary(routes: List<PersonMultiSendRoute>, totalRoutes: Int = routes.size): String {
     val labels = routes.map(::personMultiRouteLabel)
     val highest = personMultiAcknowledged.firstOrNull { it in labels }
     val failed = labels.count { it == DeliveryLabel.Failed }
     val pending = labels.any { it == DeliveryLabel.Sending || it == DeliveryLabel.Waiting || it == DeliveryLabel.Retrying }
     val unconfirmed = labels.count { it == DeliveryLabel.Unconfirmed }
     return buildString {
-        if (highest == null && pending) append("Sending · ")
-        val count = if (highest == null) 0 else labels.count { it == highest }
-        val status = highest?.text?.lowercase() ?: "sent"
-        append("$count of ${routes.size} $status")
-        if (failed > 0) append(" · $failed failed")
-        if (unconfirmed > 0) append(" · $unconfirmed unconfirmed")
+        if (highest == null && pending) append("Sending")
+        // The compact footer omits routes represented by a reader avatar.
+        if (highest != null || totalRoutes == routes.size) {
+            if (isNotEmpty()) append(" · ")
+            val count = if (highest == null) 0 else labels.count { it == highest }
+            val status = highest?.text?.lowercase() ?: "sent"
+            append("$count of $totalRoutes $status")
+        }
+        if (failed > 0) {
+            if (isNotEmpty()) append(" · ")
+            append("$failed failed")
+        }
+        if (unconfirmed > 0) {
+            if (isNotEmpty()) append(" · ")
+            append("$unconfirmed unconfirmed")
+        }
     }
 }
 
@@ -464,14 +474,17 @@ internal fun PersonMultiMediaButtons(
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PersonMultiSendBubble(
-    dispatch: PersonMultiSend, reveal: TimeReveal, selectRoute: (PersonMultiSendRoute) -> (() -> Unit)?,
+    api: Api, dispatch: PersonMultiSend, reveal: TimeReveal, selectRoute: (PersonMultiSendRoute) -> (() -> Unit)?,
     onRetry: (PersonMultiSendRoute) -> Unit,
     onDiscard: (PersonMultiSendRoute) -> Unit,
+    showDelivery: Boolean,
+    readers: List<GroupReadPosition>,
 ) {
     var expanded by rememberSaveable(dispatch.id) { mutableStateOf(false) }
     var menu by remember(dispatch.id) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    val showDetails = expanded && dispatch.routes.isNotEmpty()
+    val statusRoutes = dispatch.routes.filterNot { personMultiRouteLabel(it) == DeliveryLabel.Seen }
+    val showDetails = expanded && statusRoutes.isNotEmpty()
     val failedRoutes = dispatch.routes.filter { it.canRetry }
     RevealRow(reveal, dispatch.ts, null, null) {
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
@@ -489,17 +502,19 @@ internal fun PersonMultiSendBubble(
                         }
                     },
                     statusFooter = {
-                        PersonMultiDeliveryFooter(
-                            dispatch.routes, showDetails, { expanded = it }, selectRoute,
+                        if (statusRoutes.isNotEmpty() && (showDelivery || showDetails)) PersonMultiDeliveryFooter(
+                            statusRoutes, dispatch.routes.size, showDetails, { expanded = it }, selectRoute,
                         )
                     },
+                    sourceAtTop = true,
+                    readReceipts = { SeenAvatarRow(api, readers) },
                 ) {
                     Box {
                         Column(
                             Modifier.widthIn(min = 76.dp.coerceAtMost(bubbleMax)).clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.primaryContainer)
                                 .combinedClickable(onClick = {}, onLongClickLabel = "Message actions",
-                                    onLongClick = { if (dispatch.text.isNotBlank() || failedRoutes.isNotEmpty()) menu = true })
+                                    onLongClick = { if (dispatch.text.isNotBlank() || failedRoutes.isNotEmpty() || statusRoutes.isNotEmpty()) menu = true })
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
@@ -519,6 +534,12 @@ internal fun PersonMultiSendBubble(
                                 DropdownMenuItem(text = { Text("Copy") }, onClick = {
                                     clipboard.setText(AnnotatedString(dispatch.text))
                                     menu = false
+                                })
+                            }
+                            if (statusRoutes.isNotEmpty()) {
+                                DropdownMenuItem(text = { Text("Delivery details") }, onClick = {
+                                    menu = false
+                                    expanded = true
                                 })
                             }
                             for (route in failedRoutes) {
@@ -544,6 +565,7 @@ internal fun PersonMultiSendBubble(
 @Composable
 private fun PersonMultiDeliveryFooter(
     routes: List<PersonMultiSendRoute>,
+    totalRoutes: Int,
     expanded: Boolean,
     onExpand: (Boolean) -> Unit,
     selectRoute: (PersonMultiSendRoute) -> (() -> Unit)?,
@@ -573,7 +595,7 @@ private fun PersonMultiDeliveryFooter(
             val tone = if (routes.any { personMultiRouteLabel(it) == DeliveryLabel.Failed }) {
                 DeliveryTone.Error
             } else DeliveryTone.Quiet
-            MessageDeliveryText(personMultiSendSummary(routes), tone, if (routes.isEmpty()) Modifier else toggle)
+            MessageDeliveryText(personMultiSendSummary(routes, totalRoutes), tone, if (routes.isEmpty()) Modifier else toggle)
         }
     }
 }

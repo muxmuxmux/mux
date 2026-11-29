@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -134,10 +136,7 @@ class MessageActions(
     val onMarkUnread: ((Item) -> Unit)? = null,
 )
 
-/**
- * One chat message with its bubble, reactions and swipe-left metadata. A received group message
- * aligns the sender avatar to the heading and keeps the bubble and its reactions in the same column.
- */
+/** One chat message, with its source and receipt positioned around the bubble itself. */
 @Composable
 internal fun MessageRow(
     api: Api, item: Item, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
@@ -145,42 +144,66 @@ internal fun MessageRow(
     album: Album? = null,
     network: String? = null,
     account: String? = null,
-    showSource: Boolean = false,
     onSelectSource: (() -> Unit)? = null,
     senderAvatar: SenderAvatar? = null,
-    showGroupAvatar: Boolean = isGroup,
+    directName: String = "",
+    directAvatar: String = "",
     canRevealDeleted: Boolean = false,
     run: MessageRunPosition = MessageRunPosition.Single,
+    deliveryItem: Item? = null,
+    readers: List<GroupReadPosition> = emptyList(),
 ) {
     val mine = item.fromMe
-    val receivedGroup = isGroup && !mine
-    val useAvatar = isGroup && showGroupAvatar && usesGroupSenderAvatar(item)
-    val source = if (useAvatar) groupSenderNetwork(item, network) else network
-    val statusNetwork = source.orEmpty().takeIf { run.endsRun && (showSource || useAvatar) }.orEmpty()
+    val source = groupSenderNetwork(item, network)
+    val name = item.senderName.ifBlank { senderAvatar?.name.orEmpty().ifBlank { directName } }.ifBlank { "Unknown sender" }
+    val onSender = actions.onSender
+    val sender = item.senderIdentityId
+    val openProfile = if (sender != null && senderAvatar?.personId?.let { it > 0 } == true && onSender != null) {
+        { onSender(sender) }
+    } else null
     // An album shows the reactions of all its items; toggling one acts on its first item.
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
         .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
-    val body: @Composable () -> Unit = {
-        MessageWithStatus(item, statusNetwork, account, onSelectSource.takeIf { showSource }, reactions = {
-            if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
-        }, reactionOverlap = 8.dp, showDelivery = run.endsRun) {
-            MessageBubble(api, shown, actions, album, canRevealDeleted)
+    val hasSourceBadge = if (mine) run.startsRun else run.endsRun
+    RevealRow(reveal, item.ts, source, account, showNetworkIcon = !hasSourceBadge) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+            if (!mine && isGroup && run.startsRun && item.kind == "message") {
+                val click = if (openProfile != null) Modifier.clickable(onClickLabel = "Open sender profile", onClick = openProfile) else Modifier
+                Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 48.dp, top = 4.dp, bottom = 2.dp).then(click))
+            }
+            MessageWithStatus(
+                item, source.takeIf { mine && hasSourceBadge }.orEmpty(), account, onSelectSource,
+                reactions = { if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions) },
+                reactionOverlap = 8.dp,
+                showDelivery = deliveryItem != null && messageDeliveryLabel(deliveryItem) != DeliveryLabel.Seen,
+                deliveryItem = deliveryItem ?: item,
+                sourceAtTop = mine,
+                readReceipts = { SeenAvatarRow(api, readers) },
+                senderAvatar = {
+                    if (!mine) Box(Modifier.width(40.dp)) {
+                        if (run.endsRun) SenderBadgeAvatar(api, name, senderAvatar?.avatar.orEmpty().ifBlank { directAvatar },
+                            source, account, openProfile, onSelectSource)
+                    }
+                },
+            ) {
+                MessageBubble(api, shown, actions, album, canRevealDeleted)
+            }
         }
     }
-    RevealRow(reveal, item.ts, source, account, showNetworkIcon = statusNetwork.isBlank()) {
-        if (useAvatar) {
-            GroupSenderRow(api, item, senderAvatar, run.startsRun, actions.onSender, body)
-        } else {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                if (receivedGroup && run.startsRun && item.senderName.isNotBlank()) {
-                    val sender = item.senderIdentityId
-                    val openSender = actions.onSender
-                    Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp)
-                            .then(if (sender != null && openSender != null) Modifier.clickable { openSender(sender) } else Modifier))
-                }
-                body()
-            }
+}
+
+@Composable
+private fun SenderBadgeAvatar(
+    api: Api, name: String, avatar: String, network: String, account: String?,
+    onOpenProfile: (() -> Unit)?, onSelectSource: (() -> Unit)?,
+) {
+    Box(Modifier.size(32.dp)) {
+        val click = if (onOpenProfile != null) Modifier.clickable(onClickLabel = "Open sender profile", onClick = onOpenProfile) else Modifier
+        Box(click) { Avatar(name, "", avatar, api, size = 32) }
+        Box(Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 1.dp)) {
+            MessageSourceIcon(network, account, onSelectSource, badge = true)
         }
     }
 }
