@@ -31,7 +31,10 @@ Shopping adds four Tracking kinds:
 - **Card:** the store, the order number with Copy, the order date, the items (name and quantity
   where given), the total with its currency, each parcel with its carrier and stage (tap to open
   its chat), the status (Placed, Shipped, Delivered, Cancelled, Return started, Return label,
-  Return received, Refunded, Replacement), the refund amount, and the return-by date.
+  Return received, Refunded, Replacement), the refund amount, and the return-by date. A dated IKEA
+  order notice contributes its explicit **Estimated delivery date**, including when the value is on
+  the line below the label. The order shows that date even before it has a parcel number. A date-only
+  estimate supplies no time window. Conflicting date values within a notice leave the estimate unset.
 - **Title:** "🛍️ <Store>: <first item or Order number>". Collapsed: store and item · status ·
   total, and the parcels' mini stage graph when it has one parcel.
 - **Merging:** the order email and the carrier's emails meet through the existing rules (see
