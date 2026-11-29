@@ -4,402 +4,402 @@
   "items": [
     {
       "id": "chat-member-mention-picker",
-      "description": "In a WhatsApp or Slack group chat, type @ and part of a member’s name. Select the member and confirm their mention appears in the unsent draft.",
+      "description": "Mention group members with the @ picker",
       "destination": "inbox"
     },
     {
       "id": "graph-github-discussion-people",
-      "description": "Check Graph for people who took part in your GitHub issues or pull requests. Compare with someone you know only as a contributor to the same repository. Confirm that repository membership alone does not add them to Graph.",
+      "description": "Include GitHub issue and pull request participants in Graph",
       "destination": "graph"
     },
     {
       "id": "calendar-grid-draft",
-      "description": "In Calendar Day or Week, tap an empty time slot. Move the outline and drag its lower edge. Swipe up on New event and check that the editor keeps the chosen times. Close the draft without saving.",
+      "description": "Draft and resize Calendar events directly on the time grid",
       "destination": "calendar"
     },
     {
       "id": "graph-advanced-link-strength",
-      "description": "In Graph → Advanced, adjust Spacing and Link strength multiplier. Look for thicker lines on stronger links. Tap Reset to auto and check Spacing 2.5, Connection strength 0.2, Link strength multiplier 1×, and Cluster pull 0.",
+      "description": "Adjust Graph spacing and link weighting with Advanced controls",
       "destination": "graph"
     },
     {
       "id": "contact-typed-field-actions",
-      "description": "Open a contact with two different emails, phone numbers or addresses. Check that equivalent values share one row and their sources are listed. Open the exact action menu and confirm Copy or the draft uses the selected value.",
+      "description": "Group equivalent contact details and act on the exact value",
       "destination": "inbox"
     },
     {
       "id": "mux-settings-exchange-folders",
-      "description": "Open Accounts → Mux. Choose separate test import and export folders, then tap Sync settings now and check each result. Review a test archive through Import mux archive.",
+      "description": "Set separate folders for Mux settings import and export",
       "destination": "accounts"
     },
     {
       "id": "contact-about-field-sources",
-      "description": "Open a contact with details from more than one source. Check the source shown for each detail. Use About’s Edit action to add a local correction and check that the provider value is still visible in the source editor.",
+      "description": "Show where contact details came from and keep local corrections",
       "destination": "inbox"
     },
     {
       "id": "contact-profile-no-duplicate-cards",
-      "description": "Open a contact with connections, places or photos. Check that each populated section appears once and that About’s Edit action is easy to find.",
+      "description": "Give connections, places and photos one section each on profiles",
       "destination": "inbox"
     },
     {
       "id": "live-search-photo-previews",
-      "description": "Type a name in live network search. Check that pictures a network supplies appear beside the right people. Change the query and check that those pictures leave with the old results.",
+      "description": "Show provider photos in live people search results",
       "destination": "inbox"
     },
     {
       "id": "rail-scroll-reset-and-search-clear",
-      "description": "Switch rail accounts while scrolled down in Inbox or Search and check that the new list starts at the top. In Search, enter text and clear it with the X. Search should stay open and the X should disappear.",
+      "description": "Reset scroll when switching accounts and clear text without closing Search",
       "destination": "inbox"
     },
     {
       "id": "automatic-photo-after-merge",
-      "description": "Open a merged contact with a usable photo from one linked source. Check that Automatic shows the photo, and a manually chosen photo takes priority.",
+      "description": "Refresh the automatic profile photo after contacts merge",
       "destination": "inbox"
     },
     {
       "id": "google-chat-linkedin-provider-avatars",
-      "description": "Refresh a Google Chat contact whose picture is visible in Google Chat, or open a live LinkedIn search result whose picture LinkedIn returned. Check that the photo appears on the person card.",
+      "description": "Show Google Chat and LinkedIn profile photos when available",
       "destination": "inbox"
     },
     {
       "id": "graph-directory-only-contacts",
-      "description": "With No links enabled in Graph, open the account shortcuts and select an account with a saved contact you have never chatted with. Confirm that the contact appears.",
+      "description": "Include directory contacts without chats in account-filtered Graph",
       "destination": "graph"
     },
     {
       "id": "landscape-conversation-pane",
-      "description": "With enough room in landscape, open a person and check that the sidebar and inbox stay visible next to the conversation. Rotate back to portrait and check that the conversation fills the screen.",
+      "description": "Keep the sidebar and inbox beside conversations in landscape",
       "destination": "inbox"
     },
     {
       "id": "graph-account-shortcuts-collapse",
-      "description": "Open Graph and check the account shortcuts start collapsed. Expand them, select an account and collapse them again. Check the bottom button shows the selected account and Graph stays filtered. Reopen the shortcuts and tap the selected account to clear it.",
+      "description": "Collapse Graph account shortcuts while keeping the active filter visible",
       "destination": "graph"
     },
     {
       "id": "steam-first-message-full-timeline",
-      "description": "Open a Steam friend you have never chatted with and tap Message. Check that the correct Steam account is selected and the inbox stays unchanged until a message is sent. In Steam-filtered search, open a merged person and check that their other conversations in this profile also appear.",
+      "description": "Start Steam chats and open full merged timelines from filtered search",
       "destination": "graph"
     },
     {
       "id": "phone-contacts-retry-sync",
-      "description": "Check the Phone Contacts row shows sync status. Open the account for Sync now. If sync has failed, check More marks Accounts red and the account settings offer Retry sync.",
+      "description": "Show phone contact sync errors and retry from account settings",
       "destination": "accounts"
     },
     {
       "id": "steam-friend-avatars",
-      "description": "Open Steam in Graph and select a friend with a custom Steam avatar. Check that the picture appears on their person card.",
+      "description": "Show Steam friends’ custom profile photos",
       "destination": "graph"
     },
     {
       "id": "graph-account-shortcuts",
-      "description": "Open Graph and expand the account shortcuts at the bottom left. The account with the most people is just above the bottom button. If you have two accounts on one service, select one and check that Graph shows its people. Tap it again to clear the filter.",
+      "description": "Filter Graph by individual account shortcuts ordered by contact count",
       "destination": "graph"
     },
     {
       "id": "scoped-hub-contact-search",
-      "description": "Select Steam in the sidebar and open Search. Check that your saved Steam contacts appear before you type.",
+      "description": "Show saved contacts from the selected account before you type",
       "destination": "inbox"
     },
     {
       "id": "pull-search-focus",
-      "description": "From the top of the inbox, pull down to open Search. Check that the cursor is in the search field and the keyboard opens.",
+      "description": "Focus Search and open the keyboard when you pull down in Inbox",
       "destination": "inbox"
     },
     {
       "id": "graph-unlinked-and-linkedin",
-      "description": "Open Graph and check that Filters starts at Show people with no links. With a LinkedIn Connections import, select LinkedIn and look for a contact with no chats.",
+      "description": "Show imported LinkedIn connections in Graph without requiring chat history",
       "destination": "graph"
     },
     {
       "id": "steam-incoming-friend-requests",
-      "description": "If your connected Steam account has an incoming friend request, find it in Requests and verify that Open in app opens the Steam pending requests page.",
+      "description": "Show incoming Steam friend requests with a shortcut to Steam",
       "destination": "inbox"
     },
     {
       "id": "steam-friends-graph",
-      "description": "With Steam connected, open Graph and select Steam. Confirm that a Steam friend you have never chatted with appears and opens as a person.",
+      "description": "Show Steam friends in Graph even without a chat",
       "destination": "graph"
     },
     {
       "id": "direct-contact-link-save",
-      "description": "When editing a contact link you want to change, toolbar Save and the bottom summary button apply it in one tap.",
+      "description": "Save contact links in one tap",
       "destination": "inbox"
     },
     {
       "id": "add-account-unconfigured-first",
-      "description": "Open Add account. Networks you have yet to set up appear before networks with saved accounts.",
+      "description": "List unconfigured networks first in Add account",
       "destination": "accounts"
     },
     {
       "id": "steam-network-mark",
-      "description": "In Add account, Steam shows its round Steam logo.",
+      "description": "Use the round Steam logo in Add account",
       "destination": "accounts"
     },
     {
       "id": "smaller-launcher-mark",
-      "description": "The mux launcher icon has a smaller, centered mark.",
+      "description": "Center a smaller Mux launcher mark",
       "destination": "qa"
     },
     {
       "id": "steam-friends-accounts",
-      "description": "Open Accounts and check that Steam offers Steam Guard QR sign-in.",
+      "description": "Sign in to Steam with a Steam Guard QR code",
       "destination": "accounts"
     },
     {
       "id": "mux-brand",
-      "description": "The app is now mux, with a new launcher icon and wordmark.",
+      "description": "Adopt the Mux name, launcher icon and wordmark",
       "destination": "qa"
     },
     {
       "id": "message-network-receipts",
-      "description": "Expanded multi-send shows each status once, followed by its network icons. Tap a badge to switch the send route.",
+      "description": "Group multi-send receipts by status and show their network icons",
       "destination": "qa"
     },
     {
       "id": "github-contributor-avatars",
-      "description": "GitHub threads show the people who took part.",
+      "description": "Show participant avatars on GitHub threads",
       "destination": "qa"
     },
     {
       "id": "scheduled-backups-weekly",
-      "description": "Scheduled backups now run weekly.",
+      "description": "Run automatic backups weekly",
       "destination": "qa"
     },
     {
       "id": "scheduled-inline",
-      "description": "Scheduled messages appear in the inbox’s Send later view.",
+      "description": "Show scheduled messages in Inbox’s Send later view",
       "destination": "qa"
     },
     {
       "id": "progressive-map",
-      "description": "The Map shows people sooner and continues loading in the background.",
+      "description": "Show people on Map while remaining data loads",
       "destination": "qa"
     },
     {
       "id": "scoped-email-sender-logo",
-      "description": "Email sender logos show in scoped inboxes when the sender is verified.",
+      "description": "Show verified email sender logos in account-filtered inboxes",
       "destination": "qa"
     },
     {
       "id": "thread-profiles",
-      "description": "Email, GitHub and calendar chat headers open participant profiles or event details. Email and GitHub messages use the standard sender avatar.",
+      "description": "Open participant profiles or event details from conversation headers",
       "destination": "qa"
     },
     {
       "id": "mux-network-labels",
-      "description": "Network labels and send error messages now consistently use mux.",
+      "description": "Use Mux branding in network labels and send errors",
       "destination": "qa"
     },
     {
       "id": "settled-graph-and-map-controls",
-      "description": "Graph remembers its settled layout. The Map keeps your view when you select a person and marks your current location.",
+      "description": "Preserve Graph and Map views and show your location on Map",
       "destination": "qa"
     },
     {
       "id": "merged-suggested-replies",
-      "description": "Suggested replies follow the merged chat and learn short replies you use often with that contact.",
+      "description": "Suggest familiar replies across a person’s merged chat",
       "destination": "qa"
     },
     {
       "id": "import-settings",
-      "description": "Google Photos, Facebook friends, LinkedIn connections and mux archives are under Settings → Import.",
+      "description": "Group data import options in Settings",
       "destination": "qa"
     },
     {
       "id": "search-settings-accounts",
-      "description": "Find settings pages and connected accounts from Inbox search.",
+      "description": "Find settings pages and accounts from Inbox Search",
       "destination": "qa"
     },
     {
       "id": "scheduled-conversation-jump",
-      "description": "Send later uses Inbox rows and opens the exact scheduled or sent message in its conversation.",
+      "description": "Jump from Send later to the exact scheduled or sent message",
       "destination": "qa"
     },
     {
       "id": "matrix-reddit-history-settings",
-      "description": "Matrix and Reddit can fetch older chat history on demand or weekly, with a shared default and per-account overrides.",
+      "description": "Fetch older Matrix and Reddit chats on demand or weekly",
       "destination": "qa"
     },
     {
       "id": "github-inbox-sync-cadence",
-      "description": "Set when the GitHub inbox checks for updates, or use Sync now from the account settings.",
+      "description": "Set GitHub’s inbox sync frequency or sync on demand",
       "destination": "qa"
     },
     {
       "id": "graph-layout-across-restarts",
-      "description": "Graph restores its settled layout after you restart the app.",
+      "description": "Restore the Graph layout after an app restart",
       "destination": "qa"
     },
     {
       "id": "graph-layout-save-on-exit",
-      "description": "Graph saves the positions you see when you leave, even while it is still moving.",
+      "description": "Save visible Graph positions when you leave",
       "destination": "qa"
     },
     {
       "id": "account-export-folders",
-      "description": "LinkedIn and Messenger can automatically import completed exports from a folder you choose.",
+      "description": "Import completed LinkedIn and Messenger exports from selected folders",
       "destination": "qa"
     },
     {
       "id": "instagram-archive-folder-feedback",
-      "description": "Instagram exports bring in followers and following. Folder checks report new imports, no new exports and read errors.",
+      "description": "Import Instagram followers and following and report folder scan results",
       "destination": "qa"
     },
     {
       "id": "contact-name-picker",
-      "description": "Choose a contact’s name from their networks, enter a custom name, or use Automatic.",
+      "description": "Choose an automatic, provider or custom contact name",
       "destination": "qa"
     },
     {
       "id": "dismissed-suggestions-card-selection",
-      "description": "Dismissed suggestions can be reopened for review. Merge cards use checkboxes when there are more than two candidates.",
+      "description": "Reopen dismissed merge suggestions and select candidates in larger groups",
       "destination": "qa"
     },
     {
       "id": "graph-layout-resume-on-reopen",
-      "description": "An unfinished Graph layout continues settling when you reopen it.",
+      "description": "Resume unfinished Graph layout when you reopen it",
       "destination": "qa"
     },
     {
       "id": "account-settings-and-imports",
-      "description": "Accounts shows imports beneath their owners. Global settings holds shared inbox sync and default chat history.",
+      "description": "Group imports under their accounts and shared defaults under Global settings",
       "destination": "qa"
     },
     {
       "id": "guided-account-export-browser",
-      "description": "Guided setup helps select LinkedIn, Messenger and Instagram export options. You confirm the account and submit on the provider page.",
+      "description": "Guide export setup for LinkedIn, Facebook and Instagram",
       "destination": "qa"
     },
     {
       "id": "facebook-export-browser-render",
-      "description": "Facebook export setup shows the provider page. If it cannot load, setup offers Open in browser and Try again.",
+      "description": "Show Facebook export setup with browser and retry options",
       "destination": "qa"
     },
     {
       "id": "meta-export-review",
-      "description": "Meta setup gives the provider dialog room, then shows the account confirmation before automation. Full and monthly archives have separate import choices.",
+      "description": "Review the Meta account and choose full or monthly archive imports",
       "destination": "qa"
     },
     {
       "id": "linkedin-ready-export",
-      "description": "LinkedIn setup offers to import an archive that is already ready without requesting another one.",
+      "description": "Import an existing LinkedIn export as soon as it is ready",
       "destination": "qa"
     },
     {
       "id": "account-export-attention",
-      "description": "Import attention opens the owning account’s import setup so its export can resume there.",
+      "description": "Open import issues in the owning account’s setup",
       "destination": "qa"
     },
     {
       "id": "compare-people-scope",
-      "description": "Compare two people from a profile or Graph and check shared groups, links, details, and map places in the active profile.",
+      "description": "Compare people’s links, groups, details and places within the active profile",
       "destination": "graph"
     },
     {
       "id": "avatar-all-networks",
-      "description": "Check that matching saved avatars can suggest a merge for directory contacts or people on the same network.",
+      "description": "Suggest merges from matching profile photos across contact sources",
       "destination": "inbox"
     },
     {
       "id": "calendar-guest-destination",
-      "description": "Choose a specific email or chat account for a guest and verify the selected destination in review before saving an event.",
+      "description": "Choose each Calendar guest’s email address or chat account",
       "destination": "calendar"
     },
     {
       "id": "compare-photos-and-avatars",
-      "description": "Find a Google Photos-only person in Compare, then check saved avatars in Overview and Graph and tap a Graph node to inspect its connections.",
+      "description": "Find Google Photos contacts and see their avatars in Compare",
       "destination": "graph"
     },
     {
       "id": "shared-search-selection",
-      "description": "In a contact picker, select someone, change the search, and check that the selected row stays visible with the avatar checkmark.",
+      "description": "Keep selected contacts visible as picker results change",
       "destination": "qa"
     },
     {
       "id": "compare-shared-photos-map",
-      "description": "Compare two people and check the shared-group rows, direct Graph links, and shared photo markers on Map.",
+      "description": "Show shared groups, direct connections and photo locations in Compare",
       "destination": "graph"
     },
     {
       "id": "graph-default-physics",
-      "description": "Reset Graph Advanced controls to auto and check 300 repulsion, 0.65 connection strength, 63 link distance, and 5× link multiplier.",
+      "description": "Tune the automatic Graph layout for clearer spacing and connections",
       "destination": "graph"
     },
     {
       "id": "separate-mux-import-export",
-      "description": "From Accounts, open Mux Export and Import from Mux separately and confirm each shows its own backup or restore and folder actions.",
+      "description": "Give Mux import and export separate settings screens",
       "destination": "accounts"
     },
     {
       "id": "sidebar-larger-icons",
-      "description": "Expand a sidebar network group and check that its member icons align with the group header and have room around them.",
+      "description": "Enlarge sidebar icons and align nested account groups",
       "destination": "qa"
     },
     {
       "id": "telegram-setup-continues",
-      "description": "After saving Telegram API credentials from Add account, check that Phone and QR sign-in are offered.",
+      "description": "Continue Telegram setup from API credentials to Phone or QR sign-in",
       "destination": "accounts"
     },
     {
       "id": "snoozed-search-header",
-      "description": "Open Snoozed, scroll and change filters, and check that the search buttons are fully visible or fully hidden.",
+      "description": "Keep Snoozed search controls fully visible when shown",
       "destination": "inbox"
     },
     {
       "id": "fuzzy-people-search-and-suggestions",
-      "description": "Search for a saved person with a one-letter typo. Check that exact results come first, and that a suggested name match still requires review.",
+      "description": "Find people despite small name typos and review suggested matches",
       "destination": "inbox"
     },
     {
       "id": "developer-logs-and-release-notes",
-      "description": "Open Settings, then Developer, and check that Logs opens. Toggle What’s new and check that it appears in More only while enabled.",
+      "description": "Add Logs and the What’s new switch to Developer settings",
       "destination": "settings"
     },
     {
       "id": "perceptual-photo-gradient-matches",
-      "description": "In Merge suggestions, check that a resized or recompressed copy of the same source avatar can appear as “Similar profile pictures.” Review before merging.",
+      "description": "Recognize resized or recompressed copies in photo-based merge suggestions",
       "destination": "inbox"
     },
     {
       "id": "chat-consecutive-message-bubbles",
-      "description": "Find adjacent messages by the same sender in a short run. Check for separate bubbles with one sender header and one source or delivery footer.",
+      "description": "Group consecutive messages while keeping individual bubbles",
       "destination": "inbox"
     },
     {
       "id": "group-seen-reader-positions",
-      "description": "In a group with live reader positions, check that member avatars sit below the exact messages they reached and move as those members read further.",
+      "description": "Show which group members reached each message",
       "destination": "inbox"
     },
     {
       "id": "send-later-random-window",
-      "description": "Open Send later and check that Randomize within 5 minutes starts off. Turn it on and confirm the menu explains the send will be up to five minutes later. Dismiss the draft without scheduling a real send.",
+      "description": "Add an optional randomized five-minute window to Send later",
       "destination": "inbox"
     },
     {
       "id": "group-title-search-separators-and-typos",
-      "description": "Search for a known group title without its hyphens. Try a typo in a longer title and check that the matching group appears after exact matches.",
+      "description": "Find group titles despite punctuation differences and small typos",
       "destination": "inbox"
     },
     {
       "id": "nested-mux-import-account",
-      "description": "Check that Import from Mux is indented directly below Mux in Accounts. Open it and confirm the import and export actions are separate.",
+      "description": "Nest Import from Mux under the Mux account row",
       "destination": "accounts"
     },
     {
       "id": "calibrated-photo-match-limits",
-      "description": "Review any Similar profile pictures suggestions and confirm that the source pictures belong together before merging.",
+      "description": "Improve profile photo matching for near-identical copies",
       "destination": "inbox"
     },
     {
       "id": "notification-chat-avatar-collage",
-      "description": "When a new group or multi-participant email notification arrives, check that its conversation image shows the member collage when the chat uses one.",
+      "description": "Show member photo collages in group and multi-person email notifications",
       "destination": "inbox"
     },
     {
       "id": "mux-accounts-logo-in-both-themes",
-      "description": "Open Accounts in dark mode and check for the white M on its teal tile on the Mux row and the indented Import from Mux row.",
+      "description": "Keep the Mux logo readable in Accounts in light and dark mode",
       "destination": "accounts"
     }
   ]
