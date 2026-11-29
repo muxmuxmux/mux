@@ -6,6 +6,16 @@ import kotlin.test.assertNull
 
 class ProviderImportStateTest {
     @Test
+    fun partialCollectionRetainsFileProgressAndNeverOffersAnotherExportRequest() {
+        val entry = MostJson.decodeFromString<ProviderArchiveEntry>(
+            """{"key":"fixture-collection","state":"partial","part_count":7,"completed_parts":1,"imported_at":0}""")
+        val status = FileImportStatus(exportState = "waiting", people = 3)
+        assertEquals("Partial · 1 of 7 files verified", providerArchiveLabel(entry, status))
+        assertEquals(ProviderImportAction.ImportReady, providerImportAction(status, listOf(entry)))
+        assertEquals(ProviderImportAction.Retry, providerImportAction(status.copy(exportIssue = "error"), listOf(entry)))
+    }
+
+    @Test
     fun readyAndPendingExportsPreventAnotherRequest() {
         val status = FileImportStatus(exportState = "waiting")
         val expired = ProviderArchiveEntry("old", "expired")
