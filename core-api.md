@@ -73,6 +73,24 @@ before a transaction applies the changes. The result contains `status` (`applied
 `unchanged` or `own_device`) and the number of settings `changed`. Changed preferences
 emit `prefs.changed` with `origin: "settings_exchange"` after commit. The host manages folder permissions, reads and writes.
 
+### Import into the current library
+
+The macOS host applies a reviewed portable archive to its running Core. The host validates the
+archive's prepared selection against the original verification receipt before handing Core typed
+contact and history records. An archive content ID and each record's original ID make reapplying
+the same selection safe. A later selection can add missing rows from the same archive.
+
+Contacts keep their source identities and fields as imported evidence. Imported history is
+read-only and can be shown with an existing conversation when its network, source account,
+provider login and native conversation match that destination. Imported contacts and history
+have no delivery routes. The transaction preserves the current library's sessions, queues,
+unread counts and preferences. The review reports unsupported selections before applying.
+
+The current-library reader exposes `archive.current.contacts`, `archive.current.conversations`
+and `archive.current.items` with `profile_id`, `after` and `limit`. Conversation lookup accepts
+an optional live `conversation_id` for exact-scoped matches. Items take an
+`archive_conversation_id`. Read results carry a next cursor when more rows are available.
+
 ### Required queries
 
 - `data.source_coverage(profile_id, account_id?)` returns committed revision, schema, coverage and
