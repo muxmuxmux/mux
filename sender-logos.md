@@ -86,7 +86,8 @@ animation. The core checks and rasterises them itself, so the app only ever sees
   (`#id`).
 - An accepted SVG is rasterised to a 256 × 256 PNG in Go with `github.com/srwiley/oksvg` and
   `github.com/srwiley/rasterx` (BSD-3-Clause), pure Go libraries that never load anything from
-  outside the document. Elements they do not support are skipped.
+  outside the document. Rendering respects the view box origin and keeps non-square artwork
+  inside the round avatar. Elements the libraries do not support are skipped.
 - The app has no SVG renderer on Android, and rendering in Go keeps the check and the drawing in one
   place, testable on the host.
 
@@ -124,7 +125,8 @@ to a person for whom the domain heuristic makes the domain a candidate.
   ended on.
 - PNG, JPEG, GIF and ICO icons (PNG entries, and bitmap entries of 1, 4 or 8 bits per pixel with a
   palette or of 24 or 32 bits, with their transparency mask) are decoded and re-encoded as a
-  PNG, scaled down to at most 256 px. An SVG icon is used only when it passes the same safety
+  square PNG of at most 256 px. A non-square image is fitted within the avatar circle so its
+  edges stay visible. An SVG icon is used only when it passes the same safety
   check as a BIMI logo (see [Rendering the SVG](#rendering-the-svg)) and is rasterised the same
   way, at 256 px; any other SVG is skipped. A mask icon is drawn in the SVG's own colours. Anything
   else is ignored.
