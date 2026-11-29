@@ -288,14 +288,20 @@ class ProviderArchiveInstrumentation : Instrumentation() {
         val guard = if (linkedIn)
             "location.hostname!=='www.linkedin.com'||document.querySelectorAll('button').length!==1||document.querySelector('button')?.innerText!=='Download archive'"
         else "typeof showFiles!=='function'||typeof confirmFixture!=='function'"
-        val raw = evaluate(web, """(function(){
+        var encoded: String? = null
+        until {
+            val raw = evaluate(web, """(function(){
  if($guard)return null;
  var e=document.querySelector(${JsonPrimitive(selector)});if(!e)return null;
  e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();
+ if(r.width<=0||r.height<=0)return null;
  return JSON.stringify([r.left+r.width/2,r.top+r.height/2]);
 })()""")
-        val encoded = (kotlinx.serialization.json.Json.parseToJsonElement(raw) as JsonPrimitive).content
-        val point = JSONArray(encoded)
+            encoded = runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(raw) as JsonPrimitive).content }
+                .getOrNull()?.takeIf { it.startsWith("[") }
+            encoded != null
+        }
+        val point = JSONArray(encoded!!)
         val coordinates = onMain {
             @Suppress("DEPRECATION")
             val scale = web.scale
