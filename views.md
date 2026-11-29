@@ -1342,13 +1342,12 @@ that places it. `mux` never places a call itself and never dials on its own.
 
 ### Bubbles
 
-- A merged person or group timeline shows a compact source network badge slightly overlapping
-  the lower trailing edge of each message bubble. Reactions have their own space and wrap
-  without moving the badge. When the bubble is too narrow, reactions start below the badge.
-  Delivery and edit status stay below the bubble decorations. Tapping the badge selects its exact
-  send route in the current composer when available. Email also shows its badge in single-source timelines.
-  The badge has an accessible network label. Swipe left for time,
-  date, network and account details, or press **Info** for the complete message details.
+- In chat, a compact source badge sits on the incoming sender's avatar or across the top edge
+  of the first outgoing bubble in a run. Reactions have their own space at the bubble's lower
+  edge. Delivery and edit status stay below the bubble decorations. Tapping the badge selects
+  its exact send route in the current composer when available. Email also shows its badge in
+  single-source timelines. The badge has an accessible network label. Swipe left for time, date,
+  network and account details, or press **Info** for the complete message details.
 - In received email and GitHub messages, the sender uses the standard left avatar and name.
   Tapping a linked sender opens their contact profile. Email bubbles and the reader show a
   subject, **Report email**, and a compact list of the other participants. Tapping a participant
@@ -1407,15 +1406,14 @@ eligible in-app account such as paired Google Messages.
 - The composer offers attachments and actions available on every selected route. The optional
   **Subject** field appears when email is selected and applies to email only. The message body
   goes to every selected route. The user adds an attachment to the draft before tapping Send.
-- The merged timeline shows one outgoing bubble fitted to the content. When collapsed, the small
-  network badges overlap its lower trailing edge just like a single-send badge, with the delivery
-  label in the same position below. The summary counts routes at the highest acknowledged stage
-  and shows failures and unconfirmed sends. Tapping it reveals a tight, right-aligned block
-  directly below the bubble. Each status label appears once, before its network icons. The icons
-  wrap when space is tight. The block starts with **Seen**, **Delivered**, and **Sent** in that
-  order when present. Tapping a network icon in either state selects its exact account and
-  destination in the current composer. Long-press
-  the bubble for failed-route actions. Tapping the first status label collapses the block.
+- The merged timeline shows one outgoing bubble fitted to the content, with its network badges
+  across its top edge. Confirmed read positions appear as reader avatars below the bubble.
+  The newest outgoing bubble shows the delivery summary for the remaining routes, including
+  failures and unconfirmed sends. Tapping the summary or choosing **Delivery details** from the
+  bubble's menu opens a compact block with each status followed by its network icons. The
+  block starts with **Delivered** and **Sent** when present. Tapping the first status collapses
+  it. Tapping a network icon selects its exact account and destination in the current composer.
+  The bubble's menu also offers failed-route actions.
   Each source chat keeps its own
   message and replies. If a contact split
   separates the routes, their source messages appear in their respective timelines. Editing,
