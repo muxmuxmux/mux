@@ -8,6 +8,7 @@ import (
 var (
 	linkedinReadySubject = regexp.MustCompile(`^(?:(?:a copy of )?your )?(?:linkedin )?(?:data(?: archive)?|archive) (?:is )?ready(?: to download| for download)?$`)
 	metaReadySubject     = regexp.MustCompile(`^(?:a copy of )?your (?:(facebook|instagram|meta) )?(?:information|data(?: archive)?|download|export) is ready(?: to (?:download|be downloaded)| for download)?$`)
+	metaReadyRequest     = regexp.MustCompile(`^the information you requested for (facebook|instagram) is now available to download\b`)
 )
 
 // ProviderReadyNetwork recognizes email metadata for a UI shortcut. The email never provides
@@ -23,7 +24,7 @@ func ProviderReadyNetwork(mail ReadyMail, subject, text string) string {
 		if linkedinReadySubject.MatchString(subject) {
 			return "linkedin"
 		}
-	case "facebookmail.com", "facebook.com", "meta.com", "mail.instagram.com", "instagram.com":
+	case "facebookmail.com", "facebook.com", "meta.com", "account.meta.com", "mail.instagram.com", "instagram.com":
 		match := metaReadySubject.FindStringSubmatch(subject)
 		if match == nil {
 			return ""
@@ -52,6 +53,9 @@ func metaReadyService(text string) string {
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimRight(strings.Join(strings.Fields(strings.ToLower(line)), " "), ".!")
 		match := metaReadySubject.FindStringSubmatch(line)
+		if match == nil {
+			match = metaReadyRequest.FindStringSubmatch(line)
+		}
 		if match == nil || (match[1] != "facebook" && match[1] != "instagram") {
 			continue
 		}
