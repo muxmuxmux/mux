@@ -71,6 +71,8 @@ class ProviderArchiveInstrumentation : Instrumentation() {
             report.putString("result", "failed")
             report.putString("failure_class", error.javaClass.simpleName)
             report.putString("checkpoint", checkpoint)
+            report.putString("failure_location", error.stackTrace.filter { it.className.startsWith("io.most.app.") }
+                .take(5).joinToString(";") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
 
         } finally {
             runOnMainSync { activity?.takeUnless { it.isFinishing }?.finish() }
@@ -295,17 +297,18 @@ class ProviderArchiveInstrumentation : Instrumentation() {
         val encoded = (kotlinx.serialization.json.Json.parseToJsonElement(raw) as JsonPrimitive).content
         val point = JSONArray(encoded)
         val coordinates = onMain {
-            val origin = IntArray(2)
-            web.getLocationOnScreen(origin)
             @Suppress("DEPRECATION")
             val scale = web.scale
-            floatArrayOf(origin[0] + point.getDouble(0).toFloat() * scale, origin[1] + point.getDouble(1).toFloat() * scale)
+            floatArrayOf(point.getDouble(0).toFloat() * scale, point.getDouble(1).toFloat() * scale)
         }
         val start = SystemClock.uptimeMillis()
-        for ((action, time) in listOf(MotionEvent.ACTION_DOWN to start, MotionEvent.ACTION_UP to start + 80)) {
-            val event = MotionEvent.obtain(start, time, action, coordinates[0], coordinates[1], 0)
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            try { sendPointerSync(event) } finally { event.recycle() }
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            onMain {
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, coordinates[0], coordinates[1], 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                try { web.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            if (action == MotionEvent.ACTION_DOWN) delay(80)
         }
         waitForIdleSync()
     }

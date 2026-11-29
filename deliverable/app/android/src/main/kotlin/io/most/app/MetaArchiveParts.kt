@@ -119,7 +119,7 @@ function snapshot(name,prefix){
         val expected = MostJson.encodeToString(MetaArchivePartsPage.serializer(), page)
         return """(function(){try{$observe
 var want=$expected,actual=snapshot(want.owner_name,${JsonPrimitive(policy.accountLabelPrefix)});
-if(!actual||actual.url!==want.url||actual.account!==want.account||actual.owner_name!==want.owner_name||actual.parts.length!==want.parts.length)return false;
+if(!actual||actual.url!==want.url||actual.account!==(want.account||'')||actual.owner_name!==want.owner_name||actual.parts.length!==want.parts.length)return false;
 if(actual.parts.some(function(p,i){var w=want.parts[i];return p.index!==w.index||p.total!==w.total||p.size_label!==w.size_label||p.control.i!==w.control.i||p.control.role!==w.control.role||p.control.label!==w.control.label||p.control.disabled!==!!w.control.disabled;}))return false;
 var file=actual.parts.find(function(p){return p.index===$partIndex;}),e=buttons[${part.control.i}];
 if(!file||file.control.disabled||!e||disabled(e)||file.control.i!==${part.control.i})return false;
