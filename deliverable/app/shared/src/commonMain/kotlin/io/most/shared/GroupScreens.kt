@@ -101,6 +101,8 @@ fun GroupScreen(
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
     val activeNow by rememberUpdatedState(active)
+    val profileId = LocalProfiles.current?.scopeId
+    val profileNow by rememberUpdatedState(profileId)
     LaunchedEffect(active) { if (active) refresh.trySend(Unit) }
 
     suspend fun reload() {
@@ -339,14 +341,19 @@ fun GroupScreen(
                     translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
                     contextBar = {
                         // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
-                        TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
-                            onPick = { draft = it }, onSend = { conv, text ->
-                                // A long-press is the user's explicit send of that chip.
-                                scope.launch {
-                                    try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
-                                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                                }
-                            })
+                        TargetReplyChips(api, target, conversationId, profileId, entries.mapNotNull { it.item }, draft,
+                            timeline.replyingTo != null, timeline.editing != null,
+                            idle = !sending && pendingSends.editing == null,
+                            current = {
+                                val selected = (reply as? ReplyTarget.Existing)?.channel
+                                activeNow && profileNow == profileId && !sending && draft.isBlank() &&
+                                    timeline.replyingTo == null && timeline.editing == null && pendingSends.editing == null &&
+                                    selected?.id == target.channel.id && selected.accountId == target.channel.accountId &&
+                                    selected.network == target.channel.network &&
+                                    (initialAccountIds.isEmpty() || selected.accountId in initialAccountIds) &&
+                                    (netsNow.isEmpty() || selected.network in netsNow)
+                            }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text) },
+                            accepted = { error = null; refresh.trySend(Unit); toNewest() }, onError = { error = it })
                         timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.filter {
                             (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
                         }.map { it.id }) },

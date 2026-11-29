@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -429,7 +430,10 @@ internal fun ReplyComposer(
     // On the screen's background, with no tinted or raised surface (views.md "Composer").
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp).animateContentSize()) {
-            contextBar()
+            CompositionLocalProvider(LocalReplyChipComposerIdle provides {
+                replyChipComposerIdle(later != null, translateTo != null, modeBusy, pending?.editing != null,
+                    draftMentions != null || mentionsBlocked, multi?.active == true)
+            }) { contextBar() }
             emailReply?.let { r ->
                 ComposeContextBar("Replying to: ${r.subject.ifBlank { "(no subject)" }}", r.label, onCancelEmailReply)
             }

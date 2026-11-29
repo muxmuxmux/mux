@@ -109,6 +109,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
     val profileId = LocalProfiles.current?.scopeId
+    val profileNow by rememberUpdatedState(profileId)
     val activeNow by rememberUpdatedState(active)
     val unread = opener.mark
     val dirty = remember(conversationId) { Channel<Unit>(CONFLATED) }
@@ -551,8 +552,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             // Suggested replies above the composer while the last message is theirs (views.md "Composer").
             val replySettings = rememberReplySettings(api)
-            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null)
-            val replyChips = rememberReplySuggestions(api, conversationId, items.lastOrNull()?.id, chipsShown)
+            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null) && pendingSends.editing == null && emailReply == null
+            val replyChips = rememberReplySuggestions(api, conversationId, items.lastOrNull()?.id, chipsShown, items.lastOrNull()?.replyTurnHash())
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},
                 draft = draft, onDraft = { draft = it },
                 draftMentions = draftState.mentionContext, onMentionDraft = draftState::setComposerText,
@@ -564,17 +565,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" },
                 api = api, onSentInMode = { toNewest(); scope.launch { reloadLatest() } },
                 contextBar = {
-                    if (chipsShown) SuggestedReplyChips(replyChips, onPick = { draft = it }, onSend = { text ->
-                        // A long-press is the user's explicit send of that chip.
-                        scope.launch {
-                            try {
-                                api.sendMessage(conversationId, text, null)
-                                error = null
-                                reloadLatest()
-                                toNewest()
-                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                        }
-                    })
+                    val turn = latestPersonReplyItem(items)
+                    val activation = if (chipsShown && turn != null) ReplyChipActivation(channel, profileId, turn.id, turn.replyTurnHash()) else null
+                    SendableReplyChips(api, replyChips, activation,
+                        current = {
+                            activeNow && profileNow == profileId && conv?.id == conversationId &&
+                                conv?.accountId == channel.accountId && conv?.network == channel.network &&
+                                draft.isBlank() && replyingTo == null && editing == null && emailReply == null && pendingSends.editing == null
+                        }, onEdit = { draft = it }, normalSend = { convId, text -> api.sendMessage(convId, text, null) },
+                        accepted = { error = null; reloadLatest(); toNewest() }, onError = { error = it },
+                        ownerKey = listOf("channel", conversationId, profileId))
                     replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
                     editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
                 },

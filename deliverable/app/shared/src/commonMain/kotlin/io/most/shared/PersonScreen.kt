@@ -635,8 +635,19 @@ fun PersonScreen(
                             attachmentError?.let { Text(it, color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp)) }
                         } else {
-                            PersonReplyChips(api, personId, profileId, entries.mapNotNull { it.item }, draft,
-                                timeline.replyingTo != null, timeline.editing != null, onPick = { draft = it })
+                            PersonReplyChips(api, personId, profileId, target, p.channels, entries.mapNotNull { it.item }, draft,
+                                timeline.replyingTo != null, timeline.editing != null,
+                                idle = !sending && !multiSending && !multiMode && emailReply == null && pendingSends.editing == null && multiAttachment == null,
+                                current = {
+                                    val selected = (reply as? ReplyTarget.Existing)?.channel
+                                    val captured = (target as? ReplyTarget.Existing)?.channel
+                                    activeNow && profileNow == profileId && !sending && !multiSending && !multiMode &&
+                                        draft.isBlank() && timeline.replyingTo == null && timeline.editing == null &&
+                                        emailReply == null && pendingSends.editing == null && multiAttachment == null &&
+                                        selected != null && captured != null && selected.id == captured.id &&
+                                        selected.accountId == captured.accountId && selected.network == captured.network
+                                }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text) },
+                                accepted = { error = null; refresh.trySend(Unit); toNewest() }, onError = { error = it })
                             timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = shownChannels
                                 .filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map { it.id })
                         }
