@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261129-calendar-deliveries-and-email-notifications",
+  "buildId": "android-20261129-calendar-participants-and-incognito",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -470,6 +470,21 @@
     {
       "id": "email-notification-regular-subject",
       "description": "Email notifications show the subject in regular text below the sender",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-participant-chat-action",
+      "description": "Calendar participant details open the available conversation actions",
+      "destination": "calendar"
+    },
+    {
+      "id": "ikea-delivery-not-pickup",
+      "description": "IKEA delivery confirmations keep their window when the email includes pickup instructions",
+      "destination": "inbox"
+    },
+    {
+      "id": "incognito-regular-inbox",
+      "description": "Incognito conversations stay in the Inbox and show a checked menu item",
       "destination": "inbox"
     }
   ]
