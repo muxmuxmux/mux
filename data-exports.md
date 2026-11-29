@@ -32,14 +32,24 @@ with the provider.
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
 can save a portable mux archive or manage the device’s settings **Export folder**.
 The indented **Import from Mux** row below **Mux** opens archive review and restore and the
-settings **Import folder**. Scheduled backup is available on the export
-page where the device supports it. A Mac can review an archive while its current library is open.
-Restore creates a separate fresh Mac library, which the user can open from the File menu.
-Android restores during fresh setup. The user selects categories and networks after verification,
-and unlocks an encrypted archive with its recovery code. Existing libraries and accounts keep
-their local data. Review and preparation stay on the device. Archive review distinguishes empty files and incomplete
-headers from unsupported formats. If a file is still syncing, make the complete copy available
-and retry. Mux asks for a recovery code after identifying an encrypted archive header.
+settings **Import folder**. Scheduled backup is available on the export page where supported.
+On Mac, **Import Mux archive** adds selected contacts and message history into the current library.
+Mux shows the archive's provisional categories while it reads the file. After verifying it, the review
+shows the destination profile, exact supported counts, and categories that will stay in the archive.
+Confirm **Import into current library** to apply the selection. The Everything view uses the Global
+profile as the destination. If the active profile changes, review the selection again before importing.
+
+**Imported archive data** on the same page opens saved contacts and read-only conversations in Mux.
+The import preserves source identity, message direction, timestamps and supported message
+attachments. Existing messages, contacts, preferences, and linked accounts stay intact. Reapplying
+the same archive adds only rows that were omitted from the earlier selection. Separate source
+snapshots remain distinguishable. Imported contacts and chats cannot initiate a send. Calendar,
+Photos, Graph, preferences and account sessions are outside this Mac import. Keep the original
+archive if it contains data not supported by the current-library import.
+
+Android restores during fresh setup. Mux asks for a recovery code after identifying an encrypted
+archive. Empty, incomplete and unsupported files have distinct messages. For a file still syncing,
+make the complete copy available and retry. Review and import stay on the device.
 
 On Mac, **Automatic archive import** can watch a folder for complete Mux backups. It can use
 an existing settings import folder or an independently chosen folder. Set or remove the
