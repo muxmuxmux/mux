@@ -64,11 +64,10 @@ type Thread struct {
 
 // HubFilter narrows the hub list. Empty fields do not filter.
 type HubFilter struct {
-	Networks      []string `json:"networks,omitempty"`
-	AccountIDs    []string `json:"account_ids,omitempty"`
-	Kinds         []string `json:"kinds,omitempty"`
-	UnreadOnly    bool     `json:"unread_only,omitempty"`
-	IncognitoOnly bool     `json:"incognito_only,omitempty"`
+	Networks   []string `json:"networks,omitempty"`
+	AccountIDs []string `json:"account_ids,omitempty"`
+	Kinds      []string `json:"kinds,omitempty"`
+	UnreadOnly bool     `json:"unread_only,omitempty"`
 	// MutedOnly keeps only muted rows (views.md "Hub list", the Muted filter).
 	MutedOnly bool `json:"muted_only,omitempty"`
 	// HasDraft keeps only the threads with a composer draft (views.md "Drafts").
@@ -272,9 +271,6 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	for _, c := range convs {
 		eligible := IncognitoEligible(c)
 		marked := eligible && incognito[incognitoKey(c)] == "1"
-		if f.IncognitoOnly && !marked {
-			continue
-		}
 		tid := ThreadIDOf(c)
 		t := byID[tid]
 		if t == nil {

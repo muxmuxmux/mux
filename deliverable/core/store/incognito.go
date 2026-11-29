@@ -23,7 +23,10 @@ func incognitoKey(c *Conversation) string {
 }
 
 func (s *Store) ShowInIncognito(ctx context.Context, c *Conversation) (bool, error) {
-	return s.hasReceiptPref(ctx, incognitoScope, incognitoKey(c))
+	var exists bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_pref WHERE scope = ? AND key = ? AND value = '1')`,
+		incognitoScope, incognitoKey(c)).Scan(&exists)
+	return exists, err
 }
 
 func (s *Store) SetShowInIncognito(ctx context.Context, c *Conversation, show bool) error {
@@ -32,12 +35,6 @@ func (s *Store) SetShowInIncognito(ctx context.Context, c *Conversation, show bo
 		value = "1"
 	}
 	return s.SetPref(ctx, incognitoScope, incognitoKey(c), value)
-}
-
-func (s *Store) hasReceiptPref(ctx context.Context, scope, key string) (bool, error) {
-	var exists bool
-	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_pref WHERE scope = ? AND key = ?)`, scope, key).Scan(&exists)
-	return exists, err
 }
 
 // ReceiptPosition is the exact earlier provider message associated with a receipt. It retains

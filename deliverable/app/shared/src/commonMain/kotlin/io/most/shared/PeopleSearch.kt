@@ -205,7 +205,7 @@ data class LiveResult(
 suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null,
     types: List<String> = emptyList(), rail: HubFilter? = null, offset: Int = 0): SearchResponse =
     client.request("search.query", buildJsonObject {
-        put("query", query); put("scope", scope); put("live", live && rail?.incognitoOnly != true); put("limit", limit)
+        put("query", query); put("scope", scope); put("live", live); put("limit", limit)
         profileId?.let { put("profile_id", it) }
         if (types.isNotEmpty()) put("types", JsonArray(types.map { JsonPrimitive(it) }))
         rail?.let { put("rail", railJson(it)) }
@@ -225,7 +225,6 @@ fun railJson(f: HubFilter): JsonObject = buildJsonObject {
     if (f.mutedOnly) put("muted_only", true)
     if (f.archivedOnly) put("archived_only", true)
     if (f.snoozedOnly) put("snoozed_only", true)
-    if (f.incognitoOnly) put("incognito_only", true)
     if (f.trackingTypes.isNotEmpty()) put("tracking_types", strs(f.trackingTypes))
 }
 
@@ -270,7 +269,7 @@ class LiveSearchState {
 
 private data class PeopleSearchScope(
     val scope: String, val profileId: String?, val types: List<String>, val rail: HubFilter?, val browseContacts: Boolean,
-    val query: String, val incognitoRevision: Int,
+    val query: String,
 )
 
 internal const val SearchContactPageSize = 100
@@ -286,12 +285,8 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
     val q = query.trim()
     var scopedResponse by remember(api) { mutableStateOf<Pair<PeopleSearchScope, SearchResponse>?>(null) }
     var rosterRevision by remember(api) { mutableIntStateOf(0) }
-    var incognitoRevision by remember(api) { mutableIntStateOf(0) }
-    val incognitoOnly = rail?.incognitoOnly == true
-    val criteria = PeopleSearchScope(scope, profileId, types, rail, browseContacts, q,
-        if (incognitoOnly) incognitoRevision else 0)
+    val criteria = PeopleSearchScope(scope, profileId, types, rail, browseContacts, q)
     val watchingRoster by rememberUpdatedState(browseContacts)
-    val watchingIncognito by rememberUpdatedState(incognitoOnly)
     val live = remember(api) { LiveSearchState() }
     val idle = remember { LiveSearchState() }
     LaunchedEffect(api) {
@@ -299,7 +294,6 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
             api.client.events.collect { evt ->
                 val type = evt.type()
                 if (watchingRoster && type in setOf("people.changed", "directory.changed")) rosterRevision++
-                if (watchingIncognito && type == "chat.incognito_changed") incognitoRevision++
                 if (type != "search.results") return@collect
                 val r = (evt["result"] as? JsonObject)?.let { MostJson.decodeFromJsonElement<LiveResult>(it) } ?: return@collect
                 live.accept(r)

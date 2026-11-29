@@ -1,7 +1,6 @@
 package io.most.shared
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -113,16 +114,19 @@ internal suspend fun Api.setChatIncognito(conversationId: Long, show: Boolean, p
     })
 }
 
-internal fun incognitoChatAction(show: Boolean): String = if (show) "Show in incognito" else "Hide from incognito"
+internal fun incognitoChatAction(show: Boolean): String = if (show) "Always use Incognito" else "Clear chat Incognito"
 
 @Composable
 fun IncognitoSync(api: Api) {
     LaunchedEffect(api) {
         try { IncognitoState.privacy = api.privacy() } catch (e: Exception) { e.rethrowCancellation() }
         api.client.events.collect { evt ->
-            if (evt.type() == "settings.changed") {
-                IncognitoState.privacy = privacyOf(evt["settings"] as? JsonObject)
-                IncognitoState.revision++
+            when (evt.type()) {
+                "settings.changed" -> {
+                    IncognitoState.privacy = privacyOf(evt["settings"] as? JsonObject)
+                    IncognitoState.revision++
+                }
+                "chat.incognito_changed" -> IncognitoState.revision++
             }
         }
     }
@@ -130,27 +134,20 @@ fun IncognitoSync(api: Api) {
 
 @Composable
 fun IncognitoMenuItem(onClick: () -> Unit) {
+    val enabled = IncognitoState.on
     DropdownMenuItem(
+        modifier = Modifier.semantics { stateDescription = if (enabled) "On" else "Off" },
         leadingIcon = menuIcon(MenuGlyphs.Incognito),
-        text = { Text(if (IncognitoState.on) "Exit Incognito" else "Incognito") },
+        text = { Text("Incognito") },
+        trailingIcon = menuIcon(Glyphs.Check.takeIf { enabled }),
         onClick = onClick,
     )
-}
-
-@Composable
-fun IncognitoBadge(onExit: () -> Unit) {
-    if (!IncognitoState.on) return
-    Text("Incognito", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .clickable(onClickLabel = "Exit Incognito", onClick = onExit)
-            .padding(horizontal = 6.dp, vertical = 2.dp))
 }
 
 internal fun incognitoReceiptTargets(chats: List<Long>, featuresOf: (Long) -> ChatFeatures): List<Long> =
     chats.distinct().filter { id ->
         val features = featuresOf(id)
-        features.showInIncognito && features.receiptMode == "never" && features.receiptBanner && features.receiptPending
+        features.readReceipts && features.incognito && features.receiptMode == "never" && features.receiptBanner && features.receiptPending
     }
 
 @Composable
@@ -224,7 +221,7 @@ fun IncognitoSettingsScreen(api: Api, onBack: () -> Unit) {
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             SettingsSwitchRow("Suppress read receipts", "Clear unread on this device without sending a receipt",
                 p.suppressReadReceipts) { want -> save { api.setPrivacy(suppressReadReceipts = want) } }
-            SettingsSwitchRow("Suppress typing indicators", "Hide your typing from others in Incognito chats",
+            SettingsSwitchRow("Suppress typing indicators", "Hide your typing while Incognito is active",
                 p.suppressTypingIndicators) { want -> save { api.setPrivacy(suppressTypingIndicators = want) } }
             SettingsSwitchRow("Show “Send receipts now” bar", "Send receipts manually from the chat",
                 p.banner) { want -> save { api.setPrivacy(banner = want) } }

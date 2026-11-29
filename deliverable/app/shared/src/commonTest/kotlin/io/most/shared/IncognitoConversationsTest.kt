@@ -23,14 +23,16 @@ class IncognitoConversationsTest {
         )
         assertEquals(listOf(10L), incognitoTargets(thread, show = true))
         assertEquals(listOf(20L), incognitoTargets(thread, show = false))
-        assertEquals("Show in incognito", incognitoChatAction(true))
-        assertEquals("Hide from incognito", incognitoChatAction(false))
+        assertEquals("Always use Incognito", incognitoChatAction(true))
+        assertEquals("Clear chat Incognito", incognitoChatAction(false))
+        assertEquals(listOf(10L, 20L), incognitoTargets(thread, show = false, updated = mapOf(10L to true, 30L to true)))
         assertEquals(emptyList(), incognitoTargets(Thread("mail", conversationId = 1), show = true))
     }
 
     @Test
     fun onlyPendingReceiptsInTheVisibleIncognitoChatsAppearInTheBar() {
-        val pending = ChatFeatures(showInIncognito = true, receiptMode = "never", receiptBanner = true, receiptPending = true)
+        val pending = ChatFeatures(incognito = true, showInIncognito = true, readReceipts = true,
+            receiptMode = "never", receiptBanner = true, receiptPending = true)
         val features = mapOf(
             1L to pending,
             2L to pending.copy(showInIncognito = false),
@@ -38,8 +40,10 @@ class IncognitoConversationsTest {
             4L to pending.copy(receiptBanner = false),
             5L to pending.copy(receiptMode = "normal"),
             6L to pending,
+            7L to pending.copy(readReceipts = false),
+            8L to pending.copy(incognito = false),
         )
-        assertEquals(listOf(1L), incognitoReceiptTargets(listOf(1, 2, 3, 4, 5, 1), features::getValue))
+        assertEquals(listOf(1L, 2L), incognitoReceiptTargets(listOf(1, 2, 3, 4, 5, 7, 8, 1), features::getValue))
     }
 
     @Test
@@ -47,7 +51,7 @@ class IncognitoConversationsTest {
         val core = RecordingCore()
         val api = Api(core)
         api.setChatIncognito(92, show = true, profileId = "work")
-        api.threads(HubFilter(accountIds = listOf("signal:work"), profileId = "work", incognitoOnly = true), limit = 40)
+        api.threads(HubFilter(accountIds = listOf("signal:work"), profileId = "work"), limit = 40)
         api.markReadOnOpen(92)
         api.sendReceiptNow(92)
 
@@ -57,32 +61,32 @@ class IncognitoConversationsTest {
             put("conversation_id", 92); put("show", true); put("profile_id", "work")
         }, core.calls[0].second)
         assertEquals(buildJsonObject {
-            put("limit", 40); put("account_ids", strings(listOf("signal:work"))); put("profile_id", "work"); put("incognito_only", true)
+            put("limit", 40); put("account_ids", strings(listOf("signal:work"))); put("profile_id", "work")
         }, core.calls[1].second)
         assertEquals(buildJsonObject { put("conversation_id", 92); put("auto", true) }, core.calls[2].second)
         assertEquals(buildJsonObject { put("conversation_id", 92) }, core.calls[3].second)
     }
 
     @Test
-    fun incognitoSearchKeepsTheRailAndProfileScopeAndDisablesLiveLookup() = runTest {
+    fun globalIncognitoDoesNotChangeHubOrSearchRequests() = runTest {
         val core = RecordingCore()
         val api = Api(core)
         val rail = HubFilter(networks = listOf("signal"), accountIds = listOf("signal:work"))
-        api.searchQuery("Alice", "hub", profileId = "work", rail = rail.copy(incognitoOnly = true))
-        api.searchQuery("Alice", "hub", profileId = "work", rail = rail)
+        suspend fun browse() {
+            api.threads(rail.copy(profileId = "work"))
+            api.searchQuery("Alice", "hub", profileId = "work", rail = rail)
+        }
+        browse()
+        api.setPrivacy(incognito = true)
+        browse()
 
-        val (method, params) = core.calls.first()
-        assertEquals("search.query", method)
+        assertEquals(core.calls.take(2), core.calls.takeLast(2))
+        assertEquals("settings.set_privacy" to buildJsonObject { put("incognito", true) }, core.calls[2])
+        val params = core.calls.last().second
         assertEquals(JsonPrimitive("work"), params["profile_id"])
-        assertEquals(JsonPrimitive(false), params["live"])
-        assertEquals(buildJsonObject {
-            put("networks", strings(listOf("signal")))
-            put("account_ids", strings(listOf("signal:work")))
-            put("incognito_only", true)
-        }, params["rail"])
-        assertEquals(JsonPrimitive(true), core.calls.last().second["live"])
-        assertEquals(railJson(rail), core.calls.last().second["rail"])
-        assertFalse(rail.copy(incognitoOnly = true).canBrowseContacts())
+        assertEquals(JsonPrimitive(true), params["live"])
+        assertEquals(railJson(rail), params["rail"])
+        assertTrue(rail.canBrowseContacts())
     }
 
     @Test
