@@ -305,7 +305,7 @@ minutes, and each time the hub shows again, such as back from Accounts.
 Long-press a chat in the hub and choose **Show in incognito**. **Hide from incognito** removes it
 from the Incognito list and turns off its Incognito behavior. The chat stays in the normal hub.
 The chat's menu offers the same action. For a row with several eligible native conversations,
-select the conversation to change.
+select the conversation to change. Search in the Incognito list searches its saved chats.
 
 Settings → Privacy & security → **Incognito** has three switches:
 
