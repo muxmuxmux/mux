@@ -20,8 +20,9 @@ def request(root, session, method, *, review=False, **fields):
     proc = subprocess.run(
         [fixture.HOST, "--archive-review-fixture" if review else "--archive-fixture", root, session],
         input=json.dumps({"method": method, **fields}), capture_output=True, text=True,
-        timeout=60, check=True,
+        timeout=60,
     )
+    assert proc.returncode == 0, (method, proc.stderr)
     return [json.loads(line) for line in proc.stdout.splitlines()]
 
 
@@ -66,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as dire
         db.execute("""INSERT INTO most_item(account_id,conversation_id,kind,native_id,ts,summary,send_status)
             VALUES('imap:alice',1,'message','fixture-pending',100,'Excluded outgoing draft','queued')""")
     source.parent.rename(root / "most")
-    archive = root / "saved.age"
+    archive = root / "encrypted.mux"
     exported = request(root, str(uuid.uuid4()), "unified.write", name=archive.name, encrypted=True)[0]
     assert exported["ok"], exported
     code = exported["result"]["recoveryCode"]
@@ -118,8 +119,8 @@ with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as dire
         assert len(history) == 1 and history[0]["title"] == "Historical mail", history
         messages = fixture.call(socket, "archive.current.items", profile_id="global", archive_conversation_id=history[0]["id"])["rows"]
         assert {msg["summary"] for msg in messages} == {"Agenda for Alice", "Saved archive text"}, messages
-        assert any(msg.get("attachment") == digest and msg.get("sender_name") == "Alice from backup" for msg in messages), messages
-        known = fixture.call(socket, "archive.current.items", profile_id="global", conversation_id=1)["rows"]
+        assert any(msg.get("attachment") == "mxc://most.local/" + digest and msg.get("sender_name") == "Alice from backup" for msg in messages), messages
+        known = fixture.call(socket, "archive.current.items", profile_id="global", conversation_id=1, archive_conversation_id=history[0]["id"])["rows"]
         assert [row["summary"] for row in known] == ["Saved archive text"], known
         stored = fixture.call(socket, "media.path", uri="mxc://most.local/" + digest)["path"]
         assert pathlib.Path(stored).read_bytes() == attachment

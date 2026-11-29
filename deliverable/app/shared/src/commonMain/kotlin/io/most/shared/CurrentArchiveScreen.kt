@@ -159,7 +159,7 @@ private fun ImportedMessage(api: Api, row: ImportedItem) {
         if (row.summary.isNotEmpty()) SelectionContainer { Text(row.summary) }
         if (row.attachment.isNotEmpty()) TextButton(onClick = {
             scope.launch {
-                val path = api.mediaPath("mxc://most.local/${row.attachment}")
+                val path = api.mediaPath(row.attachment)
                 if (path == null) notice = "The saved attachment is unavailable."
                 else actions.saveToDownloads(path, "application/octet-stream", "mux-attachment-${row.id}")
             }

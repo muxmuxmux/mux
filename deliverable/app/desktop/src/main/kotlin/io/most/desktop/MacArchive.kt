@@ -260,7 +260,7 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
                         visualTransformation = PasswordVisualTransformation(),
                     )
                     manifest != null && busy -> {
-                        Text("Archive contents · verifying")
+                        Text(if (receipt == null) "Archive contents · verifying" else "Archive contents")
                         coverage.groupBy { it.text("category") }.forEach { (name, rows) ->
                             Text("${archiveLabel(name)} · ${rows.sumOf { it.count("rows") }} records")
                         }
