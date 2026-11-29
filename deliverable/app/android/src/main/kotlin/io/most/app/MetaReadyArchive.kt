@@ -75,7 +75,6 @@ internal sealed interface MetaReadyResult {
     data object Imported : MetaReadyResult
     data object Password : MetaReadyResult
     data object Checkpoint : MetaReadyResult
-    data object ReadyAgain : MetaReadyResult
     data class Failure(val reason: String) : MetaReadyResult
 }
 
@@ -140,109 +139,105 @@ internal object MetaReadyPickup {
 
     suspend fun importVisible(
         web: WebView, owner: String, guide: AccountExportGuide, name: String, profile: String,
-        page: PageSnapshot, ready: MetaReadyEvidence, onStatus: (String) -> Unit,
-        confirmContinuation: suspend () -> Boolean,
+        page: PageSnapshot, ready: MetaReadyEvidence, downloads: Channel<ArchiveDownloadSignal>,
+        manual: Boolean, onStatus: (String) -> Unit,
     ) {
-        val signal = Channel<ArchiveDownloadSignal>(1)
-        val entry = Pending(owner, guide, name, profile, ready, web, signal, { false })
-        web.setDownloadListener { url, agent, _, _, _ ->
-            if (!url.isNullOrBlank() && !agent.isNullOrBlank()) signal.trySend(ArchiveDownloadSignal(url, agent))
+        val entry = Pending(owner, guide, name, profile, ready, web, downloads, { false })
+        ready.key?.let { key ->
+            if (archivePreviouslyImported(owner, key)) return
+            observeProviderArchive(owner, key, "ready", ready.requested)
         }
-        try {
-            ready.key?.let { key ->
-                if (archivePreviouslyImported(owner, key)) return
-                observeProviderArchive(owner, key, "ready", ready.requested)
-            }
-            onStatus("Waiting for ${guide.provider} to start the archive download…")
+        onStatus("Waiting for ${guide.provider} to start the archive download…")
+        if (!manual) {
             val option = ExportBrowser.clickScript(exportPolicy(guide), page, ready.control, allowSubmit = false, exactPage = true)
             if (currentMetaSession(guide)?.profile != profile || web.readyEvaluate(option) != "true") {
                 throw ReadyArchiveFailure("page")
             }
-            var result = await(entry, visible = true, onStatus = onStatus)
-            if (result == MetaReadyResult.ReadyAgain && confirmContinuation()) {
-                result = continueReady(entry) ?: await(entry, visible = true, onStatus = onStatus)
-            }
-            when (result) {
-                MetaReadyResult.Imported -> Unit
-                is MetaReadyResult.Failure -> throw ReadyArchiveFailure(result.reason)
-                else -> throw ReadyArchiveFailure("confirmation")
-            }
-        } finally {
-            web.setDownloadListener(null)
-            signal.close()
+        }
+        when (val result = await(entry, visible = true, onStatus = onStatus)) {
+            MetaReadyResult.Imported -> Unit
+            is MetaReadyResult.Failure -> throw ReadyArchiveFailure(result.reason)
+            else -> throw ReadyArchiveFailure("confirmation")
         }
     }
 
-    suspend fun await(entry: Pending, visible: Boolean, onStatus: (String) -> Unit = {}): MetaReadyResult {
-        var passedChallenge = false
-        val handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
+    suspend fun await(
+        entry: Pending, visible: Boolean, awaitingConfirmation: Boolean = false, onStatus: (String) -> Unit = {},
+    ): MetaReadyResult {
+        var confirming = awaitingConfirmation
+        var enteredChallenge = awaitingConfirmation
+        var providerChallenge = ""
+        var verifyingReturn = false
+        var handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
+        val policy = exportPolicy(entry.guide)
         return try {
             withTimeoutOrNull(if (visible) 300_000L else 12_000L) {
                 while (true) {
                     val location = entry.web.url.orEmpty()
-                    if (entry.destinationRejected() || !exportPolicy(entry.guide).allows(location)) {
+                    if (entry.destinationRejected() || !policy.allows(location)) {
                         return@withTimeoutOrNull MetaReadyResult.Failure("link_origin")
                     }
                     val session = currentMetaSession(entry.guide)
                     if (session != null && session.profile != entry.profile) {
                         return@withTimeoutOrNull MetaReadyResult.Failure("sign_in")
                     }
-                    val link = entry.download.tryReceive().getOrNull()
-                    if (link != null) {
-                        android.util.Log.i("MuxProviderExport", "${entry.guide.network} browser reported download")
-                        if (session == null) return@withTimeoutOrNull MetaReadyResult.Failure("sign_in")
-                        onStatus("Importing the ready archive…")
-                        return@withTimeoutOrNull import(entry, link)
-                    }
                     val challenge = metaReadyChallenge(entry.web, entry.guide)
-                    when (metaReadyPage(entry.evidence, entry.profile, session?.profile, null, challenge)) {
-                        MetaReadyPage.Password -> {
-                            if (!visible) return@withTimeoutOrNull MetaReadyResult.Password
-                            passedChallenge = true
-                            onStatus("Re-enter your password directly on the provider page.")
+                    if (challenge.isNotEmpty()) {
+                        if (!visible) return@withTimeoutOrNull if (challenge == "password")
+                            MetaReadyResult.Password else MetaReadyResult.Checkpoint
+                        if (!confirming || providerChallenge != challenge) {
+                            setProviderExportPhase(entry.owner, "reauth_required",
+                                detail = challenge, key = entry.evidence.operationKey)
                         }
-                        MetaReadyPage.Checkpoint -> {
-                            if (!visible) return@withTimeoutOrNull MetaReadyResult.Checkpoint
-                            passedChallenge = true
-                            onStatus("Complete the provider’s security check to continue.")
-                        }
-                        else -> if (visible && passedChallenge && session?.profile == entry.profile) {
-                            val page = decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(exportPolicy(entry.guide))))
-                            val ready = page?.let { metaReadyArchive(entry.guide, entry.name, it) }
-                            when (metaReadyPage(entry.evidence, entry.profile, session.profile, ready, challenge,
-                                returnedFromChallenge = true)) {
-                                MetaReadyPage.ChangedArchive -> return@withTimeoutOrNull MetaReadyResult.Failure("page")
-                                MetaReadyPage.ReadyAgain -> return@withTimeoutOrNull MetaReadyResult.ReadyAgain
-                                else -> Unit
+                        confirming = true
+                        enteredChallenge = true
+                        providerChallenge = challenge
+                        verifyingReturn = false
+                        onStatus(if (challenge == "password") "Enter your password on the provider page."
+                            else "Complete the provider’s security check.")
+                    } else if (confirming) {
+                        if (!verifyingReturn) onStatus("Verifying the provider account and ready archive…")
+                        verifyingReturn = true
+                        val page = decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy)))
+                        val ready = page?.let { metaReadyArchive(entry.guide, entry.name, it) }
+                        when (metaReadyPage(entry.evidence, entry.profile, session?.profile, ready, challenge,
+                            returnedFromChallenge = true)) {
+                            MetaReadyPage.ChangedArchive -> return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                            MetaReadyPage.ReadyAgain -> {
+                                setProviderExportPhase(entry.owner, "waiting")
+                                onStatus("The same archive is ready. Tap Download to import it.")
+                                confirming = false
+                                verifyingReturn = false
+                                handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
                             }
+                            else -> Unit
                         }
                     }
-                    if (visible && !passedChallenge && SystemClock.elapsedRealtime() >= handoffDeadline) {
-                        return@withTimeoutOrNull MetaReadyResult.Failure("link_timeout")
+                    if (!confirming) {
+                        val link = entry.download.tryReceive().getOrNull()
+                        if (link != null) {
+                            android.util.Log.i("MuxProviderExport", "${entry.guide.network} browser reported download")
+                            if (session == null) return@withTimeoutOrNull MetaReadyResult.Failure("sign_in")
+                            onStatus("Importing the ready archive…")
+                            return@withTimeoutOrNull import(entry, link)
+                        }
+                        if (visible && SystemClock.elapsedRealtime() >= handoffDeadline) {
+                            return@withTimeoutOrNull MetaReadyResult.Failure("link_timeout")
+                        }
                     }
                     delay(400)
                 }
                 @Suppress("UNREACHABLE_CODE")
                 MetaReadyResult.Failure("link_timeout")
-            } ?: MetaReadyResult.Failure(if (visible && passedChallenge) "confirmation" else "link_timeout")
+            } ?: MetaReadyResult.Failure(when {
+                confirming && verifyingReturn -> "page"
+                confirming && enteredChallenge -> "confirmation"
+                else -> "link_timeout"
+            })
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             MetaReadyResult.Failure("download")
         }
-    }
-
-    suspend fun continueReady(entry: Pending): MetaReadyResult? {
-        val session = currentMetaSession(entry.guide)
-        if (session?.profile != entry.profile) return MetaReadyResult.Failure("sign_in")
-        val policy = exportPolicy(entry.guide)
-        val page = decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy)))
-            ?: return MetaReadyResult.Failure("page")
-        val ready = metaReadyArchive(entry.guide, entry.name, page)?.takeIf { it.operationKey == entry.evidence.operationKey }
-            ?: return MetaReadyResult.Failure("page")
-        // This continuation needs a new user click. Returning to the ready
-        // list by itself could also be the provider's cancellation path.
-        val script = ExportBrowser.clickScript(policy, page, ready.control, allowSubmit = false, exactPage = true)
-        return if (entry.web.readyEvaluate(script) == "true") null else MetaReadyResult.Failure("page")
     }
 
     private suspend fun import(entry: Pending, signal: ArchiveDownloadSignal): MetaReadyResult {
@@ -269,7 +264,9 @@ private suspend fun metaReadyChallenge(web: WebView, guide: AccountExportGuide):
     val raw = web.readyEvaluate("""(function(){
       var path=location.pathname, t=(document.body?.innerText||'').toLowerCase();
       var password=Array.from(document.querySelectorAll('input[type=password]')).some(function(e){
-        var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled;
+        var r=e.getBoundingClientRect(), css=getComputedStyle(e);
+        return r.width>0&&r.height>0&&!e.disabled&&css.visibility==='visible'&&css.opacity!=='0'&&
+          !e.closest('[inert],[aria-hidden=true]');
       });
       if(password&&(t.includes('password')||/reauth|checkpoint|login/.test(path)))return 'password';
       if(/checkpoint|challenge/.test(path)||t.includes('security check'))return 'checkpoint';

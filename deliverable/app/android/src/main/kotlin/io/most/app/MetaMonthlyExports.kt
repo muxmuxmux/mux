@@ -462,7 +462,6 @@ internal object MetaMonthlyExports {
                                 val detail = if (outcome == MetaReadyResult.Checkpoint) "checkpoint" else ""
                                 setProviderExportPhase(schedule.owner, "reauth_required", detail = detail, key = ready.operationKey)
                             }
-                            MetaReadyResult.ReadyAgain -> Unit
                             is MetaReadyResult.Failure -> {
                                 if (outcome.reason == "sign_in") return@withTimeoutOrNull MetaProbe.SignIn
                                 setProviderExportPhase(schedule.owner, "error", detail = outcome.reason)

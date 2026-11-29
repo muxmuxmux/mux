@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-provider-ready-download-flow",
+  "buildId": "android-20261129-provider-direct-download",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -425,6 +425,11 @@
     {
       "id": "provider-continue-existing-archive",
       "description": "Continue importing a ready archive in the same provider browser",
+      "destination": "accounts"
+    },
+    {
+      "id": "provider-direct-archive-download",
+      "description": "Direct provider downloads and import guidance below the browser",
       "destination": "accounts"
     }
   ]

@@ -65,6 +65,27 @@ return a.type===w.type&&a.label===w.label&&a.value===w.value&&list.filter(functi
 return JSON.stringify({url:location.href,account:account(${JsonPrimitive(policy.accountLabelPrefix)}),text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe),dialog_open:dialogOpen(),date_inputs:dateInputs().map(describeDate)});
 }catch(e){return '{}';}})()"""
 
+    /** Observe the provider's actual click before navigation removes the ready card. */
+    fun manualArchiveGestureScript(policy: ExportBrowserPolicy, label: String, token: String): String =
+        """(function(){try{
+var token=${JsonPrimitive(token)};
+if(window.__muxArchiveGestureToken===token)return true;
+window.__muxArchiveGestureToken=token;
+document.addEventListener('click',function(event){
+if(!event.isTrusted||!(event.target instanceof Element))return;
+var button=event.target.closest('button,a[href],[role=button],[role=link]');if(!button)return;
+(function(){$controls
+var index=els.indexOf(button);if(index<0)return;
+var control=describe(button,index);
+if(control.disabled||control.label!==${JsonPrimitive(label)}||!['button','link'].includes(control.role))return;
+var evidence={url:location.href,account:account(${JsonPrimitive(policy.accountLabelPrefix)}),
+text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe),dialog_open:dialogOpen(),date_inputs:[]};
+window.prompt(token,JSON.stringify(evidence));
+})();
+},true);
+return true;
+}catch(e){return false;}})()"""
+
     fun clickScript(
         policy: ExportBrowserPolicy,
         page: PageSnapshot,

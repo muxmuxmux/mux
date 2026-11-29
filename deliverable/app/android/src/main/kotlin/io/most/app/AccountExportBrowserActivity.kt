@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
+import android.webkit.JsPromptResult
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -56,9 +58,12 @@ import androidx.lifecycle.lifecycleScope
 import io.most.shared.AccountExportGuide
 import io.most.shared.AccountExportMode
 import io.most.shared.MostTheme
+import io.most.shared.MostJson
+import io.most.shared.PageSnapshot
+import io.most.shared.providerImportProblem
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -99,12 +104,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var metaSetupOpen = false
     private var linkedInSetupOpen = false
     private var foregroundProgress by mutableStateOf<String?>(null)
-    private var foregroundConfirmation by mutableStateOf<CompletableDeferred<Unit>?>(null)
     private var acceptedSetup = false
     private var resumedArchive: MetaReadyPickup.Pending? = null
     private var resumeStatus by mutableStateOf("Continue on the provider page to confirm this download.")
-    private var canContinueDownload by mutableStateOf(false)
-    private var continuingDownload = false
+    private val visibleDownloads = Channel<ArchiveDownloadSignal>(1)
+    private var downloadSelected = false
+    private var installDownloadObserver: () -> String = { "true" }
     private var scheduleCheck: (() -> Unit)? = null
     private var reportLoadIssue: () -> Unit = {}
     private val checkPage = Runnable { checkVisiblePage() }
@@ -126,9 +131,17 @@ class AccountExportBrowserActivity : ComponentActivity() {
         val accountId = intent.getStringExtra(ACCOUNT_ID).orEmpty()
         android.util.Log.i("MuxProviderExport", "${guide.network} browser opened")
         val policy = exportPolicy(guide)
+        val gestureToken = "mux-archive-" + UUID.randomUUID()
+        installDownloadObserver = {
+            if (policy.acceptsSetup(web.url.orEmpty())) {
+                val label = if (guide == AccountExportGuide.LinkedIn) "Download archive" else "Download"
+                ExportBrowser.manualArchiveGestureScript(policy, label, gestureToken)
+            } else "true"
+        }
         val mode = AccountExportMode.entries.firstOrNull { it.name == intent.getStringExtra(MODE) } ?: AccountExportMode.Check
         val pickup = if (mode == AccountExportMode.Resume) MetaReadyPickup.take(accountId, guide, this) else null
         resumedArchive = pickup
+        var pendingConfirmation by mutableStateOf(pickup)
         if (guide != AccountExportGuide.LinkedIn) {
             MetaMonthlyExports.setupOpened()
             metaSetupOpen = true
@@ -137,7 +150,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             linkedInSetupOpen = true
         }
         reportLoadIssue = {
-            if (accountId.isNotBlank() && pickup == null) lifecycleScope.launch {
+            if (accountId.isNotBlank() && pendingConfirmation == null) lifecycleScope.launch {
                 try {
                     val status = AndroidCore.call("directory.import_status", buildJsonObject {
                         put("account_id", accountId)
@@ -203,9 +216,30 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     if (request.isForMainFrame) failLoad("The provider page couldn’t load.")
                 }
             }
-            if (pickup == null) setDownloadListener { _, _, _, _, _ ->
-                android.util.Log.i("MuxProviderExport", "${guide.network} provider download tapped before Mux verified archive")
-                notice = "Use Mux’s import action for the verified ready export."
+            webChromeClient = object : WebChromeClient() {
+                override fun onJsPrompt(
+                    view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult,
+                ): Boolean {
+                    if (message != gestureToken) {
+                        result.cancel()
+                        return true
+                    }
+                    result.confirm("")
+                    if (pendingConfirmation != null || accountId.isBlank() || !canReadProviderPage() ||
+                        url != view.url || !policy.acceptsSetup(url) || defaultValue == null || defaultValue.length > 100_000) return true
+                    val page = runCatching { MostJson.decodeFromString(PageSnapshot.serializer(), defaultValue) }.getOrNull()
+                    if (page?.url == url) exportRun?.manualDownload(page)
+                    return true
+                }
+            }
+            setDownloadListener { url, agent, _, _, _ ->
+                android.util.Log.i("MuxProviderExport", "${guide.network} browser reported download")
+                val pending = pendingConfirmation
+                if ((!downloadSelected && pending == null) || url.isNullOrBlank() || agent.isNullOrBlank()) {
+                    notice = "Mux couldn’t verify this download. Choose Download on the ready archive card."
+                } else {
+                    (pending?.download ?: visibleDownloads).trySend(ArchiveDownloadSignal(url, agent))
+                }
             }
         }
         val run = AccountExportRun(guide, accountName, mode, policy, web,
@@ -216,12 +250,18 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 if (guide == AccountExportGuide.LinkedIn) acceptLinkedInExport(applicationContext, accountId, web.settings.userAgentString)
                 else check(metaScope != null && MetaMonthlyExports.accept(applicationContext, accountId, guide, accountName, metaScope, page))
             },
-            saveReady = { page ->
+            authorizeDownload = {
+                downloadSelected = true
+                notice = null
+            },
+            saveReady = { page, manual ->
                 check(accountId.isNotBlank())
                 val ready = metaReadyArchive(guide, accountName, page)
                 try {
                     if (guide == AccountExportGuide.LinkedIn) {
-                        importLinkedInReadyInBrowser(applicationContext, accountId, web, page) { foregroundProgress = it }
+                        importLinkedInReadyInBrowser(applicationContext, accountId, web, page, visibleDownloads, manual) {
+                            foregroundProgress = it
+                        }
                     } else {
                         if (ready == null) throw ReadyArchiveFailure("page")
                         if (!MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page, connectedOnly = true)) {
@@ -229,14 +269,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         }
                         val profile = currentMetaSession(guide)?.profile ?: throw ReadyArchiveFailure("sign_in")
                         if (!verifyMetaExportProfile(accountId, profile)) throw ReadyArchiveFailure("account")
-                        MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready,
-                            onStatus = { foregroundProgress = it }, confirmContinuation = {
-                                foregroundProgress = "The same archive is ready. Continue to finish its download."
-                                val confirmed = CompletableDeferred<Unit>()
-                                foregroundConfirmation = confirmed
-                                try { withTimeoutOrNull(120_000) { confirmed.await() } != null }
-                                finally { foregroundConfirmation = null }
-                            })
+                        MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready, visibleDownloads, manual) {
+                            foregroundProgress = it
+                        }
                         MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.operationKey)
                     }
                 } catch (failure: ReadyArchiveFailure) {
@@ -247,6 +282,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     }
                     throw failure
                 } finally {
+                    downloadSelected = false
+                    visibleDownloads.tryReceive()
                     foregroundProgress = null
                 }
             },
@@ -273,42 +310,33 @@ class AccountExportBrowserActivity : ComponentActivity() {
             }
         }
         onPageReady = {
-            if (pickup == null) {
+            if (pendingConfirmation == null) {
                 openMetaEntry(guide, policy)
                 run.observe()
             }
         }
         val app = applicationContext
         scheduleCheck = { launchProviderArchiveCheck(app, guide, accountId) }
-        fun followDownload(explicitContinue: Boolean = false) {
-            if (pickup == null || continuingDownload) return
-            canContinueDownload = false
-            continuingDownload = true
+        fun followDownload() {
+            val pickup = pendingConfirmation ?: return
             lifecycleScope.launch {
-                try {
-                    val early = if (explicitContinue) MetaReadyPickup.continueReady(pickup) else null
-                    when (val outcome = early ?: MetaReadyPickup.await(pickup, visible = true) { resumeStatus = it }) {
-                        MetaReadyResult.Imported -> {
-                            MetaMonthlyExports.finishReadySession(app, accountId, guide, pickup.evidence.operationKey)
-                            finish()
-                        }
-                        MetaReadyResult.ReadyAgain -> {
-                            resumeStatus = "The provider returned to the same ready export."
-                            canContinueDownload = true
-                        }
-                        is MetaReadyResult.Failure -> {
-                            when (outcome.reason) {
-                                "sign_in" -> setProviderExportPhase(accountId, "sign_in")
-                                "confirmation" -> setProviderExportPhase(accountId, "reauth_required", key = pickup.evidence.operationKey)
-                                else -> setProviderExportPhase(accountId, "error", detail = outcome.reason)
-                            }
-                            resumeStatus = if (outcome.reason == "confirmation") "The provider didn’t confirm yet. Close and try again."
-                                else "Mux couldn’t continue this download. Check its status again."
-                        }
-                        else -> Unit
+                when (val outcome = MetaReadyPickup.await(pickup, visible = true, awaitingConfirmation = true) { resumeStatus = it }) {
+                    MetaReadyResult.Imported -> {
+                        MetaMonthlyExports.finishReadySession(app, accountId, guide, pickup.evidence.operationKey)
+                        finish()
                     }
-                } finally {
-                    continuingDownload = false
+                    is MetaReadyResult.Failure -> {
+                        when (outcome.reason) {
+                            "sign_in" -> setProviderExportPhase(accountId, "sign_in")
+                            "confirmation" -> setProviderExportPhase(accountId, "reauth_required", key = pickup.evidence.operationKey)
+                            else -> setProviderExportPhase(accountId, "error", detail = outcome.reason)
+                        }
+                        notice = providerImportProblem(outcome.reason)
+                        pendingConfirmation = null
+                        pickup.download.tryReceive()
+                        web.evaluateJavascript(installDownloadObserver()) { run.observe() }
+                    }
+                    else -> Unit
                 }
             }
         }
@@ -319,7 +347,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (pickup == null && pageLoad == PageLoad.Ready && web.canGoBack()) web.goBack() else finish()
+                if (pendingConfirmation == null && pageLoad == PageLoad.Ready && web.canGoBack()) web.goBack() else finish()
             }
         })
         setContent {
@@ -330,8 +358,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     var confirmingOption by remember { mutableStateOf(false) }
                     var includeAllInformation by remember { mutableStateOf(false) }
                     val typing = WindowInsets.ime.getBottom(LocalDensity.current) != 0
-                    val accountInstruction = if (accountName.isBlank()) "Sign in on the provider page below with the same account you connected to Mux."
-                        else "Sign in below with the same provider account as $accountName in Mux."
+                    val accountInstruction = if (accountName.isBlank()) "Sign in on the provider page with the account you connected to Mux."
+                        else "Sign in on the provider page with the same account as $accountName in Mux."
                     Column(Modifier.safeDrawingPadding().imePadding()) {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             val title = if (mode == AccountExportMode.Request) "${guide.provider} export request" else "${guide.provider} import"
@@ -347,43 +375,6 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 }
                             }
                             TextButton(onClick = ::finish) { Text("Close") }
-                        }
-                        if ((!typing || run.phase == ExportRunPhase.Running) && pageLoad != PageLoad.Failed) {
-                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (pickup == null) foregroundProgress ?: run.status else resumeStatus, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                val confirmation = foregroundConfirmation
-                                if (confirmation != null) {
-                                    TextButton(onClick = { confirmation.complete(Unit) }) { Text("Continue download") }
-                                } else if (canContinueDownload) {
-                                    TextButton(onClick = { followDownload(explicitContinue = true) }) { Text("Continue download") }
-                                } else if (pickup == null) when (run.phase) {
-                                    ExportRunPhase.Ready, ExportRunPhase.Waiting -> {
-                                        TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
-                                            onClick = run::checkConnectedAccount) { Text("Check status") }
-                                        if (mode == AccountExportMode.Request && run.phase == ExportRunPhase.Ready) {
-                                            TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
-                                                onClick = { includeAllInformation = false; confirmingOption = true }) { Text("Request export") }
-                                        }
-                                    }
-                                    ExportRunPhase.Running -> TextButton(onClick = run::stop) { Text("Stop") }
-                                    ExportRunPhase.ImportReady -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
-                                        onClick = run::continueImport) { Text("Continue import") }
-                                    ExportRunPhase.AcceptRequest -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
-                                        onClick = run::acceptRequest) { Text("Save confirmed request") }
-                                    ExportRunPhase.Reconnect -> TextButton(onClick = run::reconnect) { Text("Reconnect") }
-                                    else -> Unit
-                                }
-                            }
-                            if (!typing && pickup == null && (guideOpen || run.phase == ExportRunPhase.SignIn)) {
-                                Text(accountInstruction,
-                                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
-                                if (guideOpen) Text(guide.instructions, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                            notice?.takeIf { pageLoad == PageLoad.Ready }?.let {
-                                Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             AndroidView(factory = { web.also { it.doOnLayout {
@@ -405,6 +396,36 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         TextButton(onClick = ::openGuide) { Text("Try again") }
                                     }
                                 }
+                            }
+                        }
+                        if (pageLoad == PageLoad.Ready) {
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val status = if (pendingConfirmation != null) resumeStatus else foregroundProgress ?: notice ?:
+                                    if (run.phase == ExportRunPhase.SignIn) accountInstruction else run.status
+                                Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                if (!typing && pendingConfirmation == null) when (run.phase) {
+                                    ExportRunPhase.Ready, ExportRunPhase.Waiting -> {
+                                        TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                            onClick = run::checkConnectedAccount) { Text("Check status") }
+                                        if (mode == AccountExportMode.Request && run.phase == ExportRunPhase.Ready) {
+                                            TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                                onClick = { includeAllInformation = false; confirmingOption = true }) { Text("Request export") }
+                                        }
+                                    }
+                                    ExportRunPhase.Running -> TextButton(onClick = run::stop) { Text("Stop") }
+                                    ExportRunPhase.ImportReady -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                        onClick = run::continueImport) { Text("Continue import") }
+                                    ExportRunPhase.AcceptRequest -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                        onClick = run::acceptRequest) { Text("Save confirmed request") }
+                                    ExportRunPhase.Reconnect -> TextButton(onClick = run::reconnect) { Text("Reconnect") }
+                                    else -> Unit
+                                }
+                            }
+                            if (!typing && pendingConfirmation == null && guideOpen) {
+                                Text(accountInstruction,
+                                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
+                                Text(guide.instructions, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -451,9 +472,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
             if (pageLoad != PageLoad.Loading || checkedNavigation != navigation || isFinishing || isDestroyed) return@evaluateJavascript
             main.removeCallbacks(checkPage)
             if (result == "true") {
-                main.removeCallbacks(loadDeadline)
-                pageLoad = PageLoad.Ready
-                onPageReady()
+                web.evaluateJavascript(installDownloadObserver()) observer@{ observer ->
+                    if (pageLoad != PageLoad.Loading || checkedNavigation != navigation || isFinishing || isDestroyed) return@observer
+                    main.removeCallbacks(loadDeadline)
+                    pageLoad = PageLoad.Ready
+                    onPageReady()
+                    if (observer != "true") notice = "Mux couldn’t watch this page for a download. Use Continue import if the archive is ready."
+                }
             } else {
                 main.postDelayed(checkPage, PROBE_INTERVAL_MS)
             }
@@ -522,6 +547,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         exportRun?.close()
         if (metaSetupOpen) MetaMonthlyExports.setupClosed()
         if (linkedInSetupOpen) LinkedInDeferredExports.setupClosed()
+        visibleDownloads.close()
         resumedArchive?.download?.close()
         if (::web.isInitialized) {
             (web.parent as? ViewGroup)?.removeView(web)
