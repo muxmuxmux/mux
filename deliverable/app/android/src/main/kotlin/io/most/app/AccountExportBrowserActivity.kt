@@ -192,7 +192,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             claimRequest = { claimLinkedInArchiveRequest(applicationContext, accountId, it) },
             saveAcceptance = { page, metaScope ->
                 check(accountId.isNotBlank())
-                if (guide == AccountExportGuide.LinkedIn) acceptLinkedInExport(applicationContext, accountId)
+                if (guide == AccountExportGuide.LinkedIn) acceptLinkedInExport(applicationContext, accountId, web.settings.userAgentString)
                 else if (metaReadyArchive(guide, accountName, page) != null)
                     check(MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page))
                 else if (metaScope != null) check(MetaMonthlyExports.accept(applicationContext, accountId, guide, accountName, metaScope, page))
@@ -222,7 +222,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (pageLoad == PageLoad.Ready && web.canGoBack()) web.goBack() else finish()
+                if (pickup == null && pageLoad == PageLoad.Ready && web.canGoBack()) web.goBack() else finish()
             }
         })
         setContent {
@@ -282,7 +282,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                     lifecycleScope.launch {
                                         when (val outcome = MetaReadyPickup.await(pickup, visible = true) { resumeStatus = it }) {
                                             MetaReadyResult.Imported -> {
-                                                MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide)
+                                                MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, pickup.evidence.operationKey)
                                                 finish()
                                             }
                                             is MetaReadyResult.Failure -> {

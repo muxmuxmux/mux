@@ -65,6 +65,7 @@ internal data class MetaMonthlySchedule(
     val attempt: MetaMonthlyAttempt? = null,
     val lastRequested: MetaRequestedExport? = null,
     val monthlyEnabled: Boolean = true,
+    val importedReadyOperation: String? = null,
 ) {
     internal fun dueRange(today: LocalDate): MetaExportDateRange? {
         if (!monthlyEnabled || attempt != null || today.isBefore(LocalDate.parse(nextRequest))) return null
@@ -77,6 +78,7 @@ internal data class MetaMonthlySchedule(
         coveredThrough = attempt.end,
         nextRequest = LocalDate.parse(attempt.submittedOn).plusMonths(1).toString(),
         attempt = null,
+        importedReadyOperation = null,
         lastRequested = MetaRequestedExport(
             attempt.submittedOn, LocalDate.parse(coveredThrough).plusDays(1).toString(), attempt.end,
         ),
@@ -124,6 +126,11 @@ private fun String.metaLine() = replace(metaSpace, " ").trim()
 private val metaReceiptDate = DateTimeFormatter.ofPattern("M/d/uu", Locale.US).withResolverStyle(ResolverStyle.STRICT)
 private val metaReceiptLongDate = DateTimeFormatter.ofPattern("M/d/uuuu", Locale.US).withResolverStyle(ResolverStyle.STRICT)
 
+internal fun parseMetaReceiptDate(date: String): LocalDate? =
+    listOf(metaReceiptDate, metaReceiptLongDate).firstNotNullOfOrNull { formatter ->
+        runCatching { LocalDate.parse(date, formatter) }.getOrNull()
+    }
+
 internal fun metaRequestedDate(guide: AccountExportGuide, accountName: String, page: PageSnapshot): LocalDate? {
     if (accountName.isBlank() || !exportPolicy(guide).acceptsSetup(page.url)) return null
     val lines = page.text.lineSequence().map { it.metaLine() }.filter(String::isNotEmpty).toList()
@@ -135,9 +142,7 @@ internal fun metaRequestedDate(guide: AccountExportGuide, accountName: String, p
     if (lines.getOrNull(card + 2) != "Export to Device · Once · JSON") return null
     val date = lines.getOrNull(card + 3)?.takeIf { it.startsWith("Requested on ") }?.removePrefix("Requested on ")
         ?: return null
-    return listOf(metaReceiptDate, metaReceiptLongDate).firstNotNullOfOrNull { formatter ->
-        runCatching { LocalDate.parse(date, formatter) }.getOrNull()
-    }
+    return parseMetaReceiptDate(date)
 }
 
 private fun isMetaSignIn(guide: AccountExportGuide, url: String): Boolean =
@@ -187,12 +192,12 @@ internal object MetaMonthlyExports {
         }
     }
 
-    suspend fun finishReadySession(context: Context, accountId: String, guide: AccountExportGuide) = lock.withLock {
+    suspend fun finishReadySession(context: Context, accountId: String, guide: AccountExportGuide, operationKey: String) = lock.withLock {
         val storage = preferences(context)
         val schedule = storage.schedule(accountId) ?: return@withLock
         val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock
         if (schedule.network == guide.network && schedule.providerProfile == session.profile) {
-            storage.save(schedule.copy(session = session.session))
+            storage.save(schedule.copy(session = session.session, importedReadyOperation = operationKey))
         }
     }
 
@@ -211,6 +216,7 @@ internal object MetaMonthlyExports {
     ): Boolean = lock.withLock {
         if (accountId.isBlank() || guide == AccountExportGuide.LinkedIn) return@withLock false
         val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock false
+        if (!verifyMetaExportProfile(accountId, session.profile)) return@withLock false
         val date = metaRequestedDate(guide, accountName, page) ?: return@withLock false
         val today = LocalDate.now()
         if (date < today.minusDays(1) || date > today) return@withLock false
@@ -244,6 +250,7 @@ internal object MetaMonthlyExports {
         val schedule = storage.schedule(accountId) ?: return@withLock false
         val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock false
         if (schedule.network != guide.network || schedule.providerProfile != session.profile) return@withLock false
+        if (!verifyMetaExportProfile(accountId, session.profile)) return@withLock false
         if (!storage.save(schedule.copy(session = session.session))) return@withLock false
         setState(accountId, "waiting")
         true
@@ -257,6 +264,7 @@ internal object MetaMonthlyExports {
         val status = exportStatus(accountId) ?: return@withLock false
         if (status.issue == "reauth_required" && status.archiveKey != ready.operationKey) return@withLock false
         val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock false
+        if (!verifyMetaExportProfile(accountId, session.profile)) return@withLock false
         val storage = preferences(context)
         val previous = storage.schedule(accountId)
         if (previous != null && (previous.network != guide.network || previous.providerProfile != session.profile)) return@withLock false
@@ -264,7 +272,7 @@ internal object MetaMonthlyExports {
             if (other.owner != accountId && other.providerProfile == session.profile &&
                 exportStatus(other.owner)?.hasConsent == true) return@withLock false
         }
-        val binding = previous?.copy(session = session.session) ?: MetaMonthlySchedule(
+        val binding = previous?.copy(session = session.session, importedReadyOperation = null) ?: MetaMonthlySchedule(
             guide.network, accountId, accountName, session.profile, session.session, false, "", "", monthlyEnabled = false,
         )
         if (!storage.save(binding)) return@withLock false
@@ -321,6 +329,10 @@ internal object MetaMonthlyExports {
         val today = LocalDate.now()
         val range = schedule.dueRange(today).takeIf { status.canSubmit && allowMonthlyRequest }
         if (currentMetaSession(guide)?.session != schedule.session) return MetaProbe.SignIn
+        if (!verifyMetaExportProfile(schedule.owner, schedule.providerProfile)) {
+            setProviderExportPhase(schedule.owner, "error", detail = "account")
+            return MetaProbe.Waiting
+        }
         return probe(context, storage, guide, schedule, today, range)
     }
 
@@ -422,9 +434,10 @@ internal object MetaMonthlyExports {
                     if (page.url != web.url) continue
                     val ready = metaReadyArchive(guide, schedule.profileName, page)
                     if (ready != null && openSetups == 0 && currentMetaSession(guide)?.session == schedule.session) {
+                        if (ready.operationKey == schedule.importedReadyOperation) return@withTimeoutOrNull MetaProbe.Waiting
                         when (val outcome = MetaReadyPickup.start(web, schedule.owner, guide, schedule.profileName,
-                            schedule.providerProfile, page, ready)) {
-                            MetaReadyResult.Imported -> Unit
+                            schedule.providerProfile, page, ready, schedule.lastRequested)) {
+                            MetaReadyResult.Imported -> storage.save(schedule.copy(importedReadyOperation = ready.operationKey))
                             MetaReadyResult.Password, MetaReadyResult.Checkpoint -> {
                                 retainWeb = true
                                 setProviderExportPhase(schedule.owner, "reauth_required", key = ready.operationKey)
@@ -441,9 +454,20 @@ internal object MetaMonthlyExports {
                     if (pending?.acceptsReceipt(receiptDate) == true) {
                         // Keep the pending receipt until Core records that the next archive is awaited.
                         setState(schedule.owner, "waiting")
-                        return@withTimeoutOrNull if (storage.save(schedule.confirm(pending))) MetaProbe.Waiting else MetaProbe.Review
+                        val confirmed = schedule.confirm(pending)
+                        val requested = checkNotNull(confirmed.lastRequested)
+                        observeProviderArchive(schedule.owner, metaReadyKey(guide, schedule.profileName, requested.requestedOn),
+                            "pending", requested.requestedOn, requested.start, requested.end)
+                        return@withTimeoutOrNull if (storage.save(confirmed)) MetaProbe.Waiting else MetaProbe.Review
                     }
-                    if (receiptDate != null && pending == null) return@withTimeoutOrNull MetaProbe.Waiting
+                    if (receiptDate != null && pending == null) {
+                        val date = receiptDate.toString()
+                        val range = schedule.lastRequested?.takeIf { it.requestedOn == date && it.start != null }
+                        observeProviderArchive(schedule.owner, metaReadyKey(guide, schedule.profileName, date),
+                            "pending", date, range?.start, range?.end)
+                        if (schedule.importedReadyOperation != null) storage.save(schedule.copy(importedReadyOperation = null))
+                        return@withTimeoutOrNull MetaProbe.Waiting
+                    }
 
                     val entry = metaExportEntry(guide, page)
                     if (entry != null && applied.add("meta-entry")) {

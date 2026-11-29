@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"most/core/sources/exports"
 	"most/core/sources/fileimport"
 	"most/core/store"
@@ -24,6 +26,46 @@ type providerArchiveRequest struct {
 	URL         string `json:"url"`
 	Cookie      string `json:"cookie"`
 	UserAgent   string `json:"user_agent"`
+}
+
+func metaExportProfileDigest(network, providerID string) string {
+	if providerID == "" || strings.Trim(providerID, "0123456789") != "" {
+		return ""
+	}
+	hash := sha256.Sum256([]byte(network + "/profile\n" + providerID))
+	return hex.EncodeToString(hash[:])
+}
+
+func (c *Core) verifyMetaExportProfile(owner, evidence string) bool {
+	if len(evidence) != sha256.Size*2 {
+		return false
+	}
+	account, err := c.Store.GetAccount(c.ctx, owner)
+	if err != nil || account == nil {
+		return false
+	}
+	var identity string
+	switch account.Network {
+	case "messenger":
+		// The Meta bridge verifies c_user against this login ID at login.
+		identity = account.LoginID
+	case "instagram":
+		// The bridge login ID is Instagram's EIMU. The authenticated
+		// Instagram web cookie uses the corresponding original profile ID.
+		login, err := c.bridgeLogin(account)
+		if err != nil {
+			return false
+		}
+		meta, _ := login.Metadata.(*metaid.UserLoginMetadata)
+		if meta == nil {
+			return false
+		}
+		identity = meta.IGID
+	default:
+		return false
+	}
+	expected := metaExportProfileDigest(account.Network, identity)
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(evidence)) == 1
 }
 
 func archiveDownloadHosts(kind string) []string {
@@ -65,6 +107,20 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 	header := http.Header{"User-Agent": {p.UserAgent}, "Accept": {"application/zip, application/octet-stream"}}
 	if p.Cookie != "" {
 		header.Set("Cookie", p.Cookie)
+	}
+	if kind == fileimport.LinkedIn && !c.verifyLinkedInExportProfile(p.AccountID, p.Cookie, p.UserAgent) {
+		return map[string]string{"issue": "account"}, nil
+	}
+	if kind == fileimport.Facebook || kind == fileimport.Instagram {
+		field, network := "c_user", "messenger"
+		if kind == fileimport.Instagram {
+			field, network = "ds_user_id", "instagram"
+		}
+		request := http.Request{Header: header}
+		cookies := request.CookiesNamed(field)
+		if len(cookies) != 1 || !c.verifyMetaExportProfile(p.AccountID, metaExportProfileDigest(network, cookies[0].Value)) {
+			return map[string]string{"issue": "account"}, nil
+		}
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
 	defer cancel()

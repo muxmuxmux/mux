@@ -26,12 +26,16 @@ internal data class MetaReadyEvidence(
 
 private fun String.readyLine() = replace(Regex("[\\s\\u00a0]+"), " ").trim()
 
+internal fun metaReadyKey(guide: AccountExportGuide, accountName: String, date: String): String =
+    linkedInArchiveKey("${guide.network}\n${accountName.readyLine()}\nExport to Device · Once · JSON\n$date")
+
 internal fun metaReadyArchive(guide: AccountExportGuide, accountName: String, page: PageSnapshot): MetaReadyEvidence? {
     if (guide == AccountExportGuide.LinkedIn || accountName.isBlank() || !exportPolicy(guide).acceptsSetup(page.url)) return null
     val lines = page.text.lineSequence().map(String::readyLine).filter(String::isNotEmpty).toList()
     val heading = lines.indices.singleOrNull { lines[it] == "Available downloads" } ?: return null
     val card = "${accountName.readyLine()} (${guide.provider})"
-    val index = lines.indices.singleOrNull { it > heading && lines[it] == card } ?: return null
+    val after = (heading + 1 until lines.size).firstOrNull { lines[it] in setOf("Requested", "Past activity") } ?: lines.size
+    val index = (heading + 1 until after).singleOrNull { lines[it] == card } ?: return null
     val format = "Export to Device · Once · JSON"
     if (lines.getOrNull(index + 1) != "Available information" || lines.getOrNull(index + 2) != format) return null
     val download = page.controls.singleOrNull {
@@ -39,8 +43,8 @@ internal fun metaReadyArchive(guide: AccountExportGuide, accountName: String, pa
     } ?: return null
     val following = lines.drop(index + 3).takeWhile { it != "Download" && !it.endsWith(" (${guide.provider})") }.take(4)
     val requested = following.singleOrNull { it.startsWith("Requested on ") }
-        ?.removePrefix("Requested on ")?.takeIf { it.matches(Regex("""\d{1,2}/\d{1,2}/\d{2}(?:\d{2})?""")) }
-    val key = requested?.let { linkedInArchiveKey("${guide.network}\n$card\n$format\n$it") }
+        ?.removePrefix("Requested on ")?.let(::parseMetaReceiptDate)?.toString()
+    val key = requested?.let { metaReadyKey(guide, accountName, it) }
     // Identity for this browser action when Meta does not show an archive ID or date.
     // Durable import identity comes from the verified ZIP contents in that case.
     val operation = key ?: linkedInArchiveKey("${guide.network}\n$card\n$format\nready-control")
@@ -94,7 +98,7 @@ internal object MetaReadyPickup {
 
     suspend fun start(
         web: WebView, accountId: String, guide: AccountExportGuide, profileName: String,
-        profile: String, page: PageSnapshot, ready: MetaReadyEvidence,
+        profile: String, page: PageSnapshot, ready: MetaReadyEvidence, requestedRange: MetaRequestedExport?,
     ): MetaReadyResult {
         val download = Channel<ArchiveDownloadSignal>(1)
         val entry = Pending(accountId, guide, profileName, profile, ready, web, download)
@@ -106,7 +110,8 @@ internal object MetaReadyPickup {
                 download.close()
                 return MetaReadyResult.Imported
             }
-            observeProviderArchive(accountId, ready.key, "ready", ready.requested)
+            val range = requestedRange?.takeIf { it.requestedOn == ready.requested && it.start != null }
+            observeProviderArchive(accountId, ready.key, "ready", ready.requested, rangeStart = range?.start, rangeEnd = range?.end)
         }
         val script = ExportBrowser.clickScript(exportPolicy(guide), page, ready.control, allowSubmit = false, exactPage = true)
         if (web.readyEvaluate(script) != "true") {

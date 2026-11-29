@@ -45,7 +45,7 @@ func (s *Store) SetFileExportState(ctx context.Context, owner string, state File
 
 func (s *Store) SetFileExportProgress(ctx context.Context, owner string, state FileExportState, archiveKey, detail string) (FileImportStatus, error) {
 	switch detail {
-	case "", "reading", "page", "link", "download", "ranges", "archive", "storage", "expired":
+	case "", "reading", "page", "link", "download", "ranges", "archive", "storage", "expired", "account":
 	default:
 		return FileImportStatus{}, errors.New("Invalid export detail")
 	}

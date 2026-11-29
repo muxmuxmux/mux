@@ -352,6 +352,24 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		result, err := c.importProviderArchive(p)
 		return result, ok, err
 
+	case "directory.verify_export_profile":
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+			Profile   string `json:"profile"`
+			Cookie    string `json:"cookie"`
+			UserAgent string `json:"user_agent"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		verified := false
+		if p.Cookie != "" {
+			verified = c.verifyLinkedInExportProfile(p.AccountID, p.Cookie, p.UserAgent)
+		} else {
+			verified = c.verifyMetaExportProfile(p.AccountID, p.Profile)
+		}
+		return map[string]bool{"verified": verified}, ok, nil
+
 	case "directory.archive_history", "directory.archive_observation":
 		p, err := parse[struct {
 			AccountID string                   `json:"account_id"`

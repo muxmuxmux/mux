@@ -57,5 +57,6 @@ internal fun providerImportProblem(detail: String): String = when (detail) {
     "archive" -> "Couldn’t read the downloaded archive"
     "storage" -> "Couldn’t save the import. Check available storage."
     "expired" -> "The provider’s download expired"
+    "account" -> "Sign in with the same provider account as this Mux connection"
     else -> "Export import needs attention"
 }

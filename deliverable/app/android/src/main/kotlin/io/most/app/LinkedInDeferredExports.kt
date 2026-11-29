@@ -53,8 +53,8 @@ internal fun linkedInDesktopUserAgent(userAgent: String): String =
     userAgent.replaceFirst(Regex("\\([^)]*\\)"), "(X11; Linux x86_64)")
         .replace(" Mobile ", " ").replace(" Version/4.0", "")
 
-internal suspend fun acceptLinkedInExport(context: Context, accountId: String) =
-    LinkedInDeferredExports.accept(context, accountId)
+internal suspend fun acceptLinkedInExport(context: Context, accountId: String, userAgent: String) =
+    LinkedInDeferredExports.accept(context, accountId, userAgent)
 
 /** Record a request attempt before clicking. An ambiguous result cannot repeat after reopening. */
 internal suspend fun claimLinkedInArchiveRequest(context: Context, accountId: String, requestKey: String): Boolean {
@@ -84,10 +84,13 @@ internal object LinkedInDeferredExports {
         lastCheck.remove(accountId)
     }
 
-    suspend fun accept(context: Context, accountId: String) = lock.withLock {
+    suspend fun accept(context: Context, accountId: String, userAgent: String) = lock.withLock {
         check(accountId.isNotBlank())
-        val session = withContext(Dispatchers.Main.immediate) { currentLinkedInSession() }
+        val cookies = withContext(Dispatchers.Main.immediate) { CookieManager.getInstance().getCookie(linkedin.url) }
             ?: error("LinkedIn needs you to sign in")
+        val session = linkedInSession(cookies)
+            ?: error("LinkedIn needs you to sign in")
+        check(verifyLinkedInExportProfile(accountId, cookies, userAgent)) { "Sign in with the LinkedIn account connected to Mux" }
         val storage = bindings(context)
         val key = linkedInArchiveKey(accountId)
         val previous = storage.getString(key, null)
