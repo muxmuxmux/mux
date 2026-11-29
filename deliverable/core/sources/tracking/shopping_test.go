@@ -2,6 +2,7 @@ package tracking
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -204,8 +205,13 @@ func TestIKEANoticePersistsItsDeliveryWindowOnTheOrder(t *testing.T) {
 	f.live()
 	const from = "orders@notice.ikea.com"
 	const subject = "Your IKEA order 804661523"
+	const checkout = "Order number: 804661523\nFor Click & Collect please wait for an email telling you your order is\nready for pickup before visiting the store.\n"
 	const prefix = "Your order details\nOrder number: 804661523\n\nEstimated delivery date:\n"
-	f.email(f.now, from, "IKEA", subject, prefix+"Friday, December 11, 2026\n10:15-14:30", "", dmarc("notice.ikea.com"))
+	// The stored email text ends before the delivery estimate in the raw MIME.
+	f.stored = checkout
+	f.altPlain = checkout + strings.Repeat("Details of your purchase.\n", 130) +
+		"Truck delivery\n\nEstimated delivery date:\nFriday, December 11, 2026\n10:15-14:30"
+	f.email(f.now, from, "IKEA", subject, "", `<a href="https://orders.example.com/status">Track order</a>`, dmarc("notice.ikea.com"))
 	f.email(f.now.Add(time.Hour), from, "IKEA", "Invoice for your order", "Order number: 804661523\nThank you for your purchase.", "", dmarc("notice.ikea.com"))
 	f.email(f.now.Add(2*time.Hour), from, "IKEA", subject, prefix+"Saturday, December 12, 2026\n11:00-19:00", "",
 		"mx.google.com; dmarc=fail header.from=notice.ikea.com")
@@ -215,20 +221,22 @@ func TestIKEANoticePersistsItsDeliveryWindowOnTheOrder(t *testing.T) {
 		t.Fatalf("wanted one placed order and no parcel: %+v", orders)
 	}
 	if _, err := f.st.DB.Exec(`UPDATE most_tracking_source
-		SET finding=json_remove(finding,'$.expected_ts','$.expected_end') WHERE tracking_id=?`, orders[0].id); err != nil {
+		SET finding=json_set(json_remove(finding,'$.expected_ts','$.expected_end'),'$.status','pickup')
+		WHERE tracking_id=? AND json_extract(finding,'$.expected_ts')>0`, orders[0].id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.DB.Exec(`UPDATE most_tracking SET card=json_remove(card,'$.expected_ts','$.expected_end') WHERE id=?`,
+	if _, err := f.st.DB.Exec(`UPDATE most_tracking SET status='pickup',
+		card=json_set(json_remove(card,'$.expected_ts','$.expected_end'),'$.status','pickup') WHERE id=?`,
 		orders[0].id); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.SetSourceState(ctx, AccountID, "backfill", "12"); err != nil || !f.e.BackfillDue(ctx) {
+	if err := f.st.SetSourceState(ctx, AccountID, "backfill", "13"); err != nil || !f.e.BackfillDue(ctx) {
 		t.Fatalf("the saved order needs a local re-scan: %v", err)
 	}
 	if _, err := f.e.Backfill(ctx); err != nil || f.e.BackfillDue(ctx) {
 		t.Fatalf("local backfill did not settle: %v", err)
 	}
-	if after := f.orders(); len(after) != 1 || after[0].id != orders[0].id {
+	if after := f.orders(); len(after) != 1 || after[0].id != orders[0].id || after[0].status != trk.StageOrdered || len(f.all()) != 0 {
 		t.Fatalf("the saved order should be updated in place: %+v", after)
 	}
 	card, err := f.e.Card(ctx, orders[0].conv)

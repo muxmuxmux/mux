@@ -118,6 +118,10 @@ var ikeaEstimateRe = regexp.MustCompile(`(?im)^[\p{Zs}\t]*estimated delivery dat
 	`(?:\r?\n[\p{Zs}\t]*)?([^\r\n]{1,64})\r?` +
 	`(?:\n[\p{Zs}\t]*([0-9]{1,2}:[0-9]{2})[\p{Zs}\t]*[-–—][\p{Zs}\t]*([0-9]{1,2}:[0-9]{2})[\p{Zs}\t]*\r?)?$`)
 
+// Checkout instructions can describe collection even when this order ships by truck.
+var ikeaCollectionInstructionsRe = regexp.MustCompile(`(?i)\bclick[ \t]*(?:&|and)[ \t]*collect\b[^\r\n]{0,96}?\bplease wait\b` +
+	`[^\r\n]{0,144}?(?:\r?\n[^\r\n]{0,144}?)?\b(?:ready for pick[ -]?up|ready to pick up|available for pick[ -]?up)\b`)
+
 var (
 	totalRe      = regexp.MustCompile(`(?i)\b(?:order total|grand total|total charged|amount paid|total paid|you paid|total)\b\s*(?:\([^)]*\))?\s*:?\s*((?:CA|US|C|A)?\$|€|£|CAD|USD|EUR|GBP)\s?(\d{1,3}(?:[ ,]\d{3})*[.,]\d{2})`)
 	refundAmtRe  = regexp.MustCompile(`(?i)\brefund(?:ed)?\b[^\n]{0,30}?((?:CA|US|C|A)?\$|€|£)\s?(\d{1,3}(?:,\d{3})*\.\d{2})|((?:CA|US|C|A)?\$|€|£)\s?(\d{1,3}(?:,\d{3})*\.\d{2})\s+(?:has been |was |will be )?refunded`)
@@ -237,16 +241,27 @@ func orderRules(in *Input) []Finding {
 	if f.Order == "" {
 		return nil
 	}
+	var arrival, arrivalEnd time.Time
+	statusText := in.Text
+	if shop != nil && shop.Key == "ikea" {
+		arrival, arrivalEnd = ikeaOrderEstimate(in)
+		if !arrival.IsZero() {
+			statusText = ikeaCollectionInstructionsRe.ReplaceAllString(statusText, " ")
+		}
+	}
 	f.Status = orderStage(in.Subject)
 	if f.Status == "" {
-		f.Status = orderStage(firstChars(in.Text, 1500))
+		f.Status = orderStage(firstChars(statusText, 1500))
+	}
+	if f.Status == "" && !arrival.IsZero() {
+		f.Status = StageOrdered
 	}
 	if f.Status == "" || f.Status == StageOrdered {
 		// A "Track package" button in the shop's email: a shipment section, often far down.
 		if links := linkHints(in.HTML, text); links.TrackButton {
-			if st := orderStage(in.Text); st != "" && st != StageOrdered {
+			if st := orderStage(statusText); st != "" && st != StageOrdered {
 				f.Status = st
-			} else {
+			} else if arrival.IsZero() {
 				f.Status = StageShipped
 			}
 		}
@@ -271,13 +286,13 @@ func orderRules(in *Input) []Finding {
 	if f.Status == StageOrdered || f.Status == "" {
 		f.Start = atLocal(in.TS, nil, in.Zone)
 	}
-	if shop != nil && shop.Key == "ikea" && f.Status == StageOrdered {
-		start, end := ikeaOrderEstimate(in)
-		if !start.IsZero() {
-			f.ExpectedTS = start.UnixMilli()
+	switch f.Status {
+	case StageOrdered, StageShipped, StageInTransit, StageOutForDelivery:
+		if !arrival.IsZero() {
+			f.ExpectedTS = arrival.UnixMilli()
 		}
-		if !end.IsZero() {
-			f.ExpectedEnd = end.UnixMilli()
+		if !arrivalEnd.IsZero() {
+			f.ExpectedEnd = arrivalEnd.UnixMilli()
 		}
 	}
 	if m := totalRe.FindStringSubmatch(text); m != nil {
