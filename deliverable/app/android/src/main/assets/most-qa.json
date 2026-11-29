@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-provider-browser-recovery",
+  "buildId": "android-20261128-provider-ready-download-flow",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -420,6 +420,11 @@
     {
       "id": "provider-import-visible-browser",
       "description": "Open the provider browser from linked-account imports and return to the same import activity",
+      "destination": "accounts"
+    },
+    {
+      "id": "provider-continue-existing-archive",
+      "description": "Continue importing a ready archive in the same provider browser",
       "destination": "accounts"
     }
   ]
