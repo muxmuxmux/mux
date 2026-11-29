@@ -637,7 +637,8 @@ fun PersonScreen(
                         } else {
                             PersonReplyChips(api, personId, profileId, entries.mapNotNull { it.item }, draft,
                                 timeline.replyingTo != null, timeline.editing != null, onPick = { draft = it })
-                            timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount })
+                            timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = shownChannels
+                                .filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map { it.id })
                         }
                     },
                     emails = emails, subject = subject, onSubject = { subject = it },

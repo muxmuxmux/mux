@@ -303,8 +303,9 @@ minutes, and each time the hub shows again, such as back from Accounts.
 ### Incognito
 
 Long-press a chat in the hub and choose **Show in incognito**. **Hide from incognito** removes it
-from the Incognito list and turns off its Incognito behavior. The chat's menu offers the same
-action. For a row with several eligible native conversations, select the conversation to change.
+from the Incognito list and turns off its Incognito behavior. The chat stays in the normal hub.
+The chat's menu offers the same action. For a row with several eligible native conversations,
+select the conversation to change.
 
 Settings → Privacy & security → **Incognito** has three switches:
 
@@ -2109,9 +2110,8 @@ group, "You will leave the group." After a delete the view closes.
   with one established remote participant, that person's avatar can also mark the latest outgoing
   message the provider reports as read. An aggregate group status or delivery alone gives no
   avatar. Reader pictures use the contact photo when available, then the network photo or initials.
-- Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
-  seconds without typing or when the message is sent, when the typing switch is on and the chat's
-  Incognito settings allow it.
+- When the chat's settings allow it, typing in the composer sends "typing" at most every few
+  seconds and "stopped" after a pause or when the message is sent.
 
 ## Voice notes and translation
 
@@ -2565,12 +2565,13 @@ The groups, in order, and what each page holds:
   deliveries and flights**, the lookback, the services and their keys, and the scan state. The
   Tracking account's settings have a **Tracking settings** shortcut here.
 - **Privacy & security:**
-  - *Read receipts and typing:* the **Incognito** switch with its note (the same setting as the
-    overflow menu's); tapping the row opens Incognito's options.
+  - *Read receipts and typing:* **Incognito** opens the three settings for read receipts, typing
+    indicators and the receipt bar.
   - The **Links** section (see [links.md](links.md#settings)): **Warn about suspicious links**, on
     by default; **Open links in**, the in-app browser by default or the browser app; **Check links
     with Google Safe Browsing**, off by default, with its key and privacy note; and **Unwrap
-    tracking redirects when showing the link**, on by default.
+    tracking redirects when showing the link**, on by default; and **Fetch link previews**, off
+    by default.
   - *Email:* **Remote images**, a note that remote email images are approved per sender, from the
     email itself (see [email.md](email.md#rendering)); **Product pictures from shop emails**, off
     by default, which lets order and parcel chats fetch their item pictures (see

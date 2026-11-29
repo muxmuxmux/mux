@@ -47,7 +47,7 @@ data class NetworkSpec(
      * live_location_receive capability.
      */
     val liveLocation: Feature,
-    /** What the Incognito page says the network reveals whatever the mode (chat-networks.md "Incognito"). */
+    /** What the network reports independently of the app’s Incognito settings (chat-networks.md "Incognito"). */
     val receiptNote: String,
 )
 
