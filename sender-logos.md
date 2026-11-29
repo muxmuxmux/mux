@@ -233,9 +233,9 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 - Website icons are fetched in the background only while the global switch is on, and only for
   domains that are a candidate for some person; the picker fetches one on demand for the person it
   is open for (see [views.md](views.md#choose-photo)), within the same daily cache.
-- When the way website icons are found changes in an update, every cached website icon is looked
-  up again once, over the following passes; a cached icon keeps showing until its new lookup is
-  done.
+- After a sender logo rendering update, existing BIMI and website icon lookups become due once.
+  The usual authentication and settings still govern which logos are fetched. The prior cached
+  picture stays available until the lookup completes.
 - Turning BIMI or website icons on starts a lookup pass within seconds, not at the next hourly
   poll; if a pass is running at that moment, another follows right after it.
 - Turning BIMI off stops every BIMI lookup and hides every BIMI logo, pinned ones included: a person
