@@ -78,7 +78,8 @@ internal class AccountExportRun(
     fun continueImport() = importReady()
 
     fun manualDownload(page: PageSnapshot) {
-        if (!page.dialogOpen && (providerStep(page) as? GuidedExportStep.AwaitArchive)?.ready == true) importReady(page)
+        if (guide == AccountExportGuide.LinkedIn && page.dialogOpen) return
+        if ((providerStep(page) as? GuidedExportStep.AwaitArchive)?.ready == true) importReady(page)
     }
 
     private fun importReady(manualPage: PageSnapshot? = null) {

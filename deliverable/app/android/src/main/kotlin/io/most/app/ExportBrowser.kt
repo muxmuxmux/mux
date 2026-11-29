@@ -77,7 +77,8 @@ var button=event.target.closest('button,a[href],[role=button],[role=link]');if(!
 (function(){$controls
 var index=els.indexOf(button);if(index<0)return;
 var control=describe(button,index);
-if(control.disabled||control.label!==${JsonPrimitive(label)}||!['button','link'].includes(control.role))return;
+if(control.disabled||control.label!==${JsonPrimitive(label)}||!['button','link'].includes(control.role)||
+  getComputedStyle(button).visibility!=='visible'||button.closest('[inert],[aria-hidden=true]'))return;
 var evidence={url:location.href,account:account(${JsonPrimitive(policy.accountLabelPrefix)}),
 text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe),dialog_open:dialogOpen(),date_inputs:[]};
 window.prompt(token,JSON.stringify(evidence));
