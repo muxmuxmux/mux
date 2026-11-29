@@ -51,16 +51,17 @@ internal fun metaReadyArchive(guide: AccountExportGuide, accountName: String, pa
     return MetaReadyEvidence(download, requested, key, operation)
 }
 
-internal enum class MetaReadyPage { Continue, Password, Checkpoint, ChangedAccount, ChangedArchive }
+internal enum class MetaReadyPage { Continue, Password, Checkpoint, ReadyAgain, ChangedAccount, ChangedArchive }
 
 internal fun metaReadyPage(
     original: MetaReadyEvidence, expectedProfile: String, currentProfile: String?,
-    candidate: MetaReadyEvidence?, challenge: String,
+    candidate: MetaReadyEvidence?, challenge: String, returnedFromChallenge: Boolean = false,
 ): MetaReadyPage = when {
     currentProfile != null && currentProfile != expectedProfile -> MetaReadyPage.ChangedAccount
     challenge == "password" -> MetaReadyPage.Password
     challenge == "checkpoint" -> MetaReadyPage.Checkpoint
     candidate != null && candidate.operationKey != original.operationKey -> MetaReadyPage.ChangedArchive
+    returnedFromChallenge && candidate != null && currentProfile == expectedProfile -> MetaReadyPage.ReadyAgain
     else -> MetaReadyPage.Continue
 }
 
@@ -70,6 +71,7 @@ internal sealed interface MetaReadyResult {
     data object Imported : MetaReadyResult
     data object Password : MetaReadyResult
     data object Checkpoint : MetaReadyResult
+    data object ReadyAgain : MetaReadyResult
     data class Failure(val reason: String) : MetaReadyResult
 }
 
@@ -131,7 +133,6 @@ internal object MetaReadyPickup {
 
     suspend fun await(entry: Pending, visible: Boolean, onStatus: (String) -> Unit = {}): MetaReadyResult {
         var passedChallenge = false
-        var retriedReady = false
         return try {
             withTimeoutOrNull(if (visible) 300_000L else 12_000L) {
                 while (true) {
@@ -161,15 +162,14 @@ internal object MetaReadyPickup {
                             passedChallenge = true
                             onStatus("Complete the provider’s security check to continue.")
                         }
-                        else -> if (visible && passedChallenge && !retriedReady && session?.profile == entry.profile) {
+                        else -> if (visible && passedChallenge && session?.profile == entry.profile) {
                             val page = decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(exportPolicy(entry.guide))))
                             val ready = page?.let { metaReadyArchive(entry.guide, entry.name, it) }
-                            if (ready != null) {
-                                if (ready.operationKey != entry.evidence.operationKey) return@withTimeoutOrNull MetaReadyResult.Failure("page")
-                                retriedReady = true
-                                val script = ExportBrowser.clickScript(exportPolicy(entry.guide), page, ready.control,
-                                    allowSubmit = false, exactPage = true)
-                                if (entry.web.readyEvaluate(script) != "true") return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                            when (metaReadyPage(entry.evidence, entry.profile, session.profile, ready, challenge,
+                                returnedFromChallenge = true)) {
+                                MetaReadyPage.ChangedArchive -> return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                                MetaReadyPage.ReadyAgain -> return@withTimeoutOrNull MetaReadyResult.ReadyAgain
+                                else -> Unit
                             }
                         }
                     }
@@ -184,6 +184,20 @@ internal object MetaReadyPickup {
         }
     }
 
+    suspend fun continueReady(entry: Pending): MetaReadyResult? {
+        val session = currentMetaSession(entry.guide)
+        if (session?.profile != entry.profile) return MetaReadyResult.Failure("sign_in")
+        val policy = exportPolicy(entry.guide)
+        val page = decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy)))
+            ?: return MetaReadyResult.Failure("page")
+        val ready = metaReadyArchive(entry.guide, entry.name, page)?.takeIf { it.operationKey == entry.evidence.operationKey }
+            ?: return MetaReadyResult.Failure("page")
+        // This continuation needs a new user click. Returning to the ready
+        // list by itself could also be the provider's cancellation path.
+        val script = ExportBrowser.clickScript(policy, page, ready.control, allowSubmit = false, exactPage = true)
+        return if (entry.web.readyEvaluate(script) == "true") null else MetaReadyResult.Failure("page")
+    }
+
     private suspend fun import(entry: Pending, signal: ArchiveDownloadSignal): MetaReadyResult {
         val url = runCatching { URI(signal.url) }.getOrNull() ?: return MetaReadyResult.Failure("link")
         if (!exportPolicy(entry.guide).allows(url.toString()) || url.rawFragment != null ||
@@ -194,6 +208,9 @@ internal object MetaReadyPickup {
         // A ready card can omit the date range. An additive import preserves
         // earlier relationships until a full snapshot is explicitly verified.
         val failure = importReadyArchive(entry.owner, entry.evidence.key.orEmpty(), url, cookies, signal.userAgent, incremental = true)
+        if (failure == "unavailable") {
+            entry.evidence.key?.let { observeProviderArchive(entry.owner, it, "unavailable", entry.evidence.requested) }
+        }
         return if (failure.isEmpty()) MetaReadyResult.Imported else MetaReadyResult.Failure(failure)
     }
 }

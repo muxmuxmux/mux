@@ -13,6 +13,7 @@ const zipReadBudget = 256 << 20
 const zipMaxObject = 1 << 40
 
 var ErrArchiveTransport = errors.New("The provider could not deliver the export")
+var ErrArchiveUnavailable = errors.New("The provider archive is no longer available")
 
 // ZipRangeReader is an io.ReaderAt and io.ReadSeeker over a single provider ZIP.
 // It caches one small range and never writes the source archive to disk.
@@ -62,8 +63,10 @@ func (r *ZipRangeReader) load(offset int64) error {
 	switch response.StatusCode {
 	case http.StatusOK:
 		return ErrNoRanges
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized:
 		return ErrSignIn
+	case http.StatusNotFound, http.StatusGone:
+		return ErrArchiveUnavailable
 	case http.StatusPartialContent:
 	default:
 		return ErrArchiveTransport

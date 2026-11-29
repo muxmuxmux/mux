@@ -287,7 +287,8 @@ internal object MetaMonthlyExports {
     }
 
     suspend fun scan(context: Context, accountId: String? = null) {
-        if (!lock.tryLock()) return
+        if (accountId != null) lock.lock()
+        else if (!lock.tryLock()) return
         try {
             if (withContext(Dispatchers.Main.immediate) { openSetups != 0 }) return
             val storage = preferences(context)
@@ -440,8 +441,10 @@ internal object MetaMonthlyExports {
                             MetaReadyResult.Imported -> storage.save(schedule.copy(importedReadyOperation = ready.operationKey))
                             MetaReadyResult.Password, MetaReadyResult.Checkpoint -> {
                                 retainWeb = true
-                                setProviderExportPhase(schedule.owner, "reauth_required", key = ready.operationKey)
+                                val detail = if (outcome == MetaReadyResult.Checkpoint) "checkpoint" else ""
+                                setProviderExportPhase(schedule.owner, "reauth_required", detail = detail, key = ready.operationKey)
                             }
+                            MetaReadyResult.ReadyAgain -> Unit
                             is MetaReadyResult.Failure -> {
                                 if (outcome.reason == "sign_in") return@withTimeoutOrNull MetaProbe.SignIn
                                 setProviderExportPhase(schedule.owner, "error", detail = outcome.reason)

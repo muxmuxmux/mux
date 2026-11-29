@@ -37,8 +37,10 @@ internal fun providerImportAction(status: FileImportStatus, history: List<Provid
 }
 
 internal fun providerArchiveLabel(entry: ProviderArchiveEntry, status: FileImportStatus): String = when {
+    entry.importedAt > 0L && entry.state in setOf("unavailable", "expired") -> "Imported · Download unavailable"
     entry.importedAt > 0L -> "Imported"
     entry.key.isNotBlank() && entry.key == status.exportArchiveKey && entry.state == "ready" -> when {
+        status.exportIssue == "reauth_required" && status.exportDetail == "checkpoint" -> "Ready · Waiting for provider verification"
         status.exportIssue == "reauth_required" -> "Ready · Waiting for password confirmation"
         status.exportDetail == "reading" -> "Importing…"
         else -> "Ready"
@@ -57,6 +59,7 @@ internal fun providerImportProblem(detail: String): String = when (detail) {
     "archive" -> "Couldn’t read the downloaded archive"
     "storage" -> "Couldn’t save the import. Check available storage."
     "expired" -> "The provider’s download expired"
+    "unavailable" -> "The provider’s download is no longer available"
     "account" -> "Sign in with the same provider account as this Mux connection"
     else -> "Export import needs attention"
 }

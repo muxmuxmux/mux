@@ -107,7 +107,8 @@ internal object LinkedInDeferredExports {
     }
 
     suspend fun scan(context: Context, onlyAccount: String? = null) {
-        if (!lock.tryLock()) return
+        if (onlyAccount != null) lock.lock()
+        else if (!lock.tryLock()) return
         try {
             val result = AndroidCore.call("directory.linkedin_export_pickups", buildJsonObject {})
             val waiting = MostJson.decodeFromJsonElement(

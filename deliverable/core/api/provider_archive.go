@@ -132,6 +132,8 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 			issue = "ranges"
 		case errors.Is(err, exports.ErrSignIn):
 			issue = "sign_in"
+		case errors.Is(err, exports.ErrArchiveUnavailable):
+			issue = "unavailable"
 		}
 		return map[string]string{"issue": issue}, nil
 	}

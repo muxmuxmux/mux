@@ -49,6 +49,7 @@ class MetaReadyArchiveTest {
         assertEquals(MetaReadyPage.Checkpoint, metaReadyPage(initial, "alice", "alice", null, "checkpoint"))
         assertEquals(MetaReadyPage.ChangedAccount, metaReadyPage(initial, "alice", "bob", null, "password"))
         assertEquals(MetaReadyPage.Continue, metaReadyPage(initial, "alice", "alice", initial, ""))
+        assertEquals(MetaReadyPage.ReadyAgain, metaReadyPage(initial, "alice", "alice", initial, "", returnedFromChallenge = true))
         val other = metaReadyArchive(facebook, "Alice Example", page(date = "Requested on 3/1/26"))!!
         assertEquals(MetaReadyPage.ChangedArchive, metaReadyPage(initial, "alice", "alice", other, ""))
     }

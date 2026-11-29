@@ -92,6 +92,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var acceptedSetup = false
     private var resumedArchive: MetaReadyPickup.Pending? = null
     private var resumeStatus by mutableStateOf("Continue on the provider page to confirm this download.")
+    private var canContinueDownload by mutableStateOf(false)
+    private var continuingDownload = false
     private var scheduleCheck: (() -> Unit)? = null
     private var reportLoadIssue: () -> Unit = {}
     private val checkPage = Runnable { checkVisiblePage() }
@@ -215,6 +217,38 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         val app = applicationContext
         scheduleCheck = { launchProviderArchiveCheck(app, guide, accountId) }
+        fun followDownload(explicitContinue: Boolean = false) {
+            if (pickup == null || continuingDownload) return
+            canContinueDownload = false
+            continuingDownload = true
+            lifecycleScope.launch {
+                try {
+                    val early = if (explicitContinue) MetaReadyPickup.continueReady(pickup) else null
+                    when (val outcome = early ?: MetaReadyPickup.await(pickup, visible = true) { resumeStatus = it }) {
+                        MetaReadyResult.Imported -> {
+                            MetaMonthlyExports.finishReadySession(app, accountId, guide, pickup.evidence.operationKey)
+                            finish()
+                        }
+                        MetaReadyResult.ReadyAgain -> {
+                            resumeStatus = "The provider returned to the same ready export."
+                            canContinueDownload = true
+                        }
+                        is MetaReadyResult.Failure -> {
+                            when (outcome.reason) {
+                                "sign_in" -> setProviderExportPhase(accountId, "sign_in")
+                                "confirmation" -> setProviderExportPhase(accountId, "reauth_required", key = pickup.evidence.operationKey)
+                                else -> setProviderExportPhase(accountId, "error", detail = outcome.reason)
+                            }
+                            resumeStatus = if (outcome.reason == "confirmation") "The provider didn’t confirm yet. Close and try again."
+                                else "Mux couldn’t continue this download. Check its status again."
+                        }
+                        else -> Unit
+                    }
+                } finally {
+                    continuingDownload = false
+                }
+            }
+        }
         fun openGuide() {
             attemptedMetaEntry = false
             beginLoad(restart = true)
@@ -253,7 +287,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if ((!typing || run.phase == ExportRunPhase.Running) && pageLoad != PageLoad.Failed) {
                             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (pickup == null) run.status else resumeStatus, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                if (pickup == null) when (run.phase) {
+                                if (canContinueDownload) {
+                                    TextButton(onClick = { followDownload(explicitContinue = true) }) { Text("Continue download") }
+                                } else if (pickup == null) when (run.phase) {
                                     ExportRunPhase.Ready -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
                                         onClick = { includeAllInformation = false; confirmingOption = true }) { Text("Request export") }
                                     ExportRunPhase.Running -> TextButton(onClick = run::stop) { Text("Stop") }
@@ -279,25 +315,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 if (pickup == null) openGuide()
                                 else {
                                     pageLoad = PageLoad.Ready
-                                    lifecycleScope.launch {
-                                        when (val outcome = MetaReadyPickup.await(pickup, visible = true) { resumeStatus = it }) {
-                                            MetaReadyResult.Imported -> {
-                                                MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, pickup.evidence.operationKey)
-                                                finish()
-                                            }
-                                            is MetaReadyResult.Failure -> {
-                                                val reason = outcome.reason
-                                                when (reason) {
-                                                    "sign_in" -> setProviderExportPhase(accountId, "sign_in")
-                                                    "confirmation" -> setProviderExportPhase(accountId, "reauth_required", key = pickup.evidence.operationKey)
-                                                    else -> setProviderExportPhase(accountId, "error", detail = reason)
-                                                }
-                                                resumeStatus = if (reason == "confirmation") "The provider didn’t confirm yet. Close and try again."
-                                                    else "Mux couldn’t continue this download. Check its status again."
-                                            }
-                                            else -> Unit
-                                        }
-                                    }
+                                    followDownload()
                                 }
                             } } }, modifier = Modifier.fillMaxSize())
                             if (pageLoad != PageLoad.Ready) Surface(Modifier.fillMaxSize()) {
