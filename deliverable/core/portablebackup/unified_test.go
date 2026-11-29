@@ -140,6 +140,45 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	if _, err = VerifyUnified(ctx, bytes.NewReader(append(bytes.Clone(plaintext.Bytes()), 1)), scratch, ""); err == nil {
 		t.Fatal("accepted extra bytes")
 	}
+	t.Run("provisional counts and private staged receipt", func(t *testing.T) {
+		reviewParent := t.TempDir()
+		reader := bytes.NewReader(plaintext.Bytes())
+		reported := 0
+		review, err := StageUnified(ctx, reader, reviewParent, "", func(provisional UnifiedManifest) error {
+			reported++
+			if reader.Len() == 0 || !reflect.DeepEqual(provisional, summary) {
+				t.Fatal("manifest was not reported early with the validated coverage")
+			}
+			return nil
+		})
+		if err != nil || reported != 1 || reader.Len() != 0 {
+			t.Fatalf("stage = %v, count events = %d", err, reported)
+		}
+		expect := UnifiedInputReceipt{Digest: review.Digest, Bytes: review.Bytes, Encrypted: review.Manifest.Encrypted}
+		if _, err := PrepareUnifiedStaged(ctx, t.TempDir(), review.StageToken, UnifiedSelection{}, expect); err == nil {
+			t.Fatal("stage token crossed its private session")
+		}
+		db := filepath.Join(reviewParent, unifiedReviewDir, review.StageToken, unifiedDB)
+		contents, err := os.ReadFile(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[len(contents)-1] ^= 1
+		if err = os.WriteFile(db, contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := PrepareUnifiedStaged(ctx, reviewParent, review.StageToken, UnifiedSelection{}, expect); err == nil {
+			t.Fatal("used changed private data")
+		}
+		reported = 0
+		truncated := bytes.NewReader(plaintext.Bytes()[:plaintext.Len()/2])
+		if _, err = StageUnified(ctx, truncated, reviewParent, "", func(UnifiedManifest) error { reported++; return nil }); err == nil || reported != 1 {
+			t.Fatalf("truncated input verification = %v, count events = %d", err, reported)
+		}
+		if _, err = os.Stat(filepath.Join(reviewParent, unifiedReviewDir)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("left a usable or partial review after a failed verification")
+		}
+	})
 	encrypted := new(bytes.Buffer)
 	_, code, err = WriteUnified(ctx, encrypted, live, scratch, true, "")
 	if err != nil || code == "" {

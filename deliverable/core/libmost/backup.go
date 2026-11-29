@@ -26,19 +26,21 @@ var backupMu sync.Mutex
 var coreDataDir string // guarded by mu
 
 type backupRequest struct {
-	Method    string                          `json:"method"`
-	Parent    string                          `json:"parent"`
-	Scratch   string                          `json:"scratch"`
-	Code      string                          `json:"code"`
-	Token     string                          `json:"token"`
-	FD        int                             `json:"fd"`
-	Space     int64                           `json:"space"`
-	Bytes     int64                           `json:"bytes"`
-	Digest    string                          `json:"digest"`
-	Offset    int                             `json:"offset"`
-	Query     string                          `json:"query"`
-	Encrypted *bool                           `json:"encrypted"`
-	Selection portablebackup.UnifiedSelection `json:"selection"`
+	Method     string                          `json:"method"`
+	Parent     string                          `json:"parent"`
+	Scratch    string                          `json:"scratch"`
+	Code       string                          `json:"code"`
+	Token      string                          `json:"token"`
+	StageToken string                          `json:"stageToken"`
+	FD         int                             `json:"fd"`
+	ProgressFD int                             `json:"progress_fd"`
+	Space      int64                           `json:"space"`
+	Bytes      int64                           `json:"bytes"`
+	Digest     string                          `json:"digest"`
+	Offset     int                             `json:"offset"`
+	Query      string                          `json:"query"`
+	Encrypted  *bool                           `json:"encrypted"`
+	Selection  portablebackup.UnifiedSelection `json:"selection"`
 }
 
 type backupResult struct {

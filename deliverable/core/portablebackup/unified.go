@@ -509,7 +509,15 @@ func WriteUnified(ctx context.Context, dst io.Writer, live, parent string, encry
 }
 
 func verifyUnified(ctx context.Context, src io.Reader, parent, code string) (string, manifest, error) {
-	dir, m, err := stageArchive(ctx, src, parent, code, maxUnifiedBytes, unifiedScope)
+	return verifyUnifiedWithProgress(ctx, src, parent, code, nil)
+}
+
+func verifyUnifiedWithProgress(ctx context.Context, src io.Reader, parent, code string, progress func(UnifiedManifest) error) (string, manifest, error) {
+	var report func(manifest) error
+	if progress != nil {
+		report = func(m manifest) error { return progress(*m.Unified) }
+	}
+	dir, m, err := stageArchiveWithManifest(ctx, src, parent, code, maxUnifiedBytes, unifiedScope, report)
 	if err == nil {
 		err = validateUnified(ctx, dir, m)
 		if err != nil {
@@ -520,7 +528,11 @@ func verifyUnified(ctx context.Context, src io.Reader, parent, code string) (str
 }
 
 func VerifyUnified(ctx context.Context, src io.Reader, parent, code string) (UnifiedManifest, error) {
-	dir, m, err := verifyUnified(ctx, src, parent, code)
+	return VerifyUnifiedWithProgress(ctx, src, parent, code, nil)
+}
+
+func VerifyUnifiedWithProgress(ctx context.Context, src io.Reader, parent, code string, progress func(UnifiedManifest) error) (UnifiedManifest, error) {
+	dir, m, err := verifyUnifiedWithProgress(ctx, src, parent, code, progress)
 	if err != nil {
 		return UnifiedManifest{}, err
 	}

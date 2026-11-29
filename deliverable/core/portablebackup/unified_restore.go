@@ -361,6 +361,10 @@ func PrepareUnified(ctx context.Context, src io.Reader, parent, scratch, code st
 	if bounded.N != 1 || hex.EncodeToString(digest.Sum(nil)) != expected.Digest || original.Unified.Encrypted != expected.Encrypted {
 		return UnifiedRestore{}, errInvalid
 	}
+	return prepareUnifiedSnapshot(ctx, source, parent, selection, original)
+}
+
+func prepareUnifiedSnapshot(ctx context.Context, source, parent string, selection UnifiedSelection, original manifest) (UnifiedRestore, error) {
 	stage, err := os.MkdirTemp(parent, unifiedTokenPrefix)
 	if err != nil {
 		return UnifiedRestore{}, err

@@ -481,7 +481,11 @@ private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) thr
     var fields: [String: Any] = ["parent": parent.path, "method": method]
     var fd: Int32 = -1
     defer { if fd >= 0 { close(fd) } }
-    let automatic = method == "unified.verify" && request["automatic"] as? Bool == true
+    let readsSource = method == "unified.verify" || method == "unified.stage"
+    let automatic = readsSource && request["automatic"] as? Bool == true
+    let progress = readsSource && request["progress"] as? Bool == true
+    var progressFD: Int32 = -1
+    defer { if progressFD >= 0 { close(progressFD) } }
     if automatic {
         alarm(300)
     }
@@ -496,7 +500,7 @@ private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) thr
         fields["parent"] = fixtureSource.path
         fields["fd"] = fd
         fields["encrypted"] = encrypted
-    case "unified.verify", "unified.prepare":
+    case "unified.verify", "unified.stage", "unified.prepare":
         guard let path = request["path"] as? String, path.hasPrefix("/") else { throw HostError.badResponse }
         fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         var info = stat()
@@ -530,6 +534,13 @@ private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) thr
         if method == "unified.prepare" {
             for key in ["bytes", "digest", "encrypted", "selection"] { fields[key] = request[key] }
         }
+        if progress {
+            progressFD = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3)
+            guard progressFD >= 3 else { throw HostError.system("archive progress pipe", errno) }
+            fields["progress_fd"] = progressFD
+        }
+    case "unified.prepare_staged":
+        for key in ["bytes", "digest", "encrypted", "selection", "stageToken"] { fields[key] = request[key] }
     case "unified.activate", "unified.discard":
         fields["token"] = request["token"] as? String
     case "archive.close":
@@ -543,6 +554,7 @@ private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) thr
     let input = try JSONSerialization.data(withJSONObject: fields)
     guard let result = callABI(input, most_backup_call) else { throw HostError.badResponse }
     FileHandle.standardOutput.write(result)
+    if progress { FileHandle.standardOutput.write(Data([0x0a])) }
 }
 
 private func run() throws {
