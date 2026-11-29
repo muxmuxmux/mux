@@ -128,6 +128,7 @@ e.scrollIntoView({block:'center'});e.click();return true;
 }catch(e){return false;}})()"""
     }
 
+    /** A verified manual file tap reaches the provider only after the native binding permits it. */
     fun manualGestureScript(policy: ExportBrowserPolicy, name: String, token: String): String =
         """(function(){try{
 var token=${JsonPrimitive(token)};
@@ -137,9 +138,17 @@ document.addEventListener('click',function(event){
  if(window.__muxPartGestureToken!==token||!event.isTrusted||!(event.target instanceof Element))return;
  var button=event.target.closest('button,a[href],[role=button],[role=link]');if(!button)return;
  (function(){$observe
-  var page=snapshot(${JsonPrimitive(name.partLine())},${JsonPrimitive(policy.accountLabelPrefix)});if(!page)return;
-  var part=page.parts.find(function(p){return buttons[p.control.i]===button&&!p.control.disabled;});if(!part)return;
-  window.prompt(token,JSON.stringify({page:page,part_index:part.index}));
+  if(label(button)!=='Download')return;
+  var filePage=Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')).some(function(e){return visible(e)&&line(e.innerText)==='Download your files';});
+  if(!filePage)return;
+  var allowed=false;
+  try{
+   var page=snapshot(${JsonPrimitive(name.partLine())},${JsonPrimitive(policy.accountLabelPrefix)});
+   var part=page&&page.parts.find(function(p){return buttons[p.control.i]===button&&!p.control.disabled;});
+   var response=window.prompt(token,page&&part?JSON.stringify({page:page,part_index:part.index}):'{}');
+   allowed=!!(page&&part&&response==='allow');
+  }catch(error){}
+  if(!allowed){event.preventDefault();event.stopImmediatePropagation();}
  })();
 },true);
 return true;
