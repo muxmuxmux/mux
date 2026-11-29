@@ -274,8 +274,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     var confirmingOption by remember { mutableStateOf(false) }
                     var includeAllInformation by remember { mutableStateOf(false) }
                     val typing = WindowInsets.ime.getBottom(LocalDensity.current) != 0
-                    val accountInstruction = if (accountName.isBlank()) "Sign in and verify the intended account."
-                        else "Sign in and verify $accountName before applying an option."
+                    val accountInstruction = if (accountName.isBlank()) "Sign in on the provider page below with the same account you connected to Mux."
+                        else "Sign in below with the same provider account as $accountName in Mux."
                     Column(Modifier.safeDrawingPadding().imePadding()) {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${guide.provider} export", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
@@ -310,10 +310,10 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                     else -> Unit
                                 }
                             }
-                            if (guideOpen && !typing) {
+                            if (!typing && pickup == null && (guideOpen || run.phase == ExportRunPhase.SignIn)) {
                                 Text(accountInstruction,
                                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
-                                Text(guide.instructions, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                if (guideOpen) Text(guide.instructions, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                     style = MaterialTheme.typography.bodySmall)
                             }
                             notice?.takeIf { pageLoad == PageLoad.Ready }?.let {

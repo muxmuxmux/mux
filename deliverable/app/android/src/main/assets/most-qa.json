@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-provider-archives-and-chat-read-positions",
+  "buildId": "android-20261128-provider-browser-recovery",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -416,6 +416,11 @@
       "id": "chat-sender-and-reader-avatars",
       "description": "Align chat sender avatars and show where readers last read",
       "destination": "inbox"
+    },
+    {
+      "id": "provider-import-visible-browser",
+      "description": "Open the provider browser from linked-account imports and return to the same import activity",
+      "destination": "accounts"
     }
   ]
 }

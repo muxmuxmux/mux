@@ -160,7 +160,7 @@ internal fun AccountImportEntry(
 
 @Composable
 internal fun FileImportPanel(api: Api, accountId: String, network: String, onDone: () -> Unit,
-    legacy: Boolean = false, accountName: String = "") {
+    legacy: Boolean = false, accountName: String = "", openFirstSignIn: Boolean = true) {
     val guide = AccountExportGuide.forNetwork(network)
     val checkBrowser = AccountExportBrowserHook.check
     val browserOpen = AccountExportBrowserHook.open
@@ -236,7 +236,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     }
     if (automatic && !options) {
         val action = providerImportAction(status, history)
-        val firstSignIn = loaded && action == ProviderImportAction.SignIn && status.exportIssue.isBlank()
+        val firstSignIn = openFirstSignIn && loaded && status.exportState.isBlank() && status.exportIssue.isBlank()
         LaunchedEffect(accountId, firstSignIn) {
             if (firstSignIn && !openedFirstSignIn) {
                 openedFirstSignIn = true
@@ -248,14 +248,16 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
             loading = !loaded && activityError == null, checking = checking, action = action, error = error ?: activityError,
             onAction = {
                 when (action) {
-                    ProviderImportAction.SignIn, ProviderImportAction.ConfirmPassword, ProviderImportAction.Request -> startSetup()
+                    ProviderImportAction.SignIn, ProviderImportAction.ConfirmPassword,
+                    ProviderImportAction.Request, ProviderImportAction.Retry -> startSetup()
                     else -> scope.launch {
                         if (checking) return@launch
                         checking = true
                         error = null
                         try {
-                            checkBrowser(guide, accountId)
+                            val checked = checkBrowser(guide, accountId)
                             load()
+                            if (!checked || status.exportIssue in setOf("sign_in", "reauth_required", "error")) startSetup()
                         } catch (e: Exception) {
                             e.rethrowCancellation()
                             error = "Couldn’t check the export. Try again."
@@ -265,6 +267,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
                     }
                 }
             },
+            onBrowser = startSetup.takeUnless { action in setOf(ProviderImportAction.SignIn, ProviderImportAction.ConfirmPassword, ProviderImportAction.Retry) },
             onViewArchive = ({ viewArchive = true }).takeIf { network == "linkedin" && (status.messages > 0 || status.invitations > 0) },
             onOptions = { options = true },
         )
@@ -357,6 +360,7 @@ internal fun ProviderImportOverview(
     action: ProviderImportAction,
     error: String?,
     onAction: () -> Unit,
+    onBrowser: (() -> Unit)?,
     onViewArchive: (() -> Unit)?,
     onOptions: () -> Unit,
 ) {
@@ -384,10 +388,13 @@ internal fun ProviderImportOverview(
                 action == ProviderImportAction.SignIn -> "Sign in to $provider"
                 action == ProviderImportAction.ConfirmPassword -> "Continue in $provider"
                 action == ProviderImportAction.ImportReady -> "Import ready export"
-                action == ProviderImportAction.Retry -> "Retry import"
+                action == ProviderImportAction.Retry -> "Retry in $provider browser"
                 action == ProviderImportAction.Request -> "Request new export"
                 else -> "Check status"
             })
+        }
+        if (onBrowser != null) TextButton(onClick = onBrowser, enabled = !checking && !reading) {
+            Text("Open in-app browser")
         }
         if (exports.isNotEmpty()) {
             Text("Export activity", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))

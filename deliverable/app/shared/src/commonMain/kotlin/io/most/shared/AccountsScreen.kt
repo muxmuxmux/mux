@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +66,7 @@ fun AccountsScreen(
     onMuxImport: () -> Unit = onMuxAccount,
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
+    var accountsLoaded by remember { mutableStateOf(false) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -72,7 +74,7 @@ fun AccountsScreen(
     var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
     var addingPhoneSource by remember { mutableStateOf<String?>(null) }
-    var importAccountId by remember { mutableStateOf<String?>(null) }
+    var importAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
     val contactsAccess by PhoneContactsHook.access.collectAsState()
@@ -82,6 +84,7 @@ fun AccountsScreen(
         suspend fun load() {
             try {
                 accounts = api.accounts()
+                accountsLoaded = true
                 nets = api.networks().filter { net ->
                     platformCapabilities.linkableNetworks?.contains(net.id) != false
                 }
@@ -275,8 +278,8 @@ fun AccountsScreen(
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
     val importOwner = visibleAccounts.firstOrNull { it.id == importAccountId }
-    LaunchedEffect(importAccountId, importOwner) {
-        if (importOwner == null) importAccountId = null
+    LaunchedEffect(importAccountId, importOwner, accountsLoaded) {
+        if (accountsLoaded && importOwner == null) importAccountId = null
     }
     if (importOwner != null) {
         val network = fileImportNetwork(importOwner.network)
