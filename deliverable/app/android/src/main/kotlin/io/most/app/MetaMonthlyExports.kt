@@ -423,6 +423,8 @@ internal object MetaMonthlyExports {
                 }
 
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                    if (request.isForMainFrame && request.method == "GET" &&
+                        MetaReadyPickup.httpPartFailure(view, request.url.toString(), error.statusCode) != null) return
                     if (request.isForMainFrame) {
                         failed = true
                         authenticationRejected = error.statusCode == 401

@@ -220,6 +220,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 }
 
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                    if (request.isForMainFrame && request.method == "GET") {
+                        MetaReadyPickup.httpPartFailure(view, request.url.toString(), error.statusCode)?.let {
+                            notice = providerImportProblem(it) + ". Earlier imported data is kept."
+                            return
+                        }
+                    }
                     if (request.isForMainFrame) failLoad("The provider page couldn’t load.")
                     else if (guide == AccountExportGuide.LinkedIn && downloadSelected && request.method == "GET") {
                         linkedInArchiveHttpIssue(request.url.toString(), error.statusCode)?.let {

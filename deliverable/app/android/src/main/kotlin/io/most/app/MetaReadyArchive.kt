@@ -104,6 +104,22 @@ internal object MetaReadyPickup {
 
     fun release(web: WebView) { bound.remove(web) }
 
+    /** Failed navigations do not generate DownloadListener callbacks. Keep their exact selected URL. */
+    fun httpPartFailure(web: WebView, url: String, status: Int): String? {
+        val entry = bound[web] ?: return null
+        if (entry.invalidated || entry.collection == null || entry.selectedPart == null ||
+            currentMetaSession(entry.guide)?.profile != entry.profile ||
+            !exportPolicy(entry.guide).allows(url) || exportPolicy(entry.guide).acceptsSetup(url)) return null
+        val issue = when (status) {
+            404, 410 -> "unavailable"
+            401, 403 -> "sign_in"
+            in 500..599 -> "download"
+            else -> return null
+        }
+        // Core rechecks this response with bounded ranges and records only a failure, never a receipt.
+        return issue.takeIf { entry.download.trySend(ArchiveDownloadSignal(url, web.settings.userAgentString)).isSuccess }
+    }
+
     fun manualPart(web: WebView, raw: String): Boolean {
         val entry = bound[web] ?: return false
         if (entry.invalidated) return false
