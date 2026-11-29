@@ -394,6 +394,72 @@ private func archiveLibrary(at root: URL, id: String) throws -> URL {
     return root.appendingPathComponent(id, isDirectory: true)
 }
 
+private let archiveRecoveryItem: [String: Any] = [
+    kSecClass as String: kSecClassGenericPassword,
+    kSecAttrService as String: service,
+    kSecAttrAccount as String: "archive-import-recovery-code",
+    kSecAttrSynchronizable as String: false,
+]
+
+private func archiveRecoveryCode() throws -> String? {
+    var item: CFTypeRef?
+    let query = archiveRecoveryItem.merging([
+        kSecReturnData as String: true,
+        kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail,
+    ]) { _, new in new }
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    if status == errSecItemNotFound { return nil }
+    guard status == errSecSuccess, let data = item as? Data, let code = String(data: data, encoding: .utf8) else {
+        throw HostError.keychain(status)
+    }
+    return code
+}
+
+private func boundedInput(_ limit: Int) throws -> [String: Any] {
+    var raw = Data()
+    while raw.count < limit,
+          let chunk = try FileHandle.standardInput.read(upToCount: limit - raw.count), !chunk.isEmpty {
+        raw.append(chunk)
+    }
+    guard raw.count < limit, let request = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
+        throw HostError.badResponse
+    }
+    return request
+}
+
+private func archiveReply(_ value: [String: Any]) throws {
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: value))
+}
+
+private func manageArchiveRecoveryCode() throws {
+    let request = try boundedInput(1024)
+    switch request["method"] as? String {
+    case "status":
+        try archiveReply(["ok": true, "saved": try archiveRecoveryCode() != nil])
+    case "save":
+        guard let code = request["code"] as? String else { throw HostError.badResponse }
+        let base64 = code.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        guard code.utf8.count == 43, let raw = Data(base64Encoded: base64 + "="), raw.count == 32,
+              raw.base64EncodedString() == base64 + "=", !code.contains("+"), !code.contains("/") else {
+            try archiveReply(["ok": false, "error": "Enter the recovery code provided when the backup was exported."])
+            return
+        }
+        let data = [kSecValueData as String: Data(code.utf8)]
+        var status = SecItemUpdate(archiveRecoveryItem as CFDictionary, data as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(archiveRecoveryItem.merging(data) { _, new in new } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw HostError.keychain(status) }
+        try archiveReply(["ok": true, "saved": true])
+    case "clear":
+        let status = SecItemDelete(archiveRecoveryItem as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw HostError.keychain(status) }
+        try archiveReply(["ok": true, "saved": false])
+    default:
+        throw HostError.badResponse
+    }
+}
+
 private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) throws {
     let parent = try archiveLibrary(at: root, id: id)
     try privateDirectory(root)
@@ -402,16 +468,8 @@ private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) thr
     guard lock >= 0 else { throw HostError.system("archive lock", errno) }
     defer { close(lock) }
     guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw HostError.system("archive lock", errno) }
-    let limit = 64_000
-    var raw = Data()
-    while raw.count < limit,
-          let chunk = try FileHandle.standardInput.read(upToCount: limit - raw.count),
-          !chunk.isEmpty {
-        raw.append(chunk)
-    }
-    guard raw.count < limit,
-          let request = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
-          let method = request["method"] as? String else { throw HostError.badResponse }
+    let request = try boundedInput(64_000)
+    guard let method = request["method"] as? String else { throw HostError.badResponse }
     let live = parent.appendingPathComponent("most", isDirectory: true)
     var liveInfo = stat()
     let exists = lstat(live.path, &liveInfo) == 0 || errno != ENOENT
@@ -423,6 +481,11 @@ private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) thr
     var fields: [String: Any] = ["parent": parent.path, "method": method]
     var fd: Int32 = -1
     defer { if fd >= 0 { close(fd) } }
+    let automatic = method == "unified.verify" && request["automatic"] as? Bool == true
+    if automatic {
+        alarm(300)
+    }
+    defer { if automatic { alarm(0) } }
     switch method {
     case "unified.write":
         guard let fixtureSource,
@@ -440,8 +503,30 @@ private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) thr
         guard fd >= 3, fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
             throw HostError.system("archive file", EINVAL)
         }
+        if automatic {
+            // The archive is uncompressed, so the encoded file bounds verification scratch.
+            let reserve = UInt64(256) << 20
+            var disk = statfs()
+            guard statfs(parent.path, &disk) == 0,
+                  UInt64(disk.f_bavail) * UInt64(disk.f_bsize) >= UInt64(info.st_size) + reserve else {
+                try archiveReply(["ok": false, "archive_issue": "space", "error": "Free up space to verify backups."])
+                return
+            }
+        }
         fields["fd"] = fd
-        fields["code"] = request["code"] as? String
+        if request["saved_recovery_code"] as? Bool == true {
+            guard fixtureSource == nil, request["code"] == nil else { throw HostError.badResponse }
+            do {
+                guard let code = try archiveRecoveryCode() else {
+                    try archiveReply(["ok": false, "archive_issue": "missing_code", "error": "Enter the archive recovery code."])
+                    return
+                }
+                fields["code"] = code
+            } catch {
+                try archiveReply(["ok": false, "archive_issue": "keychain", "error": "Unlock the Mac Keychain and try again."])
+                return
+            }
+        } else { fields["code"] = request["code"] as? String }
         if method == "unified.prepare" {
             for key in ["bytes", "digest", "encrypted", "selection"] { fields[key] = request[key] }
         }
@@ -484,6 +569,10 @@ private func run() throws {
     }
     if args.count == 2 && args.first == "--archive" {
         try runArchive(at: applicationSupport.appendingPathComponent("mux-libraries"), id: args[1])
+        return
+    }
+    if args == ["--archive-import-recovery"] {
+        try manageArchiveRecoveryCode()
         return
     }
     if args.count == 3 && args.first == "--archive-fixture", args[1].hasPrefix("/private/tmp/mux-test.") {
