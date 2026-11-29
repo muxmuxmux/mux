@@ -309,7 +309,7 @@ fun GroupScreen(
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
+                        } else RevealRow(reveal, item.ts) {
                             GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource, onSender)
                         }
                     }

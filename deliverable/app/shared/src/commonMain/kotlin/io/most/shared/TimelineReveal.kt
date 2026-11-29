@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -23,7 +21,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -74,16 +71,9 @@ internal fun MessageSourceIcon(
     }
 }
 
-/**
- * A timeline row that slides with the swipe-left reveal: [content] moves left by the reveal's
- * offset, and the gutter on the right shows the message's time and, when given, its [network] and
- * [account] (the account's short name, when the user has several on that network).
- */
+/** A timeline row that moves with a swipe to reveal its timestamp on the right. */
 @Composable
-fun RevealRow(
-    reveal: TimeReveal, ts: Long, network: String?, account: String?, showNetworkIcon: Boolean = true,
-    content: @Composable () -> Unit,
-) {
+fun RevealRow(reveal: TimeReveal, ts: Long, content: @Composable () -> Unit) {
     val shift = reveal.offset.value
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().offset { IntOffset(shift.roundToInt(), 0) }) { content() }
@@ -96,20 +86,6 @@ fun RevealRow(
                 .padding(start = 8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
                 t.date?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1) }
                 Text(t.time, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1)
-                if (!network.isNullOrBlank() && !showNetworkIcon) {
-                    Text(networkLabel(network), style = MaterialTheme.typography.labelSmall, color = muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (!network.isNullOrBlank() && (showNetworkIcon || !account.isNullOrBlank())) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!account.isNullOrBlank()) {
-                            Text(account, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            if (showNetworkIcon) Spacer(Modifier.width(3.dp))
-                        }
-                        if (showNetworkIcon) NetworkIcon(network, 12)
-                    }
-                }
             }
         }
     }

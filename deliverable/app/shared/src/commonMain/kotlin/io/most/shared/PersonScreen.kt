@@ -517,7 +517,7 @@ fun PersonScreen(
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
+                        } else RevealRow(reveal, item.ts) {
                             PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource)
                         }
                     }

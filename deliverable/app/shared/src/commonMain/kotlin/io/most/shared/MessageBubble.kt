@@ -75,7 +75,7 @@ import kotlin.time.ExperimentalTime
 // actions", "Typing and read receipts").
 
 /**
- * How far the message list is swiped left to reveal times and networks (views.md "Message
+ * How far the message list is swiped left to reveal timestamps (views.md "Message
  * bubbles"); it follows the finger and springs back on release, or snaps back with reduced motion.
  */
 class TimeReveal(private val scope: CoroutineScope) {
@@ -106,7 +106,7 @@ fun rememberTimeReveal(): TimeReveal {
     return reveal
 }
 
-/** Swiping left on the list reveals the times and networks (views.md); a horizontal drag only, so vertical scrolling keeps working. */
+/** Swiping left on the list reveals timestamps (views.md); a horizontal drag only, so vertical scrolling keeps working. */
 @Composable
 fun Modifier.swipeToRevealTimes(reveal: TimeReveal): Modifier {
     val maxPx = with(LocalDensity.current) { TimeRevealWidth.toPx() }
@@ -165,7 +165,7 @@ internal fun MessageRow(
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
         .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
     val hasSourceBadge = if (mine) run.startsRun else run.endsRun
-    RevealRow(reveal, item.ts, source, account, showNetworkIcon = !hasSourceBadge) {
+    RevealRow(reveal, item.ts) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
             if (!mine && isGroup && run.startsRun && item.kind == "message") {
                 val click = if (openProfile != null) Modifier.clickable(onClickLabel = "Open sender profile", onClick = openProfile) else Modifier
