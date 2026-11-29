@@ -25,6 +25,13 @@ The core library exports these functions:
   and the `selectedRows`, `materializedRows`, and `recoveryOnlyRows` totals. When a live
   projection omits a portable field, the original counts toward `recoveryOnlyRows`. Identity
   lookup metadata is outside all three row totals.
+  On Mac, `unified.stage` verifies an input and retains the verified, private snapshot.
+  It takes the same source fields as verify and returns its receipt with a `stageToken`.
+  With progress enabled, a manifest event can report provisional counts as reading continues.
+  The final result confirms them after the payload and coverage have passed validation.
+  `unified.prepare_staged` takes the stage token, exact receipt, and selection.
+  It uses the staged data for preparation without reopening the source archive.
+  Closing the review clears the private snapshot.
   `unified.activate` and `unified.discard` take `parent` and `token`. Activation requires a
   fresh destination and no running Core. `unified.cleanup` takes `parent` and an optional token
   to retain while removing expired stages and interrupted scratch.
