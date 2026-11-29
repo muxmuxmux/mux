@@ -92,3 +92,76 @@ func TestCalendarAvatarsUseSavedParticipantsAndExactScopedContacts(t *testing.T)
 		t.Fatalf("standalone Inbox event did not reuse the event picture: %+v, %v", rows, err)
 	}
 }
+
+func TestCalendarParticipantChatsRequireUniqueExactEmailAndScopedExistingChat(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const workAccount, privateAccount = "gmail:work", "gmail:private"
+	for _, id := range []string{workAccount, privateAccount} {
+		must(s.UpsertAccount(ctx, &Account{ID: id, Network: "gmail", Kind: "email"}))
+	}
+	work, err := s.CreateProfile(ctx, "Work fixture", "", "")
+	must(err)
+	must(s.SetAccountMember(ctx, work.ID, workAccount, true))
+	addPerson := func(id int64, name, email string, self bool) {
+		t.Helper()
+		_, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (id, display_name, is_self) VALUES (?, ?, ?)`, id, name, self)
+		must(err)
+		identity, _, err := s.EnsureIdentity(ctx, "androidcontacts", name, "")
+		must(err)
+		_, err = s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, id, identity)
+		must(err)
+		must(s.AddIdentityKey(ctx, identity, "email", email))
+	}
+	addChat := func(person int64, native, account, kind string) int64 {
+		t.Helper()
+		id, _, err := s.EnsureConversation(ctx, native, account, kind)
+		must(err)
+		must(s.SetConversationThread(ctx, id, "person", &person))
+		_, err = s.DB.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = ? WHERE id = ?`, now(), id)
+		must(err)
+		return id
+	}
+	addPerson(1, "Alice fixture", "alice@example.com", false)
+	addPerson(2, "No chat fixture", "nochat@example.com", false)
+	addPerson(3, "Ambiguous fixture", "other@example.com", false)
+	addPerson(4, "Ambiguous with chat fixture", "other@example.com", false)
+	addPerson(5, "Self fixture", "self@example.com", true)
+	addPerson(6, "Excluded fixture", "excluded@example.com", false)
+	addPerson(7, "Private fixture", "private@example.com", false)
+	addPerson(8, "Request fixture", "request@example.com", false)
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO most_person (id, display_name) VALUES (9, 'Private address fixture')`)
+	must(err)
+	privateIdentity, _, err := s.EnsureIdentity(ctx, "gmail", "private-address-fixture", "")
+	must(err)
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (9, ?, 'auto')`, privateIdentity)
+	must(err)
+	must(s.AddIdentityKey(ctx, privateIdentity, "email", "private-address@example.com"))
+	must(s.AddIdentitySource(ctx, privateIdentity, privateAccount, OriginEmail, "", 0))
+	addChat(9, "fixture-chat-with-private-address", workAccount, "dm")
+	addChat(1, "fixture-visible", workAccount, "dm")
+	addChat(1, "fixture-second-chat", workAccount, "email_thread")
+	addChat(4, "fixture-ambiguous", workAccount, "dm")
+	addChat(5, "fixture-self", workAccount, "dm")
+	addChat(6, "fixture-excluded", workAccount, "dm")
+	must(s.ExcludeThread(ctx, PersonThreadID(6), work.ID, true))
+	addChat(7, "fixture-private", privateAccount, "dm")
+	request := addChat(8, "fixture-request", workAccount, "dm")
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO most_request_chat (conversation_id) VALUES (?)`, request)
+	must(err)
+
+	chats, err := s.CalendarParticipantChats(ctx, work.ID, []string{
+		"alice@example.com", "alic@example.com", "nochat@example.com", "other@example.com", "self@example.com",
+		"excluded@example.com", "private@example.com", "request@example.com", "private-address@example.com",
+	})
+	must(err)
+	if len(chats) != 1 || chats["alice@example.com"].PersonID != 1 {
+		t.Fatalf("wanted exactly the visible canonical chat, got %+v", chats)
+	}
+}

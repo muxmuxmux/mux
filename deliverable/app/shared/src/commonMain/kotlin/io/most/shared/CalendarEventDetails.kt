@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -37,9 +38,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
-internal val LocalCalendarOpenProfile = staticCompositionLocalOf<((Long) -> Unit)?> { null }
+internal val LocalCalendarOpenParticipantChat = staticCompositionLocalOf<((Long) -> Unit)?> { null }
 internal val LocalCalendarOpenEvent = staticCompositionLocalOf<((CalendarEventReference) -> Unit)?> { null }
 internal val LocalCalendarOpenSource = staticCompositionLocalOf<((ActivitySource) -> Unit)?> { null }
 
@@ -273,12 +279,19 @@ internal fun calendarParticipants(organizerAddress: String, details: CalendarOcc
         .distinctBy { person -> person.email.trim().lowercase().ifBlank { "${person.role}/${person.name}" } }
 }
 
-internal fun calendarExactContact(email: String, people: List<PersonSummary>): PersonSummary? {
-    val address = calendarGuestEmail(email) ?: return null
-    return people.distinctBy { it.id }.singleOrNull { person ->
-        person.identities.any { identity -> identity.emails.any { it.trim().equals(address, ignoreCase = true) } }
-    }
-}
+@Serializable
+internal data class CalendarParticipantChat(val personId: Long, val name: String = "", val avatar: String = "")
+
+private fun EventPerson.chatAddress(): String? =
+    calendarGuestEmail(email)?.lowercase()?.takeUnless { role == "resource" }
+
+private suspend fun Api.calendarParticipantChats(
+    profileId: String, emails: List<String>,
+): Map<String, CalendarParticipantChat> =
+    client.request("calendar.participant_chats", buildJsonObject {
+        put("profile_id", profileId)
+        put("emails", JsonArray(emails.map(::JsonPrimitive)))
+    })
 
 @Composable
 internal fun CalendarParticipants(api: Api, organizer: String, details: CalendarOccurrenceDetails?) {
@@ -286,27 +299,33 @@ internal fun CalendarParticipants(api: Api, organizer: String, details: Calendar
     if (people.isEmpty()) return
     val profiles = LocalProfiles.current
     val activeProfile = profiles?.takeIf { it.loaded }?.activeProfile?.id
-    val openProfile = LocalCalendarOpenProfile.current
-    val emails = people.mapNotNull { calendarGuestEmail(it.email) }.distinctBy { it.lowercase() }
-    val contacts by produceState<Pair<String?, Map<String, PersonSummary>>>(null to emptyMap(), api, activeProfile, emails) {
+    val openChat = LocalCalendarOpenParticipantChat.current
+    val emails = people.mapNotNull(EventPerson::chatAddress).distinct()
+    val contacts by produceState<Pair<String?, Map<String, CalendarParticipantChat>>>(
+        null to emptyMap(), api, activeProfile, emails, openChat != null,
+    ) {
         value = activeProfile to emptyMap()
-        if (activeProfile != null) for (email in emails) {
+        if (activeProfile != null && openChat != null) for (batch in emails.chunked(100)) {
             val result = try {
-                calendarExactContact(email, api.searchPeople(email, limit = 50, profileId = activeProfile, forMerge = true))
+                api.calendarParticipantChats(activeProfile, batch)
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                null
+                emptyMap()
             }
-            if (result != null) value = activeProfile to (value.second + (email.lowercase() to result))
+            value = activeProfile to (value.second + result)
         }
     }
-    var selected by remember(activeProfile, people) { mutableStateOf<EventPerson?>(null) }
+    val scope = rememberCoroutineScope()
+    val currentEmails by rememberUpdatedState(emails)
+    val screenActive by rememberUpdatedState(LocalScreenActive.current)
+    var opening by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (person in people) {
-            val match = contacts.second[person.email.trim().lowercase()].takeIf { contacts.first == activeProfile }
-            val title = match?.displayName.orEmpty().ifBlank { person.name.ifBlank { person.email } }
+            val email = person.chatAddress()
+            val match = contacts.second[email]?.takeIf { contacts.first == activeProfile && it.personId > 0 }
+            val title = match?.name.orEmpty().ifBlank { person.name.ifBlank { person.email } }
             val role = when (person.role) {
                 "organizer" -> "Organizer"
                 "optional" -> "Optional guest"
@@ -321,12 +340,29 @@ internal fun CalendarParticipants(api: Api, organizer: String, details: Calendar
                 "invited" -> "Invited"
                 else -> ""
             }
+            val action = if (activeProfile != null && email != null && match != null && openChat != null) {
+                Modifier.clickable(onClickLabel = "Open chat") {
+                    if (!opening && screenActive && profiles?.activeProfile?.id == activeProfile) {
+                        opening = true
+                        scope.launch {
+                            try {
+                                val current = api.calendarParticipantChats(activeProfile, listOf(email))[email]
+                                if (current?.personId == match.personId && profiles.activeProfile.id == activeProfile &&
+                                    screenActive && email in currentEmails
+                                ) {
+                                    openChat(match.personId)
+                                }
+                            } catch (e: Exception) {
+                                e.rethrowCancellation()
+                            } finally {
+                                opening = false
+                            }
+                        }
+                    }
+                }
+            } else Modifier
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = if (match != null && openProfile != null) "Open profile" else "Show participant details") {
-                    if (match != null && openProfile != null) {
-                        openProfile(match.id)
-                    } else selected = person
-                }.padding(vertical = 6.dp),
+                Modifier.fillMaxWidth().then(action).padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Avatar(title, "", match?.avatar.orEmpty(), api, size = 32)
@@ -335,21 +371,13 @@ internal fun CalendarParticipants(api: Api, organizer: String, details: Calendar
                     Text(listOf(role, response).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (match != null && openChat != null) {
+                    Icon(Glyphs.Chat, contentDescription = null, modifier = Modifier.size(20.dp))
+                } else if (email != null) {
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(person.email.trim())) }) { Text("Copy email") }
+                }
             }
         }
-    }
-    selected?.let { person ->
-        AlertDialog(
-            onDismissRequest = { selected = null },
-            title = { Text(person.name.ifBlank { "Participant" }) },
-            text = { Text(person.email.ifBlank { "No email address on this event" }) },
-            confirmButton = { TextButton(onClick = { selected = null }) { Text("Done") } },
-            dismissButton = if (person.email.isBlank()) null else ({
-                TextButton(onClick = { clipboard.setText(AnnotatedString(person.email)); selected = null }) {
-                    Text("Copy email")
-                }
-            }),
-        )
     }
 }
 
