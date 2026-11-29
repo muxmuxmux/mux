@@ -83,7 +83,7 @@ internal data class MetaMonthlySchedule(
     )
 }
 
-internal data class MetaCoreExportStatus(val state: String, val issue: String) {
+internal data class MetaCoreExportStatus(val state: String, val issue: String, val archiveKey: String = "") {
     val hasConsent: Boolean get() = state == "waiting" || state == "complete"
     val canSubmit: Boolean get() = hasConsent && issue.isEmpty()
 }
@@ -252,7 +252,10 @@ internal object MetaMonthlyExports {
     suspend fun acceptExisting(
         context: Context, accountId: String, guide: AccountExportGuide, accountName: String, page: PageSnapshot,
     ): Boolean = lock.withLock {
-        if (accountId.isBlank() || guide == AccountExportGuide.LinkedIn || metaReadyArchive(guide, accountName, page) == null) return@withLock false
+        if (accountId.isBlank() || guide == AccountExportGuide.LinkedIn) return@withLock false
+        val ready = metaReadyArchive(guide, accountName, page) ?: return@withLock false
+        val status = exportStatus(accountId) ?: return@withLock false
+        if (status.issue == "reauth_required" && status.archiveKey != ready.operationKey) return@withLock false
         val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock false
         val storage = preferences(context)
         val previous = storage.schedule(accountId)
@@ -338,6 +341,7 @@ internal object MetaMonthlyExports {
         return MetaCoreExportStatus(
             status["export_state"]?.jsonPrimitive?.content.orEmpty(),
             status["export_issue"]?.jsonPrimitive?.content.orEmpty(),
+            status["export_archive_key"]?.jsonPrimitive?.content.orEmpty(),
         )
     }
 
@@ -405,6 +409,7 @@ internal object MetaMonthlyExports {
             var attempt = schedule.attempt
             return withTimeoutOrNull(META_PROBE_TIME_MS) {
                 val applied = mutableSetOf<String>()
+                var snapshotsWithNoActivity = 0
                 while (!failed) {
                     delay(META_POLL_INTERVAL_MS)
                     if (openSetups != 0) return@withTimeoutOrNull MetaProbe.Waiting
@@ -450,7 +455,8 @@ internal object MetaMonthlyExports {
                     }
                     // On a restart after an uncertain submit, inspect receipt status without submitting again.
                     if (range == null || attempt != null) {
-                        if (page.dialogOpen && page.text.lineSequence().any { it.trim() == "Export your information" }) {
+                        if (page.dialogOpen && page.text.lineSequence().any { it.trim() == "Export your information" } &&
+                            ++snapshotsWithNoActivity >= 5) {
                             return@withTimeoutOrNull MetaProbe.Waiting
                         }
                         continue

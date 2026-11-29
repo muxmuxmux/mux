@@ -21,7 +21,7 @@ internal sealed interface LinkedInArchiveAction {
         val control: PageControl,
     ) : LinkedInArchiveAction
     data object Pending : LinkedInArchiveAction
-    data class RequestNew(val requestTime: String, val control: PageControl) : LinkedInArchiveAction
+    data class RequestNew(val requestTime: String, val control: PageControl, val archiveKey: String? = null) : LinkedInArchiveAction
     data object Unverified : LinkedInArchiveAction
 }
 
@@ -120,19 +120,19 @@ internal fun linkedInArchiveAction(page: PageSnapshot, now: Instant): LinkedInAr
     }?.toSet().orEmpty()
     val partial = verifiedSections.isNotEmpty() &&
         (!verifiedSections.contains("Connections") || !verifiedSections.contains("Messages"))
+    val archiveKey = requested?.takeIf {
+        verifiedSections.any { it in importedLinkedInSections }
+    }?.let {
+        linkedInArchiveKey((listOf("linkedin-export", it.toString()) + verifiedSections.sorted()).joinToString("\n"))
+    }
     // LinkedIn gives a 72-hour window from the request, but the page does not name a time zone.
     // Compare against the latest possible instant to avoid replacing a still-current request.
     val definitelyExpired = requested?.atOffset(ZoneOffset.ofHours(-12))?.toInstant()
         ?.plus(72, ChronoUnit.HOURS)?.isBefore(now) == true
     if (definitelyExpired) {
         val request = actions.singleOrNull { !it.disabled && it.label.linkedInLine() == "Request new archive" }
-        if (request != null) return LinkedInArchiveAction.RequestNew(displayedTime, request)
+        if (request != null) return LinkedInArchiveAction.RequestNew(displayedTime, request, archiveKey)
         return LinkedInArchiveAction.Unverified
-    }
-    val archiveKey = requested?.takeIf {
-        verifiedSections.any { it in importedLinkedInSections }
-    }?.let {
-        linkedInArchiveKey((listOf("linkedin-export", it.toString()) + verifiedSections.sorted()).joinToString("\n"))
     }
     return LinkedInArchiveAction.Ready(displayedTime, partial, archiveKey, download)
 }

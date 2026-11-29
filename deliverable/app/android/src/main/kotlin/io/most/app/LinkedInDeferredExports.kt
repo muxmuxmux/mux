@@ -223,6 +223,7 @@ private suspend fun probeLinkedInArchive(
                         break
                     }
                     is LinkedInArchiveAction.RequestNew -> {
+                        state.archiveKey?.let { observeProviderArchive(accountId, it, "unavailable", state.requestTime) }
                         if (waiting) terminal = LinkedInDownloadCheck.Failure("expired")
                         break
                     }

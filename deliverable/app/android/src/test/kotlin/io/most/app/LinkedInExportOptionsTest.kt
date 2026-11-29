@@ -43,8 +43,10 @@ class LinkedInExportOptionsTest {
         val old = ready("March 1, 2026 at 9:00 AM", "Connections, Messages")
         val ambiguous = ready("March 2, 2026 at 11:00 PM", "Connections, Messages")
         val unknownDate = ready("an unknown time", "Connections, Messages")
-        assertEquals(LinkedInArchiveAction.RequestNew("March 1, 2026 at 9:00 AM", replace),
-            linkedInArchiveAction(old, now))
+        val expired = linkedInArchiveAction(old, now) as LinkedInArchiveAction.RequestNew
+        assertEquals("March 1, 2026 at 9:00 AM", expired.requestTime)
+        assertEquals(replace, expired.control)
+        assertNotNull(expired.archiveKey)
         assertTrue(linkedInArchiveAction(ambiguous, now) is LinkedInArchiveAction.Ready)
         assertNull((linkedInArchiveAction(unknownDate, now) as LinkedInArchiveAction.Ready).archiveKey)
         assertEquals(LinkedInArchiveAction.Unverified,
@@ -53,6 +55,16 @@ class LinkedInExportOptionsTest {
         assertEquals(LinkedInArchiveAction.Pending, linkedInArchiveAction(pending, now))
         assertEquals(LinkedInArchiveAction.Unverified,
             linkedInArchiveAction(old.copy(url = "https://www.linkedin.com.example.com/mypreferences/d/download-my-data"), now))
+    }
+
+    @Test
+    fun actualBulletListHasTheSameIdentityAsCommaSeparatedCoverage() {
+        val time = "March 5, 2026 at 11:51 PM"
+        val list = linkedInArchiveAction(ready(time, "Articles\n◦ Connections\n◦ Messages\nInvitations"), now) as LinkedInArchiveAction.Ready
+        val comma = linkedInArchiveAction(ready(time, "Articles, Connections, Messages, Invitations"), now) as LinkedInArchiveAction.Ready
+        assertEquals(false, list.partial)
+        assertNotNull(list.archiveKey)
+        assertEquals(comma.archiveKey, list.archiveKey)
     }
 
     @Test

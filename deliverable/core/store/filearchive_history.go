@@ -27,7 +27,9 @@ type FileArchiveHistory struct {
 func (s *Store) FileArchiveHistory(ctx context.Context, owner string) ([]FileArchiveHistory, error) {
 	rows, err := s.queryer().QueryContext(ctx, `SELECT value FROM most_source_state
 		WHERE account_id=? AND key GLOB ?
-		ORDER BY COALESCE(json_extract(value,'$.imported_at'),0) DESC, key LIMIT 100`,
+		ORDER BY CASE WHEN json_extract(value,'$.state') IN ('ready','pending')
+		  AND COALESCE(json_extract(value,'$.imported_at'),0)=0 THEN 0 ELSE 1 END,
+		  COALESCE(json_extract(value,'$.imported_at'),0) DESC, key LIMIT 100`,
 		FileImportAccountID(owner), fileArchiveHistoryPrefix+"*")
 	if err != nil {
 		return nil, err
