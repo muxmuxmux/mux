@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-notification-avatars-and-mux-logo",
+  "buildId": "android-20261128-provider-archives-and-chat-read-positions",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -401,6 +401,21 @@
       "id": "mux-accounts-logo-in-both-themes",
       "description": "Keep the Mux logo readable in Accounts in light and dark mode",
       "destination": "accounts"
+    },
+    {
+      "id": "provider-ready-archive-history",
+      "description": "Import ready Facebook, Instagram and LinkedIn exports and show their status and import history",
+      "destination": "accounts"
+    },
+    {
+      "id": "linkedin-email-sender-logo",
+      "description": "Show the LinkedIn brand logo on eligible LinkedIn emails",
+      "destination": "inbox"
+    },
+    {
+      "id": "chat-sender-and-reader-avatars",
+      "description": "Align chat sender avatars and show where readers last read",
+      "destination": "inbox"
     }
   ]
 }
