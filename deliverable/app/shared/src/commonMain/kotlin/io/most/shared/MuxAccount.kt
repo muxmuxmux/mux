@@ -49,6 +49,7 @@ internal fun MuxArchiveScreen(folder: ExchangeFolder, onBack: () -> Unit) {
                     SettingsHeader("Mux archive")
                     SettingsRow("Import mux archive", "Review or restore a mux data archive", onClick = open)
                 }
+                ArchiveFolderImport(exchange.inbox)
             } else {
                 val export = StorageBackupHook.export
                 val schedule = StorageBackupHook.schedule

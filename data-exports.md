@@ -41,6 +41,15 @@ their local data. Review and preparation stay on the device. Archive review dist
 headers from unsupported formats. If a file is still syncing, make the complete copy available
 and retry. Mux asks for a recovery code after identifying an encrypted archive header.
 
+On Mac, **Automatic archive import** can watch a folder for complete Mux backups. It can use
+an existing settings import folder or an independently chosen folder. Set or remove the
+**Archive recovery code** there. The Mac saves it in Keychain and uses it to unlock encrypted
+backups on that device. The entered code is never included in settings exchange or a backup.
+The app checks for changed files while it runs, identifies the newest backup it can verify,
+and reports newer files it could not use, including empty or incomplete sync copies. Verification
+uses bounded temporary storage. Open **Review latest backup** to inspect what is available
+before confirming an import. Folder checks and verification leave the current library unchanged.
+
 Google Photos Takeout remains under its own account.
 
 ## Mux settings between devices
