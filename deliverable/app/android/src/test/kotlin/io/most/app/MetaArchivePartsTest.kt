@@ -78,4 +78,17 @@ class MetaArchivePartsTest {
         val encoded = MostJson.encodeToString(MetaArchivePartsPage.serializer(), p)
         assertNull(decodeMetaArchivePartGesture("""{"page":$encoded,"part_index":1}""", facebook, "Alice Example"))
     }
+
+    @Test fun trustedPartTapRequiresSynchronousNativePermissionAndInvalidListsAreDenied() {
+        val script = MetaArchiveParts.manualGestureScript(exportPolicy(facebook), "Alice Example", "fixture-token")
+        assertTrue(script.contains("if(!filePage)return;"))
+        assertTrue(script.contains("line(e.innerText)==='Download your files'"))
+        assertTrue(script.contains("var allowed=false;"))
+        assertTrue(script.contains("page&&part?JSON.stringify({page:page,part_index:part.index}):'{}'"))
+        assertTrue(script.contains("allowed=!!(page&&part&&response==='allow');"))
+        assertTrue(script.contains("if(!allowed){event.preventDefault();event.stopImmediatePropagation();}"))
+        assertTrue(script.indexOf("if(!filePage)return;") < script.indexOf("var allowed=false;"))
+        assertTrue(script.indexOf("window.prompt(token,") < script.indexOf("event.preventDefault()"))
+    }
+
 }
