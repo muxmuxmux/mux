@@ -26,6 +26,8 @@ sealed interface Screen {
     @Serializable
     data object Accounts : Screen
     @Serializable
+    data class EmailExportImport(val itemId: Long) : Screen
+    @Serializable
     data object MuxAccount : Screen
     @Serializable
     data object MuxImport : Screen
@@ -355,6 +357,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenConversation = { push(Screen.Channel(it, "")) })
                 Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
                 Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() })
+                is Screen.EmailExportImport -> EmailExportImportScreen(api, s.itemId, onBack = { pop() })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },

@@ -21,6 +21,14 @@ opens that provider page so the user can sign in. If launching fails, the import
 an error and a retry action. The activity remains open when the user returns from the browser.
 Earlier standalone imports and recovery controls remain available separately from the normal flow.
 
+An authenticated export-ready email can offer **Open import** in the email header. Mux
+checks the receiving mailbox, recognizes supported ready notices and distinguishes Facebook
+from Instagram before offering the shortcut. It lists only matching provider accounts in the
+active profile and lets the user choose which account requested the export. The selected
+account opens its existing import page. The shortcut leaves the original email and its links
+intact, and takes no action on the archive. **Check status** verifies availability directly
+with the provider.
+
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
 can save a portable mux archive or manage the device’s settings **Export folder**.
 The indented **Import from Mux** row below **Mux** opens archive review and restore and the

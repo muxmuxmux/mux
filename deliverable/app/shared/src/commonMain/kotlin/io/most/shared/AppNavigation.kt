@@ -27,6 +27,9 @@ sealed interface NavRequest {
     /** Open a person's contact profile (a person chip in the photo viewer, google-photos.md). */
     data class Profile(val personId: Long) : NavRequest
 
+    /** Open the existing import for a user-chosen account from a verified ready email. */
+    data class EmailExportImport(val itemId: Long) : NavRequest
+
     /** Back to the hub on the Requests filter (a new request's notification, requests.md "Notifications"). */
     data object Requests : NavRequest
 
@@ -76,6 +79,10 @@ fun applyNavRequest(stack: BackStack, r: NavRequest, onHubRail: (RailChannel) ->
         is NavRequest.Hub -> stack.popToRoot()
         is NavRequest.Person -> if (stack.top.screen != Screen.Person(r.personId)) stack.push(Screen.Person(r.personId))
         is NavRequest.Profile -> if (stack.top.screen != Screen.Profile(r.personId)) stack.push(Screen.Profile(r.personId))
+        is NavRequest.EmailExportImport -> {
+            val screen = Screen.EmailExportImport(r.itemId)
+            if (stack.top.screen != screen) stack.push(screen)
+        }
         NavRequest.Requests -> stack.popToRoot()
         is NavRequest.CodeSource -> {
             val top = stack.top.screen
