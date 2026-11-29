@@ -12,6 +12,10 @@ func TestProviderReadyNetwork(t *testing.T) {
 	const linkedin = "linkedin@e.linkedin.com"
 	const facebook = "notification@facebookmail.com"
 	const instagram = "notice@mail.instagram.com"
+	const metaAccount = "export-notice@account.meta.com"
+	const metaSubject = "Your Meta information is ready to download"
+	const facebookBody = "The information you requested for Facebook is now available to download to your device."
+	const instagramBody = "The information you requested for Instagram is now available to download to your device."
 	for _, tt := range []struct {
 		name, from, domain, subject, body, want string
 	}{
@@ -24,6 +28,13 @@ func TestProviderReadyNetwork(t *testing.T) {
 		{"Instagram", instagram, "instagram.com", "Your Instagram information is ready to download", "", "instagram"},
 		{"Shared Meta sender", facebook, "facebookmail.com", "A copy of your information is ready to download", "Hi Alice,\nYour Instagram information is ready to download.\n", "instagram"},
 		{"Generic Meta notice", facebook, "facebookmail.com", "Your Meta information is ready to download", "Choose Facebook or Instagram from Accounts Center", ""},
+		{"Meta account service Facebook", metaAccount, "meta.com", metaSubject, facebookBody, "messenger"},
+		{"Meta account service Instagram", metaAccount, "account.meta.com", metaSubject, instagramBody, "instagram"},
+		{"Meta account service ambiguous", metaAccount, "meta.com", metaSubject, facebookBody + "\nYour Instagram information is ready", ""},
+		{"Meta account service generic wording", metaAccount, "meta.com", metaSubject, "Information for Facebook or Instagram is available", ""},
+		{"Meta account service unrelated sender", "export-notice@other.meta.com", "meta.com", metaSubject, instagramBody, ""},
+		{"Meta account service not ready", metaAccount, "meta.com", "Your request is processing", instagramBody, ""},
+
 		{"Multiple Meta services", facebook, "facebookmail.com", "Your information is ready to download", "Your Facebook information is ready\nYour Instagram information is ready", ""},
 		{"Meta pending", facebook, "facebookmail.com", "Your Facebook export was requested", "Your Facebook export is ready to download", ""},
 		{"Unaligned DMARC", linkedin, "wrong.example.com", "Your LinkedIn data archive is ready", "", ""},
