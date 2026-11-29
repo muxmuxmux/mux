@@ -36,6 +36,9 @@ Shopping adds four Tracking kinds:
   the line below the label. The order shows that date even before it has a parcel number. An explicit
   clock range on the next line is shown in the delivery's local time. A date without a clock range
   stays date-only. Conflicting dates omit the estimate, and conflicting clock ranges keep the date.
+  In an IKEA delivery confirmation, general Click & Collect instructions and a tracking link are
+  informational. A separate notice that explicitly confirms collection or shipment still advances the
+  order’s status.
   A parser update checks the locally stored Tracking window again, so saved notices also gain the estimate.
 - **Title:** "🛍️ <Store>: <first item or Order number>". Collapsed: store and item · status ·
   total, and the parcels' mini stage graph when it has one parcel.
