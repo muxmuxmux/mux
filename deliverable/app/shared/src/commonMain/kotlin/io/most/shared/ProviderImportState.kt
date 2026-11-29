@@ -58,6 +58,8 @@ fun providerImportProblem(detail: String): String = when (detail) {
     "link_origin" -> "The download destination couldn’t be verified"
     "link_response" -> "The provider returned a page instead of an archive"
     "download" -> "The download didn’t finish"
+    "provider_error" -> "The provider couldn’t prepare the download. Try the same archive again later."
+    "collection" -> "The archive files no longer match this import. Earlier imported data is kept."
     "ranges" -> "The provider couldn’t supply the requested parts of this archive"
     "archive" -> "Couldn’t read the downloaded archive"
     "storage" -> "Couldn’t save the import. Check available storage."

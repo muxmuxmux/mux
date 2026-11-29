@@ -38,6 +38,7 @@ internal class AccountExportRun(
     private val saveReconnect: suspend () -> Unit,
     private val onAccepted: () -> Unit,
     private val onImported: () -> Unit,
+    private val canResumeImport: () -> Boolean = { false },
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val poll = Runnable { read() }
@@ -91,14 +92,14 @@ internal class AccountExportRun(
 
     private fun importReady(manualPage: PageSnapshot? = null) {
         if (closed || (phase == ExportRunPhase.Saving && !(awaitingReadySnapshot && manualPage != null)) ||
-            (manualPage == null && (phase != ExportRunPhase.ImportReady || !canReadPage()))) return
+            (manualPage == null && ((phase != ExportRunPhase.ImportReady && !canResumeImport()) || !canReadPage()))) return
         awaitingReadySnapshot = manualPage == null
         run++
         phase = ExportRunPhase.Saving
         status = "Verifying the ready archive…"
         fun verified(page: PageSnapshot?) {
             awaitingReadySnapshot = false
-            if (page == null || (providerStep(page) as? GuidedExportStep.AwaitArchive)?.ready != true) {
+            if (page == null || ((providerStep(page) as? GuidedExportStep.AwaitArchive)?.ready != true && !canResumeImport())) {
                 review("The previously ready archive is no longer verified. Check the export activity again.")
                 observe()
                 return
