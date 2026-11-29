@@ -87,6 +87,8 @@ AGENTS.md is agent guidance, not part of the document set.
   existing safe destinations. Preserve user dismissals and prior pending feature checks. Skip
   generic Inbox startup tasks. The QA checklist belongs in **More** while checks are pending, with
   indicators on the menu and checklist item. QA shortcuts must leave the action to the user.
+- Write each visible **What's new** entry as a short, standalone summary of the change, like a git
+  subject. Keep test steps in verification notes and out of the release manifest.
 
 ## Product boundaries that recur in changes
 
