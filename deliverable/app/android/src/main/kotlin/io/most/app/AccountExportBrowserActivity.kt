@@ -236,16 +236,18 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         result.cancel()
                         return true
                     }
-                    result.confirm("")
                     if (message == partGestureToken) {
-                        if (accountId.isNotBlank() && canReadProviderPage() && url == view.url &&
+                        val allowed = accountId.isNotBlank() && canReadProviderPage() && url == view.url &&
                             policy.acceptsSetup(url) && defaultValue != null && defaultValue.length <= 100_000 &&
-                            MetaReadyPickup.manualPart(view, defaultValue)) {
+                            MetaReadyPickup.manualPart(view, defaultValue)
+                        if (allowed) {
                             downloadSelected = true
                             exportRun?.continueImport()
-                        }
+                        } else notice = "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
+                        result.confirm(if (allowed) "allow" else "deny")
                         return true
                     }
+                    result.confirm("")
                     if (pendingConfirmation != null || accountId.isBlank() || !canReadProviderPage() ||
                         url != view.url || !policy.acceptsSetup(url) || defaultValue == null || defaultValue.length > 100_000) return true
                     val page = runCatching { MostJson.decodeFromString(PageSnapshot.serializer(), defaultValue) }.getOrNull()
@@ -284,6 +286,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             foregroundProgress = it
                         }
                     } else {
+                        if (MetaReadyPickup.isInvalidated(web)) throw ReadyArchiveFailure("collection")
                         if (MetaReadyPickup.hasBoundCollection(web)) {
                             MetaReadyPickup.resumeVisible(web) { foregroundProgress = it }
                             MetaReadyPickup.boundOperation(web)?.let {
@@ -300,7 +303,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready, visibleDownloads, manual) {
                             foregroundProgress = it
                         }
-                        MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.operationKey)
+                        MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.key.orEmpty())
                     }
                 } catch (failure: ReadyArchiveFailure) {
                     when (failure.issue) {
@@ -351,7 +354,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             lifecycleScope.launch {
                 when (val outcome = MetaReadyPickup.await(pickup, visible = true, awaitingConfirmation = true) { resumeStatus = it }) {
                     MetaReadyResult.Imported -> {
-                        MetaMonthlyExports.finishReadySession(app, accountId, guide, pickup.evidence.operationKey)
+                        MetaMonthlyExports.finishReadySession(app, accountId, guide, pickup.evidence.key.orEmpty())
                         finish()
                     }
                     is MetaReadyResult.Failure -> {

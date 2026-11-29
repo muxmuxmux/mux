@@ -91,31 +91,38 @@ internal object MetaReadyPickup {
         var manualPart: Int? = null
         var manualOnly = false
         var observedFiles: MetaArchivePartsPage? = null
-        var competingGesture = false
+        var uncertainPart: Int? = null
+        var invalidated = false
     }
 
     private val pending = mutableMapOf<String, Pending>()
     private val bound = IdentityHashMap<WebView, Pending>()
 
-    fun hasBoundCollection(web: WebView): Boolean = bound[web]?.collection != null
-    fun boundOperation(web: WebView): String? = bound[web]?.evidence?.operationKey
+    fun hasBoundCollection(web: WebView): Boolean = bound[web]?.let { it.collection != null && !it.invalidated } == true
+    fun isInvalidated(web: WebView): Boolean = bound[web]?.invalidated == true
+    fun boundOperation(web: WebView): String? = bound[web]?.evidence?.key.orEmpty()
 
     fun release(web: WebView) { bound.remove(web) }
 
     fun manualPart(web: WebView, raw: String): Boolean {
         val entry = bound[web] ?: return false
+        if (entry.invalidated) return false
         if (currentMetaSession(entry.guide)?.profile != entry.profile) return false
         val gesture = decodeMetaArchivePartGesture(raw, entry.guide, entry.name) ?: return false
         val collection = entry.collection
-        if (collection != null && (!collection.matches(gesture.page, entry.profile) || gesture.partIndex in collection.completed) ||
-            entry.observedFiles?.let { metaArchiveManifest(it, entry.profile) != metaArchiveManifest(gesture.page, entry.profile) } == true ||
-            entry.selectedPart != null) {
-            entry.competingGesture = true
+        if (entry.selectedPart != null || entry.uncertainPart?.let { it != gesture.partIndex } == true ||
+            collection?.completed?.contains(gesture.partIndex) == true) return false
+        if (collection != null && !collection.matches(gesture.page, entry.profile) ||
+            entry.observedFiles?.let { metaArchiveManifest(it, entry.profile) != metaArchiveManifest(gesture.page, entry.profile) } == true) {
+            // A native callback has no trustworthy request-to-row identifier. Never reuse
+            // this WebView after competing selections could have issued two transfers.
+            entry.invalidated = true
             return false
         }
         entry.observedFiles = gesture.page
         entry.manualPart = gesture.partIndex
         entry.selectedPart = gesture.partIndex
+        entry.uncertainPart = gesture.partIndex
         return true
     }
 
@@ -212,16 +219,10 @@ internal object MetaReadyPickup {
         bound[entry.web] = entry
         return try {
             withTimeoutOrNull(if (visible) 300_000L else 12_000L) {
+                entry.collection?.refresh(entry.owner)
                 while (true) {
                     val location = entry.web.url.orEmpty()
-                    if (entry.competingGesture) {
-                        entry.competingGesture = false
-                        entry.selectedPart = null
-                        entry.manualPart = null
-                        entry.manualOnly = true
-                        while (entry.download.tryReceive().isSuccess) { /* Discard ambiguous callbacks. */ }
-                        return@withTimeoutOrNull MetaReadyResult.Failure("page")
-                    }
+                    if (entry.invalidated) return@withTimeoutOrNull MetaReadyResult.Failure("collection")
                     if (entry.destinationRejected() || !policy.allows(location)) {
                         return@withTimeoutOrNull MetaReadyResult.Failure("link_origin")
                     }
@@ -268,9 +269,15 @@ internal object MetaReadyPickup {
                         if (!verifyingReturn) onStatus("Verifying the provider account and ready archive…")
                         verifyingReturn = true
                         val sameFiles = files != null && collection != null && collection.matches(files, entry.profile)
-                        if (session?.profile == entry.profile && (sameFiles || root?.operationKey == entry.evidence.operationKey)) {
+                        if (collection != null && root != null && entry.evidence.key == null) {
+                            entry.invalidated = true
+                            return@withTimeoutOrNull MetaReadyResult.Failure("collection")
+                        }
+                        val sameRoot = root?.operationKey == entry.evidence.operationKey &&
+                            (collection == null || entry.evidence.key != null)
+                        if (session?.profile == entry.profile && (sameFiles || sameRoot)) {
                             setProviderExportPhase(entry.owner, "waiting")
-                            onStatus(if (sameFiles) "${collection!!.progress()}. Tap Download on the next file."
+                            onStatus(if (sameFiles) "${collection!!.progress()}. Tap Download on file ${entry.uncertainPart ?: 1}."
                                 else "The same archive is ready. Tap Download to import it.")
                             confirming = false
                             providerChallenge = ""
@@ -288,9 +295,9 @@ internal object MetaReadyPickup {
                                 val key = entry.evidence.key ?: linkedInArchiveKey(
                                     "${entry.profile}\n${entry.evidence.operationKey}\n${UUID.randomUUID()}")
                                 entry.collection = MetaArchiveCollection(key, metaArchiveManifest(files, entry.profile), files)
+                                entry.collection!!.refresh(entry.owner)
                             }
                             val current = entry.collection!!
-                            current.refresh(entry.owner)
                             if (current.completed.size == files.parts.size) return@withTimeoutOrNull MetaReadyResult.Imported
                             if (entry.manualPart != null) {
                                 entry.manualPart = null
@@ -299,6 +306,7 @@ internal object MetaReadyPickup {
                                 val next = files.parts.first { it.index !in current.completed }.index
                                 // Associate the callback before the provider's synchronous click handler can run.
                                 entry.selectedPart = next
+                                entry.uncertainPart = next
                                 if (entry.web.readyEvaluate(MetaArchiveParts.clickScript(policy, files, next)) != "true") {
                                     entry.selectedPart = null
                                     return@withTimeoutOrNull MetaReadyResult.Failure("page")
@@ -306,7 +314,9 @@ internal object MetaReadyPickup {
                                 handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
                             }
                             onStatus("${current.progress()} · " +
-                                (entry.selectedPart?.let { "Waiting for file $it…" } ?: "Tap Download on the next file."))
+                                (entry.selectedPart?.let { "Waiting for file $it…" } ?: entry.uncertainPart?.let {
+                                    "Tap Download on file $it."
+                                } ?: "Tap Download on the next file."))
                         }
                         val link = entry.download.tryReceive().getOrNull()
                         if (link != null) {
@@ -322,6 +332,7 @@ internal object MetaReadyPickup {
                             if (current == null || current.completed.size == current.page.parts.size)
                                 return@withTimeoutOrNull MetaReadyResult.Imported
                             entry.selectedPart = null
+                            entry.uncertainPart = null
                             handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
                         }
                         if (visible && SystemClock.elapsedRealtime() >= handoffDeadline) {
@@ -346,6 +357,7 @@ internal object MetaReadyPickup {
     }
 
     private suspend fun import(entry: Pending, signal: ArchiveDownloadSignal): MetaReadyResult {
+        if (entry.invalidated) return MetaReadyResult.Failure("collection")
         val url = runCatching { URI(signal.url) }.getOrNull() ?: return MetaReadyResult.Failure("link_origin")
         if (!exportPolicy(entry.guide).allows(url.toString()) || url.rawFragment != null ||
             exportPolicy(entry.guide).acceptsSetup(url.toString())) return MetaReadyResult.Failure("link_origin")
