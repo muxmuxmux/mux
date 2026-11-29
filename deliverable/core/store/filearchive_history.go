@@ -10,24 +10,28 @@ import (
 const fileArchiveHistoryPrefix = "file_import/provider_archive/"
 
 type FileArchiveHistory struct {
-	Key           string `json:"key"`
-	State         string `json:"state,omitempty"`
-	Requested     string `json:"requested,omitempty"`
-	Ready         string `json:"ready,omitempty"`
-	Expires       string `json:"expires,omitempty"`
-	RangeStart    string `json:"range_start,omitempty"`
-	RangeEnd      string `json:"range_end,omitempty"`
-	ImportedAt    int64  `json:"imported_at,omitempty"`
-	ContentDigest string `json:"content_digest,omitempty"`
-	People        int    `json:"people"`
-	Messages      int    `json:"messages"`
-	Invitations   int    `json:"invitations"`
+	ManifestDigest string            `json:"manifest_digest,omitempty"`
+	PartCount      int               `json:"part_count,omitempty"`
+	CompletedParts int               `json:"completed_parts,omitempty"`
+	Parts          []FileArchivePart `json:"parts,omitempty"`
+	Key            string            `json:"key"`
+	State          string            `json:"state,omitempty"`
+	Requested      string            `json:"requested,omitempty"`
+	Ready          string            `json:"ready,omitempty"`
+	Expires        string            `json:"expires,omitempty"`
+	RangeStart     string            `json:"range_start,omitempty"`
+	RangeEnd       string            `json:"range_end,omitempty"`
+	ImportedAt     int64             `json:"imported_at,omitempty"`
+	ContentDigest  string            `json:"content_digest,omitempty"`
+	People         int               `json:"people"`
+	Messages       int               `json:"messages"`
+	Invitations    int               `json:"invitations"`
 }
 
 func (s *Store) FileArchiveHistory(ctx context.Context, owner string) ([]FileArchiveHistory, error) {
 	rows, err := s.queryer().QueryContext(ctx, `SELECT value FROM most_source_state
 		WHERE account_id=? AND key GLOB ?
-		ORDER BY CASE WHEN json_extract(value,'$.state') IN ('ready','pending')
+		ORDER BY CASE WHEN json_extract(value,'$.state') IN ('ready','pending','partial')
 		  AND COALESCE(json_extract(value,'$.imported_at'),0)=0 THEN 0 ELSE 1 END,
 		  COALESCE(json_extract(value,'$.imported_at'),0) DESC, key LIMIT 100`,
 		FileImportAccountID(owner), fileArchiveHistoryPrefix+"*")

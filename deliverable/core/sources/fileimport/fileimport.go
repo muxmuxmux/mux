@@ -191,6 +191,9 @@ func repairMojibake(s string) string {
 	return s
 }
 
+// ErrNoSupportedEntries distinguishes a valid ZIP without the requested directory from a malformed one.
+var ErrNoSupportedEntries = errors.New("This ZIP does not contain the requested directory file")
+
 // archive uses the ZIP directory to find only the entry the import needs. No entry is extracted
 // and all other ZIP data, including media and message history, is skipped.
 func archive(r io.ReaderAt, size int64, kind string) ([]Record, error) {
@@ -218,7 +221,7 @@ func archive(r io.ReaderAt, size int64, kind string) ([]Record, error) {
 		match = file
 	}
 	if match == nil {
-		return nil, errors.New("This ZIP does not contain the requested directory file")
+		return nil, ErrNoSupportedEntries
 	}
 	rc, err := match.Open()
 	if err != nil {
