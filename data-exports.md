@@ -141,9 +141,14 @@ A selected category has to match the saved scope. If Meta opens a broader scope 
 a narrower recurring setup needs review. A ready archive stays visible while Facebook asks for
 password confirmation. **Continue in Facebook** reopens that export in the provider browser,
 where the user can finish the check. The completed import is recorded after verification.
-Once a ready download is verified, **Continue import** handles the download in that same browser and
-shows the current phase. A provider password prompt stays visible for the user. After confirmation,
-Mux verifies the same account and archive again before continuing. The Android browser shows progress until the provider page appears. If loading fails or the page stays blank, setup
+The in-app browser keeps Mux guidance, status, and actions in a bottom bar while the
+provider page scrolls above it. The provider’s own **Download** starts an import on a verified
+ready card, including before choosing a Mux action, after an automatic attempt times out, and
+after password confirmation. **Continue import** can also start that same download. Mux verifies
+the authenticated account and the selected archive before reading the ZIP. A provider password
+prompt stays visible for the user. When the same verified account and archive return, the bottom
+bar clears the password guidance and waits for the download. The Android browser shows progress
+until the provider page appears. If loading fails or the page stays blank, setup
 offers **Open in browser** and **Try again**. The user can also open the provider page in their
 regular browser at any point, including on platforms without the in-app setup.
 
