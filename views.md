@@ -297,29 +297,29 @@ decides it with one rule and sends it with each account, so the hub's count and 
 always agree: every account counted here is red on the Accounts page, with its reason and its fix.
 The hub reads the accounts again whenever one changes, whenever Google Photos changes, every five
 minutes, and each time the hub shows again, such as back from Accounts.
-- **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
-  (see [Incognito](#incognito)). It is the word "Incognito" alone, after the app's incognito icon, a
-  figure's hat and glasses, with a check mark at the end while it is on. What the chosen mode does is
-  explained in Settings → Privacy & security, not in the menu. While it is on, the top bar shows a small
-  "Incognito" or "Manual" label.
+- **Incognito** in the hub overflow opens the Incognito list. The top bar shows **Incognito**
+  while the list is active. Tap that label or use the overflow to return to the normal list.
 
 ### Incognito
 
-The Incognito page is part of Settings → Privacy & security. It sets the receipt policy of
-[chat-networks.md](chat-networks.md#incognito):
+Long-press a chat in the hub and choose **Show in incognito**. **Hide from incognito** removes it
+from the Incognito list and turns off its Incognito behavior. The chat's menu offers the same
+action. For a row with several eligible native conversations, select the conversation to change.
 
-- **Read receipts:** **Normal**, **Incognito** (never send receipts or typing) or **Manual** (opening
-  a chat leaves it unread; **Mark as read** marks it read and sends the receipt). Each option says
-  what it does in one line.
-- **Send typing:** on or off. Off while Incognito is chosen.
-- **Per network:** each connected network has **Follow the setting**, **Normal**, **Incognito** or
-  **Manual**, with a note on what that network reveals anyway ("WhatsApp marks the chat read when you
-  send").
-- **Show the receipts banner in chats:** on by default.
-- **Fetch link previews:** off by default. When on, links without a preview from their network get
-  one fetched from the site, never in Incognito, Manual or Bitchat chats (see
-  [chat-networks.md](chat-networks.md#link-previews)). The switch says what it reveals: "The site
-  sees your IP address and that you got the link."
+Settings → Privacy & security → **Incognito** has three switches:
+
+- **Suppress read receipts:** keep read status local when opening an Incognito chat.
+- **Suppress typing indicators:** hide your typing from others in Incognito chats.
+- **Show “Send receipts now” bar:** put the receipt action above the composer when it applies.
+
+Opening a chat clears its unread count on this device. When an outgoing message is successfully
+posted, supported receipts for earlier messages in that same conversation still go out. See
+[chat-networks.md](chat-networks.md#incognito).
+
+The **Fetch link previews** switch is on Privacy & security under Links. It is off by default.
+When on, links without a preview from their network can get one from the site. The site sees your
+IP address and that you got the link. Incognito and Bitchat chats do not fetch previews (see
+[chat-networks.md](chat-networks.md#link-previews)).
 
 ### Channel rail
 
@@ -758,6 +758,7 @@ Long-pressing a hub row opens its menu:
 - **Archive**, or **Unarchive** on an archived row (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
 - **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
+- **Show in incognito** or **Hide from incognito** (see [Incognito](#incognito)).
 - **Mute** or **Unmute** applies to every chat conversation of the thread. **Mark unread** applies
   to the thread's most recent conversation. **Delete chat…** appears only when the thread has one
   conversation, and asks for confirmation first (see
@@ -1858,12 +1859,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - A message deleted for everyone shows "Message deleted" in italics in the bubble.
 - While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
   newest message, until they stop or the indicator times out.
-- In a chat whose receipt mode is Incognito or Manual, a banner shows above the composer (unless
-  the banner is switched off on the Incognito page): "Receipts off · Send read receipt" in Incognito,
-  and "Manual read · Mark as read" with the unread count in Manual. **Send read receipt** sends the
-  receipt for this chat now; **Mark as read** also clears the chat's unread count. While the receipt
-  goes out the button reads "Sending…"; then the banner says "Read receipt sent" and the button
-  reads "Sent" for a few seconds, or it shows "Read receipt not sent: <reason>" in the error color.
+- If receipts are suppressed and the Incognito bar is enabled, the composer offers
+  **Send receipts now**. The action applies to the eligible Incognito conversations in view.
+  While sending it reads "Sending…", and reports the result.
 
 ### Message actions
 
@@ -2098,11 +2096,10 @@ group, "You will leave the group." After a delete the view closes.
 
 ### Typing and read receipts
 
-- Opening a channel view marks the conversation read the way its receipt mode says (see
-  [chat-networks.md](chat-networks.md#incognito)): in Normal it is marked read and the receipt goes
-  out; in Incognito it is marked read on this device only; in Manual it stays unread until **Mark as
-  read**. The person view and merged groups follow each conversation's own mode.
-- The chat menu has **Read receipts here**: **Follow settings**, **Always send** or **Never send**.
+- Opening a conversation marks it read on this device. For a chat shown in Incognito, the three
+  [Incognito settings](#incognito) apply. In a merged view, each conversation's own selection
+  determines its behavior. Once an outgoing message has been posted, supported earlier receipts
+  go out on that conversation.
 - Small reader avatars sit at the bottom right below their message, including incoming messages
   with exact receipt targets. Readers at different messages appear at different points. An album
   shows receipts for its photos and videos together. A newer receipt moves the reader's avatar
@@ -2114,7 +2111,7 @@ group, "You will leave the group." After a delete the view closes.
   avatar. Reader pictures use the contact photo when available, then the network photo or initials.
 - Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
   seconds without typing or when the message is sent, when the typing switch is on and the chat's
-  mode is not Incognito.
+  Incognito settings allow it.
 
 ## Voice notes and translation
 
