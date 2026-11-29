@@ -423,6 +423,8 @@ internal object MetaMonthlyExports {
                 }
 
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                    if (request.isForMainFrame && request.method == "GET" &&
+                        MetaReadyPickup.httpPartFailure(view, request.url.toString(), error.statusCode) != null) return
                     if (request.isForMainFrame) {
                         failed = true
                         authenticationRejected = error.statusCode == 401
@@ -453,10 +455,10 @@ internal object MetaMonthlyExports {
                     if (page.url != web.url) continue
                     val ready = metaReadyArchive(guide, schedule.profileName, page)
                     if (ready != null && openSetups == 0 && currentMetaSession(guide)?.session == schedule.session) {
-                        if (ready.operationKey == schedule.importedReadyOperation) return@withTimeoutOrNull MetaProbe.Waiting
+                        if (ready.key != null && ready.key == schedule.importedReadyOperation) return@withTimeoutOrNull MetaProbe.Waiting
                         when (val outcome = MetaReadyPickup.start(web, schedule.owner, guide, schedule.profileName,
                             schedule.providerProfile, page, ready, schedule.lastRequested, { downloadDestinationRejected })) {
-                            MetaReadyResult.Imported -> storage.save(schedule.copy(importedReadyOperation = ready.operationKey))
+                            MetaReadyResult.Imported -> storage.save(schedule.copy(importedReadyOperation = ready.key.orEmpty()))
                             MetaReadyResult.Password, MetaReadyResult.Checkpoint -> {
                                 retainWeb = true
                                 val detail = if (outcome == MetaReadyResult.Checkpoint) "checkpoint" else ""

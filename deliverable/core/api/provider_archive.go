@@ -1,14 +1,17 @@
 package api
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,13 +22,17 @@ import (
 )
 
 type providerArchiveRequest struct {
-	AccountID   string `json:"account_id"`
-	ArchiveKey  string `json:"archive_key"`
-	KeepWaiting bool   `json:"keep_waiting"`
-	Incremental bool   `json:"incremental"`
-	URL         string `json:"url"`
-	Cookie      string `json:"cookie"`
-	UserAgent   string `json:"user_agent"`
+	CollectionKey  string `json:"collection_key"`
+	ManifestDigest string `json:"manifest_digest"`
+	PartIndex      int    `json:"part_index"`
+	PartCount      int    `json:"part_count"`
+	AccountID      string `json:"account_id"`
+	ArchiveKey     string `json:"archive_key"`
+	KeepWaiting    bool   `json:"keep_waiting"`
+	Incremental    bool   `json:"incremental"`
+	URL            string `json:"url"`
+	Cookie         string `json:"cookie"`
+	UserAgent      string `json:"user_agent"`
 }
 
 func metaExportProfileDigest(network, providerID string) string {
@@ -122,6 +129,24 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 			return map[string]string{"issue": "account"}, nil
 		}
 	}
+	if p.CollectionKey != "" {
+		if kind != fileimport.Facebook && kind != fileimport.Instagram {
+			return map[string]string{"issue": "archive"}, nil
+		}
+		collection, err := c.Store.MetaArchiveCollection(c.ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount)
+		if err != nil || p.PartIndex < 1 || p.PartIndex > collection.PartCount {
+			return map[string]string{"issue": "collection"}, nil
+		}
+	} else if p.ManifestDigest != "" || p.PartIndex != 0 || p.PartCount != 0 {
+		return map[string]string{"issue": "collection"}, nil
+	}
+	partFailure := func(issue string) map[string]string {
+		if p.CollectionKey != "" {
+			_ = c.Store.SetMetaArchivePartIssue(c.ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount, p.PartIndex, issue)
+			c.fileExportStatusChanged(p.AccountID)
+		}
+		return map[string]string{"issue": issue}
+	}
 	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
 	defer cancel()
 	archive, err := exports.OpenZipRanges(ctx, client, u.String(), header)
@@ -135,7 +160,7 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		case errors.Is(err, exports.ErrArchiveUnavailable):
 			issue = "unavailable"
 		}
-		return map[string]string{"issue": issue}, nil
+		return partFailure(issue), nil
 	}
 	switch kind {
 	case fileimport.LinkedIn:
@@ -143,6 +168,9 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 	case fileimport.Facebook, fileimport.Instagram:
 		var records []fileimport.Record
 		records, err = fileimport.Read(archive, kind)
+		if p.CollectionKey != "" && errors.Is(err, fileimport.ErrNoSupportedEntries) {
+			records, err = []fileimport.Record{}, nil
+		}
 		if err == nil {
 			entries, convertErr := fileimport.DirectoryEntries(kind, p.AccountID, records)
 			err = convertErr
@@ -150,29 +178,85 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 				content := sha256.New()
 				err = json.NewEncoder(content).Encode(records)
 				if err != nil {
-					return map[string]string{"issue": "archive"}, nil
+					return partFailure("archive"), nil
 				}
 				digest := hex.EncodeToString(content.Sum(nil))
+				if p.CollectionKey != "" {
+					digest, err = metaArchivePartDigest(archive, records)
+					if err != nil {
+						return partFailure("archive"), nil
+					}
+				}
 				key := p.ArchiveKey
 				if key == "" {
 					key = digest
 				}
 				_, changed, err := c.Store.ApplyReadyMetaArchive(ctx, p.AccountID, entries,
-					store.MetaArchiveReceipt{Key: key, ContentDigest: digest}, p.Incremental)
+					store.MetaArchiveReceipt{Key: key, ContentDigest: digest, CollectionKey: p.CollectionKey, ManifestDigest: p.ManifestDigest, PartIndex: p.PartIndex, PartCount: p.PartCount}, p.Incremental || p.CollectionKey != "")
 				if err != nil {
-					return map[string]string{"issue": "archive"}, nil
+					if errors.Is(err, store.ErrMetaArchiveCollection) {
+						return partFailure("collection"), nil
+					}
+					return partFailure("archive"), nil
 				}
 				if changed {
 					c.fileImportChanged(p.AccountID)
 				}
-				return map[string]string{"status": "imported", "archive_key": key}, nil
+				result := map[string]string{"status": "imported", "archive_key": key}
+				if p.CollectionKey != "" {
+					row, err := c.Store.MetaArchiveCollection(ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount)
+					if err != nil {
+						return map[string]string{"issue": "collection"}, nil
+					}
+					result["archive_key"] = p.CollectionKey
+					result["collection_state"] = row.State
+					result["completed_parts"] = strconv.Itoa(row.CompletedParts)
+					result["part_count"] = strconv.Itoa(row.PartCount)
+					result["part_state"] = row.Parts[p.PartIndex-1].State
+				}
+				return result, nil
 			}
 		}
 	default:
 		return nil, errors.New("Unsupported export account")
 	}
 	if err != nil {
-		return map[string]string{"issue": "archive"}, nil
+		return partFailure("archive"), nil
 	}
 	return map[string]string{"status": "imported"}, nil
+}
+
+// Hash bounded central-directory metadata and parsed supported data without reading media bodies.
+func metaArchivePartDigest(file interface {
+	io.ReadSeeker
+	io.ReaderAt
+}, records []fileimport.Record) (string, error) {
+	size, err := file.Seek(0, io.SeekEnd)
+	if err != nil {
+		return "", err
+	}
+	z, err := zip.NewReader(file, size)
+	if err != nil {
+		return "", err
+	}
+	type entry struct {
+		Name                     string
+		CRC                      uint32
+		Compressed, Uncompressed uint64
+		Method                   uint16
+	}
+	rows := make([]entry, 0, len(z.File))
+	for _, f := range z.File {
+		rows = append(rows, entry{f.Name, f.CRC32, f.CompressedSize64, f.UncompressedSize64, f.Method})
+	}
+	slices.SortFunc(rows, func(a, b entry) int { return strings.Compare(a.Name, b.Name) })
+	h := sha256.New()
+	encoder := json.NewEncoder(h)
+	if err = encoder.Encode(rows); err != nil {
+		return "", err
+	}
+	if err = encoder.Encode(records); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

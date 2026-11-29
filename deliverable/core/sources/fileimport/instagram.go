@@ -87,7 +87,7 @@ func readInstagramArchive(z *zip.Reader) ([]Record, error) {
 		}
 	}
 	if len(seen) == 0 {
-		return nil, errors.New("This ZIP does not contain Instagram followers or following JSON")
+		return nil, ErrNoSupportedEntries
 	}
 	result := make([]Record, 0, len(handles))
 	for _, handle := range handles {
