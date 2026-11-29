@@ -184,6 +184,15 @@ func TestCalendarDeliveryEstimatesUseCurrentScopedTrackingEvidence(t *testing.T)
 	if _, exists := browse(workProfile.ID, third, fourth)[updated]; exists {
 		t.Fatal("previous parcel date still listed")
 	}
+	if historical := browse(workProfile.ID, time.Unix(-86_400, 0), time.Unix(0, 0)); len(historical) != 0 {
+		t.Fatal("historical day with an epoch boundary acquired future estimates")
+	}
+	if err := c.Store.DeleteItemForMe(ctx, "home-order"); err != nil {
+		t.Fatal(err)
+	}
+	if removed := browse(store.GlobalProfile, third, fourth); len(removed) != 0 {
+		t.Fatal("locally removed source still contributed an estimate")
+	}
 	detailArgs, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "zone": "UTC", "conversation_id": updated})
 	if got, ok, err := c.handleCalendar("calendar.delivery_estimate", detailArgs); !ok || err != nil || got != nil {
 		t.Fatalf("profile leaked a shipment through detail route: %v %v %v", got, ok, err)

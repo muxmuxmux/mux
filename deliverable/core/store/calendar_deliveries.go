@@ -119,7 +119,7 @@ func (s *Store) CalendarDeliveryEstimates(ctx context.Context, profileID string,
 			continue
 		}
 		start, end, allDay := trk.DeliveryEstimate(details, recordedZone, displayZone)
-		if start <= 0 || end <= now.UnixMilli() || to != 0 && (start >= to || end <= from) {
+		if start <= 0 || end <= now.UnixMilli() || from != to && (start >= to || end <= from) {
 			continue
 		}
 		label, _ := trk.StatusOf(&details)
@@ -163,6 +163,10 @@ func (s *Store) calendarDeliveryRows(ctx context.Context, accounts map[string]bo
 		JOIN most_conversation c ON c.id = t.conversation_id
 		JOIN most_tracking_source f ON f.tracking_id = t.id AND f.authenticated = 1
 		LEFT JOIN most_item i ON i.native_id = f.item_native_id AND i.kind IN ('email', 'message')
+			AND i.relation_type = ''
+			AND NOT EXISTS (SELECT 1 FROM most_item r WHERE r.relates_to = i.native_id
+				AND r.conversation_id = i.conversation_id AND r.relation_type = 'redaction'
+				AND r.send_status IN ('', 'sent', 'delivered', 'read'))
 		LEFT JOIN most_conversation ic ON ic.id = i.conversation_id AND ic.account_id = i.account_id
 		LEFT JOIN most_account a ON a.id = ic.account_id
 		WHERE t.kind IN ('delivery', 'order')
@@ -202,7 +206,6 @@ func (s *Store) calendarDeliveryRows(ctx context.Context, accounts map[string]bo
 				row.mixedSources = true
 				continue
 			}
-			row.visibleSource = true
 			source = &CalendarDeliverySource{ItemID: itemID, ConversationID: thread.ID, Title: thread.Title, Network: thread.Network}
 		} else if !(method == "service" || method == trk.MethodUser && nativeID == trk.MarkedDeliveredSource) {
 			row.mixedSources = true
@@ -210,6 +213,7 @@ func (s *Store) calendarDeliveryRows(ctx context.Context, accounts map[string]bo
 		}
 		var finding trk.Finding
 		if json.Unmarshal([]byte(payload), &finding) == nil && finding.Kind == row.kind {
+			row.visibleSource = row.visibleSource || source != nil
 			row.findings = append(row.findings, calendarDeliveryFinding{value: trk.Evidence{TS: ts, Finding: finding},
 				source: source})
 		}
