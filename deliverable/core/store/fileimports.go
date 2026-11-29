@@ -18,13 +18,15 @@ func FileImportAccountID(owner string) string { return "file-import/" + owner }
 
 // FileImportStatus describes the last complete import owned by one account.
 type FileImportStatus struct {
-	People      int                   `json:"people"`
-	Messages    int                   `json:"messages,omitempty"`
-	Invitations int                   `json:"invitations,omitempty"`
-	At          int64                 `json:"at"`
-	ExportState FileExportState       `json:"export_state,omitempty"`
-	ExportIssue FileExportState       `json:"export_issue,omitempty"`
-	FolderIssue FileExportFolderIssue `json:"folder_issue,omitempty"`
+	People           int                   `json:"people"`
+	Messages         int                   `json:"messages,omitempty"`
+	Invitations      int                   `json:"invitations,omitempty"`
+	At               int64                 `json:"at"`
+	ExportState      FileExportState       `json:"export_state,omitempty"`
+	ExportIssue      FileExportState       `json:"export_issue,omitempty"`
+	ExportDetail     string                `json:"export_detail,omitempty"`
+	ExportArchiveKey string                `json:"export_archive_key,omitempty"`
+	FolderIssue      FileExportFolderIssue `json:"folder_issue,omitempty"`
 }
 
 func (s *Store) FileImportStatus(ctx context.Context, id string) (FileImportStatus, error) {
@@ -55,7 +57,7 @@ func writeFileImportStatus(ctx context.Context, tx *sql.Tx, id string, status Fi
 // ReplaceFileImport swaps one owner's complete file import in a single transaction. File import
 // identities belong to that owner alone, so the export can replace their names, keys and extras.
 func (s *Store) ReplaceFileImport(ctx context.Context, owner string, entries []DirectoryEntry) (FileImportStatus, error) {
-	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, false)
+	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, nil, false)
 	return status, err
 }
 
@@ -64,13 +66,23 @@ func (s *Store) MergeMetaFileImport(ctx context.Context, owner string, entries [
 	if entries == nil {
 		return FileImportStatus{}, errors.New("Select a parsed monthly archive")
 	}
-	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, true)
+	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, nil, true)
 	return status, err
+}
+
+type MetaArchiveReceipt struct{ Key, ContentDigest string }
+
+func (s *Store) ApplyReadyMetaArchive(ctx context.Context, owner string, entries []DirectoryEntry, receipt MetaArchiveReceipt,
+	incremental bool) (FileImportStatus, bool, error) {
+	if entries == nil || !validLinkedInDigest(receipt.Key) || !validLinkedInDigest(receipt.ContentDigest) {
+		return FileImportStatus{}, false, errors.New("Select a verified Meta archive")
+	}
+	return s.applyFileImport(ctx, owner, entries, nil, nil, nil, &receipt, incremental)
 }
 
 func (s *Store) applyFileImport(ctx context.Context, owner string, entries []DirectoryEntry,
 	history map[string][]LinkedInArchiveEntry, matches map[string]int64, receipt *LinkedInArchiveReceipt,
-	incremental bool) (FileImportStatus, bool, error) {
+	metaReceipt *MetaArchiveReceipt, incremental bool) (FileImportStatus, bool, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return FileImportStatus{}, false, err
@@ -101,6 +113,25 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		}
 	}
 	incoming := entries
+	if metaReceipt != nil {
+		if (network != "messenger" && network != "instagram") || status.ExportState == "" {
+			return FileImportStatus{}, false, errors.New("Accept this Meta export setup first")
+		}
+		previous, err := archiveHistoryRow(ctx, tx, id, metaReceipt.Key)
+		if err != nil {
+			return FileImportStatus{}, false, err
+		}
+		if previous.ImportedAt > 0 {
+			if previous.ContentDigest != metaReceipt.ContentDigest {
+				return FileImportStatus{}, false, errors.New("The verified provider archive content changed")
+			}
+			status.ExportState, status.ExportIssue, status.ExportDetail, status.ExportArchiveKey = FileExportComplete, "", "", ""
+			if err = writeFileImportStatus(ctx, tx, id, status); err != nil {
+				return FileImportStatus{}, false, err
+			}
+			return status, true, tx.Commit()
+		}
+	}
 	if incremental {
 		if (network != "messenger" && network != "instagram") || status.ExportState == "" {
 			return FileImportStatus{}, false, errors.New("Accept export setup for this Facebook or Instagram account first")
@@ -125,6 +156,8 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 			was := status
 			if receipt.ArchiveKey != "" && !receipt.KeepWaiting && status.ExportState != "" {
 				status.ExportState, status.ExportIssue = FileExportComplete, ""
+				status.ExportDetail = ""
+				status.ExportArchiveKey = ""
 				if status != was {
 					if err = writeFileImportStatus(ctx, tx, id, status); err != nil {
 						return FileImportStatus{}, false, err
@@ -202,11 +235,19 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		status.At = now()
 		if receipt != nil || status.ExportIssue != FileExportSignIn {
 			status.ExportIssue = ""
+			status.ExportDetail = ""
+			status.ExportArchiveKey = ""
 		}
 		if status.ExportState != "" && (receipt == nil || !receipt.KeepWaiting) {
 			status.ExportState = FileExportComplete
 		}
 		err = writeFileImportStatus(ctx, tx, id, status)
+		if err == nil && receipt != nil {
+			err = recordFileArchiveImport(ctx, tx, id, receipt.ArchiveKey, receipt.ContentHash, status)
+		}
+		if err == nil && metaReceipt != nil {
+			err = recordFileArchiveImport(ctx, tx, id, metaReceipt.Key, metaReceipt.ContentDigest, status)
+		}
 	}
 	if err != nil {
 		return FileImportStatus{}, false, err
@@ -242,7 +283,7 @@ func mergeInstagramFileRelations(ctx context.Context, tx *sql.Tx, owner string, 
 
 func deleteFileImportState(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM most_source_state WHERE account_id = ?
-		AND (key = 'file_import' OR key GLOB ?)`, id, linkedInReceiptPrefix+"*")
+		AND (key = 'file_import' OR key GLOB ? OR key GLOB ?)`, id, linkedInReceiptPrefix+"*", fileArchiveHistoryPrefix+"*")
 	return err
 }
 

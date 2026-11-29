@@ -1,9 +1,15 @@
 # Account data exports
 
-**Settings → Accounts** shows supported exports beneath the exact LinkedIn, Messenger or
-Instagram account. The indented row opens optional browser setup, file import, progress, errors
-and **Forget**. An import sign-in problem stays in the import. Earlier standalone imports have
-their own rows.
+**Settings → Accounts** shows exports beneath the exact LinkedIn, Messenger or Instagram
+account. The import opens the provider in Mux on first use. After the correct provider account
+is confirmed, **Check status** reconciles the provider's visible exports with the account's
+import history. A ready archive can import automatically. A pending archive waits and a
+recent successful import remains visible after its link expires. Only timestamps and date
+ranges shown by the provider appear as provider dates. Import times and totals come from the
+last verified local import. When the provider offers a new request and there is no ready or
+pending archive, the user can review requesting a new export in the provider's page.
+Sign-in and download problems stay with the account. Earlier standalone imports and recovery
+controls remain available separately from the normal flow.
 
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
 can save a portable mux archive or manage the device’s settings **Export folder**.
@@ -99,8 +105,8 @@ Google Photos Takeout signs in through its in-app browser, confirms the account,
 export after it verifies each selection. Its export schedule and download flow are described in
 [Google Photos](google-photos.md#setup).
 
-**Start browser setup** opens the selected account's LinkedIn or Meta export settings. On Android,
-the in-app browser keeps the provider page visible below a compact toolbar. **Options** opens the
+On Android, opening a new LinkedIn or Meta import shows the selected provider's sign-in page.
+The in-app browser keeps the provider page visible below a compact toolbar. **Options** opens the
 setup guide or regular browser. After sign-in, mux can open **Export your information** when that
 entry is uniquely visible on the expected Meta **Your information and permissions** page and
 there is no dialog already open. The toolbar reports when the browser is waiting for sign-in.
@@ -122,8 +128,9 @@ attempt before submission and advances the date only after it verifies the provi
 If the session expires or the account changes, setup asks the user to sign in again. If the
 provider cannot verify the range or receipt, the account shows that the export needs attention.
 A selected category has to match the saved scope. If Meta opens a broader scope by default,
-a narrower recurring setup needs review. When the archive is ready, open the provider's Download
-flow and complete any password check there, then choose the appropriate archive type in mux.
+a narrower recurring setup needs review. A ready archive stays visible while Facebook asks for
+password confirmation. **Continue in Facebook** reopens that export in the provider browser,
+where the user can finish the check. The completed import is recorded after verification.
 The Android browser shows progress until the provider page appears. If loading fails or the page stays blank, setup
 offers **Open in browser** and **Try again**. The user can also open the provider page in their
 regular browser at any point, including on platforms without the in-app setup.
@@ -136,11 +143,13 @@ archive once when the latest verified request is older than the provider's downl
 The browser verifies the exact request control, its dated archive summary, and the account again
 before applying the request. A changed or unrecognized page stays available for manual setup.
 After the user accepts the deferred download, mux checks the verified LinkedIn session for the
-selected account even after the setup page closes. It downloads a ready archive only through a
-same-origin HTTPS link triggered by that archive's verified control. It skips a request and category
-set already imported for that account, and saves that receipt only after a successful import. If
-the session changes or LinkedIn cannot provide a verified download, the user can continue in the
-browser and use **Choose file**.
+selected account even after the setup page closes. The same setup can pick up a larger ready archive
+after importing a first archive and retry transient download failures. It skips a request and category
+set already imported for that account. The ready-only check can download an existing archive when
+its dated summary and download control are verified. It cannot submit a request. Import first tries
+to read the required ZIP entries directly. A complete private copy is possible only within the
+download limit and available device space. The receipt is saved only after successful import.
+The import shows whether the session, provider page, download, or archive needs attention.
 
 LinkedIn's larger archive includes Connections. In Facebook Accounts Center choose the Facebook
 profile, a device export in JSON, and Friends if offered. For Instagram choose the Instagram profile
@@ -157,9 +166,9 @@ archive can replace the previous imported directory only after the provider pars
 For a Meta monthly archive, use **Choose monthly archive**. It adds entries to the account's
 existing import and preserves people and relationships absent from the smaller date range. Mux
 skips files already checked and copies older than the last successful import. A separate folder is
-required for each account. **Choose file**, at the top of the import panel, imports a file
-immediately. **Check folder** shows whether a new export was found and retries a previously unreadable
-export. **Stop watching** stops future folder imports. **Forget** stops the watcher as well.
+required for each account. **Import options** exposes the file picker, watched folder controls,
+and **Forget**. **Check folder** shows whether a new export was found and retries a previously
+unreadable export. **Stop watching** stops future folder imports. **Forget** stops the watcher as well.
 
 The [export survey](plan/data-exports.md#2-what-each-provider-exports) records potential sources
 and their verification gaps.

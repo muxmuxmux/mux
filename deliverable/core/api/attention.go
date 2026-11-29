@@ -180,6 +180,8 @@ func (c *Core) attend(ctx context.Context, st *store.Store, views []*AccountView
 			switch {
 			case e.Issue == store.FileExportSignIn:
 				v.Attention = &Attention{Reason: "export_sign_in", Text: "Sign in to continue the import", Fix: "account_export"}
+			case e.Issue == store.FileExportReauthRequired:
+				v.Attention = &Attention{Reason: "export_confirmation", Text: "Continue with the provider to confirm the download", Fix: "account_export"}
 			case e.Issue == store.FileExportError:
 				v.Attention = &Attention{Reason: "export_error", Text: "Export import needs attention", Fix: "account_export"}
 			case e.FolderIssue == store.FileExportFolderAccess:

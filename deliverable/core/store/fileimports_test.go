@@ -192,3 +192,75 @@ func TestLinkedInArchiveReceiptAndExportConsent(t *testing.T) {
 		t.Fatalf("consent after forget: %+v %v", res, err)
 	}
 }
+
+func TestMetaReadyImportBindsChallengeAndReceiptToTheSameAccount(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t)
+	const owner, other = "messenger:fixture-one", "messenger:fixture-two"
+	for _, id := range []string{owner, other} {
+		if err := s.UpsertAccount(ctx, &Account{ID: id, Network: "messenger", Kind: "chat"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := strings.Repeat("a", 64)
+	receipt := MetaArchiveReceipt{Key: key, ContentDigest: strings.Repeat("b", 64)}
+	entries := []DirectoryEntry{{Network: FacebookExportNetwork, NativeID: "fixture-alice", Relation: "friend", Name: "Alice Example"}}
+	if _, _, err := s.ApplyReadyMetaArchive(ctx, other, entries, receipt, true); err == nil {
+		t.Fatal("imported a ready archive without that account’s consent")
+	}
+	if _, err := s.AcceptFileExport(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	observation := FileArchiveHistory{Key: key, State: "ready", Requested: "2026-02-28"}
+	if err := s.ObserveFileArchive(ctx, owner, observation); err != nil {
+		t.Fatal(err)
+	}
+	held, err := s.SetFileExportProgress(ctx, owner, FileExportReauthRequired, key, "")
+	if err != nil || held.ExportIssue != FileExportReauthRequired || held.ExportArchiveKey != key || held.At != 0 {
+		t.Fatalf("hold: %+v, %v", held, err)
+	}
+	imported, changed, err := s.ApplyReadyMetaArchive(ctx, owner, entries, receipt, true)
+	if err != nil || !changed || imported.At == 0 || imported.People != 1 || imported.ExportIssue != "" || imported.ExportArchiveKey != "" {
+		t.Fatalf("import: %+v, changed=%v, %v", imported, changed, err)
+	}
+	observation.State = "unavailable"
+	if err = s.ObserveFileArchive(ctx, owner, observation); err != nil {
+		t.Fatal(err)
+	}
+	history, err := s.FileArchiveHistory(ctx, owner)
+	if err != nil || len(history) != 1 || history[0].State != "unavailable" ||
+		history[0].ImportedAt != imported.At || history[0].ContentDigest != receipt.ContentDigest {
+		t.Fatalf("verified import lost when download became unavailable: %+v, %v", history, err)
+	}
+	if replay, _, err := s.ApplyReadyMetaArchive(ctx, owner, entries, receipt, true); err != nil || replay.At != imported.At {
+		t.Fatalf("replayed receipt changed import time: %+v, %v", replay, err)
+	}
+	if otherHistory, err := s.FileArchiveHistory(ctx, other); err != nil || len(otherHistory) != 0 {
+		t.Fatal("archive history crossed accounts")
+	}
+}
+
+func TestFileExportConnectionDoesNotClaimARequestWasSubmitted(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t)
+	const owner = "linkedin:fixture"
+	if err := s.UpsertAccount(ctx, &Account{ID: owner, Network: "linkedin", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	connected, err := s.ConnectFileExport(ctx, owner)
+	if err != nil || connected.ExportState != FileExportConnected || connected.At != 0 {
+		t.Fatalf("connected: %+v, %v", connected, err)
+	}
+	pickups, err := s.LinkedInExportPickups(ctx)
+	if err != nil || len(pickups) != 1 || pickups[0].Waiting || pickups[0].Completed {
+		t.Fatalf("ready-only eligibility: %+v, %v", pickups, err)
+	}
+	waiting, err := s.AcceptFileExport(ctx, owner)
+	if err != nil || waiting.ExportState != FileExportWaiting {
+		t.Fatalf("waiting for a verified request: %+v, %v", waiting, err)
+	}
+	again, err := s.ConnectFileExport(ctx, owner)
+	if err != nil || again != waiting {
+		t.Fatalf("connecting again lost existing pending state: %+v, %v", again, err)
+	}
+}

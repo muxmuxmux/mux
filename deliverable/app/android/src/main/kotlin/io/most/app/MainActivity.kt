@@ -261,8 +261,12 @@ class MainActivity : ComponentActivity() {
             io.most.shared.AccountExportBrowserHook.open = { guide, accountId, accountName ->
                 AccountExportBrowserActivity.open(this, guide, accountId, accountName)
             }
+            io.most.shared.AccountExportBrowserHook.check = { guide, accountId ->
+                checkProviderArchive(applicationContext, guide, accountId)
+            }
             io.most.shared.AccountExportBrowserHook.forgetSetup = { guide, accountId ->
-                if (guide != io.most.shared.AccountExportGuide.LinkedIn) MetaMonthlyExports.forget(applicationContext, accountId, guide)
+                if (guide == io.most.shared.AccountExportGuide.LinkedIn) LinkedInDeferredExports.forget(applicationContext, accountId)
+                else MetaMonthlyExports.forget(applicationContext, accountId, guide)
             }
             GooglePhotos.start(this)
             GooglePhotos.matchDaily(this)

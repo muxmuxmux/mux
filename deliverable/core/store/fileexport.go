@@ -10,10 +10,13 @@ import (
 type FileExportState string
 
 const (
-	FileExportWaiting  FileExportState = "waiting"
-	FileExportComplete FileExportState = "complete"
-	FileExportSignIn   FileExportState = "sign_in"
-	FileExportError    FileExportState = "error"
+	FileExportWaiting        FileExportState = "waiting"
+	FileExportConnected      FileExportState = "connected"
+	FileExportComplete       FileExportState = "complete"
+	FileExportSignIn         FileExportState = "sign_in"
+	FileExportError          FileExportState = "error"
+	FileExportReading        FileExportState = "reading"
+	FileExportReauthRequired FileExportState = "reauth_required"
 )
 
 type FileExportFolderIssue string
@@ -33,20 +36,33 @@ type FileExportAccount struct {
 
 // AcceptFileExport saves the user's final acceptance for the exact connected account.
 func (s *Store) AcceptFileExport(ctx context.Context, owner string) (FileImportStatus, error) {
-	return s.setFileExportState(ctx, owner, FileExportWaiting, "", true)
+	return s.setFileExportState(ctx, owner, FileExportWaiting, "", "", true)
+}
+
+func (s *Store) ConnectFileExport(ctx context.Context, owner string) (FileImportStatus, error) {
+	return s.setFileExportState(ctx, owner, FileExportConnected, "", "", true)
 }
 
 // SetFileExportState records progress or a recovery issue without accepting a setup.
 func (s *Store) SetFileExportState(ctx context.Context, owner string, state FileExportState, archiveKey string) (FileImportStatus, error) {
+	return s.SetFileExportProgress(ctx, owner, state, archiveKey, "")
+}
+
+func (s *Store) SetFileExportProgress(ctx context.Context, owner string, state FileExportState, archiveKey, detail string) (FileImportStatus, error) {
+	switch detail {
+	case "", "reading", "page", "link", "download", "ranges", "archive", "storage", "expired", "unavailable", "account", "checkpoint":
+	default:
+		return FileImportStatus{}, errors.New("Invalid export detail")
+	}
 	switch state {
-	case FileExportWaiting, FileExportSignIn, FileExportError, FileExportComplete:
-		return s.setFileExportState(ctx, owner, state, archiveKey, false)
+	case FileExportWaiting, FileExportSignIn, FileExportError, FileExportComplete, FileExportReading, FileExportReauthRequired:
+		return s.setFileExportState(ctx, owner, state, archiveKey, detail, false)
 	default:
 		return FileImportStatus{}, errors.New("Invalid export state")
 	}
 }
 
-func (s *Store) setFileExportState(ctx context.Context, owner string, state FileExportState, archiveKey string, accept bool) (FileImportStatus, error) {
+func (s *Store) setFileExportState(ctx context.Context, owner string, state FileExportState, archiveKey, detail string, accept bool) (FileImportStatus, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return FileImportStatus{}, err
@@ -62,9 +78,29 @@ func (s *Store) setFileExportState(ctx context.Context, owner string, state File
 		return FileImportStatus{}, err
 	}
 	previous := status
+	status.ExportDetail = detail
+	status.ExportArchiveKey = ""
 	switch state {
+	case FileExportConnected:
+		if !accept || status.ExportState != "" {
+			return previous, nil
+		}
+		status.ExportState, status.ExportIssue = state, ""
 	case FileExportSignIn, FileExportError:
 		status.ExportIssue = state
+	case FileExportReauthRequired:
+		if status.ExportState == "" || !validLinkedInDigest(archiveKey) {
+			return FileImportStatus{}, errors.New("Select the verified ready export first")
+		}
+		status.ExportIssue, status.ExportArchiveKey = state, archiveKey
+	case FileExportReading:
+		if status.ExportState == "" || detail != "reading" {
+			return FileImportStatus{}, errors.New("Accept export setup for this account first")
+		}
+		status.ExportIssue = ""
+		if validLinkedInDigest(archiveKey) {
+			status.ExportArchiveKey = archiveKey
+		}
 	default:
 		if !accept && status.ExportState == "" {
 			return FileImportStatus{}, errors.New("Accept export setup for this account first")
@@ -89,6 +125,35 @@ func (s *Store) setFileExportState(ctx context.Context, owner string, state File
 		}
 	}
 	return status, tx.Commit()
+}
+
+type LinkedInExportPickup struct {
+	AccountID string `json:"account_id"`
+	Waiting   bool   `json:"waiting"`
+	Completed bool   `json:"completed"`
+}
+
+// LinkedInExportPickups includes an accepted setup even when its first export
+// finished or a previous attempt reported an issue.
+func (s *Store) LinkedInExportPickups(ctx context.Context) ([]LinkedInExportPickup, error) {
+	rows, err := s.queryer().QueryContext(ctx, `SELECT a.id, json_extract(f.value, '$.export_state') = 'waiting',
+			json_extract(f.value, '$.export_state') = 'complete'
+		FROM most_account a JOIN most_source_state f ON f.account_id = 'file-import/' || a.id
+		WHERE a.network = 'linkedin' AND f.key = 'file_import'
+		  AND json_extract(f.value, '$.export_state') IN ('connected','waiting', 'complete') ORDER BY a.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LinkedInExportPickup{}
+	for rows.Next() {
+		var pickup LinkedInExportPickup
+		if err = rows.Scan(&pickup.AccountID, &pickup.Waiting, &pickup.Completed); err != nil {
+			return nil, err
+		}
+		out = append(out, pickup)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) SetFileExportFolderIssue(ctx context.Context, owner string, issue FileExportFolderIssue) (FileImportStatus, bool, error) {
@@ -137,6 +202,7 @@ func (s *Store) ActiveFileExports(ctx context.Context) ([]FileExportAccount, err
 		FROM most_account a JOIN most_source_state f ON f.account_id = 'file-import/' || a.id
 		WHERE a.network IN ('linkedin', 'messenger', 'instagram') AND f.key = 'file_import'
 		AND (json_extract(f.value, '$.export_state') = ? OR json_extract(f.value, '$.export_issue') IN (?, ?)
+			OR json_extract(f.value, '$.export_issue') = 'reauth_required'
 			OR json_extract(f.value, '$.folder_issue') IN (?, ?))
 		ORDER BY a.id`,
 		FileExportWaiting, FileExportSignIn, FileExportError, FileExportFolderUnreadable, FileExportFolderAccess)

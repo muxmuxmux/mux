@@ -58,7 +58,7 @@ func LinkedInProfileSlug(raw string) string {
 
 func (s *Store) ReplaceLinkedInArchive(ctx context.Context, owner string, entries []DirectoryEntry,
 	history map[string][]LinkedInArchiveEntry, matches map[string]int64, receipt LinkedInArchiveReceipt) (FileImportStatus, bool, error) {
-	return s.applyFileImport(ctx, owner, entries, history, matches, &receipt, false)
+	return s.applyFileImport(ctx, owner, entries, history, matches, &receipt, nil, false)
 }
 
 func replaceLinkedInHistory(ctx context.Context, tx *sql.Tx, owner string, sections map[string][]LinkedInArchiveEntry, matches map[string]int64) error {
