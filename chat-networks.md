@@ -265,7 +265,8 @@ The scope of a read and the message it points to stay with that conversation and
 
 With receipts suppressed, a local read records the covered incoming message on this device.
 **Send receipts now** explicitly sends the latest covered receipt for the open chat. Switching
-Incognito or its options does not flush previously withheld receipts. A confirmed outgoing post
+Incognito or its options does not flush previously withheld receipts. Typing resumes with the
+next composer edit after suppression ends. A confirmed outgoing post
 from Mux sends a receipt through the same account for incoming messages that were present before
 the post in that conversation, including in Incognito. Failed or pending sends, reactions, edits,
 deletions, drafts and scheduled posts waiting to send cannot trigger that receipt. A repeated
