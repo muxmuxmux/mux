@@ -309,7 +309,7 @@ internal fun CalendarParticipants(api: Api, organizer: String, details: Calendar
     val scope = rememberCoroutineScope()
     val currentEmails by rememberUpdatedState(emails)
     val screenActive by rememberUpdatedState(LocalScreenActive.current)
-    var opening by remember(activeProfile, people) { mutableStateOf(false) }
+    var opening by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
