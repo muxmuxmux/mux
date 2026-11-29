@@ -145,7 +145,9 @@ The provider page scrolls above a high-contrast bottom bar for Mux guidance and 
 The bar keeps the same height for loading, waiting, errors, and available actions. When
 the keyboard opens, the bar moves above it and the provider page can still scroll. The provider’s own **Download** starts an import on a verified
 ready card, including before choosing a Mux action, after an automatic attempt times out, and
-after password confirmation. **Continue import** can also start that same download. Mux verifies
+after password confirmation. **Continue import** can also start that same download. When the
+provider does not hand off a file, the bar directs the user to the provider’s **Download** on the
+existing ready card and keeps watching for it. Mux verifies
 the authenticated account and the selected archive before reading the ZIP. A provider password
 prompt stays visible for the user. When the same verified account and archive return, the bottom
 bar clears the password guidance and waits for the download. The bar shows progress until the

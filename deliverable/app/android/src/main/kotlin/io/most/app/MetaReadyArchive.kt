@@ -180,7 +180,16 @@ internal object MetaReadyPickup {
                     if (session != null && session.profile != entry.profile) {
                         return@withTimeoutOrNull MetaReadyResult.Failure("sign_in")
                     }
-                    val challenge = metaReadyChallenge(entry.web, entry.guide)
+                    var challenge = metaReadyChallenge(entry.web, entry.guide)
+                    val ready = if (confirming && challenge != "password" && challenge != "checkpoint") {
+                        val page = decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy)))
+                        page?.let { metaReadyArchive(entry.guide, entry.name, it) }
+                    } else null
+                    // A provider can retain its checkpoint URL after returning to the ready screen.
+                    // An active password form still takes priority over the ready card behind it.
+                    if (challenge == "checkpoint_route") {
+                        challenge = if (ready?.operationKey == entry.evidence.operationKey) "" else "checkpoint"
+                    }
                     if (challenge.isNotEmpty()) {
                         if (!visible) return@withTimeoutOrNull if (challenge == "password")
                             MetaReadyResult.Password else MetaReadyResult.Checkpoint
@@ -197,8 +206,6 @@ internal object MetaReadyPickup {
                     } else if (confirming) {
                         if (!verifyingReturn) onStatus("Verifying the provider account and ready archive…")
                         verifyingReturn = true
-                        val page = decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy)))
-                        val ready = page?.let { metaReadyArchive(entry.guide, entry.name, it) }
                         when (metaReadyPage(entry.evidence, entry.profile, session?.profile, ready, challenge,
                             returnedFromChallenge = true)) {
                             MetaReadyPage.ChangedArchive -> return@withTimeoutOrNull MetaReadyResult.Failure("page")
@@ -262,13 +269,28 @@ private suspend fun metaReadyChallenge(web: WebView, guide: AccountExportGuide):
     // value, copy a field, or submit the provider's authentication form.
     val raw = web.readyEvaluate("""(function(){
       var path=location.pathname, t=(document.body?.innerText||'').toLowerCase();
-      var password=Array.from(document.querySelectorAll('input[type=password]')).some(function(e){
-        var r=e.getBoundingClientRect(), css=getComputedStyle(e);
-        return r.width>0&&r.height>0&&!e.disabled&&css.visibility==='visible'&&css.opacity!=='0'&&
-          !e.closest('[inert],[aria-hidden=true]');
-      });
+      function visibleField(e){
+        if(e.disabled||e.closest('[inert],[aria-hidden=true]'))return false;
+        if(typeof e.checkVisibility==='function'&&
+           !e.checkVisibility({opacityProperty:true,visibilityProperty:true,contentVisibilityAuto:true}))return false;
+        var r=e.getBoundingClientRect();if(!r.width||!r.height)return false;
+        for(var p=e;p&&p!==document.documentElement;p=p.parentElement){
+          var css=getComputedStyle(p);
+          if(css.visibility!=='visible'||Number(css.opacity)===0||css.contentVisibility==='hidden')return false;
+          if(p===e)continue;
+          var clip=p.getBoundingClientRect();
+          if(['hidden','clip'].includes(css.overflowX)&&(r.right<=clip.left||r.left>=clip.right))return false;
+          if(['hidden','clip'].includes(css.overflowY)&&(r.bottom<=clip.top||r.top>=clip.bottom))return false;
+        }
+        return true;
+      }
+      var password=Array.from(document.querySelectorAll('input[type=password]')).some(visibleField);
       if(password&&(t.includes('password')||/reauth|checkpoint|login/.test(path)))return 'password';
-      if(/checkpoint|challenge/.test(path)||t.includes('security check'))return 'checkpoint';
+      var checkpoint=Array.from(document.querySelectorAll('h1,h2,[role=heading]')).some(function(e){
+        return visibleField(e)&&/^security check(?: required)?$/i.test(e.innerText.trim());
+      });
+      if(checkpoint)return 'checkpoint';
+      if(/checkpoint|challenge/.test(path))return 'checkpoint_route';
       return '';
     })()""")
     return raw.trim('"')
