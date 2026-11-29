@@ -214,6 +214,23 @@ func TestIKEANoticePersistsItsDeliveryWindowOnTheOrder(t *testing.T) {
 	if len(orders) != 1 || len(f.all()) != 0 || orders[0].status != trk.StageOrdered {
 		t.Fatalf("wanted one placed order and no parcel: %+v", orders)
 	}
+	if _, err := f.st.DB.Exec(`UPDATE most_tracking_source
+		SET finding=json_remove(finding,'$.expected_ts','$.expected_end') WHERE tracking_id=?`, orders[0].id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB.Exec(`UPDATE most_tracking SET card=json_remove(card,'$.expected_ts','$.expected_end') WHERE id=?`,
+		orders[0].id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetSourceState(ctx, AccountID, "backfill", "12"); err != nil || !f.e.BackfillDue(ctx) {
+		t.Fatalf("the saved order needs a local re-scan: %v", err)
+	}
+	if _, err := f.e.Backfill(ctx); err != nil || f.e.BackfillDue(ctx) {
+		t.Fatalf("local backfill did not settle: %v", err)
+	}
+	if after := f.orders(); len(after) != 1 || after[0].id != orders[0].id {
+		t.Fatalf("the saved order should be updated in place: %+v", after)
+	}
 	card, err := f.e.Card(ctx, orders[0].conv)
 	if err != nil {
 		t.Fatal(err)
@@ -223,5 +240,5 @@ func TestIKEANoticePersistsItsDeliveryWindowOnTheOrder(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("trusted delivery window missing: %+v", card.Rows)
+	t.Fatalf("trusted delivery window missing after scan: %+v", card.Rows)
 }
