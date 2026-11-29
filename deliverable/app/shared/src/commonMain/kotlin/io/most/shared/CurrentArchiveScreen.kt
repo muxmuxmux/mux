@@ -68,7 +68,7 @@ internal fun CurrentArchiveScreen(api: Api, id: Long?, title: String?, onBack: (
                         empty = "No imported conversations", keyOf = ImportedConversation::id) { row ->
                         val name = row.title.ifBlank { "Conversation" }
                         SettingsRow(name, listOfNotNull(networkLabel(row.network), "${row.messages} messages",
-                            row.importedAt.takeIf { it > 0 }?.let { "Imported ${shortDate(it)}" }).joinToString(" · "),
+                            row.importedAt.takeIf { it > 0 }?.let { "Imported ${calendarDate(it)}" }).joinToString(" · "),
                             onClick = { onOpen(row.id, name) })
                     }
                     ImportedTab.Contacts -> ImportedRows<ImportedContact>(api, profile, tab.rpc, query,
@@ -134,7 +134,7 @@ private fun ImportedContactRow(row: ImportedContact) {
     var expanded by remember(row.id) { mutableStateOf(false) }
     val networks = row.identities.map { networkLabel(it.network) }.distinct()
     SettingsRow(row.name.ifBlank { "Contact" },
-        (networks + listOfNotNull(row.importedAt.takeIf { it > 0 }?.let { "Imported ${shortDate(it)}" })).joinToString(" · "),
+        (networks + listOfNotNull(row.importedAt.takeIf { it > 0 }?.let { "Imported ${calendarDate(it)}" })).joinToString(" · "),
         onClick = { expanded = !expanded })
     if (expanded) SelectionContainer {
         Column(Modifier.padding(start = 24.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -154,7 +154,7 @@ private fun ImportedMessage(api: Api, row: ImportedItem) {
     val actions = rememberAttachmentActions({ notice = "Couldn’t save the attachment." }, { notice = it })
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val sender = if (row.outgoing) "You" else row.senderName.ifBlank { if (row.kind == "email") "Email" else "Message" }
-        Text(listOfNotNull(sender, row.timestamp.takeIf { it > 0 }?.let { shortDate(it) },
+        Text(listOfNotNull(sender, row.timestamp.takeIf { it > 0 }?.let(::exactTime),
             "Retained".takeIf { row.retained }).joinToString(" · "), style = MaterialTheme.typography.labelLarge)
         if (row.summary.isNotEmpty()) SelectionContainer { Text(row.summary) }
         if (row.attachment.isNotEmpty()) TextButton(onClick = {

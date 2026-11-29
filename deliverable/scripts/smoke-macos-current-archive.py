@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as dire
             INSERT INTO fixture_session VALUES('excluded-fixture-secret');
         """)
         db.execute("""INSERT INTO most_item(account_id,conversation_id,kind,native_id,ts,summary,blob_ref,sender_identity_id)
-            VALUES('imap:alice',1,'message','fixture-old',98,'Saved archive text',?,4)""", ("mxc://most.local/" + digest,))
+            VALUES('imap:alice',1,'message','fixture-old',1740000000000,'Saved archive text',?,4)""", ("mxc://most.local/" + digest,))
         db.execute("""INSERT INTO most_item(account_id,conversation_id,kind,native_id,ts,summary,send_status)
             VALUES('imap:alice',1,'message','fixture-pending',100,'Excluded outgoing draft','queued')""")
     source.parent.rename(root / "most")
