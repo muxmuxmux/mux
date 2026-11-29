@@ -486,7 +486,7 @@ internal fun PersonMultiSendBubble(
     val statusRoutes = dispatch.routes.filterNot { personMultiRouteLabel(it) == DeliveryLabel.Seen }
     val showDetails = expanded && statusRoutes.isNotEmpty()
     val failedRoutes = dispatch.routes.filter { it.canRetry }
-    RevealRow(reveal, dispatch.ts, null, null) {
+    RevealRow(reveal, dispatch.ts) {
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
             val bubbleMax = (maxWidth * 0.92f).coerceAtMost(460.dp)
             Box(Modifier.widthIn(max = bubbleMax)) {

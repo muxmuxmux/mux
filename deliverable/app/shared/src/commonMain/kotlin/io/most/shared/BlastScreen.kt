@@ -464,7 +464,7 @@ private fun BlastIncomingBubble(
         if (item.kind == "email") {
             val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
             val display = rememberEmailDisplay(api, item)
-            RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
+            RevealRow(reveal, item.ts) {
                 EmailSenderRow(api, item, email, display, onOpenContact = { AppNavigation.request(NavRequest.Profile(it)) }) {
                     MessageWithStatus(item, network, account) {
                         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
@@ -491,7 +491,7 @@ private fun BlastSendBubble(
     onOpenSource: (Long, String, BlastReply?) -> Unit,
 ) {
     var expanded by rememberSaveable(broadcast.id) { mutableStateOf(false) }
-    RevealRow(reveal, broadcast.createdTs, null, null) {
+    RevealRow(reveal, broadcast.createdTs) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Column(Modifier.fillMaxWidth(0.92f), horizontalAlignment = Alignment.End) {
                 Text(

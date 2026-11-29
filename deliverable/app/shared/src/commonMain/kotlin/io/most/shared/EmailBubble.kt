@@ -144,7 +144,7 @@ fun EmailBubble(
     val network = item.accountId.substringBefore(':')
     fun openMenu() { menuOpen.value = true }
 
-    RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
+    RevealRow(reveal, item.ts) {
         EmailSenderRow(api, item, email, display, onOpenContact = { AppNavigation.request(NavRequest.Profile(it)) }) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
                 MessageWithStatus(item, network, account, onSelectSource) {
