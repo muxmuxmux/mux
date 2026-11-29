@@ -297,15 +297,15 @@ decides it with one rule and sends it with each account, so the hub's count and 
 always agree: every account counted here is red on the Accounts page, with its reason and its fix.
 The hub reads the accounts again whenever one changes, whenever Google Photos changes, every five
 minutes, and each time the hub shows again, such as back from Accounts.
-- **Incognito** in the hub overflow opens the Incognito list. The top bar shows **Incognito**
-  while the list is active. Tap that label or use the overflow to return to the normal list.
+- **Incognito** in the hub overflow toggles privacy for all chats. The menu entry has a checkmark
+  while enabled. The current inbox, search, filters and scroll position stay in place.
 
 ### Incognito
 
-Long-press a chat in the hub and choose **Show in incognito**. **Hide from incognito** removes it
-from the Incognito list and turns off its Incognito behavior. The chat stays in the normal hub.
-The chat's menu offers the same action. For a row with several eligible native conversations,
-select the conversation to change. Search in the Incognito list searches its saved chats.
+Long-press a chat and choose **Always use Incognito** to keep that chat in Incognito when the
+global switch is off. **Clear chat Incognito** removes that chat's own setting. The chat's menu
+offers the same actions. For a merged row with several eligible native conversations, choose
+the exact conversation to change. Every chat stays in its usual place.
 
 Settings → Privacy & security → **Incognito** has three switches:
 
@@ -759,7 +759,7 @@ Long-pressing a hub row opens its menu:
 - **Archive**, or **Unarchive** on an archived row (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
 - **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
-- **Show in incognito** or **Hide from incognito** (see [Incognito](#incognito)).
+- **Always use Incognito** or **Clear chat Incognito** (see [Incognito](#incognito)).
 - **Mute** or **Unmute** applies to every chat conversation of the thread. **Mark unread** applies
   to the thread's most recent conversation. **Delete chat…** appears only when the thread has one
   conversation, and asks for confirmation first (see
@@ -2102,7 +2102,7 @@ group, "You will leave the group." After a delete the view closes.
 
 ### Typing and read receipts
 
-- Opening a conversation marks it read on this device. For a chat shown in Incognito, the three
+- Opening a conversation marks it read on this device. While Incognito is active, the three
   [Incognito settings](#incognito) apply. In a merged view, each conversation's own selection
   determines its behavior. Once an outgoing message has been posted, supported earlier receipts
   go out on that conversation.

@@ -610,7 +610,7 @@ they can later sync between devices (see [sync.md](sync.md)).
 - A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
   `unread_from`, key the conversation id, value the message's native id. Marking the conversation
   read removes it.
-- Incognito visibility and read receipt positions use local `most_pref` entries bound to the
+- Per-chat Incognito and read receipt positions use local `most_pref` entries bound to the
   conversation's native identity and owning account. A covered position records the exact incoming
   item. Receipt position updates for the same conversation cannot move backward. Global Incognito
   options are in the core settings. Existing receipt overrides do not set provider receipts or

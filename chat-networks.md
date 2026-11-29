@@ -255,8 +255,9 @@ copies its key; the free tier is enough for one person. The core never creates o
 
 ## Incognito
 
-**Show in incognito** adds a native conversation to the Incognito inbox. A merged inbox row
-keeps the choice per constituent conversation. The normal Inbox still includes those chats.
+Incognito applies to the normal inbox and conversation views. The global switch affects all
+chats. **Always use Incognito** keeps it active for a selected native conversation even when the
+global switch is off. A merged row keeps the choice per constituent conversation.
 Incognito has three global controls: **Suppress read receipts**, **Suppress typing indicators**,
 and **Show Send receipts now**. The suppressions apply while Incognito is active, including when
 opening a chat from a notification. Opening a conversation always clears its local unread mark.
