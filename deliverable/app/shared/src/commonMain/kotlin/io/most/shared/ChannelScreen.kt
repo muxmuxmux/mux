@@ -85,7 +85,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
     // Read again when an account connects or disconnects, so the menu follows the connection (views.md "Message actions").
     var accountRevision by remember { mutableStateOf(0) }
-    val features by produceState(ChatFeatures.Unknown, conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision) {
+    var receiptRevision by remember { mutableStateOf(0) }
+    val features by produceState(ChatFeatures.Unknown, conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision, receiptRevision) {
         value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures.Unknown }
     }
     var appliedBlastReply by rememberSaveable(conversationId, blastReply?.itemId) { mutableStateOf(false) }
@@ -138,7 +139,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 when (evt.type()) {
                     "item.added", "item.changed" -> if (evt.long("conversation_id") == conversationId) dirty.trySend(Unit)
                     "conversation.changed" ->
-                        if ((evt["conversation"] as? kotlinx.serialization.json.JsonObject)?.long("id") == conversationId) dirty.trySend(Unit)
+                        if ((evt["conversation"] as? kotlinx.serialization.json.JsonObject)?.long("id") == conversationId) {
+                            receiptRevision++
+                            dirty.trySend(Unit)
+                        }
                     "person.avatars_changed", "people.changed" ->
                         if (conv?.let { it.kind == "email_thread" || it.isGitHubThread() } == true) dirty.trySend(Unit)
                     "account.changed", "core.ready" -> accountRevision++
@@ -508,7 +512,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             }
             }
             (error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            ReceiptBanner(api, listOf(conversationId to (conv?.unreadCount ?: 0)), { features }, onError = { error = it })
+            ReceiptBanner(api, listOf(conversationId), { features })
             chatActions.Dialogs()
             TypingSender(api, conversationId, if (editing == null) draft else "", enabled = features.typing && features.sendTyping)
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").

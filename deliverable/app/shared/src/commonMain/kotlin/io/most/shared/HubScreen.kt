@@ -129,10 +129,14 @@ fun HubScreen(
     onOpenSearchDestination: ((SettingsTarget) -> Unit)? = null,
 ) {
     val qaLabel = onQa?.let { qaPendingLabel(pendingQa) }
+    IncognitoSync(api)
+    val incognitoView = IncognitoState.on
     // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
     // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
     val snapshot = remember { Snapshot.withoutReadObservation { HubSnapshot.entry } }
     var threads by remember { mutableStateOf<List<Thread>?>(snapshot?.threads) }
+    var threadsIncognito by remember { mutableStateOf(false) }
+    val scopedThreads = threads.takeIf { threadsIncognito == incognitoView }
     var accounts by remember { mutableStateOf<List<Account>>(snapshot?.accounts.orEmpty()) }
     var answered by remember { mutableStateOf(false) }
     // Accounts that need attention, as the core decides them (views.md "Failing accounts"): read
@@ -156,8 +160,9 @@ fun HubScreen(
     val query = session.query
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
-    val searchScope = railSearchFilter(channel)
-    val effectiveFilter = channel?.apply(filter) ?: filter
+    val railSearchScope = railSearchFilter(channel)
+    val searchScope = if (incognitoView) (railSearchScope ?: HubFilter()).copy(incognitoOnly = true) else railSearchScope
+    val effectiveFilter = (channel?.apply(filter) ?: filter).copy(incognitoOnly = incognitoView)
     val showPins = effectiveFilter.networks.isEmpty()
     val blastGroups = rememberBlastGroups(api)
     val photos = channel?.photos == true
@@ -205,7 +210,7 @@ fun HubScreen(
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
-    LaunchedEffect(api, filter, channel, profileId, railScopeRevision) {
+    LaunchedEffect(api, filter, channel, profileId, railScopeRevision, incognitoView) {
         // The remembered channel applies before the first load, so the hub does not flash unfiltered.
         snapshotFlow { chrome.loaded }.first { it }
         // The remembered profile scopes the first answer too, so an unscoped list never flashes.
@@ -230,6 +235,7 @@ fun HubScreen(
                 // The rows are decoded off the main thread: a full list is hundreds of them.
                 if (!answered) {
                     threads = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId), limit = HubSnapshot.FIRST_SCREEN_ROWS) }
+                    threadsIncognito = incognitoView
                     answered = true
                 }
                 val t = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId)) }
@@ -238,7 +244,9 @@ fun HubScreen(
                     listState.requestScrollToItem(0)
                     loadedRailScopeRevision = railScopeRevision
                 }
+                if (threadsIncognito != incognitoView) listState.requestScrollToItem(0)
                 threads = t
+                threadsIncognito = incognitoView
                 pastTrips = if (channel?.network == TrackingNetwork)
                     runCatching { withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId, pastOnly = true)) } }.getOrDefault(pastTrips)
                 else emptyList()
@@ -246,7 +254,7 @@ fun HubScreen(
                 accounts = api.accounts()
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
                 // Filters reset on a new start, so only the unfiltered hub is worth showing next time.
-                if (filter == HubFilter()) HubSnapshot.save(HubSnapshot.Entry.firstScreen(t, allThreads, accounts, labels))
+                if (!incognitoView && filter == HubFilter()) HubSnapshot.save(HubSnapshot.Entry.firstScreen(t, allThreads, accounts, labels))
                 if (profiles?.loaded != false) suggestionCount = api.suggestionCardCount(profileId ?: EverythingProfileId)
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();
@@ -268,7 +276,7 @@ fun HubScreen(
     var bulkDialog by remember { mutableStateOf<BulkDialog?>(null) }
     val snackbar = remember { SnackbarHostState() }
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
-    val shownRows: List<Thread> = threads.orEmpty().let { l ->
+    val shownRows: List<Thread> = scopedThreads.orEmpty().let { l ->
         if (channel?.requests == true || photos || scheduled) emptyList()
         else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
@@ -292,13 +300,21 @@ fun HubScreen(
         }
     }
     val chatActions = rememberChatActions(api) { refresh.trySend(Unit) }
+    fun openIncognitoChat(thread: Thread) {
+        chatActions.chooseIncognitoChat(incognitoTargets(thread, show = false), "Open Incognito chat", profileId) { id ->
+            act {
+                val chat = api.conversation(id, profileId) ?: throw CoreError("This chat is unavailable")
+                if (currentSearchProfile == profileId) onOpenConversation(chat)
+            }
+        }
+    }
 
     // Search and filters stay hidden until the user pulls the list down or asks for search (views.md).
     val search = chrome.search
     val rail = chrome.rail
     val searchPinned = session.searching || filter != HubFilter()
     val storyPeople = LocalGraph.current?.storyPeople.orEmpty()
-    val storyTiles = storyStripPeople(storyPeople, channel == null && filter == HubFilter() && profileId == null,
+    val storyTiles = storyStripPeople(storyPeople, !incognitoView && channel == null && filter == HubFilter() && profileId == null,
         session.searching, selection.active)
     var storyViewer by remember { mutableStateOf<GraphStoryPerson?>(null) }
     storyViewer?.person?.let { person ->
@@ -341,6 +357,12 @@ fun HubScreen(
     }
     // A rail entry that opens another screen leaves search first (views.md "Search and filters").
     fun leaveSearchFor(go: () -> Unit) { if (session.searching) { session.rail(RailTap.Destination); exitSearch() }; go() }
+    fun openIncognitoView(show: Boolean) {
+        act {
+            IncognitoState.privacy = api.setPrivacy(incognito = show)
+            leaveSearchFor { chrome.pick(null, rememberChannel = false) }
+        }
+    }
     // The networks a person or merged group opens filtered to (views.md "Search in conversation"):
     // while the hub is narrowed by network, account or label, the row's own networks, which the core
     // computed from only the matching conversations. Works the same for chips, the rail and labels.
@@ -527,7 +549,7 @@ fun HubScreen(
                 if (c != null) RailTitle(c) else Wordmark()
             }
         }, actions = {
-            IncognitoBadge(api)
+            IncognitoBadge { openIncognitoView(false) }
             if (onConnect != null) IconButton(onClick = onConnect) {
                 Icon(Glyphs.PersonAdd, contentDescription = "Connect", modifier = Modifier.size(22.dp))
             }
@@ -553,7 +575,10 @@ fun HubScreen(
                     }
                     for (entry in hubMenuItems(scheduledCount, suggestionCount)) when (entry) {
                         HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
-                        HubMenuItem.Incognito -> IncognitoMenuItem(api) { overflow = false }
+                        HubMenuItem.Incognito -> IncognitoMenuItem {
+                            overflow = false
+                            openIncognitoView(!incognitoView)
+                        }
                         HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; leaveSearchFor { chrome.pick(ScheduledChannel) } })
                         HubMenuItem.MergeSuggestions -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Merge),
                             text = { Text("Merge suggestions") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
@@ -614,8 +639,8 @@ fun HubScreen(
             }
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly, showPins) }
-            val visibleBlasts = if (showBlastsInHub(effectiveFilter)) {
+            val list = scopedThreads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly, showPins) }
+            val visibleBlasts = if (!incognitoView && showBlastsInHub(effectiveFilter)) {
                 blastGroups.filter { !effectiveFilter.unreadOnly || it.unseen > 0 }.associateBy { "blast:${it.id}" }
             } else emptyMap()
             val pullable = Modifier.fillMaxSize()
@@ -626,7 +651,7 @@ fun HubScreen(
                 session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
                     if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
-                        val destinations = if (channel == null && filter == HubFilter() && session.type == null &&
+                        val destinations = if (!incognitoView && channel == null && filter == HubFilter() && session.type == null &&
                             onOpenSearchDestination != null
                         ) {
                             val memberships = profiles?.custom.orEmpty().takeIf { profiles?.loaded != false }
@@ -645,10 +670,13 @@ fun HubScreen(
                                     onOpenSearchDestination?.invoke(target)
                                 }
                             },
-                            onOpenThread = { onOpenThread(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },
+                            onOpenThread = {
+                                if (incognitoView) openIncognitoChat(it)
+                                else onOpenThread(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty())
+                            },
                             onOpenPerson = onOpenPerson,
                             onOpenContactChat = { id ->
-                                scope.launch {
+                                if (incognitoView) onOpenProfile(id) else scope.launch {
                                     val target = try {
                                         val person = api.person(id, profileId.orEmpty())
                                         if (person.channels.isNotEmpty() || person.newChats.any { it.canUseComposer(accounts) }) {
@@ -676,7 +704,10 @@ fun HubScreen(
                                 }
                             },
                             onOpenConversation = onOpenConversation,
-                            onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } })
+                            onOpenChannel = { id, _ -> scope.launch {
+                                val chat = api.conversation(id, profileId.takeIf { incognitoView })
+                                if (chat != null && currentSearchProfile == profileId) onOpenConversation(chat)
+                            } })
                     }
                 }
                 // The Requests filter shows the pending requests in place of the threads (requests.md).
@@ -688,7 +719,8 @@ fun HubScreen(
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
                 list.isEmpty() && pastTrips.isEmpty() && visibleBlasts.isEmpty() && storyTiles.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
-                    val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
+                    val text = if (incognitoView) "No Incognito chats" else
+                        hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
                     else Text(text, modifier = Modifier.padding(16.dp))
                 }
@@ -702,7 +734,8 @@ fun HubScreen(
                     fun openRow(thread: Thread) {
                         // Opening a thread whose reminder came due clears its mark (views.md).
                         if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
-                        onOpenThread(thread, scopeOf(thread), effectiveFilter.accountIds)
+                        if (incognitoView) openIncognitoChat(thread)
+                        else onOpenThread(thread, scopeOf(thread), effectiveFilter.accountIds)
                     }
                     fun movePin(thread: Thread, delta: Int) {
                         val i = pinnedIds.indexOf(thread.id)

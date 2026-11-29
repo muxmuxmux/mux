@@ -46,9 +46,10 @@ data class ChatFeatures(
     val networkMarkUnread: Boolean = false,
     val networkDeleteChat: Boolean = false,
     val chat: Boolean = false,
-    /** The chat's receipt policy (chat-networks.md "Incognito"): "normal", "never" or "manual". */
+    val showInIncognito: Boolean = false,
+    /** Whether a previously opened incoming message still needs a receipt. */
+    val receiptPending: Boolean = false,
     val receiptMode: String = "normal",
-    val receiptOverride: String = "",
     val sendTyping: Boolean = true,
     val receiptBanner: Boolean = true,
     val fetchLinkPreviews: Boolean = false,

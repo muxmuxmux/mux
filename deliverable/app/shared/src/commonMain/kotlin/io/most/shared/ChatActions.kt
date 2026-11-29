@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -65,6 +66,23 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     var error by mutableStateOf<String?>(null)
         internal set
     private var deleting by mutableStateOf<Pair<Long, String>?>(null)
+    private var incognitoChoice by mutableStateOf<IncognitoChatChoice?>(null)
+
+    internal fun chooseIncognitoChat(ids: List<Long>, title: String, profileId: String?, onPick: (Long) -> Unit) {
+        val choices = ids.distinct()
+        when (choices.size) {
+            0 -> Unit
+            1 -> onPick(choices.single())
+            else -> incognitoChoice = IncognitoChatChoice(choices, title, profileId, onPick)
+        }
+    }
+
+    private fun setIncognito(id: Long, show: Boolean, profileId: String?) {
+        act {
+            api.setChatIncognito(id, show, profileId)
+            IncognitoState.revision++
+        }
+    }
 
     private fun act(block: suspend () -> Unit) {
         scope.launch { error = runAction(block) }
@@ -73,6 +91,16 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     /** Mute, Mark unread and Delete chat on a hub row; none for email-only threads. */
     @Composable
     fun RowItems(thread: Thread, dismiss: () -> Unit) {
+        val profileId = LocalProfiles.current?.scopeId
+        for (show in listOf(true, false)) {
+            val choices = incognitoTargets(thread, show)
+            if (choices.isNotEmpty()) IncognitoConversationMenuItem(show) {
+                dismiss()
+                chooseIncognitoChat(choices, incognitoChatAction(show), profileId) { id ->
+                    setIncognito(id, show, profileId)
+                }
+            }
+        }
         if (thread.isEmailOnly()) return
         DropdownMenuItem(leadingIcon = menuIcon(if (thread.muted) MenuGlyphs.Bell else Glyphs.BellOff), text = { Text(if (thread.muted) "Unmute" else "Mute") },
             onClick = { dismiss(); act { api.muteChats(thread.conversationIds.ifEmpty { listOf(thread.conversationId) }, !thread.muted) } })
@@ -100,13 +128,29 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
                     reading.markUnread(conv.id, scope, { error = it }, onMarkedUnread) { api.markChatUnread(conv.id) }
                 })
         }
-        ChatReceiptsMenuItem(api, conv.id, features, dismiss, onError = { error = it })
+        if (features.readReceipts || features.typing || features.showInIncognito) {
+            val profileId = LocalProfiles.current?.scopeId
+            val show = !features.showInIncognito
+            IncognitoConversationMenuItem(show) {
+                dismiss()
+                setIncognito(conv.id, show, profileId)
+            }
+        }
         DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
             onClick = { dismiss(); deleting = conv.id to conv.title })
     }
 
     @Composable
     fun Dialogs() {
+        val profileId = LocalProfiles.current?.scopeId
+        incognitoChoice?.let { choice ->
+            if (choice.profileId == profileId) {
+                IncognitoConversationPicker(api, choice, onDismiss = { incognitoChoice = null }, onPick = { id ->
+                    incognitoChoice = null
+                    choice.onPick(id)
+                })
+            } else LaunchedEffect(choice) { incognitoChoice = null }
+        }
         val (convId, title) = deleting ?: return
         val info by produceState<Pair<Conversation?, ChatFeatures>?>(null, convId) {
             value = try { api.conversation(convId) to api.features(convId) } catch (e: Exception) { e.rethrowCancellation(); null to ChatFeatures() }
@@ -137,6 +181,57 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
+}
+
+internal fun incognitoTargets(thread: Thread, show: Boolean): List<Long> {
+    val visible = thread.conversationIds.ifEmpty { listOf(thread.conversationId) }
+    return thread.incognitoOptionIds.distinct().filter { id ->
+        id > 0 && id in visible && (id in thread.incognitoConversationIds) != show
+    }
+}
+
+private data class IncognitoChatChoice(
+    val ids: List<Long>, val title: String, val profileId: String?, val onPick: (Long) -> Unit,
+)
+
+@Composable
+private fun IncognitoConversationMenuItem(show: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Incognito),
+        text = { Text(incognitoChatAction(show)) }, onClick = onClick)
+}
+
+@Composable
+private fun IncognitoConversationPicker(api: Api, choice: IncognitoChatChoice, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    val accounts = LocalAccounts.current
+    val chats by produceState<List<Conversation>?>(null, api, choice) {
+        value = choice.ids.mapNotNull { id ->
+            try { api.conversation(id, choice.profileId) } catch (e: Exception) { e.rethrowCancellation(); null }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(choice.title) },
+        text = {
+            val available = chats
+            if (available == null) Text("Loading chats…")
+            else if (available.isEmpty()) Text("These chats are unavailable.")
+            else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(available, key = { it.id }) { chat ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(chat.id) }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        NetworkIcon(chat.network, 24)
+                        Column(Modifier.padding(start = 10.dp)) {
+                            Text(chat.title.ifBlank { "Chat" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(inlineMessageNetworkLabel(chat.network, accountLabel(accounts, chat.accountId)),
+                                style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

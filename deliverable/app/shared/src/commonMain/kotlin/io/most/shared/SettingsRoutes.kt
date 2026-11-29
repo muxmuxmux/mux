@@ -230,7 +230,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("track-deliveries", "Track deliveries and flights", SettingsSection.Tracking,
         keywords = "parcel, package, shipment, flight, travel, order, api key, services, lookback"),
     // Privacy & security.
-    si("incognito", "Incognito", onPrivacy, keywords = "read receipts, typing, invisible, manual read, seen"),
+    si("incognito", "Incognito", onPrivacy, keywords = "read receipts, typing, invisible, send receipts now, seen"),
     si("keep-deleted-messages", "Keep deleted messages", onPrivacy, keywords = "deleted, redaction, revoke, unsend"),
     si("links", "Links", onPrivacy, keywords = "safe browsing, suspicious, warn, browser, redirect, unwrap, phishing"),
     si("remote-images", "Remote images", onPrivacy, keywords = "email pictures, tracking pixels"),

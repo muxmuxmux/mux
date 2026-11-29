@@ -347,7 +347,9 @@ fun GroupScreen(
                                     catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                                 }
                             })
-                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.map { it.id to it.unreadCount }) },
+                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.filter {
+                            (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
+                        }.map { it.id }) },
                     onSend = { mentions ->
                     if (mentions == null && translateSend.interceptSend()) return@ReplyComposer
                     val original = draft

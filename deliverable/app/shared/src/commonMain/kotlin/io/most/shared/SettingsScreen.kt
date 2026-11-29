@@ -410,15 +410,10 @@ const val PRODUCT_PICTURES_NOTE = "Order and parcel chats show the item pictures
 private fun PrivacyPage(api: Api, nav: SettingsNav) {
     IncognitoSync(api)
     val scope = rememberCoroutineScope()
-    // The Incognito page (views.md "Incognito"): receipt mode, typing, per network.
     IncognitoSettingsDialog(api)
     SettingsHeader("Read receipts and typing")
-    SettingsSwitchRow(settingsItem("incognito").label,
-        if (IncognitoState.privacy.chosenMode == "manual") "Manual read: chats stay unread until Mark as read. Tap for options"
-        else "No read receipts or typing. WhatsApp still marks read when you send. Tap for options",
-        IncognitoState.on, onClick = { IncognitoState.pageOpen = true }) { want ->
-        scope.launch { try { IncognitoState.privacy = api.setPrivacy(incognito = want) } catch (e: Exception) { e.rethrowCancellation() } }
-    }
+    SettingsRow(settingsItem("incognito").label, "Read receipts, typing indicators and the receipt bar",
+        onClick = { IncognitoState.pageOpen = true })
     HorizontalDivider(Modifier.padding(top = 8.dp))
     SettingsSwitchRow(settingsItem("keep-deleted-messages").label,
         "Keep locally available content after supported deletes for everyone",
@@ -431,6 +426,14 @@ private fun PrivacyPage(api: Api, nav: SettingsNav) {
     HorizontalDivider()
     // Links (links.md "Settings").
     LinkSettingsSection(api)
+    SettingsSwitchRow("Fetch link previews",
+        "The site sees your IP address. Incognito and Bitchat chats never fetch previews.",
+        IncognitoState.privacy.linkPreviews) { want ->
+        scope.launch {
+            try { IncognitoState.privacy = api.setPrivacy(linkPreviews = want) }
+            catch (e: Exception) { e.rethrowCancellation() }
+        }
+    }
     HorizontalDivider()
     SettingsHeader("Email")
     SettingsRow(settingsItem("remote-images").label, "Blocked in emails until you allow them for a sender, from the email itself")

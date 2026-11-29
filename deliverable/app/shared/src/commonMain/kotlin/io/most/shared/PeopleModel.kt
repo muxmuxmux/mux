@@ -53,6 +53,8 @@ data class Thread(
     /** A tracking chat's type ("deliveries", "flights", …, "trips"), for the rail's Deliveries and Travel groups. */
     val trackingType: String = "",
     val avatarMembers: List<AvatarMember> = emptyList(),
+    val incognitoOptionIds: List<Long> = emptyList(),
+    val incognitoConversationIds: List<Long> = emptyList(),
 )
 
 /** A call item's direction ("incoming" or "outgoing"), state, type and duration, for a hub row's preview. */
@@ -347,6 +349,8 @@ data class HubFilter(
     val pastOnly: Boolean = false,
     /** Tracking chats of these types, for the rail's Deliveries and Travel groups (views.md "Channel rail"). */
     val trackingTypes: List<String> = emptyList(),
+    /** The list of conversations added with Show in incognito. */
+    val incognitoOnly: Boolean = false,
 )
 
 internal fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
@@ -360,6 +364,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
         if (filter.unreadOnly) put("unread_only", true)
         if (filter.mutedOnly) put("muted_only", true)
+        if (filter.incognitoOnly) put("incognito_only", true)
         if (filter.hasDraft) put("has_draft", true)
         if (filter.archivedOnly) put("archived_only", true)
         if (filter.snoozedOnly) put("snoozed_only", true)
