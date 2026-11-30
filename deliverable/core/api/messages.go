@@ -50,9 +50,12 @@ type Features struct {
 	UnreadFrom string `json:"unread_from,omitempty"`
 	// Chat actions: true when the network takes them, false when they stay on this device
 	// (chat-networks.md "Chat actions").
-	NetworkMute       bool `json:"network_mute"`
-	NetworkMarkUnread bool `json:"network_mark_unread"`
-	NetworkDeleteChat bool `json:"network_delete_chat"`
+	NetworkMute            bool `json:"network_mute"`
+	NetworkMarkUnread      bool `json:"network_mark_unread"`
+	NetworkDeleteChat      bool `json:"network_delete_chat"`
+	NetworkBlock           bool `json:"network_block"`
+	NetworkBlocked         bool `json:"network_blocked"`
+	NetworkBlockReportSpam bool `json:"network_block_report_spam"`
 	// OpenURL opens the chat in the network's own app: Open in app in the header menu (views.md
 	// "Open in app") and cards whose buttons only work there (chat-networks.md "Facebook Marketplace").
 	OpenURL string `json:"open_url,omitempty"`
@@ -215,6 +218,11 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.NetworkMute = canMute
 	f.NetworkMarkUnread = canUnread
 	f.NetworkDeleteChat = canDeleteChat && caps.DeleteChat
+	if c.canBlockChat(r) {
+		f.NetworkBlock = true
+		f.NetworkBlocked = r.portal.UserBlocked
+		f.NetworkBlockReportSpam = r.conv.Network == "gmessages"
+	}
 	f.Media = mediaFeatures(caps)
 	if !f.Media.offersAny() {
 		// A chat whose own features list nothing gets its network's 1:1 media (chat-networks.md

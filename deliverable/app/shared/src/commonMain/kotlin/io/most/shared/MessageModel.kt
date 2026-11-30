@@ -45,6 +45,9 @@ data class ChatFeatures(
     val networkMute: Boolean = false,
     val networkMarkUnread: Boolean = false,
     val networkDeleteChat: Boolean = false,
+    val networkBlock: Boolean = false,
+    val networkBlocked: Boolean = false,
+    val networkBlockReportSpam: Boolean = false,
     val chat: Boolean = false,
     val showInIncognito: Boolean = false,
     /** Whether a previously opened incoming message still needs a receipt. */
