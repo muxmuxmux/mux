@@ -11,21 +11,28 @@ import (
 
 // RecordSenderAuth keeps Gmail's DMARC verdict on one received message for its sender address and
 // organisational domain (sender-logos.md "Authenticated senders"). A message without a Gmail
-// verdict records nothing.
-func RecordSenderAuth(ctx context.Context, st *store.Store, raw []byte, fromAddr string, tsMS int64) error {
+// verdict records nothing. A successfully recorded pass returns its domain for the arrival poll.
+func RecordSenderAuth(ctx context.Context, st *store.Store, raw []byte, fromAddr string, tsMS int64) (string, error) {
 	addr := people.NormalizeEmail(fromAddr)
 	if addr == "" {
-		return nil
+		return "", nil
 	}
 	outcome := TopAuthResult(raw).Outcome(Network, addr)
 	if outcome == "" {
-		return nil
+		return "", nil
 	}
 	domain := logos.DomainOf(addr)
-	if err := st.RecordSenderAuth(ctx, addr, domain, logos.OrgDomain(domain), outcome, tsMS); err != nil {
-		return err
+	orgDomain := logos.OrgDomain(domain)
+	if err := st.RecordSenderAuth(ctx, addr, domain, orgDomain, outcome, tsMS); err != nil {
+		return "", err
 	}
-	return st.RecordSenderBulk(ctx, addr, IsBulk(raw), tsMS)
+	if err := st.RecordSenderBulk(ctx, addr, IsBulk(raw), tsMS); err != nil {
+		return "", err
+	}
+	if outcome == "pass" {
+		return orgDomain, nil
+	}
+	return "", nil
 }
 
 // IsBulk reports whether a raw message is bulk mail (sender-logos.md "Automated senders"): it

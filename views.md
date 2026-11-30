@@ -2597,8 +2597,9 @@ The groups, in order, and what each page holds:
     by default, which lets order and parcel chats fetch their item pictures (see
     [shopping.md](shopping.md#chat-pictures)); and the **Sender logos** section (see
     [sender-logos.md](sender-logos.md#settings)): **Brand logos (BIMI)**, on by default; **Use
-    website icons for senders**, off by default, with its risk note; and a line saying logos are
-    looked up only for senders Gmail authenticated, at most once a day per domain.
+    website icons for email contacts**, off by default, with its risk note. The page explains that
+    Gmail authentication is required for senders and that visible saved email can supply a
+    recipient icon. Each domain is checked at most once a day.
   - *Elsewhere:* shortcuts to **One-time codes** (in Notifications), and, while those accounts
     exist, **Bitchat nickname and identity** and **LocalSend name and visibility**, which open the
     Bitchat and LocalSend accounts' own settings.

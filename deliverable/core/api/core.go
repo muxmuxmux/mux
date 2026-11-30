@@ -310,6 +310,9 @@ func New(cfg Config) (*Core, error) {
 		return nil, fmt.Errorf("open read pool: %w", err)
 	}
 	c.reads = c.Store.Reader(c.readDB)
+	if settings, err := c.Store.LogoSettings(c.ctx); err == nil {
+		c.logos.favicons = settings.Favicon
+	}
 	c.log.Info().Dur("took", time.Since(c.startedAt)).Msg("Store open; the hub can be answered")
 	if c.blobs, err = localmx.NewBlobs(filepath.Join(cfg.DataDir, "blobs")); err != nil {
 		c.closeDB()

@@ -59,7 +59,7 @@ const val WEBSITE_ICON_RISK =
 
 /** Settings' line about when logos are looked up. */
 const val LOGO_LOOKUPS_NOTE =
-    "Logos are looked up only for senders Gmail authenticated, at most once a day per domain, through your phone's DNS resolver."
+    "Sender logos require Gmail authentication. Website icons can also be used for recipients in saved email. Domains are checked at most once a day."
 
 suspend fun Api.logoSettings(): LogoSettings = client.request("logos.settings")
 
@@ -153,7 +153,7 @@ fun SenderLogosSettings(api: Api) {
         Spacer(Modifier.size(6.dp))
         SwitchRow("Brand logos (BIMI)", "Logos that companies publish with a certificate that checks the brand",
             s.bimi, enabled = settings != null) { set(bimi = it) }
-        SwitchRow("Use website icons for senders", WEBSITE_ICON_RISK, s.favicon, enabled = settings != null) { set(favicon = it) }
+        SwitchRow("Use website icons for email contacts", WEBSITE_ICON_RISK, s.favicon, enabled = settings != null) { set(favicon = it) }
         Text(LOGO_LOOKUPS_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp))
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
