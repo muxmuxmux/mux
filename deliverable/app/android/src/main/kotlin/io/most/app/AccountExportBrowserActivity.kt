@@ -666,7 +666,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if (fingerprint == null || providerBrowserRequiresLogin(guide, web.url.orEmpty()) &&
                             run.phase != ExportRunPhase.Saving && pendingConfirmation == null) {
                             accountVerified = false
-                            logAccountState("signed_out")
+                            logAccountState(guide, "signed_out")
                             if (!MetaReadyPickup.hasBoundPickup(web)) activeReimport = null
                             clearReceiptBindings()
                             verifiedFingerprint = null
@@ -678,17 +678,17 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 accountVerified = false
                                 clearReceiptBindings()
                                 if (failedFingerprint != fingerprint || android.os.SystemClock.elapsedRealtime() >= verifyAfter) {
-                                    logAccountState("verifying")
+                                    logAccountState(guide, "verifying")
                                     accountGuidance = "Verifying the exact linked ${guide.provider} account…"
                                     val matches = verifyProviderBrowserAccount(guide, accountId, web.settings.userAgentString)
                                     if (matches && fingerprint == providerBrowserSessionFingerprint(guide)) {
                                         verifiedFingerprint = fingerprint
                                         accountVerified = true
-                                        logAccountState("verified")
+                                        logAccountState(guide, "verified")
                                         failedFingerprint = null
                                         accountGuidance = null
                                     } else {
-                                        logAccountState("not_matched")
+                                        logAccountState(guide, "not_matched")
                                         failedFingerprint = fingerprint
                                         verifyAfter = android.os.SystemClock.elapsedRealtime() + 30_000L
                                         accountGuidance = "This provider account couldn’t be matched to the linked account. Log in with the correct account on the provider page."
@@ -710,7 +710,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                     if (navigationEntry != null) openMetaEntry(guide, policy)
                                     else {
                                         val listing = decodeProviderExportListing(web.evaluateProviderPage(ProviderExportList.snapshotScript(guide, accountName)), guide, accountName)
-                                        logExportListing(listing)
+                                        logExportListing(guide, listing)
                                         val files = if (retainedFilesView && guide != AccountExportGuide.LinkedIn)
                                             decodeMetaArchiveParts(web.evaluateProviderPage(MetaArchiveParts.snapshotScript(policy, accountName)), guide, accountName) else null
                                         if (files == null) {
@@ -943,15 +943,15 @@ class AccountExportBrowserActivity : ComponentActivity() {
             .takeIf { it.complete }
     }
 
-    private fun logAccountState(state: String) {
+    private fun logAccountState(guide: AccountExportGuide, state: String) {
         check(state in setOf("signed_out", "verifying", "verified", "not_matched"))
         if (lastAccountDiagnostic == state) return
         lastAccountDiagnostic = state
-        android.util.Log.i("MuxProviderExport", "account scope $state")
+        android.util.Log.i("MuxProviderExport", "${guide.network} account scope $state")
     }
 
-    private fun logExportListing(listing: ProviderExportListing) {
-        val summary = "export list ${listing.state.name} rows=${listing.entries.size} ready=${listing.entries.count { it.state == ProviderExportState.Ready }} processing=${listing.entries.count { it.state == ProviderExportState.Processing }} unavailable=${listing.entries.count { it.state == ProviderExportState.Unavailable }}"
+    private fun logExportListing(guide: AccountExportGuide, listing: ProviderExportListing) {
+        val summary = "${guide.network} export list ${listing.state.name} rows=${listing.entries.size} ready=${listing.entries.count { it.state == ProviderExportState.Ready }} processing=${listing.entries.count { it.state == ProviderExportState.Processing }} unavailable=${listing.entries.count { it.state == ProviderExportState.Unavailable }}"
         if (lastListingDiagnostic == summary) return
         lastListingDiagnostic = summary
         android.util.Log.i("MuxProviderExport", summary)
