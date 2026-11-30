@@ -8,6 +8,7 @@ import (
 	"iter"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"most/core/store"
 )
@@ -21,6 +22,7 @@ type CurrentArchivePreview struct {
 	Items         int64            `json:"items"`
 	Attachments   int64            `json:"attachments"`
 	Unavailable   int64            `json:"unavailable_attachments"`
+	GraphRows     int64            `json:"graph_rows"`
 	Unsupported   map[string]int64 `json:"unsupported"`
 }
 
@@ -37,7 +39,7 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 		return errInvalid
 	}
 	for _, category := range selection.Categories {
-		if category != "contacts" && category != "history" {
+		if category != "contacts" && category != "history" && category != "graph" {
 			return errInvalid
 		}
 	}
@@ -71,7 +73,11 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 	}
 	preview := CurrentArchivePreview{Unsupported: map[string]int64{}}
 	for _, row := range original.Unified.Coverage {
-		if row.Category != "contacts" && row.Category != "history" {
+		if row.Category == "graph" {
+			if includes(selection.Categories, "graph") {
+				preview.GraphRows += row.Rows
+			}
+		} else if row.Category != "contacts" && row.Category != "history" {
 			preview.Unsupported[row.Category] += row.Rows
 		} else if row.CarriedRows > 0 {
 			preview.Unsupported["carried"] += row.CarriedRows
@@ -101,7 +107,41 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 				&value.Retained, &value.AttachmentUnavailable)
 		})
 	}
+	if preview.GraphRows > 0 {
+		archive.Graph = currentArchiveGraph(ctx, db, original.Unified.Version)
+	}
 	return use(preview, archive)
+}
+
+func currentArchiveGraph(ctx context.Context, db *sql.DB, version int) iter.Seq2[store.CurrentArchiveGraphRecord, error] {
+	return func(yield func(store.CurrentArchiveGraphRecord, error) bool) {
+		for _, table := range unifiedSchemaTables(version) {
+			if table.category != "graph" {
+				continue
+			}
+			name, origin, key := table.name, "''", table.key
+			if uncarried, carried := strings.CutPrefix(name, "carried_"); carried {
+				name, origin = uncarried, "archive_id"
+				key = strings.TrimPrefix(key, "archive_id, ")
+			}
+			var fields []string
+			for _, column := range strings.Split(table.columnNames(), ", ") {
+				if column != "archive_id" {
+					fields = append(fields, "'"+column+"'", column)
+				}
+			}
+			query := "SELECT " + origin + ",json_array(" + key + "),json_object(" + strings.Join(fields, ",") + ") FROM " +
+				table.name + " ORDER BY " + table.key
+			for value, err := range archiveRows(ctx, db, query, func(row *sql.Rows, value *store.CurrentArchiveGraphRecord) error {
+				value.Table = name
+				return row.Scan(&value.Origin, &value.Key, &value.Data)
+			}) {
+				if !yield(value, err) || err != nil {
+					return
+				}
+			}
+		}
+	}
 }
 
 const currentArchiveMessagesFrom = ` FROM messages m JOIN conversations c ON c.id=m.conversation_id

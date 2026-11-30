@@ -83,7 +83,14 @@ type CurrentArchiveImport struct {
 	Contacts              iter.Seq2[CurrentArchiveContact, error]
 	Conversations         iter.Seq2[CurrentArchiveConversation, error]
 	Items                 iter.Seq2[CurrentArchiveItem, error]
+	Graph                 iter.Seq2[CurrentArchiveGraphRecord, error]
 	OpenBlob              func(hash string) (io.ReadCloser, error)
+}
+
+// CurrentArchiveGraphRecord preserves one allowlisted portable Graph row.
+// Origin is the original archive when the enclosing export carried it forward.
+type CurrentArchiveGraphRecord struct {
+	Origin, Table, Key, Data string
 }
 
 type CurrentArchiveContact struct {

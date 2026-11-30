@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -16,6 +17,76 @@ import (
 	"most/core/graph"
 	"most/core/store"
 )
+
+func TestVerifiedArchiveProjectsPortableGraphWithoutConnectorData(t *testing.T) {
+	ctx := t.Context()
+	live, scratch, reviewDir := t.TempDir(), t.TempDir(), t.TempDir()
+	main, err := sql.Open("sqlite3", filepath.Join(live, "most.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer main.Close()
+	if err = store.New(main).Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	g, err := graph.New(live, main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	graphDB, err := sql.Open("sqlite3", filepath.Join(live, "graph.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer graphDB.Close()
+	if _, err = graphDB.ExecContext(ctx, `
+		INSERT INTO g_entity(id,type,key,label) VALUES
+		  (1,'identity','signal/example-first','Alice'),(2,'identity','linkedin/example-second','Bob');
+		INSERT INTO g_observation(id,source,source_ref,pointer_url,observed_ts,extractor,extractor_version,raw,raw_hash)
+		  VALUES(1,'synthetic','source-ref','https://example.com/private',1,'fixture',1,'{"discard":"secret-fixture"}','hash');
+		INSERT INTO g_claim(id,subject,predicate,object,method,created_ts) VALUES
+		  (1,1,'knows',2,'user',1),(2,2,'knows',1,'user',2);
+		INSERT INTO g_claim_evidence(claim_id,observation_id) VALUES(1,1);
+		INSERT INTO g_claim_link(from_claim,to_claim,kind) VALUES(1,2,'supports');
+		INSERT INTO g_user_op(op_id,ts,kind,args) VALUES(1,1,'synthetic','{}');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	var exported bytes.Buffer
+	_, code, err := WriteUnified(ctx, &exported, live, scratch, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := StageUnified(ctx, &exported, reviewDir, code, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := UnifiedInputReceipt{Digest: review.Digest, Bytes: review.Bytes, Encrypted: true}
+	err = WithCurrentArchive(ctx, reviewDir, review.StageToken, receipt, UnifiedSelection{Categories: []string{"graph"}},
+		func(preview CurrentArchivePreview, archive store.CurrentArchiveImport) error {
+			counts := map[string]int{}
+			for record, err := range archive.Graph {
+				if err != nil {
+					return err
+				}
+				counts[record.Table]++
+				if record.Origin != "" || !json.Valid([]byte(record.Key)) || !json.Valid([]byte(record.Data)) ||
+					strings.Contains(record.Data, "secret-fixture") || strings.Contains(record.Data, "example.com/private") {
+					t.Fatal("Graph projection crossed the portable boundary")
+				}
+			}
+			if preview.GraphRows != 8 || len(counts) != 6 || counts["graph_entities"] != 2 || counts["graph_claims"] != 2 {
+				t.Fatalf("coverage = %d, types = %v, want all 8 Graph rows", preview.GraphRows, counts)
+			}
+			if archive.Contacts != nil || archive.Items != nil || archive.Conversations != nil {
+				t.Fatal("Graph selection exposed unselected categories")
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestUnifiedArchiveHeaderDiagnostics(t *testing.T) {
 	for _, fixture := range []struct {
