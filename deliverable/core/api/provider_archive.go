@@ -149,6 +149,7 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
 	defer cancel()
+	c.log.Info().Str("stage", "range_start").Msg("Provider archive")
 	archive, err := exports.OpenZipRanges(ctx, client, u.String(), header)
 	if err != nil {
 		issue := "download"
@@ -160,18 +161,27 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		case errors.Is(err, exports.ErrArchiveUnavailable):
 			issue = "unavailable"
 		}
+		c.log.Info().Str("stage", "range_result").Str("result", issue).Msg("Provider archive")
 		return partFailure(issue), nil
 	}
+	c.log.Info().Str("stage", "range_ready").Msg("Provider archive")
 	switch kind {
 	case fileimport.LinkedIn:
+		// This helper owns parsing and storage; report its combined boundary only.
+		c.log.Info().Str("stage", "linkedin_import_start").Msg("Provider archive")
 		_, err = c.importLinkedInArchive(p.AccountID, archive, p.ArchiveKey, p.KeepWaiting)
 	case fileimport.Facebook, fileimport.Instagram:
+		c.log.Info().Str("stage", "parse_start").Msg("Provider archive")
 		var records []fileimport.Record
 		records, err = fileimport.Read(archive, kind)
 		if p.CollectionKey != "" && errors.Is(err, fileimport.ErrNoSupportedEntries) {
 			records, err = []fileimport.Record{}, nil
 		}
+		if err != nil {
+			c.log.Info().Str("stage", "parse_result").Str("result", "archive").Msg("Provider archive")
+		}
 		if err == nil {
+			c.log.Info().Str("stage", "parse_ready").Int("records", len(records)).Msg("Provider archive")
 			entries, convertErr := fileimport.DirectoryEntries(kind, p.AccountID, records)
 			err = convertErr
 			if err == nil {
@@ -221,8 +231,10 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		return nil, errors.New("Unsupported export account")
 	}
 	if err != nil {
+		c.log.Info().Str("stage", "linkedin_import_result").Str("result", "archive").Msg("Provider archive")
 		return partFailure("archive"), nil
 	}
+	c.log.Info().Str("stage", "linkedin_import_result").Str("result", "imported").Msg("Provider archive")
 	return map[string]string{"status": "imported"}, nil
 }
 
