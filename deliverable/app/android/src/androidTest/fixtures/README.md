@@ -35,3 +35,17 @@ The direct case is the required positive control. No export is requested.
 
 A passing synthetic contrast does not identify a real provider's transport or
 establish runtime parity with a physical handset.
+
+`webview_handoff_recovery.py` is a separate loopback port 23443 fixture. Its
+`rejected-recover` mode rejects the first trusted file navigation and serves the
+same file on the next trusted tap, keeping the same visible dialog and collection.
+The four baseline modes and original fixture remain unchanged.
+
+The instrumentation also accepts opt-in `action=queued-rejection`,
+`queued-probe-timeout`, or `http-rejection` with baseline `mode=direct`. These are
+explicit synthetic callback-boundary injections, not real DownloadListener events.
+They verify HTTP-fallback-before-native ordering, a finite lost page probe, and a
+fallback that must not override destination rejection. Native ZIP reads and
+receipts remain real. The seven-file runner's `early-native` action separately
+models a verified page before collection initialization and a duplicate callback
+during an active read; it must produce only a partial one-of-seven receipt.

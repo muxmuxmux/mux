@@ -66,7 +66,7 @@ class WebViewHandoffContrastInstrumentation : Instrumentation() {
     private suspend fun verify() {
         require(args.getString("fixture")=="synthetic-handoff-contrast")
         require(args.getString("egress")=="verified-denied")
-        require(mode in setOf("direct","window-open","anchor-blank","about-blank"))
+        require(mode in setOf("direct","window-open","anchor-blank","about-blank","rejected-recover"))
         require(property("ro.kernel.qemu")=="1"&&property("ro.boot.qemu.avd_name")=="MuxProviderGesture684")
         val database=targetContext.filesDir.resolve("most/most.db")
         SQLiteDatabase.openDatabase(database.path,null,SQLiteDatabase.OPEN_READONLY).use {db ->
@@ -87,7 +87,44 @@ class WebViewHandoffContrastInstrumentation : Instrumentation() {
         checkpoint="bound-file-recovery"
         until(15){count(stats(),"ignored",0)>=1&&onMain{phase()=="AwaitDownload"}}
         val before=stats().getJSONArray("metadata").length()
+        val oldSelection=onMain{MetaReadyPickup.fileSelection(web)}
+        require(oldSelection!=null)
+        val action=args.getString("action").orEmpty()
+        if(action in setOf("queued-rejection","queued-probe-timeout","http-rejection")) {
+            checkpoint="synthetic-callback-ordering"
+            if(action=="queued-probe-timeout") {
+                onMain {web.evaluateJavascript("(function(){var until=Date.now()+4000;while(Date.now()<until){};return true})()",null);continueImport()}
+                delay(300)
+            }
+            onMain {
+                val entry=oldSelection!!.entry
+                require(MetaReadyPickup.rejectFileDestination(web,oldSelection))
+                if(action=="http-rejection") require(MetaReadyPickup.httpPartFailure(web,"$origin/fixture-parts/part-1.zip",500)!=null)
+                else {
+                    require(MetaReadyPickup.httpPartFailure(web,"$origin/fixture-parts/part-1.zip",500)!=null)
+                    require(MetaReadyPickup.queueVisibleDownload(web,entry.download,
+                        ArchiveDownloadSignal("$origin/fixture-parts/part-1.zip",web.settings.userAgentString)))
+                }
+                if(action!="queued-probe-timeout")continueImport()
+            }
+            if(action=="http-rejection") {
+                until(5){onMain{phase()=="ImportReady"}&&nativeText().contains("destination couldn’t be verified")}
+                require(count(stats(),"range",0)==0&&history().none{it.long("imported_at")>0})
+            } else {
+                until(30){history().count{it.long("imported_at")>0&&it.int("completed_parts")==1}==1}
+                require(count(stats(),"range",0)==1)
+            }
+            require(count(stats(),"handler",0)==0&&mutationAttempts(stats())==0)
+            evidence.putString("ordering_action",action)
+            evidence.putString("evidence","synthetic callback-boundary injection; actual bounded native reads; not a DownloadListener or native file tap")
+            evidence.putBoolean("ordering_verified",true)
+            checkpoint="verified"
+            return
+        }
+        val fileTapStarted=SystemClock.elapsedRealtime()
         tap(web,"#single-file-download")
+        require(onMain{!MetaReadyPickup.rejectFileDestination(web,oldSelection!!)})
+        evidence.putBoolean("stale_selection_rejected",true)
         checkpoint="trusted-handler"
         until(8){count(stats(),"handler",0)>=1}
         val meta=stats().getJSONArray("metadata")
@@ -95,7 +132,7 @@ class WebViewHandoffContrastInstrumentation : Instrumentation() {
         evidence.putString("file_metadata",JSONArray(added).toString())
         require(added.any {it.optString("kind")=="handler"&&it.optBoolean("trusted")})
         checkpoint="handoff-outcome"
-        if(mode!="about-blank") {
+        if(mode !in setOf("about-blank","rejected-recover")) {
             val stop=SystemClock.elapsedRealtime()+25_000
             var completed=false
             while(SystemClock.elapsedRealtime()<stop&&!completed){completed=history().count{it.long("imported_at")>0&&it.int("completed_parts")==1}==1;if(!completed)delay(150)}
@@ -104,16 +141,26 @@ class WebViewHandoffContrastInstrumentation : Instrumentation() {
             evidence.putBoolean("bounded_complete",completed)
             evidence.putString("phase_at_bound",onMain{phase()})
         } else {
-            delay(10_000)
-            evidence.putString("phase_at_10s",onMain{phase()})
-            evidence.putBoolean("policy_notice_at_10s",onMain{(field(requireNotNull(activity),"notice\$delegate") as androidx.compose.runtime.State<*>).value=="Continue in your browser if the provider needs another page."})
-            val started=SystemClock.elapsedRealtime()
-            until(130){onMain{phase()=="AwaitDownload"}}
-            evidence.putLong("timeout_after_10s_ms",SystemClock.elapsedRealtime()-started)
+            until(5){onMain{phase()=="ImportReady"}&&nativeText().contains("destination couldn’t be verified")}
+            evidence.putLong("destination_failure_ms",SystemClock.elapsedRealtime()-fileTapStarted)
             evidence.putString("terminal_phase",onMain{phase()})
+            evidence.putBoolean("typed_destination_failure",true)
             require(count(stats(),"attachment",0)==0&&count(stats(),"range",0)==0)
             require(history().none{it.long("imported_at")>0})
             evidence.putBoolean("bounded_complete",false)
+            if(mode=="rejected-recover") {
+                checkpoint="same-file-native-retry-after-rejection"
+                val original=onMain{binding(web)}
+                require(onMain{MetaReadyPickup.fileSelection(web)==null})
+                tap(web,"#single-file-download")
+                until(30){history().count{it.long("imported_at")>0&&it.int("completed_parts")==1}==1}
+                require(count(stats(),"handler",0)==2&&count(stats(),"range",0)==1)
+                require(count(stats(),"root",0)==1)
+                val completed=history().single{it.long("imported_at")>0}
+                require(completed.int("completed_parts")==1)
+                require(completed.string("key")==original.collection || completed.string("archive_key")==original.collection)
+                evidence.putBoolean("same_file_recovery_complete",true)
+            }
         }
         val last=stats()
         evidence.putString("coarse_counts",last.getJSONArray("counts").toString())

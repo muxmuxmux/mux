@@ -72,7 +72,9 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
             report.putString("result", "passed")
             report.putString("mode", mode)
             report.putString("action", action)
-            report.putString("evidence", if (action in setOf("native-close", "native-background"))
+            report.putString("evidence", if (action == "early-native")
+                "synthetic precollection and callback-boundary injection; actual bounded native 1-of-7 receipt, not a native file callback"
+                else if (action in setOf("native-close", "native-background"))
                 "synthetic already-dispatched native part read; same Core process kept alive; no durable-worker or process-death claim"
                 else "synthetic seven-part production-WebView gesture instrumentation")
         } catch (error: Throwable) {
@@ -94,7 +96,7 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
         require(args.getString("fixture") == "synthetic-file-gesture")
         require(args.getString("egress") == "verified-denied")
         require(mode in setOf("trusted-required", "disabled-first"))
-        require(action in setOf("recover", "timeout", "late-duplicate", "native-close", "native-background"))
+        require(action in setOf("recover", "timeout", "late-duplicate", "native-close", "native-background", "early-native"))
         if (action in setOf("native-close", "native-background")) require(mode == "trusted-required")
         require(Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator"))
         require(Runtime.getRuntime().exec(arrayOf("getprop", "ro.kernel.qemu")).inputStream.bufferedReader()
@@ -182,6 +184,32 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
         require(collections().isEmpty())
         require(count(stats(), "range") == 0)
         require(onMain { pending(web).selectedPart == 1 && pending(web).uncertainPart == 1 })
+        if (action == "early-native") {
+            checkpoint = "synthetic-precollection-native-boundary"
+            onMain {
+                val entry = pending(web)
+                val selection = requireNotNull(entry.fileSelection)
+                entry.observedFiles = selection.page
+                entry.collection = null
+                selection.collection = null
+                require(MetaReadyPickup.queueVisibleDownload(web, entry.download,
+                    ArchiveDownloadSignal("$origin/fixture-parts/part-1.zip", web.settings.userAgentString)))
+                run().continueImport()
+            }
+            until(15) { count(stats(), "range-start", 1) > 0 }
+            require(onMain {
+                val entry = pending(web)
+                require(entry.collection?.page?.parts?.size == 7 && entry.readingPart)
+                !MetaReadyPickup.queueVisibleDownload(web, entry.download,
+                    ArchiveDownloadSignal("$origin/fixture-parts/part-1.zip", web.settings.userAgentString))
+            })
+            until(20) { collections().singleOrNull()?.int("completed_parts") == 1 }
+            val partial = collections().single()
+            require(partial.int("part_count") == 7 && partial.long("imported_at") == 0L && partial.string("state") == "partial")
+            require(count(stats(), "range", 1) == 1 && count(stats(), "range", 2) == 0 && count(stats(), "create") == 0)
+            checkpoint = "precollection-partial-and-active-duplicate-rejected"
+            return
+        }
         checkpoint = "different-file-denied-before-handoff"
         tap(web, "#files li:nth-child(2) button")
         delay(500)
@@ -232,6 +260,21 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
                 parts(partial).single { it.int("index") == 1 }.long("imported_at"))
             require(parts(after).filter { it.int("index") != 1 }.all { it.long("imported_at") == 0L })
             require(count(stats(), "create") == 0)
+        }
+        if (action == "late-duplicate") {
+            checkpoint = "retired-signal-cannot-block-next-native-file"
+            for (index in listOf(2, 3)) {
+                tap(web, "#files li:nth-child($index) button")
+                until(15) { collections().single().int("completed_parts") == index }
+                until(5) { onMain { run().phase == ExportRunPhase.AwaitDownload } }
+                require(count(stats(), "selection", index) == 1 && count(stats(), "range", index) == 1)
+                require(count(stats(), "programmatic-ignored", index) == 0)
+            }
+            val resumed = collections().single()
+            require(resumed.long("imported_at") == 0L && resumed.int("completed_parts") == 3)
+            require(parts(resumed).single { it.int("index") == 1 }.long("imported_at") ==
+                parts(partial).single { it.int("index") == 1 }.long("imported_at"))
+            require(count(stats(), "range", 1) == beforeReads && count(stats(), "create") == 0)
         }
         checkpoint = "verified"
     }
@@ -354,7 +397,7 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
         } }
     }
     private suspend fun tap(web: WebView, selector: String) {
-        require(selector in setOf("#download-archive", "#files li:nth-child(1) button", "#files li:nth-child(2) button"))
+        require(selector in setOf("#download-archive", "#files li:nth-child(1) button", "#files li:nth-child(2) button", "#files li:nth-child(3) button"))
         val raw = evaluate(web, """(function(){if(window.__muxUnifiedFixture!=='synthetic-unified-export-v1')return null;
 var e=document.querySelector(${JsonPrimitive(selector)});if(!e)return null;e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();
 if(!r.width||!r.height)return null;return JSON.stringify([r.left+r.width/2,r.top+r.height/2]);})()""")

@@ -6,7 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
+import android.os.SystemClock
 import android.os.Looper
+import android.view.MotionEvent
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.JsPromptResult
 import android.webkit.WebChromeClient
@@ -108,6 +111,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var pageLoad by mutableStateOf(PageLoad.Loading)
     private var navigation = 0
+    private val fileDestinationNavigation = MetaFileDestinationNavigation()
     private var attemptedMetaEntry = false
     private var onPageReady: () -> Unit = {}
     private var exportRun: AccountExportRun? = null
@@ -213,17 +217,26 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     .replace(" Mobile ", " ").replace(" Version/4.0", "")
             }
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                    if (request.isForMainFrame && !policy.allows(request.url.toString())) {
-                        if (pageLoad == PageLoad.Loading || request.isRedirect) {
-                            failLoad("This provider page needs to open in your browser.")
-                        } else {
-                            notice = "Continue in your browser if the provider needs another page."
-                        }
-                        true
-                    } else false
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (!request.isForMainFrame) return false
+                    val selection = fileDestinationNavigation.consume(navigation, SystemClock.elapsedRealtime(),
+                        request.hasGesture(), request.isRedirect) as? MetaReadyPickup.FileSelection
+                    if (policy.allows(request.url.toString())) return false
+                    val rejectedFile = selection != null && !isFinishing && !isDestroyed && hasWindowFocus() &&
+                        MetaReadyPickup.rejectFileDestination(view, selection)
+                    if (rejectedFile) {
+                        notice = providerImportProblem("link_origin")
+                        android.util.Log.i("MuxProviderExport", "${guide.network} file destination rejected")
+                    } else if (pageLoad == PageLoad.Loading || request.isRedirect) {
+                        failLoad("This provider page needs to open in your browser.")
+                    } else {
+                        notice = "Continue in your browser if the provider needs another page."
+                    }
+                    return true
+                }
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    fileDestinationNavigation.clear()
                     if (pageLoad == PageLoad.Failed) return
                     if (guide != AccountExportGuide.LinkedIn && !MetaReadyPickup.hasBoundPickup(view)) receiptBindings = emptyMap()
                     if (policy.allows(url)) beginLoad() else failLoad("This provider page needs to open in your browser.")
@@ -272,6 +285,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             MetaReadyPickup.manualPart(view, defaultValue)
                         if (allowed) {
                             downloadSelected = true
+                            MetaReadyPickup.fileSelection(view)?.let {
+                                fileDestinationNavigation.arm(it, navigation, SystemClock.elapsedRealtime())
+                            }
                         } else notice = MetaReadyPickup.fileGuidance(view)
                             ?: "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
                         android.util.Log.i("MuxProviderExport", "${guide.network} file selection ${if (allowed) "accepted" else "denied"}")
@@ -304,13 +320,15 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 }
             }
             setDownloadListener { url, agent, _, _, _ ->
+                fileDestinationNavigation.clear()
                 android.util.Log.i("MuxProviderExport", "${guide.network} browser reported download")
                 val pending = pendingConfirmation
                 val boundFile = MetaReadyPickup.hasPendingPart(web)
                 if ((!downloadSelected && pending == null && !boundFile) || url.isNullOrBlank() || agent.isNullOrBlank()) {
                     notice = "Mux couldn’t verify this download. Choose Download on the ready archive card."
                 } else {
-                    (pending?.download ?: visibleDownloads).trySend(ArchiveDownloadSignal(url, agent))
+                    if (pending != null) pending.download.trySend(ArchiveDownloadSignal(url, agent))
+                    else MetaReadyPickup.queueVisibleDownload(web, visibleDownloads, ArchiveDownloadSignal(url, agent))
                     if (pending == null && boundFile && !downloadSelected) exportRun?.continueImport()
                 }
             }
@@ -364,7 +382,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     throw failure
                 } finally {
                     downloadSelected = false
-                    visibleDownloads.tryReceive()
+                    if (notice == providerImportProblem("link_origin")) notice = null
+                    MetaReadyPickup.retainPendingDownload(web, visibleDownloads)
                     foregroundProgress = null
                 }
             },
@@ -785,7 +804,23 @@ class AccountExportBrowserActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) fileDestinationNavigation.clear()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) fileDestinationNavigation.clear()
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onPause() {
+        fileDestinationNavigation.clear()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        fileDestinationNavigation.clear()
         main.removeCallbacksAndMessages(null)
         exportRun?.close()
         if (metaSetupOpen) MetaMonthlyExports.setupClosed()
