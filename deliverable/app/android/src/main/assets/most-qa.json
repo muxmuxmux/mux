@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-provider-archive-actions-and-bimi-rendering",
+  "buildId": "android-20261130-accounts-navigation-and-messenger-groups",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -565,6 +565,16 @@
     {
       "id": "sender-logo-repeated-svg-arcs",
       "description": "BIMI logos with repeated SVG arcs render with their intended shape",
+      "destination": "inbox"
+    },
+    {
+      "id": "accounts-status-and-settings-navigation",
+      "description": "Accounts rows show status and open account settings",
+      "destination": "accounts"
+    },
+    {
+      "id": "messenger-untitled-group-member-names",
+      "description": "Untitled Messenger groups show the names of joined members",
       "destination": "inbox"
     }
   ]
