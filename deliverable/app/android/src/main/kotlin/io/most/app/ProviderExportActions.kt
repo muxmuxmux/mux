@@ -8,7 +8,7 @@ internal enum class ProviderActionKind { Import, Continue, Reimport, RequestNewE
 internal enum class ProviderActionRecovery { LoginOnProviderPage, UseLinkedAccount, CompleteProviderPrompt, Wait, ContinueActiveExport, ScanOfficialExportPage, ReopenExportPage }
 internal enum class ProviderActionBlockerCode {
     SignedOut, WrongAccount, VerifyingAccount, Password, Security, Busy, PinnedExport,
-    Processing, Unavailable, UnknownExportList, NoExports, MissingImportControl, MissingRequestControl, ImportHistory, DownloadGesture, ArchiveContextChanged, OperationFailure,
+    Processing, Unavailable, UnknownExportList, NoExports, MissingImportControl, MissingRequestControl, ImportHistory, DownloadGesture, ArchiveContextChanged, OperationFailure, CompletedFilesDialog,
 }
 
 internal data class ProviderActionBlocker(
@@ -42,6 +42,8 @@ internal data class ProviderActionContext(
     val requiresFreshBrowser: Boolean = false,
     /** Owner-built typed failure with fixed product copy, never a raw provider/transport error. */
     val operationBlocker: ProviderActionBlocker? = null,
+    /** The completed archive's same-page files dialog is still open; its row alias is retained, not re-authorized. */
+    val completedFilesDialogOpen: Boolean = false,
 )
 
 internal data class ProviderPresentedAction(
@@ -90,6 +92,13 @@ private fun contextBlocker(context: ProviderActionContext, rowKey: String?, requ
     if (context.requiresFreshBrowser) return actionBlocker(ProviderActionBlockerCode.ArchiveContextChanged,
         "This export changed while it was open. Reopen the export list in Mux before choosing an action. Earlier imports are kept.",
         ProviderActionRecovery.ReopenExportPage, "Reopen export list")
+    if (context.completedFilesDialogOpen) {
+        if (context.busy) return actionBlocker(ProviderActionBlockerCode.Busy,
+            "Mux is finishing the current operation. Wait, then try again.", ProviderActionRecovery.Wait, "Wait for active operation")
+        return actionBlocker(ProviderActionBlockerCode.CompletedFilesDialog,
+            "Close Download your files on the provider page, then choose Scan again in Mux. The completed import is kept.",
+            ProviderActionRecovery.CompleteProviderPrompt, "Use provider Close, then Scan again")
+    }
     if (!requesting || context.pinnedExportKey != null) context.operationBlocker?.let { return it }
     context.manualFileGuidance?.takeIf(String::isNotBlank)?.let { guidance ->
         return actionBlocker(ProviderActionBlockerCode.DownloadGesture, guidance,

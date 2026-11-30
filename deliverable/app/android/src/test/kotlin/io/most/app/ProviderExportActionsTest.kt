@@ -242,4 +242,30 @@ class ProviderExportActionsTest {
             providerRequestPresentation(context.copy(busy = true), true).blocker!!.reason)
     }
 
+
+    @Test fun completedFilesDialogRequiresProviderCloseAndScanBeforeAnotherAction() {
+        val context = verified.copy(completedFilesDialogOpen = true)
+        val imported = row(receipt = ProviderActionReceipt(imported = true), context = context)
+        assertEquals("Imported", imported.localLabel)
+        assertEquals("Re-import", imported.action!!.label)
+        assertFalse(imported.action.enabled)
+        assertEquals(ProviderActionBlockerCode.CompletedFilesDialog, imported.blocker!!.code)
+        assertEquals(ProviderActionRecovery.CompleteProviderPrompt, imported.blocker.recovery)
+        assertTrue(imported.blocker.reason.contains("Close Download your files on the provider page"))
+        assertTrue(imported.blocker.reason.contains("Scan again in Mux"))
+        val oldFailure = ProviderActionBlocker(ProviderActionBlockerCode.OperationFailure, "Earlier download failed.",
+            ProviderActionRecovery.ScanOfficialExportPage, "Scan again")
+        assertEquals(ProviderActionBlockerCode.CompletedFilesDialog,
+            row(context = context.copy(operationBlocker = oldFailure)).blocker!!.code)
+        val request = providerRequestPresentation(context, true)
+        assertFalse(request.enabled)
+        assertEquals(ProviderActionBlockerCode.CompletedFilesDialog, request.blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.Busy,
+            providerRequestPresentation(context.copy(busy = true), true).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.Password,
+            row(context = context.copy(prompt = ProviderActionPrompt.Password, busy = true)).blocker!!.code)
+        assertTrue(row(receipt = ProviderActionReceipt(imported = true),
+            context = context.copy(completedFilesDialogOpen = false)).action!!.enabled)
+    }
+
 }
