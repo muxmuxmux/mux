@@ -304,7 +304,10 @@ It also offers the actions the hub, person view and merge screens need:
   profile. Copying a roster with unresolved or ambiguous destinations requires a new selection.
 - `group.set_name` accepts a group chat's `conversation_id` and a `name` string. It sets the local
   name on the group's anchor. An empty name restores the automatic title. `group.get` returns the
-  resulting `title` and an optional `custom_name`; each listed conversation keeps its source title.
+  resulting `title` and an optional `custom_name`. Its optional `profile_id`, `networks` and
+  `account_ids` limit the sources for a generated title. A Messenger conversation with an empty
+  source title displays a title derived from its saved joined roster, or **Messenger group** if
+  names are unavailable. Other conversation titles retain their source value.
 - Blast setup: `blast.candidates` takes `thread_ids`, `profile_id`, and optional `channels` or
   `route_ids` by thread. A person gets exact eligible one-to-one or deferred address routes.
   A group gets exact group-chat routes. Each channel carries the actual network and sending

@@ -495,7 +495,8 @@ type Conversation struct {
 	// PreviewCall describes the preview item when it is a call (views.md "Hub list").
 	PreviewCall *CallPreview `json:"preview_call,omitempty"`
 	// AvatarMembers is the scoped participant picture for a channel header or notification.
-	AvatarMembers []AvatarMember `json:"avatar_members,omitempty"`
+	AvatarMembers         []AvatarMember `json:"avatar_members,omitempty"`
+	messengerTitleMissing bool
 }
 
 // CallPreview is a call item's direction, state, type and duration, for a hub row's preview line.
@@ -642,9 +643,8 @@ func (s *Store) SetConversationUnread(ctx context.Context, id int64, unread bool
 	return err
 }
 
-// conversationSelect yields hub rows. A conversation without a title (a DM whose name bridgev2 did not
-// set) falls back to its participants' names, and a DM without a picture to its contact's picture; the
-// preview is the latest timeline item.
+// conversationSelect yields the legacy participant title and the saved source title. A DM without a
+// picture falls back to its contact's picture, and the preview is the latest timeline item.
 const conversationSelect = `
 	SELECT c.id, c.account_id, COALESCE(a.network, ''), c.native_id, c.kind,
 		CASE WHEN c.title <> '' THEN c.title ELSE COALESCE((
@@ -676,7 +676,8 @@ const conversationSelect = `
 			'direction', COALESCE(json_extract(p.payload, '$."most.call_direction"'), ''),
 			'type', COALESCE(json_extract(p.payload, '$."com.beeper.action_message".call_type'), ''),
 			'duration', COALESCE(json_extract(p.payload, '$."most.call_duration"'), 0))
-			WHEN p.kind = 'call' THEN '{}' ELSE '' END
+			WHEN p.kind = 'call' THEN '{}' ELSE '' END,
+		c.title
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
 	LEFT JOIN most_item p ON p.id = CASE WHEN c.native_id LIKE 'tracking/trip/%' THEN (
@@ -690,10 +691,11 @@ const conversationSelect = `
 func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
 	var c Conversation
 	var personID, groupID sql.NullInt64
-	var space, call string
+	var space, call, sourceTitle string
 	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
 		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender,
-		&space, &c.Request, &call)
+		&space, &c.Request, &call, &sourceTitle)
+	c.markMessengerTitle(sourceTitle)
 	c.Space, c.SpaceName, _ = strings.Cut(space, "\x1f")
 	if call != "" {
 		c.PreviewCall = callPreviewOf(call, c.PreviewFromMe)

@@ -53,6 +53,10 @@ own.
   group timeline and profile use the chosen name. **Use network name** restores the current
   automatic title. Other members see the original network names, which also stay visible on the
   linked group's original conversation rows.
+- A Messenger group without a network title uses up to three joined members’ names, excluding the
+  account owner, with a count when more names are known. The display follows the saved roster and
+  uses only conversations in the current view. If no member names are available, it says
+  **Messenger group**. The fallback is local and does not rename the conversation on Messenger.
 - A single WhatsApp group's profile counts the joined participants in its saved network roster,
   including **You**, and omits the bridge's support account. Distinct WhatsApp recipients remain
   separate in this list even when both lead to the same linked contact profile. A joined

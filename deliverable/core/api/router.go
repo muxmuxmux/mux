@@ -310,6 +310,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			}
 			conv.AvatarMembers = members[conv.ID]
 		}
+		if _, err = c.fillScopedMessengerGroupTitles(ctx, []*store.Conversation{conv}, p.ProfileID, store.TimelineQuery{}); err != nil {
+			return nil, err
+		}
 		// The same picture as the chat's hub row: a chosen photo wins (data-model.md "Chosen photo").
 		conv.Avatar = c.Store.ChatPicture(ctx, conv)
 		return conv, nil

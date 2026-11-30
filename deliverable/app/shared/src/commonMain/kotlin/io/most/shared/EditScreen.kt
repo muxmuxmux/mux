@@ -203,12 +203,13 @@ fun EditGroupScreen(api: Api, conversationId: Long, onBack: () -> Unit, onDone: 
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(conversationId) {
+    val profileId = LocalProfiles.current?.scopeId
+    LaunchedEffect(conversationId, profileId) {
         try {
-            val g = api.group(conversationId)
+            val g = api.group(conversationId, profileId)
             group = g
             val mine = g.conversations.map { it.id }.toSet()
-            others = api.threads(HubFilter(kinds = listOf("group")), limit = 400)
+            others = api.threads(HubFilter(kinds = listOf("group"), profileId = profileId), limit = 400)
                 .filter { it.conversationKind == "group" && it.conversationIds.none { c -> c in mine } }
         } catch (e: Exception) {
             e.rethrowCancellation()

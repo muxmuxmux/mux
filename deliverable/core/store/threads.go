@@ -316,7 +316,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			t.IncognitoConversationIDs = append(t.IncognitoConversationIDs, c.ID)
 		}
 		usesTitleAlias := (t.PersonID != nil && c.Kind == "dm") || (t.Kind == "group" && c.Kind == "group")
-		if f.SearchTitles && usesTitleAlias && c.Title != "" && c.Title != t.Title && !containsStr(t.SearchAliases, c.Title) {
+		if f.SearchTitles && usesTitleAlias && !c.NeedsMessengerGroupTitle() && c.Title != "" && c.Title != t.Title && !containsStr(t.SearchAliases, c.Title) {
 			t.SearchAliases = append(t.SearchAliases, c.Title)
 		}
 		t.UnreadCount += c.UnreadCount
@@ -347,6 +347,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		return nil, err
 	}
 	if len(photoConvs) > 0 {
+		if err = s.fillMessengerThreadTitles(ctx, order, photoConvs); err != nil {
+			return nil, err
+		}
 		if err = s.applyGroupNames(ctx, byID, f.SearchTitles); err != nil {
 			return nil, err
 		}
@@ -638,6 +641,7 @@ func (s *Store) GroupSuggestionRooms(ctx context.Context) ([]*Conversation, erro
 			&c.LastActivityTS, &c.Archived, &c.ThreadGroupID, &c.Request); err != nil {
 			return nil, err
 		}
+		c.markMessengerTitle(c.Title)
 		out = append(out, c)
 	}
 	return out, rows.Err()
