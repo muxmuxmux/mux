@@ -1,6 +1,7 @@
 package io.most.app
 
 import android.app.Activity
+import android.app.Application
 import android.app.Instrumentation
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
@@ -30,6 +31,7 @@ import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Synthetic-only regression for provider buttons that ignore programmatic clicks. Requires an
@@ -41,6 +43,18 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
     private lateinit var args: Bundle
     private var activity: Activity? = null
     private var checkpoint = "synthetic-safety"
+    private val stopped = AtomicBoolean(false)
+    private val destroyed = AtomicBoolean(false)
+    private var lifecycleApplication: Application? = null
+    private val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(value: Activity, state: Bundle?) = Unit
+        override fun onActivityStarted(value: Activity) = Unit
+        override fun onActivityResumed(value: Activity) = Unit
+        override fun onActivityPaused(value: Activity) = Unit
+        override fun onActivitySaveInstanceState(value: Activity, state: Bundle) = Unit
+        override fun onActivityStopped(value: Activity) { if (value === activity) stopped.set(true) }
+        override fun onActivityDestroyed(value: Activity) { if (value === activity) destroyed.set(true) }
+    }
     private val mode get() = args.getString("mode") ?: "trusted-required"
     private val action get() = args.getString("action") ?: "recover"
     private val owner = "fixture-messenger"
@@ -58,7 +72,9 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
             report.putString("result", "passed")
             report.putString("mode", mode)
             report.putString("action", action)
-            report.putString("evidence", "synthetic seven-part production-WebView gesture instrumentation")
+            report.putString("evidence", if (action in setOf("native-close", "native-background"))
+                "synthetic already-dispatched native part read; same Core process kept alive; no durable-worker or process-death claim"
+                else "synthetic seven-part production-WebView gesture instrumentation")
         } catch (error: Throwable) {
             report.putString("result", "failed")
             report.putString("failure_class", error.javaClass.simpleName)
@@ -66,7 +82,10 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
             report.putString("failure_location", error.stackTrace.filter { it.className.startsWith("io.most.app.") }
                 .take(4).joinToString(";") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
         } finally {
-            runOnMainSync { activity?.takeUnless { it.isFinishing }?.finish() }
+            runOnMainSync {
+                activity?.takeUnless { it.isFinishing }?.finish()
+                lifecycleApplication?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
+            }
         }
         finish(result, report)
     }
@@ -75,7 +94,8 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
         require(args.getString("fixture") == "synthetic-file-gesture")
         require(args.getString("egress") == "verified-denied")
         require(mode in setOf("trusted-required", "disabled-first"))
-        require(action in setOf("recover", "timeout", "late-duplicate"))
+        require(action in setOf("recover", "timeout", "late-duplicate", "native-close", "native-background"))
+        if (action in setOf("native-close", "native-background")) require(mode == "trusted-required")
         require(Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator"))
         require(Runtime.getRuntime().exec(arrayOf("getprop", "ro.kernel.qemu")).inputStream.bufferedReader()
             .use { it.readText().trim() } == "1")
@@ -102,6 +122,14 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
         checkpoint = "synthetic-loopback-stats"
         require(stats().getString("mode") == mode)
         require(count(stats(), "create") == 0)
+        if (action in setOf("native-close", "native-background")) {
+            require(stats().getInt("range_delay_ms") in 2_000..2_500)
+            require(count(stats(), "range-start") == 0)
+            onMain {
+                lifecycleApplication = targetContext.applicationContext as Application
+                lifecycleApplication!!.registerActivityLifecycleCallbacks(lifecycleCallbacks)
+            }
+        }
         onMain { AndroidCore.ensureStarted(targetContext) }
         require(collections().isEmpty())
         onMain { WebView(targetContext).apply { clearCache(true); destroy() } }
@@ -118,9 +146,14 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
             info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             uiAutomation.serviceInfo = info
             until {
-                fun ready(node: android.view.accessibility.AccessibilityNodeInfo): Boolean =
-                    node.isEnabled && node.viewIdResourceName?.contains("provider-export-ingest-") == true ||
+                fun ready(node: android.view.accessibility.AccessibilityNodeInfo): Boolean {
+                    val bounds = android.graphics.Rect()
+                    node.getBoundsInScreen(bounds)
+                    val ingest = node.viewIdResourceName?.contains("provider-export-ingest-") == true ||
+                        node.text?.toString() == "Ingest" || node.contentDescription?.toString() == "Ingest"
+                    return (ingest && node.isEnabled && node.isVisibleToUser && !bounds.isEmpty) ||
                         (0 until node.childCount).any { node.getChild(it)?.let(::ready) == true }
+                }
                 uiAutomation.rootInActiveWindow?.let(::ready) == true
             }
         }
@@ -164,6 +197,10 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
         }
         checkpoint = "native-same-file-one-receipt"
         tap(web, "#files li:nth-child(1) button")
+        if (action in setOf("native-close", "native-background")) {
+            verifyDispatchedReadAfterLifecycle(before.string("key"))
+            return
+        }
         until { collections().singleOrNull()?.int("completed_parts") == 1 }
         val partial = collections().single()
         require(partial.int("part_count") == 7 && partial.long("imported_at") == 0L && partial.string("state") == "partial")
@@ -195,6 +232,69 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
             require(count(stats(), "create") == 0)
         }
         checkpoint = "verified"
+    }
+
+    private suspend fun verifyDispatchedReadAfterLifecycle(key: String) {
+        checkpoint = "native-range-dispatched-before-lifecycle"
+        val process = android.os.Process.myPid()
+        until(15) { count(stats(), "range-start", 1) > 0 }
+        // The delayed native Range request has reached the server, but its response and
+        // durable receipt must still be pending when the Activity is stopped/destroyed.
+        require(count(stats(), "range", 1) == 0)
+        require(databaseCollection(key).int("completed_parts") == 0)
+        requireNoOtherFileNetwork(stats())
+        if (action == "native-close") {
+            checkpoint = "activity-destroyed-during-native-read"
+            onMain { requireNotNull(activity).finish() }
+            until(10) { destroyed.get() && onMain { activity?.isDestroyed == true } }
+        } else {
+            checkpoint = "activity-stopped-during-native-read"
+            onMain { require(requireNotNull(activity).moveTaskToBack(true)) }
+            until(10) { stopped.get() }
+            require(onMain { activity?.isDestroyed == false })
+        }
+        require(databaseCollection(key).int("completed_parts") == 0)
+        checkpoint = "actual-database-receipt-after-lifecycle"
+        // Read the SQLite receipt directly. Do not restart Core or call any browser/UI
+        // continuation after backgrounding/closing the Activity.
+        until(75) { databaseCollection(key).int("completed_parts") == 1 }
+        val partial = databaseCollection(key)
+        require(partial.int("part_count") == 7 && partial.string("state") == "partial" && partial.long("imported_at") == 0L)
+        val first = parts(partial).single { it.int("index") == 1 }
+        require(first.string("state") == "imported" && first.long("imported_at") > 0L)
+        require(first.string("content_digest").matches(Regex("[a-f0-9]{64}")))
+        require(parts(partial).filter { it.int("index") != 1 }.all { it.long("imported_at") == 0L })
+        require(android.os.Process.myPid() == process)
+        val evidence = stats()
+        require(count(evidence, "range", 1) > 0 && count(evidence, "selection", 1) == 1)
+        requireNoOtherFileNetwork(evidence)
+        delay(600)
+        require(databaseCollection(key) == partial)
+        requireNoOtherFileNetwork(stats())
+        checkpoint = "native-dispatched-read-lifecycle-verified"
+    }
+
+    private fun requireNoOtherFileNetwork(evidence: JSONObject) {
+        val rows = evidence.getJSONArray("requests")
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            if (row.getString("kind") in setOf("selection", "range-start", "range", "zip") && row.getInt("part") > 1)
+                require(row.getInt("count") == 0)
+            require(row.getString("method") !in setOf("POST", "PUT", "PATCH", "DELETE"))
+        }
+        require(count(evidence, "create") == 0)
+    }
+
+    private suspend fun databaseCollection(key: String): JsonObject = withContext(Dispatchers.IO) {
+        require(key.matches(Regex("[a-f0-9]{64}")))
+        val file = targetContext.filesDir.resolve("most/most.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { database ->
+            database.rawQuery("SELECT value FROM most_source_state WHERE account_id=? AND key=?",
+                arrayOf("file-import/$owner", "file_import/provider_archive/$key")).use { row ->
+                require(row.moveToFirst())
+                kotlinx.serialization.json.Json.parseToJsonElement(row.getString(0)).jsonObject
+            }
+        }
     }
 
     private fun run(): AccountExportRun = AccountExportBrowserActivity::class.java.getDeclaredField("exportRun").run {
