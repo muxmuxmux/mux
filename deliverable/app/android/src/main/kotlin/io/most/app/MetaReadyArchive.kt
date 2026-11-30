@@ -9,6 +9,8 @@ import io.most.shared.AccountExportGuide
 import io.most.shared.PageControl
 import io.most.shared.PageSnapshot
 import java.net.URI
+import java.util.IdentityHashMap
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -69,7 +71,7 @@ internal fun metaReadyPage(
     else -> MetaReadyPage.Continue
 }
 
-internal data class ArchiveDownloadSignal(val url: String, val userAgent: String)
+internal data class ArchiveDownloadSignal(val url: String, val userAgent: String, val issue: String? = null)
 
 internal sealed interface MetaReadyResult {
     data object Imported : MetaReadyResult
@@ -83,9 +85,71 @@ internal object MetaReadyPickup {
         val owner: String, val guide: AccountExportGuide, val name: String, val profile: String,
         val evidence: MetaReadyEvidence, val web: WebView, val download: Channel<ArchiveDownloadSignal>,
         val destinationRejected: () -> Boolean,
-    )
+    ) {
+        var collection: MetaArchiveCollection? = null
+        var selectedPart: Int? = null
+        var manualPart: Int? = null
+        var manualOnly = false
+        var observedFiles: MetaArchivePartsPage? = null
+        var uncertainPart: Int? = null
+        var invalidated = false
+    }
 
     private val pending = mutableMapOf<String, Pending>()
+    private val bound = IdentityHashMap<WebView, Pending>()
+
+    fun hasBoundCollection(web: WebView): Boolean = bound[web]?.let { it.collection != null && !it.invalidated } == true
+    fun isInvalidated(web: WebView): Boolean = bound[web]?.invalidated == true
+    fun boundOperation(web: WebView): String? = bound[web]?.evidence?.key.orEmpty()
+
+    fun release(web: WebView) { bound.remove(web) }
+
+    /** Failed navigations do not generate DownloadListener callbacks. Keep their exact selected URL. */
+    fun httpPartFailure(web: WebView, url: String, status: Int): String? {
+        val entry = bound[web] ?: return null
+        if (entry.invalidated || entry.collection == null || entry.selectedPart == null ||
+            currentMetaSession(entry.guide)?.profile != entry.profile ||
+            !exportPolicy(entry.guide).allows(url) || exportPolicy(entry.guide).acceptsSetup(url)) return null
+        val issue = when (status) {
+            404, 410 -> "unavailable"
+            401, 403 -> "sign_in"
+            in 500..599 -> "download"
+            else -> return null
+        }
+        // Core rechecks this response with bounded ranges and records only a failure, never a receipt.
+        return issue.takeIf { entry.download.trySend(ArchiveDownloadSignal(url, web.settings.userAgentString)).isSuccess }
+    }
+
+    fun manualPart(web: WebView, raw: String): Boolean {
+        val entry = bound[web] ?: return false
+        if (entry.invalidated) return false
+        if (currentMetaSession(entry.guide)?.profile != entry.profile) return false
+        val gesture = decodeMetaArchivePartGesture(raw, entry.guide, entry.name) ?: return false
+        val collection = entry.collection
+        if (entry.selectedPart != null || entry.uncertainPart?.let { it != gesture.partIndex } == true ||
+            collection?.completed?.contains(gesture.partIndex) == true) return false
+        if (collection != null && !collection.matches(gesture.page, entry.profile) ||
+            entry.observedFiles?.let { metaArchiveManifest(it, entry.profile) != metaArchiveManifest(gesture.page, entry.profile) } == true) {
+            // A native callback has no trustworthy request-to-row identifier. Never reuse
+            // this WebView after competing selections could have issued two transfers.
+            entry.invalidated = true
+            return false
+        }
+        entry.observedFiles = gesture.page
+        entry.manualPart = gesture.partIndex
+        entry.selectedPart = gesture.partIndex
+        entry.uncertainPart = gesture.partIndex
+        return true
+    }
+
+    suspend fun resumeVisible(web: WebView, onStatus: (String) -> Unit) {
+        val entry = bound[web]?.takeIf { it.collection != null } ?: throw ReadyArchiveFailure("page")
+        when (val outcome = await(entry, visible = true, onStatus = onStatus)) {
+            MetaReadyResult.Imported -> Unit
+            is MetaReadyResult.Failure -> throw ReadyArchiveFailure(outcome.reason)
+            else -> throw ReadyArchiveFailure("confirmation")
+        }
+    }
 
     fun take(owner: String, guide: AccountExportGuide, context: Context): Pending? {
         val entry = pending[owner]?.takeIf { it.guide == guide } ?: return null
@@ -97,6 +161,7 @@ internal object MetaReadyPickup {
     fun discard(guide: AccountExportGuide, owner: String) {
         val entry = pending[owner]?.takeIf { it.guide == guide } ?: return
         pending.remove(owner)
+        bound.remove(entry.web)
         entry.download.close()
         entry.web.stopLoading()
         entry.web.destroy()
@@ -113,10 +178,6 @@ internal object MetaReadyPickup {
             if (!url.isNullOrBlank() && !agent.isNullOrBlank()) download.trySend(ArchiveDownloadSignal(url, agent))
         }
         if (ready.key != null) {
-            if (archivePreviouslyImported(accountId, ready.key)) {
-                download.close()
-                return MetaReadyResult.Imported
-            }
             val range = requestedRange?.takeIf { it.requestedOn == ready.requested && it.start != null }
             observeProviderArchive(accountId, ready.key, "ready", ready.requested, rangeStart = range?.start, rangeEnd = range?.end)
         }
@@ -133,7 +194,10 @@ internal object MetaReadyPickup {
                 it.web.stopLoading()
                 it.web.destroy()
             }
-        } else download.close()
+        } else {
+            download.close()
+            bound.remove(web)
+        }
         return result
     }
 
@@ -144,7 +208,6 @@ internal object MetaReadyPickup {
     ) {
         val entry = Pending(owner, guide, name, profile, ready, web, downloads, { false })
         ready.key?.let { key ->
-            if (archivePreviouslyImported(owner, key)) return
             observeProviderArchive(owner, key, "ready", ready.requested)
         }
         onStatus("Waiting for ${guide.provider} to start the archive download…")
@@ -169,10 +232,13 @@ internal object MetaReadyPickup {
         var verifyingReturn = false
         var handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
         val policy = exportPolicy(entry.guide)
+        bound[entry.web] = entry
         return try {
             withTimeoutOrNull(if (visible) 300_000L else 12_000L) {
+                entry.collection?.refresh(entry.owner)
                 while (true) {
                     val location = entry.web.url.orEmpty()
+                    if (entry.invalidated) return@withTimeoutOrNull MetaReadyResult.Failure("collection")
                     if (entry.destinationRejected() || !policy.allows(location)) {
                         return@withTimeoutOrNull MetaReadyResult.Failure("link_origin")
                     }
@@ -180,14 +246,35 @@ internal object MetaReadyPickup {
                     if (session != null && session.profile != entry.profile) {
                         return@withTimeoutOrNull MetaReadyResult.Failure("sign_in")
                     }
-                    val challenge = metaReadyChallenge(entry.web, entry.guide)
+                    var challenge = metaReadyChallenge(entry.web, entry.guide)
+                    val files = if (challenge != "password" && challenge != "checkpoint")
+                        decodeMetaArchiveParts(entry.web.readyEvaluate(MetaArchiveParts.snapshotScript(policy, entry.name)),
+                            entry.guide, entry.name) else null
+                    val root = if (files == null && challenge != "password" && challenge != "checkpoint") {
+                        decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy)))
+                            ?.let { metaReadyArchive(entry.guide, entry.name, it) }
+                    } else null
+                    if (root != null && root.operationKey != entry.evidence.operationKey)
+                        return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                    val collection = entry.collection
+                    if (files != null && collection != null && !collection.matches(files, entry.profile))
+                        return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                    if (challenge == "checkpoint_route") {
+                        challenge = if (root?.operationKey == entry.evidence.operationKey ||
+                            files != null && collection != null && collection.matches(files, entry.profile)) "" else "checkpoint"
+                    }
                     if (challenge.isNotEmpty()) {
+                        entry.manualOnly = true
+                        if (!confirming) {
+                            entry.selectedPart = null
+                            entry.manualPart = null
+                        }
                         if (!visible) return@withTimeoutOrNull if (challenge == "password")
                             MetaReadyResult.Password else MetaReadyResult.Checkpoint
                         if (!confirming || providerChallenge != challenge) {
                             setProviderExportPhase(entry.owner, "reauth_required",
                                 detail = if (challenge == "checkpoint") "checkpoint" else "",
-                                key = entry.evidence.operationKey)
+                                key = collection?.key ?: entry.evidence.operationKey)
                         }
                         confirming = true
                         providerChallenge = challenge
@@ -197,30 +284,76 @@ internal object MetaReadyPickup {
                     } else if (confirming) {
                         if (!verifyingReturn) onStatus("Verifying the provider account and ready archive…")
                         verifyingReturn = true
-                        val page = decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy)))
-                        val ready = page?.let { metaReadyArchive(entry.guide, entry.name, it) }
-                        when (metaReadyPage(entry.evidence, entry.profile, session?.profile, ready, challenge,
-                            returnedFromChallenge = true)) {
-                            MetaReadyPage.ChangedArchive -> return@withTimeoutOrNull MetaReadyResult.Failure("page")
-                            MetaReadyPage.ReadyAgain -> {
-                                setProviderExportPhase(entry.owner, "waiting")
-                                onStatus("The same archive is ready. Tap Download to import it.")
-                                confirming = false
-                                verifyingReturn = false
-                                handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
-                            }
-                            else -> Unit
+                        val sameFiles = files != null && collection != null && collection.matches(files, entry.profile)
+                        if (collection != null && root != null && entry.evidence.key == null) {
+                            entry.invalidated = true
+                            return@withTimeoutOrNull MetaReadyResult.Failure("collection")
+                        }
+                        val sameRoot = root?.operationKey == entry.evidence.operationKey &&
+                            (collection == null || entry.evidence.key != null)
+                        if (session?.profile == entry.profile && (sameFiles || sameRoot)) {
+                            setProviderExportPhase(entry.owner, "waiting")
+                            onStatus(if (sameFiles) "${collection!!.progress()}. Tap Download on file ${entry.uncertainPart ?: 1}."
+                                else "The same archive is ready. Tap Download to import it.")
+                            confirming = false
+                            providerChallenge = ""
+                            verifyingReturn = false
+                            // A trusted file tap can report the verified return before this poll.
+                            if (entry.manualPart == null) entry.selectedPart = null
+                            handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
                         }
                     }
                     if (!confirming) {
+                        if (files != null && session?.profile == entry.profile) {
+                            if (entry.collection == null) {
+                                if (entry.observedFiles?.let { metaArchiveManifest(it, entry.profile) != metaArchiveManifest(files, entry.profile) } == true)
+                                    return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                                val key = entry.evidence.key ?: linkedInArchiveKey(
+                                    "${entry.profile}\n${entry.evidence.operationKey}\n${UUID.randomUUID()}")
+                                entry.collection = MetaArchiveCollection(key, metaArchiveManifest(files, entry.profile), files)
+                                entry.collection!!.refresh(entry.owner)
+                            }
+                            val current = entry.collection!!
+                            if (current.completed.size == files.parts.size) return@withTimeoutOrNull MetaReadyResult.Imported
+                            if (entry.manualPart != null) {
+                                entry.manualPart = null
+                                handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
+                            } else if (entry.selectedPart == null && !entry.manualOnly) {
+                                val next = files.parts.first { it.index !in current.completed }.index
+                                // Associate the callback before the provider's synchronous click handler can run.
+                                entry.selectedPart = next
+                                entry.uncertainPart = next
+                                if (entry.web.readyEvaluate(MetaArchiveParts.clickScript(policy, files, next)) != "true") {
+                                    entry.selectedPart = null
+                                    return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                                }
+                                handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
+                            }
+                            onStatus("${current.progress()} · " +
+                                (entry.selectedPart?.let { "Waiting for file $it…" } ?: entry.uncertainPart?.let {
+                                    "Tap Download on file $it."
+                                } ?: "Tap Download on the next file."))
+                        }
                         val link = entry.download.tryReceive().getOrNull()
                         if (link != null) {
-                            android.util.Log.i("MuxProviderExport", "${entry.guide.network} browser reported download")
                             if (session == null) return@withTimeoutOrNull MetaReadyResult.Failure("sign_in")
-                            onStatus("Importing the ready archive…")
-                            return@withTimeoutOrNull import(entry, link)
+                            val current = entry.collection
+                            val selected = entry.selectedPart
+                            if (current != null && selected == null)
+                                return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                            onStatus(if (current == null) "Importing the ready archive…"
+                                else "${current.progress()} · Reading file $selected…")
+                            val result = import(entry, link)
+                            if (result != MetaReadyResult.Imported) return@withTimeoutOrNull result
+                            if (current == null || current.completed.size == current.page.parts.size)
+                                return@withTimeoutOrNull MetaReadyResult.Imported
+                            entry.selectedPart = null
+                            entry.uncertainPart = null
+                            handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
                         }
                         if (visible && SystemClock.elapsedRealtime() >= handoffDeadline) {
+                            entry.selectedPart = null
+                            entry.manualOnly = true
                             return@withTimeoutOrNull MetaReadyResult.Failure("link_timeout")
                         }
                     }
@@ -235,16 +368,29 @@ internal object MetaReadyPickup {
             })
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
-            MetaReadyResult.Failure("download")
+            MetaReadyResult.Failure((failure as? ReadyArchiveFailure)?.issue ?: "download")
         }
     }
 
     private suspend fun import(entry: Pending, signal: ArchiveDownloadSignal): MetaReadyResult {
+        if (entry.invalidated) return MetaReadyResult.Failure("collection")
         val url = runCatching { URI(signal.url) }.getOrNull() ?: return MetaReadyResult.Failure("link_origin")
         if (!exportPolicy(entry.guide).allows(url.toString()) || url.rawFragment != null ||
             exportPolicy(entry.guide).acceptsSetup(url.toString())) return MetaReadyResult.Failure("link_origin")
         val cookies = CookieManager.getInstance().getCookie(url.toString()).orEmpty()
         if (metaSession(entry.guide, cookies)?.profile != entry.profile) return MetaReadyResult.Failure("sign_in")
+        val collection = entry.collection
+        if (collection != null) {
+            val index = entry.selectedPart ?: return MetaReadyResult.Failure("page")
+            setProviderExportPhase(entry.owner, "reading", detail = "reading", key = collection.key)
+            val issue = collection.import(entry.owner, index, url.toString(), cookies, signal.userAgent)
+            if (issue.isNotEmpty()) {
+                entry.manualOnly = true
+                entry.selectedPart = null
+                return MetaReadyResult.Failure(issue)
+            }
+            return MetaReadyResult.Imported
+        }
         setProviderExportPhase(entry.owner, "reading", detail = "reading", key = entry.evidence.operationKey)
         // A ready card can omit the date range. An additive import preserves
         // earlier relationships until a full snapshot is explicitly verified.
@@ -262,13 +408,28 @@ private suspend fun metaReadyChallenge(web: WebView, guide: AccountExportGuide):
     // value, copy a field, or submit the provider's authentication form.
     val raw = web.readyEvaluate("""(function(){
       var path=location.pathname, t=(document.body?.innerText||'').toLowerCase();
-      var password=Array.from(document.querySelectorAll('input[type=password]')).some(function(e){
-        var r=e.getBoundingClientRect(), css=getComputedStyle(e);
-        return r.width>0&&r.height>0&&!e.disabled&&css.visibility==='visible'&&css.opacity!=='0'&&
-          !e.closest('[inert],[aria-hidden=true]');
-      });
+      function visibleField(e){
+        if(e.disabled||e.closest('[inert],[aria-hidden=true]'))return false;
+        if(typeof e.checkVisibility==='function'&&
+           !e.checkVisibility({opacityProperty:true,visibilityProperty:true,contentVisibilityAuto:true}))return false;
+        var r=e.getBoundingClientRect();if(!r.width||!r.height)return false;
+        for(var p=e;p&&p!==document.documentElement;p=p.parentElement){
+          var css=getComputedStyle(p);
+          if(css.visibility!=='visible'||Number(css.opacity)===0||css.contentVisibility==='hidden')return false;
+          if(p===e)continue;
+          var clip=p.getBoundingClientRect();
+          if(['hidden','clip'].includes(css.overflowX)&&(r.right<=clip.left||r.left>=clip.right))return false;
+          if(['hidden','clip'].includes(css.overflowY)&&(r.bottom<=clip.top||r.top>=clip.bottom))return false;
+        }
+        return true;
+      }
+      var password=Array.from(document.querySelectorAll('input[type=password]')).some(visibleField);
       if(password&&(t.includes('password')||/reauth|checkpoint|login/.test(path)))return 'password';
-      if(/checkpoint|challenge/.test(path)||t.includes('security check'))return 'checkpoint';
+      var checkpoint=Array.from(document.querySelectorAll('h1,h2,[role=heading]')).some(function(e){
+        return visibleField(e)&&/^security check(?: required)?$/i.test(e.innerText.trim());
+      });
+      if(checkpoint)return 'checkpoint';
+      if(/checkpoint|challenge/.test(path))return 'checkpoint_route';
       return '';
     })()""")
     return raw.trim('"')

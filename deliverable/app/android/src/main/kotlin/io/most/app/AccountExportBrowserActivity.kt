@@ -27,10 +27,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -41,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,10 +136,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
         android.util.Log.i("MuxProviderExport", "${guide.network} browser opened")
         val policy = exportPolicy(guide)
         val gestureToken = "mux-archive-" + UUID.randomUUID()
+        val partGestureToken = "$gestureToken-parts"
         installDownloadObserver = {
             if (policy.acceptsSetup(web.url.orEmpty())) {
                 val label = if (guide == AccountExportGuide.LinkedIn) "Download archive" else "Download"
-                ExportBrowser.manualArchiveGestureScript(policy, label, gestureToken)
+                ExportBrowser.manualArchiveGestureScript(policy, label, gestureToken) + ";" +
+                    if (guide == AccountExportGuide.LinkedIn) "true" else
+                        MetaArchiveParts.manualGestureScript(policy, accountName, partGestureToken)
             } else "true"
         }
         val mode = AccountExportMode.entries.firstOrNull { it.name == intent.getStringExtra(MODE) } ?: AccountExportMode.Check
@@ -213,15 +220,37 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 }
 
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                    if (request.isForMainFrame && request.method == "GET") {
+                        MetaReadyPickup.httpPartFailure(view, request.url.toString(), error.statusCode)?.let {
+                            notice = providerImportProblem(it) + ". Earlier imported data is kept."
+                            return
+                        }
+                    }
                     if (request.isForMainFrame) failLoad("The provider page couldn’t load.")
+                    else if (guide == AccountExportGuide.LinkedIn && downloadSelected && request.method == "GET") {
+                        linkedInArchiveHttpIssue(request.url.toString(), error.statusCode)?.let {
+                            visibleDownloads.trySend(ArchiveDownloadSignal("", "", it))
+                        }
+                    }
                 }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onJsPrompt(
                     view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult,
                 ): Boolean {
-                    if (message != gestureToken) {
+                    if (message != gestureToken && message != partGestureToken) {
                         result.cancel()
+                        return true
+                    }
+                    if (message == partGestureToken) {
+                        val allowed = accountId.isNotBlank() && canReadProviderPage() && url == view.url &&
+                            policy.acceptsSetup(url) && defaultValue != null && defaultValue.length <= 100_000 &&
+                            MetaReadyPickup.manualPart(view, defaultValue)
+                        if (allowed) {
+                            downloadSelected = true
+                            exportRun?.continueImport()
+                        } else notice = "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
+                        result.confirm(if (allowed) "allow" else "deny")
                         return true
                     }
                     result.confirm("")
@@ -263,6 +292,14 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             foregroundProgress = it
                         }
                     } else {
+                        if (MetaReadyPickup.isInvalidated(web)) throw ReadyArchiveFailure("collection")
+                        if (MetaReadyPickup.hasBoundCollection(web)) {
+                            MetaReadyPickup.resumeVisible(web) { foregroundProgress = it }
+                            MetaReadyPickup.boundOperation(web)?.let {
+                                MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, it)
+                            }
+                            return@AccountExportRun
+                        }
                         if (ready == null) throw ReadyArchiveFailure("page")
                         if (!MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page, connectedOnly = true)) {
                             throw ReadyArchiveFailure("account")
@@ -272,7 +309,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready, visibleDownloads, manual) {
                             foregroundProgress = it
                         }
-                        MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.operationKey)
+                        MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.key.orEmpty())
                     }
                 } catch (failure: ReadyArchiveFailure) {
                     when (failure.issue) {
@@ -302,6 +339,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             saveReconnect = { check(MetaMonthlyExports.reconnect(applicationContext, accountId, guide)) },
             onAccepted = { acceptedSetup = true; finish() },
             onImported = ::finish,
+            canResumeImport = { guide != AccountExportGuide.LinkedIn && MetaReadyPickup.hasBoundCollection(web) },
         )
         exportRun = run
         lifecycleScope.launch {
@@ -322,7 +360,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             lifecycleScope.launch {
                 when (val outcome = MetaReadyPickup.await(pickup, visible = true, awaitingConfirmation = true) { resumeStatus = it }) {
                     MetaReadyResult.Imported -> {
-                        MetaMonthlyExports.finishReadySession(app, accountId, guide, pickup.evidence.operationKey)
+                        MetaMonthlyExports.finishReadySession(app, accountId, guide, pickup.evidence.key.orEmpty())
                         finish()
                     }
                     is MetaReadyResult.Failure -> {
@@ -368,8 +406,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             if (!typing && pageLoad != PageLoad.Failed) Box {
                                 TextButton(onClick = { menuOpen = true }) { Text("Options") }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    DropdownMenuItem(text = { Text(if (guideOpen) "Hide setup guide" else "Show setup guide") },
-                                        onClick = { menuOpen = false; guideOpen = !guideOpen })
+                                    DropdownMenuItem(text = { Text("Show setup guide") },
+                                        onClick = { menuOpen = false; guideOpen = true })
                                     DropdownMenuItem(text = { Text("Open in browser") },
                                         onClick = { menuOpen = false; openInBrowser(guide) })
                                 }
@@ -381,54 +419,66 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 if (pickup == null) openGuide()
                                 else {
                                     pageLoad = PageLoad.Ready
+                                    web.evaluateJavascript(installDownloadObserver(), null)
                                     followDownload()
                                 }
                             } } }, modifier = Modifier.fillMaxSize())
                             if (pageLoad != PageLoad.Ready) Surface(Modifier.fillMaxSize()) {
-                                Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                                    horizontalAlignment = Alignment.CenterHorizontally) {
-                                    if (pageLoad == PageLoad.Loading) {
+                                if (pageLoad == PageLoad.Loading) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                         CircularProgressIndicator()
-                                        Text("Opening ${guide.provider}…")
-                                    } else {
-                                        Text(notice ?: "The provider page couldn’t load.")
-                                        Button(onClick = { openInBrowser(guide) }) { Text("Open in browser") }
-                                        TextButton(onClick = ::openGuide) { Text("Try again") }
                                     }
                                 }
                             }
                         }
-                        if (pageLoad == PageLoad.Ready) {
-                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val status = if (pendingConfirmation != null) resumeStatus else foregroundProgress ?: notice ?:
+                        val status = when (pageLoad) {
+                            PageLoad.Loading -> "Opening ${guide.provider}…"
+                            PageLoad.Failed -> notice ?: "The provider page couldn’t load."
+                            PageLoad.Ready -> if (pendingConfirmation != null) resumeStatus
+                                else foregroundProgress ?: notice ?:
                                     if (run.phase == ExportRunPhase.SignIn) accountInstruction else run.status
-                                Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                if (!typing && pendingConfirmation == null) when (run.phase) {
+                        }
+                        ProviderBrowserBar(status) {
+                            if (!typing) when (pageLoad) {
+                                PageLoad.Loading -> Unit
+                                PageLoad.Failed -> {
+                                    TextButton(onClick = { openInBrowser(guide) }) { Text("Open in browser") }
+                                    Button(onClick = ::openGuide) { Text("Try again") }
+                                }
+                                PageLoad.Ready -> if (pendingConfirmation == null) when (run.phase) {
                                     ExportRunPhase.Ready, ExportRunPhase.Waiting -> {
-                                        TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
-                                            onClick = run::checkConnectedAccount) { Text("Check status") }
                                         if (mode == AccountExportMode.Request && run.phase == ExportRunPhase.Ready) {
-                                            TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                            TextButton(enabled = accountId.isNotBlank(), onClick = run::checkConnectedAccount) {
+                                                Text("Check status")
+                                            }
+                                            Button(enabled = accountId.isNotBlank(),
                                                 onClick = { includeAllInformation = false; confirmingOption = true }) { Text("Request export") }
+                                        } else Button(enabled = accountId.isNotBlank(), onClick = run::checkConnectedAccount) {
+                                            Text("Check status")
                                         }
                                     }
-                                    ExportRunPhase.Running -> TextButton(onClick = run::stop) { Text("Stop") }
-                                    ExportRunPhase.ImportReady -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                    ExportRunPhase.Running -> Button(onClick = run::stop) { Text("Stop") }
+                                    ExportRunPhase.ImportReady -> Button(enabled = accountId.isNotBlank(),
                                         onClick = run::continueImport) { Text("Continue import") }
-                                    ExportRunPhase.AcceptRequest -> TextButton(enabled = pageLoad == PageLoad.Ready && accountId.isNotBlank(),
+                                    ExportRunPhase.AcceptRequest -> Button(enabled = accountId.isNotBlank(),
                                         onClick = run::acceptRequest) { Text("Save confirmed request") }
-                                    ExportRunPhase.Reconnect -> TextButton(onClick = run::reconnect) { Text("Reconnect") }
+                                    ExportRunPhase.Reconnect -> Button(onClick = run::reconnect) { Text("Reconnect") }
                                     else -> Unit
                                 }
                             }
-                            if (!typing && pendingConfirmation == null && guideOpen) {
-                                Text(accountInstruction,
-                                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
-                                Text(guide.instructions, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
                         }
                     }
+                    if (guideOpen) AlertDialog(
+                        onDismissRequest = { guideOpen = false },
+                        title = { Text("Setup guide") },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(accountInstruction)
+                                Text(guide.instructions)
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { guideOpen = false }) { Text("Close") } },
+                    )
                     if (confirmingOption) AlertDialog(
                         onDismissRequest = { confirmingOption = false },
                         title = { Text("Verify the provider account") },
@@ -548,6 +598,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         if (metaSetupOpen) MetaMonthlyExports.setupClosed()
         if (linkedInSetupOpen) LinkedInDeferredExports.setupClosed()
         visibleDownloads.close()
+        if (::web.isInitialized) MetaReadyPickup.release(web)
         resumedArchive?.download?.close()
         if (::web.isInitialized) {
             (web.parent as? ViewGroup)?.removeView(web)
@@ -555,5 +606,22 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         super.onDestroy()
         if (acceptedSetup) scheduleCheck?.invoke()
+    }
+}
+
+@Composable
+private fun ProviderBrowserBar(status: String, actions: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val height = 104.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Surface(Modifier.fillMaxWidth().height(height), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(horizontalAlignment = Alignment.End, content = { actions() })
+        }
     }
 }

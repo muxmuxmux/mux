@@ -150,16 +150,38 @@ A selected category has to match the saved scope. If Meta opens a broader scope 
 a narrower recurring setup needs review. A ready archive stays visible while Facebook asks for
 password confirmation. **Continue in Facebook** reopens that export in the provider browser,
 where the user can finish the check. The completed import is recorded after verification.
-The in-app browser keeps Mux guidance, status, and actions in a bottom bar while the
-provider page scrolls above it. The provider’s own **Download** starts an import on a verified
+The provider page scrolls above a high-contrast bottom bar for Mux guidance and actions.
+The bar keeps the same height for loading, waiting, errors, and available actions. When
+the keyboard opens, the bar moves above it and the provider page can still scroll. The provider’s own **Download** starts an import on a verified
 ready card, including before choosing a Mux action, after an automatic attempt times out, and
-after password confirmation. **Continue import** can also start that same download. Mux verifies
+after password confirmation. **Continue import** can also start that same download. When the
+provider does not hand off a file, the bar directs the user to the provider’s **Download** on the
+existing ready card and keeps watching for it. Mux verifies
 the authenticated account and the selected archive before reading the ZIP. A provider password
 prompt stays visible for the user. When the same verified account and archive return, the bottom
-bar clears the password guidance and waits for the download. The Android browser shows progress
-until the provider page appears. If loading fails or the page stays blank, setup
-offers **Open in browser** and **Try again**. The user can also open the provider page in their
+bar clears the password guidance and waits for the download. The bar shows progress until the
+provider page appears. If loading fails or the page stays blank, it offers **Open in browser** and
+**Try again**. The user can also open the provider page in their
 regular browser at any point, including on platforms without the in-app setup.
+
+A Meta ready archive can open a **Download your files** page containing numbered files.
+That page belongs to the original ready archive only when it is reached from its verified
+card in the same browser session and the authenticated provider profile still matches.
+Mux verifies a complete, unambiguous numbered file list before automating a file selection.
+Manual **Download** on a verified file row also imports that exact file. Password confirmation
+stays on the provider page; a return must match the original archive and file collection.
+A changed account, ambiguous file list or unrelated ready archive cannot reuse this authorization.
+
+Mux imports the supported data in each part through bounded authenticated ZIP reads when the
+provider supports them. It never downloads a large archive solely to find out whether it can
+be read. Unsupported range responses, unavailable files and expired links report a concrete
+limitation and retain earlier imported data. Per-part receipts belong to the original archive
+collection and make repeated taps and interrupted imports safe to resume. The import shows
+completed and remaining files and stays partial while any required file is missing, skipped,
+unavailable or failed. Only verified successful processing of every part completes the collection.
+An empty supported-data part can be recorded as checked without replacing earlier relationships.
+Partial collections add data; they do not replace the account's existing directory. Neither a
+file selection nor a failure creates a new provider export.
 
 LinkedIn setup checks its **Download my data** page for the most recent archive. Mux shows the
 request time and reuses an available archive while it is fresh. A partial archive may become

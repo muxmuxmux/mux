@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261129-linkedin-search-and-incognito-typing",
+  "buildId": "android-20261129-tested-provider-imports-and-search",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -496,6 +496,16 @@
       "id": "incognito-typing-requires-draft-edit",
       "description": "Turning off Incognito leaves typing quiet until the draft is edited again",
       "destination": "inbox"
+    },
+    {
+      "id": "meta-import-multipart-progress",
+      "description": "Facebook and Instagram import history shows progress for numbered archive files",
+      "destination": "accounts"
+    },
+    {
+      "id": "linkedin-import-server-error",
+      "description": "LinkedIn imports identify a provider server error and offer a retry",
+      "destination": "accounts"
     }
   ]
 }

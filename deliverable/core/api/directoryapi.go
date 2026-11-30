@@ -344,6 +344,22 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		imported, err := c.Store.LinkedInArchiveImported(c.ctx, p.AccountID, p.ArchiveKey)
 		return map[string]bool{"imported": imported}, ok, err
 
+	case "directory.archive_collection":
+		p, err := parse[struct {
+			AccountID      string `json:"account_id"`
+			ArchiveKey     string `json:"archive_key"`
+			ManifestDigest string `json:"manifest_digest"`
+			PartCount      int    `json:"part_count"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		row, err := c.Store.MetaArchiveCollection(c.ctx, p.AccountID, p.ArchiveKey, p.ManifestDigest, p.PartCount)
+		if err == nil {
+			c.fileExportStatusChanged(p.AccountID)
+		}
+		return row, ok, err
+
 	case "directory.import_ready_archive":
 		p, err := parse[providerArchiveRequest](params)
 		if err != nil {
