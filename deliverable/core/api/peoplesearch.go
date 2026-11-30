@@ -187,7 +187,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	if hub && (rail == nil || browseContacts) {
 		exactEmail = exactSearchAddress(q)
 		if exactEmail != "" {
-			exactPeople, _, err = c.exactEmailPeople(exactEmail, p.ProfileID, p.Rail)
+			exactPeople, err = c.exactEmailPeople(exactEmail, p.ProfileID, p.Rail)
 			if err != nil {
 				return nil, err
 			}

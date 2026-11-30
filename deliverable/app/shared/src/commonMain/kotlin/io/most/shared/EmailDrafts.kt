@@ -40,7 +40,8 @@ data class EmailDraft(
 
 fun splitAddresses(s: String): List<String> = s.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }
 
-suspend fun Api.emailDrafts(): List<EmailDraft> = client.request("email.drafts")
+suspend fun Api.emailDrafts(profileId: String? = null): List<EmailDraft> =
+    client.request("email.drafts", buildJsonObject { profileId?.let { put("profile_id", it) } })
 
 suspend fun Api.emailDraftSet(d: EmailDraft, profileId: String? = null): EmailDraft =
     client.request("email.draft.set", buildJsonObject {
@@ -53,8 +54,11 @@ suspend fun Api.emailDraftSet(d: EmailDraft, profileId: String? = null): EmailDr
         put("body", d.body)
     })
 
-suspend fun Api.emailDraftDelete(id: String) {
-    client.call("email.draft.delete", buildJsonObject { put("id", id) })
+suspend fun Api.emailDraftDelete(id: String, profileId: String? = null) {
+    client.call("email.draft.delete", buildJsonObject {
+        put("id", id)
+        profileId?.let { put("profile_id", it) }
+    })
 }
 
 /** The new-email drafts, kept current from the core's events. */

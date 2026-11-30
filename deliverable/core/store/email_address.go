@@ -57,3 +57,28 @@ func (s *Store) EmailAddressPeople(ctx context.Context, address string, mailAcco
 	}
 	return out, rows.Err()
 }
+
+// EmailAddressTimeline pages mail directly associated with the address in the
+// allowed mailboxes. A different message in the same provider thread is excluded.
+func (s *Store) EmailAddressTimeline(ctx context.Context, address string, accounts []string, q TimelineQuery) ([]*TimelineEntry, error) {
+	out := []*TimelineEntry{}
+	if len(accounts) == 0 {
+		return out, nil
+	}
+	allowed, err := json.Marshal(accounts)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.timelineItems(ctx, "it.id IN (SELECT id FROM ("+emailAddressItems+"))", []any{address, string(allowed)}, q)
+	if err != nil || len(items) == 0 {
+		return out, err
+	}
+	networks, err := s.accountNetworks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		out = append(out, &TimelineEntry{Type: "item", TS: item.TS, Network: networks[item.AccountID], Item: item})
+	}
+	return out, nil
+}

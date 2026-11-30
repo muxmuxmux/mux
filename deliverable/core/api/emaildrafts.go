@@ -528,9 +528,12 @@ func (c *Core) importDrafts(accountID string) error {
 }
 
 // emailDraftsList lists the standalone drafts of every Gmail account, newest first.
-func (c *Core) emailDraftsList() ([]*StandaloneDraft, error) {
+func (c *Core) emailDraftsList(allowed map[string]bool) ([]*StandaloneDraft, error) {
 	var out []*StandaloneDraft
 	for _, acc := range c.connectedGmailAll() {
+		if allowed != nil && !allowed[acc] {
+			continue
+		}
 		list, err := c.standaloneDrafts(acc)
 		if err != nil {
 			return nil, err

@@ -36,19 +36,11 @@ func (c *Core) emailComposeOptions(raw, profileID string) (*emailComposeOption, 
 	if address == "" {
 		return nil, nil
 	}
-	accounts, err := c.emailComposeAccounts(profileID)
+	selection, err := c.emailComposeSelection(address, profileID)
 	if err != nil {
 		return nil, err
 	}
-	out := &emailComposeOption{emailAddress: emailAddress{
-		Address: address, Accounts: accounts, DefaultAccountID: c.defaultEmailAccountFrom(address, accounts),
-	}}
-	for _, a := range accounts {
-		if a.ID == out.DefaultAccountID {
-			out.DefaultAccount = a.Address
-			break
-		}
-	}
+	out := &emailComposeOption{emailAddress: selection}
 
 	var personID int64
 	var count int
@@ -69,6 +61,23 @@ func (c *Core) emailComposeOptions(raw, profileID string) (*emailComposeOption, 
 	err = c.reads.DB.QueryRowContext(c.ctx, `SELECT display_name, avatar FROM most_person WHERE id = ?`, personID).
 		Scan(&out.ContactName, &out.ContactAvatar)
 	return out, err
+}
+
+func (c *Core) emailComposeSelection(address, profileID string) (emailAddress, error) {
+	accounts, err := c.emailComposeAccounts(profileID)
+	if err != nil {
+		return emailAddress{}, err
+	}
+	out := emailAddress{
+		Address: address, Accounts: accounts, DefaultAccountID: c.defaultEmailAccountFrom(address, accounts),
+	}
+	for _, a := range accounts {
+		if a.ID == out.DefaultAccountID {
+			out.DefaultAccount = a.Address
+			break
+		}
+	}
+	return out, nil
 }
 
 func (c *Core) emailComposeAccounts(profileID string) ([]emailAccountInfo, error) {

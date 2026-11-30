@@ -104,6 +104,7 @@ fun EmailBubble(
     onReport: () -> Unit,
     onSelectSource: (() -> Unit)? = null,
     onMarkedUnread: (UnreadAction) -> Unit = {},
+    allowReply: Boolean = true,
 ) {
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
     val hasHtml = email.hasHtml && item.blobRef.isNotBlank()
@@ -210,8 +211,8 @@ fun EmailBubble(
                             openState = menuOpen,
                             onMarkedUnread = onMarkedUnread,
                             receiveOnly = network in ReceiveOnlyEmailNetworks,
-                            canReply = network !in ReceiveOnlyEmailNetworks ||
-                                LocalAccounts.current.any { it.id == item.accountId && it.outgoingSmtp },
+                            canReply = allowReply && (network !in ReceiveOnlyEmailNetworks ||
+                                LocalAccounts.current.any { it.id == item.accountId && it.outgoingSmtp }),
                             modifier = Modifier.align(Alignment.TopEnd),
                         ) { dismiss ->
                             if (readerReady) {

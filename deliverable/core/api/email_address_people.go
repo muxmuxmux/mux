@@ -9,7 +9,15 @@ import (
 
 // exactEmailPeople uses only account-scoped local records. A linked identity in
 // a different account is not evidence that this address belongs in a result.
-func (c *Core) exactEmailPeople(address, profileID string, rail *store.HubFilter) (map[int64][]int64, []string, error) {
+func (c *Core) exactEmailPeople(address, profileID string, rail *store.HubFilter) (map[int64][]int64, error) {
+	mailAccounts, sourceAccounts, err := c.exactEmailAccounts(profileID, rail)
+	if err != nil {
+		return nil, err
+	}
+	return c.reads.EmailAddressPeople(c.ctx, people.NormalizeEmail(address), mailAccounts, sourceAccounts, rail == nil)
+}
+
+func (c *Core) exactEmailAccounts(profileID string, rail *store.HubFilter) ([]string, []string, error) {
 	allowed, all, err := c.reads.ProfileAccounts(c.ctx, profileID)
 	if err != nil {
 		return nil, nil, err
@@ -32,8 +40,7 @@ func (c *Core) exactEmailPeople(address, profileID string, rail *store.HubFilter
 			mailAccounts = append(mailAccounts, account.ID)
 		}
 	}
-	matches, err := c.reads.EmailAddressPeople(c.ctx, people.NormalizeEmail(address), mailAccounts, sourceAccounts, rail == nil)
-	return matches, mailAccounts, err
+	return mailAccounts, sourceAccounts, nil
 }
 
 // When searching a scoped address, render the address-bearing identity. A
