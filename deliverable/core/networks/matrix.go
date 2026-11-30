@@ -49,6 +49,12 @@ func newMatrix(s *Settings) (bridgev2.NetworkConnector, error) {
 	mc := matrix.New(s.DeviceName, s.MatrixPickleKey)
 	mc.PrivateReceipts = s.Matrix.PrivateReceipts
 	mc.MuteLargeRooms = !s.Matrix.UnmuteLargeRooms
+	if s.ProfileAbout != nil {
+		mc.OnProfileStatus = func(login *bridgev2.UserLogin, peer networkid.UserID, text string) {
+			s.ProfileAbout(ProfileAboutEvent{Network: "matrix", Login: login, NativeIDs: []string{string(peer)},
+				Text: text, Updated: time.Now()})
+		}
+	}
 	mc.OnLive = func(u matrix.LiveUpdate) {
 		emitLive(LiveEvent{Network: "matrix", Login: u.Login, MessageID: u.MessageID, Receivers: []networkid.UserLoginID{u.Login.ID, ""},
 			Lat: u.Lat, Lng: u.Lng, Updated: u.Updated, Until: u.Until, Stopped: u.Stopped})

@@ -230,9 +230,8 @@ func (c *MatrixClient) run(ctx context.Context, done chan struct{}) {
 	}
 }
 
-// syncFilter asks for the last 20 events of each room on the first sync, lazy-loaded members, no
-// presence and only the m.direct account data (matrix.md "Sync and battery").
-const syncFilter = `{"room":{"timeline":{"limit":20},"state":{"lazy_load_members":true}},"presence":{"not_types":["*"]},"account_data":{"types":["m.direct"]}}`
+// syncFilter asks for lazy-loaded members, m.presence and m.direct account data.
+const syncFilter = `{"room":{"timeline":{"limit":20},"state":{"lazy_load_members":true}},"presence":{"types":["m.presence"]},"account_data":{"types":["m.direct"]}}`
 
 // errSpace refuses a portal for a space, which is not a chat.
 var errSpace = errors.New("the room is a space, not a chat")
@@ -262,9 +261,10 @@ func (c *MatrixClient) syncOnce(ctx context.Context) error {
 		cancel(nil)
 	}()
 	resp, err := c.cli.FullSyncRequest(pollCtx, mautrix.ReqSync{
-		Since:    since,
-		Timeout:  int(timeout / time.Millisecond),
-		FilterID: syncFilter,
+		Since:       since,
+		Timeout:     int(timeout / time.Millisecond),
+		FilterID:    syncFilter,
+		SetPresence: event.PresenceOffline,
 	})
 	if err != nil {
 		if errors.Is(context.Cause(pollCtx), errKicked) && ctx.Err() == nil {

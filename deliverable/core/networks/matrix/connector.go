@@ -56,6 +56,8 @@ type MatrixConnector struct {
 	KeyWait time.Duration
 	// OnLive, when set, receives the positions of live locations (location-sharing.md "Matrix").
 	OnLive func(LiveUpdate)
+	// OnProfileStatus receives the other user's plain status text from this login's sync.
+	OnProfileStatus func(*bridgev2.UserLogin, networkid.UserID, string)
 }
 
 var _ bridgev2.NetworkConnector = (*MatrixConnector)(nil)
