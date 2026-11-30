@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-contact-stories-and-status",
+  "buildId": "android-20261130-active-hub-stories",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -595,6 +595,11 @@
     {
       "id": "story-viewer-unavailable-media",
       "description": "The story viewer keeps captions visible when media is unavailable",
+      "destination": "inbox"
+    },
+    {
+      "id": "hub-active-stories-after-pins",
+      "description": "Active Hub stories and Status posts stay after pins, newest first, even after viewing",
       "destination": "inbox"
     }
   ]
