@@ -43,8 +43,18 @@ The import preserves source identity, message direction, timestamps and supporte
 attachments. Existing messages, contacts, preferences, and linked accounts stay intact. Reapplying
 the same archive adds only rows that were omitted from the earlier selection. Separate source
 snapshots remain distinguishable. Imported contacts and chats cannot initiate a send. Calendar,
-Photos, Graph, preferences and account sessions are outside this Mac import. Keep the original
+Photos, preferences and account sessions are outside this Mac import. Keep the original
 archive if it contains data not supported by the current-library import.
+
+Selecting **Graph** adds a profile-scoped archive snapshot for offline reading. Each source
+snapshot retains its own people, relationship evidence and local Graph edits within the
+archive's portable data boundary. The preview reports which Graph coverage is present.
+Existing archives that contain Graph facts remain readable. When an archive lacks a current
+Graph view snapshot, Mux reports that coverage and shows the facts and relationships that
+were recorded. A complete new snapshot includes the source Graph's rendered relationships,
+directory-only people, and isolated people, including contacts on networks that have no
+desktop sign-in. Refer to [Graph](graph.md#archived-graph) for the distinction between
+reading the archive and using a live network.
 
 Android restores during fresh setup. Mux asks for a recovery code after identifying an encrypted
 archive. Empty, incomplete and unsupported files have distinct messages. For a file still syncing,

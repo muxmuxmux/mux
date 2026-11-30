@@ -830,6 +830,25 @@ intent and sends nothing anywhere itself.
 - A calendar event of yours in another city is a **trip**: the profiles of the people who live
   there or within 100 km show "You'll be in Lisbon on Friday" in their life events.
 
+## Archived Graph
+
+**Imported archive data → Graph** opens a verified source snapshot in the owning desktop
+profile. It keeps the source's people, saved facts, relationships, and provenance together.
+The archive remains readable offline, including for networks the desktop has never signed
+into. Graph archives remain distinct from the live Graph and from other source snapshots.
+Network account credentials, provider sessions, raw provider payloads, and device keys
+do not travel in a Graph snapshot. A snapshot preserves the records covered by its archive
+version. Source visual associations require a captured view. For older archives that only
+carry Graph facts, Mux shows the recorded evidence and indicates where the captured view
+is unavailable. The local renderer can lay out a complete captured view again on Mac.
+
+The archived Graph uses source-scoped identities for reading. Any network action must open
+an existing live route independently matched to an exact native identity, enrolled desktop
+login, and the active profile's route permissions. When an exact route is unavailable or
+ambiguous, the archived contact remains readable and the action stays unavailable. A name,
+an archived account identifier, and a record in a downloaded archive cannot authorize a
+network action. Sign-in takes place in the normal Accounts flow on the desktop.
+
 ## Graph page
 
 The **Graph** page draws people and their [connections](#connections) as one live picture.
