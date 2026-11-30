@@ -37,17 +37,30 @@ func (s *Store) RecordProfileAbout(ctx context.Context, accountID, network strin
 	if len(nativeIDs) == 0 || ts <= 0 {
 		return false, nil
 	}
-	args := []any{accountID, strings.TrimSpace(body), ts, expiresMS, network, accountID}
+	body = strings.TrimSpace(body)
+	args := []any{accountID, body, ts, expiresMS, network, accountID}
 	for _, nativeID := range nativeIDs {
 		args = append(args, nativeID)
+	}
+	guard := ""
+	update := `excluded.updated_ts > most_profile_about.updated_ts`
+	if network == "matrix" {
+		// A presence stream can include group participants. Only keep text for an exact direct
+		// chat of the receiving account. Repeated presence notices do not update its timestamp.
+		guard = ` AND EXISTS (SELECT 1 FROM most_conversation c
+			JOIN most_conversation_identity ci ON ci.conversation_id = c.id
+			WHERE c.account_id = ? AND c.kind = 'dm' AND ci.identity_id = i.id)
+			AND (? <> '' OR EXISTS (SELECT 1 FROM most_profile_about b WHERE b.account_id = ? AND b.identity_id = i.id))`
+		args = append(args, accountID, body, accountID)
+		update = `excluded.updated_ts >= most_profile_about.updated_ts AND excluded.body <> most_profile_about.body`
 	}
 	res, err := s.DB.ExecContext(ctx, `
 		INSERT INTO most_profile_about (account_id, identity_id, body, updated_ts, expires_ts)
 		SELECT ?, i.id, ?, ?, ? FROM most_identity i
 		WHERE i.network = ? AND EXISTS (SELECT 1 FROM most_account a WHERE a.id = ? AND a.network = i.network)
-			AND i.native_id IN (`+placeholders(len(nativeIDs))+`)
+			AND i.native_id IN (`+placeholders(len(nativeIDs))+`)`+guard+`
 		ON CONFLICT (account_id, identity_id) DO UPDATE SET body = excluded.body, updated_ts = excluded.updated_ts, expires_ts = excluded.expires_ts
-		WHERE excluded.updated_ts > most_profile_about.updated_ts`, args...)
+		WHERE `+update, args...)
 	if err != nil {
 		return false, err
 	}
@@ -63,36 +76,54 @@ type ProfileAboutValue struct {
 const whatsappAboutFreshness = 24 * time.Hour
 
 // ProfileAbout returns a provider field already received on this device. For an exact chat only the
-// receiving account and a verified one-to-one participant qualify. A merged person follows the
-// newest WhatsApp About update from its current identities, including a cleared value.
+// receiving account and a verified one-to-one participant qualify. A merged person uses its
+// current WhatsApp About first, then Matrix status from a remaining direct chat.
 func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID, nowMS int64) (ProfileAboutValue, error) {
 	return s.ProfileAboutInAccounts(ctx, personID, conversationID, nowMS, nil)
 }
 
 func (s *Store) ProfileAboutInAccounts(ctx context.Context, personID, conversationID, nowMS int64, accounts map[string]bool) (ProfileAboutValue, error) {
+	if conversationID > 0 || personID <= 0 {
+		return s.profileAboutFor(ctx, personID, conversationID, nowMS, accounts, "")
+	}
+	about, err := s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "whatsapp")
+	if err != nil || about.Text != "" {
+		return about, err
+	}
+	return s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "matrix")
+}
+
+func (s *Store) profileAboutFor(ctx context.Context, personID, conversationID, nowMS int64, accounts map[string]bool, personNetwork string) (ProfileAboutValue, error) {
 	var where string
-	var arg int64
+	var args []any
 	switch {
 	case conversationID > 0:
-		where, arg = `EXISTS (SELECT 1 FROM most_conversation c
+		where = `EXISTS (SELECT 1 FROM most_conversation c
 			JOIN most_conversation_identity ci ON ci.conversation_id = c.id
-			WHERE c.id = ? AND c.kind = 'dm' AND ci.identity_id = b.identity_id AND c.account_id = b.account_id)`, conversationID
+			WHERE c.id = ? AND c.kind = 'dm' AND ci.identity_id = b.identity_id AND c.account_id = b.account_id)`
+		args = []any{conversationID}
 	case personID > 0:
-		where, arg = `i.network = 'whatsapp' AND EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.person_id = ? AND pi.identity_id = b.identity_id)`, personID
+		where = `i.network = ? AND EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.person_id = ? AND pi.identity_id = b.identity_id)`
+		args = []any{personNetwork, personID}
+		if personNetwork == "matrix" {
+			where += ` AND EXISTS (SELECT 1 FROM most_conversation c
+				JOIN most_conversation_identity ci ON ci.conversation_id = c.id
+				WHERE c.account_id = b.account_id AND c.kind = 'dm' AND ci.identity_id = b.identity_id)`
+		}
 	default:
 		return ProfileAboutValue{}, nil
 	}
-	args := []any{arg}
 	if accounts != nil {
+		start := len(args)
 		for account, allowed := range accounts {
 			if allowed {
 				args = append(args, account)
 			}
 		}
-		if len(args) == 1 {
+		if len(args) == start {
 			return ProfileAboutValue{}, nil
 		}
-		where += ` AND b.account_id IN (` + placeholders(len(args)-1) + `)`
+		where += ` AND b.account_id IN (` + placeholders(len(args)-start) + `)`
 	}
 	var value ProfileAboutValue
 	var network string

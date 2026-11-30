@@ -111,6 +111,36 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 			c.handleEphemeral(key, evt)
 		}
 	}
+	c.handleProfileStatuses(resp.Presence.Events)
+}
+
+func (c *MatrixClient) handleProfileStatuses(events []*event.Event) {
+	if c.mc.OnProfileStatus == nil || len(events) == 0 {
+		return
+	}
+	own := c.ownID()
+	statuses := make(map[id.UserID]string)
+	for _, evt := range events {
+		if evt == nil || evt.Type.Type != event.EphemeralEventPresence.Type || evt.Sender == own {
+			continue
+		}
+		if local, _, err := evt.Sender.Parse(); err != nil || local == "" {
+			continue
+		}
+		evt.Type.Class = event.EphemeralEventType
+		parse(evt)
+		content, ok := evt.Content.Parsed.(*event.PresenceEventContent)
+		if !ok || content == nil {
+			continue
+		}
+		switch content.Presence {
+		case event.PresenceOnline, event.PresenceOffline, event.PresenceUnavailable:
+			statuses[evt.Sender] = content.StatusMessage
+		}
+	}
+	for peer, text := range statuses {
+		c.mc.OnProfileStatus(c.login, GhostID(peer), text)
+	}
 }
 
 // setDirect keeps the account's m.direct rooms.

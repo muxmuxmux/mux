@@ -551,10 +551,11 @@ It also offers the actions the hub, person view and merge screens need:
   layout settings. Passing coordinates saves one of up to four snapshots in Graph's private
   preferences. A missing snapshot or paused Graph returns an empty value.
   `person.profile_about` reads the local, provider-supplied About for a
-  canonical person (WhatsApp About) or exact 1:1 channel in the supplied profile. The reply includes `remaining_ms` when a
-  visible About has a freshness limit. `person.profile_about.refresh` refreshes profile text for an
-  exact Telegram or Slack DM
-  on the user's action. `profile.about.changed` signals a local update.
+  canonical person (WhatsApp About, then Matrix status) or exact 1:1 channel in the supplied
+  profile. The reply includes `remaining_ms` when a
+  visible About has a freshness limit. Matrix direct chats can show status text from the receiving
+  account's existing `/sync`. `person.profile_about.refresh` refreshes profile text for an exact
+  Telegram or Slack DM on the user's action. `profile.about.changed` signals a local update.
 
 - suggested replies (see [suggested-replies.md](suggested-replies.md#core-api)): get and set the
   settings; the reply bank's status and Rebuild progress; list the candidates or every tracked
@@ -576,6 +577,11 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   many per person), edit (with its maximum age and number of edits) and delete for everyone (with
   its maximum age), read receipts and typing; each message carries how many times the user edited
   it;
+- `channel.features` exposes `network_block`, `network_blocked`, and `network_block_report_spam`
+  for the available direct-chat block controls. `chat.blocking` accepts `conversation_id`,
+  `profile_id`, and an `action` of `block`, `unblock`, or `block_report_spam`. Core checks the exact
+  profile, conversation, provider recipient and signed-in account before it dispatches the action.
+  It uses the connector’s result and never applies a local substitute for the provider action.
 - `channel.mention_candidates` accepts `conversation_id` and `profile_id`. It returns
   `[{id,name,handle?,avatar?}]` for joined people in that exact conversation and account,
   with an optional saved provider handle and local avatar. The IDs are opaque and usable only

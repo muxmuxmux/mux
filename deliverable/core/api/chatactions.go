@@ -221,6 +221,9 @@ func (c *Core) forward(fromNativeID string, toConvID int64) (*store.Item, error)
 
 // handleChatActions routes the chat-action methods; ok is false for any other method.
 func (c *Core) handleChatActions(method string, params json.RawMessage) (result any, ok bool, err error) {
+	if method == "chat.blocking" {
+		return c.handleChatBlocking(params)
+	}
 	p, err := parse[struct {
 		ConversationID   int64   `json:"conversation_id"`
 		ConversationIDs  []int64 `json:"conversation_ids"`

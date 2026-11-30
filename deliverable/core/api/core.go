@@ -135,6 +135,7 @@ type Core struct {
 	// unsub overrides how unsubscribing reaches the network, for tests (email.md "Unsubscribe").
 	unsub                  unsubHooks
 	emailReportMu          sync.Mutex
+	chatBlockingMu         sync.Mutex
 	calendarReplyTransport func(accountID string) calendarReplyTransport
 
 	ctx    context.Context

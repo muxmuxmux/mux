@@ -38,6 +38,8 @@ private object DesktopDeviceServices : DeviceServices {
 }
 
 @Composable actual fun rememberCalendarPermission(onResult: (Boolean) -> Unit): () -> Unit = { onResult(false) }
+@Composable internal actual fun rememberBlockedNumbersSettings(): (() -> Boolean)? = null
+
 @Composable actual fun rememberDialer(): ((String) -> Unit)? =
     if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
         { number -> runCatching { Desktop.getDesktop().browse(URI("tel:" + number)) }; Unit }

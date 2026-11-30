@@ -135,3 +135,96 @@ func TestProfileAboutMatchesKnownIdentityAndReceivingAccount(t *testing.T) {
 		t.Fatalf("canonical profile did not use its exact receiving account: %v", err)
 	}
 }
+
+func TestMatrixStatusStaysInExactDirectAccountAndFollowsWhatsAppAbout(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := New(db)
+	if err = s.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const first, second, wa = "matrix:fixture-a", "matrix:fixture-b", "whatsapp:fixture-a"
+	for _, account := range []Account{{ID: first, Network: "matrix", Kind: "chat"}, {ID: second, Network: "matrix", Kind: "chat"}, {ID: wa, Network: "whatsapp", Kind: "chat"}} {
+		if err := s.UpsertAccount(ctx, &account); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const peer = "@carol:example.test"
+	matrixIdentity, _, err := s.EnsureIdentity(ctx, "matrix", peer, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waIdentity, _, err := s.EnsureIdentity(ctx, "whatsapp", "fixture-carol", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	person, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (display_name, tier) VALUES ('Carol', 'engaged')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	personID, err := person.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, identity := range []int64{matrixIdentity, waIdentity} {
+		if _, err := s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, personID, identity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	room := func(native, account, kind string) int64 {
+		t.Helper()
+		conv, _, err := s.EnsureConversation(ctx, native, account, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddConversationIdentity(ctx, conv, matrixIdentity); err != nil {
+			t.Fatal(err)
+		}
+		return conv
+	}
+	direct := room("dm-one", first, "dm")
+	room("group-two", second, "group")
+	record := func(account, body string, ts int64, want bool) {
+		t.Helper()
+		changed, err := s.RecordProfileAbout(ctx, account, "matrix", []string{peer}, body, ts, 0)
+		if err != nil || changed != want {
+			t.Fatalf("incorrect Matrix status change %v, %v", changed, err)
+		}
+	}
+	read := func(person, chat int64, accounts map[string]bool, want string) {
+		t.Helper()
+		value, err := s.ProfileAboutInAccounts(ctx, person, chat, 1_000, accounts)
+		if err != nil || value.Text != want {
+			t.Fatalf("read got %q, %v, want %q", value.Text, err, want)
+		}
+	}
+	record(second, "Group-only status", 100, false)
+	record(first, "", 101, false)
+	record(first, "On the train", 102, true)
+	record(first, "On the train", 103, false)
+	read(0, direct, map[string]bool{second: true}, "")
+	read(0, direct, map[string]bool{first: true}, "On the train")
+	read(personID, 0, map[string]bool{second: true}, "")
+	read(personID, 0, map[string]bool{first: true}, "On the train")
+	if ok, err := s.RecordProfileAbout(ctx, wa, "whatsapp", []string{"fixture-carol"}, "Out with friends", 99, 0); err != nil || !ok {
+		t.Fatal("failed to seed WhatsApp About", err)
+	}
+	read(personID, 0, nil, "Out with friends")
+	read(personID, 0, map[string]bool{first: true}, "On the train")
+	if ok, err := s.RecordProfileAbout(ctx, wa, "whatsapp", []string{"fixture-carol"}, "", 104, 0); err != nil || !ok {
+		t.Fatal("failed to clear WhatsApp About", err)
+	}
+	read(personID, 0, nil, "On the train")
+	record(first, "", 105, true)
+	record(first, "Old update", 104, false)
+	read(personID, 0, nil, "")
+	record(first, "Cycling", 106, true)
+	if err := s.RemoveConversationIdentity(ctx, direct, matrixIdentity); err != nil {
+		t.Fatal(err)
+	}
+	read(personID, 0, nil, "")
+}

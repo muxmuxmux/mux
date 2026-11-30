@@ -100,6 +100,11 @@ func DeleteChatEvent(roomID id.RoomID) *event.Event {
 	return ownerEvent(roomID, event.BeeperDeleteChat, &event.BeeperChatDeleteEventContent{})
 }
 
+// BlockUserEvent changes the provider’s block status for the exact direct chat.
+func BlockUserEvent(roomID id.RoomID, block, reportSpam bool) *event.Event {
+	return ownerEvent(roomID, event.BeeperBlockUser, &event.BeeperBlockUserEventContent{Block: block, ReportSpam: reportSpam})
+}
+
 // AcceptMessageRequestEvent accepts the room's pending message request on the network
 // (requests.md), through the connector's own accept call.
 func AcceptMessageRequestEvent(roomID id.RoomID) *event.Event {
