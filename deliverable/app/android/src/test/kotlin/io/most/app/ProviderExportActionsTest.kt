@@ -92,7 +92,7 @@ class ProviderExportActionsTest {
     @Test fun activeAndPinnedOperationsStaySeparateFromParserAndControlFailures() {
         assertEquals(ProviderActionBlockerCode.Busy, row(context = verified.copy(busy = true)).blocker!!.code)
         assertEquals(ProviderActionBlockerCode.PinnedExport,
-            row(context = verified.copy(pinnedExportKey = "export-b", busy = true)).blocker!!.code)
+            row(context = verified.copy(pinnedExportKey = "export-b")).blocker!!.code)
         assertTrue(row(context = verified.copy(pinnedExportKey = "export-a")).action!!.enabled)
         assertEquals(ProviderActionBlockerCode.UnknownExportList,
             row(context = verified.copy(listingState = ProviderExportState.Ambiguous)).blocker!!.code)
@@ -113,4 +113,43 @@ class ProviderExportActionsTest {
             providerRequestPresentation(verified.copy(listingState = ProviderExportState.Unknown), true).blocker!!.code)
         assertTrue(providerRequestPresentation(verified.copy(listingState = ProviderExportState.NoExports), true).enabled)
     }
+
+    @Test fun activeReadWaitOutranksPinnedContinueButNotProviderPassword() {
+        val active = verified.copy(busy = true, pinnedExportKey = "export-b")
+        assertEquals(ProviderActionBlockerCode.Busy, row(context = active).blocker!!.code)
+        val request = providerRequestPresentation(active, true)
+        assertEquals(ProviderActionBlockerCode.Busy, request.blocker!!.code)
+        assertEquals(ProviderActionRecovery.Wait, request.blocker.recovery)
+        assertEquals(ProviderActionBlockerCode.Password,
+            row(context = active.copy(prompt = ProviderActionPrompt.Password)).blocker!!.code)
+    }
+
+    @Test fun failedAccountMatchDoesNotAssertThatAnotherAccountWasProven() {
+        val blocker = row(context = verified.copy(account = ProviderActionAccount.WrongAccount)).blocker!!
+        assertTrue(blocker.reason.contains("couldn’t be matched to the linked account"))
+        assertFalse(blocker.reason.contains("different account"))
+        assertEquals(ProviderActionRecovery.UseLinkedAccount, blocker.recovery)
+    }
+
+    @Test fun unknownHistoryDoesNotClaimNeverImportedOrPretendAnActiveOperationIsTheBlocker() {
+        val failed = verified.copy(localHistoryIssue = "Core read failed", busy = true, pinnedExportKey = "export-b")
+        val unknown = row(context = failed)
+        assertEquals(ProviderLocalImport.Unknown, unknown.localState)
+        assertEquals("Import history unavailable", unknown.localLabel)
+        assertFalse(unknown.action!!.enabled)
+        assertEquals(ProviderActionBlockerCode.ImportHistory, unknown.blocker!!.code)
+        assertEquals(ProviderActionRecovery.ScanOfficialExportPage, unknown.blocker.recovery)
+        assertFalse(unknown.blocker.reason.contains("Core read failed"))
+        assertEquals(ProviderActionBlockerCode.ImportHistory, providerRequestPresentation(failed, true).blocker!!.code)
+        val cached = row(receipt = ProviderActionReceipt(imported = true), context = failed)
+        assertEquals("Imported", cached.localLabel)
+        assertEquals("Re-import", cached.action!!.label)
+        assertFalse(cached.action.enabled)
+        assertEquals(ProviderActionBlockerCode.ImportHistory, cached.blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.Password,
+            row(context = failed.copy(prompt = ProviderActionPrompt.Password)).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.SignedOut,
+            row(context = failed.copy(account = ProviderActionAccount.SignedOut)).blocker!!.code)
+    }
+
 }

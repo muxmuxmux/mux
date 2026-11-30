@@ -3,12 +3,12 @@ package io.most.app
 /** Presentation gates only. Enabled actions still require fresh account/export authorization. */
 internal enum class ProviderActionAccount { Verified, SignedOut, WrongAccount, Verifying }
 internal enum class ProviderActionPrompt { None, Password, Security }
-internal enum class ProviderLocalImport { NotYetImported, Partial, Imported }
+internal enum class ProviderLocalImport { NotYetImported, Partial, Imported, Unknown }
 internal enum class ProviderActionKind { Import, Continue, Reimport, RequestNewExport }
 internal enum class ProviderActionRecovery { LoginOnProviderPage, UseLinkedAccount, CompleteProviderPrompt, Wait, ContinueActiveExport, ScanOfficialExportPage }
 internal enum class ProviderActionBlockerCode {
     SignedOut, WrongAccount, VerifyingAccount, Password, Security, Busy, PinnedExport,
-    Processing, Unavailable, UnknownExportList, NoExports, MissingImportControl, MissingRequestControl,
+    Processing, Unavailable, UnknownExportList, NoExports, MissingImportControl, MissingRequestControl, ImportHistory,
 }
 
 internal data class ProviderActionBlocker(
@@ -34,6 +34,8 @@ internal data class ProviderActionContext(
     val busy: Boolean = false,
     val pinnedExportKey: String? = null,
     val listingState: ProviderExportState = ProviderExportState.Unknown,
+    /** A failed read is unknown history, not proof that this row was never imported. Raw errors are not displayed. */
+    val localHistoryIssue: String? = null,
 )
 
 internal data class ProviderPresentedAction(
@@ -62,7 +64,7 @@ private fun contextBlocker(context: ProviderActionContext, rowKey: String?, requ
         ProviderActionAccount.SignedOut -> return actionBlocker(ProviderActionBlockerCode.SignedOut,
             "Log in on the provider page to use this import.", ProviderActionRecovery.LoginOnProviderPage, "Log in on provider page")
         ProviderActionAccount.WrongAccount -> return actionBlocker(ProviderActionBlockerCode.WrongAccount,
-            "The provider is signed in to a different account. Use the account linked to this import.",
+            "The provider account couldn’t be matched to the linked account. Use the account linked to this import.",
             ProviderActionRecovery.UseLinkedAccount, "Use linked account")
         else -> Unit
     }
@@ -76,11 +78,14 @@ private fun contextBlocker(context: ProviderActionContext, rowKey: String?, requ
     }
     if (context.account == ProviderActionAccount.Verifying) return actionBlocker(ProviderActionBlockerCode.VerifyingAccount,
         "Mux is verifying the exact linked account. Wait for verification to finish.", ProviderActionRecovery.Wait, "Wait for account verification")
+    if (context.localHistoryIssue != null) return actionBlocker(ProviderActionBlockerCode.ImportHistory,
+        "Saved import history couldn’t be checked. Scan the official export page to check again.",
+        ProviderActionRecovery.ScanOfficialExportPage, "Open export page and scan")
+    if (context.busy) return actionBlocker(ProviderActionBlockerCode.Busy,
+        "An import or request is active. Wait for it to finish.", ProviderActionRecovery.Wait, "Wait for active operation")
     if (context.pinnedExportKey != null && (requesting || context.pinnedExportKey != rowKey)) return actionBlocker(
         ProviderActionBlockerCode.PinnedExport, "An export is already active. Continue that export before choosing another.",
         ProviderActionRecovery.ContinueActiveExport, "Continue active export")
-    if (context.busy) return actionBlocker(ProviderActionBlockerCode.Busy,
-        "An import or request is active. Wait for it to finish.", ProviderActionRecovery.Wait, "Wait for active operation")
     if (context.listingState in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) return actionBlocker(
         ProviderActionBlockerCode.UnknownExportList, "The export list couldn’t be verified. Open the official export page and scan again.",
         ProviderActionRecovery.ScanOfficialExportPage, "Open export page and scan")
@@ -108,6 +113,7 @@ internal fun providerExportRowPresentation(
     val completed = receipt?.completedFiles ?: 0
     val total = receipt?.totalFiles ?: 0
     val local = when {
+        context.localHistoryIssue != null && receipt == null -> ProviderLocalImport.Unknown
         receipt?.imported == true -> ProviderLocalImport.Imported
         completed > 0 || receipt?.partial == true && total == 0 -> ProviderLocalImport.Partial
         else -> ProviderLocalImport.NotYetImported
@@ -125,6 +131,7 @@ internal fun providerExportRowPresentation(
         ProviderLocalImport.NotYetImported -> "Not yet imported"
         ProviderLocalImport.Partial -> "Partial"
         ProviderLocalImport.Imported -> "Imported"
+        ProviderLocalImport.Unknown -> "Import history unavailable"
     }
     val availability = when (providerState) {
         ProviderExportState.NoExports -> "No exports"
