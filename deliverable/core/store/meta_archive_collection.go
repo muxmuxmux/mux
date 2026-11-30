@@ -26,6 +26,16 @@ func validMetaCollection(key, manifest string, count int) bool {
 // MetaArchiveCollection starts or reads an immutable collection. Callers without a provider
 // archive identity must supply a fresh opaque key for each verified ready-card transition.
 func (s *Store) MetaArchiveCollection(ctx context.Context, owner, key, manifest string, count int) (FileArchiveHistory, error) {
+	return s.metaArchiveCollection(ctx, owner, key, manifest, count, true)
+}
+
+// InspectMetaArchiveCollection describes a verified file list without recording an import
+// attempt, changing export status or creating durable history for an unseen selection.
+func (s *Store) InspectMetaArchiveCollection(ctx context.Context, owner, key, manifest string, count int) (FileArchiveHistory, error) {
+	return s.metaArchiveCollection(ctx, owner, key, manifest, count, false)
+}
+
+func (s *Store) metaArchiveCollection(ctx context.Context, owner, key, manifest string, count int, create bool) (FileArchiveHistory, error) {
 	if !validMetaCollection(key, manifest, count) {
 		return FileArchiveHistory{}, errors.New("Invalid provider archive collection")
 	}
@@ -58,11 +68,15 @@ func (s *Store) MetaArchiveCollection(ctx context.Context, owner, key, manifest 
 		if row.ImportedAt != 0 {
 			return FileArchiveHistory{}, errors.New("This archive already has a single-file receipt")
 		}
-		row.ManifestDigest, row.PartCount, row.State = manifest, count, "partial"
+		row.ManifestDigest, row.PartCount, row.State = manifest, count, "ready"
 		row.Parts = make([]FileArchivePart, count)
 		for i := range row.Parts {
 			row.Parts[i] = FileArchivePart{Index: i + 1, State: "pending"}
 		}
+		if !create {
+			return row, tx.Commit()
+		}
+		row.State = "partial"
 		if err = saveArchiveHistory(ctx, tx, id, row); err != nil {
 			return FileArchiveHistory{}, err
 		}

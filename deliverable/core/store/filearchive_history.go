@@ -28,9 +28,33 @@ type FileArchiveHistory struct {
 	Invitations    int               `json:"invitations"`
 }
 
+// FileArchiveHistory omits legacy all-pending collection placeholders. They describe no
+// import attempt or receipt; exclude them before limiting so they cannot crowd out real history.
 func (s *Store) FileArchiveHistory(ctx context.Context, owner string) ([]FileArchiveHistory, error) {
 	rows, err := s.queryer().QueryContext(ctx, `SELECT value FROM most_source_state
 		WHERE account_id=? AND key GLOB ?
+        AND NOT (
+          COALESCE(json_extract(value,'$.manifest_digest'),'') != ''
+          AND COALESCE(json_extract(value,'$.state'),'') IN ('ready','partial')
+          AND COALESCE(json_extract(value,'$.part_count'),0) BETWEEN 1 AND 1000
+          AND COALESCE(json_type(value,'$.parts'),'')='array'
+          AND json_array_length(value,'$.parts')=json_extract(value,'$.part_count')
+          AND COALESCE(json_extract(value,'$.completed_parts'),0)=0
+          AND COALESCE(json_extract(value,'$.imported_at'),0)=0
+          AND COALESCE(json_extract(value,'$.content_digest'),'')=''
+          AND COALESCE(json_extract(value,'$.people'),0)=0
+          AND COALESCE(json_extract(value,'$.messages'),0)=0
+          AND COALESCE(json_extract(value,'$.invitations'),0)=0
+          AND NOT EXISTS (
+            SELECT 1 FROM json_each(most_source_state.value,'$.parts') part
+            WHERE COALESCE(json_extract(part.value,'$.state'),'')!='pending'
+              OR COALESCE(json_type(part.value,'$.index'),'')!='integer'
+              OR json_extract(part.value,'$.index')!=CAST(part.key AS INTEGER)+1
+              OR COALESCE(json_extract(part.value,'$.imported_at'),0)!=0
+              OR COALESCE(json_extract(part.value,'$.content_digest'),'')!=''
+              OR COALESCE(json_extract(part.value,'$.people'),0)!=0
+          )
+        )
 		ORDER BY CASE WHEN json_extract(value,'$.state') IN ('ready','pending','partial')
 		  AND COALESCE(json_extract(value,'$.imported_at'),0)=0 THEN 0 ELSE 1 END,
 		  COALESCE(json_extract(value,'$.imported_at'),0) DESC, key LIMIT 100`,
