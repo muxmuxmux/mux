@@ -152,4 +152,25 @@ class ProviderExportActionsTest {
             row(context = failed.copy(account = ProviderActionAccount.SignedOut)).blocker!!.code)
     }
 
+
+    @Test fun exactFileGestureGuidanceOutranksBusyButNotHistoryOrPassword() {
+        val guidance = "File 2 of 7 needs your tap. Choose Download for file 2 on the provider page."
+        val context = verified.copy(busy = true, pinnedExportKey = "export-a", manualFileGuidance = guidance)
+        val partial = row(receipt = ProviderActionReceipt(partial = true, completedFiles = 1, totalFiles = 7),
+            canResume = true, context = context)
+        assertEquals("Continue", partial.action!!.label)
+        assertFalse(partial.action.enabled)
+        assertEquals(ProviderActionBlockerCode.DownloadGesture, partial.blocker!!.code)
+        assertEquals(guidance, partial.blocker.reason)
+        assertEquals(ProviderActionRecovery.CompleteProviderPrompt, partial.blocker.recovery)
+        assertEquals("Download on provider page", partial.blocker.nextActionLabel)
+        assertEquals(ProviderActionBlockerCode.DownloadGesture, providerRequestPresentation(context, true).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.ImportHistory,
+            row(context = context.copy(localHistoryIssue = "Unavailable")).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.Password,
+            row(context = context.copy(prompt = ProviderActionPrompt.Password)).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.Busy,
+            row(context = context.copy(manualFileGuidance = " ")).blocker!!.code)
+    }
+
 }
