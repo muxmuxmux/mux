@@ -208,8 +208,7 @@ class ImportUxInstrumentation : Instrumentation() {
         require(visibleText("Import") == null)
         imeCycle(web)
         checkpoint = "same-webview-login-after-ime"
-        tapFixture(web, "#fixture-login")
-        until { visibleAction("Import") != null }
+        completeFixtureLogin(web)
         assertSameWebView(web)
         require(requestAttempts(stats()) == 0)
     }
@@ -294,11 +293,33 @@ class ImportUxInstrumentation : Instrumentation() {
             reason.contains("linked account", true) || reason.contains("correct account", true)
         }
         require(visibleAction("Import") == null)
-        tapFixture(web, "#fixture-login")
-        until { visibleAction("Import") != null }
-        require(stats().getString("auth") == "linked" && count(stats(), "auth-transition") == 1)
+        completeFixtureLogin(web)
         assertSameWebView(web)
         require(requestAttempts(stats()) == 0)
+    }
+
+    private suspend fun completeFixtureLogin(web: WebView) {
+        val previousSerial = evaluate(web, "window.__fixtureDocumentSerial")
+        tapFixture(web, "#fixture-login")
+        var readySamples = 0
+        until(35) {
+            delay(400)
+            // Route identity is checked only in process; never included in diagnostics.
+            val officialVerified = onMain {
+                val location = android.net.Uri.parse(web.url.orEmpty())
+                location.scheme == "https" && location.host == host &&
+                    location.path?.trimEnd('/') == "/info_and_permissions" &&
+                    stateValue("accountVerified") == true
+            }
+            val observed = stats()
+            val ready = officialVerified && visibleAction("Import") != null &&
+                observed.getString("auth") == "linked" && count(observed, "auth-transition") == 1 &&
+                evaluate(web, "window.__fixtureDocumentSerial") != previousSerial
+            require(requestAttempts(observed) == 0)
+            readySamples = if(ready) readySamples + 1 else 0
+            readySamples >= 5
+        }
+        assertSameWebView(web)
     }
 
     private suspend fun shortWindowRequest(web: WebView) {
