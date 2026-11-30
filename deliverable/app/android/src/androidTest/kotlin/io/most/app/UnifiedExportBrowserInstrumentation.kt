@@ -370,15 +370,16 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         }
         node.isVisibleToUser && !web
     }.mapNotNull { it.text?.toString() }.joinToString("\n")
-    private fun nativeGuidanceText(): String {
-        val bar = findTag("provider-export-guidance") ?: return ""
+    private fun nativeGuidanceText(): String = nativeTextWithin("provider-export-guidance")
+    private fun nativeTextWithin(tag: String): String {
+        val bar = findTag(tag) ?: return ""
         val bounds = Rect().also(bar::getBoundsInScreen)
         return nodes().filter { node ->
             val child = Rect().also(node::getBoundsInScreen)
             node.isVisibleToUser && !child.isEmpty && bounds.contains(child)
         }.mapNotNull { it.text?.toString() }.joinToString("\n")
     }
-    private fun nativeListText(): String = findTag("provider-export-list")?.let(::subtreeText).orEmpty()
+    private fun nativeListText(): String = nativeTextWithin("provider-export-list")
     private fun ingestControls(): List<AccessibilityNodeInfo> {
         val all = nodes()
         val tagged = all.filter { it.viewIdResourceName?.substringAfterLast('/')?.startsWith("provider-export-ingest-") == true }
