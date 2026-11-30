@@ -62,6 +62,15 @@ func TestVerifiedArchiveProjectsPortableGraphWithoutConnectorData(t *testing.T) 
 		t.Fatal(err)
 	}
 	receipt := UnifiedInputReceipt{Digest: review.Digest, Bytes: review.Bytes, Encrypted: true}
+	desktop, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "desktop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer desktop.Close()
+	library := store.New(desktop)
+	if err = library.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
 	err = WithCurrentArchive(ctx, reviewDir, review.StageToken, receipt, UnifiedSelection{Categories: []string{"graph"}},
 		func(preview CurrentArchivePreview, archive store.CurrentArchiveImport) error {
 			counts := map[string]int{}
@@ -81,10 +90,32 @@ func TestVerifiedArchiveProjectsPortableGraphWithoutConnectorData(t *testing.T) 
 			if archive.Contacts != nil || archive.Items != nil || archive.Conversations != nil {
 				t.Fatal("Graph selection exposed unselected categories")
 			}
+			for _, wanted := range []int64{8, 0} {
+				applied, err := library.ApplyCurrentArchive(ctx, store.GlobalProfile, archive)
+				if err != nil || applied.GraphRowsAdded != wanted {
+					t.Fatalf("archive applied = %+v, %v; want %d Graph rows", applied, err, wanted)
+				}
+			}
 			return nil
 		})
 	if err != nil {
 		t.Fatal(err)
+	}
+	entities, err := library.CurrentArchiveGraph(ctx, store.GlobalProfile, 0, 1, "")
+	if err != nil || len(entities.Rows) != 1 || entities.Rows[0].Name != "Alice" || entities.Next == 0 {
+		t.Fatalf("offline node page = %+v, %v", entities, err)
+	}
+	facts, err := library.CurrentArchiveGraphFacts(ctx, store.GlobalProfile, entities.Rows[0].ID, 0, 1)
+	if err != nil || len(facts.Rows) != 1 || facts.Rows[0].Related != "Bob" || facts.Rows[0].Predicate != "knows" {
+		t.Fatalf("offline graph connection = %+v, %v", facts, err)
+	}
+	hidden, err := library.CurrentArchiveGraphFacts(ctx, "other-profile", entities.Rows[0].ID, 0, 1)
+	if err != nil || len(hidden.Rows) != 0 {
+		t.Fatalf("other profile graph leaked = %+v, %v", hidden, err)
+	}
+	var accounts int
+	if err = desktop.QueryRowContext(ctx, "SELECT count(*) FROM most_account").Scan(&accounts); err != nil || accounts != 0 {
+		t.Fatalf("archive wrote a live account: %d, %v", accounts, err)
 	}
 }
 

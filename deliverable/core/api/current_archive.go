@@ -49,7 +49,7 @@ func (c *Core) ApplyCurrentArchive(ctx context.Context, profileID string, archiv
 		return store.CurrentArchiveReceipt{}, err
 	}
 	receipt, err := c.Store.ApplyCurrentArchive(ctx, profileID, archive)
-	if err == nil && receipt.ContactsAdded+receipt.IdentitiesAdded+receipt.ConversationsAdded+receipt.ItemsAdded > 0 {
+	if err == nil && receipt.ContactsAdded+receipt.IdentitiesAdded+receipt.ConversationsAdded+receipt.ItemsAdded+receipt.GraphRowsAdded > 0 {
 		c.publish(map[string]any{"type": "archive.current.changed", "profile_id": receipt.ProfileID})
 	}
 	return receipt, err
@@ -126,11 +126,13 @@ func (c *Core) currentArchiveRead(method string, raw json.RawMessage) (any, erro
 		Query                 string `json:"query"`
 		ConversationID        int64  `json:"conversation_id"`
 		ArchiveConversationID int64  `json:"archive_conversation_id"`
+		GraphEntityID         int64  `json:"graph_entity_id"`
 	}](raw)
 	if err != nil {
 		return nil, err
 	}
-	if !c.cfg.MacHost || len(p.Query) > 256 || p.After < 0 || p.ConversationID < 0 || p.ArchiveConversationID < 0 {
+	if !c.cfg.MacHost || len(p.Query) > 256 || p.After < 0 || p.ConversationID < 0 ||
+		p.ArchiveConversationID < 0 || p.GraphEntityID < 0 {
 		return nil, store.ErrCurrentArchive
 	}
 	ctx := c.ctx
@@ -157,6 +159,14 @@ func (c *Core) currentArchiveRead(method string, raw json.RawMessage) (any, erro
 		return c.reads.CurrentArchiveConversations(ctx, p.ProfileID, p.ConversationID, p.After, p.Limit, p.Query)
 	case "archive.current.items":
 		return c.reads.CurrentArchiveItems(ctx, p.ProfileID, p.ArchiveConversationID, p.ConversationID, p.After, p.Limit)
+	case "archive.current.graph", "archive.current.graph.facts":
+		if _, _, err := c.CurrentArchiveProfile(ctx, p.ProfileID); err != nil {
+			return nil, err
+		}
+		if method == "archive.current.graph.facts" {
+			return c.reads.CurrentArchiveGraphFacts(ctx, p.ProfileID, p.GraphEntityID, p.After, p.Limit)
+		}
+		return c.reads.CurrentArchiveGraph(ctx, p.ProfileID, p.After, p.Limit, p.Query)
 	default:
 		return nil, store.ErrCurrentArchive
 	}

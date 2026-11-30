@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"iter"
 	"strings"
@@ -13,6 +14,33 @@ import (
 
 	"most/core/store"
 )
+
+func TestCurrentArchiveGraphCanReadWithoutASignedInNetwork(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.cfg.MacHost = true
+	archive := store.CurrentArchiveImport{
+		ID: strings.Repeat("b", 64),
+		Graph: archiveRows(
+			store.CurrentArchiveGraphRecord{Table: "graph_entities", Key: "[1]", Data: `{"id":1,"kind":"identity","label":"Off-platform Alice"}`},
+			store.CurrentArchiveGraphRecord{Table: "graph_entities", Key: "[2]", Data: `{"id":2,"kind":"identity","label":"Off-platform Bob"}`},
+			store.CurrentArchiveGraphRecord{Table: "graph_claims", Key: "[1]", Data: `{"id":1,"subject":1,"object":2,"predicate":"friend","status":"active"}`},
+		),
+	}
+	if _, err := c.ApplyCurrentArchive(c.ctx, store.GlobalProfile, archive); err != nil {
+		t.Fatal(err)
+	}
+	page := archivePage[store.CurrentArchiveGraphEntity](t, c, "archive.current.graph", map[string]any{"query": "Alice"})
+	if len(page.Rows) != 1 || page.Rows[0].Name != "Off-platform Alice" {
+		t.Fatalf("offline Graph query = %+v", page)
+	}
+	facts := archivePage[store.CurrentArchiveGraphFact](t, c, "archive.current.graph.facts", map[string]any{"graph_entity_id": page.Rows[0].ID})
+	if len(facts.Rows) != 1 || facts.Rows[0].Related != "Off-platform Bob" {
+		t.Fatalf("offline relationship = %+v", facts)
+	}
+	if _, err := c.handle("archive.current.graph", json.RawMessage(`{"profile_id":"another-profile"}`)); !errors.Is(err, store.ErrCurrentArchiveProfile) {
+		t.Fatalf("profile-mismatched Graph query returned %v", err)
+	}
+}
 
 func archiveRows[T any](rows ...T) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {

@@ -92,13 +92,16 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
     var busy by remember(archive) { mutableStateOf(true) }
     var importing by remember(archive) { mutableStateOf(false) }
     var issue by remember(archive) { mutableStateOf<String?>(null) }
-    var categories by remember(archive) { mutableStateOf(setOf("contacts", "history")) }
+    val supportedCategories = setOf("contacts", "history", "graph")
+    var categories by remember(archive) { mutableStateOf(supportedCategories) }
     val manifest = receipt?.get("manifest")?.jsonObject ?: provisional
     val coverage = manifest?.get("coverage")?.jsonArray.orEmpty().map { it.jsonObject }
     val contacts = preview?.count("contacts") ?: 0L
     val conversations = preview?.count("conversations") ?: 0L
+    val graphRows = preview?.count("graph_rows") ?: 0L
     val available = (if (contacts > 0) setOf("contacts") else emptySet()) +
-        (if (conversations > 0) setOf("history") else emptySet())
+        (if (conversations > 0) setOf("history") else emptySet()) +
+        (if (graphRows > 0) setOf("graph") else emptySet())
 
     fun fields(verified: JsonObject, selection: Set<String>, profile: String? = null) = buildJsonObject {
         put("review_id", archive.id)
@@ -113,7 +116,7 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
         issue = null
         busy = true
         try {
-            preview = client.call("desktop.archive.preview", fields(verified, setOf("contacts", "history"))).jsonObject
+            preview = client.call("desktop.archive.preview", fields(verified, supportedCategories)).jsonObject
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             issue = error.message ?: "Couldn’t review this archive. Try again."
@@ -220,10 +223,12 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
                 val review = preview
                 when {
                     result != null -> {
-                        val added = listOf("contacts_added", "identities_added", "conversations_added", "items_added").sumOf(result::count)
-                        if (added == 0L) Text("The selected data is already in this library.")
-                        else Text("${result.count("contacts_added")} contacts, ${result.count("conversations_added")} conversations, " +
+                        val libraryAdded = listOf("contacts_added", "identities_added", "conversations_added", "items_added").sumOf(result::count)
+                        val graphAdded = result.count("graph_rows_added")
+                        if (libraryAdded + graphAdded == 0L) Text("The selected data is already in this library.")
+                        if (libraryAdded > 0) Text("${result.count("contacts_added")} contacts, ${result.count("conversations_added")} conversations, " +
                             "and ${result.count("items_added")} messages added.")
+                        if (graphAdded > 0) Text("$graphAdded Graph records added.")
                     }
                     review != null -> {
                         Text("Import into ${review.text("profile_name").ifBlank { "Global" }} in this library.")
@@ -233,6 +238,11 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
                         BackupSelectionRow("Message history · $conversations conversations, ${review.count("items")} messages",
                             "history" in categories && conversations > 0, !busy && conversations > 0) {
                             categories = if (it) categories + "history" else categories - "history"
+                        }
+                        if (graphRows > 0) {
+                            BackupSelectionRow("Graph · $graphRows records", "graph" in categories, !busy) {
+                                categories = if (it) categories + "graph" else categories - "graph"
+                            }
                         }
                         val attached = review.count("attachments")
                         val missing = review.count("unavailable_attachments")
@@ -252,7 +262,7 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
                                 Text("$label · ${count.jsonPrimitive.content} records")
                             }
                         }
-                        if (available.isEmpty()) Text("This archive has no importable contacts or message history.")
+                        if (available.isEmpty()) Text("This archive has no importable contacts, message history or Graph data.")
                     }
                     needsCode && manifest == null -> OutlinedTextField(
                         value = code, onValueChange = { code = it.take(256) }, enabled = !busy,

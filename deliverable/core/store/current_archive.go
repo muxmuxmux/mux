@@ -129,6 +129,7 @@ type CurrentArchiveReceipt struct {
 	ConversationsAdded     int64  `json:"conversations_added"`
 	ItemsAdded             int64  `json:"items_added"`
 	UnavailableAttachments int64  `json:"unavailable_attachments"`
+	GraphRowsAdded         int64  `json:"graph_rows_added"`
 }
 
 func ValidCurrentArchiveHash(s string) bool {
@@ -195,6 +196,9 @@ func (s *Store) ApplyCurrentArchive(ctx context.Context, profileID string, archi
 		return CurrentArchiveReceipt{}, err
 	}
 	if err = applyCurrentArchiveHistory(ctx, tx, archive, &receipt); err != nil {
+		return CurrentArchiveReceipt{}, err
+	}
+	if err = applyCurrentArchiveGraph(ctx, tx, archive, &receipt); err != nil {
 		return CurrentArchiveReceipt{}, err
 	}
 	if err = tx.Commit(); err != nil {

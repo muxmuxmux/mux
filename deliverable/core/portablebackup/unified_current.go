@@ -132,6 +132,14 @@ func currentArchiveGraph(ctx context.Context, db *sql.DB, version int) iter.Seq2
 			}
 			query := "SELECT " + origin + ",json_array(" + key + "),json_object(" + strings.Join(fields, ",") + ") FROM " +
 				table.name + " ORDER BY " + table.key
+			if table.name == "graph_entities" {
+				query = `WITH names AS MATERIALIZED (
+					SELECT i.network||'/'||i.native_id AS anchor,max(i.name) AS name
+					FROM identities i WHERE i.name<>'' AND i.native_id<>'' GROUP BY anchor HAVING count(*)=1
+				) SELECT '',json_array(g.id),json_object('network',g.network,'id',g.id,'kind',g.kind,
+					'key',g.key,'label',g.label,'display_name',coalesce(nullif(g.label,''),n.name,''))
+					FROM graph_entities g LEFT JOIN names n ON g.kind='identity' AND n.anchor=g.key ORDER BY g.id`
+			}
 			for value, err := range archiveRows(ctx, db, query, func(row *sql.Rows, value *store.CurrentArchiveGraphRecord) error {
 				value.Table = name
 				return row.Scan(&value.Origin, &value.Key, &value.Data)

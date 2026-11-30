@@ -155,7 +155,7 @@ func runCurrentArchive(req backupRequest) (any, error) {
 				}{preview, active}
 				return nil
 			}
-			if preview.Contacts+preview.Conversations == 0 {
+			if preview.Contacts+preview.Conversations+preview.GraphRows == 0 {
 				return store.ErrCurrentArchive
 			}
 			archive.ExpectedActiveProfile = active

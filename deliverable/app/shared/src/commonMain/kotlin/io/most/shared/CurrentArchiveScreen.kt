@@ -39,9 +39,18 @@ private data class ImportedItem(
     @SerialName("attachment_unavailable") val attachmentUnavailable: Boolean = false,
 )
 
+@Serializable
+private data class ImportedGraphEntity(val id: Long, val name: String, val kind: String,
+    @SerialName("imported_at") val importedAt: Long)
+
+@Serializable
+private data class ImportedGraphFact(val id: Long, val predicate: String, val related: String,
+    val method: String, val status: String)
+
 private enum class ImportedTab(val label: String, val rpc: String) {
     Conversations("Conversations", "archive.current.conversations"),
     Contacts("Contacts", "archive.current.contacts"),
+    Graph("Graph", "archive.current.graph"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,12 +59,22 @@ internal fun CurrentArchiveScreen(api: Api, id: Long?, title: String?, onBack: (
     val profile = LocalProfiles.current?.active ?: GlobalProfileId
     var tab by remember { mutableStateOf(ImportedTab.Conversations) }
     var query by remember { mutableStateOf("") }
+    var graphEntity by remember(profile) { mutableStateOf<ImportedGraphEntity?>(null) }
     Scaffold(topBar = { TopAppBar(
-        title = { Text(title ?: "Imported archive data", maxLines = 1) },
-        navigationIcon = { BackIconButton(onBack) },
+        title = { Text(title ?: graphEntity?.name?.ifBlank { "Recorded Graph" } ?: "Imported archive data", maxLines = 1) },
+        navigationIcon = { BackIconButton { if (graphEntity != null) graphEntity = null else onBack() } },
     ) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (id == null) {
+            val archivedEntity = graphEntity
+            if (archivedEntity != null) {
+                Text("Archived Graph · Read only", modifier = Modifier.padding(16.dp))
+                ImportedRows<ImportedGraphFact>(api, profile, "archive.current.graph.facts", graphEntity = archivedEntity.id,
+                    empty = "No recorded facts", keyOf = ImportedGraphFact::id) { fact ->
+                    SettingsRow(archiveLabel(fact.predicate),
+                        listOf(fact.related, archiveLabel(fact.method), archiveLabel(fact.status))
+                            .filter(String::isNotBlank).joinToString(" · "))
+                }
+            } else if (id == null) {
                 SecondaryTabRow(selectedTabIndex = tab.ordinal) {
                     ImportedTab.entries.forEach { option ->
                         Tab(selected = tab == option, onClick = { tab = option }, text = { Text(option.label) })
@@ -73,6 +92,14 @@ internal fun CurrentArchiveScreen(api: Api, id: Long?, title: String?, onBack: (
                     }
                     ImportedTab.Contacts -> ImportedRows<ImportedContact>(api, profile, tab.rpc, query,
                         empty = "No imported contacts", keyOf = ImportedContact::id) { row -> ImportedContactRow(row) }
+                    ImportedTab.Graph -> {
+                        Text("Recorded relationships and facts. Visual Graph unavailable.", modifier = Modifier.padding(horizontal = 16.dp))
+                        ImportedRows<ImportedGraphEntity>(api, profile, tab.rpc, query,
+                            empty = "No imported Graph records", keyOf = ImportedGraphEntity::id) { row ->
+                            SettingsRow(row.name.ifBlank { archiveLabel(row.kind) },
+                                "Imported ${calendarDate(row.importedAt)}", onClick = { graphEntity = row })
+                        }
+                    }
                 }
             } else {
                 Text("Imported history · Read only", style = MaterialTheme.typography.labelLarge,
@@ -86,14 +113,14 @@ internal fun CurrentArchiveScreen(api: Api, id: Long?, title: String?, onBack: (
 
 @Composable
 private inline fun <reified T> ImportedRows(
-    api: Api, profile: String, method: String, query: String = "", conversation: Long? = null,
+    api: Api, profile: String, method: String, query: String = "", conversation: Long? = null, graphEntity: Long? = null,
     empty: String, noinline keyOf: (T) -> Long, crossinline row: @Composable (T) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var rows by remember(api, profile, method, query, conversation) { mutableStateOf<List<T>>(emptyList()) }
-    var next by remember(api, profile, method, query, conversation) { mutableLongStateOf(0) }
-    var busy by remember(api, profile, method, query, conversation) { mutableStateOf(true) }
-    var error by remember(api, profile, method, query, conversation) { mutableStateOf(false) }
+    var rows by remember(api, profile, method, query, conversation, graphEntity) { mutableStateOf<List<T>>(emptyList()) }
+    var next by remember(api, profile, method, query, conversation, graphEntity) { mutableLongStateOf(0) }
+    var busy by remember(api, profile, method, query, conversation, graphEntity) { mutableStateOf(true) }
+    var error by remember(api, profile, method, query, conversation, graphEntity) { mutableStateOf(false) }
     val load: suspend (Long) -> Unit = { after ->
         busy = true
         error = false
@@ -104,6 +131,7 @@ private inline fun <reified T> ImportedRows(
                 put("limit", 30)
                 if (query.isNotBlank()) put("query", query.trim())
                 if (conversation != null) put("archive_conversation_id", conversation)
+                if (graphEntity != null) put("graph_entity_id", graphEntity)
             })
             rows = if (after == 0L) page.rows else rows + page.rows
             next = page.next
@@ -112,7 +140,7 @@ private inline fun <reified T> ImportedRows(
             error = true
         } finally { busy = false }
     }
-    LaunchedEffect(api, profile, method, query, conversation) {
+    LaunchedEffect(api, profile, method, query, conversation, graphEntity) {
         if (query.isNotBlank()) delay(180)
         load(0)
     }
