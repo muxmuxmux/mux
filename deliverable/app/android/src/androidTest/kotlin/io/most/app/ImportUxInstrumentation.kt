@@ -55,6 +55,7 @@ class ImportUxInstrumentation : Instrumentation() {
     private var fixtureVerified = false
     private var paneDifferences = "none"
     private var historyCounts = "not-observed"
+    private var entryControls = "not-observed"
     private val provider get() = arguments.getString("provider") ?: "Instagram"
     private val owner get() = when(provider) { "Instagram" -> "fixture-instagram"; "Facebook" -> "fixture-messenger"; "LinkedIn" -> "fixture-linkedin"; else -> error("Unknown synthetic provider") }
     private val host get() = when(provider) { "Instagram" -> "accountscenter.instagram.com"; "Facebook" -> "accountscenter.facebook.com"; "LinkedIn" -> "www.linkedin.com"; else -> error("Unknown synthetic provider") }
@@ -82,6 +83,7 @@ class ImportUxInstrumentation : Instrumentation() {
             if(fixtureVerified) {
                 report.putString("pane_changed_fields", paneDifferences)
                 report.putString("history_counts", historyCounts)
+                report.putString("entry_controls", entryControls)
             }
             report.putString("failure_location", error.stackTrace.filter { it.className.startsWith("io.most.app.") }
                 .take(4).joinToString(";") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
@@ -170,20 +172,29 @@ class ImportUxInstrumentation : Instrumentation() {
         }
         activityObserver = observer
         onMain { application.registerActivityLifecycleCallbacks(observer) }
+        checkpoint = "normal-entry-start-main"
         mainActivity = startActivitySync(Intent().setClassName(targetContext, "io.most.app.MainActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        checkpoint = "normal-entry-wait-more"
         tapUniqueLabel("More")
+        checkpoint = "normal-entry-wait-accounts-menu"
         tapUniqueLabel("Accounts")
         val exactRow = "account-provider-import-fixture-instagram"
         // Only scroll the actual Accounts list; never infer the owner from label or row order.
-        repeat(15) {
-            if(visibleTag(exactRow) != null) return@repeat
+        checkpoint = "normal-entry-find-exact-import-row"
+        var scrolls = 0
+        while(visibleTag(exactRow) == null && scrolls++ < 15) {
+            recordEntryControls()
             val scroll = nodes().firstOrNull { visible(it) && it.isScrollable }
             if(scroll != null) scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             delay(200)
         }
+        checkpoint = "normal-entry-wait-exact-import-row"
+        recordEntryControls()
         tapTag(exactRow)
+        checkpoint = "normal-entry-wait-browser-resumed"
         until { activity != null }
+        checkpoint = "normal-entry-verify-browser-intent"
         onMain {
             val opened = requireNotNull(activity)
             require(opened.intent.getStringExtra("account_id") == "fixture-instagram")
@@ -194,12 +205,23 @@ class ImportUxInstrumentation : Instrumentation() {
 
     private suspend fun tapUniqueLabel(label: String) {
         fun candidates() = nodes().filter { visible(it) && effectivelyEnabled(it) &&
-            (it.text?.toString() == label || it.contentDescription?.toString() == label) }
+            (matchesEntryLabel(it.text?.toString(), label) || matchesEntryLabel(it.contentDescription?.toString(), label)) }
             .distinctBy { bounds(it).toShortString() }
-        until { candidates().isNotEmpty() }
+        until { recordEntryControls(); candidates().isNotEmpty() }
         val matches = candidates()
         require(matches.size == 1)
         tap(matches.single())
+    }
+
+    private fun matchesEntryLabel(value: String?, label: String): Boolean = value == label ||
+        (label == "More" && value?.matches(Regex("More, (1 new update|[2-9][0-9]* new updates|1[0-9]+ new updates)")) == true)
+
+    private fun recordEntryControls() {
+        // Fixed allowlist presence only: never return the screen's arbitrary labels or text.
+        val tree = nodes().filter { visible(it) && effectivelyEnabled(it) }
+        fun has(label: String) = tree.any { matchesEntryLabel(it.text?.toString(), label) || matchesEntryLabel(it.contentDescription?.toString(), label) }
+        entryControls = "More=" + has("More") + ",Accounts=" + has("Accounts") +
+            ",exactImportRow=" + tree.any { matchesTag(it, "account-provider-import-fixture-instagram") }
     }
 
     private suspend fun signedOutIme(web: WebView) {
