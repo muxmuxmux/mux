@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-whatsapp-notices-and-backup-cleanup",
+  "buildId": "android-20261130-contact-stories-and-status",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -586,6 +586,16 @@
       "id": "scheduled-backup-empty-output-cleanup",
       "description": "Scheduled backups clean up verified empty output files",
       "destination": "settings"
+    },
+    {
+      "id": "contact-stories-in-pins-and-headers",
+      "description": "Pinned contacts, chats, and profiles show available stories and contact status",
+      "destination": "inbox"
+    },
+    {
+      "id": "story-viewer-unavailable-media",
+      "description": "The story viewer keeps captions visible when media is unavailable",
+      "destination": "inbox"
     }
   ]
 }
