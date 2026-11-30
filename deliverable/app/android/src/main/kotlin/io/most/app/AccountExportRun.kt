@@ -306,6 +306,12 @@ internal class AccountExportRun(
             return
         }
         snapshot { page ->
+            if (page == null) {
+                requestAuthorized = false
+                review("The provider page couldn’t be verified. Check existing exports before continuing.")
+                schedule()
+                return@snapshot
+            }
             if (!requestAuthorized) {
                 if (recoveryMessage != null) status = recoveryMessage!!
                 else {
@@ -422,10 +428,11 @@ internal class AccountExportRun(
     private fun snapshot(onPage: (PageSnapshot?) -> Unit) {
         val expectedRun = run
         val expectedNavigation = pageNavigation()
-        web.evaluateJavascript(ExportBrowser.snapshotScript(policy)) { raw ->
+        scope.launch {
+            val raw = web.evaluateProviderPage(ExportBrowser.snapshotScript(policy))
             if (!valid(expectedRun, expectedNavigation)) {
                 if (!closed && expectedRun == run && phase == ExportRunPhase.Saving) onPage(null)
-                return@evaluateJavascript
+                return@launch
             }
             onPage(decodeAccountExportPage(raw))
         }
@@ -458,11 +465,15 @@ internal class AccountExportRun(
                     allowSubmit = step.submit, requireNoDialog = step.requireNoDialog, requiredControl = option.requiredControl,
                     exactPage = step.submit || option.exactPage, requiredDates = option.requiredDates)
             }
-            web.evaluateJavascript(script) { result ->
-                if (!valid(expectedRun, expectedNavigation) || phase != ExportRunPhase.Running) return@evaluateJavascript
+            scope.launch {
+                val result = web.evaluateProviderPage(script)
+                if (!valid(expectedRun, expectedNavigation) || phase != ExportRunPhase.Running) return@launch
                 if (result != "true") {
-                    if (step.metaAllInformation != null) submittedMetaScope = null
-                    review("The provider page changed. Continue on the provider page.")
+                    if (result != "null" && step.metaAllInformation != null) submittedMetaScope = null
+                    if (result == "null") {
+                        requestAuthorized = false
+                        review("The provider didn’t confirm the action. Check existing exports before continuing; Mux won’t repeat it.")
+                    } else review("The provider page changed. Continue on the provider page.")
                 }
                 schedule()
             }
