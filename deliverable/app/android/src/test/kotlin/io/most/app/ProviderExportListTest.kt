@@ -144,6 +144,8 @@ class ProviderExportListTest {
         val select = ProviderExportList.selectScript(fb, "Alice Example", entry)
         assertFalse(select.contains("doc.page.text!=="))
         assertTrue(select.contains("options.length!==1"))
+        assertTrue(select.contains("signature(doc,"))
+        assertFalse(entry.documentSignature.isEmpty())
         assertTrue(select.contains("semantic(card,"))
         val gesture = ProviderExportList.manualGestureScript(fb, "Alice Example", "synthetic-token")
         assertTrue(gesture.contains("selected_control:index"))
@@ -172,6 +174,19 @@ class ProviderExportListTest {
         assertEquals(listOf(1, 2), result.entries.map { it.control!!.i })
         assertEquals(ProviderExportState.Unknown,
             scanProviderExports(li, "Alice Example", ProviderExportDocument(1, page.copy(text = "Download my data"), cards)).state)
+    }
+
+
+    @Test fun completeDocumentBindingIgnoresIndicesAndFooterButRejectsChangedCardSet() {
+        val original = metaDocument()
+        val row = scanProviderExports(fb, "Alice Example", original).entries.first()
+        val moved = original.copy(page = original.page.copy(text = original.page.text + "\nHarmless footer",
+            controls = original.page.controls.map { it.copy(i = it.i + 10) }),
+            cards = original.cards.map { it.copy(controlIndices = it.controlIndices.map { index -> index + 10 }) })
+        assertEquals(row.documentSignature, scanProviderExports(fb, "Alice Example", moved).entries.first().documentSignature)
+        val one = original.copy(page = original.page.copy(controls = original.page.controls.filter { it.i != 2 }), cards = original.cards.take(1))
+        assertNotEquals(row.documentSignature, scanProviderExports(fb, "Alice Example", one).entries.first().documentSignature)
+        assertEquals("false", ProviderExportList.selectScript(fb, "Alice Example", row.copy(documentSignature = "")))
     }
 
 }
