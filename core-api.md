@@ -485,7 +485,8 @@ It also offers the actions the hub, person view and merge screens need:
   source registry with each source's switch, turning it on, pausing it or turning it off with its
   data deleted, switching a source and forgetting what a source gave; a person's stories and
   statuses (with their media), local viewed state, and explicit marking seen on the network;
-  the people with active stories, their source glyphs, latest preview and latest unseen activity; a person's facts with their
+  the people with active stories, ordered by the newest active post, with their source glyphs,
+  latest preview with its original publication time and latest unseen activity for the ring; a person's facts with their
   sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
   connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
   right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a

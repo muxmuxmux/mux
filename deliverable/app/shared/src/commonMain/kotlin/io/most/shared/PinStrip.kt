@@ -200,7 +200,7 @@ private fun StoryPin(api: Api, entry: GraphStoryPerson, showStoryLine: Boolean, 
         .clickable(onClickLabel = "View stories from $name on $sources", onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            Box(Modifier.storyRing(true)) { Avatar(name, "", person.avatar, api, size = PinAvatar - 6) }
+            Box(Modifier.storyRing(true, entry.unseenTs > 0)) { Avatar(name, "", person.avatar, api, size = PinAvatar - 6) }
             Row(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
                 .background(MaterialTheme.colorScheme.surface).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                 entry.networks.forEach { NetworkIcon(it, 11) }

@@ -65,6 +65,7 @@ type StoryPreview struct {
 	Key  string `json:"key"`
 	Kind string `json:"kind"`
 	Text string `json:"text,omitempty"`
+	TS   int64  `json:"ts"`
 }
 
 // StoryPerson is a person's active sources and the newest story still unseen on this device.
@@ -377,7 +378,7 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 				preview = s
 			}
 		}
-		row.Preview = StoryPreview{Key: preview.Key, Kind: preview.Kind, Text: preview.Text}
+		row.Preview = StoryPreview{Key: preview.Key, Kind: preview.Kind, Text: preview.Text, TS: preview.TS}
 		for network := range networks {
 			row.Networks = append(row.Networks, network)
 		}
@@ -385,10 +386,10 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		out = append(out, row)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].UnseenTS == out[j].UnseenTS {
+		if out[i].Preview.TS == out[j].Preview.TS {
 			return out[i].Person.ID < out[j].Person.ID
 		}
-		return out[i].UnseenTS > out[j].UnseenTS
+		return out[i].Preview.TS > out[j].Preview.TS
 	})
 	return out, nil
 }

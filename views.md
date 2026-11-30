@@ -918,12 +918,13 @@ The user pins the chats and groups they care about to the top of the hub.
     tap selects it instead.
   - The strip shows the active profile's pinned chats that match the current filters. A sidebar
     network view shows those chats as ordinary rows and keeps their saved pins.
-  - In the unfiltered hub, a pinned person with a current story has a ring on their existing pin
-    and a short story preview under their name. The ring and preview open the story; the name
-    opens the chat and the pin keeps its long-press menu. Viewed stories keep a dimmer ring until
-    they expire. People with unviewed stories and no visible pin have separate story tiles after
-    the pins. Stories use the active profile's accounts and are absent during selection, searching
-    or filtering.
+  - In the unfiltered hub, a pinned person with an active story posted in the last 24 hours has a
+    ring on their existing pin and a short preview under their name. The ring and preview open the
+    story, and the name opens the chat. The pin keeps its long-press menu. Viewed stories have a
+    dimmer ring. Every other person with a story or WhatsApp Status in this window has one tile to
+    the right of the pins, newest update first. With no pins, the row appears when at least one
+    story or Status qualifies. Stories use the active profile's accounts and are absent during
+    selection, searching or filtering.
   - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
     closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
     rows' avatars.

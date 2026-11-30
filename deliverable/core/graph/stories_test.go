@@ -170,6 +170,66 @@ func TestTelegramPartialStoryPollPreservesOmittedStories(t *testing.T) {
 	}
 }
 
+func TestStoryPeopleOrderUsesNewestActivePostAfterViewing(t *testing.T) {
+	f := newFixture(t)
+	older := f.person("Alice", "engaged", "telegram/41")
+	newer := f.person("Bob", "engaged", "telegram/42")
+	tied := f.person("Carol", "engaged", "telegram/43")
+	f.on()
+	expire := f.now.Add(time.Hour).UnixMilli()
+	if _, err := f.g.IngestTelegramStories(f.ctx, "telegram:fixture", []TelegramStoryIn{
+		{UserID: 41, StoryID: 1, Date: f.now.Add(-2 * time.Hour).UnixMilli(), Expire: expire, Caption: "Older"},
+		{UserID: 42, StoryID: 2, Date: f.now.Add(-3 * time.Hour).UnixMilli(), Expire: expire, Caption: "Earlier post"},
+		{UserID: 42, StoryID: 3, Date: f.now.Add(-time.Hour).UnixMilli(), Expire: expire, Caption: "Newest"},
+		{UserID: 43, StoryID: 4, Date: f.now.Add(-time.Hour).UnixMilli(), Expire: expire, Caption: "Same time"},
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := f.g.ViewStory(f.ctx, newer, "tg:telegram:fixture:42:3"); err != nil || !changed {
+		t.Fatalf("could not view the newest story: changed=%t, err=%v", changed, err)
+	}
+	rings, err := f.g.StoryPeople(f.ctx)
+	if err != nil || len(rings) != 3 || rings[0].Person.ID != newer || rings[1].Person.ID != tied || rings[2].Person.ID != older {
+		t.Fatalf("incorrect post order after viewing: %+v %v", rings, err)
+	}
+	if rings[0].Preview.Text != "Newest" || rings[0].UnseenTS >= rings[2].UnseenTS {
+		t.Fatalf("viewed state replaced the newest preview or its order: %+v", rings)
+	}
+}
+
+func TestTelegramStoriesFollowProviderExpiryBeyondOneDay(t *testing.T) {
+	f := newFixture(t)
+	person := f.person("Alice", "engaged", "telegram/42")
+	f.on()
+	posted := f.now.Add(-25 * time.Hour).UnixMilli()
+	longExpiry := posted + (48 * time.Hour).Milliseconds()
+	shortExpiry := f.now.UnixMilli() + 1
+	if _, err := f.g.IngestTelegramStories(f.ctx, "telegram:fixture", []TelegramStoryIn{
+		{UserID: 42, AccessHash: 7, StoryID: 1, Date: posted, Expire: longExpiry, Caption: "Longer provider window"},
+		{UserID: 42, AccessHash: 7, StoryID: 2, Date: f.now.Add(-time.Hour).UnixMilli(), Expire: shortExpiry, Caption: "Earlier provider expiry"},
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+	stories, err := f.g.PersonStories(f.ctx, person)
+	if err != nil || len(stories) != 2 || stories[0].Expire != longExpiry || stories[1].Expire != shortExpiry {
+		t.Fatalf("the viewer did not preserve both provider expiries: %+v %v", stories, err)
+	}
+	f.now = f.now.Add(time.Millisecond)
+	if rings, err := f.g.StoryPeople(f.ctx); err != nil || len(rings) != 1 || rings[0].Preview.TS != posted {
+		t.Fatalf("the active story preview lost its publication time: %+v %v", rings, err)
+	}
+	if _, err := f.g.SeenTargetOf(f.ctx, stories[0].Key); err != nil {
+		t.Fatalf("the longer story lost its receipt target before provider expiry: %v", err)
+	}
+	if _, err := f.g.SeenTargetOf(f.ctx, stories[1].Key); err == nil {
+		t.Fatal("the shorter story still has a receipt target after provider expiry")
+	}
+	f.now = time.UnixMilli(longExpiry)
+	if active, err := f.g.PersonStories(f.ctx, person); err != nil || len(active) != 0 {
+		t.Fatalf("a story remained in the viewer after provider expiry: %+v %v", active, err)
+	}
+}
+
 func TestTelegramStoryStubRetainsFullStoryAfterHydration(t *testing.T) {
 	f := newFixture(t)
 	personID := f.person("Alice", "engaged", "telegram/42")
@@ -252,6 +312,9 @@ func TestWhatsAppStoryMediaLifetimeAndAccount(t *testing.T) {
 	visible, err = f.g.PersonStories(f.ctx, personID)
 	if err != nil || len(visible) != 0 {
 		t.Fatalf("late media extended the original expiry: %+v %v", visible, err)
+	}
+	if rings, err := f.g.StoryPeople(f.ctx); err != nil || len(rings) != 0 {
+		t.Fatalf("an expired WhatsApp Status stayed in the strip: %+v %v", rings, err)
 	}
 }
 

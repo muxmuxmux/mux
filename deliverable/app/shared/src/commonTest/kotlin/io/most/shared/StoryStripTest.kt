@@ -2,27 +2,52 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class StoryStripTest {
-    private val alice = GraphStoryPerson(GraphPerson(1, "Alice"), listOf("telegram", "whatsapp"), unseenTs = 20)
-    private val bob = GraphStoryPerson(GraphPerson(2, "Bob"), listOf("whatsapp"))
-    private val carol = GraphStoryPerson(GraphPerson(3, "Carol"), listOf("telegram"), unseenTs = 10)
+    private val day = 24 * 60 * 60 * 1000L
+    private val now = 2 * day
+    private val alice = GraphStoryPerson(GraphPerson(1, "Alice"), listOf("telegram", "whatsapp"), unseenTs = now - 20,
+        preview = GraphStoryPreview(ts = now - 20))
+    private val bob = GraphStoryPerson(GraphPerson(2, "Bob"), listOf("whatsapp"), preview = GraphStoryPreview(ts = now - 10))
+    private val carol = GraphStoryPerson(GraphPerson(3, "Carol"), listOf("telegram"), unseenTs = now - 30,
+        preview = GraphStoryPreview(ts = now - 30))
 
     @Test
     fun currentStoriesAreEligibleOnlyOutsideFilters() {
         val stories = listOf(alice, carol, bob)
-        assertEquals(stories, storyStripPeople(stories, unfiltered = true, searching = false, selecting = false))
-        assertTrue(storyStripPeople(stories, unfiltered = false, searching = false, selecting = false).isEmpty())
-        assertTrue(storyStripPeople(stories, unfiltered = true, searching = true, selecting = false).isEmpty())
-        assertTrue(storyStripPeople(stories, unfiltered = true, searching = false, selecting = true).isEmpty())
+        assertEquals(stories, storyStripPeople(stories, now, unfiltered = true, searching = false, selecting = false))
+        assertTrue(storyStripPeople(stories, now, unfiltered = false, searching = false, selecting = false).isEmpty())
+        assertTrue(storyStripPeople(stories, now, unfiltered = true, searching = true, selecting = false).isEmpty())
+        assertTrue(storyStripPeople(stories, now, unfiltered = true, searching = false, selecting = true).isEmpty())
     }
 
     @Test
     fun pinnedPeopleKeepTheirCurrentStoryWithoutAnExtraTile() {
         val stories = listOf(alice, carol, bob)
         assertEquals(listOf(carol), unpinnedStoryPeople(stories, setOf(alice.person.id, bob.person.id)))
-        assertEquals(listOf(alice, carol), unpinnedStoryPeople(stories, emptySet()))
+        assertEquals(stories, unpinnedStoryPeople(stories, emptySet()))
+    }
+
+    @Test
+    fun viewedStoriesKeepTheirPositionAndCanFillAnOtherwiseEmptyStrip() {
+        val stories = listOf(bob, alice, carol)
+        assertEquals(listOf(bob, carol), unpinnedStoryPeople(stories, setOf(alice.person.id)))
+        assertEquals(listOf(bob), unpinnedStoryPeople(listOf(bob), emptySet()))
+        assertTrue(unpinnedStoryPeople(emptyList(), emptySet()).isEmpty())
+    }
+
+    @Test
+    fun onlyTheHubProjectionLimitsPostAgeAndDimsEarlierUnseenStories() {
+        val lastEligible = bob.copy(preview = GraphStoryPreview(ts = now - day + 1))
+        val outOfWindow = carol.copy(preview = GraphStoryPreview(ts = now - day))
+        val olderUnseen = alice.copy(unseenTs = now - day)
+        val stories = listOf(olderUnseen, lastEligible, outOfWindow)
+        assertEquals(listOf(olderUnseen.copy(unseenTs = 0), lastEligible),
+            storyStripPeople(stories, now, unfiltered = true, searching = false, selecting = false))
+        assertNotEquals(0L, stories[0].unseenTs)
+        assertEquals(listOf(alice), storyStripPeople(listOf(alice), now, unfiltered = true, searching = false, selecting = false))
     }
 
     @Test
