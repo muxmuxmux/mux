@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
+import io.most.shared.AccountExportGuide
 import java.time.Instant
 import java.time.ZoneId
 
@@ -35,14 +36,14 @@ internal data class ProviderBrowserReceipt(
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 internal fun ProviderExportRows(
-    listing: ProviderExportListing?, receipts: List<ProviderBrowserReceipt>,
+    guide: AccountExportGuide, listing: ProviderExportListing?, receipts: List<ProviderBrowserReceipt>,
     receiptBindings: Map<String, String>, verified: Boolean, busy: Boolean, typing: Boolean,
     pinnedExportKey: String?,
     onIngest: (ProviderExportEntry) -> Unit, onRequest: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(true) }
     val entries = listing?.entries.orEmpty()
-    val represented = entries.map { receiptBindings[it.key] ?: it.key }.toSet()
+    val represented = entries.map { providerExportReceiptKey(guide, it.key, receiptBindings) }.toSet()
     Surface(color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
         Column(Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }.testTag("provider-export-list")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -55,7 +56,7 @@ internal fun ProviderExportRows(
                 if (verified && listing?.state in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous))
                     Text("The provider’s export list couldn’t be verified. Check the page or scan again.", style = MaterialTheme.typography.bodyMedium)
                 for (entry in entries) {
-                    val receipt = receipts.firstOrNull { it.key == (receiptBindings[entry.key] ?: entry.key) }
+                    val receipt = receipts.firstOrNull { it.key == providerExportReceiptKey(guide, entry.key, receiptBindings) }
                     val local = when {
                         receipt?.importedAt?.let { it > 0 } == true -> "Ingested"
                         receipt?.state == "partial" -> "Partial · ${receipt.completedParts} of ${receipt.partCount} files verified"
@@ -88,3 +89,6 @@ internal fun ProviderExportRows(
         }
     }
 }
+
+internal fun providerExportReceiptKey(guide: AccountExportGuide, row: String, bindings: Map<String, String>): String? =
+    bindings[row] ?: row.takeIf { guide == AccountExportGuide.LinkedIn }

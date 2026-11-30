@@ -371,7 +371,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     MetaMonthlyExports.canReconnect(applicationContext, accountId, guide)
             },
             saveReconnect = { check(MetaMonthlyExports.reconnect(applicationContext, accountId, guide)) },
-            onAccepted = { pendingExplicitRequest = false; refreshHistory() },
+            onAccepted = { pendingExplicitRequest = false; receiptBindings = emptyMap(); refreshHistory() },
             onImported = {
                 selectedExportKey?.let { row ->
                     val key = if (guide == AccountExportGuide.LinkedIn) row else MetaReadyPickup.receiptKey(web)
@@ -457,6 +457,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         fun scanAgain() {
             if (run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) return
             notice = null
+            receiptBindings = emptyMap()
             failedFingerprint = null
             verifyAfter = 0L
             retainedFilesView = false
@@ -487,6 +488,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if (fingerprint == null || providerBrowserRequiresLogin(guide, web.url.orEmpty()) &&
                             run.phase != ExportRunPhase.Saving && pendingConfirmation == null) {
                             accountVerified = false
+                            receiptBindings = emptyMap()
                             verifiedFingerprint = null
                             routedFingerprint = null
                             failedFingerprint = null
@@ -494,6 +496,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         } else {
                             if (verifiedFingerprint != fingerprint) {
                                 accountVerified = false
+                                receiptBindings = emptyMap()
                                 if (failedFingerprint != fingerprint || android.os.SystemClock.elapsedRealtime() >= verifyAfter) {
                                     accountGuidance = "Verifying the exact linked ${guide.provider} account…"
                                     val matches = verifyProviderBrowserAccount(guide, accountId, web.settings.userAgentString)
@@ -610,7 +613,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         }
                         val busy = run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) || pendingExplicitRequest
                         val pinned = selectedExportKey.takeIf { run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web) }
-                        ProviderExportRows(exportList, browserReceipts, receiptBindings, accountVerified, busy, typing, pinned,
+                        ProviderExportRows(guide, exportList, browserReceipts, receiptBindings, accountVerified, busy, typing, pinned,
                             onIngest = ::ingestEntry, onRequest = { includeAllInformation = false; confirmingOption = true })
                         ProviderBrowserBar(status) {
                             if (!typing) {
