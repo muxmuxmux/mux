@@ -130,12 +130,12 @@ class RootConfirmationTransportInstrumentation : Instrumentation() {
         require(syntheticEvidenceVerified&&scope in setOf("Root","Confirmation"))
         // Read the log buffer without clearing it. Only exact fixed-enum lines are counted;
         // arbitrary log text, URL components and provider context never enter test output.
-        val pattern=Regex("igexport browser destination rejected scope="+scope+" class=AboutBlank gesture=(true|false) redirect=(true|false)")
+        val expected="instagram browser destination rejected scope="+scope+" class=AboutBlank gesture=true redirect=false"
         uiAutomation.executeShellCommand("logcat -d -v raw -s MuxProviderExport:I").use { descriptor ->
             android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { input ->
                 var bytes=0
                 var matches=0
-                while(true) { val line=input.readLine()?:break;bytes+=line.length;require(bytes<=1_048_576);if(pattern.matches(line))matches++ }
+                while(true) { val line=input.readLine()?:break;bytes+=line.length;require(bytes<=1_048_576);if(line==expected)matches++ }
                 matches
             }
         }
