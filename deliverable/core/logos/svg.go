@@ -191,7 +191,7 @@ func RasterizeSVG(svg []byte) (out []byte, err error) {
 	scanner := rasterx.NewScannerGV(LogoPixels, LogoPixels, img, img.Bounds())
 	icon.Draw(rasterx.NewDasher(LogoPixels, LogoPixels, scanner), 1)
 	var buf bytes.Buffer
-	if err = png.Encode(&buf, img); err != nil {
+	if err = png.Encode(&buf, fitTransparentLogo(img)); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

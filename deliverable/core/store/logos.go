@@ -241,6 +241,19 @@ func (s *Store) SetSenderLogo(ctx context.Context, l *SenderLogo) error {
 	return err
 }
 
+// ReplaceSenderLogoBlob reframes an existing image without changing evidence or cache age.
+// It leaves a newer lookup's image untouched.
+func (s *Store) ReplaceSenderLogoBlob(ctx context.Context, l *SenderLogo, blob string) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_sender_logo SET blob = ?
+		WHERE org_domain = ? AND kind = ? AND blob = ? AND status = 'ok'`,
+		blob, l.OrgDomain, l.Kind, l.Blob)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // SenderLogo returns one domain's cached lookup of one kind, or nil.
 func (s *Store) SenderLogo(ctx context.Context, orgDomain, kind string) (*SenderLogo, error) {
 	l := &SenderLogo{}
