@@ -45,11 +45,13 @@ type hubSearchIn struct {
 	// inConvs and inPersons are the profile's scope while scoped.
 	inConvs, inPersons map[int64]bool
 	// threads are the hub's threads in scope; found are the persons the people search matched.
-	threads    []*store.Thread
-	chats      []threadTitleHit
-	found      []*people.PersonSummary
-	photoNames []gphotos.SearchName
-	now        int64
+	threads     []*store.Thread
+	chats       []threadTitleHit
+	found       []*people.PersonSummary
+	photoNames  []gphotos.SearchName
+	exactEmail  string
+	exactPeople map[int64][]int64
+	now         int64
 }
 
 // personHit is the best way a person matched.
@@ -132,7 +134,12 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 			offer(n.ID, personHit{match: nameMatch(people.Fold(n.Name), fq), field: fieldName})
 		}
 		for _, p := range in.found {
-			offer(p.ID, handleHit(p, fq, in.query))
+			if in.exactEmail == "" || !in.scoped {
+				offer(p.ID, handleHit(p, fq, in.query))
+			}
+		}
+		for id := range in.exactPeople {
+			offer(id, personHit{match: matchExact, field: fieldHandle, reason: in.exactEmail})
 		}
 		photoPeople := map[int64]bool{}
 		photoWithoutChat := map[int64]bool{}
@@ -169,7 +176,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		}
 		ids := make([]int64, 0, len(hits))
 		for id := range hits {
-			if !in.scoped || in.inPersons[id] || photoWithoutChat[id] {
+			if !in.scoped || in.inPersons[id] || photoWithoutChat[id] || len(in.exactPeople[id]) > 0 {
 				ids = append(ids, id)
 			}
 		}
@@ -192,6 +199,9 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		for _, id := range ids {
 			if s := sums[id]; s != nil && !s.IsSelf && len(s.Identities) > 0 {
 				if !photoOnly(s) || photoPeople[id] {
+					if in.scoped && len(in.exactPeople[id]) > 0 {
+						s = scopedEmailPerson(s, in.exactPeople[id], in.exactEmail)
+					}
 					list = append(list, s)
 				}
 			}

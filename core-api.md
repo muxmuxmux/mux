@@ -406,6 +406,12 @@ It also offers the actions the hub, person view and merge screens need:
 - email rendering (see [email.md](email.md#rendering)): an email's HTML with `cid:` images inlined,
   its quoted history split off and the Content-Security-Policy to render it under; approving remote
   images for the people (or senders) of a set of emails; and a person's approval, with revoking it
+- `email.address_details` accepts one bare email address and the active profile. It returns eligible
+  email sender choices, eligible mail-history accounts, and the contact name, photo and person ID
+  when the exact stored address has one accessible match. `email.address_timeline` pages stored
+  incoming sender and outgoing To/Cc matches for that exact address in the profile's email accounts,
+  using the ordinary timeline cursor and search.
+  Both are read-only.
 - email drafts (see [email.md](email.md)): the standalone drafts of new emails, and saving or
   deleting one; sending a new email can name the draft it replaces
 - email attachments (see [email.md](email.md#rendering)): an email's attachment list, and one

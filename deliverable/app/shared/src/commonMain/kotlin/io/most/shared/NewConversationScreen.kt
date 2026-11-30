@@ -67,6 +67,7 @@ internal fun NewConversationScreen(
     onBack: () -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
+    onOpenTypedEmail: (Screen.Person) -> Unit,
     onOpenGroup: (Long) -> Unit,
     onOpenProfile: (Long) -> Unit,
     onOpenBlast: (Long) -> Unit,
@@ -81,7 +82,6 @@ internal fun NewConversationScreen(
     }
     var manualMode by rememberSaveable { mutableStateOf(initialMode?.name) }
     var setupMode by rememberSaveable(profileId) { mutableStateOf<String?>(null) }
-    var draftEmail by rememberSaveable(profileId) { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var groupName by rememberSaveable { mutableStateOf("") }
     var blastName by rememberSaveable { mutableStateOf("") }
@@ -161,10 +161,6 @@ internal fun NewConversationScreen(
         }
     }
 
-    draftEmail?.let { address ->
-        TypedEmailSetup(api, address, profileId) { draftEmail = null }
-        return
-    }
     when (setupMode) {
         NewChatMode.Group.name -> {
             GroupSetup(api, picks, profileId, groupOptions, groupError, retry, groupName, { groupName = it },
@@ -240,8 +236,8 @@ internal fun NewConversationScreen(
         onAddPhone = ::addPhone,
         onAction = action@{
             if (!hasSelection || progress != null || problem != null || routeError != null || checking) return@action
-            if (mode == NewChatMode.Conversation && selectedPick != null && selectedPick.email.isNotBlank()) {
-                draftEmail = selectedPick.email
+            selectedPick?.typedEmailConversation(mode)?.let {
+                onOpenTypedEmail(it)
                 return@action
             }
             if ((mode == NewChatMode.Group && groupRoute == null) || (mode == NewChatMode.Blast && blastMembers == null)) {
@@ -344,7 +340,9 @@ private fun rememberChatPickerResults(api: Api, query: String, profileId: String
         if ('@' !in query) return@LaunchedEffect
         delay(220)
         try {
-            email = api.emailComposeOptions(query, profileId)
+            email = api.emailAddressDetails(query, profileId)?.let { details ->
+                details.compose.copy(contactName = details.contact?.name.orEmpty(), contactAvatar = details.contact?.avatar.orEmpty())
+            }
         } catch (e: Exception) {
             e.rethrowCancellation()
             emailError = true
@@ -437,7 +435,7 @@ private fun ChatPicker(
                     else -> null
                 }
                 ChatPickRow(api, pick.title, pick.avatar, pick.networks, checked, { onToggle(pick) },
-                    description = description, enabled = !busy && (!unavailableEmail || checked), phoneRow = pick.phone.isNotBlank(),
+                    description = description, enabled = !busy, phoneRow = pick.phone.isNotBlank(),
                     onAddPhone = if (checked && pick.phone.isNotBlank()) ({ onAddPhone(pick) }) else null)
                 HorizontalDivider(thickness = 0.5.dp)
             }

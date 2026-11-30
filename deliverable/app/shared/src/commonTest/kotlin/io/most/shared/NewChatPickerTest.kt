@@ -127,20 +127,61 @@ class NewChatPickerTest {
     }
 
     @Test
-    fun typedEmailLookupOnlyReadsTheExactRecipientAndProfileOptions() = runTest {
+    fun typedEmailPickerUsesTheSamePersonConversationAndInlineRouteForKnownAndUnknownAddresses() = runTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
-        val api = fakeApi(calls) {
-            """{"address":"Alice+News@Example.com","contact_name":"Alice","default_account_id":"outlook:work","accounts":[{"id":"outlook:work","address":"work@example.com"}]}"""
+        val senders = """[{"id":"outlook:work","address":"work@example.com"}]"""
+        for (known in listOf(true, false)) {
+            val address = if (known) "Alice+News@Example.com" else "new@example.com"
+            val contact = if (known) ""","contact":{"person_id":1,"name":"Alice","avatar":"mxc://local/fixture"}""" else ""
+            val api = fakeApi(calls) { method ->
+                when (method) {
+                    "email.address_details" ->
+                        """{"compose":{"address":"$address","default_account_id":"outlook:work","accounts":$senders}$contact}"""
+                    "email.address_timeline" -> """[]"""
+                    else -> error("Opening typed email attempted $method")
+                }
+            }
+            val pick = ChatPick(0, if (known) "Alice" else address, email = address)
+            val screen = assertNotNull(pick.typedEmailConversation(NewChatMode.Conversation))
+            assertEquals(Screen.Person(personId = 0, typedEmail = address), screen)
+            assertNull(pick.typedEmailConversation(NewChatMode.Group))
+            val stack = BackStack(Screen.Hub, Screen.NewConversation)
+            stack.push(screen)
+            assertEquals(screen, stack.top.screen)
+            val details = assertNotNull(api.emailAddressDetails(screen.typedEmail, "work"))
+            assertEquals(if (known) 1L else 0L, details.person().id)
+            assertEquals(if (known) "Alice" else address, details.person().displayName)
+            assertEquals(if (known) "mxc://local/fixture" else "", details.person().avatar)
+            val reply = resolveReply(details.person(), null, details.replyOptions) as ReplyTarget.Email
+            assertEquals(address, reply.option.address)
+            assertEquals("outlook:work", reply.option.defaultAccountId)
+            assertTrue(api.emailAddressTimeline(screen.typedEmail, "work", TimelineQuery()).isEmpty())
+            assertEquals(listOf("email.address_details", "email.address_timeline"), calls.map { it.first })
+            calls.forEach { (_, params) ->
+                assertEquals(JsonPrimitive(address), params["address"])
+                assertEquals(JsonPrimitive("work"), params["profile_id"])
+            }
+            assertNull(resolveReply(details.person(), reply, details.copy(compose = details.compose.copy(accounts = emptyList())).replyOptions))
+            stack.pop()
+            assertEquals(Screen.NewConversation, stack.top.screen)
+            calls.clear()
         }
-        val result = assertNotNull(api.emailComposeOptions("Alice+News@Example.com", "work"))
-        assertEquals("Alice+News@Example.com", result.address)
-        assertEquals("Alice", result.contactName)
-        assertEquals("outlook:work", result.defaultAccountId)
-        assertTrue(result.canCompose)
-        assertFalse(result.copy(accounts = emptyList()).canCompose)
-        assertEquals("email.compose_options", calls.single().first)
-        assertEquals(JsonPrimitive("Alice+News@Example.com"), calls.single().second["address"])
-        assertEquals(JsonPrimitive("work"), calls.single().second["profile_id"])
+    }
+
+    @Test
+    fun typedEmailDraftRequiresOneExactRecipientAndAnEligibleOwner() {
+        val option = EmailAddressOption("Alice+News@Example.com", "outlook:work",
+            accounts = listOf(EmailAccountOption("outlook:work"), EmailAccountOption("gmail:work")))
+        val exact = EmailDraft(id = "local", accountId = "gmail:work",
+            to = listOf("alice+news@example.com"), subject = "Subject", updatedTs = 1)
+        assertEquals(exact, typedEmailDraft(listOf(
+            exact,
+            exact.copy(id = "other-profile", accountId = "gmail:home", updatedTs = 5),
+            exact.copy(id = "multiple", to = exact.to + "bob@example.com", updatedTs = 6),
+            exact.copy(id = "cc", cc = listOf("bob@example.com"), updatedTs = 7),
+            exact.copy(id = "different-alias", to = listOf("alice@example.com"), updatedTs = 8),
+        ), option))
+        assertNull(typedEmailDraft(listOf(exact), option.copy(accounts = emptyList())))
     }
 
     @Test

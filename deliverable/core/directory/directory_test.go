@@ -516,3 +516,26 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
+
+func TestGoogleMessagesLiveDispatchOnlyAcceptsPhoneNumbers(t *testing.T) {
+	ctx := context.Background()
+	l := &Live{Store: openStore(t), Emit: func(Result) {}}
+	target := &fakeTarget{network: "gmessages", account: "gmessages:fixture", search: true}
+	const email = "alice@example.com"
+	if pending := l.Start("email", email, []Target{target}, nil); len(pending) != 0 {
+		t.Fatalf("Messages accepted a live email search: %+v", pending)
+	}
+	if result := l.RunNow(ctx, "explicit-email", target, email, nil); result.State != "done" || len(result.Hits) != 0 {
+		t.Fatalf("Messages accepted an explicit email search: %+v", result)
+	}
+	if target.calls != 0 {
+		t.Fatalf("Messages connector called %d times for an email", target.calls)
+	}
+	if result := l.RunNow(ctx, "explicit-phone", target, "+16135550123", nil); result.State != "done" || len(result.Hits) != 1 {
+		t.Fatalf("Messages phone lookup failed: %+v", result)
+	}
+	if target.calls != 1 || len(target.searches) != 0 {
+		t.Fatalf("Messages phone did not use identifier resolution: %d calls, %d generic searches", target.calls, len(target.searches))
+	}
+	l.Cancel("email")
+}

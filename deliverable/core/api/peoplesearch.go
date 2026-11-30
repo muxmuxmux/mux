@@ -182,6 +182,17 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		res.Results, err = c.hubSearch(hubSearchIn{query: q, types: types, scoped: scoped, inConvs: inConvs, inPersons: inPersons})
 		return res, err
 	}
+	var exactEmail string
+	var exactPeople map[int64][]int64
+	if hub && (rail == nil || browseContacts) {
+		exactEmail = exactSearchAddress(q)
+		if exactEmail != "" {
+			exactPeople, err = c.exactEmailPeople(exactEmail, p.ProfileID, p.Rail)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	var threads []*store.Thread
 	var chatMatches []threadTitleHit
 	if p.Scope != "merge" && p.Scope != "directory" {
@@ -247,7 +258,8 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 			return nil, err
 		}
 		if res.Results, err = c.hubSearch(hubSearchIn{query: q, scoped: scoped, inConvs: inConvs, inPersons: inPersons,
-			threads: threads, chats: chatMatches, found: persons, photoNames: photoNames, includeSelf: rail == nil}); err != nil {
+			threads: threads, chats: chatMatches, found: persons, photoNames: photoNames, includeSelf: rail == nil,
+			exactEmail: exactEmail, exactPeople: exactPeople}); err != nil {
 			return nil, err
 		}
 	}

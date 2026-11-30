@@ -62,7 +62,7 @@ func (t *bridgeTarget) CanSearch() bool {
 var resolvable = map[string][]string{
 	"whatsapp":  {"phone"},
 	"telegram":  {"phone", "username"},
-	"gmessages": {"phone", "email"},
+	"gmessages": {"phone"},
 	"slack":     {"email"},
 	"x":         {"username"}, // an @handle (chat-networks.md "X")
 	// A phone number: the device's Signal contacts first, else one contact discovery (CDSI)

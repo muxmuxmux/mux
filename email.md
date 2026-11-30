@@ -52,11 +52,15 @@ into Matrix events.
 - **Sending account:** for a new email to a contact, the default is the send-capable account last used for
   that address, otherwise the first available account in Gmail, Outlook, IMAP and POP3 order.
   The user can pick another.
-  In the New conversation picker, a directly typed email address opens a new email with that
-  recipient filled in. The sender choices are the active profile’s connected email accounts
-  that support sending, including IMAP and POP3 accounts with SMTP configured. The last eligible account used for that address is the default
-  when known, otherwise the first eligible account. The picker shows when no such account is
-  available. Sending requires an explicit tap and rechecks the selected account. An autosaved
+  In the New conversation picker, a directly typed email address opens the ordinary contact
+  conversation page with an inline email composer for that exact recipient. It shows the
+  accessible contact name and picture when the exact address has one unambiguous local match,
+  and the address when it does not. The timeline shows stored mail from or sent to that address
+  in the active profile. Opening it creates no contact, conversation, draft or send. The sender
+  choices are the active profile’s connected email accounts that support sending, including IMAP
+  and POP3 accounts with SMTP configured. The last eligible account used for that address is the
+  default when known, otherwise the first eligible account. The conversation shows when no sender
+  is available. Sending requires an explicit tap and rechecks the selected account. An autosaved
   draft stays in the account that created it, even if the user chooses a different sender for
   delivery. The composer shows the draft account when it differs from the sender.
 - **Drafts** sync with Gmail's Drafts mailbox (the `\Drafts` special-use mailbox), text only:

@@ -857,7 +857,9 @@ eligibility checks and confirmation action. A selection alone does not send or i
   for missing route information and offers a retry after a failed check.
 - **Open** opens the full conversation for a single person or existing group. A person without a
   conversation opens the composer with an eligible default route when one exists. A valid typed
-  email address opens an email draft with its eligible default account. A typed phone number
+  email address opens the contact conversation page with an inline email composer for that
+  address, using the eligible default account when there is one. Stored matching mail is shown
+  within the active profile. A typed phone number
   opens locally available history when available, or uses an eligible in-app sending account
   such as paired Google Messages. The picker shows an error when a number has neither. **Add phone
   recipient** explicitly adds or reuses a local recipient in mux for a Group or Blast. Sending
@@ -2375,6 +2377,9 @@ their literal lookup.
 ### Hub search
 
 The account and network rail scopes which search results appear. A person result opens their full timeline within the active profile. A result for a specific message or conversation opens that message or conversation. A contact with no conversation or messaging option opens its profile.
+A complete email address can find a local person by the exact address observed in synced mail or
+saved contact data within the search scope, even when there is no one-to-one thread. Separate
+people with the same address remain separate. This lookup uses the device's stored evidence.
 
 
 With **All**, the result list has small headings for the sections that have results.

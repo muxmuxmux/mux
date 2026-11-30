@@ -39,7 +39,7 @@ sealed interface Screen {
     data class TelegramAddSetup(val hasAccount: Boolean) : Screen
     @Serializable
     data class Person(val personId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList(),
-        val steamAccount: String = "", val steamIdentity: Long = 0, val preferredEmail: String = "") : Screen
+        val steamAccount: String = "", val steamIdentity: Long = 0, val preferredEmail: String = "", val typedEmail: String = "") : Screen
     @Serializable
     data class Profile(val personId: Long) : Screen
     @Serializable
@@ -296,9 +296,13 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onDone = { pop() })
                 is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
                     onDone = { pop() })
-                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, preferredSteamAccount = s.steamAccount, preferredSteamIdentity = s.steamIdentity, preferredEmail = s.preferredEmail,
-                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
-                    onOpenProfile = { push(Screen.Profile(it)) })
+                is Screen.Person -> androidx.compose.runtime.key(s.typedEmail.takeIf { it.isNotEmpty() }?.let { profiles.scopeId }) {
+                    PersonScreen(api, s.personId, onBack = { pop() },
+                        preferredSteamAccount = s.steamAccount, preferredSteamIdentity = s.steamIdentity,
+                        preferredEmail = s.preferredEmail, typedEmail = s.typedEmail,
+                        onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
+                        onOpenProfile = { push(Screen.Profile(it)) })
+                }
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
                     onMessage = { id -> stack.openChatFromProfile(id) },
                     onMessageSteam = { id, option -> push(Screen.Person(id, steamAccount = option.accountId, steamIdentity = option.identityId)) },
@@ -339,6 +343,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         api, onBack = { pop() },
                         onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                         onOpenPerson = { replace(Screen.Person(it)) },
+                        onOpenTypedEmail = { push(it) },
                         onOpenGroup = { replace(Screen.Group(it)) },
                         onOpenProfile = { replace(Screen.Profile(it)) },
                         onOpenBlast = { replace(Screen.Blast(it)) },
