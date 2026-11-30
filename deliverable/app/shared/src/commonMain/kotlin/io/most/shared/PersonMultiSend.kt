@@ -422,7 +422,7 @@ internal fun personMultiAttachmentError(attachment: PersonMultiAttachment, media
 
 @Composable
 internal fun PersonMultiMediaButtons(
-    media: Map<String, MediaKind>, busy: Boolean, onAttach: (PersonMultiAttachment) -> Unit,
+    api: Api, media: Map<String, MediaKind>, busy: Boolean, onAttach: (PersonMultiAttachment) -> Unit,
     onEmoji: (String) -> Unit, onError: (String) -> Unit,
 ) {
     var emoji by remember { mutableStateOf(false) }
@@ -459,7 +459,7 @@ internal fun PersonMultiMediaButtons(
         if (media["file"]?.acceptsMultiMime("text/calendar") == true) Tool(Glyphs.Event, "Event") { event = true }
         Tool(Glyphs.Smiley, "Emoji") { emoji = true }
     }
-    if (emoji) EmojiPickerDialog(emptyList(), onPick = onEmoji, onDismiss = { emoji = false })
+    if (emoji) EmojiPickerDialog(api, emptyList(), onPick = onEmoji, onDismiss = { emoji = false })
     if (event) {
         val services = rememberDeviceServices()
         EventPicker(services, onPicked = { picked ->

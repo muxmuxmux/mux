@@ -275,7 +275,7 @@ fun ComposerMediaButtons(
         Pending.Recording -> RecordingDialog(recorder, media.kinds["voice"]?.maxDurationS ?: 0, sending,
             onSend = { file -> if (file == null) { pending = null; onError("The recording was too short") } else send { api.sendMedia(it, "voice", file, replyTo = replyTo()) } },
             onCancel = { recorder.cancel(); pending = null })
-        Pending.Emoji -> EmojiPickerDialog(allowed = emptyList(), onPick = { onInsertText(it) }, onDismiss = { pending = null },
+        Pending.Emoji -> EmojiPickerDialog(api = api, allowed = emptyList(), onPick = { onInsertText(it) }, onDismiss = { pending = null },
             stickers = if (!canSend) null else StickerSource(api, media,
                 onSendItem = { item -> send { api.forward(item.nativeId, it) } },
                 onSendGif = { g ->
