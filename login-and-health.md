@@ -223,13 +223,14 @@ Telegram accounts.
 
 The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
 shows a flat list of saved accounts, sorted by network name and then account name. Disconnected
-accounts stay in the list with their status and available recovery action. Networks with no saved
-accounts appear in the add picker. **Global settings** opens the default chat history and
-GitHub inbox sync controls.
+accounts stay in the list with their status. Each account row opens its settings, where recovery
+actions are available. Networks with no saved accounts appear in the add picker. **Global settings**
+opens the default chat history and GitHub inbox sync controls.
 
-Supported exports appear indented under their saved account. **Set up import** opens guided
-browser setup and file selection. A configured import displays its status, including a watched
-folder before the first successful import. Earlier standalone imports have their own rows.
+Supported exports appear as indented **Import** rows under their saved accounts. An import row
+opens the importer, which offers guided browser setup, file selection and recovery. The row displays
+its current status, such as **Not set up** or **Watching export folder**. Earlier standalone imports
+have their own rows.
 The Google Photos account has a Takeout import row. **Settings → Import** also opens initial
 Takeout setup and mux archive restore.
 
@@ -382,10 +383,10 @@ Each account has a settings screen with:
 ## Needs attention
 
 An account **needs attention** when the user has to act for it to work again. The core decides it,
-one rule for every screen, and sends it with the account: a reason in a few words and the one fix
-the row offers. The hub's "…" dot and its **Accounts** count (see
-[views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts;
-a network with one opens when the page loads, so none is hidden.
+one rule for every screen, and sends it with the account: a reason in a few words and a recovery
+action when available. The hub's "…" dot and its **Accounts** count (see
+[views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts.
+Open the account or its Import row to reach the recovery action.
 
 - **Logged out** or **logged out by the network**: fix **Log in again**.
 - **Error**: fix **Reconnect**, where the account can reconnect.

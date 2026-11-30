@@ -94,6 +94,9 @@ fun notificationChannelFor(acc: Account, accountsOnNetwork: Int): String =
 /** The prefix of message notification channel IDs (apps.md "Android notifications"). */
 const val MessageChannelPrefix = "msg2_"
 
+internal fun showsAccountRelogin(acc: Account): Boolean =
+    acc.bridgeId.isNotBlank() || acc.network in EmailNetworks || acc.network == "github" || acc.attention?.fix == "relogin"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountSettingsScreen(
@@ -322,8 +325,9 @@ fun AccountSettingsScreen(
                 }
                 Text("Disconnects and connects again, which also catches up on chats.", style = MaterialTheme.typography.bodySmall)
             }
-            if (acc.bridgeId.isNotBlank() || acc.network in EmailNetworks || acc.network == "github") {
-                OutlinedButton(onClick = { relogin = true }, enabled = net != null, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            if (showsAccountRelogin(acc)) {
+                OutlinedButton(onClick = { relogin = true }, enabled = net?.flows?.isNotEmpty() == true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Text("Log in again")
                 }
                 Text("Signing in to the same account keeps its chats and data.", style = MaterialTheme.typography.bodySmall)

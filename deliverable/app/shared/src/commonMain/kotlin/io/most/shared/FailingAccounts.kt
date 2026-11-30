@@ -13,7 +13,7 @@ data class AccountAttention(
     val reason: String = "",
     /** A few words for the account's row: "Logged out by the network", "Not connected for 2 h". */
     val text: String = "",
-    /** The row's one-tap fix. Empty when recovery needs more detail. */
+    /** The applicable recovery action, or empty when none is offered. */
     val fix: String = "",
 )
 
@@ -47,11 +47,6 @@ fun attentionFixLabel(fix: String): String? = when (fix) {
 /** Opens the export in Takeout. */
 fun openTakeoutExport(export: GPhotosExport) {
     GPhotosHook.openExport?.invoke(export.links, export.id)
-}
-
-/** Sign in again for Google Photos, using the current export status. */
-suspend fun Api.gphotosSignInAgain() {
-    signInExport(gphotosStatus())?.let(::openTakeoutExport)
 }
 
 /** The dot on the hub's "…" button (views.md "Top bar"). */

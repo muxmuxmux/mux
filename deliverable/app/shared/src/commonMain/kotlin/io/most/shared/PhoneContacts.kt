@@ -41,15 +41,17 @@ object PhoneContactsHook {
 
 internal fun Account.isPhoneContactsAccount(): Boolean = network == "androidcontacts" && id == "androidcontacts:device"
 
-internal fun phoneContactsFix(account: Account, access: ContactsAccess, syncing: Boolean): AccountFix? {
+internal class PhoneContactsFix(val label: String, val enabled: Boolean = true, val run: () -> Unit)
+
+internal fun phoneContactsFix(account: Account, access: ContactsAccess, syncing: Boolean): PhoneContactsFix? {
     if (!account.isPhoneContactsAccount()) return null
     return when (access) {
         ContactsAccess.Unavailable -> null
-        ContactsAccess.NotGranted -> PhoneContactsHook.request?.let { AccountFix("Use phone contacts", run = it) }
+        ContactsAccess.NotGranted -> PhoneContactsHook.request?.let { PhoneContactsFix("Use phone contacts", run = it) }
         ContactsAccess.On -> PhoneContactsHook.resync?.let { run ->
             val retry = account.attention?.fix?.takeIf { it == "contacts_sync" }?.let(::attentionFixLabel)
             val label = if (syncing) "Syncing…" else retry ?: "Sync now"
-            AccountFix(label, enabled = !syncing, run = run)
+            PhoneContactsFix(label, enabled = !syncing, run = run)
         }
     }
 }

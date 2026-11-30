@@ -109,16 +109,13 @@ private suspend fun Api.providerArchiveHistory(id: String): List<ProviderArchive
     client.request("directory.archive_history", buildJsonObject { put("account_id", id) })
 
 internal fun accountImportLabels(
-    network: String, status: FileImportStatus?, watching: Boolean?, legacy: Boolean,
+    network: String, status: FileImportStatus?, watching: Boolean?, legacy: Boolean, attentionText: String = "",
 ): Pair<String, String?> {
-    val title = when {
-        legacy -> "Earlier $network Import"
-        status?.needsSetup(watching) == true -> "Set up $network import"
-        else -> "$network Import"
-    }
-    val summary = status?.progressLabel() ?: when {
+    val title = if (legacy) "Earlier $network Import" else "$network Import"
+    val summary = status?.progressLabel() ?: attentionText.takeIf { it.isNotBlank() } ?: when {
         status != null && status.at > 0 -> status.label()
         watching == true -> "Watching export folder"
+        !legacy && status?.needsSetup(watching) == true -> "Not set up"
         else -> null
     }
     return title to summary
@@ -137,8 +134,9 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: ()
         api.client.events.collect { if (it.type() == "directory.import_changed") load() }
     }
     val provider = AccountExportGuide.forNetwork(network)?.provider ?: networkLabel(network)
-    val (title, summary) = accountImportLabels(provider, status, watching, legacy)
-    val needsAttention = status?.needsAttention == true || owner.attention?.fix == "account_export"
+    val importAttention = owner.attention?.takeIf { it.fix == "account_export" }
+    val (title, summary) = accountImportLabels(provider, status, watching, legacy, importAttention?.text.orEmpty())
+    val needsAttention = status?.needsAttention == true || importAttention != null
     AccountImportEntry(title, summary, needsAttention,
         modifier = Modifier.testTag("account-provider-import-${owner.id}"), icon = { NetworkIcon(network, 20) }, onOpen = onOpen)
 }
@@ -148,7 +146,8 @@ internal fun AccountImportEntry(
     title: String, summary: String?, needsAttention: Boolean = false, modifier: Modifier = Modifier,
     icon: @Composable () -> Unit, onOpen: () -> Unit,
 ) {
-    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 6.dp),
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClickLabel = "Open import", onClick = onOpen)
+        .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         icon()
         Column(Modifier.weight(1f).padding(start = 14.dp)) {

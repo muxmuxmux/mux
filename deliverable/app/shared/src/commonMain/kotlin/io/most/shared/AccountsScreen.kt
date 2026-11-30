@@ -23,7 +23,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -77,7 +76,6 @@ fun AccountsScreen(
     var importAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
-    val contactsAccess by PhoneContactsHook.access.collectAsState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(api) {
@@ -105,34 +103,6 @@ fun AccountsScreen(
             onTelegramSetup(accounts.any { it.network == "telegram" && it.state != "UNCONFIGURED" })
         } else adding = net
     }
-    fun reconnect(acc: Account) {
-        scope.launch {
-            try { api.reconnectAccount(acc.id); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-        }
-    }
-    // The fix an account's problem offers inline, if any: the one the core names with its attention.
-    fun fixFor(acc: Account, net: NetworkInfo?): AccountFix? {
-        val fix = if (acc.isPhoneContactsAccount()) {
-            if (contactsAccess != ContactsAccess.NotGranted) return null
-            "contacts"
-        } else acc.attention?.fix ?: return null
-        val label = attentionFixLabel(fix) ?: return null
-        return when (fix) {
-            "contacts" -> PhoneContactsHook.request?.let { r -> AccountFix(label) { r() } }
-            "relogin" -> if (net != null && net.flows.isNotEmpty()) AccountFix(label) { adding = net } else null
-            "reconnect" -> AccountFix(label) { reconnect(acc) }
-            "account_export" -> AccountFix(label) { importAccountId = acc.id }
-            // Google Photos: the browser at Google's sign-in for the stored account (google-photos.md).
-            "gphotos_sign_in" -> if (GPhotosHook.openExport != null) AccountFix(label) {
-                scope.launch {
-                    try { api.gphotosSignInAgain(); error = null }
-                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                }
-            } else null
-            else -> null
-        }
-    }
-
     var pickingNetwork by remember { mutableStateOf(false) }
     val netById = nets.associateBy { it.id }
     // Google Photos opens its settings page; every other account its account settings.
@@ -202,18 +172,13 @@ fun AccountsScreen(
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
             if (nets.isEmpty()) item(key = "starting") { Text("Starting networks…", modifier = Modifier.padding(16.dp)) }
             for (net in nets.filter { it.startError.isNotBlank() }) item(key = "start:${net.id}") {
-                IssueRow("${net.displayName.ifBlank { accountNetworkLabel(net.id) }} failed to start", null)
+                IssueRow("${net.displayName.ifBlank { accountNetworkLabel(net.id) }} failed to start")
             }
             for (acc in visibleAccounts) {
                 val legacyImport = isLegacyFileImport(acc.network)
                 val importNetwork = fileImportNetwork(acc.network)
                 if (!legacyImport) item(key = "acct:${acc.id}") {
-                    val state = nativeStates[acc.network]
-                    val retry = if (state != null && !systemSourceBusy(state) && state !in setOf("ready", "limited", "catching_up")) {
-                        systemSetup?.let { setup -> AccountFix("Retry") { setup(acc.network) } }
-                    } else null
-                    AccountListRow(acc, if (state == null) fixFor(acc, netById[acc.network]) else retry,
-                        nativeState = state, onClick = { open(acc) })
+                    AccountListRow(acc, nativeState = nativeStates[acc.network], onClick = { open(acc) })
                 }
                 if (importNetwork != null) item(key = "import:${acc.id}") {
                     Box(Modifier.padding(start = if (legacyImport) 0.dp else AccountImportIndent)) {
@@ -290,15 +255,12 @@ fun AccountsScreen(
     }
 }
 
-/** The inline fix for an account's problem: a short label and what it does. */
-internal class AccountFix(val label: String, val enabled: Boolean = true, val run: () -> Unit)
-
 /** An indicator's colour: red or amber. */
 private fun indicatorColor(level: HealthLevel): Color = Health(level, "").color
 
-/** One account in one 56 dp row: its network's logo, its name, its status in a few words (a dot only for red or amber), and a chevron or its fix. */
+/** An account row opens its details and shows its current status. */
 @Composable
-private fun AccountListRow(acc: Account, fix: AccountFix?, nativeState: String?, onClick: () -> Unit) {
+private fun AccountListRow(acc: Account, nativeState: String?, onClick: () -> Unit) {
     val health = accountHealth(acc)
     // An address book shows what it last synced (contacts.md), not "Connected".
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
@@ -313,7 +275,8 @@ private fun AccountListRow(acc: Account, fix: AccountFix?, nativeState: String?,
         acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() -> "On this phone"
         else -> accountDisplayName(acc)
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClickLabel = "Open account settings", onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(acc.network, 20)
         Spacer(Modifier.width(14.dp))
@@ -334,25 +297,15 @@ private fun AccountListRow(acc: Account, fix: AccountFix?, nativeState: String?,
                     color = if (level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (fix != null) FixButton(fix)
-        else Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** A short warning line with its fix, for a network that failed to start. */
+/** A short warning line for a network that failed to start. */
 @Composable
-private fun IssueRow(text: String, fix: AccountFix?) {
+private fun IssueRow(text: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        if (fix != null) FixButton(fix)
-    }
-}
-
-@Composable
-private fun FixButton(fix: AccountFix) {
-    OutlinedButton(onClick = fix.run, enabled = fix.enabled, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-        modifier = Modifier.height(32.dp).padding(start = 8.dp)) {
-        Text(fix.label, style = MaterialTheme.typography.labelMedium)
     }
 }
 
