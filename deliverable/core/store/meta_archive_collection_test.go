@@ -103,8 +103,12 @@ func TestMetaCollectionRejectsUnacceptedUnknownAndUnboundParts(t *testing.T) {
 	if _, _, err := s.ApplyReadyMetaArchive(ctx, owner, []DirectoryEntry{}, receipt, true); err == nil {
 		t.Fatal("changed count")
 	}
+	row, err := s.InspectMetaArchiveCollection(ctx, owner, key, manifest, 2)
+	if err != nil || row.CompletedParts != 0 || row.ImportedAt != 0 || len(row.Parts) != 2 {
+		t.Fatalf("failed part recorded receipt: %+v %v", row, err)
+	}
 	rows, err := s.FileArchiveHistory(ctx, owner)
-	if err != nil || len(rows) != 1 || rows[0].CompletedParts != 0 || rows[0].ImportedAt != 0 {
-		t.Fatalf("failed part recorded receipt: %+v %v", rows, err)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("unattempted collection became public import history: %+v %v", rows, err)
 	}
 }

@@ -350,9 +350,14 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 			ArchiveKey     string `json:"archive_key"`
 			ManifestDigest string `json:"manifest_digest"`
 			PartCount      int    `json:"part_count"`
+			ReadOnly       bool   `json:"read_only"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
+		}
+		if p.ReadOnly {
+			row, err := c.Store.InspectMetaArchiveCollection(c.ctx, p.AccountID, p.ArchiveKey, p.ManifestDigest, p.PartCount)
+			return row, ok, err
 		}
 		row, err := c.Store.MetaArchiveCollection(c.ctx, p.AccountID, p.ArchiveKey, p.ManifestDigest, p.PartCount)
 		if err == nil {
