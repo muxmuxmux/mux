@@ -114,6 +114,26 @@ internal object MetaReadyPickup {
 
     fun fileSelection(web: WebView): FileSelection? = bound[web]?.fileSelection
 
+    private enum class NativeCallbackQueueReason {
+        UNBOUND, UNSCOPED, CHANNEL_MISMATCH, MISSING_SELECTION, INVALIDATED, READ_BUSY, STALE_SCOPE,
+        ACCOUNT, INVALID_URL, INVALID_SIGNAL, DESTINATION_FRAGMENT, DESTINATION_ORIGIN, DESTINATION_SETUP,
+        VERIFIED_SELECTION, DUPLICATE_PRESERVED, RETIRED_REPLACED, CHANNEL_CLOSED, CHANNEL_FULL,
+    }
+
+    private fun currentSelectionFailureReason(entry: Pending, selection: FileSelection): NativeCallbackQueueReason {
+        if (bound[entry.web] !== entry) return NativeCallbackQueueReason.UNBOUND
+        if (entry.invalidated) return NativeCallbackQueueReason.INVALIDATED
+        if (entry.readingPart) return NativeCallbackQueueReason.READ_BUSY
+        if (entry.fileSelection !== selection || entry.selectedPart != selection.index || entry.uncertainPart != selection.index)
+            return NativeCallbackQueueReason.STALE_SCOPE
+        if (!(entry.collection?.let {
+                it === selection.collection && selection.index !in it.completed
+            } ?: (selection.collection == null && entry.observedFiles === selection.page)))
+            return NativeCallbackQueueReason.STALE_SCOPE
+        // The original predicate already performed its final account check. Do not probe cookies again.
+        return NativeCallbackQueueReason.ACCOUNT
+    }
+
     private fun currentSelection(entry: Pending, selection: FileSelection): Boolean =
         bound[entry.web] === entry && !entry.invalidated && !entry.readingPart &&
             entry.fileSelection === selection && entry.selectedPart == selection.index &&
@@ -129,6 +149,17 @@ internal object MetaReadyPickup {
         return true
     }
 
+    private fun verifiedFileSignalFailureReason(entry: Pending, signal: ArchiveDownloadSignal): NativeCallbackQueueReason {
+        val url = runCatching { URI(signal.url) }.getOrNull() ?: return NativeCallbackQueueReason.INVALID_URL
+        val policy = exportPolicy(entry.guide)
+        if (signal.userAgent.isBlank() || signal.issue != null) return NativeCallbackQueueReason.INVALID_SIGNAL
+        if (url.rawFragment != null) return NativeCallbackQueueReason.DESTINATION_FRAGMENT
+        if (!policy.allows(signal.url)) return NativeCallbackQueueReason.DESTINATION_ORIGIN
+        if (policy.acceptsSetup(signal.url)) return NativeCallbackQueueReason.DESTINATION_SETUP
+        // The original predicate already performed its final account check. Do not probe cookies again.
+        return NativeCallbackQueueReason.ACCOUNT
+    }
+
     private fun verifiedFileSignal(entry: Pending, signal: ArchiveDownloadSignal): Boolean {
         val url = runCatching { URI(signal.url) }.getOrNull() ?: return false
         val policy = exportPolicy(entry.guide)
@@ -137,23 +168,38 @@ internal object MetaReadyPickup {
             metaSession(entry.guide, CookieManager.getInstance().getCookie(signal.url).orEmpty())?.profile == entry.profile
     }
 
+    private fun recordNativeCallbackQueue(accepted: Boolean, reason: NativeCallbackQueueReason): Boolean {
+        android.util.Log.i("MuxProviderExport", "native_callback_queue ${if (accepted) "accepted" else "dropped"} reason=${reason.name.lowercase()}")
+        return accepted
+    }
+
     /** Capture the current native callback identity; only await may claim it over a rejection. */
     fun queueVisibleDownload(web: WebView, downloads: Channel<ArchiveDownloadSignal>, signal: ArchiveDownloadSignal): Boolean {
         val entry = bound[web]
         val fileScope = entry?.let { it.collection != null || it.observedFiles != null || it.fileSelection != null } == true
         if (fileScope) {
-            if (entry!!.download !== downloads) return false
-            val selection = entry!!.fileSelection ?: return false
-            if (!currentSelection(entry, selection) || !verifiedFileSignal(entry, signal)) return false
+            if (entry!!.download !== downloads) return recordNativeCallbackQueue(false, NativeCallbackQueueReason.CHANNEL_MISMATCH)
+            val selection = entry!!.fileSelection ?: return recordNativeCallbackQueue(false, NativeCallbackQueueReason.MISSING_SELECTION)
+            if (!currentSelection(entry, selection)) return recordNativeCallbackQueue(false, currentSelectionFailureReason(entry, selection))
+            if (!verifiedFileSignal(entry, signal)) return recordNativeCallbackQueue(false, verifiedFileSignalFailureReason(entry, signal))
             val scoped = signal.copy(selection = selection, nativeHandoff = true)
-            if (downloads.trySend(scoped).isSuccess) return true
+            val first = downloads.trySend(scoped)
+            if (first.isSuccess) return recordNativeCallbackQueue(true, NativeCallbackQueueReason.VERIFIED_SELECTION)
             val queued = downloads.tryReceive().getOrNull()
             // Preserve the first verified callback for this selection; retired signals cannot block it.
-            if (queued?.nativeHandoff == true && queued.selection === selection && verifiedFileSignal(entry, queued))
-                return downloads.trySend(queued).isSuccess
-            return downloads.trySend(scoped).isSuccess
+            if (queued?.nativeHandoff == true && queued.selection === selection && verifiedFileSignal(entry, queued)) {
+                val restored = downloads.trySend(queued)
+                return recordNativeCallbackQueue(restored.isSuccess, if (restored.isSuccess) NativeCallbackQueueReason.DUPLICATE_PRESERVED
+                    else if (restored.isClosed) NativeCallbackQueueReason.CHANNEL_CLOSED else NativeCallbackQueueReason.CHANNEL_FULL)
+            }
+            val replaced = downloads.trySend(scoped)
+            return recordNativeCallbackQueue(replaced.isSuccess, if (replaced.isSuccess) NativeCallbackQueueReason.RETIRED_REPLACED
+                else if (replaced.isClosed) NativeCallbackQueueReason.CHANNEL_CLOSED else NativeCallbackQueueReason.CHANNEL_FULL)
         }
-        return downloads.trySend(signal.copy(selection = null, nativeHandoff = true)).isSuccess
+        val unscoped = downloads.trySend(signal.copy(selection = null, nativeHandoff = true))
+        return recordNativeCallbackQueue(unscoped.isSuccess, if (unscoped.isSuccess) {
+            if (entry == null) NativeCallbackQueueReason.UNBOUND else NativeCallbackQueueReason.UNSCOPED
+        } else if (unscoped.isClosed) NativeCallbackQueueReason.CHANNEL_CLOSED else NativeCallbackQueueReason.CHANNEL_FULL)
     }
 
     /** Keep only an already-verified callback still pinned to the same pending file. */
