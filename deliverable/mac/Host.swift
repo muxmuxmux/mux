@@ -371,7 +371,7 @@ private final class Host {
                   let itemID = item["id"] as? Int else { return }
             let content = UNMutableNotificationContent()
             content.title = "mux"
-            content.body = "New message"
+            content.body = item["kind"] as? String == "reaction_activity" ? "New reaction" : "New message"
             DispatchQueue.main.async {
                 notificationCenter.add(UNNotificationRequest(
                     identifier: "message-\(itemID)", content: content, trigger: nil))

@@ -53,6 +53,10 @@ least two participants. The entries carry `person_id`, `name` and optional `avat
 conversation's chosen or native photo takes precedence. Member selection uses the exact
 notified conversation in the owning profile. The message's own `sender_avatar` is independent.
 
+An eligible incoming reaction emits `item.added` with item kind `reaction_activity`. The
+notification uses its summary and exact conversation ID. The target remains the timeline item
+and receives the usual `item.changed` update for its reaction chip.
+
 ### Settings exchange
 
 `settings.exchange.export` returns `file_name` and `contents`, both empty when there are

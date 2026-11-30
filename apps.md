@@ -277,6 +277,9 @@ no updates.
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
+- An eligible reaction to your message uses that same conversation notification and its delivery
+  settings. The line describes the reaction and item kind, with a generic count on a lock screen
+  that hides sensitive content. Tapping opens the original chat.
 - **Email** threads are MessagingStyle conversations with their senders, laid out like Gmail's (see
   [email.md](email.md#notifications)): each email is a message from its sender, with the subject at regular weight
   and, on the newest, the body. As conversations, they show the sender's picture in the icon slot,

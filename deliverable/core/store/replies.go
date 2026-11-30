@@ -465,9 +465,11 @@ type SentMessage struct {
 // ReplyScanCount counts the chat messages since a time, for the backfill's progress.
 func (s *Store) ReplyScanCount(ctx context.Context, since int64) (int, error) {
 	var n int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_item WHERE kind = 'message' AND ts >= ? AND (relation_type = '' OR relation_type = 'reaction')`, since).Scan(&n)
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_item WHERE `+replyChatItem+` AND ts >= ?`, since).Scan(&n)
 	return n, err
 }
+
+const replyChatItem = `((kind = 'message' AND relation_type IN ('', 'reaction')) OR kind = '` + KindReactionActivity + `')`
 
 // ScanChatMessages calls fn for every chat message (kind message, so never email or GitHub) and
 // reaction since a time, conversation by conversation, oldest first.
@@ -477,7 +479,7 @@ func (s *Store) ScanChatMessages(ctx context.Context, since int64, fn func(SentM
 			COALESCE(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.msgtype') END, ''),
 			event_type, relation_type
 		FROM most_item
-		WHERE kind = 'message' AND ts >= ? AND (relation_type = '' OR relation_type = 'reaction')
+		WHERE `+replyChatItem+` AND ts >= ?
 		ORDER BY conversation_id, ts, id`, since)
 	if err != nil {
 		return err
@@ -508,7 +510,7 @@ func (s *Store) RecentChatMessages(ctx context.Context, convID int64, beforeTS i
 			COALESCE(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.msgtype') END, ''),
 			event_type, relation_type
 		FROM most_item
-		WHERE conversation_id = ? AND kind = 'message' AND ts <= ? AND (relation_type = '' OR relation_type = 'reaction')
+		WHERE conversation_id = ? AND `+replyChatItem+` AND ts <= ?
 		ORDER BY ts DESC, id DESC LIMIT ?`, convID, beforeTS, limit)
 	if err != nil {
 		return nil, err
