@@ -143,7 +143,11 @@ using the existing bounded import machinery. A deliberate **Re-import** authoriz
 for that exact current row and browser session; it is not reusable by another row, a changed
 account, navigation or archive. Re-import keeps earlier receipts and imported data, and applies
 receipt and content deduplication rather than duplicating data or inferring identity from a date.
-Provider Download controls remain usable and belong to the same verified export.
+Provider Download controls remain usable and belong to the same verified export. A metadata-only
+scan may retain an already-proven row/receipt binding only while the account, document generation
+and complete observed document signature remain unchanged. Navigation, a new request, changed
+account/session, processing or changed document evidence invalidates that binding; a date alone
+cannot restore it.
 
 The same bottom pane keeps **Request new export** discoverable when the keyboard is closed,
 including in a short window or a long/collapsed export list. Only deliberately selecting it and
@@ -161,7 +165,8 @@ exports remain visible and never acquire an import action merely because a recei
 Provider adapters recognize anchored semantic controls and corroborated structured state,
 including known alternate layouts, SPA changes and password returns. They preserve exact
 account/export binding and reject ambiguous, changed, unsupported-version and unrecognized
-states. A parser failure never becomes an empty export list. Existing history and completed
+states. Saved import history contains actual completed or partial import receipts; an earlier
+provider-only ready observation is not displayed as a second local import. A parser failure never becomes an empty export list. Existing history and completed
 receipts stay visible while provider parsing or availability needs attention. The bottom list
 can expand and scroll without covering all of the provider page. While the Android IME is
 visibly expanded, the entire bottom export pane, including its guidance, list and actions,

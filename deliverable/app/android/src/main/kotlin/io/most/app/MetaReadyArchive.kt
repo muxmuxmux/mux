@@ -88,6 +88,7 @@ internal object MetaReadyPickup {
         val owner: String, val guide: AccountExportGuide, val name: String, val profile: String,
         val evidence: MetaReadyEvidence, val originalPage: PageSnapshot, val web: WebView, val download: Channel<ArchiveDownloadSignal>,
         val destinationRejected: () -> Boolean,
+        val reimport: Boolean = false, val reimportCollectionKey: String? = null,
     ) {
         var collection: MetaArchiveCollection? = null
         var selectedPart: Int? = null
@@ -99,6 +100,7 @@ internal object MetaReadyPickup {
         var invalidated = false
         var importedReceiptKey: String? = null
         var awaitingConfirmation = false
+        var confirmationKind: String? = null
         val gestureRecovery = MetaFileGestureRecovery()
         var fileSelection: FileSelection? = null
         var rejectedSelection: FileSelection? = null
@@ -167,8 +169,10 @@ internal object MetaReadyPickup {
         if (entry.collection != null) return
         if (entry.observedFiles?.let { metaArchiveManifest(it, entry.profile) != metaArchiveManifest(files, entry.profile) } == true)
             throw ReadyArchiveFailure("page")
-        val key = metaArchiveSelectionKey(entry.profile, entry.evidence.operationKey, UUID.randomUUID().toString())
-        entry.collection = MetaArchiveCollection(key, metaArchiveManifest(files, entry.profile), files, entry.evidence.requested)
+        if (entry.reimport && entry.reimportCollectionKey == null)
+            throw ReadyArchiveFailure("collection", "The provider changed this export’s file layout. Reopen the export list and verify this archive again. Earlier imports are kept.")
+        val key = entry.reimportCollectionKey ?: metaArchiveSelectionKey(entry.profile, entry.evidence.operationKey, UUID.randomUUID().toString())
+        entry.collection = MetaArchiveCollection(key, metaArchiveManifest(files, entry.profile), files, entry.evidence.requested, reimport = entry.reimport)
         entry.fileSelection?.takeIf {
             it.collection == null && entry.observedFiles === it.page && entry.collection!!.matches(it.page, entry.profile)
         }?.collection = entry.collection
@@ -244,6 +248,15 @@ internal object MetaReadyPickup {
     private val bound = IdentityHashMap<WebView, Pending>()
 
     fun hasBoundPickup(web: WebView): Boolean = bound[web]?.invalidated == false
+    fun fileGestureGuidance(web: WebView): String? = bound[web]?.takeIf {
+        !it.invalidated && !it.readingPart && !it.awaitingConfirmation && it.collection != null &&
+            it.manualOnly && (it.selectedPart == null || it.gestureRecovery.offered)
+    }?.let(::fileGuidance)
+    fun isReimport(web: WebView): Boolean = bound[web]?.let { !it.invalidated && it.reimport } == true
+    fun confirmationKind(web: WebView): String? = bound[web]?.takeUnless { it.invalidated }?.confirmationKind
+    fun progress(web: WebView): ProviderActionProgress? = bound[web]?.takeUnless { it.invalidated }?.collection?.let {
+        ProviderActionProgress(it.completed.size, it.page.parts.size)
+    }
 
     fun boundReadyPage(web: WebView): PageSnapshot? = bound[web]?.takeIf {
         !it.invalidated && currentMetaSession(it.guide)?.profile == it.profile
@@ -252,6 +265,7 @@ internal object MetaReadyPickup {
     fun hasBoundCollection(web: WebView): Boolean = bound[web]?.let { it.collection != null && !it.invalidated } == true
     fun isInvalidated(web: WebView): Boolean = bound[web]?.invalidated == true
     fun boundOperation(web: WebView): String? = bound[web]?.evidence?.key.orEmpty()
+    fun verifiedReceiptKey(web: WebView): String? = bound[web]?.let { it.collection?.key ?: it.importedReceiptKey }
     fun receiptKey(web: WebView): String? = bound[web]?.let { it.collection?.key ?: it.importedReceiptKey ?: it.evidence.key }
 
     fun release(web: WebView) { bound.remove(web) }
@@ -382,9 +396,9 @@ internal object MetaReadyPickup {
     suspend fun importVisible(
         web: WebView, owner: String, guide: AccountExportGuide, name: String, profile: String,
         page: PageSnapshot, ready: MetaReadyEvidence, downloads: Channel<ArchiveDownloadSignal>,
-        manual: Boolean, onStatus: (String) -> Unit,
+        manual: Boolean, onStatus: (String) -> Unit, reimport: Boolean = false, reimportCollectionKey: String? = null,
     ) {
-        val entry = Pending(owner, guide, name, profile, ready, page, web, downloads, { false })
+        val entry = Pending(owner, guide, name, profile, ready, page, web, downloads, { false }, reimport, reimportCollectionKey)
         ready.key?.let { key ->
             observeProviderArchive(owner, key, "ready", ready.requested)
         }
@@ -453,6 +467,7 @@ internal object MetaReadyPickup {
                             files != null && collection != null && collection.matches(files, entry.profile)) "" else "checkpoint"
                     }
                     if (challenge.isNotEmpty()) {
+                        entry.confirmationKind = challenge
                         entry.manualOnly = true
                         if (!confirming) {
                             entry.selectedPart = null
@@ -494,6 +509,7 @@ internal object MetaReadyPickup {
                                 else "The same archive is ready. Tap Download to import it.")
                             confirming = false
                             entry.awaitingConfirmation = false
+                            entry.confirmationKind = null
                             providerChallenge = ""
                             verifyingReturn = false
                             // A trusted file tap can report the verified return before this poll.

@@ -263,7 +263,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             tapFixture(web, "#files li:nth-child(2) button")
         }
         checkpoint = "durable-receipt-retained-webview"
-        until(100) { importedHistory().isNotEmpty() && nativeListText().contains("Ingested", ignoreCase = true) }
+        until(100) { importedHistory().isNotEmpty() && nativeListText().contains("Imported", ignoreCase = true) }
         assertSameOpenWebView(web)
         require(createCount(fixtureStats()) == 0)
         require(requestAttemptCount(fixtureStats()) == 0)

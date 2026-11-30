@@ -46,6 +46,8 @@ internal class AccountExportRun(
     private val boundReadyPage: () -> PageSnapshot? = { null },
     private val accountVerified: () -> Boolean = { false },
     private val verifyRequestAccount: suspend () -> Boolean = { false },
+    private val beforeImport: suspend () -> Unit = {},
+    private val onImportFinished: () -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val poll = Runnable { read() }
@@ -65,6 +67,8 @@ internal class AccountExportRun(
     private var requestReceiptConfirmed = false
     private var requestStartArchiveKey: String? = null
     private var recoveryMessage: String? = null
+    var lastImportIssue by mutableStateOf<String?>(null)
+        private set
     var uncertainHandoff by mutableStateOf(false)
         private set
     private var closed = false
@@ -78,6 +82,7 @@ internal class AccountExportRun(
     fun refreshListing() {
         if (phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) || uncertainHandoff) return
         recoveryMessage = null
+        lastImportIssue = null
         requestAuthorized = false
         phase = ExportRunPhase.Review
         status = "Scanning existing exports…"
@@ -176,9 +181,12 @@ internal class AccountExportRun(
     }
 
     private fun saveVerified(page: PageSnapshot, manual: Boolean, selectionScript: String? = null) {
+        lastImportIssue = null
         authorizeDownload()
         scope.launch {
             try {
+                if (!accountVerified()) throw ReadyArchiveFailure("account")
+                beforeImport()
                 if (!accountVerified()) throw ReadyArchiveFailure("account")
                 if (selectionScript == null) saveReady(page, manual)
                 else coroutineScope {
@@ -193,19 +201,23 @@ internal class AccountExportRun(
                 phase = ExportRunPhase.Waiting
                 uncertainHandoff = false
                 recoveryMessage = null
-                status = "The selected export was ingested."
+                status = "The selected export was imported."
                 onImported()
                 observe()
             } catch (error: CancellationException) { throw error }
             catch (failure: ReadyArchiveFailure) {
+                lastImportIssue = failure.issue
                 uncertainHandoff = failure.issue == "link_timeout"
                 phase = if (failure.issue == "link_timeout") ExportRunPhase.AwaitDownload else ExportRunPhase.ImportReady
                 status = failure.guidance ?: if (failure.issue == "link_timeout") downloadNeeded else providerImportProblem(failure.issue)
                 recoveryMessage = status
                 android.util.Log.i("MuxProviderExport", "${guide.network} ready import stopped ${failure.issue}")
             } catch (_: Exception) {
+                lastImportIssue = "page"
                 phase = ExportRunPhase.ImportReady
                 status = "Mux couldn’t verify this account and selected export."
+            } finally {
+                onImportFinished()
             }
         }
     }
