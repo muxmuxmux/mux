@@ -15,7 +15,9 @@ Sign-in and download problems stay with the account. The status distinguishes a 
 download handoff from a rejected destination. Re-verifying a browser session clears the
 previous recoverable issue while preserving a pending request or completed import.
 Diagnostics record browser and download milestones without page text, account identifiers,
-links, or authentication data. **Open in-app browser** shows the provider
+links, or authentication data. A main-frame rejection for an HTTPS origin can include a fixed
+Accounts Center, Meta host family, IP address, or unknown category. The category records no hostname
+and leaves destination checks unchanged. **Open in-app browser** shows the provider
 page again from import activity. If **Check status** cannot find a verified browser session, Mux
 opens that provider page so the user can sign in. If launching fails, the import activity shows
 an error and a retry action. The activity remains open when the user returns from the browser.
