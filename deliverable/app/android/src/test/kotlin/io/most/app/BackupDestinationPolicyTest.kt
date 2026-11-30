@@ -72,6 +72,26 @@ class BackupDestinationPolicyTest {
     }
 
     @Test
+    fun removesOnlyAnOwnedUnwrittenDocumentThatReopensEmpty() {
+        var deleted = 0
+        var checkedMissing = 0
+        fun remove(wrote: Boolean = false, owned: Boolean = true, firstByte: Int = -1, missing: Boolean = true) =
+            removeUnwrittenBackup(wrote, { owned }, { firstByte }, { deleted++; true }, { checkedMissing++; missing })
+
+        assertFalse(remove(wrote = true))
+        assertFalse(remove(owned = false))
+        assertFalse(remove(firstByte = 0))
+        assertFalse(removeUnwrittenBackup(false, { true }, { throw SecurityException() }, { deleted++; true }, { true }))
+        assertEquals(0, deleted)
+        assertEquals(0, checkedMissing)
+
+        assertFalse(remove(missing = false))
+        assertTrue(remove())
+        assertEquals(2, deleted)
+        assertEquals(2, checkedMissing)
+    }
+
+    @Test
     fun incompleteListingOrAmbiguousAbsenceCannotForgetVerifiedCopies() {
         val copies = (1..3).map { VerifiedBackup("document-$it", "digest-$it", 100) }
         fun identity(copy: VerifiedBackup) = folder.copy(document = copy.document)
