@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-gallery-email-and-archive-recovery",
+  "buildId": "android-20261130-provider-archive-actions-and-bimi-rendering",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -555,6 +555,16 @@
     {
       "id": "one-time-code-alert-actions",
       "description": "One-time code alerts open the source chat and offer code rules directly",
+      "destination": "inbox"
+    },
+    {
+      "id": "provider-archive-import-actions-and-progress",
+      "description": "Provider archives show distinct import, continue, and reimport actions with progress",
+      "destination": "accounts"
+    },
+    {
+      "id": "sender-logo-repeated-svg-arcs",
+      "description": "BIMI logos with repeated SVG arcs render with their intended shape",
       "destination": "inbox"
     }
   ]
