@@ -1,0 +1,380 @@
+package io.most.app
+
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Context
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.WebView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import java.net.InetSocketAddress
+import java.net.Socket
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.coroutines.resume
+
+/**
+ * Opt-in synthetic Import UX verification. The host must independently lease and verify the
+ * exact disposable no-egress AVD, fresh offline Meta seed, ordinary TLS and fixture reverse.
+ * This runner never configures a device, injects login credentials, dispatches a raw import or
+ * substitutes focus for actual IME visibility. Pointer events are instrumentation, not human QA.
+ */
+class ImportUxInstrumentation : Instrumentation() {
+    private lateinit var arguments: Bundle
+    private var activity: Activity? = null
+    private var checkpoint = "synthetic-safety"
+    private val owner = "fixture-instagram"
+    private val scenario get() = arguments.getString("scenario") ?: "ime-signed-out"
+    private val scenarios = setOf("ime-signed-out", "ime-ready-list", "ime-bound-import", "import-reimport",
+        "availability", "login-routing", "short-window-request")
+
+    override fun onCreate(arguments: Bundle?) { this.arguments = arguments ?: Bundle(); start() }
+
+    override fun onStart() {
+        val report = Bundle()
+        var result = Activity.RESULT_CANCELED
+        try {
+            runBlocking { withTimeout(180_000L) { verify() } }
+            report.putString("result", "passed")
+            report.putString("scenario", scenario)
+            report.putString("evidence", "synthetic native Import UX; actual system IME; no live-provider or human QA")
+            result = Activity.RESULT_OK
+        } catch (error: Throwable) {
+            report.putString("result", "failed")
+            report.putString("checkpoint", checkpoint)
+            report.putString("failure_class", error.javaClass.simpleName)
+            report.putString("failure_location", error.stackTrace.filter { it.className.startsWith("io.most.app.") }
+                .take(4).joinToString(";") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
+        } finally {
+            runOnMainSync {
+                activity?.let { current ->
+                    current.window.decorView.findFocus()?.let { view ->
+                        (current.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                            .hideSoftInputFromWindow(view.windowToken, 0)
+                    }
+                    if (!current.isFinishing) current.finish()
+                }
+            }
+        }
+        finish(result, report)
+    }
+
+    private suspend fun verify() {
+        require(arguments.getString("fixture") == "synthetic-import-ux")
+        require(arguments.getString("egress") == "verified-denied" && scenario in scenarios)
+        require(Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator"))
+        require(property("ro.kernel.qemu") == "1" && property("ro.boot.qemu.avd_name") == "MuxProviderGesture684")
+        val allowed = setOf("fixture-messenger", "fixture-instagram", "fixture-linkedin", "messenger:75310001",
+            "instagram:96320002", "linkedin:fixture-member", "tracking:device", "androidcontacts:device")
+        val database = targetContext.filesDir.resolve("most/most.db")
+        SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT id FROM most_account", null).use { rows -> while (rows.moveToNext()) require(rows.getString(0) in allowed) }
+            db.rawQuery("SELECT metadata FROM user_login WHERE bridge_id='instagram' AND id='96320002'", null).use { rows ->
+                require(rows.moveToFirst() && JSONObject(rows.getString(0)).getString("igid") == "75310002")
+            }
+        }
+        val service = uiAutomation.serviceInfo
+        service.flags = service.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        uiAutomation.serviceInfo = service
+        val initial = stats()
+        require(initial.getString("scenario") == scenario && requestAttempts(initial) == 0)
+        if (scenario == "import-reimport") require(initial.getInt("range_delay_ms") in 1_500..2_500)
+        onMain { AndroidCore.ensureStarted(targetContext) }
+        require(history().none { it.long("imported_at") > 0L })
+        onMain { WebView(targetContext).apply { clearCache(true); destroy() } }
+        activity = startActivitySync(Intent().setClassName(targetContext, "io.most.app.AccountExportBrowserActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("guide", "Instagram")
+            .putExtra("account_id", owner).putExtra("account_name", "Alice Instagram Fixture").putExtra("mode", "Check"))
+        val web = onMain { field(requireNotNull(activity), "web") as WebView }
+        until { evaluate(web, "true") == "true" && visibleTag("provider-export-pane") != null }
+        when (scenario) {
+            "ime-signed-out" -> signedOutIme(web)
+            "ime-ready-list" -> readyListIme(web)
+            "ime-bound-import" -> boundImportIme(web)
+            "import-reimport" -> importAndReimport(web)
+            "availability" -> availability()
+            "login-routing" -> loginRouting(web)
+            "short-window-request" -> shortWindowRequest(web)
+        }
+        checkpoint = "verified"
+    }
+
+    private suspend fun signedOutIme(web: WebView) {
+        checkpoint = "signed-out-concrete-login-blocker"
+        until { tagText("provider-export-request-blocker").contains("log in", true) }
+        require(visibleText("Import") == null)
+        imeCycle(web)
+        checkpoint = "same-webview-login-after-ime"
+        tapFixture(web, "#fixture-login")
+        until { visibleAction("Import") != null }
+        assertSameWebView(web)
+        require(requestAttempts(stats()) == 0)
+    }
+
+    private suspend fun readyListIme(web: WebView) {
+        checkpoint = "linked-long-list-before-ime"
+        until { visibleAction("Import") != null }
+        val scroll = tag("provider-export-list")?.let { descendants(it).firstOrNull { node -> node.isScrollable } }
+        require(scroll != null && scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        delay(250)
+        imeCycle(web)
+        tapTag("provider-export-expand-toggle")
+        until { tagText("provider-export-expand-toggle").contains("Expand", true) }
+        imeCycle(web)
+        require(tagText("provider-export-expand-toggle").contains("Expand", true))
+        require(requestAttempts(stats()) == 0)
+    }
+
+    private suspend fun boundImportIme(web: WebView) {
+        checkpoint = "bound-import-file-recovery-before-ime"
+        until { visibleAction("Import") != null }
+        tap(visibleAction("Import")!!)
+        until { state("phase") == "AwaitDownload" && tagText("provider-export-status").contains("file 1", true) }
+        require(field(requireNotNull(activity), "selectedExportKey") != null)
+        imeCycle(web)
+        require(tagText("provider-export-status").contains("file 1", true))
+        require(requestAttempts(stats()) == 0 && count(stats(), "attachment") == 0)
+    }
+
+    private suspend fun importAndReimport(web: WebView) {
+        checkpoint = "ready-not-yet-imported"
+        until { visibleAction("Import") != null && paneText().contains("Not yet imported", true) }
+        tap(visibleAction("Import")!!)
+        until(75) { visibleAction("Re-import") != null && paneText().contains("Imported", true) }
+        val firstHistory = history().filter { it.long("imported_at") > 0L }
+        require(firstHistory.size == 1)
+        val people = importStatus().int("people")
+        val before = stats()
+        require(count(before, "attachment") == 1 && count(before, "range") > 0)
+        checkpoint = "one-use-reimport-during-busy-double-tap"
+        val reimport = requireNotNull(visibleAction("Re-import"))
+        val coordinates = bounds(reimport)
+        pointer(coordinates.exactCenterX(), coordinates.exactCenterY())
+        // A second pointer at the same old action while its bounded read is active must not
+        // acquire or reuse a second authorization. Exact ticket replay is covered by root's
+        // ticket unit tests; this case verifies the actual native action/busy boundary.
+        delay(100)
+        pointer(coordinates.exactCenterX(), coordinates.exactCenterY())
+        until(75) { visibleAction("Re-import") != null && count(stats(), "attachment") == 2 }
+        require(count(stats(), "range") > count(before, "range"))
+        require(history().filter { it.long("imported_at") > 0L } == firstHistory)
+        require(importStatus().int("people") == people)
+        val complete = stats()
+        tapTag("provider-export-refresh")
+        until { visibleAction("Re-import") != null }
+        delay(500)
+        require(count(stats(), "attachment") == count(complete, "attachment"))
+        require(requestAttempts(stats()) == 0)
+        assertSameWebView(web)
+    }
+
+    private suspend fun availability() {
+        checkpoint = "processing-and-unavailable-do-not-offer-import"
+        until { paneText().contains("Processing") && paneText().contains("Unavailable") }
+        require(visibleAction("Import") == null && visibleAction("Continue") == null && visibleAction("Re-import") == null)
+        require(requestAttempts(stats()) == 0 && count(stats(), "attachment") == 0)
+    }
+
+    private suspend fun loginRouting(web: WebView) {
+        checkpoint = "wrong-account-concrete-recovery"
+        until {
+            val reason = tagText("provider-export-request-blocker")
+            reason.contains("linked account", true) || reason.contains("correct account", true)
+        }
+        require(visibleAction("Import") == null)
+        tapFixture(web, "#fixture-login")
+        until { visibleAction("Import") != null }
+        require(stats().getString("auth") == "linked" && count(stats(), "auth-transition") == 1)
+        assertSameWebView(web)
+        require(requestAttempts(stats()) == 0)
+    }
+
+    private suspend fun shortWindowRequest(web: WebView) {
+        checkpoint = "request-sticky-in-short-window"
+        until { visibleAction("Import") != null }
+        val current = requireNotNull(activity)
+        val original = onMain { current.window.attributes.let { it.width to it.height } }
+        val fullHeight = onMain { current.window.decorView.height }
+        val heightDp = arguments.getInt("short_height_dp", 420)
+        require(heightDp in 320..540)
+        try {
+            onMain { current.window.setLayout(-1, (heightDp * current.resources.displayMetrics.density).toInt()) }
+            until { onMain { current.window.decorView.height < fullHeight } }
+            val request = requireNotNull(visibleTag("provider-export-request"))
+            require(effectivelyEnabled(request))
+            tapTag("provider-export-expand-toggle")
+            until { tagText("provider-export-expand-toggle").contains("Expand", true) }
+            require(visibleTag("provider-export-request") != null)
+            tapTag("provider-export-request")
+            until { visibleTag("provider-export-confirm-request") != null }
+            require(requestAttempts(stats()) == 0)
+            tapTag("provider-export-confirm-request")
+            until(45) { count(stats(), "request-success") == 1 }
+            require(requestAttempts(stats()) == 1)
+            assertSameWebView(web)
+            delay(500)
+            require(requestAttempts(stats()) == 1 && count(stats(), "request-success") == 1)
+        } finally { onMain { current.window.setLayout(original.first, original.second) } }
+    }
+
+    private data class PaneSnapshot(val expanded: String, val firstRow: String?, val selected: Any?,
+        val phase: String?, val progress: String, val blocker: String, val receipts: Any?)
+
+    private suspend fun imeCycle(web: WebView) {
+        checkpoint = "actual-ime-hides-entire-pane"
+        until { !actualImeVisible() && visibleTag("provider-export-pane") != null }
+        val before = paneSnapshot()
+        val serial = evaluate(web, "window.__fixtureDocumentSerial")
+        val documents = count(stats(), "document")
+        val priorBounds = onMain { Rect().also { web.getGlobalVisibleRect(it) } }
+        tapFixture(web, "#fixture-input")
+        onMain {
+            (web.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(web, InputMethodManager.SHOW_IMPLICIT)
+        }
+        until(15) { actualImeVisible() && inputMethodWindowVisible() }
+        until { paneHidden() }
+        require(listOf("provider-export-list", "provider-export-status", "provider-export-guidance", "provider-export-request")
+            .all { visibleTag(it) == null })
+        require(onMain { web.height > 0 })
+        require(evaluate(web, "window.__fixtureDocumentSerial") == serial)
+        assertSameWebView(web)
+        checkpoint = "ime-dismissal-restores-state-with-focus-retained"
+        onMain {
+            (web.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(web.windowToken, 0)
+        }
+        until { !actualImeVisible() && visibleTag("provider-export-pane") != null &&
+            onMain { Rect().also { web.getGlobalVisibleRect(it) }.height() == priorBounds.height() } }
+        require(evaluate(web, "document.activeElement&&document.activeElement.id==='fixture-input'") == "true")
+        require(paneSnapshot() == before)
+        require(evaluate(web, "window.__fixtureDocumentSerial") == serial && count(stats(), "document") == documents)
+        val restored = onMain { Rect().also { web.getGlobalVisibleRect(it) } }
+        require(restored.height() == priorBounds.height())
+        assertSameWebView(web)
+    }
+
+    private fun paneSnapshot() = PaneSnapshot(tagText("provider-export-expand-toggle"),
+        nodes().filter { visible(it) && it.viewIdResourceName?.contains("provider-export-row-action-") == true }
+            .minByOrNull { bounds(it).top }?.viewIdResourceName,
+        field(requireNotNull(activity), "selectedExportKey"), state("phase"), tagText("provider-export-status"),
+        nodes().filter { visible(it) && it.viewIdResourceName?.contains("blocker") == true }.joinToString("\n") { text(it) },
+        stateValue("browserReceipts"))
+
+    private suspend fun actualImeVisible(): Boolean = onMain {
+        ViewCompat.getRootWindowInsets(requireNotNull(activity).window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    }
+    private fun inputMethodWindowVisible() = uiAutomation.windows.any {
+        it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD && it.root?.isVisibleToUser == true
+    }
+    private fun paneHidden(): Boolean = tag("provider-export-pane")?.let { !visible(it) || bounds(it).height() == 0 } ?: true
+    private suspend fun assertSameWebView(web: WebView) = onMain {
+        require(activity?.isFinishing == false && field(requireNotNull(activity), "web") === web)
+    }
+    private fun state(name: String): String? {
+        val run = field(requireNotNull(activity), "exportRun") ?: return null
+        val getter = "get" + name.replaceFirstChar(Char::uppercase)
+        return run.javaClass.getMethod(getter).invoke(run)?.toString()
+    }
+    private fun stateValue(name: String): Any? =
+        (field(requireNotNull(activity), name + "\$delegate") as? androidx.compose.runtime.State<*>)?.value
+    private fun field(value: Any, name: String): Any? = value.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(value)
+    private fun property(name: String) = Runtime.getRuntime().exec(arrayOf("getprop", name)).inputStream.bufferedReader().use { it.readText().trim() }
+    private suspend fun history() = (AndroidCore.call("directory.archive_history", buildJsonObject { put("account_id", owner) }) as JsonArray).map { it.jsonObject }
+    private suspend fun importStatus() = AndroidCore.call("directory.import_status", buildJsonObject { put("account_id", owner) }).jsonObject
+    private fun JsonObject.long(key: String) = this[key]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+    private fun JsonObject.int(key: String) = long(key).toInt()
+
+    private suspend fun stats(): JSONObject = operatorGet("/fixture-stats")
+    private suspend fun operatorGet(path: String): JSONObject = withContext(Dispatchers.IO) {
+        Socket().use { plain ->
+            plain.connect(InetSocketAddress("127.0.0.1", 443), 5_000)
+            ((SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(plain, "accountscenter.instagram.com", 443, true) as SSLSocket).use { tls ->
+                tls.soTimeout = 5_000
+                val parameters = tls.sslParameters;parameters.endpointIdentificationAlgorithm = "HTTPS";tls.sslParameters = parameters
+                tls.startHandshake()
+                tls.outputStream.write(("GET $path HTTP/1.1\r\nHost: accountscenter.instagram.com\r\nX-Mux-Fixture-Operator: local-controlled-probe\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII));tls.outputStream.flush()
+                val output = java.io.ByteArrayOutputStream();val buffer = ByteArray(4096)
+                while (true) { val n=tls.inputStream.read(buffer);if(n<0)break;require(output.size()+n<=65536);output.write(buffer,0,n) }
+                val response=output.toString("UTF-8");require(response.startsWith("HTTP/1.1 200 ")||response.startsWith("HTTP/1.0 200 "))
+                JSONObject(response.substringAfter("\r\n\r\n")).also { require(it.getString("fixture")=="synthetic-import-ux-v1") }
+            }
+        }
+    }
+    private fun count(value: JSONObject, kind: String): Int = value.getJSONArray("counts").let { rows ->
+        (0 until rows.length()).sumOf { i -> rows.getJSONObject(i).let { if(it.getString("kind")==kind)it.getInt("count")else 0 } }
+    }
+    private fun requestAttempts(value: JSONObject): Int = count(value, "request-attempt") + count(value, "blocked-mutation")
+    private fun nodes(): List<AccessibilityNodeInfo> {
+        if (Build.VERSION.SDK_INT >= 33) uiAutomation.clearCache()
+        return uiAutomation.rootInActiveWindow?.let(::descendants).orEmpty()
+    }
+    private fun descendants(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val result=mutableListOf<AccessibilityNodeInfo>()
+        fun visit(node: AccessibilityNodeInfo) { result+=node;repeat(node.childCount){node.getChild(it)?.let(::visit)} }
+        visit(root);return result
+    }
+    private fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
+    private fun visible(node: AccessibilityNodeInfo) = node.isVisibleToUser && !bounds(node).isEmpty
+    private fun effectivelyEnabled(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo?=node
+        while(current!=null){if(!current.isEnabled)return false;current=current.parent}
+        return true
+    }
+    private fun text(node: AccessibilityNodeInfo) = descendants(node).flatMap { listOfNotNull(it.text?.toString(),it.contentDescription?.toString()) }.joinToString("\n")
+    private fun tag(id: String) = nodes().firstOrNull { it.viewIdResourceName==id||it.viewIdResourceName?.substringAfterLast('/')==id }
+    private fun visibleTag(id: String) = tag(id)?.takeIf(::visible)
+    private fun tagText(id: String) = visibleTag(id)?.let(::text).orEmpty()
+    private fun paneText() = tagText("provider-export-pane")
+    private fun visibleText(label: String) = nodes().firstOrNull { visible(it)&&(it.text?.toString()==label||it.contentDescription?.toString()==label) }
+    private fun visibleAction(label: String) = nodes().firstOrNull {
+        visible(it)&&effectivelyEnabled(it)&&it.viewIdResourceName?.contains("provider-export-row-action-")==true&&text(it).trim()==label
+    } ?: visibleText(label)?.takeIf(::effectivelyEnabled)
+    private suspend fun tapTag(id: String) { until { visibleTag(id)?.let(::effectivelyEnabled)==true };tap(requireNotNull(visibleTag(id))) }
+    private suspend fun tap(node: AccessibilityNodeInfo) { val r=bounds(node);require(!r.isEmpty);pointer(r.exactCenterX(),r.exactCenterY()) }
+    private suspend fun pointer(x: Float,y: Float) {
+        val down=SystemClock.uptimeMillis()
+        for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)){
+            val e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);e.source=InputDevice.SOURCE_TOUCHSCREEN
+            try{sendPointerSync(e)}finally{e.recycle()};if(action==MotionEvent.ACTION_DOWN)delay(80)
+        };waitForIdleSync()
+    }
+    private suspend fun tapFixture(web: WebView,selector: String) {
+        require(selector in setOf("#fixture-input","#fixture-login"))
+        val point=JSONArray(kotlinx.serialization.json.Json.parseToJsonElement(evaluate(web,"""(function(){var e=document.querySelector(${JsonPrimitive(selector)});if(!e)return null;e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();return JSON.stringify([r.left+r.width/2,r.top+r.height/2]);})()""")).jsonPrimitive.content)
+        val xy=onMain { val p=IntArray(2);web.getLocationOnScreen(p);@Suppress("DEPRECATION") val scale=web.scale;floatArrayOf(p[0]+point.getDouble(0).toFloat()*scale,p[1]+point.getDouble(1).toFloat()*scale) }
+        pointer(xy[0],xy[1])
+    }
+    private suspend fun evaluate(web: WebView,expression: String): String = withTimeout(8_000) { withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { value -> web.evaluateJavascript("""(function(){if(window.__muxImportUxFixture!=='synthetic-import-ux-v1')return null;return ($expression);})()""") { raw -> if(value.isActive)value.resume(raw.orEmpty()) } }
+    } }
+    private suspend fun <T> onMain(block: () -> T): T = withContext(Dispatchers.Main) { block() }
+    private suspend fun until(seconds: Long=35,condition: suspend () -> Boolean) { withTimeout(seconds*1000){while(!condition())delay(150)} }
+}
