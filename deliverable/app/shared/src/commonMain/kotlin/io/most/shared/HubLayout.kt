@@ -541,6 +541,41 @@ fun HubRailLayout(
     }
 }
 
+/** A search dismissal must be upward and vertically dominant. */
+internal fun isUpwardSearchDrag(delta: Offset, minDistance: Float): Boolean =
+    -delta.y >= minDistance && -delta.y > abs(delta.x) * HorizontalLock
+
+/** The header and non-scrolling search views accept a deliberate upward swipe on release. */
+@Composable
+internal fun Modifier.dismissSearchOnSwipe(onDismiss: (() -> Unit)?): Modifier {
+    if (onDismiss == null) return this
+    val dismiss by rememberUpdatedState(onDismiss)
+    return pointerInput(Unit) {
+        val dismissDistance = 40.dp.toPx()
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var draggingUp = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.singleOrNull() ?: break
+                if (change.id != down.id || change.isConsumed) break
+                val delta = change.position - down.position
+                if (!change.pressed) {
+                    if (draggingUp && isUpwardSearchDrag(delta, dismissDistance)) dismiss()
+                    break
+                }
+                if (!draggingUp) {
+                    if (abs(delta.x) <= slop && abs(delta.y) <= slop) continue
+                    if (!isUpwardSearchDrag(delta, slop)) break
+                    draggingUp = true
+                }
+                change.consume()
+            }
+        }
+    }
+}
+
 /**
  * The search area above the list (views.md "Search and filters"): [header] is revealed by pulling the
  * list in [body] down from its top, and hidden by pushing up. It snaps on release; [pinned] keeps it
@@ -553,6 +588,7 @@ fun PullDownReveal(
     modifier: Modifier = Modifier,
     onHidden: () -> Unit = {},
     onShown: () -> Unit = {},
+    onSwipeDismiss: (() -> Unit)? = null,
     header: @Composable () -> Unit,
     body: @Composable () -> Unit,
 ) {
@@ -618,8 +654,8 @@ fun PullDownReveal(
             }
         }
     }
-    val dragHeader = Modifier.draggable(
-        rememberDraggableState { delta -> if (!(isPinned && delta < 0f)) state.dragBy(delta) },
+    val dragHeader = if (pinned) Modifier.dismissSearchOnSwipe(onSwipeDismiss) else Modifier.draggable(
+        rememberDraggableState { delta -> if (!isPinned) state.dragBy(delta) },
         Orientation.Vertical,
         onDragStopped = { v -> release(v) },
     )
