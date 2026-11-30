@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -67,6 +68,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.PI
@@ -143,11 +146,32 @@ suspend fun Api.graphStories(personId: Long, profileId: String?): List<GraphStor
         put("person_id", personId)
         if (profileId != null) put("profile_id", profileId)
     })
-suspend fun Api.graphStorySeen(key: String, profileId: String?) {
+suspend fun Api.graphStorySeen(key: String, profileId: String?) =
     client.call("graph.story.seen", buildJsonObject {
         put("key", key)
         if (profileId != null) put("profile_id", profileId)
     })
+
+internal enum class WhatsAppStoryReceiptState(val message: String, val canSubmit: Boolean = false) {
+    Sending("Sending request to WhatsApp…"),
+    Submitted("Request sent to WhatsApp"),
+    SubmittedPrivately("Read receipts are off. Request sent privately."),
+    Unavailable("This WhatsApp status is unavailable"),
+    Disconnected("Connect WhatsApp before marking this status seen", canSubmit = true),
+    PrivacyUnavailable("Couldn’t check WhatsApp’s read-receipt setting", canSubmit = true),
+    Unconfirmed("Couldn’t confirm the request to WhatsApp");
+}
+
+internal suspend fun Api.markWhatsAppStorySeen(key: String, profileId: String?): WhatsAppStoryReceiptState {
+    val result = graphStorySeen(key, profileId) as? JsonObject
+    return when ((result?.get("outcome") as? JsonPrimitive)?.content) {
+        "submitted" -> WhatsAppStoryReceiptState.Submitted
+        "submitted_privately" -> WhatsAppStoryReceiptState.SubmittedPrivately
+        "unavailable" -> WhatsAppStoryReceiptState.Unavailable
+        "disconnected" -> WhatsAppStoryReceiptState.Disconnected
+        "privacy_unavailable" -> WhatsAppStoryReceiptState.PrivacyUnavailable
+        else -> WhatsAppStoryReceiptState.Unconfirmed
+    }
 }
 suspend fun Api.graphLifeEvents(personId: Long): List<GraphMoment> =
     client.request("graph.life_events", buildJsonObject { put("person_id", personId) })
@@ -311,6 +335,7 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
     val videoPlayback = remember { PhotoVideoPlayback() }
     val scope = rememberCoroutineScope()
     val settled = stories.getOrNull(pager.settledPage)
+    val whatsappReceipts = remember(profileId) { mutableStateMapOf<String, WhatsAppStoryReceiptState>() }
     var note by remember(settled?.key) { mutableStateOf<String?>(null) }
     var loadingStory by remember(settled?.key) { mutableStateOf(false) }
     val dismissDistance = with(LocalDensity.current) { 80.dp.toPx() }
@@ -338,6 +363,7 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                 }
             }
             val s = stories.getOrNull(pager.currentPage) ?: return@Box
+            val whatsappReceipt = whatsappReceipts[s.key]
             Column(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.45f)).padding(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
                     stories.indices.forEach { i ->
@@ -358,7 +384,8 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                     IconButton(onClick = { go(false) }, enabled = pager.currentPage > 0) {
                         Icon(MenuGlyphs.ArrowLeft, "Previous story", tint = Color.White.copy(alpha = if (pager.currentPage > 0) 1f else 0.35f))
                     }
-                    if (!s.stub) Text("Viewed privately", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                    if (!s.stub && whatsappReceipt == null) Text("Viewed privately", color = Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.labelSmall)
                     IconButton(onClick = { go(true) }, enabled = pager.currentPage < stories.lastIndex) {
                         Icon(MenuGlyphs.ArrowRight, "Next story", tint = Color.White.copy(alpha = if (pager.currentPage < stories.lastIndex) 1f else 0.35f))
                     }
@@ -381,7 +408,19 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                         }
                     }
                 }) { Text(if (loadingStory) "Loading…" else "Load story", color = Color.White) }
-                if (s.canMarkSeen) TextButton(onClick = {
+                if (s.canMarkSeen && s.network == "whatsapp") {
+                    if (whatsappReceipt == null || whatsappReceipt.canSubmit) TextButton(onClick = {
+                        if (whatsappReceipts[s.key]?.canSubmit == false) return@TextButton
+                        whatsappReceipts[s.key] = WhatsAppStoryReceiptState.Sending
+                        scope.launch {
+                            whatsappReceipts[s.key] = try { api.markWhatsAppStorySeen(s.key, profileId) } catch (e: Exception) {
+                                e.rethrowCancellation()
+                                WhatsAppStoryReceiptState.Unconfirmed
+                            }
+                        }
+                    }) { Text("Mark seen on WhatsApp", color = Color.White) }
+                    whatsappReceipt?.let { Text(it.message, color = Color.White, fontSize = 12.sp, textAlign = TextAlign.Center) }
+                } else if (s.canMarkSeen) TextButton(onClick = {
                     scope.launch {
                         note = try { api.graphStorySeen(s.key, profileId); "Marked seen on " + networkLabel(s.network) } catch (e: Exception) {
                             e.rethrowCancellation()

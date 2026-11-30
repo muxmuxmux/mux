@@ -372,6 +372,10 @@ sections are hidden.
   story updates its local viewed state and sends no receipt.
   The existing **Mark seen on WhatsApp** or **Mark seen on Telegram** action remains explicit.
   Source expiry and deletions apply to the viewer and to rings and tiles.
+- **Mark seen on WhatsApp** uses the account and status that received the post. It honors the
+  account's read-receipt setting. With receipts off, the request is private to that account. The
+  viewer distinguishes a submitted request from one it cannot confirm, and explains when the
+  connection or privacy setting cannot be verified. It does not repeat an uncertain send.
 
 ### About
 

@@ -4,7 +4,6 @@ package networks
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"most/core/localmx"
@@ -227,17 +226,55 @@ func init() { Graph.WhatsAppMarkStatusSeen = whatsAppMarkStatusSeen }
 // statuses"): the connector's own Matrix receipt would mark every status in its time window, so
 // the login's whatsmeow client is asked for just this one, as the WhatsApp app does when the user
 // views it. Only the user's Mark seen tap calls it.
-func whatsAppMarkStatusSeen(ctx context.Context, login *bridgev2.UserLogin, msgID networkid.MessageID) error {
+func whatsAppMarkStatusSeen(ctx context.Context, login *bridgev2.UserLogin, msgID networkid.MessageID) WhatsAppStoryReceipt {
+	if login == nil {
+		return WhatsAppReceiptDisconnected
+	}
 	wc, ok := login.Client.(*whatsapp.WhatsAppClient)
-	if !ok || wc.Client == nil {
-		return errors.New("whatsapp is not connected")
+	if !ok || wc == nil || wc.Client == nil {
+		return WhatsAppReceiptDisconnected
 	}
+	return sendWhatsAppStatusReceipt(ctx, wc.Client, wc.IsOwnJID, msgID)
+}
+
+type whatsAppStatusReceiptClient interface {
+	IsConnected() bool
+	IsLoggedIn() bool
+	TryFetchPrivacySettings(context.Context, bool) (*types.PrivacySettings, error)
+	MarkRead(context.Context, []types.MessageID, time.Time, types.JID, types.JID, ...types.ReceiptType) error
+}
+
+func sendWhatsAppStatusReceipt(ctx context.Context, client whatsAppStatusReceiptClient, isOwnJID func(types.JID) bool,
+	msgID networkid.MessageID,
+) WhatsAppStoryReceipt {
 	parsed, err := waid.ParseMessageID(msgID)
-	if err != nil {
-		return err
+	if err != nil || parsed.ID == "" || parsed.Chat != types.StatusBroadcastJID || parsed.Sender.User == "" ||
+		(parsed.Sender.Server != types.DefaultUserServer && parsed.Sender.Server != types.HiddenUserServer) || isOwnJID(parsed.Sender) {
+		return WhatsAppReceiptUnavailable
 	}
-	if parsed.Chat != types.StatusBroadcastJID || parsed.Sender.IsEmpty() {
-		return errors.New("this message is not a WhatsApp status")
+	if !client.IsConnected() || !client.IsLoggedIn() {
+		return WhatsAppReceiptDisconnected
 	}
-	return wc.Client.MarkRead(ctx, []types.MessageID{parsed.ID}, time.Now(), parsed.Chat, parsed.Sender)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// MarkRead otherwise treats a failed privacy check as an empty setting and can write a public receipt.
+	privacy, err := client.TryFetchPrivacySettings(ctx, true)
+	if err != nil || privacy == nil || ctx.Err() != nil {
+		return WhatsAppReceiptPrivacyUnknown
+	}
+	var kind types.ReceiptType
+	var result WhatsAppStoryReceipt
+	switch privacy.ReadReceipts {
+	case types.PrivacySettingNone:
+		kind, result = types.ReceiptTypeReadSelf, WhatsAppReceiptPrivate
+	case types.PrivacySettingAll:
+		kind, result = types.ReceiptTypeRead, WhatsAppReceiptSubmitted
+	default:
+		return WhatsAppReceiptPrivacyUnknown
+	}
+	// If a write errors, the caller can't know how much was sent. Never retry it automatically.
+	if err := client.MarkRead(ctx, []types.MessageID{parsed.ID}, time.Now(), parsed.Chat, parsed.Sender, kind); err != nil {
+		return WhatsAppReceiptUnconfirmed
+	}
+	return result
 }

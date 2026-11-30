@@ -658,7 +658,8 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if err != nil {
 			return nil, ok, err
 		}
-		return nil, ok, c.markStorySeen(p.Key, accounts)
+		result, err := c.markStorySeen(p.Key, accounts)
+		return result, ok, err
 
 	case "graph.life_events":
 		p, err := parse[struct {

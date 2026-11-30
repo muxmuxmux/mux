@@ -43,6 +43,17 @@ type TelegramBirthday struct {
 	Year   int // 0 when not shared
 }
 
+type WhatsAppStoryReceipt string
+
+const (
+	WhatsAppReceiptSubmitted      WhatsAppStoryReceipt = "submitted"
+	WhatsAppReceiptPrivate        WhatsAppStoryReceipt = "submitted_privately"
+	WhatsAppReceiptUnavailable    WhatsAppStoryReceipt = "unavailable"
+	WhatsAppReceiptDisconnected   WhatsAppStoryReceipt = "disconnected"
+	WhatsAppReceiptPrivacyUnknown WhatsAppStoryReceipt = "privacy_unavailable"
+	WhatsAppReceiptUnconfirmed    WhatsAppStoryReceipt = "unconfirmed"
+)
+
 // GraphHooks are Graph's reads and its one explicit write (Mark seen).
 type GraphHooks struct {
 	// TelegramStories lists the contacts' active stories with stories.getAllStories (a few pages at
@@ -57,7 +68,7 @@ type GraphHooks struct {
 	// FloodWait reports how long Telegram asked the client to wait, when err is a flood wait.
 	FloodWait func(err error) (time.Duration, bool)
 	// WhatsAppMarkStatusSeen sends the read receipt for one status (only on the user's tap).
-	WhatsAppMarkStatusSeen func(ctx context.Context, login *bridgev2.UserLogin, msgID networkid.MessageID) error
+	WhatsAppMarkStatusSeen func(ctx context.Context, login *bridgev2.UserLogin, msgID networkid.MessageID) WhatsAppStoryReceipt
 }
 
 // Graph holds the hooks.
