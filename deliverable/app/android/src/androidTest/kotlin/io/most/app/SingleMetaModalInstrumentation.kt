@@ -257,6 +257,7 @@ var deadline=Date.now()+4000;while(Date.now()<deadline){};return true;})()""", n
         (0 until rows.length()).sumOf { i -> rows.getJSONObject(i).let { if(it.getString("method") in setOf("POST","PUT","PATCH","DELETE"))it.getInt("count")else 0 } }
     }
     private fun nodes(): List<AccessibilityNodeInfo> {
+        uiAutomation.clearCache()
         val result=mutableListOf<AccessibilityNodeInfo>()
         fun visit(node: AccessibilityNodeInfo) { result+=node;repeat(node.childCount){node.getChild(it)?.let(::visit)} }
         uiAutomation.rootInActiveWindow?.let(::visit);return result
@@ -266,11 +267,13 @@ var deadline=Date.now()+4000;while(Date.now()<deadline){};return true;})()""", n
         return node.isEnabled&&node.isVisibleToUser&&!bounds.isEmpty&&(node.text?.toString()=="Ingest"||node.contentDescription?.toString()=="Ingest"||node.viewIdResourceName?.contains("provider-export-ingest-")==true)
     }
     private fun nativeText(): String {
+        uiAutomation.clearCache()
         val result=mutableListOf<String>()
         fun visit(node: AccessibilityNodeInfo) {
             if(node.className?.toString()=="android.webkit.WebView")return
             if(node.isVisibleToUser){node.text?.toString()?.let(result::add);node.contentDescription?.toString()?.let(result::add)}
             repeat(node.childCount){node.getChild(it)?.let(::visit)}
+        }
         uiAutomation.rootInActiveWindow?.let(::visit);return result.joinToString("\n")
     }
     private suspend fun tap(web: WebView, selector: String) {
