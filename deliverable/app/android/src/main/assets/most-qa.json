@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-story-video-and-search-swipe",
+  "buildId": "android-20261130-chat-moderation-and-matrix-status",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -620,6 +620,26 @@
     {
       "id": "hub-search-upward-swipe",
       "description": "An upward swipe on the Hub search field returns to the inbox",
+      "destination": "inbox"
+    },
+    {
+      "id": "chat-provider-moderation-menu",
+      "description": "Supported chat menus offer account-specific block and report actions",
+      "destination": "inbox"
+    },
+    {
+      "id": "android-call-blocked-number-settings",
+      "description": "Android call history opens the system blocked numbers list",
+      "destination": "inbox"
+    },
+    {
+      "id": "matrix-direct-contact-status",
+      "description": "Matrix direct chats show a contact’s status when available",
+      "destination": "inbox"
+    },
+    {
+      "id": "hub-search-finger-tracking",
+      "description": "Hub search follows your finger before closing",
       "destination": "inbox"
     }
   ]
