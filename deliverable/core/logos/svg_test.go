@@ -79,15 +79,38 @@ func TestRasterizeSVGCompactArcFlags(t *testing.T) {
 	}
 }
 
-func TestSpacePathArcFlagsKeepsCoordinatesAndSeparators(t *testing.T) {
+func TestRasterizeSVGRepeatedArcs(t *testing.T) {
+	const prefix = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/><path fill="#238246" d="`
+	const suffix = `"/></svg>`
+	for _, tc := range []struct{ name, implicit, explicit string }{
+		{"absolute", "M10 46A26 17 15 0 1 58 37 15 28 -20 1 0 83 70Z", "M10 46A26 17 15 0 1 58 37A15 28 -20 1 0 83 70Z"},
+		{"relative", "M10 46a26 17 15 0148 -9,15 28 -20 1025 33Z", "M10 46a26 17 15 0 1 48 -9a15 28 -20 1 0 25 33Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want, err := RasterizeSVG([]byte(prefix + tc.explicit + suffix))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := RasterizeSVG([]byte(prefix + tc.implicit + suffix))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatal("repeated arcs rendered differently from explicit arc commands")
+			}
+		})
+	}
+}
+
+func TestNormalizePathArcsKeepsCoordinatesAndSeparators(t *testing.T) {
 	for _, tc := range []struct{ before, want string }{
 		{"M1 2A3 4 5 10.6.8Z", "M1 2A 3 4 5 1 0 .6 .8Z"},
 		{"a1e2 2 -3 017e-1-8", "a 1e2 2 -3 0 1 7e-1 -8"},
 		{"M1 2a3 4 5 0 1 7 8z", "M1 2a3 4 5 0 1 7 8z"},
 		{"M1 2a3 4 5 227 8z", "M1 2a3 4 5 227 8z"},
 	} {
-		if got := spacePathArcFlags(tc.before); got != tc.want {
-			t.Errorf("spacePathArcFlags(%q) = %q, want %q", tc.before, got, tc.want)
+		if got := normalizePathArcs(tc.before); got != tc.want {
+			t.Errorf("normalizePathArcs(%q) = %q, want %q", tc.before, got, tc.want)
 		}
 	}
 }
