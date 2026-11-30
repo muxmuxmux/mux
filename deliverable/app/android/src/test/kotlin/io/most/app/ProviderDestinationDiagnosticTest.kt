@@ -22,4 +22,21 @@ class ProviderDestinationDiagnosticTest {
         )
         cases.forEach { (input, expected) -> assertEquals(expected, providerDestinationDiagnostic(input, policy)) }
     }
+
+    @Test fun rejectedNavigationFormatHasOnlyFixedClassesAndBooleans() {
+        val allowed = Regex("browser destination rejected scope=(Root|Confirmation|Other) class=(" +
+            ProviderDestinationDiagnostic.entries.joinToString("|") { it.name } + ") gesture=(true|false) redirect=(true|false)")
+        for (scope in ProviderNavigationDiagnosticScope.entries) {
+            for (destination in ProviderDestinationDiagnostic.entries) {
+                for (gesture in listOf(false, true)) for (redirect in listOf(false, true)) {
+                    val message = providerRejectedNavigationDiagnostic(scope, destination, gesture, redirect)
+                    org.junit.Assert.assertTrue(allowed.matches(message))
+                    org.junit.Assert.assertFalse(message.contains("://"))
+                }
+            }
+        }
+        assertEquals("browser destination rejected scope=Confirmation class=AboutBlank gesture=true redirect=false",
+            providerRejectedNavigationDiagnostic(ProviderNavigationDiagnosticScope.Confirmation,
+                ProviderDestinationDiagnostic.AboutBlank, true, false))
+    }
 }

@@ -240,6 +240,15 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     if (policy.allows(request.url.toString())) return false
                     val rejectedFile = selection != null && !isFinishing && !isDestroyed && hasWindowFocus() &&
                         MetaReadyPickup.rejectFileDestination(view, selection)
+                    if (!rejectedFile) {
+                        val scope = when {
+                            MetaReadyPickup.confirmationKind(view) != null -> ProviderNavigationDiagnosticScope.Confirmation
+                            downloadSelected || MetaReadyPickup.hasBoundPickup(view) -> ProviderNavigationDiagnosticScope.Root
+                            else -> ProviderNavigationDiagnosticScope.Other
+                        }
+                        android.util.Log.i("MuxProviderExport", "${guide.network} " + providerRejectedNavigationDiagnostic(
+                            scope, providerDestinationDiagnostic(request.url.toString(), policy), request.hasGesture(), request.isRedirect))
+                    }
                     if (rejectedFile) {
                         notice = providerImportProblem("link_origin")
                         android.util.Log.i("MuxProviderExport", "${guide.network} file destination rejected class=${providerDestinationDiagnostic(request.url.toString(), policy).name}")
