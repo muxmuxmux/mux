@@ -90,13 +90,13 @@ private fun contextBlocker(context: ProviderActionContext, rowKey: String?, requ
     if (context.requiresFreshBrowser) return actionBlocker(ProviderActionBlockerCode.ArchiveContextChanged,
         "This export changed while it was open. Reopen the export list in Mux before choosing an action. Earlier imports are kept.",
         ProviderActionRecovery.ReopenExportPage, "Reopen export list")
-    context.operationBlocker?.let { return it }
+    if (!requesting || context.pinnedExportKey != null) context.operationBlocker?.let { return it }
     context.manualFileGuidance?.takeIf(String::isNotBlank)?.let { guidance ->
         return actionBlocker(ProviderActionBlockerCode.DownloadGesture, guidance,
             ProviderActionRecovery.CompleteProviderPrompt, "Download on provider page")
     }
     if (context.busy) return actionBlocker(ProviderActionBlockerCode.Busy,
-        "An import or request is active. Wait for it to finish.", ProviderActionRecovery.Wait, "Wait for active operation")
+        "Mux is finishing the current operation. Wait, then try again.", ProviderActionRecovery.Wait, "Wait for active operation")
     if (context.pinnedExportKey != null && (requesting || context.pinnedExportKey != rowKey)) return actionBlocker(
         ProviderActionBlockerCode.PinnedExport, "An export is already active. Continue that export before choosing another.",
         ProviderActionRecovery.ContinueActiveExport, "Continue active export")

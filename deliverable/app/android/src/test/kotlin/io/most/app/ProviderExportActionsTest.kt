@@ -220,4 +220,26 @@ class ProviderExportActionsTest {
             row(context = context.copy(prompt = ProviderActionPrompt.Password)).blocker!!.code)
     }
 
+
+    @Test fun unpinnedDownloadFailureDoesNotHideVerifiedRequestNavigation() {
+        val failedDownload = ProviderActionBlocker(ProviderActionBlockerCode.OperationFailure,
+            "The provider couldn’t prepare the download. Try the same archive again later.",
+            ProviderActionRecovery.ScanOfficialExportPage, "Open export page and scan")
+        val context = verified.copy(operationBlocker = failedDownload)
+        assertFalse(row(context = context).action!!.enabled)
+        assertTrue(providerRequestPresentation(context, true).enabled)
+        assertEquals(ProviderActionBlockerCode.MissingRequestControl,
+            providerRequestPresentation(context, false).blocker!!.code)
+        assertEquals(failedDownload,
+            providerRequestPresentation(context.copy(pinnedExportKey = "export-a"), true).blocker)
+        assertEquals(ProviderActionBlockerCode.ImportHistory,
+            providerRequestPresentation(context.copy(localHistoryIssue = "Unavailable"), true).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.ArchiveContextChanged,
+            providerRequestPresentation(context.copy(requiresFreshBrowser = true), true).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.SignedOut,
+            providerRequestPresentation(context.copy(account = ProviderActionAccount.SignedOut), true).blocker!!.code)
+        assertEquals("Mux is finishing the current operation. Wait, then try again.",
+            providerRequestPresentation(context.copy(busy = true), true).blocker!!.reason)
+    }
+
 }
