@@ -775,7 +775,7 @@ fun PersonScreen(
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {
                         if (multiMode) {
-                            PersonMultiMediaButtons(media.filterValues { draft.isBlank() || it.caption }, multiSending,
+                            PersonMultiMediaButtons(api, media.filterValues { draft.isBlank() || it.caption }, multiSending,
                                 onAttach = { multiAttachment = it; multiError = null }, onEmoji = { draft += it }, onError = { multiError = it })
                         } else {
                             val newChat = (target as? ReplyTarget.New)?.option

@@ -1973,13 +1973,16 @@ The composer has an attachment button and an emoji button in channel, group and 
   Tapping it records a voice note (asking for the microphone permission the first time) in a
   dialog with the elapsed time, the input level, **Cancel** and **Send**. Recording stops at the
   network's maximum length.
-- The emoji button opens one picker with three tabs: **Emoji** (by category; tapping one inserts
-  it into the draft), **Stickers** and **GIFs** (tapping one asks to send it). Stickers and GIFs
+- The emoji button opens one picker with three tabs: **Emoji** (tapping one inserts it into the
+  draft), **Stickers** and **GIFs** (tapping one asks to send it). Emoji uses the bundled Unicode 17
+  catalog, with category buttons and **Search** for names, keywords and pasted emoji. Search
+  works on the device. **Recently used** shows selections in order of use, newest first, once
+  each, and remembers them on this device across visits and restarts. Stickers and GIFs
   are the ones the user has received, newest first, shown only where the network takes them. An
   empty tab says how it fills ("Stickers you receive show up here."). The GIFs tab has a search
   field once a Giphy key is set, and otherwise a short note on how to add one.
 - The message menu's reaction row has a **+** that opens the picker's Emoji tab to react with any
-  emoji the network allows.
+  emoji the network allows. Search and Recently used offer only reactions the selected chat accepts.
 - Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
   video opens it in the system's player. A received GIF shows its first frame until tapped.
 - Tapping a picture, GIF or sticker opens the **media viewer** (below), in the channel view, the

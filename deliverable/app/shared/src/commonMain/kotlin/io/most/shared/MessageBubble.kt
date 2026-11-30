@@ -310,7 +310,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     if (info) MessageInfoDialog(item, onDismiss = { info = false }, extra = { LanguageInfoLines(api, item) })
     if (raw) RawDataDialog(item) { raw = false }
     if (reactionPicker) {
-        EmojiPickerDialog(allowed = actions.features.allowedReactions, keepOpen = false,
+        EmojiPickerDialog(api = api, allowed = actions.features.allowedReactions, keepOpen = false,
             onPick = { actions.onReact(item, it) }, onDismiss = { reactionPicker = false })
     }
 }
