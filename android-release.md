@@ -84,13 +84,15 @@ macOS and three Android outputs. The existing version defaults remain available
 for local Android development. The selected SHA is bound before packaging and
 each job uses it for the checkout, build and verification.
 
-The default dispatch stages artifacts privately and makes no store or public
-repository changes. It prints the SHA-256 of its deterministic Corresponding
-Source ZIP. To publish, review that exact ZIP and supply its digest. The
-repository's explicit release enable flag and protected GitHub Environments
-control access to release keys and publication. The same staging checks run on
-a publish dispatch. The workflow does not read private checkout history for
-the public release tag, release note, manifest or source archive.
+With **Publish** off, the dispatch stages artifacts privately and prints the
+SHA-256 of its deterministic Corresponding Source ZIP. You can also prepare
+that ZIP locally from the same clean signed main commit using
+`release-coordinator.py prepare`. Review the exact ZIP and supply its digest
+when you start the publishing dispatch. Source review is preparation. The
+publishing dispatch itself runs once, pauses at the protected GitHub
+Environments for signing and publication approvals, and checks the reviewed
+digest before building. The workflow keeps private checkout history out of the
+public release tag, notes, manifest and source archive.
 
 Direct downloads use the approved production Android signer for `io.most.app`
 and Developer ID signing, notarization and stapling for the Apple Silicon
@@ -101,13 +103,39 @@ Android version code and artifact digests. An existing public release is
 reused only when its complete verified assets and notes match. Public tags
 point to the public downloads repository's own history.
 
-The Google Play job uses only `app.getmux` on its preconfigured Internal
-testing track. It checks the exact authenticated track and that the version
-code advances before shipping an upload-signed AAB. It does not change tester
-groups or policy declarations. Track edits and GitHub releases are separate
-transactions. Look at both job results if only one publishes. Play's tester
-opt-in page confirms the package link, while the authenticated track readback
-confirms the resulting version.
+The publish job checks the authenticated Internal testing track for
+`app.getmux` and the advancing version code. It creates or resumes a GitHub
+draft, verifies every attached digest and proves the release writer can edit
+the draft. Then it uploads the upload-signed AAB, commits the exact Play
+release and verifies the track readback. The GitHub release leaves draft after
+Play readback. Tester groups and policy declarations remain managed in Play
+Console. The tester opt-in page confirms the package link, while the
+authenticated track readback confirms the resulting version.
+
+GitHub and Play use separate transactions. If publishing stops partway through,
+rerun the failed publish job in the same workflow run so it can reuse the
+verified artifacts. A matching draft can accept missing assets. An existing
+asset or Play version with a different digest stops the job. If a Play commit
+returns an uncertain result, the job checks the track before reporting that
+outcome. It does not repeat the upload. Review the two channel readbacks before
+retrying an ambiguous failure.
+
+Configure the following prerequisites before enabling publication.
+
+- Set `MUX_RELEASE_PUBLICATION_ENABLED` on private `smotanacom/most`. Restrict
+  the release environments to main and configure their intended reviewers.
+- Set the Developer ID and notarization inputs in `macos-release` as listed in
+  [Public Mac downloads](apps.md#public-mac-downloads).
+- In `android-release-signing`, supply the two PKCS#12 stores and passwords as
+  `MUX_DIRECT_KEYSTORE`, `MUX_DIRECT_KEYSTORE_PASSWORD`,
+  `MUX_PLAY_UPLOAD_KEYSTORE`, and `MUX_PLAY_UPLOAD_PASSWORD`. Set
+  `MUX_DIRECT_KEY_ALIAS`, `MUX_PLAY_UPLOAD_ALIAS`, `MUX_DIRECT_CERT_SHA256`,
+  and `MUX_PLAY_UPLOAD_CERT_SHA256` to the verified signing identities.
+- In `release-publish`, supply `MUX_PUBLIC_RELEASE_TOKEN` with Contents write
+  access to public `smotanacom/mux`. Supply an existing Play service account
+  with authority to release to the test track as `MUX_PLAY_SERVICE_ACCOUNT`.
+  Set `MUX_PLAY_INTERNAL_TRACK` to the authenticated track identifier for the
+  existing Internal testing track. Keep the existing tester list.
 
 The F-Droid job builds and checks the unsigned `io.most.app` edition and
 produces private packaging evidence. Official listing still requires a

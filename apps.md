@@ -113,8 +113,8 @@ ID, uses Apple notarization, staples the app, and rechecks the extracted public 
 offline packaged-host smoke test and verify first launch in a clean graphical session before
 publishing. The local updater continues following its reviewed local source ref.
 
-The [macOS release workflow](.github/workflows/release-macos.yml) builds a reviewed signed
-commit on the private repository's default branch. For signing, place the Developer ID
+The **Release Mux** dispatch calls the [macOS packaging workflow](.github/workflows/release-macos.yml)
+with the selected signed commit on private main. For signing, place the Developer ID
 identity and the Apple notary credentials in that repository's `macos-release` GitHub Actions
 environment. It expects `APPLE_CERTIFICATE` (base64 PKCS#12), `APPLE_CERTIFICATE_PASSWORD`,
 `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password), and
