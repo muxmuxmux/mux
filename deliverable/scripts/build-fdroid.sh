@@ -9,7 +9,7 @@ export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
 
 "$ROOT/scripts/build-core-android.sh" fdroid
 cd "$ROOT/app"
-./gradlew --no-daemon -PmuxFdroid=true :android:assembleRelease
+./gradlew --no-daemon -PmuxFdroid=true "$@" :android:assembleRelease
 APK=$ROOT/app/android/build/fdroid/outputs/apk/release/android-release-unsigned.apk
 test -f "$APK"
 printf '%s\n' "$APK"

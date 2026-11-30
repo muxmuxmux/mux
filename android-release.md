@@ -78,7 +78,7 @@ and export declarations require the account owner's review.
 ## Coordinated release dispatch
 
 Run **Release Mux** from the private `smotanacom/most` main branch. Choose a full
-GitHub-verified signed source commit on main, one release version and Android
+GitHub-verified signed commit at the dispatched main tip, one release version and Android
 version code, and user-facing release notes. The version is shared by the
 macOS and three Android outputs. The existing version defaults remain available
 for local Android development. The selected SHA is bound before packaging and

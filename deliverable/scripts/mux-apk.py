@@ -120,7 +120,12 @@ def build(args, record):
         deliverable = root / "source" / "deliverable"
         run(deliverable / "scripts" / "build-all.sh")
         subprocess.run(
-            ["./gradlew", "--no-daemon", ":android:assembleRelease"],
+            [
+                "./gradlew", "--no-daemon",
+                f"-PmuxReleaseVersionCode={args.version_code}",
+                f"-PmuxReleaseVersionName={args.version_name}",
+                ":android:assembleRelease",
+            ],
             cwd=deliverable / "app", check=True,
         )
         apk = deliverable / "app/android/build/outputs/apk/release/android-release-unsigned.apk"

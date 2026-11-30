@@ -7,6 +7,17 @@ on:
         description: macOS version in major.minor.patch form
         required: true
         type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      source_revision:
+        required: true
+        type: string
+      sign:
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -20,9 +31,10 @@ jobs:
     if: github.repository == 'smotanacom/most' && github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 120
-    environment: macos-release
+    environment: ${{ (inputs.source_revision == '' || inputs.sign) && 'macos-release' || '' }}
     env:
       MUX_MACOS_VERSION: ${{ inputs.version }}
+      MUX_SOURCE_REVISION: ${{ inputs.source_revision || github.sha }}
     steps:
       - name: Check the release revision
         env:
@@ -31,11 +43,13 @@ jobs:
           set -euo pipefail
           [[ "$MUX_MACOS_VERSION" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]
           test "$(uname -sm)" = "Darwin arm64"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.verification.verified')" = true
+          [[ "$MUX_SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$MUX_SOURCE_REVISION" --jq '.commit.verification.verified')" = true
 
       - name: Check out the verified commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.MUX_SOURCE_REVISION }}
           persist-credentials: false
 
       - name: Set up Go
@@ -65,6 +79,7 @@ jobs:
           CARGO_BUILD_JOBS: '2'
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$MUX_SOURCE_REVISION"
           export PATH="$HOME/.cargo/bin:$PATH"
           command -v rustup >/dev/null || brew install rustup
           command -v cmake >/dev/null || brew install cmake
@@ -72,6 +87,7 @@ jobs:
           deliverable/scripts/build-macos.sh
 
       - name: Sign and notarize the public package
+        if: inputs.source_revision == '' || inputs.sign
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -110,6 +126,15 @@ jobs:
             --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
           unset APPLE_ID APPLE_PASSWORD APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD keychain_password
           deliverable/scripts/package-macos-release.sh "$MUX_MACOS_VERSION"
+
+      - name: Stage the private unsigned package
+        if: inputs.source_revision != '' && !inputs.sign
+        run: |
+          set -euo pipefail
+          out=deliverable/build/macos/release
+          mkdir -p "$out"
+          ditto -c -k --keepParent deliverable/app/desktop/build/compose/binaries/main/app/mux.app \
+            "$out/mux-$MUX_MACOS_VERSION-macos-arm64.zip"
 
       - name: Upload the verified release package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
