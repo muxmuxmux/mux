@@ -546,6 +546,11 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   many per person), edit (with its maximum age and number of edits) and delete for everyone (with
   its maximum age), read receipts and typing; each message carries how many times the user edited
   it;
+- `channel.features` exposes `network_block`, `network_blocked`, and `network_block_report_spam`
+  for the available direct-chat block controls. `chat.blocking` accepts `conversation_id`,
+  `profile_id`, and an `action` of `block`, `unblock`, or `block_report_spam`. Core checks the exact
+  profile, conversation, provider recipient and signed-in account before it dispatches the action.
+  It uses the connector’s result and never applies a local substitute for the provider action.
 - `channel.mention_candidates` accepts `conversation_id` and `profile_id`. It returns
   `[{id,name,handle?,avatar?}]` for joined people in that exact conversation and account,
   with an optional saved provider handle and local avatar. The IDs are opaque and usable only

@@ -2126,6 +2126,10 @@ chat…**, next to the thread actions. Each says when it stays on this device ("
 **Delete chat…** asks for confirmation: "Delete this chat on WhatsApp and on this device?", and in a
 group, "You will leave the group." After a delete the view closes.
 
+An eligible direct chat offers **Block…** or **Unblock…** in the header menu. The confirmation
+names the network. A paired Google Messages chat can also offer **Block and report spam…**, with
+separate confirmation for sending the spam report. See [Block and report spam](chat-networks.md#block-and-report-spam).
+
 ### Typing and read receipts
 
 - Opening a conversation marks it read on this device. While Incognito is active, the three

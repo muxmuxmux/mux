@@ -147,6 +147,18 @@ connector supports them; otherwise they stay on this device, and the UI says so.
   it from this device only, and the confirmation says it stays on the network.
 - Archive is local and belongs to the hub (see [views.md](views.md)); it never reaches a network.
 
+#### Block and report spam
+
+In a direct chat, the header menu can block or unblock the exact other account on WhatsApp,
+Telegram, or paired Google Messages. The connector must be signed in on the account that owns
+that chat in the active profile. The same person’s chats on other accounts stay as they are. Mux
+keeps the chat and its history after a block. The menu uses the block state known by the connector.
+
+Google Messages also offers **Block and report spam** on a direct chat. The confirmation discloses
+that Google Messages may share message and sender details when filing the report. This action
+blocks the sender and files the report together. WhatsApp and Telegram reports are available in
+their own apps. Mux shows an error for an unconfirmed result and leaves another attempt to the user.
+
 Message actions that stay on this device:
 
 - **Delete for me** removes one message and its reactions and edits from this device. Others still
