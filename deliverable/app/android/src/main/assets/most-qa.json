@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-story-seen-privacy",
+  "buildId": "android-20261130-story-video-and-search-swipe",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -611,6 +611,16 @@
       "id": "story-seen-privacy-setting",
       "description": "Stories mark seen automatically in normal mode and can always open in Incognito from Privacy & security",
       "destination": "settings"
+    },
+    {
+      "id": "android-story-video-resume",
+      "description": "Story videos resume when Mux returns to the foreground",
+      "destination": "inbox"
+    },
+    {
+      "id": "hub-search-upward-swipe",
+      "description": "An upward swipe on the Hub search field returns to the inbox",
+      "destination": "inbox"
     }
   ]
 }
