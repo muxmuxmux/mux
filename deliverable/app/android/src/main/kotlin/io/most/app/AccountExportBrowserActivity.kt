@@ -136,6 +136,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var accountGuidance by mutableStateOf<String?>(null)
     private var browserReceipts by mutableStateOf<List<ProviderBrowserReceipt>>(emptyList())
     private var receiptBindings by mutableStateOf<Map<String, String>>(emptyMap())
+    private val completedReceiptKeys = mutableSetOf<String>()
     private var selectedExportKey: String? = null
     private var retainedFilesView = false
     private var refreshHistory: () -> Unit = {}
@@ -281,6 +282,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) &&
                         url == view.url && policy.acceptsSetup(url) && defaultValue != null && defaultValue.length <= 100_000)
                         decodeProviderExportGesture(defaultValue, guide, accountName) else null
+                    val receiptKey = entry?.let { providerExportReceiptKey(guide, it.key, receiptBindings) }
+                    if (receiptKey != null && (receiptKey in completedReceiptKeys ||
+                            browserReceipts.any { it.key == receiptKey && it.importedAt > 0 })) {
+                        notice = "This export was already ingested. Scan again to check for a newer export."
+                        result.confirm("deny")
+                        return true
+                    }
                     val pinnedSelection = exportRun?.uncertainHandoff == true || MetaReadyPickup.hasBoundPickup(web)
                     val allowed = entry != null && (!pinnedSelection || selectedExportKey == entry.key) &&
                         exportRun?.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)
@@ -376,7 +384,10 @@ class AccountExportBrowserActivity : ComponentActivity() {
             onImported = {
                 selectedExportKey?.let { row ->
                     val key = if (guide == AccountExportGuide.LinkedIn) row else MetaReadyPickup.receiptKey(web)
-                    if (key != null) receiptBindings = receiptBindings + (row to key)
+                    if (key != null) {
+                        receiptBindings = receiptBindings + (row to key)
+                        completedReceiptKeys += key
+                    }
                 }
                 MetaReadyPickup.release(web)
                 refreshHistory()
