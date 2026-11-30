@@ -99,6 +99,10 @@ fun CallHistoryPrompt(modifier: Modifier = Modifier) {
 @Composable
 expect fun rememberDialer(): ((String) -> Unit)?
 
+/** Opens the system's blocked-number settings when the current user can manage them. */
+@Composable
+internal expect fun rememberBlockedNumbersSettings(): (() -> Boolean)?
+
 private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.content.orEmpty()
 
 /** The parts of a call item a row needs, from its payload. */
@@ -188,10 +192,26 @@ fun CallRow(item: Item, network: String) {
             color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (ask && dial != null) {
+        val manageBlockedNumbers = rememberBlockedNumbersSettings()
+        var settingsError by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { ask = false },
-            title = { Text("Call back?") },
-            text = { Text("${info.number} opens in your phone's dialer, where you place the call.") },
+            title = { Text(if (manageBlockedNumbers != null) "Phone call" else "Call back?") },
+            text = {
+                Column {
+                    Text("${info.number} opens in your phone's dialer, where you place the call.")
+                    if (manageBlockedNumbers != null) {
+                        TextButton(
+                            modifier = Modifier.padding(top = 8.dp),
+                            onClick = {
+                                if (manageBlockedNumbers()) ask = false else settingsError = true
+                            },
+                        ) { Text("Manage blocked numbers") }
+                    }
+                    if (settingsError) Text("Couldn't open Android's blocked numbers.",
+                        color = MaterialTheme.colorScheme.error)
+                }
+            },
             confirmButton = { TextButton(onClick = { ask = false; dial(info.number) }) { Text("Call back") } },
             dismissButton = { OutlinedButton(onClick = { ask = false }) { Text("Cancel") } },
         )
