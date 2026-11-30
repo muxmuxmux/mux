@@ -111,6 +111,12 @@ function snapshot(name,prefix){
 }
 """
 
+    /** A missing numbered manifest is not evidence that its visible provider dialog closed. */
+    fun visibleDialogScript(): String = """(function(){try{${observe}
+return Array.from(document.querySelectorAll('[role=dialog],[aria-modal=true],dialog')).some(visible)||
+ Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')).some(function(e){return visible(e)&&line(e.innerText)==='Download your files';});
+}catch(e){return null;}})()"""
+
     fun snapshotScript(policy: ExportBrowserPolicy, name: String): String =
         """(function(){try{$observe return JSON.stringify(snapshot(${JsonPrimitive(name.partLine())},${JsonPrimitive(policy.accountLabelPrefix)}));}catch(e){return 'null';}})()"""
 

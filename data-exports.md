@@ -134,27 +134,50 @@ existing exports without creating one.
 
 The bottom guidance contains dated per-export rows. It distinguishes **No exports** from
 **Processing**, **Ready**, **Unavailable**, and an unrecognized or ambiguous provider page.
-Only provider-observed dates are presented as provider dates. Durable local receipts add
-**Ingested** or **Partial** with file progress without erasing provider availability. Each ready,
-unimported row offers **Ingest** for that exact export. Selecting it revalidates the account,
-export and semantic control before continuing the existing bounded import machinery. Provider
-Download controls remain usable and are associated with the same verified export.
+Only provider-observed dates are presented as provider dates. Every verified current export
+shows its provider availability independently from its local **Not yet imported**, **Partial**
+with file progress, or **Imported** status. Ready exports offer **Import**, **Continue** for a
+matching partial import where it can safely resume, or **Re-import** when already imported.
+Each action revalidates the exact linked account, current export and semantic control before
+using the existing bounded import machinery. A deliberate **Re-import** authorizes one attempt
+for that exact current row and browser session; it is not reusable by another row, a changed
+account, navigation or archive. Re-import keeps earlier receipts and imported data, and applies
+receipt and content deduplication rather than duplicating data or inferring identity from a date.
+Provider Download controls remain usable and belong to the same verified export. A metadata-only
+scan may retain an already-proven row/receipt binding only while the account, document generation
+and complete observed document signature remain unchanged. Navigation, a new request, changed
+account/session, processing or changed document evidence invalidates that binding; a date alone
+cannot restore it. If a completed export’s provider file dialog still covers the export list,
+the pane preserves its Imported receipt and explains that the dialog must be closed on the
+provider page before scanning and choosing Re-import or Request new export. It does not treat
+an unscoped file Download control as authorization for a different root export action.
 
-The list also contains **Request new export**. Only deliberately selecting that item and
+The same bottom pane keeps **Request new export** discoverable when the keyboard is closed,
+including in a short window or a long/collapsed export list. Only deliberately selecting it and
 confirming the request starts the provider’s request workflow. It remains available after a
 failed LinkedIn download, including when a ready export and a separate replacement-request
 control coexist. Login, routing, checking, scanning, continuing, retrying and parser recovery
 never submit a new export. A provider that does not expose a verified request control stays
-open for manual review; Mux does not guess or silently reuse Ingest authorization to request.
+open for manual review; Mux does not guess or silently reuse import or re-import authorization
+to request. A disabled action has an adjacent concrete reason and the next in-Mux action:
+log in on the provider page, use the linked account, complete its password/security prompt,
+wait for the active operation, check an unavailable export, or open/scan the official export
+page when a request control or supported page cannot be verified. Processing and unavailable
+exports remain visible and never acquire an import action merely because a receipt exists.
 
 Provider adapters recognize anchored semantic controls and corroborated structured state,
 including known alternate layouts, SPA changes and password returns. They preserve exact
 account/export binding and reject ambiguous, changed, unsupported-version and unrecognized
-states. A parser failure never becomes an empty export list. Existing history and completed
+states. Saved import history contains actual completed or partial import receipts; an earlier
+provider-only ready observation is not displayed as a second local import. A parser failure never becomes an empty export list. Existing history and completed
 receipts stay visible while provider parsing or availability needs attention. The bottom list
-can expand and scroll without covering all of the provider page; guidance and safe actions
-remain visible above the keyboard with system insets applied. **Options** retains the setup
-guide and regular-browser handoff.
+can expand and scroll without covering all of the provider page. While the Android IME is
+visibly expanded, the entire bottom export pane, including its guidance, list and actions,
+is hidden so the authenticated WebView uses the available space. Actual IME visibility, not
+field focus alone, controls this. On IME dismissal the same pane returns immediately with
+its prior expansion, scroll/list selection, progress and blocker state. Hiding/restoring the
+pane never recreates or reloads the authenticated WebView. **Options** retains the setup
+guide and optional regular-browser handoff; normal actions and recovery stay in Mux.
 
 When it recognizes the export form, **Automate export** starts the verified sequence after the user
 confirms the intended account. During automation, the toolbar shows the current step and **Stop**
@@ -179,9 +202,13 @@ password confirmation. **Continue in Facebook** reopens that export in the provi
 where the user can finish the check. The completed import is recorded after verification.
 The provider page scrolls above a high-contrast bottom bar for Mux guidance and actions.
 The guidance retains a stable prominent minimum height for loading, waiting and errors; the export list can expand within its scrollable height. When
-the keyboard opens, the bar moves above it and the provider page can still scroll. The provider’s own **Download** starts an import on a verified
+the keyboard visibly opens, the entire bottom bar and export pane hide; the provider page can
+scroll in the available space. The pane returns with its prior state when the IME closes.
+The provider’s own **Download** starts an import on a verified
 ready card, including before choosing a Mux action, after an automatic attempt times out, and
-after password confirmation. **Ingest** on the matching export row can also start that same download. When the
+after password confirmation. **Import** or **Continue** on the matching export row can also
+start or resume that same download; **Re-import** is the deliberate one-use action for an
+already imported ready export. When the
 provider does not hand off a file, the bar directs the user to the provider’s **Download** on the
 existing ready card and keeps watching for it. Mux verifies
 the authenticated account and the selected archive before reading the ZIP. A provider password
@@ -208,7 +235,7 @@ completed and remaining files and stays partial while any required file is missi
 unavailable or failed. Only verified successful processing of every part completes the collection.
 A provider date, file count and file sizes alone do not identify an archive across browser sessions.
 Without a stable provider archive ID, a fresh selection rechecks bounded contents rather than
-inheriting another collection’s completed parts or labeling the row Ingested. The original bound
+inheriting another collection’s completed parts or labeling the row Imported. The original bound
 collection survives same-session retries and password returns; earlier receipts remain visible.
 An empty supported-data part can be recorded as checked without replacing earlier relationships.
 Partial collections add data; they do not replace the account's existing directory. Neither a

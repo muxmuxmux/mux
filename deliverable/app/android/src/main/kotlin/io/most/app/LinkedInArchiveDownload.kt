@@ -66,8 +66,9 @@ internal suspend fun downloadLinkedInArchive(
     scopedCookies: String,
     userAgent: String,
     partial: Boolean,
+    reimport: Boolean = false,
 ) = withContext(Dispatchers.IO) {
-    if (linkedInArchiveImported(accountId, archiveKey)) return@withContext
+    if (!reimport && linkedInArchiveImported(accountId, archiveKey)) return@withContext
     when (val issue = importReadyArchive(accountId, archiveKey, url, scopedCookies, userAgent, keepWaiting = partial)) {
         "" -> return@withContext
         "ranges" -> Unit

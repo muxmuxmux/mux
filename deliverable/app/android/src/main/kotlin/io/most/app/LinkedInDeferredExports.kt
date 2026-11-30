@@ -195,6 +195,7 @@ private data class LinkedInDownloadResponse(val url: String, val agent: String, 
 internal suspend fun importLinkedInReadyInBrowser(
     context: Context, accountId: String, web: WebView, page: PageSnapshot,
     downloads: Channel<ArchiveDownloadSignal>, manual: Boolean, onStatus: (String) -> Unit,
+    reimport: Boolean = false,
 ) {
     val ready = linkedInArchiveAction(page, Instant.now()) as? LinkedInArchiveAction.Ready
         ?: throw ReadyArchiveFailure("page")
@@ -207,7 +208,7 @@ internal suspend fun importLinkedInReadyInBrowser(
         throw ReadyArchiveFailure("account")
     }
     val session = currentLinkedInSession() ?: throw ReadyArchiveFailure("sign_in")
-    if (linkedInArchiveImported(accountId, key)) return
+    if (!reimport && linkedInArchiveImported(accountId, key)) return
     observeProviderArchive(accountId, key, "ready", ready.requestTime)
     if (currentLinkedInSession() != session) throw ReadyArchiveFailure("sign_in")
     onStatus(if (manual) "Waiting for the LinkedIn file…" else "Starting the LinkedIn download…")
@@ -228,7 +229,7 @@ internal suspend fun importLinkedInReadyInBrowser(
     onStatus("Reading the LinkedIn archive…")
     if (ready.partial) setProviderExportPhase(accountId, "waiting")
     setProviderExportPhase(accountId, "reading", detail = "reading", key = key)
-    downloadLinkedInArchive(context, accountId, key, url, cookies, download.userAgent, ready.partial)
+    downloadLinkedInArchive(context, accountId, key, url, cookies, download.userAgent, ready.partial, reimport = reimport)
     if (!ready.partial) setProviderExportPhase(accountId, "complete", key = key)
 }
 

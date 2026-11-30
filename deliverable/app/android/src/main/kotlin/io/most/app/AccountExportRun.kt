@@ -46,6 +46,8 @@ internal class AccountExportRun(
     private val boundReadyPage: () -> PageSnapshot? = { null },
     private val accountVerified: () -> Boolean = { false },
     private val verifyRequestAccount: suspend () -> Boolean = { false },
+    private val beforeImport: suspend () -> Unit = {},
+    private val onImportFinished: () -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val poll = Runnable { read() }
@@ -65,6 +67,8 @@ internal class AccountExportRun(
     private var requestReceiptConfirmed = false
     private var requestStartArchiveKey: String? = null
     private var recoveryMessage: String? = null
+    var lastImportIssue by mutableStateOf<String?>(null)
+        private set
     var uncertainHandoff by mutableStateOf(false)
         private set
     private var closed = false
@@ -78,6 +82,7 @@ internal class AccountExportRun(
     fun refreshListing() {
         if (phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) || uncertainHandoff) return
         recoveryMessage = null
+        lastImportIssue = null
         requestAuthorized = false
         phase = ExportRunPhase.Review
         status = "Scanning existing exports…"
@@ -99,6 +104,7 @@ internal class AccountExportRun(
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { false }
             if (closed || expectedRun != run) return@launch
+            android.util.Log.i("MuxProviderExport", "${guide.network} request account " + if (verified && accountVerified()) "verified" else "rejected")
             if (!verified || !accountVerified()) {
                 requestAuthorized = false
                 review("Log in with the exact linked provider account before requesting an export.")
@@ -113,6 +119,7 @@ internal class AccountExportRun(
             val source = decodeAccountExportPage(web.evaluateProviderPage(ExportBrowser.snapshotScript(policy)))
             requestStartArchiveKey = source?.let { scanProviderExports(guide, accountName, it).requestKey }
             requestAuthorized = true
+            android.util.Log.i("MuxProviderExport", "${guide.network} explicit request authorized")
             chosen.clear()
             allowAllInformation = includeAllInformation
             unchanged = 0
@@ -176,9 +183,12 @@ internal class AccountExportRun(
     }
 
     private fun saveVerified(page: PageSnapshot, manual: Boolean, selectionScript: String? = null) {
+        lastImportIssue = null
         authorizeDownload()
         scope.launch {
             try {
+                if (!accountVerified()) throw ReadyArchiveFailure("account")
+                beforeImport()
                 if (!accountVerified()) throw ReadyArchiveFailure("account")
                 if (selectionScript == null) saveReady(page, manual)
                 else coroutineScope {
@@ -193,19 +203,23 @@ internal class AccountExportRun(
                 phase = ExportRunPhase.Waiting
                 uncertainHandoff = false
                 recoveryMessage = null
-                status = "The selected export was ingested."
+                status = "The selected export was imported."
                 onImported()
                 observe()
             } catch (error: CancellationException) { throw error }
             catch (failure: ReadyArchiveFailure) {
+                lastImportIssue = failure.issue
                 uncertainHandoff = failure.issue == "link_timeout"
                 phase = if (failure.issue == "link_timeout") ExportRunPhase.AwaitDownload else ExportRunPhase.ImportReady
                 status = failure.guidance ?: if (failure.issue == "link_timeout") downloadNeeded else providerImportProblem(failure.issue)
                 recoveryMessage = status
                 android.util.Log.i("MuxProviderExport", "${guide.network} ready import stopped ${failure.issue}")
             } catch (_: Exception) {
+                lastImportIssue = "page"
                 phase = ExportRunPhase.ImportReady
                 status = "Mux couldn’t verify this account and selected export."
+            } finally {
+                onImportFinished()
             }
         }
     }
@@ -230,6 +244,7 @@ internal class AccountExportRun(
                     saveAcceptance(page, submittedMetaScope)
                     requestAuthorized = false
                     requestReceiptConfirmed = true
+                    android.util.Log.i("MuxProviderExport", "${guide.network} request receipt saved")
                     phase = ExportRunPhase.Waiting
                     status = "The provider confirmed the export request."
                     onAccepted()
@@ -237,6 +252,7 @@ internal class AccountExportRun(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
+                    android.util.Log.i("MuxProviderExport", "${guide.network} request receipt save_failed")
                     phase = ExportRunPhase.AcceptRequest
                     status = "Couldn’t save the confirmed request. Try again."
                 }
@@ -475,6 +491,7 @@ internal class AccountExportRun(
             }
             scope.launch {
                 val result = web.evaluateProviderPage(script)
+                if (step.submit) android.util.Log.i("MuxProviderExport", "${guide.network} request submit control " + when (result) { "true" -> "activated"; "null" -> "unknown"; else -> "rejected" })
                 if (!valid(expectedRun, expectedNavigation) || phase != ExportRunPhase.Running) return@launch
                 if (result != "true") {
                     if (result != "null" && step.metaAllInformation != null) submittedMetaScope = null

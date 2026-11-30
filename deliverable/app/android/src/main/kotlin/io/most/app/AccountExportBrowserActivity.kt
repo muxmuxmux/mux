@@ -25,6 +25,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -55,11 +58,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.doOnLayout
@@ -140,9 +146,19 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var accountGuidance by mutableStateOf<String?>(null)
     private var browserReceipts by mutableStateOf<List<ProviderBrowserReceipt>>(emptyList())
     private var receiptBindings by mutableStateOf<Map<String, String>>(emptyMap())
-    private val completedReceiptKeys = mutableSetOf<String>()
+    private var receiptBindingDocuments: Map<String, String> = emptyMap()
+    private var selectedExportDocumentSignature: String? = null
+    private var completedReceiptKeys by mutableStateOf<Set<String>>(emptySet())
+    private var activeReimport by mutableStateOf<ProviderReimportAttempt?>(null)
+    private var rowActionPending by mutableStateOf(false)
+    private var historyLoading by mutableStateOf(false)
+    private var historyIssue by mutableStateOf<String?>(null)
     private var selectedExportKey: String? = null
     private var retainedFilesView = false
+    private var completedFilesDialogOpen by mutableStateOf(false)
+    private var completedFilesContextChanged by mutableStateOf(false)
+    private var lastAccountDiagnostic: String? = null
+    private var lastListingDiagnostic: String? = null
     private var refreshHistory: () -> Unit = {}
     private var pendingExplicitRequest = false
     private var pendingRequestAllInformation = false
@@ -150,7 +166,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
 
 
     @SuppressLint("SetJavaScriptEnabled")
-    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -226,7 +242,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         MetaReadyPickup.rejectFileDestination(view, selection)
                     if (rejectedFile) {
                         notice = providerImportProblem("link_origin")
-                        android.util.Log.i("MuxProviderExport", "${guide.network} file destination rejected")
+                        android.util.Log.i("MuxProviderExport", "${guide.network} file destination rejected class=${providerDestinationDiagnostic(request.url.toString(), policy).name}")
                     } else if (pageLoad == PageLoad.Loading || request.isRedirect) {
                         failLoad("This provider page needs to open in your browser.")
                     } else {
@@ -237,8 +253,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                     fileDestinationNavigation.clear()
+                    activeReimport?.takeIf { !it.bound && !MetaReadyPickup.isReimport(view) }?.invalidate()
                     if (pageLoad == PageLoad.Failed) return
-                    if (guide != AccountExportGuide.LinkedIn && !MetaReadyPickup.hasBoundPickup(view)) receiptBindings = emptyMap()
+                    if (guide != AccountExportGuide.LinkedIn && !MetaReadyPickup.hasBoundPickup(view)) clearReceiptBindings()
                     if (policy.allows(url)) beginLoad() else failLoad("This provider page needs to open in your browser.")
                 }
 
@@ -300,9 +317,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         url == view.url && policy.acceptsSetup(url) && defaultValue != null && defaultValue.length <= 100_000)
                         decodeProviderExportGesture(defaultValue, guide, accountName) else null
                     val receiptKey = entry?.let { providerExportReceiptKey(guide, it.key, receiptBindings) }
-                    if (receiptKey != null && (receiptKey in completedReceiptKeys ||
+                    val deliberateReimport = entry?.let { current -> activeReimport?.let { attempt ->
+                        attempt.valid && attempt.started && currentReimportIdentity(current, attempt.receipt.key, guide) == attempt.identity
+                    } } == true
+                    if (!deliberateReimport && receiptKey != null && (receiptKey in completedReceiptKeys ||
                             browserReceipts.any { it.key == receiptKey && it.importedAt > 0 })) {
-                        notice = "This export was already ingested. Scan again to check for a newer export."
+                        notice = "This export is Imported. Choose Re-import in the export list to validate it again."
                         result.confirm("deny")
                         return true
                     }
@@ -311,6 +331,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         exportRun?.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)
                     if (allowed) {
                         selectedExportKey = entry!!.key
+                        selectedExportDocumentSignature = entry.documentSignature
                         retainedFilesView = true
                         notice = null
                         exportRun?.ingestSelection(entry.scopedPage, manual = true)
@@ -348,11 +369,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
             saveReady = { page, manual ->
                 check(accountId.isNotBlank())
                 val ready = metaReadyArchive(guide, accountName, page)
+                val attempt = activeReimport
+                val boundReimport = MetaReadyPickup.isReimport(web)
                 try {
+                val reimport = boundReimport || attempt?.let { it.valid && it.bound } == true
                     if (guide == AccountExportGuide.LinkedIn) {
-                        importLinkedInReadyInBrowser(applicationContext, accountId, web, page, visibleDownloads, manual) {
-                            showImportProgress(it)
-                        }
+                        importLinkedInReadyInBrowser(applicationContext, accountId, web, page, visibleDownloads, manual,
+                            onStatus = { showImportProgress(if (reimport) "Re-import · $it" else it) }, reimport = reimport)
                     } else {
                         if (MetaReadyPickup.isInvalidated(web)) throw ReadyArchiveFailure("collection")
                         if (MetaReadyPickup.hasBoundPickup(web)) {
@@ -368,24 +391,27 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         }
                         val profile = currentMetaSession(guide)?.profile ?: throw ReadyArchiveFailure("sign_in")
                         if (!verifyMetaExportProfile(accountId, profile)) throw ReadyArchiveFailure("account")
-                        MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready, visibleDownloads, manual) {
-                            showImportProgress(it)
-                        }
+                        MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready, visibleDownloads, manual,
+                            onStatus = { showImportProgress(if (reimport) "Re-import · $it" else it) }, reimport = reimport,
+                            reimportCollectionKey = attempt?.receipt?.takeIf { it.partCount > 0 }?.key)
                         MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.key.orEmpty())
                     }
                 } catch (failure: ReadyArchiveFailure) {
+                    if (!MetaReadyPickup.hasBoundPickup(web) && failure.issue != "link_timeout") activeReimport = null
                     when (failure.issue) {
                         "sign_in" -> setProviderExportPhase(accountId, "sign_in")
                         "confirmation" -> if (ready != null) setProviderExportPhase(accountId, "reauth_required", key = ready.operationKey)
                         else -> setProviderExportPhase(accountId, "error", detail = failure.issue)
                     }
                     throw failure
-                } finally {
-                    downloadSelected = false
-                    if (notice == providerImportProblem("link_origin")) notice = null
-                    MetaReadyPickup.retainPendingDownload(web, visibleDownloads)
-                    foregroundProgress = null
                 }
+            },
+            onImportFinished = {
+                downloadSelected = false
+                if (notice == providerImportProblem("link_origin")) notice = null
+                MetaReadyPickup.retainPendingDownload(web, visibleDownloads)
+                foregroundProgress = null
+                if (!MetaReadyPickup.hasBoundPickup(web) && exportRun?.uncertainHandoff != true) activeReimport = null
             },
             saveConnection = { page ->
                 check(accountId.isNotBlank())
@@ -400,13 +426,15 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     MetaMonthlyExports.canReconnect(applicationContext, accountId, guide)
             },
             saveReconnect = { check(MetaMonthlyExports.reconnect(applicationContext, accountId, guide)) },
-            onAccepted = { pendingExplicitRequest = false; receiptBindings = emptyMap(); refreshHistory() },
+            onAccepted = { pendingExplicitRequest = false; clearReceiptBindings(); refreshHistory() },
             onImported = {
+                completedFilesDialogOpen = MetaReadyPickup.hasBoundCollection(web)
+                activeReimport = null
                 selectedExportKey?.let { row ->
                     val key = if (guide == AccountExportGuide.LinkedIn) row else MetaReadyPickup.receiptKey(web)
                     if (key != null) {
-                        receiptBindings = receiptBindings + (row to key)
-                        completedReceiptKeys += key
+                        bindReceipt(row, key)
+                        completedReceiptKeys = completedReceiptKeys + key
                     }
                 }
                 MetaReadyPickup.release(web)
@@ -415,6 +443,17 @@ class AccountExportBrowserActivity : ComponentActivity() {
             canResumeImport = { guide != AccountExportGuide.LinkedIn && MetaReadyPickup.hasBoundPickup(web) },
             boundReadyPage = { if (guide == AccountExportGuide.LinkedIn) null else MetaReadyPickup.boundReadyPage(web) },
             accountVerified = { accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) },
+            beforeImport = {
+                val attempt = activeReimport
+                if (attempt != null && !MetaReadyPickup.isReimport(web)) {
+                    if (!attempt.valid) throw ReadyArchiveFailure("page")
+                    val fresh = decodeProviderExportListing(web.evaluateProviderPage(ProviderExportList.snapshotScript(guide, accountName)), guide, accountName)
+                    val entry = fresh.entries.singleOrNull { it.key == attempt.identity.rowKey && it.state == ProviderExportState.Ready }
+                        ?: throw ReadyArchiveFailure("page")
+                    val identity = currentReimportIdentity(entry, attempt.receipt.key, guide) ?: throw ReadyArchiveFailure("account")
+                    if (!attempt.authorizeRead(identity, exportRun?.uncertainHandoff == true)) throw ReadyArchiveFailure("page")
+                }
+            },
             verifyRequestAccount = {
                 if (!verifyProviderBrowserAccount(guide, accountId, web.settings.userAgentString)) false
                 else if (guide == AccountExportGuide.LinkedIn) {
@@ -445,7 +484,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 when (val outcome = MetaReadyPickup.await(pickup, visible = true, awaitingConfirmation = true) { resumeStatus = it }) {
                     MetaReadyResult.Imported -> {
                         MetaMonthlyExports.finishReadySession(app, accountId, guide, pickup.evidence.key.orEmpty())
-                        selectedExportKey?.let { row -> MetaReadyPickup.receiptKey(web)?.let { receiptBindings = receiptBindings + (row to it) } }
+                        selectedExportKey?.let { row -> MetaReadyPickup.verifiedReceiptKey(web)?.let { bindReceipt(row, it) } }
                         pendingConfirmation = null
                         resumedArchive = null
                         MetaReadyPickup.release(web)
@@ -474,8 +513,16 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         var lastHistoryRead = 0L
         suspend fun readHistory() {
-            val rows = AndroidCore.call("directory.archive_history", buildJsonObject { put("account_id", accountId) }) as? JsonArray
-                ?: return
+            val rows = try {
+                AndroidCore.call("directory.archive_history", buildJsonObject { put("account_id", accountId) }) as? JsonArray
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { null }
+            lastHistoryRead = android.os.SystemClock.elapsedRealtime()
+            if (rows == null) {
+                historyIssue = "Saved imports couldn’t be read. Scan again to reload them."
+                return
+            }
+            historyIssue = null
             browserReceipts = rows.mapNotNull { raw -> runCatching {
                 val row = raw.jsonObject
                 fun text(key: String) = row[key]?.jsonPrimitive?.content
@@ -485,28 +532,126 @@ class AccountExportBrowserActivity : ComponentActivity() {
             }.getOrNull() }
             lastHistoryRead = android.os.SystemClock.elapsedRealtime()
         }
-        refreshHistory = { lifecycleScope.launch { runCatching { readHistory() } } }
+        refreshHistory = {
+            historyLoading = true
+            lifecycleScope.launch { try { readHistory() } finally { historyLoading = false } }
+        }
         refreshHistory()
         fun scanAgain() {
-            if (run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) return
+            if (rowActionPending || pendingExplicitRequest || run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) {
+                notice = "Wait for the current operation before scanning another export list."
+                return
+            }
+            if (run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) {
+                refreshHistory()
+                notice = MetaReadyPickup.fileGuidance(web) ?: "Continue the active export before scanning another list."
+                return
+            }
+            if (completedFilesDialogOpen) {
+                notice = "Close Download your files on the provider page, then Scan again. Earlier imports are kept."
+                refreshHistory()
+                return
+            }
             notice = null
-            receiptBindings = emptyMap()
+            activeReimport = null
             failedFingerprint = null
             verifyAfter = 0L
             retainedFilesView = false
             run.refreshListing()
-            if (run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) openGuide()
+            if (pageLoad != PageLoad.Ready || !policy.acceptsSetup(web.url.orEmpty()) ||
+                exportList?.state in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) {
+                clearReceiptBindings()
+                if (run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) openGuide()
+            }
             refreshHistory()
         }
-        fun ingestEntry(entry: ProviderExportEntry) {
-            if (!accountVerified || verifiedFingerprint != providerBrowserSessionFingerprint(guide) ||
+        fun ingestEntry(entry: ProviderExportEntry, kind: ProviderActionKind) {
+            android.util.Log.i("MuxProviderExport", "${guide.network} row action ${kind.name}")
+            if (!accountVerified || verifiedFingerprint != providerBrowserSessionFingerprint(guide) || completedFilesDialogOpen ||
+                rowActionPending || historyLoading || historyIssue != null || pendingExplicitRequest ||
+                run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) ||
                 exportList?.state in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) return
             if ((run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) && selectedExportKey != entry.key) return
+            if (kind == ProviderActionKind.Continue) {
+                if (MetaReadyPickup.hasBoundPickup(web) || run.uncertainHandoff) run.continueImport()
+                else notice = "This partial import needs a fresh verified export selection. Choose Import to check its contents safely."
+                return
+            }
+            val receiptKey = providerExportReceiptKey(guide, entry.key, receiptBindings)
+            val receipt = browserReceipts.firstOrNull { it.key == receiptKey }
+            val imported = receiptKey != null && receiptKey in completedReceiptKeys || receipt?.importedAt?.let { it > 0 } == true
+            if (kind == ProviderActionKind.Reimport) {
+                if (!imported || receipt == null || MetaReadyPickup.hasBoundPickup(web) || run.uncertainHandoff) return
+                val original = currentReimportIdentity(entry, receipt.key, guide) ?: run {
+                    notice = "Scan this export again before choosing Re-import."
+                    return
+                }
+                rowActionPending = true
+                lifecycleScope.launch {
+                    try {
+                        if (!verifyProviderBrowserAccount(guide, accountId, web.settings.userAgentString) ||
+                            providerBrowserSessionFingerprint(guide) != original.sessionFingerprint) throw ReadyArchiveFailure("account")
+                        val fresh = decodeProviderExportListing(web.evaluateProviderPage(ProviderExportList.snapshotScript(guide, accountName)), guide, accountName)
+                        val current = fresh.entries.singleOrNull { it.key == original.rowKey && it.state == ProviderExportState.Ready &&
+                            it.documentSignature == original.documentSignature } ?: throw ReadyArchiveFailure("page")
+                        val identity = currentReimportIdentity(current, receipt.key, guide) ?: throw ReadyArchiveFailure("account")
+                        if (identity != original) throw ReadyArchiveFailure("page")
+                        val attempt = ProviderReimportAttempt(identity, receipt)
+                        if (!attempt.start(identity)) throw ReadyArchiveFailure("page")
+                        activeReimport = attempt
+                        selectedExportKey = current.key
+                        selectedExportDocumentSignature = current.documentSignature
+                        retainedFilesView = true
+                        notice = null
+                        run.ingestSelection(current.scopedPage, ProviderExportList.selectScript(guide, accountName, current))
+                    } catch (error: CancellationException) { throw error }
+                    catch (failure: ReadyArchiveFailure) {
+                        activeReimport = null
+                        notice = providerImportProblem(failure.issue)
+                        if (failure.issue == "account") {
+                            accountVerified = false
+                            failedFingerprint = providerBrowserSessionFingerprint(guide)
+                            accountGuidance = "This provider account couldn’t be matched to the linked account. Use the linked account on the provider page."
+                        }
+                    }
+                    catch (_: Exception) { activeReimport = null; notice = "This export couldn’t be re-verified. Scan again before choosing Re-import." }
+                    finally { rowActionPending = false }
+                }
+                return
+            }
+            if (imported) { notice = "This export is Imported. Choose Re-import to validate it again."; return }
+            activeReimport = null
             selectedExportKey = entry.key
+            selectedExportDocumentSignature = entry.documentSignature
             retainedFilesView = true
             notice = null
             if (MetaReadyPickup.hasBoundPickup(web)) run.continueImport()
             else run.ingestSelection(entry.scopedPage, ProviderExportList.selectScript(guide, accountName, entry))
+        }
+        fun recoverAction(blocker: ProviderActionBlocker) {
+            if (blocker.code == ProviderActionBlockerCode.ImportHistory) { refreshHistory(); return }
+            when (blocker.recovery) {
+                ProviderActionRecovery.ScanOfficialExportPage -> scanAgain()
+                ProviderActionRecovery.ContinueActiveExport -> {
+                    if (MetaReadyPickup.hasBoundPickup(web) || run.uncertainHandoff) run.continueImport()
+                    else web.requestFocus()
+                }
+                ProviderActionRecovery.LoginOnProviderPage -> {
+                    web.requestFocus()
+                    if (!MetaReadyPickup.hasBoundPickup(web)) openGuide()
+                }
+                ProviderActionRecovery.UseLinkedAccount, ProviderActionRecovery.CompleteProviderPrompt -> {
+                    web.requestFocus()
+                    notice = blocker.reason
+                }
+                ProviderActionRecovery.ReopenExportPage -> {
+                    startActivity(Intent(this, AccountExportBrowserActivity::class.java)
+                        .putExtra("guide", guide.name).putExtra("account_id", accountId)
+                        .putExtra("account_name", accountName).putExtra("mode", AccountExportMode.Check.name))
+                    finish()
+                }
+                ProviderActionRecovery.Wait -> Unit
+            }
         }
         lifecycleScope.launch {
             while (isActive) {
@@ -521,7 +666,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if (fingerprint == null || providerBrowserRequiresLogin(guide, web.url.orEmpty()) &&
                             run.phase != ExportRunPhase.Saving && pendingConfirmation == null) {
                             accountVerified = false
-                            receiptBindings = emptyMap()
+                            logAccountState(guide, "signed_out")
+                            if (!MetaReadyPickup.hasBoundPickup(web)) activeReimport = null
+                            clearReceiptBindings()
                             verifiedFingerprint = null
                             routedFingerprint = null
                             failedFingerprint = null
@@ -529,16 +676,19 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         } else {
                             if (verifiedFingerprint != fingerprint) {
                                 accountVerified = false
-                                receiptBindings = emptyMap()
+                                clearReceiptBindings()
                                 if (failedFingerprint != fingerprint || android.os.SystemClock.elapsedRealtime() >= verifyAfter) {
+                                    logAccountState(guide, "verifying")
                                     accountGuidance = "Verifying the exact linked ${guide.provider} account…"
                                     val matches = verifyProviderBrowserAccount(guide, accountId, web.settings.userAgentString)
                                     if (matches && fingerprint == providerBrowserSessionFingerprint(guide)) {
                                         verifiedFingerprint = fingerprint
                                         accountVerified = true
+                                        logAccountState(guide, "verified")
                                         failedFingerprint = null
                                         accountGuidance = null
                                     } else {
+                                        logAccountState(guide, "not_matched")
                                         failedFingerprint = fingerprint
                                         verifyAfter = android.os.SystemClock.elapsedRealtime() + 30_000L
                                         accountGuidance = "This provider account couldn’t be matched to the linked account. Log in with the correct account on the provider page."
@@ -554,17 +704,38 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         continue
                                     }
                                 }
-                                if (run.phase != ExportRunPhase.Saving && pendingConfirmation == null) {
+                                if (run.phase != ExportRunPhase.Saving && pendingConfirmation == null && !rowActionPending) {
                                     val page = decodeAccountExportPage(web.evaluateProviderPage(ExportBrowser.snapshotScript(policy)))
                                     val navigationEntry = page?.let { metaExportEntry(guide, it) }
                                     if (navigationEntry != null) openMetaEntry(guide, policy)
                                     else {
                                         val listing = decodeProviderExportListing(web.evaluateProviderPage(ProviderExportList.snapshotScript(guide, accountName)), guide, accountName)
+                                        logExportListing(guide, listing)
                                         val files = if (retainedFilesView && guide != AccountExportGuide.LinkedIn)
                                             decodeMetaArchiveParts(web.evaluateProviderPage(MetaArchiveParts.snapshotScript(policy, accountName)), guide, accountName) else null
                                         if (files == null) {
+                                            if (completedFilesDialogOpen) {
+                                                val visibleDialog = when (web.evaluateProviderPage(MetaArchiveParts.visibleDialogScript())) {
+                                                    "true" -> ProviderDialogVisibility.Visible
+                                                    "false" -> ProviderDialogVisibility.Absent
+                                                    else -> ProviderDialogVisibility.Unavailable
+                                                }
+                                                val row = listing.entries.singleOrNull { it.key == selectedExportKey }
+                                                val decision = completedProviderDialogDecision(visibleDialog,
+                                                    listing.state,
+                                                    selectedExportKey?.let { receiptBindingDocuments[it] }, row?.documentSignature)
+                                                if (decision != ProviderCompletedDialogDecision.Closed) {
+                                                    if (decision == ProviderCompletedDialogDecision.Changed) completedFilesContextChanged = true
+                                                    delay(1_000L)
+                                                    continue
+                                                }
+                                                completedFilesDialogOpen = false
+                                            }
                                             if (guide != AccountExportGuide.LinkedIn && listing.entries.any { it.state == ProviderExportState.Processing })
-                                                receiptBindings = emptyMap()
+                                                clearReceiptBindings()
+                                            receiptBindings = retainProviderReceiptBindings(receiptBindings, receiptBindingDocuments,
+                                                listing.entries.associate { it.key to it.documentSignature })
+                                            receiptBindingDocuments = receiptBindingDocuments.filterKeys { it in receiptBindings }
                                             exportList = listing
                                             if (listing.state !in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) retainedFilesView = false
                                         }
@@ -599,11 +770,14 @@ class AccountExportBrowserActivity : ComponentActivity() {
         setContent {
             MostTheme {
                 Surface(Modifier.fillMaxSize()) {
+                  BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val paneMaxHeight = (maxHeight * 0.68f).coerceAtMost(480.dp)
+                    val paneScroll = rememberScrollState()
                     var menuOpen by remember { mutableStateOf(false) }
                     var guideOpen by remember { mutableStateOf(false) }
                     var confirmingOption by remember { mutableStateOf(false) }
                     var includeAllInformation by remember { mutableStateOf(false) }
-                    val typing = WindowInsets.ime.getBottom(LocalDensity.current) != 0
+                    val typing = WindowInsets.isImeVisible || WindowInsets.ime.getBottom(LocalDensity.current) > 0
                     val accountInstruction = if (accountName.isBlank()) "Sign in on the provider page with the account you connected to Mux."
                         else "Sign in on the provider page with the same account as $accountName in Mux."
                     Column(Modifier.safeDrawingPadding().imePadding()) {
@@ -647,18 +821,71 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 else if (run.uncertainHandoff) run.status else foregroundProgress ?: notice ?:
                                     if (run.phase == ExportRunPhase.SignIn) accountInstruction else run.status
                         }
-                        val busy = run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) || pendingExplicitRequest
+                        val busy = run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) ||
+                            pendingExplicitRequest || rowActionPending || historyLoading || pageLoad == PageLoad.Loading
                         val pinned = selectedExportKey.takeIf { run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web) }
-                        ProviderExportRows(guide, exportList, browserReceipts, receiptBindings, accountVerified, busy, typing, pinned,
-                            onIngest = ::ingestEntry, onRequest = { includeAllInformation = false; confirmingOption = true })
-                        ProviderBrowserBar(status) {
-                            if (!typing) {
-                                TextButton(enabled = !busy && pinned == null, modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("provider-export-refresh"), onClick = ::scanAgain) { Text("Scan again") }
-                                if (run.phase == ExportRunPhase.AwaitDownload && MetaReadyPickup.hasBoundPickup(web))
-                                    TextButton(onClick = run::continueImport) { Text("Continue this export") }
-                                if (run.phase == ExportRunPhase.Running) TextButton(onClick = run::stop) { Text("Stop") }
-                                if (run.phase == ExportRunPhase.AcceptRequest) Button(onClick = run::acceptRequest) { Text("Save confirmed request") }
-                                if (pageLoad == PageLoad.Failed) TextButton(onClick = { openInBrowser(guide) }) { Text("Open in browser") }
+                        val fingerprint = providerBrowserSessionFingerprint(guide)
+                        val accountState = when {
+                            accountVerified && fingerprint != null && verifiedFingerprint == fingerprint -> ProviderActionAccount.Verified
+                            fingerprint == null -> ProviderActionAccount.SignedOut
+                            failedFingerprint == fingerprint -> ProviderActionAccount.WrongAccount
+                            else -> ProviderActionAccount.Verifying
+                        }
+                        val confirmation = MetaReadyPickup.confirmationKind(web)
+                        val prompt = when (confirmation) {
+                            "password" -> ProviderActionPrompt.Password
+                            null -> ProviderActionPrompt.None
+                            else -> ProviderActionPrompt.Security
+                        }
+                        val issue = run.lastImportIssue
+                        val operationBlocker = issue?.takeIf { it !in setOf("link_timeout", "link_origin") }?.let {
+                            val recovery = when (it) {
+                                "sign_in", "account" -> ProviderActionRecovery.UseLinkedAccount
+                                "confirmation" -> ProviderActionRecovery.CompleteProviderPrompt
+                                else -> ProviderActionRecovery.ReopenExportPage
+                            }
+                            ProviderActionBlocker(ProviderActionBlockerCode.OperationFailure, providerImportProblem(it), recovery,
+                                if (recovery == ProviderActionRecovery.ReopenExportPage) "Reopen export list" else "Continue on provider page")
+                        }
+                        val manualGuidance = MetaReadyPickup.fileGestureGuidance(web)
+                            ?: run.status.takeIf { issue == "link_timeout" && run.uncertainHandoff }
+                        val context = ProviderActionContext(accountState, prompt, busy, pinned,
+                            if (pageLoad == PageLoad.Ready) exportList?.state ?: ProviderExportState.Unknown else ProviderExportState.Unknown,
+                            localHistoryIssue = historyIssue, manualFileGuidance = manualGuidance,
+                            requiresFreshBrowser = MetaReadyPickup.isInvalidated(web) || completedFilesContextChanged, operationBlocker = operationBlocker,
+                            completedFilesDialogOpen = completedFilesDialogOpen)
+                        val shownListing = exportList.takeIf { accountState == ProviderActionAccount.Verified }
+                        // Keep this composition alive: IME visibility changes only its measured/drawn space.
+                        val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
+                            .clearAndSetSemantics { invisibleToUser() } else Modifier.heightIn(max = paneMaxHeight)
+                        Surface(Modifier.fillMaxWidth().then(paneModifier)
+                            .semantics { testTagsAsResourceId = true }.testTag("provider-export-pane"),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                            Column {
+                                Column(Modifier.weight(1f, fill = false).verticalScroll(paneScroll)) {
+                                    ProviderBrowserBar(status) {
+                                        TextButton(enabled = !busy, modifier = Modifier.semantics { testTagsAsResourceId = true }
+                                            .testTag("provider-export-refresh"), onClick = ::scanAgain) { Text("Scan again") }
+                                        if (run.phase == ExportRunPhase.AwaitDownload && (MetaReadyPickup.hasBoundPickup(web) || run.uncertainHandoff))
+                                            TextButton(onClick = run::continueImport) { Text("Continue this export") }
+                                        if (run.phase == ExportRunPhase.Running) TextButton(onClick = run::stop) { Text("Stop") }
+                                        if (run.phase == ExportRunPhase.AcceptRequest) Button(onClick = run::acceptRequest) { Text("Save confirmed request") }
+                                        if (pageLoad == PageLoad.Failed) TextButton(onClick = ::openGuide) { Text("Open export page") }
+                                    }
+                                    ProviderExportRows(guide, shownListing, browserReceipts, receiptBindings,
+                                        completedReceiptKeys, context, canResumeCurrent = MetaReadyPickup.hasBoundPickup(web) || run.uncertainHandoff,
+                                        reimportCurrent = MetaReadyPickup.isReimport(web) ||
+                                            (activeReimport?.let { it.valid && it.bound } == true && run.uncertainHandoff), activeProgress = MetaReadyPickup.progress(web),
+                                        onAction = ::ingestEntry, onRecovery = ::recoverAction)
+                                }
+                                ProviderExportRequest(context, shownListing, maxHeight = paneMaxHeight * 0.55f,
+                                    onRequest = {
+                                        if (providerRequestPresentation(context, shownListing?.requestAllowed == true).enabled) {
+                                            includeAllInformation = false
+                                            confirmingOption = true
+                                        }
+                                    }, onRecovery = ::recoverAction)
                             }
                         }
                     }
@@ -687,8 +914,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         },
                         confirmButton = {
                             TextButton(modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("provider-export-confirm-request"), onClick = {
+                                if (!confirmingOption) return@TextButton
                                 confirmingOption = false
-                                if (accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) && !run.uncertainHandoff && !MetaReadyPickup.hasBoundPickup(web)) {
+                                if (!rowActionPending && !pendingExplicitRequest && !historyLoading && historyIssue == null && !completedFilesDialogOpen &&
+                                    run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) && exportList?.requestAllowed == true &&
+                                    accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) && !run.uncertainHandoff && !MetaReadyPickup.hasBoundPickup(web)) {
+                                    activeReimport = null
+                                    clearReceiptBindings()
                                     pendingExplicitRequest = true
                                     pendingRequestAllInformation = includeAllInformation
                                     requestRouteDeadline = android.os.SystemClock.elapsedRealtime() + 30_000L
@@ -698,15 +930,52 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         },
                         dismissButton = { TextButton(onClick = { confirmingOption = false }) { Text("Cancel") } },
                     )
+                  }
                 }
             }
         }
     }
 
+    private fun currentReimportIdentity(entry: ProviderExportEntry, receiptKey: String, guide: AccountExportGuide): ProviderReimportIdentity? {
+        val fingerprint = providerBrowserSessionFingerprint(guide) ?: return null
+        if (!accountVerified || fingerprint != verifiedFingerprint || entry.documentSignature.isBlank()) return null
+        return ProviderReimportIdentity(entry.key, receiptKey, fingerprint, navigation, entry.documentSignature)
+            .takeIf { it.complete }
+    }
+
+    private fun logAccountState(guide: AccountExportGuide, state: String) {
+        check(state in setOf("signed_out", "verifying", "verified", "not_matched"))
+        if (lastAccountDiagnostic == state) return
+        lastAccountDiagnostic = state
+        android.util.Log.i("MuxProviderExport", "${guide.network} account scope $state")
+    }
+
+    private fun logExportListing(guide: AccountExportGuide, listing: ProviderExportListing) {
+        val summary = "${guide.network} export list ${listing.state.name} rows=${listing.entries.size} ready=${listing.entries.count { it.state == ProviderExportState.Ready }} processing=${listing.entries.count { it.state == ProviderExportState.Processing }} unavailable=${listing.entries.count { it.state == ProviderExportState.Unavailable }}"
+        if (lastListingDiagnostic == summary) return
+        lastListingDiagnostic = summary
+        android.util.Log.i("MuxProviderExport", summary)
+    }
+
+    private fun clearReceiptBindings() {
+        completedFilesContextChanged = false
+        completedFilesDialogOpen = false
+        receiptBindings = emptyMap()
+        receiptBindingDocuments = emptyMap()
+    }
+
+    private fun bindReceipt(row: String, key: String) {
+        val signature = exportList?.entries?.singleOrNull { it.key == row }?.documentSignature
+            ?: selectedExportDocumentSignature.takeIf { selectedExportKey == row }
+        if (signature.isNullOrBlank()) return
+        receiptBindings = receiptBindings + (row to key)
+        receiptBindingDocuments = receiptBindingDocuments + (row to signature)
+    }
+
     private fun showImportProgress(value: String) {
         foregroundProgress = value
-        selectedExportKey?.let { row -> MetaReadyPickup.receiptKey(web)?.let { key ->
-            if (receiptBindings[row] != key) receiptBindings = receiptBindings + (row to key)
+        selectedExportKey?.let { row -> MetaReadyPickup.verifiedReceiptKey(web)?.let { key ->
+            if (receiptBindings[row] != key) bindReceipt(row, key)
         } }
     }
 
@@ -733,7 +1002,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     main.removeCallbacks(loadDeadline)
                     pageLoad = PageLoad.Ready
                     onPageReady()
-                    if (observer != "true") notice = "Mux couldn’t watch this page for a download. Choose Ingest for a verified export in the list."
+                    if (observer != "true") notice = "Mux couldn’t watch this page for a download. Choose Import for a verified export in the list."
                 }
             } else {
                 main.postDelayed(checkPage, PROBE_INTERVAL_MS)
@@ -848,7 +1117,7 @@ private fun ProviderBrowserBar(status: String, actions: @Composable () -> Unit) 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            Text(status, Modifier.weight(1f).testTag("provider-export-status"), style = MaterialTheme.typography.bodyMedium,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
             Column(horizontalAlignment = Alignment.End, content = { actions() })
         }

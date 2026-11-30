@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -138,15 +139,16 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: ()
     val provider = AccountExportGuide.forNetwork(network)?.provider ?: networkLabel(network)
     val (title, summary) = accountImportLabels(provider, status, watching, legacy)
     val needsAttention = status?.needsAttention == true || owner.attention?.fix == "account_export"
-    AccountImportEntry(title, summary, needsAttention, icon = { NetworkIcon(network, 20) }, onOpen = onOpen)
+    AccountImportEntry(title, summary, needsAttention,
+        modifier = Modifier.testTag("account-provider-import-${owner.id}"), icon = { NetworkIcon(network, 20) }, onOpen = onOpen)
 }
 
 @Composable
 internal fun AccountImportEntry(
-    title: String, summary: String?, needsAttention: Boolean = false,
+    title: String, summary: String?, needsAttention: Boolean = false, modifier: Modifier = Modifier,
     icon: @Composable () -> Unit, onOpen: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 6.dp),
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         icon()
         Column(Modifier.weight(1f).padding(start = 14.dp)) {

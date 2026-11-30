@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+
+	"github.com/rs/zerolog"
 )
 
 const (
@@ -86,7 +88,22 @@ func (s *Store) ApplyReadyMetaArchive(ctx context.Context, owner string, entries
 
 func (s *Store) applyFileImport(ctx context.Context, owner string, entries []DirectoryEntry,
 	history map[string][]LinkedInArchiveEntry, matches map[string]int64, receipt *LinkedInArchiveReceipt,
-	metaReceipt *MetaArchiveReceipt, incremental bool) (FileImportStatus, bool, error) {
+	metaReceipt *MetaArchiveReceipt, incremental bool) (resultStatus FileImportStatus, resultChanged bool, resultErr error) {
+	receiptResult := ""
+	if receipt != nil || metaReceipt != nil {
+		zerolog.Ctx(ctx).Info().Str("stage", "store_start").Int("records", len(entries)).Msg("Provider archive")
+		defer func() {
+			result := "committed"
+			if resultErr != nil {
+				result = "error"
+			}
+			event := zerolog.Ctx(ctx).Info().Str("stage", "store_result").Str("result", result)
+			if receiptResult != "" {
+				event.Str("receipt", receiptResult)
+			}
+			event.Msg("Provider archive")
+		}()
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return FileImportStatus{}, false, err
@@ -131,14 +148,17 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 			}
 			for _, previous := range collection.Parts {
 				if previous.Index != metaReceipt.PartIndex && previous.ImportedAt > 0 && previous.ContentDigest == metaReceipt.ContentDigest {
+					receiptResult = "rejected"
 					return FileImportStatus{}, false, ErrMetaArchiveCollection
 				}
 			}
 			part := collection.Parts[metaReceipt.PartIndex-1]
 			if part.ImportedAt > 0 {
 				if part.ContentDigest != metaReceipt.ContentDigest {
+					receiptResult = "rejected"
 					return FileImportStatus{}, false, ErrMetaArchiveCollection
 				}
+				receiptResult = "duplicate"
 				return status, false, tx.Commit()
 			}
 		} else {
@@ -148,12 +168,14 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 			}
 			if previous.ImportedAt > 0 {
 				if previous.ContentDigest != metaReceipt.ContentDigest {
+					receiptResult = "rejected"
 					return FileImportStatus{}, false, errors.New("The verified provider archive content changed")
 				}
 				status.ExportState, status.ExportIssue, status.ExportDetail, status.ExportArchiveKey = FileExportComplete, "", "", ""
 				if err = writeFileImportStatus(ctx, tx, id, status); err != nil {
 					return FileImportStatus{}, false, err
 				}
+				receiptResult = "duplicate"
 				return status, true, tx.Commit()
 			}
 		}
@@ -178,6 +200,7 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 			return FileImportStatus{}, false, err
 		}
 		if duplicate {
+			receiptResult = "duplicate"
 			// Equal content can give an existing import a newly verified provider key.
 			was := status
 			if receipt.ArchiveKey != "" && !receipt.KeepWaiting && status.ExportState != "" {
@@ -287,6 +310,9 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		return FileImportStatus{}, false, err
 	}
 	s.identityChanged(0)
+	if receipt != nil || metaReceipt != nil {
+		receiptResult = "new"
+	}
 	return status, true, nil
 }
 
