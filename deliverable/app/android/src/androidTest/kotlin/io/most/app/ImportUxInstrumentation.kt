@@ -419,7 +419,19 @@ class ImportUxInstrumentation : Instrumentation() {
         return true
     }
     private fun text(node: AccessibilityNodeInfo) = descendants(node).flatMap { listOfNotNull(it.text?.toString(),it.contentDescription?.toString()) }.joinToString("\n")
-    private fun tag(id: String) = nodes().firstOrNull { it.viewIdResourceName==id||it.viewIdResourceName?.substringAfterLast('/')==id }
+    private fun matchesTag(node: AccessibilityNodeInfo, id: String): Boolean {
+        if(node.viewIdResourceName == id || node.viewIdResourceName?.substringAfterLast('/') == id) return true
+        val key = "androidx.compose.ui.semantics.testTag"
+        if(node.extras.getCharSequence(key)?.toString() == id) return true
+        // Common Compose rows expose the public test-tag extra without Android resource IDs.
+        // Request lazy extra data only when this node advertises the supported key.
+        if(Build.VERSION.SDK_INT >= 26 && key in node.availableExtraData) {
+            node.refreshWithExtraData(key, Bundle())
+            return node.extras.getCharSequence(key)?.toString() == id
+        }
+        return false
+    }
+    private fun tag(id: String) = nodes().firstOrNull { matchesTag(it, id) }
     private fun visibleTag(id: String) = tag(id)?.takeIf(::visible)
     private fun tagText(id: String) = visibleTag(id)?.let(::text).orEmpty()
     private fun paneText() = tagText("provider-export-pane")
