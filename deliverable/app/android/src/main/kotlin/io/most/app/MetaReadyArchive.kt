@@ -345,6 +345,7 @@ internal object MetaReadyPickup {
                                 if (entry.observedFiles?.let { metaArchiveManifest(it, entry.profile) != metaArchiveManifest(files, entry.profile) } == true)
                                     return@withTimeoutOrNull MetaReadyResult.Failure("page")
                                 val key = metaArchiveSelectionKey(entry.profile, entry.evidence.operationKey, UUID.randomUUID().toString())
+                                observeProviderArchive(entry.owner, key, "ready", entry.evidence.requested)
                                 entry.collection = MetaArchiveCollection(key, metaArchiveManifest(files, entry.profile), files)
                                 entry.collection!!.refresh(entry.owner)
                             }
@@ -444,7 +445,10 @@ internal object MetaReadyPickup {
         // A ready card can omit the date range. An additive import preserves
         // earlier relationships until a full snapshot is explicitly verified.
         val failure = importReadyArchive(entry.owner, "", url, cookies, signal.userAgent,
-            incremental = true, onReceipt = { entry.importedReceiptKey = it })
+            incremental = true, onReceipt = {
+                entry.importedReceiptKey = it
+                observeProviderArchive(entry.owner, it, "ready", entry.evidence.requested)
+            })
         if (failure == "unavailable") {
             entry.evidence.key?.let { observeProviderArchive(entry.owner, it, "unavailable", entry.evidence.requested) }
         }

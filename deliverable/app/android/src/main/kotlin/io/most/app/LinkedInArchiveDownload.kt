@@ -23,7 +23,7 @@ internal class ReadyArchiveFailure(val issue: String, val guidance: String? = nu
 internal suspend fun importReadyArchive(
     accountId: String, archiveKey: String, url: URI, cookies: String, userAgent: String,
     keepWaiting: Boolean = false, incremental: Boolean = false,
-    onReceipt: (String) -> Unit = {},
+    onReceipt: suspend (String) -> Unit = {},
 ): String {
     val result = AndroidCore.call("directory.import_ready_archive", buildJsonObject {
         put("account_id", accountId)

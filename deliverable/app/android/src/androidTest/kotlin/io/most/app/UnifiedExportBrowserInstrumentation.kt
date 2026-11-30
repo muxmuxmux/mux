@@ -248,6 +248,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         until { ingestControls().singleOrNull()?.isEnabled == true }
         require(ingestControls().size == 1)
         val rowControl = ingestControls().single()
+        val selectedProviderDate = onMain { (activity as AccountExportBrowserActivity).exportList?.entries?.singleOrNull()?.providerDate }
         if (action == "manual") tapFixture(web, "#download-archive") else tapNative(rowControl)
         if (mode == "spa-password") {
             checkpoint = "password-stays-on-provider"
@@ -269,7 +270,8 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         val before = importedHistory()
         if (guide != AccountExportGuide.LinkedIn) {
             require(before.any { it["part_count"]?.jsonPrimitive?.content == "7" &&
-                it["completed_parts"]?.jsonPrimitive?.content == "7" })
+                it["completed_parts"]?.jsonPrimitive?.content == "7" &&
+                it["requested"]?.jsonPrimitive?.content == selectedProviderDate && !selectedProviderDate.isNullOrBlank() })
             val stats = fixtureStats()
             for (part in 1..7) require(stats.getJSONArray("requests").let { rows ->
                 (0 until rows.length()).map(rows::getJSONObject).any { row ->
