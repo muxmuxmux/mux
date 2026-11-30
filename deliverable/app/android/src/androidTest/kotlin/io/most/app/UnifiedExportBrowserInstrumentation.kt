@@ -93,6 +93,18 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             report.putBoolean("visible_password_guidance", nativeGuidanceText().contains("password", true))
             report.putBoolean("chrome_password_guidance", nativeChromeText().contains("password", true))
             report.putBoolean("account_verified", (activity as? AccountExportBrowserActivity)?.accountVerified == true)
+            val listing = (activity as? AccountExportBrowserActivity)?.exportList
+            report.putString("listing_state", listing?.state?.name)
+            report.putString("listing_issue", listing?.issue)
+            report.putInt("listing_entries", listing?.entries?.size ?: 0)
+            report.putInt("native_ingest_controls", ingestTags().size)
+            runCatching {
+                val image = uiAutomation.takeScreenshot()
+                if (image != null) targetContext.filesDir.resolve("synthetic-export-failure.png").outputStream().use {
+                    image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+
             runCatching { runBlocking { onMain {
                 val current = AccountExportBrowserActivity::class.java.getDeclaredField("exportRun").run {
                     isAccessible = true; get(activity) as? AccountExportRun
