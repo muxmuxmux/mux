@@ -268,4 +268,33 @@ class ProviderExportActionsTest {
             context = context.copy(completedFilesDialogOpen = false)).action!!.enabled)
     }
 
+
+    @Test fun completedDialogHoldsUntilAbsenceAndFreshRootArePositivelyVerified() {
+        for (visibility in listOf(ProviderDialogVisibility.Visible, ProviderDialogVisibility.Unavailable)) {
+            for (signature in listOf("original", "different", null)) {
+                assertEquals(ProviderCompletedDialogDecision.Hold, completedProviderDialogDecision(
+                    visibility, ProviderExportState.Ready, "original", signature))
+            }
+        }
+        for (state in listOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous, null)) {
+            assertEquals(ProviderCompletedDialogDecision.Hold, completedProviderDialogDecision(
+                ProviderDialogVisibility.Absent, state, "original", "original"))
+        }
+        assertEquals(ProviderCompletedDialogDecision.Hold, completedProviderDialogDecision(
+            ProviderDialogVisibility.Absent, ProviderExportState.Ready, null, "original"))
+        assertEquals(ProviderCompletedDialogDecision.Hold, completedProviderDialogDecision(
+            ProviderDialogVisibility.Absent, ProviderExportState.Ready, " ", "original"))
+    }
+
+    @Test fun absentCompletedDialogClosesOnlyForTheExactOriginalRootSignature() {
+        assertEquals(ProviderCompletedDialogDecision.Closed, completedProviderDialogDecision(
+            ProviderDialogVisibility.Absent, ProviderExportState.Ready, "original", "original"))
+        assertEquals(ProviderCompletedDialogDecision.Changed, completedProviderDialogDecision(
+            ProviderDialogVisibility.Absent, ProviderExportState.Ready, "original", "different"))
+        assertEquals(ProviderCompletedDialogDecision.Changed, completedProviderDialogDecision(
+            ProviderDialogVisibility.Absent, ProviderExportState.NoExports, "original", null))
+        assertEquals(ProviderCompletedDialogDecision.Changed, completedProviderDialogDecision(
+            ProviderDialogVisibility.Absent, ProviderExportState.Unavailable, "original", "different"))
+    }
+
 }

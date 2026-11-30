@@ -210,3 +210,24 @@ internal fun providerRequestPresentation(
         ProviderActionRecovery.ScanOfficialExportPage, "Open export page and scan") else null
     return ProviderPresentedAction(ProviderActionKind.RequestNewExport, "Request new export", blocker)
 }
+
+internal enum class ProviderDialogVisibility { Visible, Absent, Unavailable }
+internal enum class ProviderCompletedDialogDecision { Hold, Closed, Changed }
+
+/**
+ * A failed multipart parse does not prove a provider dialog closed. Only a positive absence
+ * probe plus a fresh known root can resolve this gate. The owner preserves the alias on Hold,
+ * restores actions on Closed, and uses changed-context recovery on Changed; history is retained.
+ */
+internal fun completedProviderDialogDecision(
+    dialogVisibility: ProviderDialogVisibility,
+    freshRootState: ProviderExportState?,
+    originalDocumentSignature: String?,
+    currentDocumentSignature: String?,
+): ProviderCompletedDialogDecision {
+    if (dialogVisibility != ProviderDialogVisibility.Absent ||
+        freshRootState == null || freshRootState in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous) ||
+        originalDocumentSignature.isNullOrBlank()) return ProviderCompletedDialogDecision.Hold
+    return if (currentDocumentSignature == originalDocumentSignature) ProviderCompletedDialogDecision.Closed
+        else ProviderCompletedDialogDecision.Changed
+}
