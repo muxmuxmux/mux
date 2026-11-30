@@ -2,6 +2,7 @@ package io.most.app
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.Application
 import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
@@ -47,7 +48,9 @@ import kotlin.coroutines.resume
  */
 class ImportUxInstrumentation : Instrumentation() {
     private lateinit var arguments: Bundle
-    private var activity: Activity? = null
+    @Volatile private var activity: Activity? = null
+    private var mainActivity: Activity? = null
+    private var activityObserver: Application.ActivityLifecycleCallbacks? = null
     private var checkpoint = "synthetic-safety"
     private val provider get() = arguments.getString("provider") ?: "Instagram"
     private val owner get() = when(provider) { "Instagram" -> "fixture-instagram"; "Facebook" -> "fixture-messenger"; "LinkedIn" -> "fixture-linkedin"; else -> error("Unknown synthetic provider") }
@@ -55,7 +58,7 @@ class ImportUxInstrumentation : Instrumentation() {
     private val accountName get() = "Alice $provider Fixture"
     private val scenario get() = arguments.getString("scenario") ?: "ime-signed-out"
     private val scenarios = setOf("ime-signed-out", "ime-ready-list", "ime-bound-import", "import-reimport",
-        "availability", "login-routing", "short-window-request")
+        "availability", "login-routing", "short-window-request", "accounts-entry")
 
     override fun onCreate(arguments: Bundle?) { this.arguments = arguments ?: Bundle(); start() }
 
@@ -84,6 +87,8 @@ class ImportUxInstrumentation : Instrumentation() {
                     }
                     if (!current.isFinishing) current.finish()
                 }
+                mainActivity?.takeUnless { it.isFinishing }?.finish()
+                activityObserver?.let { (targetContext.applicationContext as Application).unregisterActivityLifecycleCallbacks(it) }
             }
         }
         finish(result, report)
@@ -119,7 +124,7 @@ class ImportUxInstrumentation : Instrumentation() {
         onMain { AndroidCore.ensureStarted(targetContext) }
         require(history().none { it.long("imported_at") > 0L })
         onMain { WebView(targetContext).apply { clearCache(true); destroy() } }
-        activity = startActivitySync(Intent().setClassName(targetContext, "io.most.app.AccountExportBrowserActivity")
+        if (scenario == "accounts-entry") openFromAccounts() else activity = startActivitySync(Intent().setClassName(targetContext, "io.most.app.AccountExportBrowserActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("guide", provider)
             .putExtra("account_id", owner).putExtra("account_name", accountName).putExtra("mode", "Check"))
         val web = onMain { field(requireNotNull(activity), "web") as WebView }
@@ -132,8 +137,61 @@ class ImportUxInstrumentation : Instrumentation() {
             "availability" -> availability()
             "login-routing" -> loginRouting(web)
             "short-window-request" -> shortWindowRequest(web)
+            "accounts-entry" -> {
+                until { visibleAction("Import") != null }
+                imeCycle(web)
+                require(requestAttempts(stats()) == 0 && count(stats(), "attachment") == 0)
+            }
         }
         checkpoint = "verified"
+    }
+
+    private suspend fun openFromAccounts() {
+        checkpoint = "normal-main-more-accounts-entry"
+        val application = targetContext.applicationContext as Application
+        val observer = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(current: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(current: Activity) = Unit
+            override fun onActivityResumed(current: Activity) {
+                if(current.javaClass.name == "io.most.app.AccountExportBrowserActivity") activity = current
+            }
+            override fun onActivityPaused(current: Activity) = Unit
+            override fun onActivityStopped(current: Activity) = Unit
+            override fun onActivitySaveInstanceState(current: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(current: Activity) = Unit
+        }
+        activityObserver = observer
+        onMain { application.registerActivityLifecycleCallbacks(observer) }
+        mainActivity = startActivitySync(Intent().setClassName(targetContext, "io.most.app.MainActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        tapUniqueLabel("More")
+        tapUniqueLabel("Accounts")
+        val exactRow = "account-provider-import-fixture-instagram"
+        // Only scroll the actual Accounts list; never infer the owner from label or row order.
+        repeat(15) {
+            if(visibleTag(exactRow) != null) return@repeat
+            val scroll = nodes().firstOrNull { visible(it) && it.isScrollable }
+            if(scroll != null) scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            delay(200)
+        }
+        tapTag(exactRow)
+        until { activity != null }
+        onMain {
+            val opened = requireNotNull(activity)
+            require(opened.intent.getStringExtra("account_id") == "fixture-instagram")
+            require(opened.intent.getStringExtra("guide") == "Instagram")
+            require(opened.intent.getStringExtra("mode") == "Check")
+        }
+    }
+
+    private suspend fun tapUniqueLabel(label: String) {
+        fun candidates() = nodes().filter { visible(it) && effectivelyEnabled(it) &&
+            (it.text?.toString() == label || it.contentDescription?.toString() == label) }
+            .distinctBy { bounds(it).toShortString() }
+        until { candidates().isNotEmpty() }
+        val matches = candidates()
+        require(matches.size == 1)
+        tap(matches.single())
     }
 
     private suspend fun signedOutIme(web: WebView) {
