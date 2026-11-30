@@ -7,12 +7,14 @@ import (
 	"time"
 )
 
-// HeldCounts counts other people's messages and emails per conversation, after their category's
-// cutoff and within [from, to). Edits, reactions and redactions are not counted.
+// HeldCounts counts other people's messages, emails and qualifying reactions per conversation,
+// after their category's cutoff and within [from, to).
 func (s *Store) HeldCounts(ctx context.Context, from, to, chatStart, emailStart int64) (map[int64]int, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT conversation_id, COUNT(*) FROM most_item
-		WHERE ts >= ? AND ts < ? AND from_me = 0 AND relates_to = '' AND kind IN ('message', 'email')
-		AND ts >= CASE kind WHEN 'email' THEN ? ELSE ? END GROUP BY conversation_id`, from, to, emailStart, chatStart)
+	rows, err := s.DB.QueryContext(ctx, `SELECT activity.conversation_id, COUNT(*) FROM most_item activity
+		WHERE activity.ts >= ? AND activity.ts < ? AND activity.from_me = 0
+		AND ((activity.relates_to = '' AND activity.kind IN ('message', 'email')) OR (`+visibleReactionActivity+`))
+		AND activity.ts >= CASE activity.kind WHEN 'email' THEN ? ELSE ? END
+		GROUP BY activity.conversation_id`, from, to, emailStart, chatStart)
 	if err != nil {
 		return nil, err
 	}

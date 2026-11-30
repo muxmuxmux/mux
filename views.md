@@ -186,6 +186,9 @@ The hub list is the first screen.
   item with the unread count. There is no line listing the row's networks or accounts. While the hub
   is filtered to a network or account, a row's preview, unread count and time come only from that
   network's or account's conversations.
+- A fresh incoming reaction to your message can be that latest activity: the row shows who
+  reacted and the kind of item, for example “Alice liked your photo”. It stays the preview until
+  later activity replaces it or the target or reaction is removed. A draft still takes precedence.
 - When a row's latest item is a call (the phone's call history, or a WhatsApp, Telegram, Messenger
   or other network's call), the preview line starts with the same call mark as the timeline's call
   rows (see [Bubbles](#bubbles)), followed by "Incoming call" or "Outgoing call" with its length

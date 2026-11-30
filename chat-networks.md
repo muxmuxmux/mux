@@ -421,6 +421,13 @@ the portal and drops the live copy), or the catch-up after a reconnect.
   history from before the conversation's oldest message, and less than an hour old.
 - Backward history and anything older than an hour never notify. A message already stored never
   notifies again.
+- A fresh reaction from someone else to the user's own message in a chat counts once as unread
+  activity and can notify through the same chat notification policy. A thumbs-up on a photo reads
+  “liked your photo”; other reactions name the kind of item and may show the emoji. The reaction
+  remains attached to its message in the timeline. Own reactions, backfill, repeated deliveries,
+  replacements of an existing reaction and removals do not add unread activity or notify. Reading
+  the chat clears the reaction activity together with its other unread activity. The notification
+  contains no quoted message text or copy of the photo.
 - Only the user's mute silences a chat: a mute set in `mux`, or the chat's own mute on the network.
   Archiving in `mux` does not silence it, because a new message unarchives the thread (see
   [views.md](views.md#archive)).

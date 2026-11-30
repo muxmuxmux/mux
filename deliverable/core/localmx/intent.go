@@ -75,7 +75,8 @@ func (i *Intent) SendMessage(ctx context.Context, roomID id.RoomID, evtType even
 		}
 	}
 	notify := i.kind == intentGhost && time.Since(time.UnixMilli(evt.Timestamp)) < notifyWindow
-	if _, err := i.c.saveEvent(ctx, evt, notify, true); err != nil {
+	freshReaction := notify && evtType == event.EventReaction && extra != nil && !extra.Timestamp.IsZero()
+	if _, err := i.c.saveEvent(ctx, evt, notify, true, freshReaction); err != nil {
 		return nil, err
 	}
 	return &mautrix.RespSendEvent{EventID: evt.ID}, nil

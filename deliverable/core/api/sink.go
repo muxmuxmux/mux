@@ -80,7 +80,7 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		if allowed && blast != nil && fields["delivery"] == "held" {
 			_ = c.Store.RecordHeldBlastNotice(ctx, it.ID, blast.GroupID)
 		}
-		if blast == nil && (deliver || fields["delivery"] == "held") {
+		if blast == nil && (deliver || fields["delivery"] == "held") && it.Kind != store.KindReactionActivity {
 			if code := c.detectOTP(ctx, it, conv, time.Now()); code != nil {
 				evt["otp"] = code
 			}
@@ -89,9 +89,13 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		if allowed && blast == nil && deliver && it.Kind == "message" {
 			c.notificationReplies(ctx, conv, evt)
 		}
+		if allowed && deliver && it.Kind == store.KindReactionActivity {
+			evt["system_replies"] = c.replySettings(ctx).System
+			evt["reply_note"] = c.replyNote(conv)
+		}
 		if allowed && deliver && blast == nil && deliveryErr == nil && membership != nil && decision.ProfileID != "" &&
 			membership.In(conv, decision.ProfileID) &&
-			it.AccountID == conv.AccountID && (it.Kind == "message" || it.Kind == "email" || it.Kind == "github") {
+			it.AccountID == conv.AccountID && (it.Kind == "message" || it.Kind == "email" || it.Kind == "github" || it.Kind == store.KindReactionActivity) {
 			c.projectNotificationConversationAvatar(ctx, conv)
 		}
 	}

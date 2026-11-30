@@ -316,7 +316,7 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 		recent := time.Since(time.UnixMilli(evt.Timestamp)) < notifyWindow
 		notify := unread && isNew && recent
 		bumpUnread := unread && isNew && (req.Forward || recent)
-		if _, err := c.saveEvent(ctx, evt, notify, bumpUnread); err != nil {
+		if _, err := c.saveEvent(ctx, evt, notify, bumpUnread, false); err != nil {
 			return nil, err
 		}
 	}
@@ -442,7 +442,7 @@ func (c *Connector) ensureIdentity(ctx context.Context, userID networkid.UserID)
 }
 
 // saveEvent stores one timeline event as an item. It reports whether the item is new.
-func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bumpUnread bool) (bool, error) {
+func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bumpUnread, freshReaction bool) (bool, error) {
 	raw, err := json.Marshal(&evt.Content)
 	if err != nil {
 		return false, fmt.Errorf("marshal content: %w", err)
@@ -479,8 +479,11 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 		it.BlobRef = hash
 	}
 	var inserted bool
+	var reactionLine string
 	if quietHistory, _ := ctx.Value(olderHistoryKey{}).(bool); quietHistory {
 		inserted, err = c.Store.InsertHistoricalItem(ctx, it)
+	} else if freshReaction && mapped.RelationType == "reaction" {
+		inserted, reactionLine, err = c.Store.InsertLiveReaction(ctx, it)
 	} else {
 		inserted, err = c.Store.InsertItem(ctx, it, bumpUnread && mapped.RelationType == "")
 	}
@@ -489,6 +492,16 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 	}
 	if mapped.RelationType != "" {
 		c.Sink.ItemChanged(ctx, convID, mapped.RelatesTo)
+		if reactionLine != "" {
+			if full, err := c.Store.GetItem(ctx, it.ID); err == nil && full != nil {
+				it = full
+			}
+			// The alert carries the actor and item kind only. It never carries the target's
+			// message content or attachments.
+			notice := *it
+			notice.Summary, notice.Payload, notice.BlobRef = reactionLine, json.RawMessage("{}"), ""
+			c.announce(ctx, &notice, notify)
+		}
 		return true, nil
 	}
 	if it.Redacted {
