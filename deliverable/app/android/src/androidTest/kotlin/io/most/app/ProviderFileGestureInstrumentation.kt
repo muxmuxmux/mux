@@ -177,21 +177,22 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
                 run().status.contains("file 1", true) && run().status.contains("Download", true) }
         }
         require(SystemClock.elapsedRealtime() - start < 12_000L)
-        val before = collections().single()
-        require(before.int("part_count") == 7 && before.int("completed_parts") == 0 && before.long("imported_at") == 0L)
+        val beforeKey = onMain { requireNotNull(pending(web).collection).key }
+        require(onMain { pending(web).collection?.page?.parts?.size == 7 && pending(web).collection?.completed?.isEmpty() == true })
+        require(collections().isEmpty())
         require(count(stats(), "range") == 0)
         require(onMain { pending(web).selectedPart == 1 && pending(web).uncertainPart == 1 })
         checkpoint = "different-file-denied-before-handoff"
         tap(web, "#files li:nth-child(2) button")
         delay(500)
         require(count(stats(), "selection", 2) == 0 && count(stats(), "range", 2) == 0)
-        require(collections().single().int("completed_parts") == 0)
+        require(collections().isEmpty())
         if (action == "timeout") {
             checkpoint = "timeout-keeps-exact-file-guidance"
             delay(21_000)
             require(onMain { run().phase == ExportRunPhase.AwaitDownload &&
                 run().status.contains("file 1", true) && run().status.contains("Download", true) })
-            require(collections().single().int("completed_parts") == 0)
+            require(collections().isEmpty())
             require(count(stats(), "range") == 0 && count(stats(), "create") == 0)
             checkpoint = "timeout-verified"
             return
@@ -199,7 +200,7 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
         checkpoint = "native-same-file-one-receipt"
         tap(web, "#files li:nth-child(1) button")
         if (action in setOf("native-close", "native-background")) {
-            verifyDispatchedReadAfterLifecycle(before.string("key"))
+            verifyDispatchedReadAfterLifecycle(beforeKey)
             return
         }
         until { collections().singleOrNull()?.int("completed_parts") == 1 }
