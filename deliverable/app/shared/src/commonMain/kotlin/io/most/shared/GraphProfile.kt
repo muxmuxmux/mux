@@ -94,7 +94,7 @@ data class GraphStory(
 )
 
 @Serializable
-data class GraphStoryPreview(val key: String = "", val kind: String = "", val text: String = "") {
+data class GraphStoryPreview(val key: String = "", val kind: String = "", val text: String = "", val ts: Long = 0) {
     fun label(): String = text.trim().ifBlank {
         when (kind) {
             "image" -> "Photo story"
@@ -126,8 +126,14 @@ suspend fun Api.graphStoryViewed(personId: Long, key: String, profileId: String?
 internal fun firstNewStory(stories: List<GraphStory>): Int = stories.indexOfFirst { !it.viewed }.coerceAtLeast(0)
 
 internal fun storyStripPeople(
-    people: List<GraphStoryPerson>, unfiltered: Boolean, searching: Boolean, selecting: Boolean,
-): List<GraphStoryPerson> = if (unfiltered && !searching && !selecting) people else emptyList()
+    people: List<GraphStoryPerson>, now: Long, unfiltered: Boolean, searching: Boolean, selecting: Boolean,
+): List<GraphStoryPerson> {
+    if (!unfiltered || searching || selecting) return emptyList()
+    val cutoff = now - 24 * 60 * 60 * 1000L
+    return people.filter { it.preview.ts > 0 && it.preview.ts > cutoff }.map {
+        if (it.unseenTs > cutoff) it else it.copy(unseenTs = 0)
+    }
+}
 
 internal fun unpinnedStoryPeople(people: List<GraphStoryPerson>, pinnedPersonIds: Set<Long>): List<GraphStoryPerson> =
     people.filter { it.person.id !in pinnedPersonIds }

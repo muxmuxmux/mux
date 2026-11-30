@@ -65,6 +65,7 @@ type StoryPreview struct {
 	Key  string `json:"key"`
 	Kind string `json:"kind"`
 	Text string `json:"text,omitempty"`
+	TS   int64  `json:"ts"`
 }
 
 // StoryPerson is a person's active sources and the newest story still unseen on this device.
@@ -73,7 +74,6 @@ type StoryPerson struct {
 	Networks []string     `json:"networks"`
 	UnseenTS int64        `json:"unseen_ts"`
 	Preview  StoryPreview `json:"preview"`
-	latestTS int64
 }
 
 // TelegramStoryIn is one fetched story, its media already in the blob store.
@@ -378,8 +378,7 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 				preview = s
 			}
 		}
-		row.Preview = StoryPreview{Key: preview.Key, Kind: preview.Kind, Text: preview.Text}
-		row.latestTS = preview.TS
+		row.Preview = StoryPreview{Key: preview.Key, Kind: preview.Kind, Text: preview.Text, TS: preview.TS}
 		for network := range networks {
 			row.Networks = append(row.Networks, network)
 		}
@@ -387,10 +386,10 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		out = append(out, row)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].latestTS == out[j].latestTS {
+		if out[i].Preview.TS == out[j].Preview.TS {
 			return out[i].Person.ID < out[j].Person.ID
 		}
-		return out[i].latestTS > out[j].latestTS
+		return out[i].Preview.TS > out[j].Preview.TS
 	})
 	return out, nil
 }
@@ -570,7 +569,9 @@ func (g *Graph) telegramStories(ctx context.Context, anchors []string, accounts 
 			Stub    bool   `json:"stub"`
 		}
 		_ = json.Unmarshal([]byte(raw), &r)
-		r.Expire = storyDisplayExpiry(r.Date, r.Expire)
+		if r.Expire <= 0 {
+			r.Expire = r.Date + storyWindow.Milliseconds()
+		}
 		if r.Expire <= nowMS || r.Date > nowMS {
 			continue
 		}
@@ -588,15 +589,6 @@ func (g *Graph) telegramStories(ctx context.Context, anchors []string, accounts 
 		out = append(out, s)
 	}
 	return out, rows.Err()
-}
-
-// A provider can end a story sooner than its local display window.
-func storyDisplayExpiry(posted, providerExpiry int64) int64 {
-	expires := posted + storyWindow.Milliseconds()
-	if providerExpiry > 0 {
-		return min(expires, providerExpiry)
-	}
-	return expires
 }
 
 // SeenTarget is what the API needs to send one seen receipt.
@@ -666,8 +658,10 @@ func (g *Graph) SeenTargetInAccounts(ctx context.Context, key string, accounts m
 		Stub       bool   `json:"stub"`
 	}
 	_ = json.Unmarshal([]byte(raw), &r)
-	now := g.now().UnixMilli()
-	if r.Date > now || storyDisplayExpiry(r.Date, r.Expire) <= now || (accounts != nil && !accounts[r.Account]) {
+	if r.Expire <= 0 {
+		r.Expire = r.Date + storyWindow.Milliseconds()
+	}
+	if r.Expire <= g.now().UnixMilli() || (accounts != nil && !accounts[r.Account]) {
 		return nil, errUnknown("story", "")
 	}
 	t := &SeenTarget{Network: "telegram", AccountID: r.Account, StoryID: r.StoryID, Stub: r.Stub}

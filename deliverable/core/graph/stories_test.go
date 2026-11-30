@@ -197,30 +197,36 @@ func TestStoryPeopleOrderUsesNewestActivePostAfterViewing(t *testing.T) {
 	}
 }
 
-func TestTelegramStoriesExpireAtEarlierOfProviderOrOneDay(t *testing.T) {
+func TestTelegramStoriesFollowProviderExpiryBeyondOneDay(t *testing.T) {
 	f := newFixture(t)
 	person := f.person("Alice", "engaged", "telegram/42")
 	f.on()
-	posted := f.now.Add(-24*time.Hour + time.Millisecond).UnixMilli()
-	beforeExpiry := f.now.UnixMilli()
+	posted := f.now.Add(-25 * time.Hour).UnixMilli()
+	longExpiry := posted + (48 * time.Hour).Milliseconds()
+	shortExpiry := f.now.UnixMilli() + 1
 	if _, err := f.g.IngestTelegramStories(f.ctx, "telegram:fixture", []TelegramStoryIn{
-		{UserID: 42, StoryID: 1, Date: posted, Expire: f.now.Add(time.Hour).UnixMilli(), Caption: "Longer provider window"},
-		{UserID: 42, StoryID: 2, Date: f.now.Add(-time.Hour).UnixMilli(), Expire: beforeExpiry + 1, Caption: "Earlier provider expiry"},
+		{UserID: 42, AccessHash: 7, StoryID: 1, Date: posted, Expire: longExpiry, Caption: "Longer provider window"},
+		{UserID: 42, AccessHash: 7, StoryID: 2, Date: f.now.Add(-time.Hour).UnixMilli(), Expire: shortExpiry, Caption: "Earlier provider expiry"},
 	}, true); err != nil {
 		t.Fatal(err)
 	}
 	stories, err := f.g.PersonStories(f.ctx, person)
-	if err != nil || len(stories) != 2 || stories[0].Expire != beforeExpiry+1 || stories[1].Expire != beforeExpiry+1 {
-		t.Fatalf("incorrect expiry just inside either window: %+v %v", stories, err)
+	if err != nil || len(stories) != 2 || stories[0].Expire != longExpiry || stories[1].Expire != shortExpiry {
+		t.Fatalf("the viewer did not preserve both provider expiries: %+v %v", stories, err)
 	}
 	f.now = f.now.Add(time.Millisecond)
-	if rings, err := f.g.StoryPeople(f.ctx); err != nil || len(rings) != 0 {
-		t.Fatalf("expired statuses remained in the strip: %+v %v", rings, err)
+	if rings, err := f.g.StoryPeople(f.ctx); err != nil || len(rings) != 1 || rings[0].Preview.TS != posted {
+		t.Fatalf("the active story preview lost its publication time: %+v %v", rings, err)
 	}
-	for _, story := range stories {
-		if _, err := f.g.SeenTargetOf(f.ctx, story.Key); err == nil {
-			t.Fatal("expired story still has a receipt target")
-		}
+	if _, err := f.g.SeenTargetOf(f.ctx, stories[0].Key); err != nil {
+		t.Fatalf("the longer story lost its receipt target before provider expiry: %v", err)
+	}
+	if _, err := f.g.SeenTargetOf(f.ctx, stories[1].Key); err == nil {
+		t.Fatal("the shorter story still has a receipt target after provider expiry")
+	}
+	f.now = time.UnixMilli(longExpiry)
+	if active, err := f.g.PersonStories(f.ctx, person); err != nil || len(active) != 0 {
+		t.Fatalf("a story remained in the viewer after provider expiry: %+v %v", active, err)
 	}
 }
 

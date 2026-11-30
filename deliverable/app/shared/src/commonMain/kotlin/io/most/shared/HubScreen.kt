@@ -299,7 +299,7 @@ fun HubScreen(
     val rail = chrome.rail
     val searchPinned = session.searching || filter != HubFilter()
     val storyPeople = LocalGraph.current?.storyPeople.orEmpty()
-    val stripStories = storyStripPeople(storyPeople, channel == null && filter == HubFilter(),
+    val stripStories = storyStripPeople(storyPeople, MinuteClock.now, channel == null && filter == HubFilter(),
         session.searching, selection.active)
     var storyViewer by remember(profileId) { mutableStateOf<Pair<GraphStoryPerson, String?>?>(null) }
     storyViewer?.let { (entry, storyKey) ->
