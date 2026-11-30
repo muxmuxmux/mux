@@ -7,7 +7,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -138,9 +141,6 @@ sealed interface Screen {
     /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
     @Serializable
     data class Connect(val sharePersonId: Long? = null) : Screen
-    /** A one-time code's source view (views.md "One-time codes", Why?), with Not a code open when asked. */
-    @Serializable
-    data class CodeSource(val itemId: Long, val notACode: Boolean = false) : Screen
 }
 
 /** The app root: a back stack of screens over the hub (views.md "Opening screens"). */
@@ -192,6 +192,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         GPhotosHook.showOnMap = { photo -> AppNavigation.request(NavRequest.PhotoMap(photo.city)) }
         onDispose { GPhotosHook.showOnMap = null }
     }
+    var correctionItemId by remember { mutableStateOf<Long?>(null) }
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(profiles.loaded) {
         AppNavigation.requests.collect { r ->
@@ -204,7 +205,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 }
                 profiles.select(r.profileId)
             }
-            applyNavRequest(stack, r, onHubRail = ::selectHubRail)
+            applyNavRequest(stack, r, onCodeCorrection = { correctionItemId = it }, onHubRail = ::selectHubRail)
             if (r is NavRequest.Hub) profiles.select(r.profileId)
             // A request's notification: the hub on the Requests filter (requests.md "Notifications").
             if (r is NavRequest.Requests) hubChrome.pick(RequestsChannel)
@@ -443,15 +444,13 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
                 Screen.Licences -> OpenSourceLicencesScreen(onBack = { pop() }, onOpen = { push(Screen.LicenceText(it)) })
                 is Screen.LicenceText -> LicenceTextScreen(s.component, onBack = { pop() })
-                is Screen.CodeSource -> CodeSourceScreen(api, s.itemId, s.notACode, onBack = { pop() },
-                    onOpenChat = { id, title -> push(Screen.Channel(id, title)) })
             } }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 // Back pops; the screens slide, and the hub stays alive under the others.
                 NavHost(stack) { render(it) }
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
-                OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) },
-                    onWhy = { push(Screen.CodeSource(it)) })
+                OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) })
+                correctionItemId?.let { OneTimeCodeCorrectionDialog(api, it, onDismiss = { correctionItemId = null }) }
                 // LocalSend's Accept prompt, PIN prompt and share sheet, above every screen (localsend.md).
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
             }

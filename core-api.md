@@ -126,8 +126,9 @@ It also offers the actions the hub, person view and merge screens need:
   accepts no rows and advances no cursor. The channel offers an external compose link.
 - one-time codes (see [views.md](views.md#one-time-codes)): an incoming message's code rides on
   its `item.added` event as `otp`, with its score and why line; `otp.explain` gives an item's code,
-  its why line, the text that was read and the rule choices for the source view; `otp.rules`,
-  `otp.rule_add` and `otp.rule_delete` list, add and delete the **Not a code** rules; `otp.recent`
+  its why line, the text that was read and the rule choices. The **Not a code** notification
+  action uses the rule choices and any matching rule. `otp.rules`, `otp.rule_add` and
+  `otp.rule_delete` list, add and delete the rules; `otp.recent`
   lists the recent detections
 - deleted messages (see [views.md](views.md#message-actions)): `settings.set_privacy` sets
   `keep_deleted_messages`. Timeline tombstones can indicate that kept content is available.

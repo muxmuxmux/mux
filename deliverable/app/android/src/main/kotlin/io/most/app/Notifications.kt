@@ -786,9 +786,8 @@ object Notifications {
         // A place in Settings by its route key, e.g. "settings:codes" (SettingsRoutes.kt).
         else if (intent.getStringExtra(EXTRA_SCREEN)?.startsWith("settings:") == true)
             io.most.shared.NavRequest.Settings(intent.getStringExtra(EXTRA_SCREEN)!!.removePrefix("settings:"))
-        else if ((intent.getStringExtra(EXTRA_SCREEN) == "otp" || intent.getStringExtra(EXTRA_SCREEN) == "otp_not") &&
-            intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0) != 0L)
-            io.most.shared.NavRequest.CodeSource(intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0), intent.getStringExtra(EXTRA_SCREEN) == "otp_not")
+        else if (intent.getStringExtra(EXTRA_SCREEN) == "otp" || intent.getStringExtra(EXTRA_SCREEN) == "otp_not")
+            io.most.shared.codeNotificationRequest(intent.getStringExtra(EXTRA_SCREEN), intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0))
         else io.most.shared.notificationRequest(
         intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
     )

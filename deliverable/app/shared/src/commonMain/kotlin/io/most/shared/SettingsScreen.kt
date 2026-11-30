@@ -291,7 +291,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 }
                 SettingsSection.Notifications -> NotificationsPage(api, nav)
                 // One-time codes (views.md "One-time codes").
-                SettingsSection.Codes -> OneTimeCodesPage(api) { nav.open(Screen.CodeSource(it)) }
+                SettingsSection.Codes -> OneTimeCodesPage(api)
                 SettingsSection.Messaging -> MessagingPage(api, nav)
                 SettingsSection.Replies -> SuggestedRepliesPage(api)
                 SettingsSection.Contacts -> PeopleAndContactsPage(api, nav)
