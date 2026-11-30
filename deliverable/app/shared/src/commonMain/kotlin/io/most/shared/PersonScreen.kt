@@ -233,6 +233,8 @@ fun PersonScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val blocking = remember(api, scope, personId, profileId) { ChatBlockingActions(api, scope) }
+    blocking.Dialog()
     val listState = rememberLazyListState()
     // The rows' keys, so jumps find a row by key, never by counting positions.
     val rowKeys = remember { RowKeys() }
@@ -485,6 +487,9 @@ fun PersonScreen(
                         DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (p.pinned) "Unpin" else "Pin") }, onClick = {
                             dismiss(); act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) }
                         })
+                        blocking.PersonItem(p, p.channels.filter {
+                            (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
+                        }, dismiss)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
                     })
                 }

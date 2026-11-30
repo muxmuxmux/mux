@@ -67,6 +67,7 @@ suspend fun Api.forward(nativeId: String, toConversationId: Long) {
 class ChatActions internal constructor(private val api: Api, private val scope: CoroutineScope, private val onDeleted: (Long) -> Unit) {
     var error by mutableStateOf<String?>(null)
         internal set
+    private val blocking = ChatBlockingActions(api, scope)
     private var deleting by mutableStateOf<Pair<Long, String>?>(null)
     private var incognitoChoice by mutableStateOf<IncognitoChatChoice?>(null)
     // The inbox and search keep their existing results when the user changes this preference.
@@ -147,10 +148,12 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
         }
         DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
             onClick = { dismiss(); deleting = conv.id to conv.title })
+        blocking.ChannelItem(conv, features, dismiss)
     }
 
     @Composable
     fun Dialogs() {
+        blocking.Dialog()
         val profileId = LocalProfiles.current?.scopeId
         incognitoChoice?.let { choice ->
             if (choice.profileId == profileId) {
