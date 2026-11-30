@@ -323,6 +323,19 @@ class ImportUxInstrumentation : Instrumentation() {
         val early = stats()
         require(listOf("attachment", "range", "range-start", "selection", "file-selection").all { count(early, it) == count(before, it) })
         require(requestAttempts(early) == 0)
+        checkpoint = "facebook-missing-file-control-is-not-dialog-closure"
+        tapFixture(web, "#fixture-hide-file")
+        until { evaluate(web, "document.querySelector('#files').style.display!=='none'&&document.querySelector('#fixture-file').style.display==='none'") == "true" }
+        delay(2_200) // More than two foreground polling intervals; the dialog remains visible.
+        val facebook = io.most.shared.AccountExportGuide.Facebook
+        require(decodeMetaArchiveParts(web.evaluateProviderPage(MetaArchiveParts.snapshotScript(exportPolicy(facebook), accountName)), facebook, accountName) == null)
+        require(completedImportActionState())
+        require(visibleTag("provider-export-request")?.let(::effectivelyEnabled) == false)
+        require(history() == expectedHistory)
+        val hidden = stats()
+        require(listOf("attachment", "range", "range-start", "selection", "file-selection").all { count(hidden, it) == count(before, it) })
+        require(requestAttempts(hidden) == 0)
+        checkpoint = "facebook-positive-provider-close-then-scan"
         tapFixture(web, "#fixture-close")
         until { evaluate(web, "document.querySelector('#files').style.display==='none'") == "true" }
         tapTag("provider-export-refresh")
@@ -587,7 +600,7 @@ class ImportUxInstrumentation : Instrumentation() {
         };waitForIdleSync()
     }
     private suspend fun tapFixture(web: WebView,selector: String) {
-        require(selector in setOf("#fixture-input","#fixture-login","#fixture-close"))
+        require(selector in setOf("#fixture-input","#fixture-login","#fixture-close","#fixture-hide-file"))
         val point=JSONArray(kotlinx.serialization.json.Json.parseToJsonElement(evaluate(web,"""(function(){var e=document.querySelector(${JsonPrimitive(selector)});if(!e)return null;e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();return JSON.stringify([r.left+r.width/2,r.top+r.height/2]);})()""")).jsonPrimitive.content)
         val xy=onMain { val p=IntArray(2);web.getLocationOnScreen(p);@Suppress("DEPRECATION") val scale=web.scale;floatArrayOf(p[0]+point.getDouble(0).toFloat()*scale,p[1]+point.getDouble(1).toFloat()*scale) }
         pointer(xy[0],xy[1])
