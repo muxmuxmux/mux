@@ -224,6 +224,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                     if (pageLoad == PageLoad.Failed) return
+                    if (guide != AccountExportGuide.LinkedIn && !MetaReadyPickup.hasBoundPickup(view)) receiptBindings = emptyMap()
                     if (policy.allows(url)) beginLoad() else failLoad("This provider page needs to open in your browser.")
                 }
 
@@ -530,6 +531,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         val files = if (retainedFilesView && guide != AccountExportGuide.LinkedIn)
                                             decodeMetaArchiveParts(web.evaluateProviderPage(MetaArchiveParts.snapshotScript(policy, accountName)), guide, accountName) else null
                                         if (files == null) {
+                                            if (guide != AccountExportGuide.LinkedIn && listing.entries.any { it.state == ProviderExportState.Processing })
+                                                receiptBindings = emptyMap()
                                             exportList = listing
                                             if (listing.state !in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) retainedFilesView = false
                                         }
