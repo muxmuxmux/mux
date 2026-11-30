@@ -1,0 +1,212 @@
+package portablebackup
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"iter"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"most/core/store"
+)
+
+// CurrentArchivePreview counts the exact projection that can enter a running library.
+type CurrentArchivePreview struct {
+	ProfileID     string           `json:"profile_id,omitempty"`
+	ProfileName   string           `json:"profile_name,omitempty"`
+	Contacts      int64            `json:"contacts"`
+	Conversations int64            `json:"conversations"`
+	Items         int64            `json:"items"`
+	Attachments   int64            `json:"attachments"`
+	Unavailable   int64            `json:"unavailable_attachments"`
+	GraphRows     int64            `json:"graph_rows"`
+	Unsupported   map[string]int64 `json:"unsupported"`
+}
+
+// WithCurrentArchive reads a retained review and binds all iterators to its checked database.
+// Neither preview nor apply opens the original archive or writes a second database.
+func WithCurrentArchive(ctx context.Context, parent, token string, expected UnifiedInputReceipt,
+	selection UnifiedSelection, use func(CurrentArchivePreview, store.CurrentArchiveImport) error,
+) error {
+	stage, original, err := openUnifiedReview(ctx, parent, token, expected)
+	if err != nil {
+		return err
+	}
+	if validateSelection(*original.Unified, selection) != nil || len(selection.Categories) == 0 || selection.Networks != nil {
+		return errInvalid
+	}
+	for _, category := range selection.Categories {
+		if category != "contacts" && category != "history" && category != "graph" {
+			return errInvalid
+		}
+	}
+	db, err := openUnified(filepath.Join(stage, unifiedDB), true)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	files := make(map[string]bool, len(original.Files))
+	archive := store.CurrentArchiveImport{}
+	for _, file := range original.Files {
+		files[file.Name] = true
+		if file.Name == unifiedDB {
+			archive.ID = file.SHA256
+		}
+	}
+	archive.OpenBlob = func(hash string) (io.ReadCloser, error) {
+		if !isDigest(hash) {
+			return nil, errInvalid
+		}
+		name := "blobs/" + hash[:2] + "/" + hash
+		if !files[name] {
+			return nil, errInvalid
+		}
+		return root.Open(name)
+	}
+	preview := CurrentArchivePreview{Unsupported: map[string]int64{}}
+	for _, row := range original.Unified.Coverage {
+		if row.Category == "graph" {
+			if includes(selection.Categories, "graph") {
+				preview.GraphRows += row.Rows
+			}
+		} else if row.Category != "contacts" && row.Category != "history" {
+			preview.Unsupported[row.Category] += row.Rows
+		} else if row.CarriedRows > 0 {
+			preview.Unsupported["carried"] += row.CarriedRows
+		}
+	}
+	if includes(selection.Categories, "contacts") {
+		if err = db.QueryRowContext(ctx, currentArchiveContactsCTE+`SELECT count(DISTINCT contact_id) FROM seats`).Scan(&preview.Contacts); err != nil {
+			return err
+		}
+		archive.Contacts = currentArchiveContacts(ctx, db, original.Unified.Version)
+	}
+	if includes(selection.Categories, "history") {
+		if err = db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM conversations WHERE id>0 AND native_id<>''),
+			count(*), coalesce(sum(m.attachment<>''),0), coalesce(sum(m.attachment_unavailable),0)`+currentArchiveMessagesFrom).
+			Scan(&preview.Conversations, &preview.Items, &preview.Attachments, &preview.Unavailable); err != nil {
+			return err
+		}
+		archive.Conversations = archiveRows(ctx, db, `SELECT id,network,account_id,provider_id,native_id,kind,title
+			FROM conversations WHERE id>0 AND native_id<>'' ORDER BY id`, func(row *sql.Rows, value *store.CurrentArchiveConversation) error {
+			return row.Scan(&value.SourceID, &value.Network, &value.AccountID, &value.ProviderID, &value.NativeID, &value.Kind, &value.Title)
+		})
+		archive.Items = archiveRows(ctx, db, `SELECT m.id,m.conversation_id,m.timestamp,m.native_id,m.kind,coalesce(i.name,''),
+			m.summary,m.relation_type,m.relates_to,m.attachment,m.outgoing,m.retained,m.attachment_unavailable`+currentArchiveMessagesFrom+
+			` ORDER BY m.id`, func(row *sql.Rows, value *store.CurrentArchiveItem) error {
+			return row.Scan(&value.SourceID, &value.ConversationSourceID, &value.Timestamp, &value.NativeID, &value.Kind,
+				&value.SenderName, &value.Summary, &value.RelationType, &value.RelatesTo, &value.Attachment, &value.Outgoing,
+				&value.Retained, &value.AttachmentUnavailable)
+		})
+	}
+	if preview.GraphRows > 0 {
+		archive.Graph = currentArchiveGraph(ctx, db, original.Unified.Version)
+	}
+	return use(preview, archive)
+}
+
+func currentArchiveGraph(ctx context.Context, db *sql.DB, version int) iter.Seq2[store.CurrentArchiveGraphRecord, error] {
+	return func(yield func(store.CurrentArchiveGraphRecord, error) bool) {
+		for _, table := range unifiedSchemaTables(version) {
+			if table.category != "graph" {
+				continue
+			}
+			name, origin, key := table.name, "''", table.key
+			if uncarried, carried := strings.CutPrefix(name, "carried_"); carried {
+				name, origin = uncarried, "archive_id"
+				key = strings.TrimPrefix(key, "archive_id, ")
+			}
+			var fields []string
+			for _, column := range strings.Split(table.columnNames(), ", ") {
+				if column != "archive_id" {
+					fields = append(fields, "'"+column+"'", column)
+				}
+			}
+			query := "SELECT " + origin + ",json_array(" + key + "),json_object(" + strings.Join(fields, ",") + ") FROM " +
+				table.name + " ORDER BY " + table.key
+			if table.name == "graph_entities" {
+				query = `WITH names AS MATERIALIZED (
+					SELECT i.network||'/'||i.native_id AS anchor,max(i.name) AS name
+					FROM identities i WHERE i.name<>'' AND i.native_id<>'' GROUP BY anchor HAVING count(*)=1
+				) SELECT '',json_array(g.id),json_object('network',g.network,'id',g.id,'kind',g.kind,
+					'key',g.key,'label',g.label,'display_name',coalesce(nullif(g.label,''),n.name,''))
+					FROM graph_entities g LEFT JOIN names n ON g.kind='identity' AND n.anchor=g.key ORDER BY g.id`
+			}
+			for value, err := range archiveRows(ctx, db, query, func(row *sql.Rows, value *store.CurrentArchiveGraphRecord) error {
+				value.Table = name
+				return row.Scan(&value.Origin, &value.Key, &value.Data)
+			}) {
+				if !yield(value, err) || err != nil {
+					return
+				}
+			}
+		}
+	}
+}
+
+const currentArchiveMessagesFrom = ` FROM messages m JOIN conversations c ON c.id=m.conversation_id
+	LEFT JOIN identities i ON i.id=m.sender_id WHERE c.id>0 AND c.native_id<>'' AND m.id>0 AND m.native_id<>'' AND m.kind IN ('message','email')`
+
+// A saved merged person keeps its portable grouping. An identity without such a row remains
+// useful as its own contact. The signed-ID ranges cannot collide within one archive.
+const currentArchiveContactsCTE = `WITH seats AS (
+	SELECT i.*,coalesce((SELECT min(p.id) FROM person_identities l JOIN people p ON p.id=l.person_id
+		WHERE l.identity_id=i.id AND p.id>0), -i.id) AS contact_id
+	FROM identities i WHERE i.id>0 AND i.native_id<>''
+) `
+
+func currentArchiveContacts(ctx context.Context, db *sql.DB, version int) iter.Seq2[store.CurrentArchiveContact, error] {
+	fields := `SELECT k.identity_id,k.kind,k.value FROM identity_keys k WHERE k.kind IN ('email','phone','username')`
+	if version >= 4 {
+		fields += ` UNION SELECT i.id,c.value->>'$.kind',c.value->>'$.value' FROM seats i JOIN contact_details c
+			ON c.scope='person:'||i.network||'/'||i.native_id AND json_valid(c.value)
+			UNION SELECT d.identity_id,j.value->>'$.kind',j.value->>'$.value' FROM device_contact_details d,
+			json_each(CASE WHEN json_valid(d.details) THEN d.details ELSE '[]' END) j WHERE j.type='object'`
+	}
+	return archiveRows(ctx, db, currentArchiveContactsCTE+`, all_fields AS (`+fields+`), identity_fields AS (
+		SELECT identity_id,json_group_array(json_object('kind',kind,'value',value) ORDER BY kind,value) AS fields
+		FROM all_fields WHERE length(kind) BETWEEN 1 AND 64 AND length(value) BETWEEN 1 AND 4096 GROUP BY identity_id
+	) SELECT i.contact_id,coalesce(p.name,min(i.name)),json_group_array(json_object('SourceID',i.id,'Network',i.network,
+		'NativeID',i.native_id,'Name',i.name,'Fields',json(coalesce(f.fields,'[]'))) ORDER BY i.id)
+	FROM seats i LEFT JOIN people p ON p.id=i.contact_id LEFT JOIN identity_fields f ON f.identity_id=i.id
+	GROUP BY i.contact_id ORDER BY i.contact_id`, func(row *sql.Rows, value *store.CurrentArchiveContact) error {
+		var identities string
+		if err := row.Scan(&value.SourceID, &value.Name, &identities); err != nil {
+			return err
+		}
+		return json.Unmarshal([]byte(identities), &value.Identities)
+	})
+}
+
+func archiveRows[T any](ctx context.Context, db *sql.DB, query string, scan func(*sql.Rows, *T) error) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		var zero T
+		rows, err := db.QueryContext(ctx, query)
+		if err != nil {
+			yield(zero, err)
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var value T
+			if err := scan(rows, &value); err != nil {
+				yield(zero, err)
+				return
+			}
+			if !yield(value, nil) {
+				return
+			}
+		}
+		if err = rows.Err(); err != nil {
+			yield(zero, err)
+		}
+	}
+}

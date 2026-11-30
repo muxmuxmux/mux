@@ -249,6 +249,10 @@ func endOfStream(r io.Reader) error {
 // The returned name is usable for further validation only, never for live swap
 // until the portable database policy and lifecycle checks have also passed.
 func stageArchive(ctx context.Context, src io.Reader, parent, code string, space int64, scope string) (stage string, m manifest, err error) {
+	return stageArchiveWithManifest(ctx, src, parent, code, space, scope, nil)
+}
+
+func stageArchiveWithManifest(ctx context.Context, src io.Reader, parent, code string, space int64, scope string, report func(manifest) error) (stage string, m manifest, err error) {
 	var plain io.Reader
 	var encodedLimit *io.LimitedReader
 	encrypted := true
@@ -305,6 +309,11 @@ func stageArchive(ctx context.Context, src io.Reader, parent, code string, space
 	}
 	if m.Unified != nil && m.Unified.Encrypted != encrypted {
 		return "", m, errInvalid
+	}
+	if report != nil {
+		if err = report(m); err != nil {
+			return "", m, err
+		}
 	}
 	dir, err := os.MkdirTemp(parent, ".most-restore-")
 	if err != nil {

@@ -25,9 +25,21 @@ The core library exports these functions:
   and the `selectedRows`, `materializedRows`, and `recoveryOnlyRows` totals. When a live
   projection omits a portable field, the original counts toward `recoveryOnlyRows`. Identity
   lookup metadata is outside all three row totals.
+  On Mac, `unified.stage` verifies an input and retains the verified, private snapshot.
+  It takes the same source fields as verify and returns its receipt with a `stageToken`.
+  With progress enabled, a manifest event can report provisional counts as reading continues.
+  The final result confirms them after the payload and coverage have passed validation.
+  `unified.prepare_staged` takes the stage token, exact receipt, and selection.
+  It uses the staged data for preparation without reopening the source archive.
+  Closing the review clears the private snapshot.
   `unified.activate` and `unified.discard` take `parent` and `token`. Activation requires a
   fresh destination and no running Core. `unified.cleanup` takes `parent` and an optional token
   to retain while removing expired stages and interrupted scratch.
+  The Mac host's authenticated socket accepts `desktop.archive.preview` and `desktop.archive.apply`
+  for a private review session, receipt and checked contacts/history selection. The live helper
+  resolves the session and binds it to the named active profile for both calls, then reads the
+  retained checked projection, without opening the source file again. Apply appends archive-owned
+  records in one transaction. The normal Core JSON router exposes only read-only archive methods.
 - `most_backup_call(request_json)` serves the Android host's portable backup flow. The host
   supplies a document descriptor for writing, reopening for verification, or staging an import.
   Legacy Photos staging and all activation run before Core starts. Activation requires a fresh
@@ -69,6 +81,24 @@ folder. Core checks the filename digest, version, bounded size and permitted pre
 before a transaction applies the changes. The result contains `status` (`applied`,
 `unchanged` or `own_device`) and the number of settings `changed`. Changed preferences
 emit `prefs.changed` with `origin: "settings_exchange"` after commit. The host manages folder permissions, reads and writes.
+
+### Import into the current library
+
+The macOS host applies a reviewed portable archive to its running Core. The host validates the
+archive's prepared selection against the original verification receipt before handing Core typed
+contact and history records. An archive content ID and each record's original ID make reapplying
+the same selection safe. A later selection can add missing rows from the same archive.
+
+Contacts keep their source identities and fields as imported evidence. Imported history is
+read-only and can be shown with an existing conversation when its network, source account,
+provider login and native conversation match that destination. Imported contacts and history
+have no delivery routes. The transaction preserves the current library's sessions, queues,
+unread counts and preferences. The review reports unsupported selections before applying.
+
+The current-library reader exposes `archive.current.contacts`, `archive.current.conversations`
+and `archive.current.items` with `profile_id`, `after` and `limit`. Conversation lookup accepts
+an optional live `conversation_id` for exact-scoped matches. Items take an
+`archive_conversation_id`. Read results carry a next cursor when more rows are available.
 
 ### Required queries
 

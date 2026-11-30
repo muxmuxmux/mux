@@ -35,6 +35,8 @@ sealed interface Screen {
     @Serializable
     data object MuxImport : Screen
     @Serializable
+    data class ImportedArchive(val conversationId: Long? = null, val title: String? = null) : Screen
+    @Serializable
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
     @Serializable
     data object TelegramSetup : Screen
@@ -362,7 +364,10 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) })
                 Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
-                Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() })
+                Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() },
+                    onImportedArchive = { push(Screen.ImportedArchive()) })
+                is Screen.ImportedArchive -> CurrentArchiveScreen(api, s.conversationId, s.title, onBack = { pop() },
+                    onOpen = { id, title -> push(Screen.ImportedArchive(id, title)) })
                 is Screen.EmailExportImport -> EmailExportImportScreen(api, s.itemId, onBack = { pop() })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },

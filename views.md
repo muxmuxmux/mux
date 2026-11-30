@@ -2552,9 +2552,10 @@ The groups, in order, and what each page holds:
 
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page) lists saved accounts with
   their status. Account and import rows open their respective views, where the available recovery
-  actions live. **Global settings** opens the shared inbox sync and default history controls. The **Mux** row directly below it opens archive export, backup
-  and the settings Export folder where supported. Its indented **Import from Mux** row opens
-  archive restore and the settings Import folder. Both rows show the white Mux mark on its teal
+  actions live. **Global settings** opens the shared inbox sync and default history controls.
+  The **Mux** row directly below it opens archive export, scheduled backup and the Export folder
+  where supported. Its indented **Import from Mux** row opens archive review. On Mac it also
+  opens the Import folder and recovery code controls. Both rows show the white Mux mark on its teal
   tile in light and dark themes. LinkedIn, Facebook and Instagram each show an indented import
   row under the exact owning account. On Android the first visit opens sign-in in the provider
   browser. The import view shows the last successful import and the provider's dated export

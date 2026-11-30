@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -75,6 +76,51 @@ func TestUnifiedBackupDescriptorReceiptAndStartupGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	prepared := result.(portablebackup.UnifiedRestore)
+	stream, err := os.CreateTemp(t.TempDir(), "archive-progress")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	reviewParent := t.TempDir()
+	result, err = read(backupRequest{Method: "unified.stage", Parent: reviewParent, Code: receipt.RecoveryCode, ProgressFD: int(stream.Fd())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed := result.(portablebackup.UnifiedReview)
+	if reviewed.Bytes != verified.Bytes || reviewed.Digest != verified.Digest ||
+		!reflect.DeepEqual(reviewed.Manifest, verified.Manifest) || reviewed.StageToken == "" {
+		t.Fatal("staged review does not match the verified document")
+	}
+	progress, err := os.ReadFile(stream.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event struct {
+		Event    string
+		Manifest portablebackup.UnifiedManifest
+	}
+	if err = json.Unmarshal(progress, &event); err != nil || event.Event != "manifest" ||
+		!reflect.DeepEqual(event.Manifest, reviewed.Manifest) {
+		t.Fatalf("unexpected manifest event: %v", err)
+	}
+	if err = os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	staged := backupRequest{Method: "unified.prepare_staged", Parent: reviewParent, StageToken: reviewed.StageToken,
+		Digest: reviewed.Digest, Bytes: reviewed.Bytes, Encrypted: &reviewed.Manifest.Encrypted}
+	staged.Bytes--
+	if _, err = runBackup(staged); err == nil {
+		t.Fatal("prepared a mismatched staged receipt")
+	}
+	staged.Bytes++
+	result, err = runBackup(staged)
+	if err != nil {
+		t.Fatalf("prepare reopened the unavailable source or failed: %v", err)
+	}
+	stagedRestore := result.(portablebackup.UnifiedRestore)
+	if !reflect.DeepEqual(stagedRestore.Manifest.Coverage, prepared.Manifest.Coverage) {
+		t.Fatal("staged selection changed verified coverage")
+	}
 	activate := backupRequest{Method: "unified.activate", Parent: target, Token: prepared.Token}
 	if _, err = runBackup(activate); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("startup gate: %v", err)

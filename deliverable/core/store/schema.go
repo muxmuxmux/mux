@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 48
+const schemaVersion = 50
 
 const providerFactRevisionVersion = 47
 
@@ -1082,6 +1082,10 @@ CREATE TABLE IF NOT EXISTS most_group_read_position (
 );
 CREATE INDEX IF NOT EXISTS most_group_read_position_identity_idx ON most_group_read_position(reader_identity_id);
 `,
+	// v49: reviewed, read-only contacts and history in the running library.
+	currentArchiveSchema,
+	// v50: reviewed Graph evidence scoped to its verified archive.
+	currentArchiveGraphSchema,
 }
 
 // curatedSchema holds user-curated state (views.md "Drafts", "Archive", "Reminders and snooze",

@@ -51,14 +51,7 @@ internal class MacSettingsExchange(
     }
 
     private fun pick(direction: ExchangeFolder) {
-        val property = "apple.awt.fileDialogForDirectories"
-        val previous = System.getProperty(property)
-        val chosen = try {
-            System.setProperty(property, "true")
-            chooseMacPath(window, "Choose settings ${direction.name.lowercase()} folder")
-        } finally {
-            if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
-        } ?: return
+        val chosen = chooseMacFolder(window, "Choose settings ${direction.name.lowercase()} folder") ?: return
 
         update(busy = true)
         scope.launch {
@@ -85,6 +78,8 @@ internal class MacSettingsExchange(
         save(direction, null)
         update()
     }
+
+    fun disconnectImport() = clear(ExchangeFolder.Inbox)
 
     private fun save(direction: ExchangeFolder, path: Path?) {
         if (direction == ExchangeFolder.Inbox) inbox = path else outbox = path
@@ -203,6 +198,17 @@ internal class MacSettingsExchange(
 
 private fun isMuxArchiveName(name: String): Boolean =
     name.substringAfterLast('.', "").lowercase() in setOf("age", "most", "mux")
+
+internal fun chooseMacFolder(window: Frame, title: String): Path? {
+    val property = "apple.awt.fileDialogForDirectories"
+    val previous = System.getProperty(property)
+    return try {
+        System.setProperty(property, "true")
+        chooseMacPath(window, title)
+    } finally {
+        if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
+    }
+}
 
 internal fun chooseMacPath(window: Frame, title: String): Path? =
     FileDialog(window, title, FileDialog.LOAD).let { dialog ->

@@ -14,187 +14,285 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.*
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.nio.file.Path
 import java.util.UUID
 
-private const val ArchiveCodeRequired = "Backup recovery code required"
-private const val ArchiveGenericFailure = "The backup operation could not be completed"
+internal const val ArchiveCodeRequired = "Backup recovery code required"
+internal const val ArchiveGenericFailure = "The backup operation could not be completed"
 
-internal class MacArchive(private val executable: Path, private val source: Path) {
-    val id: String = UUID.randomUUID().toString()
+internal class MacArchive(
+    private val executable: Path,
+    private val source: Path,
+    val id: String = UUID.randomUUID().toString(),
+    private val savedRecoveryCode: Boolean = false,
+    val verifiedReview: JsonObject? = null,
+) {
 
-    suspend fun call(method: String, fields: JsonObject = buildJsonObject {}): JsonObject =
-        runInterruptible(Dispatchers.IO) {
-            val request = buildJsonObject {
-                put("method", method)
+    suspend fun call(
+        method: String,
+        fields: JsonObject = buildJsonObject {},
+        manifest: ((JsonObject) -> Unit)? = null,
+    ): JsonObject =
+        macArchiveRequest(executable, listOf("--archive-review", id), buildJsonObject {
+            put("method", method)
+            if (method == "unified.stage" || method == "unified.verify") {
                 put("path", source.toString())
-                fields.forEach { (key, value) -> put(key, value) }
+                if (savedRecoveryCode) put("saved_recovery_code", true)
             }
-            val child = ProcessBuilder(executable.toString(), "--archive", id)
-                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
-            try {
-                child.outputStream.use { it.write(request.toString().encodeToByteArray()) }
-                val reply = child.inputStream.use { it.readNBytes(1024 * 1024) }
-                check(child.waitFor() == 0 && reply.isNotEmpty() && reply.size < 1024 * 1024)
-                Json.parseToJsonElement(reply.decodeToString()).jsonObject
-            } finally {
-                if (child.isAlive) child.destroy()
+            if (manifest != null) put("progress", true)
+            fields.forEach { (key, value) -> put(key, value) }
+        }, manifest)
+}
+
+internal suspend fun macArchiveRequest(
+    executable: Path, args: List<String>, request: JsonObject, manifest: ((JsonObject) -> Unit)? = null,
+): JsonObject =
+    runInterruptible(Dispatchers.IO) {
+        val child = ProcessBuilder(listOf(executable.toString()) + args)
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        try {
+            child.outputStream.use { it.write(request.toString().encodeToByteArray()) }
+            val reply = child.inputStream.buffered().use { input ->
+                var frame = input.archiveFrame()
+                while (manifest != null && frame.text("event") == "manifest") {
+                    manifest(frame.getValue("manifest").jsonObject)
+                    frame = input.archiveFrame()
+                }
+                frame
             }
+            check(child.waitFor() == 0)
+            reply
+        } finally {
+            if (child.isAlive) child.destroy()
         }
+    }
+
+private fun InputStream.archiveFrame(): JsonObject {
+    val frame = ByteArrayOutputStream()
+    while (frame.size() < 1024 * 1024) {
+        val byte = read()
+        if (byte == -1 || byte == '\n'.code) break
+        frame.write(byte)
+    }
+    check(frame.size() in 1 until 1024 * 1024)
+    return Json.parseToJsonElement(frame.toByteArray().decodeToString()).jsonObject
 }
 
 @Composable
-internal fun MacArchiveDialog(archive: MacArchive, onClose: () -> Unit, openLibrary: (String) -> Unit) {
+internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: () -> Unit, onViewImported: () -> Unit) {
     val scope = rememberCoroutineScope()
     var receipt by remember(archive) { mutableStateOf<JsonObject?>(null) }
+    var provisional by remember(archive) { mutableStateOf<JsonObject?>(null) }
+    var preview by remember(archive) { mutableStateOf<JsonObject?>(null) }
+    var applied by remember(archive) { mutableStateOf<JsonObject?>(null) }
     var code by remember(archive) { mutableStateOf("") }
     var needsCode by remember(archive) { mutableStateOf(false) }
-    var busy by remember(archive) { mutableStateOf(false) }
+    var busy by remember(archive) { mutableStateOf(true) }
+    var importing by remember(archive) { mutableStateOf(false) }
     var issue by remember(archive) { mutableStateOf<String?>(null) }
-    var categories by remember(archive) { mutableStateOf(setOf<String>()) }
-    var networks by remember(archive) { mutableStateOf(setOf<String>()) }
-    var prepared by remember(archive) { mutableStateOf<JsonObject?>(null) }
-    var restored by remember(archive) { mutableStateOf(false) }
-    val manifest = receipt?.get("manifest")?.jsonObject
+    val supportedCategories = setOf("contacts", "history", "graph")
+    var categories by remember(archive) { mutableStateOf(supportedCategories) }
+    val manifest = receipt?.get("manifest")?.jsonObject ?: provisional
     val coverage = manifest?.get("coverage")?.jsonArray.orEmpty().map { it.jsonObject }
-    val allCategories = coverage.map { it.text("category") }.distinct()
-    val allNetworks = coverage.map { it.text("network") }.distinct().filter { it != "local" }
-    val hasSelection = coverage.any { it.text("category") in categories &&
-        (it.text("network") == "local" || it.text("network") in networks) }
+    val contacts = preview?.count("contacts") ?: 0L
+    val conversations = preview?.count("conversations") ?: 0L
+    val graphRows = preview?.count("graph_rows") ?: 0L
+    val available = (if (contacts > 0) setOf("contacts") else emptySet()) +
+        (if (conversations > 0) setOf("history") else emptySet()) +
+        (if (graphRows > 0) setOf("graph") else emptySet())
 
-    suspend fun request(method: String, fields: JsonObject = buildJsonObject {}): JsonObject? {
-        busy = true
+    fun fields(verified: JsonObject, selection: Set<String>, profile: String? = null) = buildJsonObject {
+        put("review_id", archive.id)
+        for (key in listOf("stageToken", "bytes", "digest")) put(key, verified.getValue(key))
+        put("encrypted", verified.getValue("manifest").jsonObject.getValue("encrypted"))
+        put("selection", buildJsonObject { put("categories", JsonArray(selection.sorted().map(::JsonPrimitive))) })
+        profile?.let { put("profile_id", it) }
+    }
+
+    suspend fun previewVerified(verified: JsonObject) {
+        preview = null
         issue = null
-        return try {
-            val response = archive.call(method, fields)
-            if (response["ok"]?.jsonPrimitive?.booleanOrNull == true) {
-                response["result"] as? JsonObject ?: buildJsonObject {}
-            } else {
-                val error = response.text("error")
-                if (method == "unified.verify") {
-                    needsCode = error == ArchiveCodeRequired || (needsCode && error == ArchiveGenericFailure)
-                    if (!needsCode) code = ""
-                    issue = when {
-                        error == ArchiveCodeRequired -> null
-                        error == ArchiveGenericFailure && needsCode ->
-                            "Couldn’t unlock this archive. Check the recovery code or try a complete copy."
-                        error == ArchiveGenericFailure ->
-                            "Couldn’t verify this Mux archive. Try a complete copy or make a new backup."
-                        else -> error
-                    }
-                } else issue = error
-                null
-            }
-        } catch (error: kotlinx.coroutines.CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            issue = "The archive operation could not be completed."
-            null
+        busy = true
+        try {
+            preview = client.call("desktop.archive.preview", fields(verified, supportedCategories)).jsonObject
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            issue = error.message ?: "Couldn’t review this archive. Try again."
         } finally {
             busy = false
         }
     }
 
     suspend fun verify() {
-        val review = request("unified.verify", buildJsonObject { if (needsCode && code.isNotEmpty()) put("code", code) }) ?: return
-        receipt = review
-        needsCode = false
-        val rows = review.getValue("manifest").jsonObject["coverage"]?.jsonArray.orEmpty()
-        categories = rows.map { it.jsonObject.text("category") }.toSet()
-        networks = rows.map { it.jsonObject.text("network") }.toSet() - "local"
+        busy = true
+        issue = null
+        provisional = null
+        val reviewed = try {
+            val response = archive.call("unified.stage", buildJsonObject {
+                if (needsCode && code.isNotEmpty()) put("code", code)
+            }) { announced -> scope.launch { if (busy && receipt == null) provisional = announced } }
+            if (response["ok"]?.jsonPrimitive?.booleanOrNull == true) response["result"]?.jsonObject else {
+                val error = response.text("error")
+                needsCode = error == ArchiveCodeRequired || (needsCode && error == ArchiveGenericFailure)
+                if (!needsCode) code = ""
+                issue = when {
+                    error == ArchiveCodeRequired -> null
+                    error == ArchiveGenericFailure && needsCode -> "Couldn’t unlock this archive. Check the recovery code and try again."
+                    error == ArchiveGenericFailure -> "Couldn’t verify this Mux archive. Try a complete copy or make a new backup."
+                    else -> error
+                }
+                null
+            }
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            issue = "The archive could not be read. Try a complete copy."
+            null
+        } finally {
+            busy = false
+            provisional = null
+        }
+        if (reviewed != null) {
+            receipt = reviewed
+            needsCode = false
+            code = ""
+            previewVerified(reviewed)
+        }
+    }
+
+    suspend fun apply() {
+        if (busy) return
+        val verified = receipt ?: return
+        val destination = preview?.text("active_profile")?.takeIf(String::isNotBlank) ?: return
+        val selected = categories intersect available
+        if (selected.isEmpty()) return
+        issue = null
+        busy = true
+        importing = true
+        try {
+            applied = client.call("desktop.archive.apply", fields(verified, selected, destination)).jsonObject
+            try { archive.call("archive.close") } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+            }
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            preview = null
+            issue = error.message ?: "Couldn’t finish importing. Review this archive again."
+        } finally {
+            importing = false
+            busy = false
+        }
     }
 
     fun close() {
         if (busy) return
-        if (restored) onClose()
-        else scope.launch {
-            request("archive.close")
-            onClose()
+        if (applied != null) onClose() else scope.launch {
+            busy = true
+            try { archive.call("archive.close") } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+            } finally {
+                onClose()
+            }
         }
     }
 
-    LaunchedEffect(archive) { verify() }
+    LaunchedEffect(archive) {
+        val reviewed = archive.verifiedReview
+        if (reviewed == null) verify() else {
+            receipt = reviewed
+            previewVerified(reviewed)
+        }
+    }
     AlertDialog(
         onDismissRequest = ::close,
-        title = { Text(if (restored) "Library restored" else "Import mux archive") },
+        title = { Text(if (applied != null) "Archive imported" else "Import Mux archive") },
         text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(when {
+                        importing -> "Importing into your current library…"
+                        receipt != null -> "Counting data for this library…"
+                        provisional != null -> "Checking archive integrity…"
+                        else -> "Reading archive…"
+                    })
+                }
                 issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                val result = applied
+                val review = preview
                 when {
-                    restored -> Text("Your restored data is in a separate library. Sign in there to reconnect accounts.")
-                    prepared != null -> {
-                        Text("${prepared?.text("materializedRows")} records will be restored. " +
-                            "${prepared?.text("recoveryOnlyRows")} records will be kept for recovery.")
-                        Text("Restore into a separate library and keep your current library available.")
+                    result != null -> {
+                        val libraryAdded = listOf("contacts_added", "identities_added", "conversations_added", "items_added").sumOf(result::count)
+                        val graphAdded = result.count("graph_rows_added")
+                        if (libraryAdded + graphAdded == 0L) Text("The selected data is already in this library.")
+                        if (libraryAdded > 0) Text("${result.count("contacts_added")} contacts, ${result.count("conversations_added")} conversations, " +
+                            "and ${result.count("items_added")} messages added.")
+                        if (graphAdded > 0) Text("$graphAdded Graph records added.")
                     }
-                    needsCode -> OutlinedTextField(
+                    review != null -> {
+                        Text("Import into ${review.text("profile_name").ifBlank { "Global" }} in this library.")
+                        BackupSelectionRow("Contacts · $contacts", "contacts" in categories && contacts > 0, !busy && contacts > 0) {
+                            categories = if (it) categories + "contacts" else categories - "contacts"
+                        }
+                        BackupSelectionRow("Message history · $conversations conversations, ${review.count("items")} messages",
+                            "history" in categories && conversations > 0, !busy && conversations > 0) {
+                            categories = if (it) categories + "history" else categories - "history"
+                        }
+                        if (graphRows > 0) {
+                            BackupSelectionRow("Graph · $graphRows records", "graph" in categories, !busy) {
+                                categories = if (it) categories + "graph" else categories - "graph"
+                            }
+                        }
+                        val attached = review.count("attachments")
+                        val missing = review.count("unavailable_attachments")
+                        if ("history" in categories && (attached > 0 || missing > 0)) {
+                            Text(listOfNotNull("$attached saved attachments".takeIf { attached > 0 },
+                                "$missing unavailable originally".takeIf { missing > 0 }).joinToString(" · "))
+                        }
+                        val excluded = review["unsupported"]?.jsonObject.orEmpty().toSortedMap()
+                        if (excluded.isNotEmpty()) {
+                            Text("Stays in the archive", style = MaterialTheme.typography.labelLarge)
+                            excluded.forEach { (category, count) ->
+                                val label = when (category) {
+                                    "carried" -> "Prior restored data"
+                                    "graph" -> "Graph"
+                                    else -> archiveLabel(category)
+                                }
+                                Text("$label · ${count.jsonPrimitive.content} records")
+                            }
+                        }
+                        if (available.isEmpty()) Text("This archive has no importable contacts, message history or Graph data.")
+                    }
+                    needsCode && manifest == null -> OutlinedTextField(
                         value = code, onValueChange = { code = it.take(256) }, enabled = !busy,
                         label = { Text("Recovery code") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )
-                    manifest != null -> {
-                        Text("${manifest.text("createdAt")} · ${receipt?.text("bytes")} bytes")
-                        Text(if (manifest.text("encrypted") == "true") "Encrypted archive" else "Plain archive")
-                        Text("Choose categories")
-                        allCategories.forEach { category ->
-                            ArchiveChoice(category, coverage.filter { it.text("category") == category },
-                                category in categories, !busy) { checked ->
-                                categories = if (checked) categories + category else categories - category
-                            }
-                        }
-                        if (allNetworks.isNotEmpty()) Text("Choose networks")
-                        allNetworks.forEach { network ->
-                            ArchiveChoice(network, coverage.filter { it.text("network") == network },
-                                network in networks, !busy) { checked ->
-                                networks = if (checked) networks + network else networks - network
-                            }
+                    manifest != null && busy -> {
+                        Text(if (receipt == null) "Archive contents · verifying" else "Archive contents")
+                        coverage.groupBy { it.text("category") }.forEach { (name, rows) ->
+                            Text("${archiveLabel(name)} · ${rows.sumOf { it.count("rows") }} records")
                         }
                     }
                 }
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = ::close) { Text(if (restored) "Done" else "Cancel") } },
+        dismissButton = { if (applied == null) TextButton(enabled = !busy, onClick = ::close) { Text("Cancel") } },
         confirmButton = {
             when {
-                restored -> TextButton(onClick = { openLibrary(archive.id); onClose() }) { Text("Open library") }
-                prepared != null -> TextButton(enabled = !busy && (prepared?.text("selectedRows")?.toLongOrNull() ?: 0L) > 0, onClick = {
-                    scope.launch {
-                        val completed = request("unified.activate", buildJsonObject {
-                            put("token", prepared!!.text("token"))
-                        })
-                        if (completed != null) { code = ""; restored = true }
-                    }
-                }) { Text("Restore into separate library") }
-                manifest != null -> TextButton(enabled = !busy && hasSelection, onClick = {
-                    scope.launch {
-                        prepared = request("unified.prepare", buildJsonObject {
-                            val verified = checkNotNull(receipt)
-                            put("bytes", verified.getValue("bytes"))
-                            put("digest", verified.getValue("digest"))
-                            put("encrypted", manifest.getValue("encrypted"))
-                            if (code.isNotEmpty()) put("code", code)
-                            put("selection", buildJsonObject {
-                                put("categories", JsonArray(categories.map(::JsonPrimitive)))
-                                put("networks", JsonArray(networks.map(::JsonPrimitive)))
-                            })
-                        })
-                    }
-                }) { Text("Review restore") }
+                applied != null -> TextButton(onClick = { onClose(); onViewImported() }) { Text("View imported data") }
+                preview != null -> TextButton(enabled = !busy && categories.any { it in available },
+                    onClick = { scope.launch { apply() } }) { Text("Import into current library") }
+                receipt != null && issue != null -> TextButton(enabled = !busy,
+                    onClick = { scope.launch { receipt?.let { previewVerified(it) } } }) { Text("Review again") }
                 needsCode -> TextButton(enabled = !busy && code.isNotBlank(),
-                    onClick = { scope.launch { verify() } }) { Text("Verify") }
+                    onClick = { scope.launch { verify() } }) { Text("Unlock archive") }
                 issue != null -> TextButton(enabled = !busy, onClick = { scope.launch { verify() } }) { Text("Try again") }
             }
         },
     )
 }
 
-@Composable
-private fun ArchiveChoice(
-    name: String, rows: List<JsonObject>, selected: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit,
-) {
-    val count = rows.sumOf { it.text("rows").toLongOrNull() ?: 0L }
-    BackupSelectionRow("${archiveLabel(name)} · $count", selected, enabled, onSelect)
-}
-
 private fun JsonObject.text(key: String): String = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+private fun JsonObject.count(key: String): Long = this[key]?.jsonPrimitive?.longOrNull ?: 0

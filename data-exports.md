@@ -31,16 +31,47 @@ account opens its existing import page. The email's links remain in the original
 **Check status** verifies availability directly with the provider.
 
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
-can save a portable mux archive or manage the device’s settings **Export folder**.
-The indented **Import from Mux** row below **Mux** opens archive review and restore and the
-settings **Import folder**. Scheduled backup is available on the export
-page where the device supports it. A Mac can review an archive while its current library is open.
-Restore creates a separate fresh Mac library, which the user can open from the File menu.
-Android restores during fresh setup. The user selects categories and networks after verification,
-and unlocks an encrypted archive with its recovery code. Existing libraries and accounts keep
-their local data. Review and preparation stay on the device. Archive review distinguishes empty files and incomplete
-headers from unsupported formats. If a file is still syncing, make the complete copy available
-and retry. Mux asks for a recovery code after identifying an encrypted archive header.
+can save or schedule one portable Mux archive where supported. The indented
+**Import from Mux** row below **Mux** opens archive review and restore.
+On Mac, **Import Mux archive** adds selected contacts and message history into the current library.
+Mux shows the archive's provisional categories while it reads the file. After verifying it, the review
+shows the destination profile, exact supported counts, and categories that will stay in the archive.
+Confirm **Import into current library** to apply the selection. The Everything view uses the Global
+profile as the destination. If the active profile changes, review the selection again before importing.
+
+**Imported archive data** on the same page opens saved contacts and read-only conversations in Mux.
+The import preserves source identity, message direction, timestamps and supported message
+attachments. Existing messages, contacts, preferences, and linked accounts stay intact. Reapplying
+the same archive adds only rows that were omitted from the earlier selection. Separate source
+snapshots remain distinguishable. Imported contacts and chats cannot initiate a send. Calendar,
+Photos, preferences and account sessions are outside this Mac import. Keep the original
+archive if it contains data not supported by the current-library import.
+
+Selecting **Graph** adds a profile-scoped archive snapshot for offline reading. Each source
+snapshot retains its own people, relationship evidence and local Graph edits within the
+archive's portable data boundary. The preview reports which Graph coverage is present.
+Existing archives that contain Graph facts remain readable. When an archive lacks a current
+Graph view snapshot, Mux reports that coverage and shows the facts and relationships that
+were recorded. A complete new snapshot includes the source Graph's rendered relationships,
+directory-only people, and isolated people, including contacts on networks that have no
+desktop sign-in. Refer to [Graph](graph.md#archived-graph) for the distinction between
+reading the archive and using a live network.
+
+Android restores during fresh setup. Mux asks for a recovery code after identifying an encrypted
+archive. Empty, incomplete and unsupported files have distinct messages. For a file still syncing,
+make the complete copy available and retry. Review and import stay on the device.
+
+On Mac, **Import from Mux** also watches the selected **Import folder** for complete Mux
+backups. An already configured import folder carries forward when no archive folder was
+chosen. A previously chosen archive folder takes priority. Disconnecting stops archive
+checks and incoming device preferences. **Check folder now** reports progress and the
+result of archive verification. The app checks changed files while it runs, identifies the
+newest backup it can verify, and reports newer empty, incomplete, or locked copies.
+**Save recovery code** and **Change recovery code** show whether a code is saved in Mac
+Keychain or its status is unavailable. The app never displays the saved value. It uses the
+code on that Mac to unlock encrypted backups and leaves the value out of all transfers.
+Verification uses bounded temporary storage. **Review latest backup** opens the checked
+file for selection and confirmation. Folder checks leave the current library unchanged.
 
 Google Photos Takeout remains under its own account.
 
@@ -50,8 +81,10 @@ Choose distinct **Import folder** and **Export folder** directories for each dev
 Set a source device's Export folder as the receiving device's Import folder. Google Drive
 can carry the files when desktop sync or Android's document provider makes those folders
 available. Folder selections, permissions and exchange status stay on each device.
-**Sync settings now** checks both configured directions from either page. Android also checks periodically when its
-job scheduler and a network connection are available.
+The existing device-preference transfer keeps its configured folders and runs independently
+of archive verification. **Check device preferences now** checks both configured directions
+where shown. Android also checks periodically when its job scheduler and a network connection
+are available. On Mac, **Check folder now** on **Import from Mux** checks for full archives.
 
 The exchange transfers network icon colors, the default Calendar view, Hub rail labels and
 Graph's Show me preference. Account identifiers, credentials, device setup, privacy and
@@ -61,9 +94,7 @@ contains an opaque source identifier and revisions for the preferences edited on
 Mux applies each file's accepted changes together, ignores its own files and repeated or
 superseded revisions, and leaves received changes out of its own exports. Edits to different
 preferences can transfer independently. Competing edits to one preference use the revision
-and source identifier to select a consistent value. Unrelated files stay in their folders. The Mac
-settings inbox reports when it finds no settings bundles. If it finds backup archives, use
-**Import mux archive** to select one for manual review.
+and source identifier to select a consistent value. Unrelated files stay in their folders.
 
 ## File imports
 

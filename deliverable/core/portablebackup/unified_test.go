@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -16,6 +17,107 @@ import (
 	"most/core/graph"
 	"most/core/store"
 )
+
+func TestVerifiedArchiveProjectsPortableGraphWithoutConnectorData(t *testing.T) {
+	ctx := t.Context()
+	live, scratch, reviewDir := t.TempDir(), t.TempDir(), t.TempDir()
+	main, err := sql.Open("sqlite3", filepath.Join(live, "most.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer main.Close()
+	if err = store.New(main).Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	g, err := graph.New(live, main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	graphDB, err := sql.Open("sqlite3", filepath.Join(live, "graph.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer graphDB.Close()
+	if _, err = graphDB.ExecContext(ctx, `
+		INSERT INTO g_entity(id,type,key,label) VALUES
+		  (1,'identity','signal/example-first','Alice'),(2,'identity','linkedin/example-second','Bob');
+		INSERT INTO g_observation(id,source,source_ref,pointer_url,observed_ts,extractor,extractor_version,raw,raw_hash)
+		  VALUES(1,'synthetic','source-ref','https://example.com/private',1,'fixture',1,'{"discard":"secret-fixture"}','hash');
+		INSERT INTO g_claim(id,subject,predicate,object,method,created_ts) VALUES
+		  (1,1,'knows',2,'user',1),(2,2,'knows',1,'user',2);
+		INSERT INTO g_claim_evidence(claim_id,observation_id) VALUES(1,1);
+		INSERT INTO g_claim_link(from_claim,to_claim,kind) VALUES(1,2,'supports');
+		INSERT INTO g_user_op(op_id,ts,kind,args) VALUES(1,1,'synthetic','{}');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	var exported bytes.Buffer
+	_, code, err := WriteUnified(ctx, &exported, live, scratch, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := StageUnified(ctx, &exported, reviewDir, code, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := UnifiedInputReceipt{Digest: review.Digest, Bytes: review.Bytes, Encrypted: true}
+	desktop, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "desktop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer desktop.Close()
+	library := store.New(desktop)
+	if err = library.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	err = WithCurrentArchive(ctx, reviewDir, review.StageToken, receipt, UnifiedSelection{Categories: []string{"graph"}},
+		func(preview CurrentArchivePreview, archive store.CurrentArchiveImport) error {
+			counts := map[string]int{}
+			for record, err := range archive.Graph {
+				if err != nil {
+					return err
+				}
+				counts[record.Table]++
+				if record.Origin != "" || !json.Valid([]byte(record.Key)) || !json.Valid([]byte(record.Data)) ||
+					strings.Contains(record.Data, "secret-fixture") || strings.Contains(record.Data, "example.com/private") {
+					t.Fatal("Graph projection crossed the portable boundary")
+				}
+			}
+			if preview.GraphRows != 8 || len(counts) != 6 || counts["graph_entities"] != 2 || counts["graph_claims"] != 2 {
+				t.Fatalf("coverage = %d, types = %v, want all 8 Graph rows", preview.GraphRows, counts)
+			}
+			if archive.Contacts != nil || archive.Items != nil || archive.Conversations != nil {
+				t.Fatal("Graph selection exposed unselected categories")
+			}
+			for _, wanted := range []int64{8, 0} {
+				applied, err := library.ApplyCurrentArchive(ctx, store.GlobalProfile, archive)
+				if err != nil || applied.GraphRowsAdded != wanted {
+					t.Fatalf("archive applied = %+v, %v; want %d Graph rows", applied, err, wanted)
+				}
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entities, err := library.CurrentArchiveGraph(ctx, store.GlobalProfile, 0, 1, "")
+	if err != nil || len(entities.Rows) != 1 || entities.Rows[0].Name != "Alice" || entities.Next == 0 {
+		t.Fatalf("offline node page = %+v, %v", entities, err)
+	}
+	facts, err := library.CurrentArchiveGraphFacts(ctx, store.GlobalProfile, entities.Rows[0].ID, 0, 1)
+	if err != nil || len(facts.Rows) != 1 || facts.Rows[0].Related != "Bob" || facts.Rows[0].Predicate != "knows" {
+		t.Fatalf("offline graph connection = %+v, %v", facts, err)
+	}
+	hidden, err := library.CurrentArchiveGraphFacts(ctx, "other-profile", entities.Rows[0].ID, 0, 1)
+	if err != nil || len(hidden.Rows) != 0 {
+		t.Fatalf("other profile graph leaked = %+v, %v", hidden, err)
+	}
+	var accounts int
+	if err = desktop.QueryRowContext(ctx, "SELECT count(*) FROM most_account").Scan(&accounts); err != nil || accounts != 0 {
+		t.Fatalf("archive wrote a live account: %d, %v", accounts, err)
+	}
+}
 
 func TestUnifiedArchiveHeaderDiagnostics(t *testing.T) {
 	for _, fixture := range []struct {
@@ -140,6 +242,45 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	if _, err = VerifyUnified(ctx, bytes.NewReader(append(bytes.Clone(plaintext.Bytes()), 1)), scratch, ""); err == nil {
 		t.Fatal("accepted extra bytes")
 	}
+	t.Run("provisional counts and private staged receipt", func(t *testing.T) {
+		reviewParent := t.TempDir()
+		reader := bytes.NewReader(plaintext.Bytes())
+		reported := 0
+		review, err := StageUnified(ctx, reader, reviewParent, "", func(provisional UnifiedManifest) error {
+			reported++
+			if reader.Len() == 0 || !reflect.DeepEqual(provisional, summary) {
+				t.Fatal("manifest was not reported early with the validated coverage")
+			}
+			return nil
+		})
+		if err != nil || reported != 1 || reader.Len() != 0 {
+			t.Fatalf("stage = %v, count events = %d", err, reported)
+		}
+		expect := UnifiedInputReceipt{Digest: review.Digest, Bytes: review.Bytes, Encrypted: review.Manifest.Encrypted}
+		if _, err := PrepareUnifiedStaged(ctx, t.TempDir(), review.StageToken, UnifiedSelection{}, expect); err == nil {
+			t.Fatal("stage token crossed its private session")
+		}
+		db := filepath.Join(reviewParent, unifiedReviewDir, review.StageToken, unifiedDB)
+		contents, err := os.ReadFile(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[len(contents)-1] ^= 1
+		if err = os.WriteFile(db, contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := PrepareUnifiedStaged(ctx, reviewParent, review.StageToken, UnifiedSelection{}, expect); err == nil {
+			t.Fatal("used changed private data")
+		}
+		reported = 0
+		truncated := bytes.NewReader(plaintext.Bytes()[:plaintext.Len()/2])
+		if _, err = StageUnified(ctx, truncated, reviewParent, "", func(UnifiedManifest) error { reported++; return nil }); err == nil || reported != 1 {
+			t.Fatalf("truncated input verification = %v, count events = %d", err, reported)
+		}
+		if _, err = os.Stat(filepath.Join(reviewParent, unifiedReviewDir)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("left a usable or partial review after a failed verification")
+		}
+	})
 	encrypted := new(bytes.Buffer)
 	_, code, err = WriteUnified(ctx, encrypted, live, scratch, true, "")
 	if err != nil || code == "" {

@@ -11,6 +11,8 @@ import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import io.most.shared.App
+import io.most.shared.AppNavigation
+import io.most.shared.NavRequest
 import io.most.shared.DesktopBackActions
 import io.most.shared.MostTheme
 import io.most.shared.Screen
@@ -31,9 +33,15 @@ fun main(args: Array<String>) {
         args.size == 2 && args[0] == "--library" && runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)
     }
     require(library != null || args.isEmpty() || (synthetic != null && args.size in 1..3))
-    val testWidth = args.getOrNull(1)?.takeIf { synthetic != null }?.toInt()
+    val fixtureTarget = args.getOrNull(1)?.takeIf { synthetic != null }
+    val fixtureArchive = fixtureTarget?.takeIf { it.startsWith("archive:") }?.substringAfter(':')?.toLong()
+    val testWidth = fixtureTarget?.takeIf { fixtureArchive == null }?.toInt()
     val testHeight = args.getOrNull(2)?.toInt()
-    val testScreen = if (testWidth != null) Screen.Channel(1L, "Alice") else null
+    val testScreen = when {
+        fixtureArchive != null -> Screen.ImportedArchive(fixtureArchive, "Imported conversation")
+        testWidth != null -> Screen.Channel(1L, "Alice")
+        else -> null
+    }
     val uid = ProcessBuilder("/usr/bin/id", "-u").start().inputReader().use { it.readText().trim() }
     val suffix = library?.let { "-$it" }.orEmpty()
     val client = HostClient(Path.of(synthetic ?: "/private/tmp/io.most.desktop-$uid$suffix/core.sock"), synthetic != null)
@@ -73,21 +81,31 @@ private fun FrameWindowScope.CoreWindow(
         if (prefs != null && library == null) MacSystemSources(client, prefs, scope) else null
     }
     var archive by remember { mutableStateOf<MacArchive?>(null) }
+    val archiveInbox = remember(executable, prefs, library, exchange) {
+        if (executable != null && prefs != null && library == null) {
+            MacArchiveInbox(executable, prefs, window, scope, disconnectImportPreferences = {
+                exchange?.disconnectImport()
+            }) { archive = it }
+        }
+        else null
+    }
     val bundle = launcher?.parent?.parent?.parent
     fun openLibrary(id: String) {
         if (bundle != null) ProcessBuilder("/usr/bin/open", "-n", "-a", bundle.toString(), "--args", "--library", id).start()
     }
 
-    DisposableEffect(exchange, executable, systemSources) {
+    DisposableEffect(exchange, executable, systemSources, archiveInbox) {
         systemSources?.bind()
         exchange?.bind()
-        if (executable != null) {
+        archiveInbox?.bind()
+        if (executable != null && library == null) {
             StorageBackupHook.importData = {
                 chooseMacPath(window, "Choose mux archive")?.let { archive = MacArchive(executable, it) }
             }
         }
         onDispose {
             exchange?.unbind()
+            archiveInbox?.unbind()
             systemSources?.unbind()
             StorageBackupHook.importData = null
         }
@@ -102,6 +120,13 @@ private fun FrameWindowScope.CoreWindow(
     LaunchedEffect(exchange, connected) {
         if (connected && exchange != null) while (true) {
             exchange.sync()
+            delay(60_000)
+        }
+    }
+
+    LaunchedEffect(archiveInbox, connected) {
+        if (connected && archiveInbox != null) while (true) {
+            archiveInbox.refresh()
             delay(60_000)
         }
     }
@@ -194,7 +219,13 @@ private fun FrameWindowScope.CoreWindow(
         }
     }
 
-    archive?.let { session -> MostTheme { MacArchiveDialog(session, { archive = null }, ::openLibrary) } }
+    archive?.let { session ->
+        MostTheme {
+            MacArchiveDialog(session, client, onClose = { archive = null }, onViewImported = {
+                AppNavigation.request(NavRequest.ImportedArchive)
+            })
+        }
+    }
     if (started) App(client, startScreen = startScreen)
     else MostTheme {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(message) }
