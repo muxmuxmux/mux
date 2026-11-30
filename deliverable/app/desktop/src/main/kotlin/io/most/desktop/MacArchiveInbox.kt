@@ -22,6 +22,9 @@ private const val MaxCheckedBackups = 3
 private const val MaxArchiveBytes = (1L shl 30) + (192L shl 20)
 private val archiveSuffixes = setOf("age", "most", "mux")
 
+internal fun archiveImportFolder(selected: String?, previousImportFolder: String?): Path? =
+    (selected ?: previousImportFolder)?.takeIf(String::isNotBlank)?.let(Path::of)
+
 internal data class ArchiveInboxFile(
     val path: Path, val bytes: Long, val modified: FileTime, val identity: Any?, val pending: Boolean,
 )
@@ -85,9 +88,10 @@ internal class MacArchiveInbox(
     private val prefs: Preferences,
     private val window: Frame,
     private val scope: CoroutineScope,
+    private val disconnectImportPreferences: () -> Unit,
     private val open: (MacArchive) -> Unit,
 ) {
-    private var folder = prefs.get("archive-import-folder", null)?.let(Path::of)
+    private var folder = archiveImportFolder(prefs.get("archive-import-folder", null), prefs.get("exchange-inbox", null))
     private var probeId = prefs.get("archive-import-probe", null) ?: newProbe()
     private var status = ArchiveInboxStatus(folder = folder?.fileName?.toString())
     private var observed: List<ArchiveInboxFile>? = null
@@ -104,11 +108,14 @@ internal class MacArchiveInbox(
         ArchiveInboxHook.pickFolder = {
             chooseMacFolder(window, "Choose Mux archive import folder")?.let(::setFolder)
         }
-        ArchiveInboxHook.useSettingsFolder = { prefs.get("exchange-inbox", null)?.let { setFolder(Path.of(it)) } }
-        ArchiveInboxHook.disconnect = { setFolder(null) }
+        ArchiveInboxHook.disconnect = {
+            setFolder(null)
+            disconnectImportPreferences()
+        }
         ArchiveInboxHook.changeCode = ::changeCode
         ArchiveInboxHook.check = { refresh(force = true) }
         ArchiveInboxHook.review = ::review
+        status = status.copy(readingCode = true)
         publish()
         scope.launch { readCodeStatus() }
     }
@@ -117,7 +124,6 @@ internal class MacArchiveInbox(
         active = false
         generation++
         ArchiveInboxHook.pickFolder = null
-        ArchiveInboxHook.useSettingsFolder = null
         ArchiveInboxHook.disconnect = null
         ArchiveInboxHook.changeCode = null
         ArchiveInboxHook.check = null
@@ -128,7 +134,8 @@ internal class MacArchiveInbox(
     private fun publish() { if (active) ArchiveInboxHook.state.value = status }
 
     private fun setFolder(path: Path?) {
-        if (path == null) prefs.remove("archive-import-folder") else prefs.put("archive-import-folder", path.toString())
+        // An explicit disconnect takes priority over the previous configured import folder.
+        prefs.put("archive-import-folder", path?.toString().orEmpty())
         folder = path
         reset()
         if (path == null && !checking) scope.launch { clearStage(probeId) }
@@ -153,7 +160,12 @@ internal class MacArchiveInbox(
     private suspend fun readCodeStatus() {
         val revision = credentialRevision
         val response = attempt { credential("status") }
-        if (revision == credentialRevision && response?.flag("ok") == true) status = status.copy(codeSaved = response.flag("saved"))
+        if (revision == credentialRevision) {
+            status = status.copy(
+                codeSaved = response?.takeIf { it.flag("ok") }?.flag("saved"),
+                readingCode = false,
+            )
+        }
         publish()
     }
 
@@ -180,6 +192,10 @@ internal class MacArchiveInbox(
         val path = folder ?: return
         if (!active || checking) return
         checking = true
+        if (force) {
+            status = status.copy(review = null, checking = true, status = "Checking archive folder…")
+            publish()
+        }
         val request = generation
         val id = probeId
         scope.launch {

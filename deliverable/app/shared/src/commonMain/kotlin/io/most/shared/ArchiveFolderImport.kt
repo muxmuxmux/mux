@@ -15,7 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 data class ArchiveInboxStatus(
     val folder: String? = null,
-    val codeSaved: Boolean = false,
+    val codeSaved: Boolean? = null,
+    val readingCode: Boolean = false,
     val checking: Boolean = false,
     val status: String = "",
     val review: String? = null,
@@ -26,7 +27,6 @@ data class ArchiveInboxStatus(
 object ArchiveInboxHook {
     val state = MutableStateFlow(ArchiveInboxStatus())
     var pickFolder: (() -> Unit)? = null
-    var useSettingsFolder: (() -> Unit)? = null
     var disconnect: (() -> Unit)? = null
     var changeCode: ((String?) -> Unit)? = null
     var check: (() -> Unit)? = null
@@ -34,27 +34,34 @@ object ArchiveInboxHook {
 }
 
 @Composable
-internal fun ArchiveFolderImport(settingsFolder: String?) {
+internal fun ArchiveFolderImport(preferencesBusy: Boolean) {
     val choose = ArchiveInboxHook.pickFolder ?: return
     val state by ArchiveInboxHook.state.collectAsState()
     var editingCode by remember { mutableStateOf(false) }
     val changeCode = ArchiveInboxHook.changeCode
-    SettingsHeader("Automatic archive import")
-    SettingsRow("Archive import folder", state.folder ?: "Choose a folder with Mux backups", onClick = choose)
-    if (state.folder == null && settingsFolder != null) ArchiveInboxHook.useSettingsFolder?.let { use ->
-        SettingsRow("Use settings import folder", settingsFolder, onClick = use)
-    }
+    SettingsRow("Import folder", state.folder ?: "Choose where this Mac receives Mux archives", onClick = choose)
     if (changeCode != null) {
-        SettingsRow("Archive recovery code", if (state.codeSaved) "Saved in Mac Keychain" else "Enter the code for encrypted backups",
-            enabled = !state.updatingCode, onClick = { editingCode = true })
-        if (state.codeSaved) SettingsRow("Remove recovery code", enabled = !state.updatingCode, onClick = { changeCode(null) })
+        val codeStatus = when {
+            state.updatingCode -> "Updating Mac Keychain…"
+            state.readingCode -> "Checking Mac Keychain…"
+            state.codeSaved == true -> "Saved in Mac Keychain"
+            state.codeSaved == false -> "No code saved"
+            else -> "Mac Keychain status unavailable"
+        }
+        val codeLabel = when (state.codeSaved) {
+            true -> "Change recovery code"
+            false -> "Save recovery code"
+            null -> "Set recovery code"
+        }
+        SettingsRow(codeLabel, codeStatus, enabled = !state.updatingCode && !state.readingCode, onClick = { editingCode = true })
+        if (state.codeSaved == true) SettingsRow("Remove recovery code", enabled = !state.updatingCode, onClick = { changeCode(null) })
     }
     if (state.credentialIssue.isNotBlank()) SettingsRow(state.credentialIssue)
     if (state.folder != null) {
         val review = ArchiveInboxHook.review
         if (state.review != null && review != null) SettingsRow("Review latest backup", state.review.orEmpty(), onClick = review)
-        SettingsRow("Check archive folder now", state.status, enabled = !state.checking, onClick = ArchiveInboxHook.check)
-        SettingsRow("Disconnect archive folder", onClick = ArchiveInboxHook.disconnect)
+        SettingsRow("Check folder now", state.status, enabled = !state.checking, onClick = ArchiveInboxHook.check)
+        SettingsRow("Disconnect import folder", enabled = !preferencesBusy, onClick = ArchiveInboxHook.disconnect)
     }
     if (editingCode && changeCode != null) {
         var code by remember { mutableStateOf("") }

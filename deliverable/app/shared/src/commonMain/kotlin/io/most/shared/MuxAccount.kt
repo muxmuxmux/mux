@@ -39,36 +39,35 @@ internal fun MuxArchiveScreen(folder: ExchangeFolder, onBack: () -> Unit, onImpo
     val title = if (importing) "Import from Mux" else "Export from Mux"
     val exchange by SettingsExchangeHook.folders.collectAsState()
     val settingsFolder = if (importing) exchange.inbox else exchange.outbox
-    val folderLabel = if (importing) "Import folder" else "Export folder"
-    val folderHint = if (importing) "Choose where to read settings" else "Choose where to send settings"
-    val disconnectLabel = if (importing) "Disconnect import folder" else "Disconnect export folder"
+    val folderLabel = if (importing) "Device preferences import folder" else "Device preferences export folder"
+    val folderHint = if (importing) "Choose where to read device preferences" else "Choose where to share device preferences"
+    val disconnectLabel = if (importing) "Disconnect preferences import folder" else "Disconnect preferences export folder"
+    val supportsArchiveFolder = ArchiveInboxHook.pickFolder != null
     Scaffold(topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { BackIconButton(onBack) }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             if (importing) {
                 StorageBackupHook.importData?.let { open ->
-                    SettingsHeader("Mux archive")
-                    val description = if (ArchiveInboxHook.pickFolder != null) "Add contacts and messages to this library"
+                    val description = if (supportsArchiveFolder) "Add contacts and messages to this library"
                     else "Review or restore a mux data archive"
                     SettingsRow("Import Mux archive", description, onClick = open)
                 }
-                if (ArchiveInboxHook.pickFolder != null && onImportedArchive != null) {
+                if (supportsArchiveFolder && onImportedArchive != null) {
                     SettingsRow("Imported archive data", "Contacts and read-only conversations", onClick = onImportedArchive)
                 }
-                ArchiveFolderImport(exchange.inbox)
+                ArchiveFolderImport(exchange.busy)
             } else {
                 val export = StorageBackupHook.export
                 val schedule = StorageBackupHook.schedule
-                if (export != null || schedule != null) SettingsHeader("Mux archive")
                 export?.let { open ->
-                    SettingsRow("Export mux archive", "Save a portable backup", onClick = open)
+                    SettingsRow("Export Mux archive", "Save a portable backup", onClick = open)
                 }
                 schedule?.let { open ->
                     SettingsRow("Scheduled backup", "Choose a folder and how many verified copies to keep", onClick = open)
                 }
             }
 
-            SettingsExchangeHook.pick?.let { choose ->
-                SettingsHeader("Settings exchange")
+            val choose = SettingsExchangeHook.pick
+            if (choose != null && !(importing && supportsArchiveFolder)) {
                 SettingsRow(folderLabel, settingsFolder ?: folderHint, enabled = !exchange.busy,
                     onClick = { choose(folder) })
                 if (settingsFolder != null) SettingsExchangeHook.clear?.let { clear ->
@@ -76,7 +75,7 @@ internal fun MuxArchiveScreen(folder: ExchangeFolder, onBack: () -> Unit, onImpo
                 }
                 val sync = SettingsExchangeHook.sync
                 if (sync != null && settingsFolder != null) {
-                    SettingsRow("Sync settings now", exchange.status.orEmpty(), enabled = !exchange.busy, onClick = sync)
+                    SettingsRow("Check device preferences now", exchange.status.orEmpty(), enabled = !exchange.busy, onClick = sync)
                 } else {
                     exchange.status?.let { message ->
                         Text(message, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

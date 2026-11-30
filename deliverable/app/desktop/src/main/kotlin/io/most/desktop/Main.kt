@@ -81,8 +81,12 @@ private fun FrameWindowScope.CoreWindow(
         if (prefs != null && library == null) MacSystemSources(client, prefs, scope) else null
     }
     var archive by remember { mutableStateOf<MacArchive?>(null) }
-    val archiveInbox = remember(executable, prefs, library) {
-        if (executable != null && prefs != null && library == null) MacArchiveInbox(executable, prefs, window, scope) { archive = it }
+    val archiveInbox = remember(executable, prefs, library, exchange) {
+        if (executable != null && prefs != null && library == null) {
+            MacArchiveInbox(executable, prefs, window, scope, disconnectImportPreferences = {
+                exchange?.disconnectImport()
+            }) { archive = it }
+        }
         else null
     }
     val bundle = launcher?.parent?.parent?.parent

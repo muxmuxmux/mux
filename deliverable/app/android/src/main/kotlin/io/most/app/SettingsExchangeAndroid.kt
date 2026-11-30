@@ -123,7 +123,7 @@ internal object SettingsExchangeAndroid {
             reconcileJob(context)
             publishState(context)
         } catch (_: Exception) {
-            publishState(context, status = "Automatic exchange unavailable. Sync settings now still works.")
+            publishState(context, status = "Automatic preference checks unavailable. You can still check manually.")
         }
     }
 

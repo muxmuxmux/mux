@@ -11,6 +11,14 @@ import kotlin.test.assertNull
 
 class ArchiveInboxTest {
     @Test
+    fun existingImportFolderCarriesForwardUnlessExplicitlyChangedOrDisconnected() {
+        assertEquals(Path.of("/test/previous"), archiveImportFolder(null, "/test/previous"))
+        assertEquals(Path.of("/test/selected"), archiveImportFolder("/test/selected", "/test/previous"))
+        assertNull(archiveImportFolder("", "/test/previous"))
+        assertNull(archiveImportFolder(null, null))
+    }
+
+    @Test
     fun emptyAndPendingFilesDoNotHideTheNewestUsableBackup() = runBlocking {
         val files = listOf(file("empty.age", 0), file("unfinished.age.part", 100, pending = true),
             file("incomplete.age", 3), file("complete.age", 100), file("older.age", 100))

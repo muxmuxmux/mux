@@ -79,6 +79,8 @@ internal class MacSettingsExchange(
         update()
     }
 
+    fun disconnectImport() = clear(ExchangeFolder.Inbox)
+
     private fun save(direction: ExchangeFolder, path: Path?) {
         if (direction == ExchangeFolder.Inbox) inbox = path else outbox = path
         val key = "exchange-${direction.name.lowercase()}"
