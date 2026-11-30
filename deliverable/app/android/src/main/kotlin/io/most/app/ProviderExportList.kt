@@ -7,6 +7,7 @@ import io.most.shared.PageSnapshot
 import java.time.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
 internal enum class ProviderExportState { NoExports, Processing, Ready, Unavailable, Unknown, Ambiguous }
@@ -22,6 +23,7 @@ internal data class ProviderExportEntry(
     val cardText: String,
     val section: String,
     val semantic: String,
+    val documentSignature: String = "",
 )
 
 internal data class ProviderExportListing(
@@ -68,6 +70,15 @@ private fun semanticCard(guide: AccountExportGuide, text: String): String {
         .filter(String::isNotEmpty).sorted()
     return (listOf(summary.groupValues[1].exportLine()) + sections).joinToString("\n")
 }
+
+private val signatureActions = setOf("Download", "Download archive", "Request pending", "Request in progress")
+private fun exportDocumentSignature(guide: AccountExportGuide, document: ProviderExportDocument): String =
+    JsonArray(document.cards.map { card ->
+        val actions = document.page.controls.filter { it.i in card.controlIndices && it.label.exportLine() in signatureActions }
+            .map { "${it.role}:${it.label.exportLine()}:${it.disabled}:${it.checked}" }.sorted()
+        JsonArray(listOf(JsonPrimitive(card.section), JsonPrimitive(card.statusText),
+            JsonPrimitive(semanticCard(guide, card.text)), JsonArray(actions.map(::JsonPrimitive)))).toString()
+    }.sorted().map(::JsonPrimitive)).toString()
 
 private fun linkedInReady(page: PageSnapshot): LinkedInArchiveAction.Ready? {
     val downloads = page.controls.filter { it.role in setOf("button", "link") && it.label.exportLine() == "Download archive" }
@@ -211,7 +222,7 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
     } else page.controls.singleOrNull {
         it.role in setOf("button", "link") && !it.disabled && it.label.exportLine() == "Create export"
     }
-    return ProviderExportListing(state, entries, request, request != null,
+    return ProviderExportListing(state, entries.map { it.copy(documentSignature = exportDocumentSignature(guide, document)) }, request, request != null,
         if (guide == AccountExportGuide.LinkedIn) linkedInReplacementRequestKey(page) else null)
 }
 
@@ -245,6 +256,7 @@ function headings(e){return Array.from(e.querySelectorAll('h1,h2,h3,h4,h5,h6,[ro
 function controls(e){return els.map(function(c,i){return e.contains(c)&&visible(c)?i:-1;}).filter(function(i){return i>=0;});}
 function section(e){for(var p=e;p&&p!==document.body.parentElement;p=p.parentElement){var h=headings(p).filter(function(s){return ['Available downloads','Requested','Past activity'].includes(s);});if(h.length===1)return {name:h[0],status:(p.innerText||'').split(/\r?\n/).map(line).includes('Your information is being prepared for export.')?'Your information is being prepared for export.':''};if(h.length>1)return {name:'',status:''};}return {name:'',status:''};}
 function semantic(card,network){if(network!=='linkedin')return card.text.split(/\r?\n/).map(line).filter(function(s){return s&&!['Download','Download archive','Cancel','Create export','Request archive','Request new archive'].includes(s);}).join('\n');var re=/Your request that was made at\s+([\s\S]+?)\s+is now available for download\.\s+By clicking the button below you will begin downloading the following items:/,m=re.exec(card.text);if(!m)return card.text.split(/\r?\n/).map(line).filter(function(s){return ['Request pending','Request in progress'].includes(s);}).join('\n');return [line(m[1])].concat(card.text.slice(m.index+m[0].length).split('Download archive')[0].split(/,|\n/).map(function(s){return s.trim().replace(/^[•◦-]+/,'').trim().replace(/\.$/,'');}).filter(Boolean).sort()).join('\n');}
+function signature(doc,network){return JSON.stringify(doc.cards.map(function(card){var actions=card.control_indices.map(function(i){return doc.page.controls.find(function(c){return c.i===i;});}).filter(function(c){return c&&['Download','Download archive','Request pending','Request in progress'].includes(c.label);}).map(function(c){return c.role+':'+c.label+':'+c.disabled+':'+c.checked;}).sort();return JSON.stringify([card.section,card.status_text,semantic(card,network),actions]);}).sort());}
 function capture(network,provider,expectedName,prefix){
 var page={url:location.href,account:account(prefix),text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe),dialog_open:Array.from(document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true]')).some(visible)},cards=[],seen=[];
 var doc={version:1,page:page,cards:cards,issue:''};
@@ -274,6 +286,7 @@ if(network==='linkedin'){
   if(!found){doc.issue='unrecognized_export';return doc;}add(found.element,found.region);
  }
 }
+if(cards.length&&page.text.split(/\r?\n/).map(line).some(function(s){return ['No exports','No exports available'].includes(s);}))doc.issue='ambiguous';
 return doc;
 }
 """
@@ -283,10 +296,10 @@ return doc;
 
     fun selectScript(guide: AccountExportGuide, accountName: String, entry: ProviderExportEntry): String {
         val control = entry.control?.takeIf { entry.state == ProviderExportState.Ready && !it.disabled } ?: return "false"
-        if (!exportPolicy(guide).acceptsSetup(entry.sourcePage.url)) return "false"
+        if (!exportPolicy(guide).acceptsSetup(entry.sourcePage.url) || entry.documentSignature.isEmpty()) return "false"
         return """(function(){try{$observe
 var doc=capture(${JsonPrimitive(guide.network)},${JsonPrimitive(guide.provider)},${JsonPrimitive(accountName.exportLine())},${JsonPrimitive(exportPolicy(guide).accountLabelPrefix)});
-if(doc.issue||doc.page.url!==${JsonPrimitive(entry.sourcePage.url)}||doc.page.account!==${JsonPrimitive(entry.sourcePage.account)})return false;
+if(doc.issue||signature(doc,${JsonPrimitive(guide.network)})!==${JsonPrimitive(entry.documentSignature)}||doc.page.url!==${JsonPrimitive(entry.sourcePage.url)}||doc.page.account!==${JsonPrimitive(entry.sourcePage.account)})return false;
 var matches=doc.cards.filter(function(card){return card.section===${JsonPrimitive(entry.section)}&&semantic(card,${JsonPrimitive(guide.network)})===${JsonPrimitive(entry.semantic)};});if(matches.length!==1)return false;
 var options=matches[0].control_indices.filter(function(i){var c=describe(els[i],i);return !c.disabled&&c.role===${JsonPrimitive(control.role)}&&c.label===${JsonPrimitive(control.label)};});if(options.length!==1)return false;
 var e=els[options[0]];if(e.form&&(e.type==='submit'||e.type==='image'))return false;e.scrollIntoView({block:'center'});e.click();return true;
