@@ -242,7 +242,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         MetaReadyPickup.rejectFileDestination(view, selection)
                     if (rejectedFile) {
                         notice = providerImportProblem("link_origin")
-                        android.util.Log.i("MuxProviderExport", "${guide.network} file destination rejected")
+                        android.util.Log.i("MuxProviderExport", "${guide.network} file destination rejected class=${providerDestinationDiagnostic(request.url.toString(), policy).name}")
                     } else if (pageLoad == PageLoad.Loading || request.isRedirect) {
                         failLoad("This provider page needs to open in your browser.")
                     } else {
