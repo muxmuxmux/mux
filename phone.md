@@ -89,6 +89,9 @@ history retains **Open in app** as a separate system utility.
   the latest item.
 - Tapping a phone call row offers **Call back**, which opens the phone's dialer with the number
   filled in (`ACTION_DIAL`). The user places the call in the dialer.
+- If Android provides its blocked-number settings for the current user, that same dialog offers
+  **Manage blocked numbers**. It opens Android's list, where the user can enter the number and
+  manage the block. Mux leaves the list and its contents to Android.
 
 ## Notifications
 
