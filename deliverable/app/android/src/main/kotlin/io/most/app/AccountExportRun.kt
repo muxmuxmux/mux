@@ -308,7 +308,8 @@ internal class AccountExportRun(
         snapshot { page ->
             if (page == null) {
                 requestAuthorized = false
-                review("The provider page couldn’t be verified. Check existing exports before continuing.")
+                if (recoveryMessage != null) status = recoveryMessage!!
+                else review("The provider page couldn’t be verified. Check existing exports before continuing.")
                 schedule()
                 return@snapshot
             }
