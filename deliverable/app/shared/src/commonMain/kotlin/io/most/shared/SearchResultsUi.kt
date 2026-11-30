@@ -134,6 +134,7 @@ internal fun UnifiedSearchResults(
     rail: HubFilter? = null,
     railScopeRevision: Int,
     destinations: List<HubSearchDestination>,
+    dismissSwipe: SearchDismissSwipe,
     onSwipeDismiss: () -> Unit,
     onOpenDestination: (SettingsTarget) -> Unit,
     onOpenThread: (Thread) -> Unit,
@@ -151,7 +152,9 @@ internal fun UnifiedSearchResults(
         api.conversation(item.conversationId)?.let(onOpenConversation)
     } }
     if (res == null && destinations.isEmpty()) {
-        Box(modifier.fillMaxSize().dismissSearchOnSwipe(onSwipeDismiss)) { SearchNote("Searching…") }
+        Box(modifier.fillMaxSize().dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss).moveWithSearchSwipe(dismissSwipe)) {
+            SearchNote("Searching…")
+        }
         return
     }
     val liveHits = if (res != null) live.results.values.flatMap { it.results } else emptyList()
@@ -167,13 +170,13 @@ internal fun UnifiedSearchResults(
         else emptyList()
     val networkPending = res != null && type == null && live.pending.isNotEmpty()
     if (destinations.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
-        SearchEmpty(query, type, modifier.dismissSearchOnSwipe(onSwipeDismiss), browsingContacts)
+        SearchEmpty(query, type, modifier.dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss).moveWithSearchSwipe(dismissSwipe), browsingContacts)
         return
     }
     if (isVisualSearchType(type)) {
         val media = res?.results.orEmpty().mapNotNull { it.message?.item }
         val gridState = key(railScopeRevision) { rememberLazyGridState() }
-        LazyVerticalGrid(GridCells.Adaptive(108.dp), modifier.fillMaxSize(), state = gridState, contentPadding = PaddingValues(8.dp),
+        LazyVerticalGrid(GridCells.Adaptive(108.dp), modifier.fillMaxSize().moveWithSearchSwipe(dismissSwipe), state = gridState, contentPadding = PaddingValues(8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(media, key = { _, it -> it.id }) { i, item ->
                 SearchThumb(api, item, Modifier.fillMaxWidth().aspectRatio(1f)) { openMediaList(media, i) }
@@ -183,7 +186,7 @@ internal fun UnifiedSearchResults(
     }
     val sections = if (type == null) searchSections(rows) else mapOf(SearchSection.Local to rows)
     val listState = key(railScopeRevision) { rememberLazyListState() }
-    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
+    LazyColumn(modifier.fillMaxSize().moveWithSearchSwipe(dismissSwipe), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
         items(destinations, key = { "destination-${it.key}" }) { destination ->
             HubSearchDestinationRow(destination) { onOpenDestination(destination.target) }
         }

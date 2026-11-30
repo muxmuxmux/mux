@@ -296,6 +296,8 @@ fun HubScreen(
 
     // Search and filters stay hidden until the user pulls the list down or asks for search (views.md).
     val search = chrome.search
+    val searchDismissSwipe = remember(scope) { SearchDismissSwipe(scope) }
+    LaunchedEffect(session.searching) { if (!session.searching) searchDismissSwipe.reset() }
     val rail = chrome.rail
     val searchPinned = session.searching || filter != HubFilter()
     val storyPeople = LocalGraph.current?.storyPeople.orEmpty()
@@ -335,10 +337,13 @@ fun HubScreen(
         trackingChips = try { api.searchTypes() } catch (e: Exception) { e.rethrowCancellation(); trackingChips }
     }
     // Leaving search restores the hub as it was.
-    fun exitSearch() {
+    fun exitSearch(afterSwipe: Boolean = false) {
+        searchDismissSwipe.reset()
         session.exit()
         hideKeyboard()
-        if (filter == HubFilter()) search.animateTo(scope, false)
+        if (filter == HubFilter()) {
+            if (afterSwipe) search.snapTo(false) else search.animateTo(scope, false)
+        }
     }
     // A rail entry that opens another screen leaves search first (views.md "Search and filters").
     fun leaveSearchFor(go: () -> Unit) { if (session.searching) { session.rail(RailTap.Destination); exitSearch() }; go() }
@@ -599,7 +604,7 @@ fun HubScreen(
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
                 onShown = { session.open() },
-                onSwipeDismiss = if (session.searching) ({ exitSearch() }) else null,
+                dismissSwipe = searchDismissSwipe.takeIf { session.searching }, onSwipeDismiss = { exitSearch(afterSwipe = true) },
                 header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })
@@ -634,7 +639,8 @@ fun HubScreen(
                 // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
                 session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
-                    if (!results) SearchStart(Modifier.dismissSearchOnSwipe { exitSearch() })
+                    if (!results) SearchStart(Modifier.dismissSearchOnSwipe(searchDismissSwipe) { exitSearch(afterSwipe = true) }
+                        .moveWithSearchSwipe(searchDismissSwipe))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
                         val destinations = if (channel == null && filter == HubFilter() && session.type == null &&
                             onOpenSearchDestination != null
@@ -647,7 +653,8 @@ fun HubScreen(
                         UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
                             rail = searchScope, railScopeRevision = railScopeRevision,
                             destinations = destinations,
-                            onSwipeDismiss = { exitSearch() },
+                            dismissSwipe = searchDismissSwipe,
+                            onSwipeDismiss = { exitSearch(afterSwipe = true) },
                             onOpenDestination = { target ->
                                 if (target.hubChannel() != null) {
                                     leaveSearchFor { onOpenSearchDestination?.invoke(target) }

@@ -660,8 +660,10 @@ scrolling page.
     field in search mode. Outside search mode the field starts with a search glyph.
   - The back arrow exits search: it clears the query and the type, hides the keyboard and shows
     the hub list again, as it was.
-  - Swiping up on the search controls or an empty search area cancels search and dismisses the
-    keyboard, just like the back arrow. Swipes that scroll the results leave search open.
+  - On an upward drag from the search controls or an empty search area, the search controls and
+    page follow the finger. A short or canceled drag settles back in place. A completed swipe
+    closes search and dismisses the keyboard, just like the back arrow. Swipes that scroll the
+    results leave search open.
   - The **✕** appears when the field has text. It clears the text and leaves search open.
   - The search bar and the type chips stay pinned at the top while the results scroll, so the
     back arrow and any displayed ✕ stay reachable. Scrolling the results hides the keyboard.

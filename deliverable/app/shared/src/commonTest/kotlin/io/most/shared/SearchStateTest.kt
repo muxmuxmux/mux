@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,6 +18,23 @@ class SearchStateTest {
         assertFalse(isUpwardSearchDrag(Offset(0f, 80f), 40f))
         assertFalse(isUpwardSearchDrag(Offset(65f, -45f), 40f))
         assertFalse(isUpwardSearchDrag(Offset(45f, -45f), 40f))
+    }
+
+    @Test
+    fun dismissalDistanceFollowsEveryDragUpdateAndClearsOnExit() = runTest {
+        val swipe = SearchDismissSwipe(this).apply { extent = 160f }
+        assertEquals(0f, swipe.begin())
+        swipe.dragTo(21f)
+        assertEquals(21f, swipe.distance)
+        swipe.dragTo(63f)
+        assertEquals(63f, swipe.distance)
+        swipe.dragTo(42f)
+        assertEquals(42f, swipe.distance)
+        swipe.dragTo(190f)
+        assertEquals(160f, swipe.distance)
+        swipe.reset()
+        assertEquals(0f, swipe.distance)
+        assertEquals(0f, swipe.begin())
     }
 
     @Test
