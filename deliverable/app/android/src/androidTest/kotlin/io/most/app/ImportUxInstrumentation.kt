@@ -52,6 +52,9 @@ class ImportUxInstrumentation : Instrumentation() {
     private var mainActivity: Activity? = null
     private var activityObserver: Application.ActivityLifecycleCallbacks? = null
     private var checkpoint = "synthetic-safety"
+    private var fixtureVerified = false
+    private var paneDifferences = "none"
+    private var historyCounts = "not-observed"
     private val provider get() = arguments.getString("provider") ?: "Instagram"
     private val owner get() = when(provider) { "Instagram" -> "fixture-instagram"; "Facebook" -> "fixture-messenger"; "LinkedIn" -> "fixture-linkedin"; else -> error("Unknown synthetic provider") }
     private val host get() = when(provider) { "Instagram" -> "accountscenter.instagram.com"; "Facebook" -> "accountscenter.facebook.com"; "LinkedIn" -> "www.linkedin.com"; else -> error("Unknown synthetic provider") }
@@ -76,6 +79,10 @@ class ImportUxInstrumentation : Instrumentation() {
             report.putString("result", "failed")
             report.putString("checkpoint", checkpoint)
             report.putString("failure_class", error.javaClass.simpleName)
+            if(fixtureVerified) {
+                report.putString("pane_changed_fields", paneDifferences)
+                report.putString("history_counts", historyCounts)
+            }
             report.putString("failure_location", error.stackTrace.filter { it.className.startsWith("io.most.app.") }
                 .take(4).joinToString(";") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
         } finally {
@@ -121,6 +128,7 @@ class ImportUxInstrumentation : Instrumentation() {
         val initial = stats()
         require(initial.getString("scenario") == scenario && initial.getString("provider") == provider && requestAttempts(initial) == 0)
         if (scenario == "import-reimport") require(initial.getInt("range_delay_ms") in 1_500..2_500)
+        fixtureVerified = true
         onMain { AndroidCore.ensureStarted(targetContext) }
         require(history().none { it.long("imported_at") > 0L })
         onMain { WebView(targetContext).apply { clearCache(true); destroy() } }
@@ -236,8 +244,13 @@ class ImportUxInstrumentation : Instrumentation() {
         until { visibleAction("Import") != null && paneText().contains("Not yet imported", true) }
         tap(visibleAction("Import")!!)
         until(75) { visibleAction("Re-import") != null && paneText().contains("Imported", true) }
+        // Listing observations (part_count zero) are valid public history alongside receipts.
+        // Wait for a committed receipt, then preserve the entire history across Re-import.
+        until(15) { val rows = history(); recordHistoryCounts(rows); rows.any { it.long("imported_at") > 0L } }
         val firstHistory = history()
-        require(firstHistory.size == 1 && firstHistory.single().long("imported_at") > 0L)
+        recordHistoryCounts(firstHistory)
+        require(firstHistory.count { it.long("imported_at") > 0L } == 1)
+        require(firstHistory.none { it.int("part_count") > 0 && it.long("imported_at") == 0L })
         val statusBefore = importStatus()
         val projectionBefore = listOf("people", "messages", "invitations").associateWith { statusBefore.int(it) }
         val before = stats()
@@ -253,7 +266,9 @@ class ImportUxInstrumentation : Instrumentation() {
         pointer(coordinates.exactCenterX(), coordinates.exactCenterY())
         until(75) { visibleAction("Re-import") != null && count(stats(), "attachment") == 2 }
         require(count(stats(), "range") > count(before, "range"))
-        require(history() == firstHistory)
+        val afterHistory = history()
+        recordHistoryCounts(afterHistory)
+        require(afterHistory == firstHistory)
         val statusAfter = importStatus()
         require(listOf("people", "messages", "invitations").associateWith { statusAfter.int(it) } == projectionBefore)
         val complete = stats()
@@ -320,7 +335,7 @@ class ImportUxInstrumentation : Instrumentation() {
     private suspend fun imeCycle(web: WebView) {
         checkpoint = "actual-ime-hides-entire-pane"
         until { !actualImeVisible() && visibleTag("provider-export-pane") != null }
-        val before = paneSnapshot()
+        val before = settledPaneSnapshot()
         val serial = evaluate(web, "window.__fixtureDocumentSerial")
         val documents = count(stats(), "document")
         val priorBounds = onMain { Rect().also { web.getGlobalVisibleRect(it) } }
@@ -344,19 +359,53 @@ class ImportUxInstrumentation : Instrumentation() {
         until { !actualImeVisible() && visibleTag("provider-export-pane") != null &&
             onMain { Rect().also { web.getGlobalVisibleRect(it) }.height() == priorBounds.height() } }
         require(evaluate(web, "document.activeElement&&document.activeElement.id==='fixture-input'") == "true")
-        require(paneSnapshot() == before)
+        val after = settledPaneSnapshot()
+        paneDifferences = listOfNotNull(
+            "expanded".takeIf { after.expanded != before.expanded },
+            "firstRow".takeIf { after.firstRow != before.firstRow },
+            "selected".takeIf { after.selected != before.selected },
+            "phase".takeIf { after.phase != before.phase },
+            "progress".takeIf { after.progress != before.progress },
+            "blocker".takeIf { after.blocker != before.blocker },
+            "receipts".takeIf { after.receipts != before.receipts }).joinToString(",").ifEmpty { "none" }
+        require(after == before)
         require(evaluate(web, "window.__fixtureDocumentSerial") == serial && count(stats(), "document") == documents)
         val restored = onMain { Rect().also { web.getGlobalVisibleRect(it) } }
         require(restored.height() == priorBounds.height())
         assertSameWebView(web)
     }
 
-    private fun paneSnapshot() = PaneSnapshot(tagText("provider-export-expand-toggle"),
-        nodes().filter { visible(it) && it.viewIdResourceName?.contains("provider-export-row-action-") == true }
-            .minByOrNull { bounds(it).top }?.viewIdResourceName,
-        field(requireNotNull(activity), "selectedExportKey"), state("phase"), tagText("provider-export-status"),
-        nodes().filter { visible(it) && it.viewIdResourceName?.contains("blocker") == true }.joinToString("\n") { text(it) },
-        stateValue("browserReceipts"))
+    private suspend fun settledPaneSnapshot(): PaneSnapshot {
+        var previous = paneSnapshot()
+        var equalSamples = 0
+        until(8) {
+            delay(250)
+            val next = paneSnapshot()
+            equalSamples = if(next == previous) equalSamples + 1 else 0
+            previous = next
+            equalSamples >= 3
+        }
+        return previous
+    }
+
+    private suspend fun paneSnapshot(): PaneSnapshot {
+        // One accessibility tree per snapshot avoids mixing unrelated refresh generations.
+        val tree = nodes()
+        fun tagged(id: String) = tree.firstOrNull { matchesTag(it, id) && visible(it) }?.let(::text).orEmpty()
+        val model = onMain { Triple(field(requireNotNull(activity), "selectedExportKey"), state("phase"), stateValue("browserReceipts")) }
+        return PaneSnapshot(tagged("provider-export-expand-toggle"),
+            tree.filter { visible(it) && it.viewIdResourceName?.contains("provider-export-row-action-") == true }
+                .minByOrNull { bounds(it).top }?.viewIdResourceName,
+            model.first, model.second, tagged("provider-export-status"),
+            tree.filter { visible(it) && it.viewIdResourceName?.contains("blocker") == true }
+                .sortedBy { it.viewIdResourceName }.joinToString("\n") { text(it) }, model.third)
+    }
+
+    private fun recordHistoryCounts(rows: List<JsonObject>) {
+        historyCounts = "imported=" + rows.count { it.long("imported_at") > 0L } +
+            ",partial=" + rows.count { it.int("part_count") > 0 && it.long("imported_at") == 0L } +
+            ",observation=" + rows.count { it.int("part_count") == 0 && it.long("imported_at") == 0L }
+    }
 
     private suspend fun actualImeVisible(): Boolean = onMain {
         ViewCompat.getRootWindowInsets(requireNotNull(activity).window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
