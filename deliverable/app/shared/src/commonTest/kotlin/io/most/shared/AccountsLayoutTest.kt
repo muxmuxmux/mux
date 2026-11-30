@@ -2,6 +2,8 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class AccountsLayoutTest {
     private fun account(id: String, network: String, state: String = "CONNECTED", name: String = id) =
@@ -65,7 +67,7 @@ class AccountsLayoutTest {
     fun aWatchedFolderCountsAsSetupBeforeTheFirstImport() {
         val empty = FileImportStatus()
         assertEquals("LinkedIn Import" to "Watching export folder", accountImportLabels("LinkedIn", empty, watching = true, legacy = false))
-        assertEquals("Set up LinkedIn import" to null, accountImportLabels("LinkedIn", empty, watching = false, legacy = false))
+        assertEquals("LinkedIn Import" to "Not set up", accountImportLabels("LinkedIn", empty, watching = false, legacy = false))
         assertEquals("LinkedIn Import" to null, accountImportLabels("LinkedIn", empty, watching = null, legacy = false))
         assertEquals("Earlier LinkedIn Import" to null, accountImportLabels("LinkedIn", empty, watching = false, legacy = true))
     }
@@ -79,6 +81,28 @@ class AccountsLayoutTest {
         assertEquals("Sign in to continue the import", waiting.copy(exportIssue = "sign_in").progressLabel())
         assertEquals("LinkedIn Import" to "Waiting for export",
             accountImportLabels("LinkedIn", waiting.copy(folderIssue = ""), watching = false, legacy = false))
+    }
+
+    @Test
+    fun importRowShowsTheAccountsImportWarningUntilTheMoreSpecificStatusIsAvailable() {
+        val warning = "Export import needs attention"
+        assertEquals("Facebook Import" to warning,
+            accountImportLabels("Facebook", status = null, watching = null, legacy = false, attentionText = warning))
+        val status = FileImportStatus(exportIssue = "reauth_required")
+        assertEquals("Facebook Import" to "Confirm your Facebook password to continue",
+            accountImportLabels("Facebook", status, watching = false, legacy = false, attentionText = warning))
+    }
+
+    @Test
+    fun nativeSignInRecoveryIsAvailableInItsAccountDetails() {
+        val steam = account("steam:fixture", "steam")
+        assertFalse(showsAccountRelogin(steam))
+        val signedOut = steam.copy(state = "BAD_CREDENTIALS",
+            attention = AccountAttention("bad_credentials", "Logged out by the network", "relogin"))
+        assertTrue(showsAccountRelogin(signedOut))
+        assertEquals("Logged out by the network", accountHealth(signedOut).label)
+        assertTrue(showsAccountRelogin(account("bridge:fixture", "telegram").copy(bridgeId = "telegram")))
+        assertTrue(showsAccountRelogin(account("gmail:fixture", "gmail")))
     }
 
     @Test

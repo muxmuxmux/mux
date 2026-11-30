@@ -301,7 +301,8 @@ Everything the hub shows is stored on the device, so opening the app never waits
 
 An account is **failing** while it [needs attention](login-and-health.md#needs-attention). The core
 decides it with one rule and sends it with each account, so the hub's count and the Accounts page
-always agree: every account counted here is red on the Accounts page, with its reason and its fix.
+always agree: every account counted here is red on the Accounts page, with its reason shown on the
+row. Recovery actions are in the account settings or its import view.
 The hub reads the accounts again whenever one changes, whenever Google Photos changes, every five
 minutes, and each time the hub shows again, such as back from Accounts.
 - **Incognito** in the hub overflow toggles privacy for all chats. The menu entry has a checkmark
@@ -2539,8 +2540,8 @@ action. It is a list of fourteen groups, each with an icon, under a search field
 The groups, in order, and what each page holds:
 
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page) lists saved accounts with
-  their status and available recovery actions. **Global settings** opens the shared inbox sync
-  and default history controls. The **Mux** row directly below it opens archive export, backup
+  their status. Account and import rows open their respective views, where the available recovery
+  actions live. **Global settings** opens the shared inbox sync and default history controls. The **Mux** row directly below it opens archive export, backup
   and the settings Export folder where supported. Its indented **Import from Mux** row opens
   archive restore and the settings Import folder. Both rows show the white Mux mark on its teal
   tile in light and dark themes. LinkedIn, Facebook and Instagram each show an indented import
