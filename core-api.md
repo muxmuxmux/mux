@@ -522,9 +522,9 @@ It also offers the actions the hub, person view and merge screens need:
   preferences. A missing snapshot or paused Graph returns an empty value.
   `person.profile_about` reads the local, provider-supplied About for a
   canonical person (WhatsApp About) or exact 1:1 channel in the supplied profile. The reply includes `remaining_ms` when a
-  visible About has a freshness limit. `person.profile_about.refresh` refreshes profile text for an
-  exact Telegram or Slack DM
-  on the user's action. `profile.about.changed` signals a local update.
+  visible About has a freshness limit. Matrix direct chats can show status text from the receiving
+  account's existing `/sync`. `person.profile_about.refresh` refreshes profile text for an exact
+  Telegram or Slack DM on the user's action. `profile.about.changed` signals a local update.
 
 - suggested replies (see [suggested-replies.md](suggested-replies.md#core-api)): get and set the
   settings; the reply bank's status and Rebuild progress; list the candidates or every tracked

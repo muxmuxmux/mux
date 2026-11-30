@@ -106,8 +106,13 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 - A long-poll `/sync` runs in the foreground service, like the Reddit connector's: each request
   waits up to 30 seconds for news, so an idle account costs one small request every 30 seconds and
   messages arrive at once.
-- The filter asks for the last 20 events of each room on the first sync, lazy-loaded members, no
-  presence, and only the `m.direct` account data.
+- The filter asks for the last 20 events of each room on the first sync, lazy-loaded members,
+  `m.presence` events, and only the `m.direct` account data. Sync requests use `set_presence=offline`
+  so this polling does not mark the Mux client online.
+- A Matrix direct chat can show the status text its homeserver sent for the other participant.
+  Mux keeps status text for the receiving account and a known direct chat only. A presence event
+  without status text clears the prior text. Mux does not record online activity or last-seen time
+  from these events. A homeserver that does not send status text leaves that line absent.
 - After a gap (the phone was offline long enough that the server skips events, a "limited"
   timeline), the chat catches up from the homeserver within the shared human-like backfill limits.
 - **Wake check** (see [apps.md](apps.md#background-connection-android)): when the phone's network
