@@ -349,6 +349,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 else -> null
                             })
                         }
+                        if (dmPerson != null) ChatStoryLine(api, dmPerson, chatTitle)
                         if (market != null) MarketplaceLabel(market.party)
                         githubThread?.let { GitHubStateChips(it) }
                         if (channel != null) ChannelSourceSubtitle(api, channel, sourceOnAvatar)

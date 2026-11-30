@@ -66,6 +66,10 @@ const whatsappAboutFreshness = 24 * time.Hour
 // receiving account and a verified one-to-one participant qualify. A merged person follows the
 // newest WhatsApp About update from its current identities, including a cleared value.
 func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID, nowMS int64) (ProfileAboutValue, error) {
+	return s.ProfileAboutInAccounts(ctx, personID, conversationID, nowMS, nil)
+}
+
+func (s *Store) ProfileAboutInAccounts(ctx context.Context, personID, conversationID, nowMS int64, accounts map[string]bool) (ProfileAboutValue, error) {
 	var where string
 	var arg int64
 	switch {
@@ -78,12 +82,24 @@ func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID, nowM
 	default:
 		return ProfileAboutValue{}, nil
 	}
+	args := []any{arg}
+	if accounts != nil {
+		for account, allowed := range accounts {
+			if allowed {
+				args = append(args, account)
+			}
+		}
+		if len(args) == 1 {
+			return ProfileAboutValue{}, nil
+		}
+		where += ` AND b.account_id IN (` + placeholders(len(args)-1) + `)`
+	}
 	var value ProfileAboutValue
 	var network string
 	var updatedMS, expiresMS int64
 	err := s.DB.QueryRowContext(ctx, `SELECT b.body, i.network, b.updated_ts, b.expires_ts FROM most_profile_about b
   JOIN most_identity i ON i.id = b.identity_id WHERE `+where+
-		` ORDER BY b.updated_ts DESC, b.account_id, b.identity_id LIMIT 1`, arg).Scan(&value.Text, &network, &updatedMS, &expiresMS)
+		` ORDER BY b.updated_ts DESC, b.account_id, b.identity_id LIMIT 1`, args...).Scan(&value.Text, &network, &updatedMS, &expiresMS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProfileAboutValue{}, nil
 	}

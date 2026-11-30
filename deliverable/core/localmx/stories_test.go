@@ -1,7 +1,12 @@
 package localmx
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
 	"testing"
 	"time"
 
@@ -14,6 +19,48 @@ import (
 
 	"most/core/store"
 )
+
+func TestWhatsAppStatusPhotoResolvesInLocalMediaStore(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newTestConnector(t)
+	account := AccountID("whatsapp", "fixture")
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Network: "whatsapp", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	room := RoomIDFor("whatsapp", networkid.PortalKey{ID: "status@broadcast", Receiver: "fixture"})
+	if _, err := c.BotIntent().CreateRoom(ctx, &mautrix.ReqCreateRoom{BeeperLocalRoomID: room}); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.SetRGBA(0, 0, color.RGBA{G: 255, A: 255})
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, img); err != nil {
+		t.Fatal(err)
+	}
+	author := c.GhostIntent("alice")
+	uri, _, err := author.UploadMedia(ctx, room, encoded.Bytes(), "story.png", "image/png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := author.SendMessage(ctx, room, event.EventMessage, &event.Content{Parsed: &event.MessageEventContent{
+		MsgType: event.MsgImage, Body: "In the garden", FileName: "story.png", URL: uri,
+	}}, &bridgev2.MatrixSendExtra{Timestamp: time.Now(), MessageMeta: &database.Message{ID: "post-photo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, err := c.Store.ItemByNativeID(ctx, string(response.EventID))
+	if err != nil || post == nil || post.Kind != store.KindStory || post.BlobRef == "" || c.Blobs.URI(post.BlobRef) != uri {
+		t.Fatalf("status did not retain the exact local media reference: %v", err)
+	}
+	path, err := c.Blobs.PathFor(c.Blobs.URI(post.BlobRef))
+	if err != nil {
+		t.Fatal(err)
+	}
+	media, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(media, encoded.Bytes()) {
+		t.Fatalf("viewer media did not resolve to the received bytes: %v", err)
+	}
+}
 
 func TestWhatsAppStatusFeedIsNotAChat(t *testing.T) {
 	ctx := context.Background()

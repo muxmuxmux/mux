@@ -343,8 +343,8 @@ through a connection it holds, and the profile plays them.
 ## On the profile
 
 Graph has no feed of its own. What it knows about a person shows on their contact profile (see
-[views.md](views.md#sections)) while Graph is on. The connections graph follows the header actions,
-then the stories strip. The profile's About section shows facts, Life events and Keep in touch.
+[views.md](views.md#sections)) while Graph is on. The stories strip sits under the name. The
+connections graph follows the header actions. The profile's About section shows facts, Life events and Keep in touch.
 Places shows the places together. With Graph off or paused, or the person hidden from Graph, these
 sections are hidden.
 
@@ -356,15 +356,16 @@ sections are hidden.
 
 ### Stories and statuses
 
-- A person's unexpired stories span the enabled sources while Graph is on. The profile shows a
+- A person's unexpired stories span the enabled sources and the active profile's accounts while Graph is on. The profile shows a
   ring and one thumbnail per story, oldest first, with its source glyph and time. New stories get
   a bright ring and viewed stories stay available on the profile until they expire.
-- The unfiltered hub pin strip appends one separate tile per person with a new story, newest
-  activity first, after the user's pins. Its source glyphs name the available stories. A tile or
-  the ring in a chat opens the person's viewer at the first new story. A thumbnail opens its
-  story. Swiping or using the navigation controls moves through that person's stories.
-- The viewer plays cached photos and videos or shows text and captions. When a media file is
-  unavailable it says so. Opening a story updates its local viewed state and sends no receipt.
+- The unfiltered hub shows stories directly on matching person pins. It appends separate tiles
+  for people with unviewed stories and no visible pin. A tile or ring opens the viewer at the
+  first unviewed story. A preview or thumbnail opens its exact story. Swiping or using the
+  navigation controls moves through that person's stories.
+- The viewer plays cached photos and videos or shows text and captions. It distinguishes loading
+  from unavailable media and keeps the original caption visible when playback fails. Opening a
+  story updates its local viewed state and sends no receipt.
   The existing **Mark seen on WhatsApp** or **Mark seen on Telegram** action remains explicit.
   Source expiry and deletions apply to the viewer and to rings and tiles.
 

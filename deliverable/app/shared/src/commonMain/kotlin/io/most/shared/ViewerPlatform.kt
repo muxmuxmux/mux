@@ -29,6 +29,7 @@ expect fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier)
 internal expect fun VideoPlayer(
     path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)? = null,
     photoPlayback: PhotoVideoPlayback? = null,
+    waitForFirstFrame: Boolean = false,
 )
 
 /** The number of pages of a PDF, or 0 when it cannot be read. */

@@ -837,7 +837,7 @@ func factLine(c *claim) string {
 	case PredPosted:
 		switch c.str("what") {
 		case "status":
-			return "Posted a WhatsApp status"
+			return "Posted a status"
 		case "story":
 			return "Added to their story on " + net
 		}

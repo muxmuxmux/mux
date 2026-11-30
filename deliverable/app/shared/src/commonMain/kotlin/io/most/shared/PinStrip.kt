@@ -130,13 +130,17 @@ fun PinStrip(
     isSelected: (Thread) -> Boolean,
     onToggle: (Thread) -> Unit,
     stories: List<GraphStoryPerson> = emptyList(),
-    onOpenStory: (GraphStoryPerson) -> Unit = {},
+    onOpenStory: (GraphStoryPerson, String?) -> Unit = { _, _ -> },
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
     val state = rememberLazyListState()
     val more by remember { derivedStateOf { state.canScrollForward } }
     val density = LocalDensity.current
-    val positions = remember(pins, stories) { pinStripPositions(pins.map { it.id }, stories.map { it.person.id }) }
+    val storyByPerson = remember(stories) { stories.associateBy { it.person.id } }
+    val storyTiles = remember(pins, stories) { unpinnedStoryPeople(stories, pins.mapNotNull { it.personId }.toSet()) }
+    val showStoryLine = storyTiles.any { it.preview.key.isNotBlank() } ||
+        pins.any { pin -> pin.personId?.let { storyByPerson[it]?.preview?.key?.isNotBlank() } == true }
+    val positions = remember(pins, storyTiles) { pinStripPositions(pins.map { it.id }, storyTiles.map { it.person.id }) }
     val unread = remember(pins) { pins.filter { it.unreadCount > 0 }.map { it.id }.toSet() }
     val badgeWidths = remember { mutableStateMapOf<String, Int>() }
     val edges by remember(positions, unread, density) {
@@ -157,9 +161,11 @@ fun PinStrip(
         LazyRow(Modifier.fillMaxWidth(), state = state,
             contentPadding = PaddingValues(start = PinStripPadding, top = 6.dp, bottom = 2.dp)) {
             items(pins, key = { it.id }) { t ->
-                PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, { badgeWidths[t.id] = it }, menu)
+                val story = t.personId?.let { storyByPerson[it] }
+                PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, story, showStoryLine,
+                    { key -> story?.let { onOpenStory(it, key) } }, { badgeWidths[t.id] = it }, menu)
             }
-            items(stories, key = { storyPinKey(it.person.id) }) { story -> StoryPin(api, story) { onOpenStory(story) } }
+            items(storyTiles, key = { storyPinKey(it.person.id) }) { story -> StoryPin(api, story, showStoryLine) { onOpenStory(story, null) } }
         }
         if (more) Box(Modifier.align(Alignment.CenterEnd).width(24.dp).fillMaxHeight()
             .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))))
@@ -186,7 +192,7 @@ private fun PinUnreadHint(towardStart: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun StoryPin(api: Api, entry: GraphStoryPerson, onOpen: () -> Unit) {
+private fun StoryPin(api: Api, entry: GraphStoryPerson, showStoryLine: Boolean, onOpen: () -> Unit) {
     val person = entry.person
     val name = person.name.ifBlank { "Unknown" }
     val sources = entry.networks.joinToString(", ") { networkLabel(it) }
@@ -202,6 +208,7 @@ private fun StoryPin(api: Api, entry: GraphStoryPerson, onOpen: () -> Unit) {
         }
         Text(name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+        if (showStoryLine) PinStoryLabel(entry.preview.takeIf { it.key.isNotBlank() }, Modifier)
     }
 }
 
@@ -214,6 +221,9 @@ private fun PinItem(
     selecting: Boolean,
     selected: Boolean,
     onToggle: (Thread) -> Unit,
+    story: GraphStoryPerson?,
+    showStoryLine: Boolean,
+    onOpenStory: (String?) -> Unit,
     onBadgeWidth: (Int) -> Unit,
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
@@ -230,7 +240,12 @@ private fun PinItem(
         ) {
             Box {
                 val networks = badgeNetworks(t)
-                ThreadPicture(t, t.title.ifBlank { pinName(t) }, api, size = PinAvatar, networks = networks)
+                val storyAction = if (story == null) Modifier else Modifier.storyRing(true, story.unseenTs > 0)
+                    .combinedClickable(onClickLabel = "View stories", onClick = { onOpenStory(null) }, onLongClick = { open = true })
+                Box(storyAction) {
+                    ThreadPicture(t, t.title.ifBlank { pinName(t) }, api, size = PinAvatar - if (story == null) 0 else 6,
+                        networks = networks)
+                }
                 if (t.unreadCount > 0) {
                     Box(Modifier.align(Alignment.TopEnd).offset(x = PinUnreadOffset, y = (-2).dp)
                         .onSizeChanged { onBadgeWidth(it.width) }.clip(CircleShape)
@@ -245,7 +260,20 @@ private fun PinItem(
             Text(pinName(t), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center, fontWeight = if (t.unreadCount > 0) FontWeight.Bold else FontWeight.Normal,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+            if (showStoryLine) {
+                val preview = story?.preview?.takeIf { it.key.isNotBlank() }
+                val openPreview = if (preview == null) Modifier else Modifier.combinedClickable(
+                    onClickLabel = "View story", onClick = { onOpenStory(preview.key) }, onLongClick = { open = true })
+                PinStoryLabel(preview, openPreview)
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) { menu(t) { open = false } }
     }
+}
+
+@Composable
+private fun PinStoryLabel(preview: GraphStoryPreview?, modifier: Modifier) {
+    Text(preview?.label().orEmpty(), style = MaterialTheme.typography.labelSmall, maxLines = 1,
+        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 4.dp))
 }

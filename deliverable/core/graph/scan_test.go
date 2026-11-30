@@ -204,7 +204,7 @@ func TestNetworkEmailsAndStatuses(t *testing.T) {
 	if !ok || job.Person.ID != dave || job.PointerURL != "https://www.linkedin.com/notifications/" || job.Source != "From LinkedIn's email" {
 		t.Fatalf("job %+v / %+v", job, got)
 	}
-	st, ok := got["Posted a WhatsApp status"]
+	st, ok := got["Posted a status"]
 	if !ok || st.PointerURL != "whatsapp://" || strings.Contains(fmt.Sprint(st.Why), "holiday") {
 		t.Fatalf("status %+v", st)
 	}

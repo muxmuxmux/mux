@@ -10,12 +10,27 @@ class StoryStripTest {
     private val carol = GraphStoryPerson(GraphPerson(3, "Carol"), listOf("telegram"), unseenTs = 10)
 
     @Test
-    fun onlyNewStoriesAppearInTheUnfilteredPinStrip() {
+    fun currentStoriesAreEligibleOnlyOutsideFilters() {
         val stories = listOf(alice, carol, bob)
-        assertEquals(listOf(alice, carol), storyStripPeople(stories, unfiltered = true, searching = false, selecting = false))
+        assertEquals(stories, storyStripPeople(stories, unfiltered = true, searching = false, selecting = false))
         assertTrue(storyStripPeople(stories, unfiltered = false, searching = false, selecting = false).isEmpty())
         assertTrue(storyStripPeople(stories, unfiltered = true, searching = true, selecting = false).isEmpty())
         assertTrue(storyStripPeople(stories, unfiltered = true, searching = false, selecting = true).isEmpty())
+    }
+
+    @Test
+    fun pinnedPeopleKeepTheirCurrentStoryWithoutAnExtraTile() {
+        val stories = listOf(alice, carol, bob)
+        assertEquals(listOf(carol), unpinnedStoryPeople(stories, setOf(alice.person.id, bob.person.id)))
+        assertEquals(listOf(alice, carol), unpinnedStoryPeople(stories, emptySet()))
+    }
+
+    @Test
+    fun storyPreviewPrefersOriginalTextOrCaption() {
+        assertEquals("On the way", GraphStoryPreview(kind = "video", text = "On the way").label())
+        assertEquals("Running late", GraphStoryPreview(kind = "text", text = "Running late").label())
+        assertEquals("Photo story", GraphStoryPreview(kind = "image").label())
+        assertEquals("Story unavailable", GraphStoryPreview(kind = "text").label())
     }
 
     @Test

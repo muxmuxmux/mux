@@ -299,11 +299,11 @@ fun HubScreen(
     val rail = chrome.rail
     val searchPinned = session.searching || filter != HubFilter()
     val storyPeople = LocalGraph.current?.storyPeople.orEmpty()
-    val storyTiles = storyStripPeople(storyPeople, channel == null && filter == HubFilter() && profileId == null,
+    val stripStories = storyStripPeople(storyPeople, channel == null && filter == HubFilter(),
         session.searching, selection.active)
-    var storyViewer by remember { mutableStateOf<GraphStoryPerson?>(null) }
-    storyViewer?.person?.let { person ->
-        PersonStoryViewer(api, person.id, person.name, onDismiss = { storyViewer = null })
+    var storyViewer by remember(profileId) { mutableStateOf<Pair<GraphStoryPerson, String?>?>(null) }
+    storyViewer?.let { (entry, storyKey) ->
+        PersonStoryViewer(api, entry.person.id, entry.person.name, storyKey, onDismiss = { storyViewer = null })
     }
     val focus = remember { FocusRequester() }
     // While the rail offers Graph, its page's data and first pictures are fetched in the
@@ -700,7 +700,7 @@ fun HubScreen(
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
-                list.isEmpty() && pastTrips.isEmpty() && visibleBlasts.isEmpty() && storyTiles.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
+                list.isEmpty() && pastTrips.isEmpty() && visibleBlasts.isEmpty() && stripStories.none { it.unseenTs > 0 } -> Box(pullable.verticalScroll(rememberScrollState())) {
                     val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
                     else Text(text, modifier = Modifier.padding(16.dp))
@@ -727,11 +727,11 @@ fun HubScreen(
                         }
                     }
                     LazyColumn(pullable, state = listState) {
-                        if (pins.isNotEmpty() || storyTiles.isNotEmpty()) item(key = "pin-strip") {
+                        if (pins.isNotEmpty() || stripStories.any { it.unseenTs > 0 }) item(key = "pin-strip") {
                             PinStrip(pins, api,
                                 onOpen = ::openRow,
-                                stories = storyTiles,
-                                onOpenStory = { storyViewer = it },
+                                stories = stripStories,
+                                onOpenStory = { entry, key -> storyViewer = entry to key },
                                 selecting = selection.active,
                                 isSelected = { it.id in selection },
                                 onToggle = { selection = selection.toggle(it.id) },
