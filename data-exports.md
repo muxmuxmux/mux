@@ -33,9 +33,12 @@ account opens its existing import page. The email's links remain in the original
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
 can save or schedule one portable Mux archive where supported. The indented
 **Import from Mux** row below **Mux** opens archive review and restore.
-On Mac, **Import Mux archive** adds selected contacts and message history into the current library.
-Mux shows the archive's provisional categories while it reads the file. After verifying it, the review
-shows the destination profile, exact supported counts, and categories that will stay in the archive.
+On Mac, **Import Mux archive** adds selected contacts, message history, and recorded Graph data into
+the current library. After verification, review shows the destination profile and counts for supported
+data. It names the record types that stay in the archive, including any history and contacts retained
+by a prior restore. Each count describes that record type, such as conversation memberships or
+message participants. The Mac import flow uses the current library. Existing restored library files
+remain available for recovery.
 Confirm **Import into current library** to apply the selection. The Everything view uses the Global
 profile as the destination. If the active profile changes, review the selection again before importing.
 
@@ -43,9 +46,9 @@ profile as the destination. If the active profile changes, review the selection 
 The import preserves source identity, message direction, timestamps and supported message
 attachments. Existing messages, contacts, preferences, and linked accounts stay intact. Reapplying
 the same archive adds only rows that were omitted from the earlier selection. Separate source
-snapshots remain distinguishable. Imported contacts and chats cannot initiate a send. Calendar,
-Photos, preferences and account sessions are outside this Mac import. Keep the original
-archive if it contains data not supported by the current-library import.
+snapshots remain distinguishable. Imported contacts and chats can be read offline. A network action
+requires a separately authorized desktop route. Photos, preferences, and saved blasts stay in the
+original archive. Calendar events and account sessions are outside this archive format.
 
 Selecting **Graph** adds a profile-scoped archive snapshot for offline reading. Each source
 snapshot retains its own people, relationship evidence and local Graph edits within the
