@@ -262,8 +262,10 @@ internal object ScheduledBackup {
     private suspend fun perform(context: Context, saved: Schedule) {
         val task = currentCoroutineContext()
         var wroteDocument = false
+        var attemptedWrite = false
         var recorded = false
         var draft: File? = null
+        var createdTarget: BackupTarget? = null
         try {
             val tree = Uri.parse(saved.tree)
             val folder = folder(context, tree)
@@ -271,7 +273,7 @@ internal object ScheduledBackup {
             val initialListing = awaitFolderListing { queryChildren(context, tree) }
             val tracked = reconcileMissingCopies(saved.copies, initialListing,
                 identity = { item -> identity(Uri.parse(item.document), tree) },
-                presence = { item -> documentPresence(context, tree, item) })
+                presence = { item -> documentPresence(context, tree, Uri.parse(item.document)) })
             control.withLock {
                 task.ensureActive()
                 val current = checkNotNull(get(context))
@@ -303,7 +305,7 @@ internal object ScheduledBackup {
                     val uri = checkNotNull(DocumentsContract.createDocument(context.contentResolver, folder, PortableBackup.Mime, name))
                     val candidate = identity(uri, tree) ?: throw DestinationCollision()
                     val target = checkNotNull(identity(folder, tree))
-                    BackupTarget(uri, candidate, target, beforeCreate, known, name)
+                    BackupTarget(uri, candidate, target, beforeCreate, known, name).also { createdTarget = it }
                 }
             }
             val created = destination.uri
@@ -331,6 +333,7 @@ internal object ScheduledBackup {
                         check(writingSchedule == saved.id)
                         val n = input.read(buffer)
                         if (n < 0) break
+                        attemptedWrite = true
                         output.write(buffer, 0, n)
                     }
                 }
@@ -367,8 +370,13 @@ internal object ScheduledBackup {
                 control.withLock {
                     val current = get(context)
                     if (current?.id == saved.id) {
+                        val removedEmpty = if (!recorded && current.pendingWrite && writingSchedule == saved.id) {
+                            createdTarget?.let { removeEmptyTarget(context, current, it, attemptedWrite) } == true
+                        } else false
+                        val needsReview = wroteDocument && !recorded && !removedEmpty
                         val status = when {
                             recorded -> "Latest backup verified. Older copies were kept."
+                            removedEmpty -> "Backup was not written. The empty document was removed. Check the destination before the next backup."
                             failure is DestinationCollision -> "The provider returned an existing or unconfirmed document. No existing backups were opened for writing. Check the folder, then review backup tracking."
                             failure is LedgerFull -> "The folder still has too many tracked copies. Review backup tracking to free stale entries, or choose another folder."
                             failure is UncertainDestination -> {
@@ -383,7 +391,7 @@ internal object ScheduledBackup {
                             wroteDocument -> "The backup could not be verified. Check the destination, then review backup tracking."
                             else -> "Backup was not written. Check folder access, recovery code and available space."
                         }
-                        val updated = current.copy(status = status, needsAttention = wroteDocument && !recorded, pendingWrite = false)
+                        val updated = current.copy(status = status, needsAttention = needsReview, pendingWrite = false)
                         save(context, if (failure is CancellationException && !wroteDocument) updated else updated.finishFirstRun())
                     }
                 }
@@ -392,6 +400,35 @@ internal object ScheduledBackup {
         } finally {
             draft?.delete()
         }
+    }
+
+    private fun removeEmptyTarget(
+        context: Context,
+        current: Schedule,
+        target: BackupTarget,
+        attemptedWrite: Boolean,
+    ): Boolean {
+        val tree = Uri.parse(current.tree)
+        return removeUnwrittenBackup(
+            attemptedWrite = attemptedWrite,
+            confirmCreated = {
+                val known = current.copies.map { item -> checkNotNull(identity(Uri.parse(item.document), tree)) }
+                checkChild(context, tree, folder(context, tree), target.uri)
+                identity(target.uri, tree) == target.candidate &&
+                    isNewBackupDestination(
+                        target.candidate, target.folder, target.beforeCreate, target.known + known,
+                        target.name, documentName(context, target.uri, target.candidate),
+                    ) &&
+                    target.candidate in queryChildren(context, tree) &&
+                    flags(context, target.uri) and Document.FLAG_SUPPORTS_DELETE != 0
+            },
+            readFirstByte = { checkNotNull(context.contentResolver.openInputStream(target.uri)).use { it.read() } },
+            delete = { DocumentsContract.deleteDocument(context.contentResolver, target.uri) },
+            confirmMissing = {
+                target.candidate !in queryChildren(context, tree) &&
+                    documentPresence(context, tree, target.uri) == BackupDocumentPresence.ConfirmedMissing
+            },
+        )
     }
 
     private fun folder(context: Context, tree: Uri): Uri {
@@ -449,8 +486,7 @@ internal object ScheduledBackup {
         throw UncertainDestination()
     }
 
-    private fun documentPresence(context: Context, tree: Uri, item: VerifiedBackup): BackupDocumentPresence = runCatching {
-        val uri = Uri.parse(item.document)
+    private fun documentPresence(context: Context, tree: Uri, uri: Uri): BackupDocumentPresence = runCatching {
         val expected = checkNotNull(identity(uri, tree))
         checkNotNull(context.contentResolver.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)).use { rows ->
             check(rows.complete())
