@@ -115,7 +115,7 @@ internal class AccountExportRun(
                 } catch (failure: ReadyArchiveFailure) {
                     if (failure.issue == "link_timeout") {
                         phase = ExportRunPhase.AwaitDownload
-                        status = downloadNeeded
+                        status = failure.guidance ?: downloadNeeded
                     } else {
                         phase = ExportRunPhase.ImportReady
                         status = providerImportProblem(failure.issue)

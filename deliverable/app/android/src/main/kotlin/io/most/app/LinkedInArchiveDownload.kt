@@ -18,7 +18,7 @@ private const val MAX_ARCHIVE_BYTES = 512L * 1024 * 1024
 private const val DOWNLOAD_TIMEOUT_MS = 20_000
 private const val ARCHIVE_SPACE_RESERVE = 96L * 1024 * 1024
 
-internal class ReadyArchiveFailure(val issue: String) : Exception()
+internal class ReadyArchiveFailure(val issue: String, val guidance: String? = null) : Exception()
 
 internal suspend fun importReadyArchive(
     accountId: String, archiveKey: String, url: URI, cookies: String, userAgent: String,

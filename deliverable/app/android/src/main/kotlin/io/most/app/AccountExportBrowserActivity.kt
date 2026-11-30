@@ -249,7 +249,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if (allowed) {
                             downloadSelected = true
                             exportRun?.continueImport()
-                        } else notice = "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
+                        } else notice = MetaReadyPickup.fileGuidance(view)
+                            ?: "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
                         result.confirm(if (allowed) "allow" else "deny")
                         return true
                     }
@@ -264,10 +265,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
             setDownloadListener { url, agent, _, _, _ ->
                 android.util.Log.i("MuxProviderExport", "${guide.network} browser reported download")
                 val pending = pendingConfirmation
-                if ((!downloadSelected && pending == null) || url.isNullOrBlank() || agent.isNullOrBlank()) {
+                val boundFile = MetaReadyPickup.hasPendingPart(web)
+                if ((!downloadSelected && pending == null && !boundFile) || url.isNullOrBlank() || agent.isNullOrBlank()) {
                     notice = "Mux couldn’t verify this download. Choose Download on the ready archive card."
                 } else {
                     (pending?.download ?: visibleDownloads).trySend(ArchiveDownloadSignal(url, agent))
+                    if (pending == null && boundFile && !downloadSelected) exportRun?.continueImport()
                 }
             }
         }
@@ -293,7 +296,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         }
                     } else {
                         if (MetaReadyPickup.isInvalidated(web)) throw ReadyArchiveFailure("collection")
-                        if (MetaReadyPickup.hasBoundCollection(web)) {
+                        if (MetaReadyPickup.hasBoundPickup(web)) {
                             MetaReadyPickup.resumeVisible(web) { foregroundProgress = it }
                             MetaReadyPickup.boundOperation(web)?.let {
                                 MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, it)
@@ -339,7 +342,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             saveReconnect = { check(MetaMonthlyExports.reconnect(applicationContext, accountId, guide)) },
             onAccepted = { acceptedSetup = true; finish() },
             onImported = ::finish,
-            canResumeImport = { guide != AccountExportGuide.LinkedIn && MetaReadyPickup.hasBoundCollection(web) },
+            canResumeImport = { guide != AccountExportGuide.LinkedIn && MetaReadyPickup.hasBoundPickup(web) },
         )
         exportRun = run
         lifecycleScope.launch {
@@ -369,7 +372,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             "confirmation" -> setProviderExportPhase(accountId, "reauth_required", key = pickup.evidence.operationKey)
                             else -> setProviderExportPhase(accountId, "error", detail = outcome.reason)
                         }
-                        notice = providerImportProblem(outcome.reason)
+                        notice = outcome.guidance ?: providerImportProblem(outcome.reason)
                         pendingConfirmation = null
                         pickup.download.tryReceive()
                         web.evaluateJavascript(installDownloadObserver()) { run.observe() }
@@ -458,6 +461,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         }
                                     }
                                     ExportRunPhase.Running -> Button(onClick = run::stop) { Text("Stop") }
+                                    ExportRunPhase.AwaitDownload -> if (MetaReadyPickup.hasBoundPickup(web)) {
+                                        Button(enabled = accountId.isNotBlank(), onClick = run::continueImport) { Text("Continue import") }
+                                    }
                                     ExportRunPhase.ImportReady -> Button(enabled = accountId.isNotBlank(),
                                         onClick = run::continueImport) { Text("Continue import") }
                                     ExportRunPhase.AcceptRequest -> Button(enabled = accountId.isNotBlank(),
@@ -537,6 +543,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        android.util.Log.i("MuxProviderExport", "provider browser resumed")
         main.post { if (canReadProviderPage()) onPageReady() }
     }
 
@@ -590,6 +597,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
         exportRun?.stop()
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(guide.url))) }
             .onFailure { notice = "Couldn’t open the provider in your browser." }
+    }
+
+    override fun onStop() {
+        android.util.Log.i("MuxProviderExport", "provider browser paused")
+        super.onStop()
     }
 
     override fun onDestroy() {

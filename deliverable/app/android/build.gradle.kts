@@ -39,7 +39,8 @@ android {
 
     defaultConfig {
         applicationId = "io.most.app"
-        testInstrumentationRunner = "io.most.app.ProviderArchiveInstrumentation"
+        testInstrumentationRunner = providers.gradleProperty("muxTestInstrumentationRunner")
+            .getOrElse("io.most.app.ProviderArchiveInstrumentation")
         minSdk = 29
         targetSdk = if (play) 36 else 35
         versionCode = playVersionCode
