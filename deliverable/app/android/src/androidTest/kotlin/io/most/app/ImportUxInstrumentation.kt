@@ -308,7 +308,7 @@ class ImportUxInstrumentation : Instrumentation() {
     }
 
     private fun completedImportActionState(): Boolean = if(provider == "Facebook")
-        enabledRowAction("Re-import") == null && paneText().contains("Close Download your files", true)
+        visibleText("Re-import") != null && enabledRowAction("Re-import") == null && paneText().contains("Close Download your files", true)
         else enabledRowAction("Re-import") != null
 
     private suspend fun closeCompletedFilesAndRescan(web: WebView, expectedHistory: List<JsonObject>) {
@@ -319,7 +319,7 @@ class ImportUxInstrumentation : Instrumentation() {
         tapTag("provider-export-refresh")
         delay(700)
         require(history() == expectedHistory)
-        require(enabledRowAction("Re-import") == null && paneText().contains("Close Download your files", true))
+        require(visibleText("Re-import") != null && enabledRowAction("Re-import") == null && paneText().contains("Close Download your files", true))
         val early = stats()
         require(listOf("attachment", "range", "range-start", "selection", "file-selection").all { count(early, it) == count(before, it) })
         require(requestAttempts(early) == 0)
