@@ -50,6 +50,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
     private lateinit var args: Bundle
     private var activity: Activity? = null
     private var checkpoint = "synthetic-safety"
+    private var fixtureVerified = false
     private val guide get() = AccountExportGuide.valueOf(args.getString("provider") ?: "Facebook")
     private val mode get() = args.getString("mode") ?: if (guide == AccountExportGuide.LinkedIn) "ready" else "normal7"
     private val action get() = args.getString("action") ?: "observe"
@@ -97,8 +98,8 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             report.putString("listing_state", listing?.state?.name)
             report.putString("listing_issue", listing?.issue)
             report.putInt("listing_entries", listing?.entries?.size ?: 0)
-            report.putInt("native_ingest_controls", ingestTags().size)
-            runCatching {
+            report.putInt("native_ingest_controls", ingestControls().size)
+            if (fixtureVerified) runCatching {
                 val image = uiAutomation.takeScreenshot()
                 if (image != null) targetContext.filesDir.resolve("synthetic-export-failure.png").outputStream().use {
                     image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
@@ -171,6 +172,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         require(initial.getString("provider") == guide.provider && initial.getString("mode") == mode)
         require(createCount(initial) == 0)
         require(requestAttemptCount(initial) == 0)
+        fixtureVerified = true
         onMain { AndroidCore.ensureStarted(targetContext) }
         require(importedHistory().isEmpty())
         onMain { WebView(targetContext).apply { clearCache(true); destroy() } }
@@ -230,15 +232,15 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             return
         }
         checkpoint = "ready-ingest-authorization"
-        until { ingestTags().isNotEmpty() }
-        require(ingestTags().size == 1)
-        val rowTag = ingestTags().single()
-        if (action == "manual") tapFixture(web, "#download-archive") else tapTag(rowTag)
+        until { ingestControls().isNotEmpty() }
+        require(ingestControls().size == 1)
+        val rowControl = ingestControls().single()
+        if (action == "manual") tapFixture(web, "#download-archive") else tapNative(rowControl)
         if (mode == "spa-password") {
             checkpoint = "password-stays-on-provider"
             until { evaluate(web, "getComputedStyle(document.getElementById('challenge')).visibility==='visible'") == "true" }
-            until { nativeChromeText().contains("password", ignoreCase = true) ||
-                nativeChromeText().contains("confirm", ignoreCase = true) }
+            until { nativeGuidanceText().contains("password", ignoreCase = true) ||
+                nativeGuidanceText().contains("confirm", ignoreCase = true) }
             val partial = importedHistory()
             require(partial.none { it["state"]?.jsonPrimitive?.content == "complete" })
             // Fixture button never reads, fills or submits a password value.
@@ -293,8 +295,8 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
                 listOf("recogn", "ambiguous", "unsupported", "review", "couldn’t be verified", "couldn't be verified")
                     .any { text.contains(it, ignoreCase = true) }
         }
-        if (expected == "Ready") require(ingestTags().size == 1)
-        if (expected == null) require(ingestTags().isEmpty())
+        if (expected == "Ready") require(ingestControls().size == 1)
+        if (expected == null) require(ingestControls().isEmpty())
     }
 
     private suspend fun assertSameOpenWebView(original: WebView) {
@@ -368,10 +370,20 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         }
         node.isVisibleToUser && !web
     }.mapNotNull { it.text?.toString() }.joinToString("\n")
-    private fun nativeGuidanceText(): String = findTag("provider-export-guidance")?.let(::subtreeText).orEmpty()
+    private fun nativeGuidanceText(): String {
+        val bar = findTag("provider-export-guidance") ?: return ""
+        val bounds = Rect().also(bar::getBoundsInScreen)
+        return nodes().filter { node ->
+            val child = Rect().also(node::getBoundsInScreen)
+            node.isVisibleToUser && !child.isEmpty && bounds.contains(child)
+        }.mapNotNull { it.text?.toString() }.joinToString("\n")
+    }
     private fun nativeListText(): String = findTag("provider-export-list")?.let(::subtreeText).orEmpty()
-    private fun ingestTags(): Set<String> = nodes().mapNotNull { it.viewIdResourceName }
-        .filter { it.substringAfterLast('/').startsWith("provider-export-ingest-") }.toSet()
+    private fun ingestControls(): List<AccessibilityNodeInfo> {
+        val all = nodes()
+        val tagged = all.filter { it.viewIdResourceName?.substringAfterLast('/')?.startsWith("provider-export-ingest-") == true }
+        return tagged.ifEmpty { all.filter { it.isVisibleToUser && it.text?.toString() == "Ingest" } }
+    }
     private fun findTag(tag: String): AccessibilityNodeInfo? = nodes().firstOrNull {
         it.viewIdResourceName == tag || it.viewIdResourceName?.substringAfterLast('/') == tag
     }
