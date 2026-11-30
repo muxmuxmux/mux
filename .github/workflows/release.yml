@@ -79,6 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse origin/main)" = "$REVISION"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deliverable/scripts/tests -p test_release_coordinator.py
           release_dir="$RUNNER_TEMP/release-inputs"
           digest=$(python3 deliverable/scripts/release-coordinator.py prepare \
             --revision "$REVISION" --version "$VERSION" --version-code "$VERSION_CODE" \
@@ -236,7 +237,7 @@ jobs:
           cp "$stage/mux-release-inputs/mux-source.zip" "$stage/mux-release-inputs/release-notes.md" "$dest"
           printf '%s  %s\n' "$SOURCE_DIGEST" "$dest/mux-source.zip" | sha256sum -c -
           python3 deliverable/scripts/release-coordinator.py assemble --directory "$dest" --version "$VERSION" --version-code "$VERSION_CODE"
-      - name: Preflight both publishers and publish
+      - name: Verify the GitHub draft, publish to Play and publish GitHub
         env:
           GH_TOKEN: ${{ secrets.MUX_PUBLIC_RELEASE_TOKEN }}
           MUX_PLAY_SERVICE_ACCOUNT: ${{ secrets.MUX_PLAY_SERVICE_ACCOUNT }}
@@ -249,7 +250,5 @@ jobs:
           "$RUNNER_TEMP/mux-release-python/bin/python" -m pip install google-auth==2.43.0 requests==2.32.5
           python_cmd="$RUNNER_TEMP/mux-release-python/bin/python"
           args=(--directory "$RUNNER_TEMP/publish" --version "$VERSION" --version-code "$VERSION_CODE")
-          for mode in check-github check-play publish-play publish-github; do
-            "$python_cmd" deliverable/scripts/release-coordinator.py "$mode" "${args[@]}"
-          done
+          "$python_cmd" deliverable/scripts/release-coordinator.py publish "${args[@]}"
           printf '### Published\n\n- GitHub stable release v%s\n- Google Play Internal version code %s\n' "$VERSION" "$VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"

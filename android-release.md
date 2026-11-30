@@ -122,7 +122,7 @@ retrying an ambiguous failure.
 
 Configure the following prerequisites before enabling publication.
 
-- Set `MUX_RELEASE_PUBLICATION_ENABLED` on private `smotanacom/most`. Restrict
+- Set `MUX_RELEASE_PUBLICATION_ENABLED` to `true` on private `smotanacom/most`. Restrict
   the release environments to main and configure their intended reviewers.
 - Set the Developer ID and notarization inputs in `macos-release` as listed in
   [Public Mac downloads](apps.md#public-mac-downloads).

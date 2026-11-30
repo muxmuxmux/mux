@@ -1,12 +1,6 @@
-name: Build macOS release
+name: Stage macOS release
 
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: macOS version in major.minor.patch form
-        required: true
-        type: string
   workflow_call:
     inputs:
       version:
@@ -31,10 +25,10 @@ jobs:
     if: github.repository == 'smotanacom/most' && github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 120
-    environment: ${{ (inputs.source_revision == '' || inputs.sign) && 'macos-release' || '' }}
+    environment: ${{ inputs.sign && 'macos-release' || '' }}
     env:
       MUX_MACOS_VERSION: ${{ inputs.version }}
-      MUX_SOURCE_REVISION: ${{ inputs.source_revision || github.sha }}
+      MUX_SOURCE_REVISION: ${{ inputs.source_revision }}
     steps:
       - name: Check the release revision
         env:
@@ -44,6 +38,7 @@ jobs:
           [[ "$MUX_MACOS_VERSION" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]
           test "$(uname -sm)" = "Darwin arm64"
           [[ "$MUX_SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          test "$MUX_SOURCE_REVISION" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$MUX_SOURCE_REVISION" --jq '.commit.verification.verified')" = true
 
       - name: Check out the verified commit
@@ -87,7 +82,7 @@ jobs:
           deliverable/scripts/build-macos.sh
 
       - name: Sign and notarize the public package
-        if: inputs.source_revision == '' || inputs.sign
+        if: inputs.sign
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -128,7 +123,7 @@ jobs:
           deliverable/scripts/package-macos-release.sh "$MUX_MACOS_VERSION"
 
       - name: Stage the private unsigned package
-        if: inputs.source_revision != '' && !inputs.sign
+        if: '!inputs.sign'
         run: |
           set -euo pipefail
           out=deliverable/build/macos/release

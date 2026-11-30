@@ -104,7 +104,7 @@ the preview.
 
 The website links to the versioned macOS release in the [public downloads repository](https://github.com/smotanacom/mux/releases).
 The Apple Silicon download requires macOS 13 or later. Open the ZIP and move **mux** to
-Applications. Each release includes a SHA-256 checksum and identifies the exact source revision.
+Applications. Each release includes SHA-256 checksums for the download and its corresponding source.
 
 Build from the clean, reviewed source revision with `MUX_MACOS_VERSION` set to the public
 version. The [release packaging script](deliverable/scripts/package-macos-release.sh) copies the

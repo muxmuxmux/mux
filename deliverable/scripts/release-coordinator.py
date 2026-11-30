@@ -12,6 +12,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import time
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -116,83 +117,90 @@ def verify_assets(args):
     return {name: "sha256:" + sha256(args.directory / name) for name in PUBLIC_FILES}
 
 
-def github_release(tag):
-    result = subprocess.run(
-        ["gh", "release", "view", tag, "--repo", PUBLIC_REPO,
-         "--json", "name,body,isDraft,isPrerelease,assets"],
-        capture_output=True, text=True,
-    )
-    if result.returncode:
-        require("release not found" in result.stderr.lower(), "could not read public release state")
-        return None
-    return json.loads(result.stdout)
+def github_releases():
+    pages = json.loads(output("gh", "api", "--paginate", "--slurp", f"repos/{PUBLIC_REPO}/releases?per_page=100"))
+    return [release for page in pages for release in page]
 
 
-def github_check(args):
-    versions = json.loads(output("gh", "api", "--paginate", "--slurp", f"repos/{PUBLIC_REPO}/releases?per_page=100"))
+def selected_release(releases, tag):
+    matches = [release for release in releases if release["tag_name"] == tag]
+    require(len(matches) <= 1, "public release tag is ambiguous")
+    return matches[0] if matches else None
+
+
+def github_check(args, tag):
+    releases = github_releases()
     wanted = tuple(map(int, args.version.split(".")))
-    stable = [
-        tuple(map(int, version[1:].split(".")))
-        for page in versions for row in page
-        if not row["draft"] and not row["prerelease"]
-        and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version := row["tag_name"])
-    ]
-    require(not any(version > wanted for version in stable), "public release version would go backwards")
     with tempfile.TemporaryDirectory() as work:
-        for page in versions:
-            for release in page:
-                if release["draft"] or release["prerelease"] or release["tag_name"] == f"v{args.version}":
-                    continue
-                require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release["tag_name"]),
-                        "unexpected tag in public downloads repository")
-                manifest = Path(work) / "manifest.json"
-                subprocess.run(
-                    ["gh", "release", "download", release["tag_name"], "--repo", PUBLIC_REPO,
-                     "--pattern", "release-manifest.json", "--output", manifest], check=True,
-                )
-                prior = json.loads(manifest.read_text())
-                require(type(prior["androidVersionCode"]) is int and prior["androidVersionCode"] < args.version_code,
-                        "direct Android version code must advance")
-                manifest.unlink()
-    existing = github_release(f"v{args.version}")
-    if existing:
-        verify_github_release(args, existing, verify_assets(args))
+        for release in releases:
+            old_tag = release["tag_name"]
+            if release["draft"] or release["prerelease"] or old_tag == tag:
+                continue
+            require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", old_tag), "unexpected tag in public downloads repository")
+            require(tuple(map(int, old_tag[1:].split("."))) < wanted, "public release version would go backwards")
+            manifest = Path(work) / "manifest.json"
+            subprocess.run(
+                ["gh", "release", "download", old_tag, "--repo", PUBLIC_REPO,
+                 "--pattern", "release-manifest.json", "--output", manifest], check=True,
+            )
+            prior = json.loads(manifest.read_text())
+            require(type(prior["androidVersionCode"]) is int and prior["androidVersionCode"] < args.version_code,
+                    "direct Android version code must advance")
+            manifest.unlink()
+    return selected_release(releases, tag)
 
 
 def verify_github_release(args, release, expected):
-    require(release and release["name"] == f"Mux {args.version}"
-            and release["body"].strip() == notes_path(args.directory) and not release["isPrerelease"],
+    require(release and release["tag_name"] == f"v{args.version}"
+            and type(release["id"]) is int and release["id"] > 0 and release["name"] == f"Mux {args.version}"
+            and (release["body"] or "").strip() == notes_path(args.directory) and not release["prerelease"],
             "existing public release details differ from the selected release")
     assets = {asset["name"]: asset.get("digest") for asset in release["assets"]}
+    require(len(assets) == len(release["assets"]), "duplicate assets in public release")
     require(all(name in expected and expected[name] == digest for name, digest in assets.items()),
             "existing public release asset differs")
-    require(release["isDraft"] or assets == expected, "published public release assets are incomplete")
+    require(all(asset["state"] == "uploaded" for asset in release["assets"]), "public release asset is not uploaded")
+    require(release["draft"] or assets == expected, "published public release assets are incomplete")
     return assets
 
 
-def publish_github(args):
-    expected = verify_assets(args)
-    tag, title = f"v{args.version}", f"Mux {args.version}"
-    github_check(args)
-    release = github_release(tag)
+def github_draft(args, expected, release):
+    tag = f"v{args.version}"
     if release is None:
         public_main = output("gh", "api", f"repos/{PUBLIC_REPO}/git/ref/heads/main", "--jq", ".object.sha")
         require(re.fullmatch(r"[a-f0-9]{40}", public_main), "cannot pin the public downloads repository target")
         subprocess.run(
             ["gh", "release", "create", tag, "--repo", PUBLIC_REPO, "--target", public_main, "--draft",
-             "--title", title, "--notes-file", str(args.directory / "release-notes.md")], check=True,
+             "--title", f"Mux {args.version}", "--notes-file", str(args.directory / "release-notes.md")], check=True,
         )
-        release = github_release(tag)
+        release = selected_release(github_releases(), tag)
     asset_digests = verify_github_release(args, release, expected)
+    require(release["draft"], "GitHub release changed while preparing its draft")
     missing = [str(args.directory / name) for name in expected if name not in asset_digests]
     if missing:
-        require(release["isDraft"], "published public release assets are incomplete")
         subprocess.run(["gh", "release", "upload", tag, "--repo", PUBLIC_REPO, *missing], check=True)
-    result = github_release(tag)
-    require(result and {a["name"]: a.get("digest") for a in result["assets"]} == expected, "public asset readback differs")
-    if result["isDraft"]:
-        subprocess.run(["gh", "release", "edit", tag, "--repo", PUBLIC_REPO, "--draft=false", "--latest"], check=True)
-    require(not github_release(tag)["isDraft"], "public release did not publish")
+    # The unchanged title proves Contents write access, even on a complete draft from an earlier run.
+    # Omitting the draft flag ensures this edit cannot change publication state.
+    result = json.loads(output("gh", "api", "--method", "PATCH", f"repos/{PUBLIC_REPO}/releases/{release['id']}",
+                               "-f", f"name={release['name']}"))
+    verify_github_draft(args, expected, release["id"], result)
+    return release["id"]
+
+
+def verify_github_draft(args, expected, release_id, release):
+    require(verify_github_release(args, release, expected) == expected
+            and release["id"] == release_id and release["draft"], "verified GitHub draft changed")
+
+
+def publish_github(args, expected, release_id):
+    current = json.loads(output("gh", "api", f"repos/{PUBLIC_REPO}/releases/{release_id}"))
+    require(verify_github_release(args, current, expected) == expected and current["id"] == release_id,
+            "GitHub draft assets changed before publication")
+    if current["draft"]:
+        result = json.loads(output("gh", "api", "--method", "PATCH", f"repos/{PUBLIC_REPO}/releases/{release_id}",
+                                   "-F", "draft=false", "-f", "make_latest=true"))
+        require(verify_github_release(args, result, expected) == expected
+                and result["id"] == release_id and not result["draft"], "GitHub publication did not read back")
 
 
 class Play:
@@ -258,51 +266,83 @@ class Play:
         return None
 
 
-def play_release(args):
-    service = Play(os.environ["MUX_PLAY_INTERNAL_TRACK"])
-    bundle = args.directory / "mux-play.aab"
-    release_notes = [{"language": "en-US", "text": notes_path(args.directory)}]
-    published = {"name": f"Mux {args.version}", "versionCodes": [str(args.version_code)],
-                 "status": "completed", "releaseNotes": release_notes}
-    digest = sha256(bundle)
+def same_play_release(existing, wanted):
+    if not existing:
+        return False
+    require(all(existing.get(key) == value for key, value in wanted.items()),
+            "existing Play release details differ")
+    return True
+
+
+def read_play(service, code, digest, wanted):
     edit = service.edit()
-    keep = False
     try:
-        existing = service.validate(edit, args.version_code, digest)
-        if existing:
-            require(existing.get("releaseNotes") == release_notes and existing.get("name") == published["name"],
-                    "existing Play release notes or title differ")
-            print("Verified existing Internal testing release")
-            return
-        if args.command == "check-play":
-            print("Verified authenticated Internal track and unused advancing version code")
+        return same_play_release(service.validate(edit, code, digest), wanted)
+    finally:
+        service.call("DELETE", edit)
+
+
+def publish_play(service, code, bundle, digest, wanted):
+    edit = service.edit()
+    commit_attempted = False
+    commit_failed = False
+    try:
+        if same_play_release(service.validate(edit, code, digest), wanted):
             return
         uploaded = service.call("POST", edit + "/bundles", bundle=bundle.read_bytes())
-        require(int(uploaded["versionCode"]) == args.version_code and uploaded.get("sha256", "").lower() == digest,
+        require(int(uploaded["versionCode"]) == code and uploaded.get("sha256", "").lower() == digest,
                 "uploaded App Bundle version or digest differs")
-        service.call("PUT", f"{edit}/tracks/{service.track}", data={"track": service.track, "releases": [published]})
+        service.call("PUT", f"{edit}/tracks/{service.track}", data={"track": service.track, "releases": [wanted]})
         service.call("POST", edit + ":validate", data={})
-        # Leave a potentially committed edit untouched if the commit result is uncertain.
-        keep = True
-        service.call("POST", edit + ":commit", data={})
+        commit_attempted = True
+        try:
+            service.call("POST", edit + ":commit", data={})
+        except (OSError, ValueError):
+            # The request may have committed before its response was lost. Reconcile the
+            # authenticated track rather than issuing a second upload or commit.
+            commit_failed = True
     finally:
-        if not keep:
+        if not commit_attempted:
             service.call("DELETE", edit)
-    readback = service.edit()
-    try:
-        require(service.validate(readback, args.version_code, digest) is not None, "Play did not read back the deployed bundle")
-    finally:
-        service.call("DELETE", readback)
-    print("Verified Play Internal testing release", args.version_code)
+    for delay in (0, 1, 2):
+        if delay:
+            time.sleep(delay)
+        if read_play(service, code, digest, wanted):
+            return
+    if commit_failed:
+        raise ValueError("Play commit is unconfirmed; retry the same publish job after checking the track")
+    raise ValueError("Play did not read back the deployed bundle")
+
+
+def publish(args):
+    expected = verify_assets(args)
+    tag = f"v{args.version}"
+    prior = github_check(args, tag)
+    if prior:
+        verify_github_release(args, prior, expected)
+    service = Play(os.environ["MUX_PLAY_INTERNAL_TRACK"])
+    bundle = args.directory / "mux-play.aab"
+    digest = sha256(bundle)
+    wanted = {"name": f"Mux {args.version}", "versionCodes": [str(args.version_code)],
+              "status": "completed", "releaseNotes": [{"language": "en-US", "text": notes_path(args.directory)}]}
+    play_done = read_play(service, args.version_code, digest, wanted)
+    if prior and not prior["draft"]:
+        require(play_done, "GitHub release is already public but the exact Play release is missing")
+        print("Verified existing GitHub and Play Internal releases")
+        return
+    draft = github_draft(args, expected, prior)
+    print("Verified complete GitHub draft and Contents write permission", flush=True)
+    if not play_done:
+        publish_play(service, args.version_code, bundle, digest, wanted)
+    print("Verified Play Internal testing release", args.version_code, flush=True)
+    publish_github(args, expected, draft)
+    print("Verified public GitHub release", tag)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    command_handlers = {
-        "prepare": prepare, "assemble": assemble, "check-github": github_check, "publish-github": publish_github,
-        "check-play": play_release, "publish-play": play_release,
-    }
+    command_handlers = {"prepare": prepare, "assemble": assemble, "publish": publish}
     for name in command_handlers:
         command = commands.add_parser(name)
         command.add_argument("--version", required=True)
