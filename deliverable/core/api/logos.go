@@ -36,6 +36,9 @@ const (
 	// logoIconRulesMeta marks the one-time re-check after sender icon selection or rendering changes.
 	logoIconRulesMeta = "logos.icon_rules"
 	logoIconRulesDone = "5"
+	// Reconcile an existing library once, using only its most recent saved mail.
+	logoRecipientsBackfill = "logos.recipients_backfill"
+	logoRecentMailLimit    = 128
 	// logosOnDelay is how soon a pass runs after a source is turned on.
 	logosOnDelay = 5 * time.Second
 )
@@ -50,6 +53,8 @@ type logosRuntime struct {
 	// Earlier, targeted work for Gmail arrivals, subject to the same poll policy.
 	favicons   bool
 	arrivals   map[string]struct{}
+	mail       map[int64]struct{}
+	backfill   bool
 	arrivalDue time.Time
 	// fetcher is replaced in tests by one with fake DNS and HTTP.
 	fetcher *logos.Fetcher
@@ -87,16 +92,28 @@ func (c *Core) nextLogosDue() int64 {
 
 // queueSenderFavicon hands a freshly recorded Gmail verdict to the existing poll worker.
 func (c *Core) queueSenderFavicon(domain string) {
+	c.queueFaviconArrival(domain, 0)
+}
+
+func (c *Core) queueFaviconArrival(domain string, itemID int64) {
 	r := &c.logos
 	r.mu.Lock()
 	if !r.favicons {
 		r.mu.Unlock()
 		return
 	}
-	if r.arrivals == nil {
-		r.arrivals = make(map[string]struct{})
+	if itemID != 0 {
+		if r.mail == nil {
+			r.mail = make(map[int64]struct{})
+		}
+		r.mail[itemID] = struct{}{}
 	}
-	r.arrivals[domain] = struct{}{}
+	if domain != "" {
+		if r.arrivals == nil {
+			r.arrivals = make(map[string]struct{})
+		}
+		r.arrivals[domain] = struct{}{}
+	}
 	wake := r.arrivalDue.IsZero()
 	if wake {
 		r.arrivalDue = c.now().Add(logosOnDelay)
@@ -127,8 +144,12 @@ func (c *Core) runLogos() {
 	}
 	r.running = true
 	var domains map[string]struct{}
+	var mail map[int64]struct{}
+	var backfill bool
 	if arrival {
 		domains, r.arrivals = r.arrivals, nil
+		mail, r.mail = r.mail, nil
+		backfill, r.backfill = r.backfill, false
 		r.arrivalDue = time.Time{}
 	} else {
 		r.next = now.Add(logosEvery)
@@ -140,7 +161,17 @@ func (c *Core) runLogos() {
 		var remaining []string
 		more := false
 		if arrival {
-			remaining = c.senderFaviconPass(c.ctx, domains)
+			var err error
+			remaining, err = c.arrivalFaviconPass(c.ctx, domains, mail)
+			c.logos.mu.Lock()
+			enabled := c.logos.favicons
+			c.logos.mu.Unlock()
+			if backfill && enabled && len(remaining) == 0 && err == nil {
+				_ = c.Store.SetMeta(c.ctx, logoRecipientsBackfill, "1")
+			}
+			if err != nil && c.ctx.Err() == nil {
+				c.log.Warn().Err(err).Msg("Failed to apply arrival website icons")
+			}
 		} else {
 			more = c.logosPass(c.ctx)
 		}
@@ -154,6 +185,14 @@ func (c *Core) runLogos() {
 			for _, domain := range remaining {
 				r.arrivals[domain] = struct{}{}
 			}
+			if r.mail == nil {
+				r.mail = mail
+			} else {
+				for itemID := range mail {
+					r.mail[itemID] = struct{}{}
+				}
+			}
+			r.backfill = r.backfill || backfill
 			if r.arrivalDue.IsZero() {
 				r.arrivalDue = c.now().Add(logosOnDelay)
 			}
@@ -171,12 +210,11 @@ func (c *Core) runLogos() {
 	}()
 }
 
-// senderFaviconPass handles only arrival domains. The newly stored sender may not yet have been
-// grouped, so refresh the canonical eligibility before requesting any uncached icon.
-func (c *Core) senderFaviconPass(ctx context.Context, arriving map[string]struct{}) []string {
+// arrivalFaviconPass handles exact sender domains and locally visible mail recipients.
+func (c *Core) arrivalFaviconPass(ctx context.Context, arriving map[string]struct{}, mail map[int64]struct{}) ([]string, error) {
 	settings, err := c.Store.LogoSettings(ctx)
 	if err != nil || !settings.Favicon {
-		return nil
+		return nil, err
 	}
 	due := make(map[string]struct{}, len(arriving))
 	for domain := range arriving {
@@ -184,15 +222,19 @@ func (c *Core) senderFaviconPass(ctx context.Context, arriving map[string]struct
 			due[domain] = struct{}{}
 		}
 	}
-	if len(due) == 0 {
-		return nil
+	recipients, err := c.dueRecipientAddresses(ctx, mail)
+	if err != nil {
+		return nil, err
+	}
+	if len(due) == 0 && len(recipients) == 0 {
+		return nil, nil
 	}
 	change, err := c.people.Recompute(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			c.log.Warn().Err(err).Msg("Failed to check new sender logo eligibility")
 		}
-		return nil
+		return nil, err
 	}
 	c.publishPeopleChange(change)
 	targets := c.people.LogoTargets().Favicon
@@ -200,6 +242,15 @@ func (c *Core) senderFaviconPass(ctx context.Context, arriving map[string]struct
 		_, ok := due[domain]
 		return !ok
 	})
+	domains, err := c.recipientFaviconDomains(ctx, recipients)
+	if err != nil {
+		return nil, err
+	}
+	for _, domain := range domains {
+		targets = append(targets, domain)
+	}
+	slices.Sort(targets)
+	targets = slices.Compact(targets)
 	n := min(len(targets), logosPerPass)
 	changed := false
 	for _, domain := range targets[:n] {
@@ -215,8 +266,9 @@ func (c *Core) senderFaviconPass(ctx context.Context, arriving map[string]struct
 	}
 	if changed {
 		c.recomputeForLogos(ctx)
+		c.publish(map[string]any{"type": "email.recipient_icons_changed"})
 	}
-	return targets[n:]
+	return targets[n:], nil
 }
 
 // logosPass reads the cached messages' verdicts once, then looks up every due domain, up to
@@ -250,31 +302,38 @@ func (c *Core) logosPass(ctx context.Context) bool {
 		}
 	}
 	if set.Favicon {
+		c.queueRecentRecipientLogos(ctx)
 		for _, d := range append(append([]string{}, t.Favicon...), shops...) {
 			jobs = append(jobs, job{d, store.LogoFavicon})
 		}
 	}
 	done, stored := 0, false
+	defer func() {
+		if stored {
+			c.recomputeForLogos(ctx)
+			c.publish(map[string]any{"type": "email.recipient_icons_changed"})
+		}
+	}()
 	for _, j := range jobs {
 		if ctx.Err() != nil {
 			return false
+		}
+		c.logos.mu.Lock()
+		arrived := !c.logos.arrivalDue.IsZero()
+		c.logos.mu.Unlock()
+		if arrived {
+			return true // Yield between lookups so arrivals do not wait behind the historical queue.
 		}
 		if !c.logoDue(ctx, j.domain, j.kind) {
 			continue
 		}
 		if done >= logosPerPass {
-			if stored {
-				c.recomputeForLogos(ctx)
-			}
 			return true
 		}
 		done++
 		if c.lookUpLogo(ctx, j.domain, j.kind) {
 			stored = true
 		}
-	}
-	if stored {
-		c.recomputeForLogos(ctx)
 	}
 	return false
 }
@@ -327,7 +386,11 @@ func (c *Core) lookUpLogo(ctx context.Context, domain, kind string) bool {
 	if kind == store.LogoBIMI {
 		res = f.BIMI(ctx, domain)
 	} else {
-		res = f.Favicon(ctx, domain)
+		website := *f
+		if website.HTTP == nil {
+			website.HTTP = publicWebsiteClient()
+		}
+		res = website.Favicon(ctx, domain)
 	}
 	if ctx.Err() != nil {
 		return false
@@ -511,11 +574,16 @@ func (c *Core) handleLogos(method string, params json.RawMessage) (result any, o
 			c.logos.favicons = s.Favicon
 			if !s.Favicon {
 				c.logos.arrivals = nil
+				c.logos.mail = nil
+				c.logos.backfill = false
 				c.logos.arrivalDue = time.Time{}
 			}
 			c.logos.mu.Unlock()
 		}
 		c.recomputeForLogos(ctx)
+		if p.Favicon != nil {
+			c.publish(map[string]any{"type": "email.recipient_icons_changed"})
+		}
 		if (p.BIMI != nil && *p.BIMI) || (p.Favicon != nil && *p.Favicon) {
 			// Turning a source on looks up what is due within seconds, not at the next hourly poll;
 			// a pass running now is followed by another.

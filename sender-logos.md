@@ -1,11 +1,11 @@
 # Sender logos
 
 An email sender that really is a company can show the company's logo as its picture, instead of
-initials. `mux` never trusts a sender's own claim: a logo is only considered for mail that Gmail
-authenticated, and it comes either from the domain's published, certified brand logo (BIMI) or, only
-when the user allows it, from the domain's website icon. There is no built-in list of trusted brands,
-sites or mail providers: every decision comes from the mail itself, the domain's DNS and the user's
-own people. It is best effort; a sender without a logo keeps its initials.
+initials. `mux` requires Gmail authentication for From addresses. It can show the domain's
+published, certified brand logo (BIMI) or, when the user allows it, the domain's website icon. An
+email recipient can use a website icon based on its visible address in saved mail. The result
+depends on the saved mail, the domain and the user's own people. A contact without a photo or
+eligible logo keeps its initials.
 
 ## Authenticated senders
 
@@ -100,7 +100,13 @@ another company's logo as its icon, and a lookalike domain could show a familiar
 icons are therefore **off by default** (see [Settings](#settings)), and even when on they apply only
 to a person for whom the domain heuristic makes the domain a candidate.
 
-- Only the authenticated sender's organisational domain is fetched, over HTTPS. `mux` reads the
+- For a sender, the organisational domain comes from the authenticated From address. A recipient
+  can also use a website icon with website icons enabled. The exact address must appear in To or Cc
+  on a saved message, or in Bcc retained on the user's own sent copy. The receiving account must
+  have access to that message. Recipient icons are website images without mail authentication or a
+  verified mark. Reply-To, other technical fields, and body text supply no recipient evidence.
+- The website lookup starts at the eligible organisational domain and uses only public HTTPS hosts.
+  `mux` reads the
   home page `https://<domain>/`, or `https://www.<domain>/` when the first gives no icon links,
   and collects from its head:
   - `<link rel="apple-touch-icon">`, `<link rel="icon">` (and `shortcut icon`) and
@@ -228,17 +234,19 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 
 ## Lookups and caching
 
-- Lookups run in the background, only for authenticated senders, never when a message is opened.
+- Automatic lookups run in the background for eligible senders and recipients. Opening a message
+  loads the existing cache.
 - Each domain is looked up **at most once a day**: a BIMI result and a website icon result are each
   cached for 24 hours per domain, failures and "no logo" included. A domain is looked up again only
-  after that, and only while it still has an authenticated sender.
+  after that, and only while it still has eligible sender or recipient evidence.
 - Website icons are fetched in the background only while the global switch is on, and only for
   domains that are a candidate for some person; the picker fetches one on demand for the person it
   is open for (see [views.md](views.md#choose-photo)), within the same daily cache.
-- When Gmail receives a new message with an aligned DMARC pass, a due website icon for its domain
-  gets a background lookup within seconds while the device is awake and polls are allowed. The
-  app batches incoming domains, checks the current sender and person eligibility, and gives them
-  priority over the hourly logo poll. The usual daily cache and website icon switch still apply.
+- A newly stored message queues due website icons for its eligible participants within seconds
+  while the device is awake and polls are allowed. The app batches domains, checks the current
+  sender or recipient eligibility, and gives that work priority over the hourly logo poll. The
+  usual daily cache and website icon switch still apply. The first eligible lookup pass also
+  checks a bounded batch of recent saved messages for existing recipient addresses.
 - After a sender logo rendering update, existing BIMI and website icon lookups become due once.
   The usual authentication and settings still govern which logos are fetched. The prior cached
   picture stays available until the lookup completes.
@@ -257,11 +265,12 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 Settings → Privacy & security has a **Sender logos** section (see [views.md](views.md#sections)):
 
 - **Brand logos (BIMI)**, on by default. Off stops every BIMI lookup and hides every BIMI logo.
-- **Use website icons for senders**, off by default, with the risk note: "Any website can use
+- **Use website icons for email contacts**, off by default, with the risk note: "Any website can use
   another company's logo as its icon; a lookalike domain could show a familiar logo. Only use this if
   you're comfortable with that."
-- A line: "Logos are looked up only for senders Gmail authenticated, at most once a day per domain,
-  through your phone's DNS resolver."
+- The settings explain that Gmail authentication is required for sender logos, that eligible
+  recipient website icons come from addresses visible in saved mail, and that domains are checked
+  at most once a day through the device's DNS resolver.
 
 ## Future work
 

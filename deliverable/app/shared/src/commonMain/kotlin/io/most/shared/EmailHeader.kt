@@ -42,6 +42,7 @@ internal data class EmailHeaderContact(val personId: Long, val name: String, val
 internal data class EmailDisplay(
     val bcc: List<EmailAddress> = emptyList(),
     val contacts: Map<String, EmailHeaderContact> = emptyMap(),
+    @SerialName("recipient_icons") val recipientIcons: Map<String, String> = emptyMap(),
     @SerialName("export_import") val exportImport: EmailExportImport? = null,
 )
 
@@ -94,6 +95,7 @@ internal fun rememberEmailDisplay(api: Api, item: Item): EmailDisplay {
                             val changed = event.changedAvatarPeople()
                             if (value.contacts.values.any { it.personId in changed }) load()
                         }
+                        "email.recipient_icons_changed" -> load()
                     }
                 }
             }
@@ -105,6 +107,7 @@ internal fun rememberEmailDisplay(api: Api, item: Item): EmailDisplay {
 private data class EmailParticipant(
     val contact: EmailHeaderContact?,
     val addresses: List<Pair<String, EmailAddress>>,
+    val websiteIcon: String,
 ) {
     val name: String get() = contact?.name.orEmpty().ifBlank { addresses.first().second.label }
 }
@@ -128,7 +131,8 @@ internal fun EmailMetadataHeader(
                 val key = address.addr.trim().lowercase()
                 display.contacts[key]?.let { "contact/${it.personId}" } ?: "address/${key.ifBlank { address.name }}"
             }.values.map { addresses ->
-                EmailParticipant(display.contacts[addresses.first().second.addr.trim().lowercase()], addresses.distinct())
+                val key = addresses.first().second.addr.trim().lowercase()
+                EmailParticipant(display.contacts[key], addresses.distinct(), display.recipientIcons[key].orEmpty())
             }
     }
     var selected by remember(item.id) { mutableStateOf<EmailParticipant?>(null) }
@@ -147,7 +151,7 @@ internal fun EmailMetadataHeader(
                 for (participant in participants) {
                     Row(Modifier.clickable(onClickLabel = "Show email addresses") { selected = participant }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Avatar(participant.name, "", participant.contact?.avatar.orEmpty(), api, size = 20)
+                        Avatar(participant.name, "", participant.contact?.avatar.orEmpty().ifBlank { participant.websiteIcon }, api, size = 20)
                         Text(participant.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }

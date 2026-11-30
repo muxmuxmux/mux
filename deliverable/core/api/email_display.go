@@ -19,10 +19,11 @@ type emailHeaderContact struct {
 }
 
 type emailDisplay struct {
-	Avatar       string                        `json:"avatar,omitempty"`
-	BCC          []gmail.Address               `json:"bcc,omitempty"`
-	Contacts     map[string]emailHeaderContact `json:"contacts,omitempty"`
-	ExportImport *emailExportImport            `json:"export_import,omitempty"`
+	Avatar         string                        `json:"avatar,omitempty"`
+	BCC            []gmail.Address               `json:"bcc,omitempty"`
+	Contacts       map[string]emailHeaderContact `json:"contacts,omitempty"`
+	RecipientIcons map[string]string             `json:"recipient_icons,omitempty"`
+	ExportImport   *emailExportImport            `json:"export_import,omitempty"`
 }
 
 func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, error) {
@@ -64,10 +65,21 @@ func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, er
 		}
 	}
 	display.Contacts, err = c.emailHeaderContacts(item, keys, accounts, all)
-	if err != nil || all || item.FromMe || item.SenderIdentityID == nil {
+	if err != nil {
+		return display, err
+	}
+	display.RecipientIcons, err = c.cachedRecipientFavicons(c.ctx, item, payload, display)
+	if err != nil || item.FromMe || item.SenderIdentityID == nil {
 		return display, err
 	}
 	from := people.NormalizeEmail(payload.From.Addr)
+	if all {
+		if contact, ok := display.Contacts[from]; ok {
+			contact.Avatar = c.cachedEmailSenderAvatar(*item.SenderIdentityID)
+			display.Contacts[from] = contact
+		}
+		return display, nil
+	}
 	if contact, ok := display.Contacts[from]; ok && contact.Avatar == "" {
 		personID, avatar, err := c.reads.ScopedEmailSenderLogo(c.ctx, *item.SenderIdentityID, from)
 		if err != nil {
@@ -216,9 +228,8 @@ func (c *Core) cachedEmailSenderAvatar(identityID int64) string {
 		_, err := c.blobs.PathFor(id.ContentURIString(uri))
 		return err == nil
 	}
-	// PersonAvatarOfIdentity includes the chosen photo and the sender-logo policy already
-	// resolved by grouping. Never fetch a sender image or website icon while rendering email.
-	if avatar, err := c.Store.PersonAvatarOfIdentity(c.ctx, identityID); err == nil && isLocal(avatar) {
+	// The stored portrait or exact sender-approved logo is local, so rendering does no fetch.
+	if avatar, err := c.reads.EmailSenderAvatarOfIdentity(c.ctx, identityID); err == nil && isLocal(avatar) {
 		return avatar
 	}
 	if sender, err := c.Store.GetIdentity(c.ctx, identityID); err == nil && sender != nil && isLocal(sender.Avatar) {

@@ -793,7 +793,7 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 			p.nameChoice.Custom = selection.custom
 		}
 		pl := snap.logos.ForPerson(addrs[gi], personal[gi])
-		if pl.FaviconStatus == logos.FaviconEligible {
+		if pl.FaviconStatus == logos.FaviconEligible && !pl.FaviconRecipientOnly {
 			snap.logoTargets.Favicon = append(snap.logoTargets.Favicon, pl.Domain)
 		}
 		pinned, pinnedAvatar := chosenAvatar(snap, p.members)

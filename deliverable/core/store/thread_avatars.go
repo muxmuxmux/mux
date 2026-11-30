@@ -86,7 +86,8 @@ func (s *Store) threadParticipantsInScope(ctx context.Context, conversationIDs [
 			SELECT c.id, COALESCE(p.id, -i.id),
 				COALESCE(CASE WHEN ? THEN NULLIF(p.display_name, '') END, NULLIF(i.display_name, ''),
 					CASE WHEN ? THEN i.native_id END, ''),
-				COALESCE(CASE WHEN ? THEN NULLIF(p.avatar, '') END, NULLIF(i.avatar, ''),
+				COALESCE(CASE WHEN ? THEN NULLIF(CASE WHEN it.kind = 'email' AND ii.role = 'from'
+					THEN `+emailSenderAvatarSQL+` ELSE p.avatar END, '') END, NULLIF(i.avatar, ''),
 					`+scopedContactAvatarSQL+`,
 					MAX(CASE WHEN it.kind = 'email' AND it.from_me = 0 AND ii.role = 'from'
 						AND it.sender_identity_id = i.id THEN `+selectedEmailSenderLogoSQL+` END), '')

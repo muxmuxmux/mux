@@ -38,6 +38,34 @@ var selectedEmailSenderLogoSQL = `(
 	LIMIT 1
 )`
 
+// emailSenderAvatarSQL keeps canonical portraits but requires the exact From address to
+// authenticate a website icon or BIMI logo. A public recipient picture is not From evidence.
+var emailSenderAvatarSQL = `CASE WHEN EXISTS (
+	SELECT 1 FROM most_sender_logo logo WHERE logo.blob = p.avatar AND logo.blob <> ''
+	) AND NOT EXISTS (
+		SELECT 1 FROM most_person_identity pi JOIN most_identity member ON member.id = pi.identity_id
+		WHERE pi.person_id = p.id AND (member.avatar = p.avatar OR EXISTS (
+			SELECT 1 FROM most_pref pref
+			WHERE pref.scope = 'person:' || member.network || '/' || member.native_id
+				AND pref.key = 'photo'
+				AND CASE WHEN json_valid(pref.value) THEN json_extract(pref.value, '$.blob') END = p.avatar
+		))
+	) THEN ` + selectedEmailSenderLogoSQL + ` ELSE p.avatar END`
+
+func (s *Store) EmailSenderAvatarOfIdentity(ctx context.Context, identityID int64) (string, error) {
+	var avatar string
+	err := s.queryer().QueryRowContext(ctx, `
+		SELECT COALESCE(`+emailSenderAvatarSQL+`, '')
+		FROM most_identity i
+		JOIN most_person_identity pi ON pi.identity_id = i.id
+		JOIN most_person p ON p.id = pi.person_id
+		WHERE i.id = ?`, identityID).Scan(&avatar)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return avatar, err
+}
+
 // ScopedEmailSenderLogo returns the sender's canonical person and already selected public logo.
 // A scoped reader must independently verify the visible message's exact sender.
 func (s *Store) ScopedEmailSenderLogo(ctx context.Context, identityID int64, address string) (personID int64, avatar string, err error) {

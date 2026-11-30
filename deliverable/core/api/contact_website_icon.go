@@ -26,6 +26,12 @@ func (t publicWebsiteTransport) RoundTrip(req *http.Request) (*http.Response, er
 	return t.base.RoundTrip(copy)
 }
 
+func publicWebsiteClient() *http.Client {
+	transport := &http.Transport{DialContext: netguard.DialPublic, TLSHandshakeTimeout: 5 * time.Second,
+		MaxResponseHeaderBytes: 64 << 10, DisableKeepAlives: true}
+	return &http.Client{Transport: publicWebsiteTransport{base: transport}}
+}
+
 func (c *Core) setContactWebsiteIcon(ctx context.Context, p contactDetailParams) error {
 	u := contactWebsiteURL(p.Value)
 	if u == nil || (u.Port() != "" && u.Port() != "443") || !strings.Contains(u.Hostname(), ".") {
@@ -52,10 +58,7 @@ func (c *Core) setContactWebsiteIcon(ctx context.Context, p contactDetailParams)
 	if strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
 		return errors.New("this website does not have a usable HTTPS host")
 	}
-	transport := &http.Transport{DialContext: netguard.DialPublic, TLSHandshakeTimeout: 5 * time.Second,
-		MaxResponseHeaderBytes: 64 << 10, DisableKeepAlives: true}
-	defer transport.CloseIdleConnections()
-	fetcher := &logos.Fetcher{HTTP: &http.Client{Transport: publicWebsiteTransport{base: transport}}}
+	fetcher := &logos.Fetcher{HTTP: publicWebsiteClient()}
 	fetchContext, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	icon := fetcher.Favicon(fetchContext, host)

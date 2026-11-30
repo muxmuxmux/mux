@@ -116,7 +116,11 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	// The sender's picture, for the notification (apps.md): the person's, which honours a chosen
 	// photo (people.md "Person name and picture"), else the identity's.
 	if it.SenderIdentityID != nil && !it.FromMe {
-		if avatar, err := c.Store.PersonAvatarOfIdentity(ctx, *it.SenderIdentityID); err == nil && avatar != "" {
+		got := c.Store.PersonAvatarOfIdentity
+		if it.Kind == "email" {
+			got = c.Store.EmailSenderAvatarOfIdentity
+		}
+		if avatar, err := got(ctx, *it.SenderIdentityID); err == nil && avatar != "" {
 			evt["sender_avatar"] = avatar
 		} else if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {
 			evt["sender_avatar"] = ident.Avatar
@@ -140,8 +144,11 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		c.gphotosKickAuto()
 	}
 	// A new sender may join an email thread's mosaic (views.md "Hub rows").
-	if !it.FromMe && it.Kind == "email" {
-		c.kickEmailMosaics()
+	if it.Kind == "email" {
+		c.queueFaviconArrival("", it.ID)
+		if !it.FromMe {
+			c.kickEmailMosaics()
+		}
 	}
 }
 
