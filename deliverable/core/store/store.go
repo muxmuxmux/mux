@@ -1355,6 +1355,8 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	for _, it := range items {
 		if it.Redacted {
 			it.Summary, it.Payload, it.BlobRef, it.Live = "", json.RawMessage("{}"), "", nil
+		} else if isWhatsAppMetadataNotice(it) {
+			it.Summary = "WhatsApp message unavailable"
 		}
 	}
 	return s.fillReplies(ctx, items)
