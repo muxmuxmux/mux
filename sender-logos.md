@@ -86,7 +86,7 @@ animation. The core checks and rasterises them itself, so the app only ever sees
   (`#id`).
 - An accepted SVG is rasterised to a 256 × 256 PNG in Go with `github.com/srwiley/oksvg` and
   `github.com/srwiley/rasterx` (BSD-3-Clause), pure Go libraries that never load anything from
-  outside the document. Rendering respects the view box origin, keeps non-square artwork
+  outside the document. Rendering respects the view box origin, keeps transparent artwork
   inside the round avatar, and reads compact SVG elliptical-arc flags as separate tokens.
   Certificate verification uses the original SVG bytes. Elements the libraries do not support
   are skipped.
@@ -127,8 +127,9 @@ to a person for whom the domain heuristic makes the domain a candidate.
   ended on.
 - PNG, JPEG, GIF and ICO icons (PNG entries, and bitmap entries of 1, 4 or 8 bits per pixel with a
   palette or of 24 or 32 bits, with their transparency mask) are decoded and re-encoded as a
-  square PNG of at most 256 px. A non-square image is fitted within the avatar circle so its
-  edges stay visible. An SVG icon is used only when it passes the same safety
+  square PNG of at most 256 px. Non-square images and transparent artwork that would touch the
+  circular clip are fitted to keep their visible shapes. A fully opaque square fills the circle.
+  An SVG icon is used only when it passes the same safety
   check as a BIMI logo (see [Rendering the SVG](#rendering-the-svg)) and is rasterised the same
   way, at 256 px; any other SVG is skipped. A mask icon is drawn in the SVG's own colours. Anything
   else is ignored.
@@ -238,6 +239,8 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 - After a sender logo rendering update, existing BIMI and website icon lookups become due once.
   The usual authentication and settings still govern which logos are fetched. The prior cached
   picture stays available until the lookup completes.
+- A frame-only correction uses the cached PNG when available and preserves its lookup timestamp
+  and verification status.
 - Turning BIMI or website icons on starts a lookup pass within seconds, not at the next hourly
   poll; if a pass is running at that moment, another follows right after it.
 - Turning BIMI off stops every BIMI lookup and hides every BIMI logo, pinned ones included: a person

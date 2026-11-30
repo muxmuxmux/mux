@@ -3,6 +3,8 @@ package logos
 import (
 	"bytes"
 	"errors"
+	"image"
+	"image/color"
 	"image/png"
 	"strings"
 	"testing"
@@ -58,6 +60,62 @@ func TestRasterizeSVG(t *testing.T) {
 	}
 	if r, g, b, _ := img.At(128, 128).RGBA(); r < 0xf000 || g < 0xf000 || b < 0xf000 {
 		t.Fatalf("centre = %v", img.At(128, 128))
+	}
+}
+
+func TestTransparentSquareLogoFitsRoundAvatar(t *testing.T) {
+	const fixture = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+		<rect x="12" y="5" width="34" height="79" fill="#111111"/>
+		<rect x="8" y="85" width="84" height="12" fill="#de8a18"/>
+	</svg>`
+	src := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	for y := 5; y < 97; y++ {
+		for x := 8; x < 92; x++ {
+			switch {
+			case y >= 85:
+				src.SetRGBA(x, y, color.RGBA{R: 0xde, G: 0x8a, B: 0x18, A: 255})
+			case y < 84 && x >= 12 && x < 46:
+				src.SetRGBA(x, y, color.RGBA{R: 0x11, G: 0x11, B: 0x11, A: 255})
+			}
+		}
+	}
+	var raster bytes.Buffer
+	if err := png.Encode(&raster, src); err != nil {
+		t.Fatal(err)
+	}
+	for name, input := range map[string][]byte{"SVG": []byte(fixture), "PNG": raster.Bytes()} {
+		t.Run(name, func(t *testing.T) {
+			result, err := DecodeAnyIcon(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := png.Decode(bytes.NewReader(result.PNG))
+			if err != nil {
+				t.Fatal(err)
+			}
+			side := img.Bounds().Dx()
+			black, orange := 0, 0
+			for y := range side {
+				for x := range side {
+					r, _, _, a := img.At(x, y).RGBA()
+					if a < 0x2000 {
+						continue
+					}
+					dx, dy := 2*x+1-side, 2*y+1-side
+					if dx*dx+dy*dy > side*side {
+						t.Fatalf("round avatar cuts visible artwork at %v", image.Pt(x, y))
+					}
+					if r > 0x6000 {
+						orange++
+					} else {
+						black++
+					}
+				}
+			}
+			if black < side*side/12 || orange < side*side/25 {
+				t.Fatalf("artwork lost or too small: %d dark, %d accent pixels", black, orange)
+			}
+		})
 	}
 }
 

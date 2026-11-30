@@ -110,9 +110,11 @@ func (c *Core) logosPass(ctx context.Context) bool {
 	// Each pass also looks at the email thread mosaics, so existing threads get theirs after an update.
 	defer c.kickEmailMosaics()
 	c.recheckLogoImages(ctx)
-	changed := c.backfillSenderAuth(ctx)
+	changed := c.reframeCachedLogos(ctx)
+	changed = c.backfillSenderAuth(ctx) || changed
 	if changed {
 		c.recomputeForLogos(ctx)
+		c.publish(map[string]any{"type": "email.recipient_icons_changed"})
 	}
 	set, err := c.Store.LogoSettings(ctx)
 	if err != nil {
