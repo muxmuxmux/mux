@@ -97,6 +97,10 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
                 }
                 report.putBoolean("model_password_guidance", current?.status?.contains("password", true) == true)
                 report.putString("model_phase", current?.phase?.name)
+                val progress = AccountExportBrowserActivity::class.java.getDeclaredMethod("getForegroundProgress").run {
+                    isAccessible = true; invoke(activity) as? String
+                }
+                report.putBoolean("progress_password_guidance", progress?.contains("password", true) == true)
             } } }
             report.putString("failure_location", error.stackTrace.filter { it.className.startsWith("io.most.app.") }
                 .take(4).joinToString(";") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
