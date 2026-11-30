@@ -455,11 +455,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
         refreshHistory = { lifecycleScope.launch { runCatching { readHistory() } } }
         refreshHistory()
         fun scanAgain() {
+            if (run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) return
             notice = null
             failedFingerprint = null
             verifyAfter = 0L
             retainedFilesView = false
-            if (run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) return
             run.refreshListing()
             if (run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) openGuide()
             refreshHistory()
@@ -605,7 +605,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             PageLoad.Loading -> "Opening ${guide.provider}…"
                             PageLoad.Failed -> notice ?: "The provider page couldn’t load."
                             PageLoad.Ready -> if (!accountVerified) accountGuidance ?: accountInstruction else if (pendingConfirmation != null) resumeStatus
-                                else foregroundProgress ?: notice ?:
+                                else if (run.uncertainHandoff) run.status else foregroundProgress ?: notice ?:
                                     if (run.phase == ExportRunPhase.SignIn) accountInstruction else run.status
                         }
                         val busy = run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) || pendingExplicitRequest
