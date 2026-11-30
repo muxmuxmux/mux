@@ -237,9 +237,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     if (!request.isForMainFrame) return false
                     val selection = fileDestinationNavigation.consume(navigation, SystemClock.elapsedRealtime(),
                         request.hasGesture(), request.isRedirect) as? MetaReadyPickup.FileSelection
-                    if (policy.allows(request.url.toString())) return false
+                    val url = request.url.toString()
+                    if (policy.allows(url)) return false
                     val rejectedFile = selection != null && !isFinishing && !isDestroyed && hasWindowFocus() &&
                         MetaReadyPickup.rejectFileDestination(view, selection)
+                    val destination = providerDestinationDiagnostic(url, policy)
                     if (!rejectedFile) {
                         val scope = when {
                             MetaReadyPickup.confirmationKind(view) != null -> ProviderNavigationDiagnosticScope.Confirmation
@@ -247,11 +249,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             else -> ProviderNavigationDiagnosticScope.Other
                         }
                         android.util.Log.i("MuxProviderExport", "${guide.network} " + providerRejectedNavigationDiagnostic(
-                            scope, providerDestinationDiagnostic(request.url.toString(), policy), request.hasGesture(), request.isRedirect))
+                            scope, destination, request.hasGesture(), request.isRedirect))
                     }
                     if (rejectedFile) {
                         notice = providerImportProblem("link_origin")
-                        android.util.Log.i("MuxProviderExport", "${guide.network} file destination rejected class=${providerDestinationDiagnostic(request.url.toString(), policy).name}")
+                        android.util.Log.i("MuxProviderExport", "${guide.network} " + providerRejectedFileDestinationDiagnostic(destination))
                     } else if (pageLoad == PageLoad.Loading || request.isRedirect) {
                         failLoad("This provider page needs to open in your browser.")
                     } else {
