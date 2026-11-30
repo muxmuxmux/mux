@@ -269,6 +269,7 @@ internal object MetaReadyPickup {
         var confirming = awaitingConfirmation || entry.awaitingConfirmation
         var providerChallenge = ""
         var verifyingReturn = false
+        var returnVerificationDeadline: Long? = null
         var handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
         val policy = exportPolicy(entry.guide)
         bound[entry.web] = entry
@@ -319,11 +320,18 @@ internal object MetaReadyPickup {
                         entry.awaitingConfirmation = true
                         providerChallenge = challenge
                         verifyingReturn = false
+                        returnVerificationDeadline = null
                         onStatus(if (challenge == "password") "Enter your password on the provider page."
                             else "Complete the provider’s security check.")
                     } else if (confirming) {
-                        if (!verifyingReturn) onStatus("Verifying the provider account and ready archive…")
+                        if (!verifyingReturn) {
+                            onStatus("Verifying the provider account and ready archive…")
+                            returnVerificationDeadline = SystemClock.elapsedRealtime() + 10_000L
+                        }
                         verifyingReturn = true
+                        if (SystemClock.elapsedRealtime() >= (returnVerificationDeadline ?: Long.MAX_VALUE))
+                            return@withTimeoutOrNull MetaReadyResult.Failure("page",
+                                "Mux couldn’t match the returned page to the selected archive. Keep this provider page open and continue the same import.")
                         val sameFiles = files != null && collection != null && collection.matches(files, entry.profile)
                         if (collection != null && root != null && entry.evidence.key == null) {
                             entry.invalidated = true
