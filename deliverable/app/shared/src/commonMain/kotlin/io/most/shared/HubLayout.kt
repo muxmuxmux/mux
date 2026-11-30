@@ -545,32 +545,85 @@ fun HubRailLayout(
 internal fun isUpwardSearchDrag(delta: Offset, minDistance: Float): Boolean =
     -delta.y >= minDistance && -delta.y > abs(delta.x) * HorizontalLock
 
-/** The header and non-scrolling search views accept a deliberate upward swipe on release. */
+internal class SearchDismissSwipe(private val scope: CoroutineScope) {
+    var distance by mutableFloatStateOf(0f)
+        private set
+    var extent = 0f
+    private var dragging = false
+    private var closing = false
+    private var settling: Job? = null
+
+    fun begin(): Float? {
+        if (dragging || closing) return null
+        settling?.cancel()
+        dragging = true
+        return distance
+    }
+
+    fun dragTo(value: Float) {
+        if (dragging) distance = value.coerceIn(0f, extent)
+    }
+
+    fun finish(completed: Boolean, onDismiss: () -> Unit) {
+        if (!dragging) return
+        dragging = false
+        closing = completed
+        settling = scope.launch {
+            animate(distance, if (completed) extent else 0f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy)) { value, _ ->
+                distance = value.coerceIn(0f, extent)
+            }
+            if (completed) onDismiss()
+        }
+    }
+
+    fun reset() {
+        settling?.cancel()
+        settling = null
+        dragging = false
+        closing = false
+        distance = 0f
+    }
+}
+
+/** Translate the drawn content inside the stationary pointer target. */
+internal fun Modifier.moveWithSearchSwipe(swipe: SearchDismissSwipe?): Modifier =
+    if (swipe == null) this else graphicsLayer { translationY = -swipe.distance }
+
+/** The header and non-scrolling search views share one upward dismissal gesture. */
 @Composable
-internal fun Modifier.dismissSearchOnSwipe(onDismiss: (() -> Unit)?): Modifier {
-    if (onDismiss == null) return this
+internal fun Modifier.dismissSearchOnSwipe(swipe: SearchDismissSwipe?, onDismiss: () -> Unit): Modifier {
+    if (swipe == null) return this
     val dismiss by rememberUpdatedState(onDismiss)
-    return pointerInput(Unit) {
+    return pointerInput(swipe) {
         val dismissDistance = 40.dp.toPx()
         val slop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            var draggingUp = false
-            while (true) {
-                val event = awaitPointerEvent()
-                val change = event.changes.singleOrNull() ?: break
-                if (change.id != down.id || change.isConsumed) break
-                val delta = change.position - down.position
-                if (!change.pressed) {
-                    if (draggingUp && isUpwardSearchDrag(delta, dismissDistance)) dismiss()
-                    break
+            var dragStart: Float? = null
+            var completed = false
+            try {
+                while (true) {
+                    val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                    if (change.id != down.id || change.isConsumed) break
+                    val delta = change.position - down.position
+                    if (!change.pressed) {
+                        if (dragStart != null) {
+                            completed = isUpwardSearchDrag(delta, dismissDistance)
+                            change.consume()
+                        }
+                        break
+                    }
+                    if (dragStart == null) {
+                        if (abs(delta.x) <= slop && abs(delta.y) <= slop) continue
+                        if (!isUpwardSearchDrag(delta, slop)) break
+                        dragStart = swipe.begin() ?: break
+                    }
+                    swipe.dragTo(dragStart - delta.y)
+                    change.consume()
                 }
-                if (!draggingUp) {
-                    if (abs(delta.x) <= slop && abs(delta.y) <= slop) continue
-                    if (!isUpwardSearchDrag(delta, slop)) break
-                    draggingUp = true
-                }
-                change.consume()
+            } finally {
+                if (dragStart != null) swipe.finish(completed) { dismiss() }
             }
         }
     }
@@ -582,13 +635,14 @@ internal fun Modifier.dismissSearchOnSwipe(onDismiss: (() -> Unit)?): Modifier {
  * shown.
  */
 @Composable
-fun PullDownReveal(
+internal fun PullDownReveal(
     state: SnapReveal,
     pinned: Boolean,
     modifier: Modifier = Modifier,
     onHidden: () -> Unit = {},
     onShown: () -> Unit = {},
-    onSwipeDismiss: (() -> Unit)? = null,
+    dismissSwipe: SearchDismissSwipe? = null,
+    onSwipeDismiss: () -> Unit = {},
     header: @Composable () -> Unit,
     body: @Composable () -> Unit,
 ) {
@@ -654,17 +708,18 @@ fun PullDownReveal(
             }
         }
     }
-    val dragHeader = if (pinned) Modifier.dismissSearchOnSwipe(onSwipeDismiss) else Modifier.draggable(
+    val dragHeader = if (pinned) Modifier.dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss) else Modifier.draggable(
         rememberDraggableState { delta -> if (!isPinned) state.dragBy(delta) },
         Orientation.Vertical,
         onDragStopped = { v -> release(v) },
     )
     Layout(
-        contents = listOf({ Box(dragHeader) { header() } }, body),
+        contents = listOf({ Box(dragHeader.moveWithSearchSwipe(dismissSwipe)) { header() } }, body),
         modifier = modifier.clipToBounds().then(observePointer).nestedScroll(connection),
     ) { (headerMeasurables, bodyMeasurables), constraints ->
         val w = constraints.maxWidth
         val h = constraints.maxHeight
+        if (constraints.hasBoundedHeight) dismissSwipe?.extent = h.toFloat()
         val loose = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
         val headerPlaceables = headerMeasurables.map { it.measure(loose) }
         val headerH = headerPlaceables.maxOfOrNull { it.height } ?: 0
