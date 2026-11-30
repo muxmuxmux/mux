@@ -89,6 +89,15 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             report.putString("result", "failed")
             report.putString("failure_class", error.javaClass.simpleName)
             report.putString("checkpoint", checkpoint)
+            report.putBoolean("guidance_tag_present", findTag("provider-export-guidance") != null)
+            report.putBoolean("visible_password_guidance", nativeGuidanceText().contains("password", true))
+            runCatching { runBlocking { onMain {
+                val current = AccountExportBrowserActivity::class.java.getDeclaredField("exportRun").run {
+                    isAccessible = true; get(activity) as? AccountExportRun
+                }
+                report.putBoolean("model_password_guidance", current?.status?.contains("password", true) == true)
+                report.putString("model_phase", current?.phase?.name)
+            } } }
             report.putString("failure_location", error.stackTrace.filter { it.className.startsWith("io.most.app.") }
                 .take(4).joinToString(";") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
         } finally {
