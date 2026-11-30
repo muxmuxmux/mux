@@ -91,12 +91,17 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             report.putString("checkpoint", checkpoint)
             report.putBoolean("guidance_tag_present", findTag("provider-export-guidance") != null)
             report.putBoolean("visible_password_guidance", nativeGuidanceText().contains("password", true))
+            report.putBoolean("chrome_password_guidance", nativeChromeText().contains("password", true))
+            report.putBoolean("account_verified", (activity as? AccountExportBrowserActivity)?.accountVerified == true)
             runCatching { runBlocking { onMain {
                 val current = AccountExportBrowserActivity::class.java.getDeclaredField("exportRun").run {
                     isAccessible = true; get(activity) as? AccountExportRun
                 }
                 report.putBoolean("model_password_guidance", current?.status?.contains("password", true) == true)
                 report.putString("model_phase", current?.phase?.name)
+                report.putString("page_phase", AccountExportBrowserActivity::class.java.getDeclaredMethod("getPageLoad").run {
+                    isAccessible = true; invoke(activity).toString()
+                })
                 val progress = AccountExportBrowserActivity::class.java.getDeclaredMethod("getForegroundProgress").run {
                     isAccessible = true; invoke(activity) as? String
                 }
@@ -220,8 +225,8 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         if (mode == "spa-password") {
             checkpoint = "password-stays-on-provider"
             until { evaluate(web, "getComputedStyle(document.getElementById('challenge')).visibility==='visible'") == "true" }
-            until { nativeGuidanceText().contains("password", ignoreCase = true) ||
-                nativeGuidanceText().contains("confirm", ignoreCase = true) }
+            until { nativeChromeText().contains("password", ignoreCase = true) ||
+                nativeChromeText().contains("confirm", ignoreCase = true) }
             val partial = importedHistory()
             require(partial.none { it["state"]?.jsonPrimitive?.content == "complete" })
             // Fixture button never reads, fills or submits a password value.
@@ -342,6 +347,15 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         return (0 until rows.length()).sumOf { i -> rows.getJSONObject(i).let { if (it.getString("kind") == kind) it.getInt("count") else 0 } }
     }
 
+    private fun nativeChromeText(): String = nodes().filter { node ->
+        var ancestor: AccessibilityNodeInfo? = node
+        var web = false
+        while (ancestor != null) {
+            if (ancestor.className?.contains("WebView") == true) web = true
+            ancestor = ancestor.parent
+        }
+        node.isVisibleToUser && !web
+    }.mapNotNull { it.text?.toString() }.joinToString("\n")
     private fun nativeGuidanceText(): String = findTag("provider-export-guidance")?.let(::subtreeText).orEmpty()
     private fun nativeListText(): String = findTag("provider-export-list")?.let(::subtreeText).orEmpty()
     private fun ingestTags(): Set<String> = nodes().mapNotNull { it.viewIdResourceName }
