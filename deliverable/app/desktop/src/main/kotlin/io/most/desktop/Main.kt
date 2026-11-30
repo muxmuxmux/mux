@@ -17,7 +17,6 @@ import io.most.shared.DesktopBackActions
 import io.most.shared.MostTheme
 import io.most.shared.Screen
 import io.most.shared.StorageBackupHook
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -29,10 +28,7 @@ import java.util.prefs.Preferences
 
 fun main(args: Array<String>) {
     val synthetic = args.firstOrNull()?.takeIf { it.startsWith("/private/tmp/mux-test.") && it.endsWith("/core.sock") }
-    val library = args.getOrNull(1)?.takeIf {
-        args.size == 2 && args[0] == "--library" && runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)
-    }
-    require(library != null || args.isEmpty() || (synthetic != null && args.size in 1..3))
+    require(args.isEmpty() || (synthetic != null && args.size in 1..3))
     val fixtureTarget = args.getOrNull(1)?.takeIf { synthetic != null }
     val fixtureArchive = fixtureTarget?.takeIf { it.startsWith("archive:") }?.substringAfter(':')?.toLong()
     val testWidth = fixtureTarget?.takeIf { fixtureArchive == null }?.toInt()
@@ -43,10 +39,8 @@ fun main(args: Array<String>) {
         else -> null
     }
     val uid = ProcessBuilder("/usr/bin/id", "-u").start().inputReader().use { it.readText().trim() }
-    val suffix = library?.let { "-$it" }.orEmpty()
-    val client = HostClient(Path.of(synthetic ?: "/private/tmp/io.most.desktop-$uid$suffix/core.sock"), synthetic != null)
+    val client = HostClient(Path.of(synthetic ?: "/private/tmp/io.most.desktop-$uid/core.sock"), synthetic != null)
     val prefs = if (synthetic == null) Preferences.userNodeForPackage(HostClient::class.java) else null
-    val localPrefs = library?.let { prefs?.node("libraries/$it") } ?: prefs
     val launcher = System.getProperty("jpackage.app-path")?.let(Path::of)
     val executable = System.getenv("MUX_HOST_EXECUTABLE")?.let(Path::of) ?: launcher?.resolveSibling("mux-host")
 
@@ -55,7 +49,7 @@ fun main(args: Array<String>) {
             width = (testWidth ?: prefs?.getInt("width", 1160) ?: 1160).coerceIn(350, 2400).dp,
             height = (testHeight ?: prefs?.getInt("height", 760) ?: 760).coerceIn(320, 1800).dp,
         )
-        Window(onCloseRequest = ::exitApplication, title = if (library == null) "mux" else "mux · Restored library", state = state) {
+        Window(onCloseRequest = ::exitApplication, title = "mux", state = state) {
             window.minimumSize = if (synthetic == null) java.awt.Dimension(660, 480) else java.awt.Dimension(350, 320)
             LaunchedEffect(state.size) {
                 delay(250)
@@ -64,41 +58,36 @@ fun main(args: Array<String>) {
                     prefs?.putInt("height", state.size.height.value.toInt())
                 }
             }
-            CoreWindow(client, executable.takeIf { synthetic == null }, launcher, library, localPrefs, testScreen)
+            CoreWindow(client, executable.takeIf { synthetic == null }, prefs, testScreen)
         }
     }
 }
 
 @Composable
 private fun FrameWindowScope.CoreWindow(
-    client: HostClient, executable: Path?, launcher: Path?, library: String?, prefs: Preferences?, startScreen: Screen?,
+    client: HostClient, executable: Path?, prefs: Preferences?, startScreen: Screen?,
 ) {
     val scope = rememberCoroutineScope()
     val exchange = remember(client, prefs, executable) {
         if (prefs != null && executable != null) MacSettingsExchange(client, executable, prefs, window, scope) else null
     }
-    val systemSources = remember(client, prefs, library) {
-        if (prefs != null && library == null) MacSystemSources(client, prefs, scope) else null
+    val systemSources = remember(client, prefs) {
+        if (prefs != null) MacSystemSources(client, prefs, scope) else null
     }
     var archive by remember { mutableStateOf<MacArchive?>(null) }
-    val archiveInbox = remember(executable, prefs, library, exchange) {
-        if (executable != null && prefs != null && library == null) {
+    val archiveInbox = remember(executable, prefs, exchange) {
+        if (executable != null && prefs != null) {
             MacArchiveInbox(executable, prefs, window, scope, disconnectImportPreferences = {
                 exchange?.disconnectImport()
             }) { archive = it }
         }
         else null
     }
-    val bundle = launcher?.parent?.parent?.parent
-    fun openLibrary(id: String) {
-        if (bundle != null) ProcessBuilder("/usr/bin/open", "-n", "-a", bundle.toString(), "--args", "--library", id).start()
-    }
-
     DisposableEffect(exchange, executable, systemSources, archiveInbox) {
         systemSources?.bind()
         exchange?.bind()
         archiveInbox?.bind()
-        if (executable != null && library == null) {
+        if (executable != null) {
             StorageBackupHook.importData = {
                 chooseMacPath(window, "Choose mux archive")?.let { archive = MacArchive(executable, it) }
             }
@@ -169,10 +158,7 @@ private fun FrameWindowScope.CoreWindow(
                 connected = false
                 if (!launched && executable != null && Files.isExecutable(executable)) {
                     launched = true
-                    withContext(Dispatchers.IO) { runCatching { ProcessBuilder(buildList {
-                        add(executable.toString())
-                        if (library != null) addAll(listOf("--library", library))
-                    }).start() } }
+                    withContext(Dispatchers.IO) { runCatching { ProcessBuilder(executable.toString()).start() } }
                 }
                 message = "Waiting for the local Core. Check Login Items and unlock the login Keychain if needed."
                 delay(1_000)
@@ -182,22 +168,6 @@ private fun FrameWindowScope.CoreWindow(
 
     MenuBar {
         Menu("File") {
-            Item("Open restored library…", enabled = bundle != null) {
-                val root = Path.of(System.getProperty("user.home"), "Library", "Application Support", "mux-libraries")
-                val options = runCatching {
-                    Files.list(root).use { paths ->
-                        paths.filter { Files.isRegularFile(it.resolve("most/.most-restore-generation")) }
-                            .filter { runCatching { UUID.fromString(it.fileName.toString()).toString() == it.fileName.toString() }.getOrDefault(false) }
-                            .map { it.fileName.toString() }.sorted().toList()
-                    }
-                }.getOrDefault(emptyList())
-                if (options.isEmpty()) javax.swing.JOptionPane.showMessageDialog(window, "No restored libraries yet.")
-                else {
-                    val id = javax.swing.JOptionPane.showInputDialog(window, "Choose a library", "Restored libraries",
-                        javax.swing.JOptionPane.PLAIN_MESSAGE, null, options.toTypedArray(), options.first()) as? String
-                    if (id != null) openLibrary(id)
-                }
-            }
             Item("Close Window", shortcut = KeyShortcut(Key.W, meta = true)) {
                 window.dispatchEvent(java.awt.event.WindowEvent(window, java.awt.event.WindowEvent.WINDOW_CLOSING))
             }
@@ -207,7 +177,7 @@ private fun FrameWindowScope.CoreWindow(
         }
         Menu("Sync") {
             Item("Allow Notifications", enabled = connected) { action("desktop.notifications") }
-            Item(if (background) "Disable Launch at Login" else "Enable Launch at Login", enabled = connected && library == null) {
+            Item(if (background) "Disable Launch at Login" else "Enable Launch at Login", enabled = connected) {
                 action(if (background) "desktop.background.disable" else "desktop.background.enable") {
                     background = client.call("desktop.background.status").toString() == "true"
                 }

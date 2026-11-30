@@ -1,10 +1,62 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestCurrentArchiveMigrationFromMacV48PreservesExistingStore(t *testing.T) {
+	ctx := t.Context()
+	old, err := SchemaTemplate(ctx, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if _, err = old.ExecContext(ctx, `
+		INSERT INTO most_account(id,kind,network,login_id,created_ts,updated_ts)
+			VALUES ('fixture','chat','telegram','login-fixture',1,1);
+		INSERT INTO most_pref(scope,key,value,updated_ts) VALUES ('','fixture','Keep',1);
+		CREATE TABLE connector_fixture (state TEXT NOT NULL);
+		INSERT INTO connector_fixture VALUES ('existing state');`); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "most.db")
+	if _, err = old.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+		t.Fatal(err)
+	}
+	copy, err := sql.Open("sqlite3", "file:"+path+"?_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copy.Close()
+	library := New(copy)
+	for range 2 {
+		if err = library.Upgrade(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var version int
+	var account, prefs, source, integrity string
+	err = copy.QueryRowContext(ctx, `SELECT version,(SELECT login_id FROM most_account WHERE id='fixture'),
+		(SELECT value FROM most_pref WHERE key='fixture'),(SELECT state FROM connector_fixture)
+		FROM most_version`).Scan(&version, &account, &prefs, &source)
+	if err != nil || version != 50 || account != "login-fixture" || prefs != "Keep" || source != "existing state" {
+		t.Fatalf("migration changed live state: %d %q %q %q: %v", version, account, prefs, source, err)
+	}
+	if err = copy.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+		t.Fatalf("upgraded SQLite integrity = %q, %v", integrity, err)
+	}
+	archive := CurrentArchiveImport{ID: strings.Repeat("a", 64)}
+	if _, err = library.ApplyCurrentArchive(ctx, GlobalProfile, archive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = library.CurrentArchiveGraph(ctx, GlobalProfile, 0, 10, ""); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestCurrentArchiveGraphMigrationPreservesV49AndRollsBackInvalidRows(t *testing.T) {
 	ctx := t.Context()

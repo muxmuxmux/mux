@@ -255,8 +255,15 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
                             Text("Stays in the archive", style = MaterialTheme.typography.labelLarge)
                             excluded.forEach { (category, count) ->
                                 val label = when (category) {
-                                    "carried" -> "Prior restored data"
-                                    "graph" -> "Graph"
+                                    "account_records" -> "Account metadata"
+                                    "carried_contacts" -> "Contacts retained by a prior restore"
+                                    "carried_history" -> "History retained by a prior restore"
+                                    "directory_links" -> "Contact directory memberships"
+                                    "people_without_identity" -> "People without a source identity"
+                                    "identities_without_source_id" -> "Contact identities without a source ID"
+                                    "conversations_without_source_id" -> "Conversations without a source ID"
+                                    "messages_without_usable_source" -> "Messages without a supported source"
+                                    "photos" -> "Photo library data"
                                     else -> archiveLabel(category)
                                 }
                                 Text("$label · ${count.jsonPrimitive.content} records")

@@ -80,8 +80,11 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 		} else if row.Category != "contacts" && row.Category != "history" {
 			preview.Unsupported[row.Category] += row.Rows
 		} else if row.CarriedRows > 0 {
-			preview.Unsupported["carried"] += row.CarriedRows
+			preview.Unsupported["carried_"+row.Category] += row.CarriedRows
 		}
+	}
+	if err = countCurrentArchiveRemainders(ctx, db, selection, preview.Unsupported); err != nil {
+		return err
 	}
 	if includes(selection.Categories, "contacts") {
 		if err = db.QueryRowContext(ctx, currentArchiveContactsCTE+`SELECT count(DISTINCT contact_id) FROM seats`).Scan(&preview.Contacts); err != nil {
@@ -111,6 +114,36 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 		archive.Graph = currentArchiveGraph(ctx, db, original.Unified.Version)
 	}
 	return use(preview, archive)
+}
+
+// Count portable metadata that has no current-library view and records that
+// lack the source keys required by the projections below.
+func countCurrentArchiveRemainders(ctx context.Context, db *sql.DB, selection UnifiedSelection, counts map[string]int64) error {
+	countsByTable := []struct{ category, label, query string }{
+		{"contacts", "account_records", "SELECT count(*) FROM accounts"},
+		{"contacts", "directory_links", "SELECT count(*) FROM directory_links"},
+		{"contacts", "people_without_identity", currentArchiveContactsCTE +
+			"SELECT count(*) FROM people p WHERE NOT EXISTS (SELECT 1 FROM seats s WHERE s.contact_id=p.id)"},
+		{"contacts", "identities_without_source_id", "SELECT count(*) FROM identities WHERE id<=0 OR native_id=''"},
+		{"history", "conversation_memberships", "SELECT count(*) FROM conversation_members"},
+		{"history", "message_participants", "SELECT count(*) FROM message_participants"},
+		{"history", "conversations_without_source_id", "SELECT count(*) FROM conversations WHERE id<=0 OR native_id=''"},
+		{"history", "messages_without_usable_source", "SELECT (SELECT count(*) FROM messages) - (SELECT count(*)" +
+			currentArchiveMessagesFrom + ")"},
+	}
+	for _, row := range countsByTable {
+		if !includes(selection.Categories, row.category) {
+			continue
+		}
+		var count int64
+		if err := db.QueryRowContext(ctx, row.query).Scan(&count); err != nil {
+			return err
+		}
+		if count > 0 {
+			counts[row.label] = count
+		}
+	}
+	return nil
 }
 
 func currentArchiveGraph(ctx context.Context, db *sql.DB, version int) iter.Seq2[store.CurrentArchiveGraphRecord, error] {

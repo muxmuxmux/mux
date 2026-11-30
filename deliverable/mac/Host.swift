@@ -14,17 +14,18 @@ private let syntheticReads: Set<String> = [
     "draft.get", "profiles.list", "graph.status", "scheduled.list", "people.clusters", "groups.suggestions", "labels.list",
     "email.attachments", "email.html", "person.timeline", "person.get",
     "archive.current.contacts", "archive.current.conversations", "archive.current.items", "media.path",
+    "archive.current.graph", "archive.current.graph.facts",
 ]
 
 private enum HostError: Error {
     case system(String, Int32), keychain(OSStatus), missingKey, badResponse
 }
 
-private func wrappingKey(at directory: URL, library: String?) throws -> Data {
+private func wrappingKey(at directory: URL) throws -> Data {
     let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: service,
-        kSecAttrAccount as String: library.map { "core-wrapping-key:" + $0 } ?? "core-wrapping-key",
+        kSecAttrAccount as String: "core-wrapping-key",
     ]
     var item: CFTypeRef?
     let status = SecItemCopyMatching(
@@ -33,10 +34,7 @@ private func wrappingKey(at directory: URL, library: String?) throws -> Data {
     guard status == errSecItemNotFound else { throw HostError.keychain(status) }
     // A missing key must not replace the key for an existing encrypted store.
     let entries = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-    let freshMain = library == nil && entries.allSatisfy { $0 == "host.lock" }
-    let freshRestore = library != nil && entries.contains(".most-restore-generation") &&
-        !entries.contains { $0.hasPrefix("secrets.") }
-    guard freshMain || freshRestore else { throw HostError.missingKey }
+    guard entries.allSatisfy({ $0 == "host.lock" }) else { throw HostError.missingKey }
     var bytes = [UInt8](repeating: 0, count: 32)
     let randomStatus = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
     guard randomStatus == errSecSuccess else { throw HostError.keychain(randomStatus) }
@@ -119,7 +117,6 @@ private final class Host {
     private let notifications = NotificationHandler()
     private var notificationCenter: UNUserNotificationCenter?
     private let synthetic: Bool
-    private let library: String?
     private let archiveRoot: URL
     private var activeData: URL?
     private let systemSources = MacSystemSources { method, params in
@@ -132,9 +129,8 @@ private final class Host {
     private var writerLock: Int32 = -1
     private var listener: Int32 = -1
 
-    init(synthetic: Bool, library: String?, archiveRoot: URL) {
+    init(synthetic: Bool, archiveRoot: URL) {
         self.synthetic = synthetic
-        self.library = library
         self.archiveRoot = archiveRoot
     }
 
@@ -150,7 +146,7 @@ private final class Host {
         if synthetic {
             key = Data(repeating: 1, count: 32)
         } else {
-            key = try wrappingKey(at: data, library: library)
+            key = try wrappingKey(at: data)
         }
         let config = try JSONSerialization.data(withJSONObject: [
             "data_dir": data.path,
@@ -255,7 +251,7 @@ private final class Host {
              "desktop.photos.thumbnail", "desktop.photos.stop":
             let params = payload["params"] as? [String: Any] ?? [:]
             do {
-                guard !synthetic && library == nil else { throw MacSourceError.denied }
+                guard !synthetic else { throw MacSourceError.denied }
                 let result: Any
                 if method == "desktop.sources.run" {
                     guard let source = params["source"] as? String else { throw MacSourceError.provider }
@@ -283,7 +279,7 @@ private final class Host {
             }
         case "desktop.archive.preview", "desktop.archive.apply":
             do {
-                guard library == nil, let data = activeData,
+                guard let data = activeData,
                       let params = payload["params"] as? [String: Any],
                       let id = params["review_id"] as? String else { throw HostError.badResponse }
                 let response = try withArchiveLock(at: archiveRoot, id: id, create: false) { parent -> Data in
@@ -314,7 +310,7 @@ private final class Host {
             _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
         case "desktop.background.enable", "desktop.background.disable":
             do {
-                guard !synthetic && library == nil else { return false }
+                guard !synthetic else { return false }
                 let agent = SMAppService.agent(plistName: launchAgent)
                 if method.hasSuffix(".enable") { try agent.register() }
                 else { try agent.unregister() }
@@ -326,13 +322,13 @@ private final class Host {
             _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
             kill(getpid(), SIGTERM)
         case "desktop.background.status":
-            let enabled = !synthetic && library == nil && SMAppService.agent(plistName: launchAgent).status == .enabled
+            let enabled = !synthetic && SMAppService.agent(plistName: launchAgent).status == .enabled
             _ = writeFrame(Data((enabled ? #"{"ok":true,"result":true}"# : #"{"ok":true,"result":false}"#).utf8), to: fd)
         case "desktop.ping":
             _ = writeFrame(Data(#"{"ok":true,"result":1}"#.utf8), to: fd)
         default:
             if method == "macphotos.ingest" ||
-                (method == "macphotos.list" && (synthetic || library != nil || !systemSources.canBrowsePhotos())) {
+                (method == "macphotos.list" && (synthetic || !systemSources.canBrowsePhotos())) {
                 _ = writeFrame(Data(#"{"ok":false,"error":"Apple Photos is unavailable."}"#.utf8), to: fd)
                 return false
             }
@@ -622,10 +618,6 @@ private func run() throws {
         }
         return
     }
-    if args.count == 2 && args.first == "--archive" {
-        try runArchive(at: applicationSupport.appendingPathComponent("mux-libraries"), id: args[1])
-        return
-    }
     if args.count == 2 && args.first == "--archive-review" {
         try runArchive(at: applicationSupport.appendingPathComponent("mux-archive-reviews"), id: args[1], reviewOnly: true)
         return
@@ -647,7 +639,6 @@ private func run() throws {
         return
     }
     let synthetic = args.first == "--synthetic"
-    let library = args.count == 2 && args.first == "--library" ? args[1] : nil
     let data: URL
     let socket: URL
     var archiveRoot = applicationSupport.appendingPathComponent("mux-archive-reviews")
@@ -663,22 +654,12 @@ private func run() throws {
         socket = root.appendingPathComponent("core.sock")
         guard ["offline", "notifications", "notifications-unavailable"].contains(args[2]) else { throw HostError.system("synthetic mode", EINVAL) }
         notificationProbe = args[2]
-    } else if let library {
-        let libraries = applicationSupport.appendingPathComponent("mux-libraries", isDirectory: true)
-        let parent = try archiveLibrary(at: libraries, id: library)
-        try privateDirectory(libraries)
-        try privateDirectory(parent)
-        data = parent.appendingPathComponent("most", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: data.appendingPathComponent(".most-restore-generation").path) else {
-            throw HostError.system("restored library", ENOENT)
-        }
-        socket = URL(fileURLWithPath: "/private/tmp/io.most.desktop-\(getuid())-\(library)/core.sock")
     } else {
         guard args.isEmpty else { throw HostError.system("arguments", EINVAL) }
         data = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/mux")
         socket = URL(fileURLWithPath: "/private/tmp/io.most.desktop-\(getuid())/core.sock")
     }
-    let host = Host(synthetic: synthetic, library: library, archiveRoot: archiveRoot)
+    let host = Host(synthetic: synthetic, archiveRoot: archiveRoot)
     try host.start(data: data, socket: socket, notificationProbe: notificationProbe)
 
     signal(SIGTERM, SIG_IGN)

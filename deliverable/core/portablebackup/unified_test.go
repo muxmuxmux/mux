@@ -257,6 +257,21 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 			t.Fatalf("stage = %v, count events = %d", err, reported)
 		}
 		expect := UnifiedInputReceipt{Digest: review.Digest, Bytes: review.Bytes, Encrypted: review.Manifest.Encrypted}
+		err = WithCurrentArchive(ctx, reviewParent, review.StageToken, expect,
+			UnifiedSelection{Categories: []string{"contacts", "history", "graph"}}, func(preview CurrentArchivePreview, archive store.CurrentArchiveImport) error {
+				want := map[string]int64{"account_records": 2, "directory_links": 1, "conversation_memberships": 1,
+					"photos": 2, "preferences": 2, "blasts": 2}
+				if !reflect.DeepEqual(preview.Unsupported, want) {
+					t.Fatalf("archive-only coverage = %v, want %v", preview.Unsupported, want)
+				}
+				if preview.Contacts != 2 || preview.Conversations != 1 || preview.Items != 1 || preview.Attachments != 1 {
+					t.Fatalf("importable coverage = %+v", preview)
+				}
+				return nil
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if _, err := PrepareUnifiedStaged(ctx, t.TempDir(), review.StageToken, UnifiedSelection{}, expect); err == nil {
 			t.Fatal("stage token crossed its private session")
 		}
@@ -420,6 +435,24 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	var namespaces int
 	if err = nextDB.QueryRowContext(ctx, "SELECT count(*) FROM carried_messages m JOIN carried_conversations c ON m.archive_id=c.archive_id AND m.conversation_id=c.id").Scan(&namespaces); err != nil || namespaces != 1 {
 		t.Fatalf("lost carried reference: %d, %v", namespaces, err)
+	}
+	reviewDir := t.TempDir()
+	review, err := StageUnified(ctx, bytes.NewReader(next.Bytes()), reviewDir, code, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = WithCurrentArchive(ctx, reviewDir, review.StageToken, inputReceipt(next.Bytes(), true),
+		UnifiedSelection{Categories: []string{"contacts", "history", "graph"}}, func(preview CurrentArchivePreview, archive store.CurrentArchiveImport) error {
+			if preview.Unsupported["carried_contacts"] != 2 || preview.Unsupported["carried_history"] != 3 || preview.Items != 0 {
+				t.Fatalf("prior restore coverage was mislabeled: %+v", preview)
+			}
+			if preview.GraphRows == 0 {
+				t.Fatalf("recorded Graph from prior restore disappeared: %+v", preview)
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
 	}
 	if bytes, err := os.ReadFile(filepath.Join(nextStage, "blobs", attachmentHash[:2], attachmentHash)); err != nil || string(bytes) != string(attachment) {
 		t.Fatalf("lost recovery-only attachment: %v", err)
