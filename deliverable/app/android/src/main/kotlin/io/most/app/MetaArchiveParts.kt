@@ -86,7 +86,8 @@ function account(prefix){var a=Array.from(document.querySelectorAll('[aria-label
 function snapshot(name,prefix){
  var headings=Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')).filter(function(e){return visible(e)&&line(e.innerText)==='Download your files';});
  if(headings.length!==1)return null;
- var downloads=buttons.filter(function(e){return label(e)==='Download';});
+ var panel=headings[0].closest('[role=dialog],[aria-modal=true],dialog');
+ var downloads=buttons.filter(function(e){return label(e)==='Download'&&(!panel||panel.contains(e));});
  if(!downloads.length||downloads.length>1000)return null;
  var parts=[],rows=[];
  for(var button of downloads){

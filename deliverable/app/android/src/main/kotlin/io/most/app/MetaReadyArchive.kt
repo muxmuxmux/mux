@@ -85,7 +85,7 @@ internal sealed interface MetaReadyResult {
 internal object MetaReadyPickup {
     data class Pending(
         val owner: String, val guide: AccountExportGuide, val name: String, val profile: String,
-        val evidence: MetaReadyEvidence, val web: WebView, val download: Channel<ArchiveDownloadSignal>,
+        val evidence: MetaReadyEvidence, val originalPage: PageSnapshot, val web: WebView, val download: Channel<ArchiveDownloadSignal>,
         val destinationRejected: () -> Boolean,
     ) {
         var collection: MetaArchiveCollection? = null
@@ -104,6 +104,10 @@ internal object MetaReadyPickup {
     private val bound = IdentityHashMap<WebView, Pending>()
 
     fun hasBoundPickup(web: WebView): Boolean = bound[web]?.invalidated == false
+
+    fun boundReadyPage(web: WebView): PageSnapshot? = bound[web]?.takeIf {
+        !it.invalidated && currentMetaSession(it.guide)?.profile == it.profile
+    }?.originalPage
 
     fun hasBoundCollection(web: WebView): Boolean = bound[web]?.let { it.collection != null && !it.invalidated } == true
     fun isInvalidated(web: WebView): Boolean = bound[web]?.invalidated == true
@@ -172,6 +176,7 @@ internal object MetaReadyPickup {
 
     suspend fun resumeVisible(web: WebView, onStatus: (String) -> Unit) {
         val entry = bound[web]?.takeIf { !it.invalidated } ?: throw ReadyArchiveFailure("page")
+        onStatus(fileGuidance(entry) ?: "Checking the previously selected archive…")
         when (val outcome = await(entry, visible = true, onStatus = onStatus)) {
             MetaReadyResult.Imported -> Unit
             is MetaReadyResult.Failure -> throw ReadyArchiveFailure(outcome.reason, outcome.guidance)
@@ -201,7 +206,7 @@ internal object MetaReadyPickup {
         destinationRejected: () -> Boolean,
     ): MetaReadyResult {
         val download = Channel<ArchiveDownloadSignal>(1)
-        val entry = Pending(accountId, guide, profileName, profile, ready, web, download, destinationRejected)
+        val entry = Pending(accountId, guide, profileName, profile, ready, page, web, download, destinationRejected)
         web.setDownloadListener { url, agent, _, _, _ ->
             if (!url.isNullOrBlank() && !agent.isNullOrBlank()) download.trySend(ArchiveDownloadSignal(url, agent))
         }
@@ -234,7 +239,7 @@ internal object MetaReadyPickup {
         page: PageSnapshot, ready: MetaReadyEvidence, downloads: Channel<ArchiveDownloadSignal>,
         manual: Boolean, onStatus: (String) -> Unit,
     ) {
-        val entry = Pending(owner, guide, name, profile, ready, web, downloads, { false })
+        val entry = Pending(owner, guide, name, profile, ready, page, web, downloads, { false })
         ready.key?.let { key ->
             observeProviderArchive(owner, key, "ready", ready.requested)
         }
@@ -345,8 +350,7 @@ internal object MetaReadyPickup {
                                 if (entry.observedFiles?.let { metaArchiveManifest(it, entry.profile) != metaArchiveManifest(files, entry.profile) } == true)
                                     return@withTimeoutOrNull MetaReadyResult.Failure("page")
                                 val key = metaArchiveSelectionKey(entry.profile, entry.evidence.operationKey, UUID.randomUUID().toString())
-                                observeProviderArchive(entry.owner, key, "ready", entry.evidence.requested)
-                                entry.collection = MetaArchiveCollection(key, metaArchiveManifest(files, entry.profile), files)
+                                entry.collection = MetaArchiveCollection(key, metaArchiveManifest(files, entry.profile), files, entry.evidence.requested)
                                 entry.collection!!.refresh(entry.owner)
                             }
                             val current = entry.collection!!

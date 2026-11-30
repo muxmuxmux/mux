@@ -11,7 +11,9 @@ internal class MetaArchiveCollection(
     val key: String,
     val manifest: String,
     val page: MetaArchivePartsPage,
+    private val requested: String? = null,
 ) {
+    private var recordedHandoff = false
     var completed: Set<Int> = emptySet()
         private set
 
@@ -21,6 +23,7 @@ internal class MetaArchiveCollection(
     suspend fun refresh(owner: String) {
         val result = try { AndroidCore.call("directory.archive_collection", buildJsonObject {
             put("account_id", owner)
+            put("read_only", true)
             put("archive_key", key)
             put("manifest_digest", manifest)
             put("part_count", page.parts.size)
@@ -38,6 +41,11 @@ internal class MetaArchiveCollection(
     }
 
     suspend fun import(owner: String, index: Int, url: String, cookies: String, agent: String): String {
+        if (!recordedHandoff) {
+            // Persist provider dates only after a real file handoff, never while inspecting a modal.
+            observeProviderArchive(owner, key, "ready", requested)
+            recordedHandoff = true
+        }
         val result = AndroidCore.call("directory.import_ready_archive", buildJsonObject {
             put("account_id", owner)
             put("collection_key", key)

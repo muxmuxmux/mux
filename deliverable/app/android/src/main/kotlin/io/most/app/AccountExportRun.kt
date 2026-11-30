@@ -43,6 +43,7 @@ internal class AccountExportRun(
     private val onAccepted: () -> Unit,
     private val onImported: () -> Unit,
     private val canResumeImport: () -> Boolean = { false },
+    private val boundReadyPage: () -> PageSnapshot? = { null },
     private val accountVerified: () -> Boolean = { false },
     private val verifyRequestAccount: suspend () -> Boolean = { false },
 ) {
@@ -167,7 +168,11 @@ internal class AccountExportRun(
             saveVerified(page, manualPage != null)
 
         }
-        if (manualPage != null) verified(manualPage) else snapshot(::verified)
+        val boundPage = if (manualPage == null && canResumeImport()) boundReadyPage() else null
+        if (boundPage != null) {
+            awaitingReadySnapshot = false
+            saveVerified(boundPage, manual = false)
+        } else if (manualPage != null) verified(manualPage) else snapshot(::verified)
     }
 
     private fun saveVerified(page: PageSnapshot, manual: Boolean, selectionScript: String? = null) {
@@ -430,7 +435,9 @@ internal class AccountExportRun(
         val expectedRun = run
         val expectedNavigation = pageNavigation()
         scope.launch {
-            val raw = web.evaluateProviderPage(ExportBrowser.snapshotScript(policy))
+            val raw = try { web.evaluateProviderPage(ExportBrowser.snapshotScript(policy)) }
+            catch (error: CancellationException) { throw error }
+            catch (_: Exception) { "null" }
             if (!valid(expectedRun, expectedNavigation)) {
                 if (!closed && expectedRun == run && phase == ExportRunPhase.Saving) onPage(null)
                 return@launch

@@ -272,10 +272,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             MetaReadyPickup.manualPart(view, defaultValue)
                         if (allowed) {
                             downloadSelected = true
-                            exportRun?.continueImport()
                         } else notice = MetaReadyPickup.fileGuidance(view)
                             ?: "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
+                        android.util.Log.i("MuxProviderExport", "${guide.network} file selection ${if (allowed) "accepted" else "denied"}")
                         result.confirm(if (allowed) "allow" else "deny")
+                        if (allowed) main.post { exportRun?.continueImport() }
                         return true
                     }
                     val entry = if (pendingConfirmation == null && accountId.isNotBlank() && canReadProviderPage() &&
@@ -393,6 +394,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 refreshHistory()
             },
             canResumeImport = { guide != AccountExportGuide.LinkedIn && MetaReadyPickup.hasBoundPickup(web) },
+            boundReadyPage = { if (guide == AccountExportGuide.LinkedIn) null else MetaReadyPickup.boundReadyPage(web) },
             accountVerified = { accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) },
             verifyRequestAccount = {
                 if (!verifyProviderBrowserAccount(guide, accountId, web.settings.userAgentString)) false
@@ -622,6 +624,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             PageLoad.Loading -> "Opening ${guide.provider}…"
                             PageLoad.Failed -> notice ?: "The provider page couldn’t load."
                             PageLoad.Ready -> if (!accountVerified) accountGuidance ?: accountInstruction else if (pendingConfirmation != null) resumeStatus
+                                else if (run.phase == ExportRunPhase.Saving && foregroundProgress != null) foregroundProgress!!
                                 else if (run.uncertainHandoff) run.status else foregroundProgress ?: notice ?:
                                     if (run.phase == ExportRunPhase.SignIn) accountInstruction else run.status
                         }

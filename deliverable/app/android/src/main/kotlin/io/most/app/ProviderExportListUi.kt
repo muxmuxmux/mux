@@ -59,7 +59,8 @@ internal fun ProviderExportRows(
                     val receipt = receipts.firstOrNull { it.key == providerExportReceiptKey(guide, entry.key, receiptBindings) }
                     val local = when {
                         receipt?.importedAt?.let { it > 0 } == true -> "Ingested"
-                        receipt?.state == "partial" -> "Partial · ${receipt.completedParts} of ${receipt.partCount} files verified"
+                        receipt?.state == "partial" -> if (receipt.completedParts == 0) "Not imported · 0 of ${receipt.partCount} files verified"
+                            else "Partial · ${receipt.completedParts} of ${receipt.partCount} files verified"
                         else -> null
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -75,7 +76,8 @@ internal fun ProviderExportRows(
                 for (receipt in receipts.filter { it.key !in represented }) {
                     val state = when {
                         receipt.importedAt > 0 -> "Ingested ${Instant.ofEpochMilli(receipt.importedAt).atZone(ZoneId.systemDefault()).toLocalDate()}"
-                        receipt.state == "partial" -> "Partial · ${receipt.completedParts} of ${receipt.partCount} files verified"
+                        receipt.state == "partial" -> if (receipt.completedParts == 0) "Not imported · 0 of ${receipt.partCount} files verified"
+                            else "Partial · ${receipt.completedParts} of ${receipt.partCount} files verified"
                         else -> receipt.state.replaceFirstChar(Char::uppercase)
                     }
                     Text("${receipt.requested ?: "Provider date unavailable"} · $state", style = MaterialTheme.typography.bodySmall)
