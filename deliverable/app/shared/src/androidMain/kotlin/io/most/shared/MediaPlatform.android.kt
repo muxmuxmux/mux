@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +32,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -51,15 +54,38 @@ private fun Context.pickDir(): File = File(cacheDir, "picked").apply {
 private fun safeName(name: String): String = name.replace(Regex("[/\\\\:\\u0000]"), "_").take(120).ifBlank { "file" }
 
 /** Copies a picked content URI into the scratch folder and reads what the core needs to know. */
-private fun Context.copyPicked(uri: Uri, fallbackMime: String = "application/octet-stream"): PickedFile? {
+private fun Context.copyPicked(uri: Uri, directory: File = pickDir(), normalizePhoto: Boolean = false): PickedFile? {
     var name = "file"
     contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
     }
-    val mime = contentResolver.getType(uri) ?: fallbackMime
-    val out = File(pickDir(), UUID.randomUUID().toString() + "-" + safeName(name))
-    contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return null
-    return describe(out, mime, name)
+    val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+    val out = File(directory, UUID.randomUUID().toString() + "-" + safeName(name))
+    val input = contentResolver.openInputStream(uri) ?: return null
+    try {
+        input.use { data -> out.outputStream().use { data.copyTo(it) } }
+        if (normalizePhoto) normalizeOutgoingPhoto(out, mime)
+        return describe(out, mime, name)
+    } catch (e: Exception) {
+        out.delete()
+        throw e
+    }
+}
+
+private suspend fun Context.copyGallery(uris: List<Uri>): List<PickedFile> {
+    val directory = pickDir()
+    val files = ArrayList<PickedFile>(uris.size)
+    try {
+        for (uri in uris) {
+            currentCoroutineContext().ensureActive()
+            files += copyPicked(uri, directory, normalizePhoto = true)
+                ?: throw IllegalStateException("A selected file couldn’t be read")
+        }
+        return files
+    } catch (e: Exception) {
+        files.forEach { File(it.path).delete() }
+        throw e
+    }
 }
 
 /** Adds the dimensions and length of an image or video file. */
@@ -107,27 +133,44 @@ private fun Context.contactCard(uri: Uri): PickedFile? {
 }
 
 @Composable
-actual fun rememberPicker(onPicked: (PickSource, PickedFile?) -> Unit, onError: (String) -> Unit): (PickSource) -> Unit {
+actual fun rememberPicker(
+    onPicked: (PickSource, PickedFile?) -> Unit,
+    onError: (String) -> Unit,
+    onGalleryPicked: ((List<PickedFile>) -> Unit)?,
+): (PickSource) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    fun deliver(source: PickSource, work: () -> PickedFile?) {
+    val latestGallery = rememberUpdatedState(onGalleryPicked)
+    fun <T> deliver(onResult: (T) -> Unit, work: suspend () -> T) {
         scope.launch {
             try {
-                onPicked(source, withContext(Dispatchers.IO) { work() })
+                onResult(withContext(Dispatchers.IO) { work() })
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 onError(e.message ?: "The file cannot be read")
             }
         }
     }
+    fun deliver(source: PickSource, work: () -> PickedFile?) = deliver({ onPicked(source, it) }) { work() }
     val cameraFile = remember { arrayOfNulls<File>(1) }
+    val chatCamera = remember { booleanArrayOf(false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = cameraFile[0]
         if (!ok || f == null || f.length() == 0L) onPicked(PickSource.Camera, null)
-        else deliver(PickSource.Camera) { describe(f, "image/jpeg", "photo.jpg") }
+        else {
+            val normalize = chatCamera[0]
+            deliver(PickSource.Camera) {
+                if (normalize) normalizeOutgoingPhoto(f, "image/jpeg")
+                describe(f, "image/jpeg", "photo.jpg")
+            }
+        }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) onPicked(PickSource.Gallery, null) else deliver(PickSource.Gallery) { context.copyPicked(uri) }
+    }
+    val galleryBatch = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isEmpty()) latestGallery.value?.invoke(emptyList())
+        else deliver({ files -> latestGallery.value?.invoke(files) }) { context.copyGallery(uris) }
     }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) onPicked(PickSource.File, null) else deliver(PickSource.File) { context.copyPicked(uri) }
@@ -142,9 +185,13 @@ actual fun rememberPicker(onPicked: (PickSource, PickedFile?) -> Unit, onError: 
                 PickSource.Camera -> {
                     val f = File(context.pickDir(), "camera-${UUID.randomUUID()}.jpg")
                     cameraFile[0] = f
+                    chatCamera[0] = onGalleryPicked != null
                     camera.launch(FileProvider.getUriForFile(context, context.fileAuthority(), f))
                 }
-                PickSource.Gallery -> gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                PickSource.Gallery -> {
+                    val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                    if (onGalleryPicked != null) galleryBatch.launch(request) else gallery.launch(request)
+                }
                 PickSource.File -> file.launch(arrayOf("*/*"))
                 // Events come from the device calendar or the quick form (EventPicker), never a file picker.
                 PickSource.Event -> onPicked(PickSource.Event, null)

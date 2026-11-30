@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +112,33 @@ fun sendKind(source: PickSource, file: PickedFile, media: MediaFeatures): String
     }
 }
 
+internal data class GalleryAttachment(val file: PickedFile, val kind: String, val captions: Boolean)
+
+internal data class GallerySubmission(val submitted: Int, val error: String?)
+
+internal suspend fun Api.sendGallerySelection(
+    conversationId: Long,
+    files: List<GalleryAttachment>,
+    caption: String,
+    replyTo: String?,
+): GallerySubmission {
+    val captionIndex = files.indexOfFirst { it.captions }
+    var submitted = 0
+    var firstError: String? = null
+    for ((index, attachment) in files.withIndex()) {
+        val error = runAction {
+            val item = sendMedia(conversationId, attachment.kind, attachment.file,
+                caption = caption.takeIf { index == captionIndex }.orEmpty(),
+                replyTo = replyTo.takeIf { index == 0 })
+            if (item.sendStatus in setOf("failed", "uncertain")) {
+                throw CoreError(item.sendError.ifBlank { "Couldn’t confirm a file submission" })
+            }
+        }
+        if (error == null) submitted++ else if (firstError == null) firstError = error
+    }
+    return GallerySubmission(submitted, firstError?.let { "Submitted $submitted of ${files.size} files. $it" })
+}
+
 /** Reads coordinates from "48.14, 17.10", a geo: URI or a pasted map link; null when there are none. */
 fun parseLatLng(text: String): Pair<Double, Double>? {
     val patterns = listOf(
@@ -133,6 +161,7 @@ private fun formatDuration(ms: Long): String {
 
 private sealed interface Pending {
     data class File(val source: PickSource, val file: PickedFile, val kind: String) : Pending
+    data class Gallery(val conversationId: Long, val files: List<GalleryAttachment>) : Pending
     data object Location : Pending
     data object Event : Pending
     data object Recording : Pending
@@ -161,18 +190,46 @@ fun ComposerMediaButtons(
     var sheet by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Pending?>(null) }
     var sending by remember { mutableStateOf(false) }
+    var galleryDestination by remember { mutableStateOf<Long?>(null) }
+    val currentDestination by rememberUpdatedState(conversationId)
     val canSend = conversationId != null || startConversation != null
     val canAttach = canSend && media != null && media.offersAny
     @Suppress("NAME_SHADOWING") val media = media ?: MediaFeatures()
 
-    val pick = rememberPicker(
-        onPicked = { source, file ->
-            if (file == null) return@rememberPicker
+    LaunchedEffect(conversationId) {
+        val gallery = pending as? Pending.Gallery
+        if (gallery != null && gallery.conversationId != conversationId) pending = null
+    }
+
+    fun showPickedFile(source: PickSource, file: PickedFile?) {
+        if (file != null) {
             val kind = sendKind(source, file, media)
             if (kind == null) onError("This chat does not take this kind of file")
             else pending = Pending.File(source, file, kind)
-        },
+        }
+    }
+    val pick = rememberPicker(
+        onPicked = ::showPickedFile,
         onError = { onError(it) },
+        onGalleryPicked = conversationId?.let { destination ->
+            { files ->
+                val matches = galleryDestination == currentDestination && destination == currentDestination
+                galleryDestination = null
+                if (files.isNotEmpty()) {
+                    if (!matches) onError("The chat changed. Select the files again.")
+                    else if (files.size == 1) showPickedFile(PickSource.Gallery, files.single())
+                    else {
+                        val attachments = files.mapNotNull { file ->
+                            sendKind(PickSource.Gallery, file, media)?.let { kind ->
+                                GalleryAttachment(file, kind, media.kinds[kind]?.caption == true)
+                            }
+                        }
+                        if (attachments.size != files.size) onError("This chat does not take one or more of these files")
+                        else pending = Pending.Gallery(destination, attachments)
+                    }
+                }
+            }
+        },
     )
     val recorder = rememberVoiceRecorder()
     val services = rememberDeviceServices()
@@ -198,7 +255,10 @@ fun ComposerMediaButtons(
     val k = media.kinds
     val actions = if (!canAttach) emptyList() else buildList {
         if (platformCapabilities.deviceSources && k.containsKey("image")) add(Action(Glyphs.Camera, "Camera") { pick(PickSource.Camera) })
-        if (k.containsKey("image") || k.containsKey("video")) add(Action(Glyphs.Gallery, "Gallery") { pick(PickSource.Gallery) })
+        if (k.containsKey("image") || k.containsKey("video")) add(Action(Glyphs.Gallery, "Gallery") {
+            galleryDestination = conversationId
+            pick(PickSource.Gallery)
+        })
         if (k.containsKey("file")) add(Action(Glyphs.Attach, "File") { pick(PickSource.File) })
         // One Location entry for a point and, where the network keeps it moving, a live location
         // (location-sharing.md "Sending"); none where the network takes neither.
@@ -257,6 +317,22 @@ fun ComposerMediaButtons(
         is Pending.File -> FilePreviewDialog(p, media.kinds[p.kind]?.caption == true, sending,
             onSend = { caption -> send { api.sendMedia(it, p.kind, p.file, caption, replyTo()) } },
             onDismiss = { pending = null })
+        is Pending.Gallery -> if (p.conversationId == conversationId) GalleryPreviewDialog(p.files, sending, onSend = { caption ->
+            if (!sending && p.conversationId == currentDestination) {
+                sending = true
+                val reply = replyTo()
+                scope.launch {
+                    try {
+                        val result = api.sendGallerySelection(p.conversationId, p.files, caption, reply)
+                        if (pending === p) pending = null
+                        if (result.submitted > 0 && p.conversationId == currentDestination) onSent()
+                        onError(result.error)
+                    } finally {
+                        sending = false
+                    }
+                }
+            }
+        }, onDismiss = { pending = null })
         Pending.Location -> LocationSheet(services, locationOptions(media), sending,
             onSendPoint = { lat, lng, label -> send { api.sendLocation(it, lat, lng, label) } },
             onShareLive = { lat, lng, d ->
@@ -285,6 +361,61 @@ fun ComposerMediaButtons(
                     }
                 }))
         null -> {}
+    }
+}
+
+@Composable
+private fun GalleryPreviewDialog(
+    files: List<GalleryAttachment>,
+    sending: Boolean,
+    onSend: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var caption by remember { mutableStateOf("") }
+    val action = "Send ${files.size} ${if (files.all { it.kind == "image" }) "photos" else "files"}"
+    AlertDialog(
+        onDismissRequest = { if (!sending) onDismiss() },
+        title = { Text(action) },
+        text = {
+            Column {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 228.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(files) { attachment -> GalleryPreviewTile(attachment.file) }
+                }
+                if (files.any { it.captions }) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(caption, { caption = it }, enabled = !sending,
+                        placeholder = { Text("Add a caption") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = !sending, onClick = { onSend(caption) }) { Text(if (sending) "Sending…" else "Send") } },
+        dismissButton = { TextButton(enabled = !sending, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun GalleryPreviewTile(file: PickedFile) {
+    val preview by produceState<ImageBitmap?>(null, file.path) {
+        value = when {
+            file.mime.startsWith("image/") -> loadImageFile(file.path, 240)
+            file.mime.startsWith("video/") -> loadVideoFrame(file.path, 240)
+            else -> null
+        }
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        val image = preview
+        if (image != null) {
+            Image(image, contentDescription = file.name, contentScale = ContentScale.Fit, modifier = Modifier.matchParentSize())
+        } else {
+            Text(file.name, modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

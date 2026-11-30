@@ -20,11 +20,15 @@ data class PickedFile(
 enum class PickSource { Camera, Gallery, File, Contact, Event }
 
 /**
- * Opens the system picker for a source. [onPicked] gets the copied file, or null when the user
- * cancelled; [onError] gets a message the UI shows.
+ * Opens the system picker for a source. [onPicked] gets the copied file, or null after cancellation.
+ * [onGalleryPicked] opts into a multiple-file Gallery result, empty after cancellation.
  */
 @Composable
-expect fun rememberPicker(onPicked: (PickSource, PickedFile?) -> Unit, onError: (String) -> Unit): (PickSource) -> Unit
+expect fun rememberPicker(
+    onPicked: (PickSource, PickedFile?) -> Unit,
+    onError: (String) -> Unit,
+    onGalleryPicked: ((List<PickedFile>) -> Unit)? = null,
+): (PickSource) -> Unit
 
 /** Records one voice note as Ogg Opus, asking for the microphone permission first. */
 interface VoiceRecorder {

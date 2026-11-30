@@ -1932,14 +1932,18 @@ chat until it goes out, so the user can see that it worked.
 
 ### Attachments and emoji
 
-The composer has an attachment button and an emoji button, in the channel view and in the person
-view's reply composer.
+The composer has an attachment button and an emoji button in channel, group and person chats.
 
 - The attachment button opens a sheet with **Camera**, **Gallery**, **File**, **Location**,
   **Contact** and **Event**. An entry appears only when the conversation's network takes that kind
   (see [chat-networks.md](chat-networks.md#sending-media)).
 - A picked photo, video, GIF or file shows a preview with a caption field (where the network takes
   captions) and **Send**. Nothing is sent before Send.
+- **Gallery** in an existing chat can select several photos or videos. The preview lists the whole
+  selection. One **Send** submits each item to the selected conversation in preview order. The
+  first caption-capable item carries the caption, and the first item carries the reply when there
+  is one. If a submission fails, the composer reports how many were submitted and does not retry
+  any item automatically.
 - **Location** is one entry, shown where the network takes a location or a live location, and
   hidden where it takes neither. It opens one full-screen sheet (see
   [chat-networks.md](chat-networks.md#maps)) that asks for the location permission the first time

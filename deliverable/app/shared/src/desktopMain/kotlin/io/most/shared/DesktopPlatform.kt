@@ -84,16 +84,21 @@ private fun browse(url: String): String? = runCatching {
     { path, _ -> openFile(path)?.let(onError) }
 
 @Composable actual fun rememberPicker(
-    onPicked: (PickSource, PickedFile?) -> Unit, onError: (String) -> Unit,
+    onPicked: (PickSource, PickedFile?) -> Unit,
+    onError: (String) -> Unit,
+    onGalleryPicked: ((List<PickedFile>) -> Unit)?,
 ): (PickSource) -> Unit = { source ->
     if (source != PickSource.File && source != PickSource.Gallery) onError(Unavailable)
     else runCatching {
         val dialog = FileDialog(null as Frame?, "Choose a file", FileDialog.LOAD)
         try {
+            val gallery = onGalleryPicked.takeIf { source == PickSource.Gallery }
+            dialog.isMultipleMode = gallery != null
             dialog.isVisible = true
-            onPicked(source, dialog.files.firstOrNull()?.let { file ->
+            fun picked(file: File): PickedFile =
                 PickedFile(file.absolutePath, Files.probeContentType(file.toPath()) ?: "application/octet-stream", file.name)
-            })
+            if (gallery != null) gallery(dialog.files.map(::picked))
+            else onPicked(source, dialog.files.firstOrNull()?.let(::picked))
         } finally {
             dialog.dispose()
         }
