@@ -232,7 +232,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             return
         }
         checkpoint = "ready-ingest-authorization"
-        until { ingestControls().isNotEmpty() }
+        until { ingestControls().singleOrNull()?.isEnabled == true }
         require(ingestControls().size == 1)
         val rowControl = ingestControls().single()
         if (action == "manual") tapFixture(web, "#download-archive") else tapNative(rowControl)
@@ -409,7 +409,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         return parts.joinToString("\n")
     }
     private suspend fun tapTag(tag: String) {
-        until { findTag(tag) != null }
+        until { findTag(tag)?.let { it.isEnabled && it.isVisibleToUser } == true }
         tapNative(requireNotNull(findTag(tag)))
     }
     private suspend fun tapNative(node: AccessibilityNodeInfo) {
