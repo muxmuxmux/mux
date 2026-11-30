@@ -158,6 +158,18 @@ class ImportUxInstrumentation : Instrumentation() {
     }
 
     private suspend fun openFromAccounts() {
+        checkpoint = "synthetic-main-first-launch-preconditions"
+        require(fixtureVerified && scenario == "accounts-entry" && provider == "Instagram")
+        require(targetContext.packageName == "io.most.app")
+        // The disposable fixture does not test unrelated first-launch system prompts. Mark
+        // the battery prompt as already asked without granting any battery exemption.
+        require(targetContext.getSharedPreferences("most", Context.MODE_PRIVATE).edit()
+            .putBoolean("asked_battery", true).commit())
+        if(Build.VERSION.SDK_INT >= 33) {
+            uiAutomation.grantRuntimePermission(targetContext.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+            require(targetContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED)
+        }
         checkpoint = "normal-main-more-accounts-entry"
         val application = targetContext.applicationContext as Application
         val observer = object : Application.ActivityLifecycleCallbacks {
