@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-chat-moderation-and-matrix-status",
+  "buildId": "android-20261130-meta-origin-diagnostics",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -641,6 +641,11 @@
       "id": "hub-search-finger-tracking",
       "description": "Hub search follows your finger before closing",
       "destination": "inbox"
+    },
+    {
+      "id": "provider-import-destination-diagnostic",
+      "description": "Meta import logs distinguish the destination type when navigation is rejected",
+      "destination": "accounts"
     }
   ]
 }
