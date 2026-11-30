@@ -242,7 +242,7 @@ class ImportUxInstrumentation : Instrumentation() {
         checkpoint = "ready-not-yet-imported"
         until { visibleAction("Import") != null && paneText().contains("Not yet imported", true) }
         tap(visibleAction("Import")!!)
-        until(75) { visibleAction("Re-import") != null && paneText().contains("Imported", true) }
+        until(75) { importReadTerminal() && enabledRowAction("Re-import") != null && paneText().contains("Imported", true) }
         // Listing observations (part_count zero) are valid public history alongside receipts.
         // Wait for a committed receipt, then preserve the entire history across Re-import.
         until(15) { val rows = history(); recordHistoryCounts(rows); rows.any { it.long("imported_at") > 0L } }
@@ -255,7 +255,7 @@ class ImportUxInstrumentation : Instrumentation() {
         val before = stats()
         require(count(before, "attachment") == 1 && count(before, "range") > 0)
         checkpoint = "one-use-reimport-during-busy-double-tap"
-        val reimport = requireNotNull(visibleAction("Re-import"))
+        val reimport = requireNotNull(enabledRowAction("Re-import"))
         val coordinates = bounds(reimport)
         pointer(coordinates.exactCenterX(), coordinates.exactCenterY())
         // A second pointer at the same old action while its bounded read is active must not
@@ -263,8 +263,12 @@ class ImportUxInstrumentation : Instrumentation() {
         // ticket unit tests; this case verifies the actual native action/busy boundary.
         delay(100)
         pointer(coordinates.exactCenterX(), coordinates.exactCenterY())
-        until(75) { visibleAction("Re-import") != null && count(stats(), "attachment") == 2 }
-        require(count(stats(), "range") > count(before, "range"))
+        until(75) {
+            val observed = stats()
+            importReadTerminal() && enabledRowAction("Re-import") != null &&
+                count(observed, "attachment") == 2 && completedRanges(observed) > completedRanges(before)
+        }
+        require(completedRanges(stats()) > completedRanges(before))
         val afterHistory = history()
         recordHistoryCounts(afterHistory)
         require(afterHistory == firstHistory)
@@ -272,7 +276,7 @@ class ImportUxInstrumentation : Instrumentation() {
         require(listOf("people", "messages", "invitations").associateWith { statusAfter.int(it) } == projectionBefore)
         val complete = stats()
         tapTag("provider-export-refresh")
-        until { visibleAction("Re-import") != null }
+        until { importReadTerminal() && enabledRowAction("Re-import") != null }
         delay(500)
         require(count(stats(), "attachment") == count(complete, "attachment"))
         require(requestAttempts(stats()) == 0)
@@ -470,6 +474,19 @@ class ImportUxInstrumentation : Instrumentation() {
     }
     private fun count(value: JSONObject, kind: String): Int = value.getJSONArray("counts").let { rows ->
         (0 until rows.length()).sumOf { i -> rows.getJSONObject(i).let { if(it.getString("kind")==kind)it.getInt("count")else 0 } }
+    }
+    private fun completedRanges(value: JSONObject): Int = value.getJSONArray("counts").let { rows ->
+        (0 until rows.length()).sumOf { i -> rows.getJSONObject(i).let {
+            if(it.getString("kind") == "range" && it.getInt("status") == 206) it.getInt("count") else 0
+        } }
+    }
+    private suspend fun importReadTerminal(): Boolean = onMain {
+        state("phase")?.let { it !in setOf("Saving", "Running") } == true
+    }
+    private fun enabledRowAction(label: String): AccessibilityNodeInfo? = nodes().firstOrNull {
+        // The row-action wrapper itself stays enabled while its actual button is disabled.
+        visible(it) && it.isClickable && effectivelyEnabled(it) && text(it).trim() == label &&
+            it.viewIdResourceName?.contains("provider-export-ingest-") == true
     }
     private fun requestAttempts(value: JSONObject): Int = count(value, "request-attempt") + count(value, "blocked-mutation")
     private fun nodes(): List<AccessibilityNodeInfo> {
