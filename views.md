@@ -2327,20 +2327,14 @@ code where it can be used at once. The research and the options weighed are in
   minutes. After it, the code is no longer offered; the message stays.
 - **The notification:** a code gets its own heads-up notification on the "One-time codes" channel,
   in place of the message's usual one: the code in large type ("123 456"), the issuer and source,
-  "Expires in 9 min", and the actions **Copy 123 456**, **Why?** and **Not a code** (see
-  [apps.md](apps.md#android-notifications)). A held or silent delivery shows it silently.
+  "Expires in 9 min", and the actions **Copy 123 456** and **Not a code** (see
+  [apps.md](apps.md#android-notifications)). Tapping the notification opens the chat. A held or
+  silent delivery shows it silently.
 - **In the app:** while `mux` is open, a banner slides in at the top of every screen instead of
   the notification: the code in large monospace type, "Revolut · SMS · Expires in 9 min",
-  **Copy**, **Why?**, **Not a code** and **✕**. Tapping the text opens the chat. It goes away when
+  **Copy**, **Not a code** and **✕**. Tapping the text opens the chat. It goes away when
   the code is copied, dismissed, ruled out or expired, and the same code is never offered twice.
-- **Why?** opens the code's source view. It has:
-  - a line saying why the code was found: the code word and how near it is, the sender, and the
-    score, as in "“verification code” right before it · from no-reply@example.com · score 8";
-  - the source message: an email's subject and text, shown full screen, or the chat message,
-    with the code highlighted;
-  - **Copy** while the code is still valid, **View message**, which opens the chat (an email's
-    thread), and **Not a code**.
-- **Not a code** offers what to rule out: **This sender** (the address or number), **This domain**
+- **Not a code** opens rule choices from the banner or an Android notification. It offers what to rule out: **This sender** (the address or number), **This domain**
   (emails only), **This subject** ("Emails starting “Updated invitation”", emails only) and **This
   chat**. Choosing one stores the rule, withdraws the notification and banner, and says what was
   ruled out.
@@ -2361,8 +2355,8 @@ code where it can be used at once. The research and the options weighed are in
   - **Never a code from**: the user's rules, each with what it matches ("Sender
     no-reply@example.com", "Domain example.com", "Subject “updated invitation”", "Chat Alice")
     and a delete button;
-  - **Recent detections**: the last 20 codes offered, newest first, each with its sender, time,
-    masked code and why line. Tapping one opens its source view.
+  - **Recent detections**: a read-only list of the last 20 codes offered, newest first, each with
+    its sender, time, masked code and detection reason.
 
   The channel's sound and lock-screen behaviour are Android's own channel settings.
 

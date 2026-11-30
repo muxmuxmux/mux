@@ -385,8 +385,8 @@ no updates.
     instead of its conversation's notification. The title is the grouped code, the text is the
     issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at
     expiry.
-  - Its actions are **Copy 123 456**, **Why?** and **Not a code**. **Why?** and **Not a code**
-    open `mux` at the code's source view; **Not a code** opens it with the rule choices shown.
+  - Its actions are **Copy 123 456** and **Not a code**. Tapping the notification opens the
+    source chat. **Not a code** opens a dialog in `mux` with the rule choices.
   - **Copy** starts `CopyCodeActivity`, a translucent
     activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws
     the notification and finishes. Starting an activity collapses the shade, so the user is back
