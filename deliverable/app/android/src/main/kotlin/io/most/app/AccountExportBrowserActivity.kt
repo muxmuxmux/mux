@@ -789,10 +789,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
 }
 
 @Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun ProviderBrowserBar(status: String, actions: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val height = 104.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    Surface(Modifier.fillMaxWidth().height(height), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+    Surface(Modifier.fillMaxWidth().height(height).semantics { testTagsAsResourceId = true }.testTag("provider-export-guidance"), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

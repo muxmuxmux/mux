@@ -207,8 +207,8 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         if (mode == "spa-password") {
             checkpoint = "password-stays-on-provider"
             until { evaluate(web, "getComputedStyle(document.getElementById('challenge')).visibility==='visible'") == "true" }
-            require(nativeListText().contains("password", ignoreCase = true) ||
-                nativeListText().contains("confirm", ignoreCase = true))
+            until { nativeGuidanceText().contains("password", ignoreCase = true) ||
+                nativeGuidanceText().contains("confirm", ignoreCase = true) }
             val partial = importedHistory()
             require(partial.none { it["state"]?.jsonPrimitive?.content == "complete" })
             // Fixture button never reads, fills or submits a password value.
@@ -222,6 +222,16 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         require(createCount(fixtureStats()) == 0)
         require(requestAttemptCount(fixtureStats()) == 0)
         val before = importedHistory()
+        if (guide != AccountExportGuide.LinkedIn) {
+            require(before.any { it["part_count"]?.jsonPrimitive?.content == "7" &&
+                it["completed_parts"]?.jsonPrimitive?.content == "7" })
+            val stats = fixtureStats()
+            for (part in 1..7) require(stats.getJSONArray("requests").let { rows ->
+                (0 until rows.length()).map(rows::getJSONObject).any { row ->
+                    row.getString("kind") == "range" && row.optInt("part") == part && row.getInt("count") > 0
+                }
+            })
+        }
         val beforeReads = rangeCount(fixtureStats())
         if (action == "dedup") {
             checkpoint = "completed-part-dedup"
@@ -319,6 +329,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         return (0 until rows.length()).sumOf { i -> rows.getJSONObject(i).let { if (it.getString("kind") == kind) it.getInt("count") else 0 } }
     }
 
+    private fun nativeGuidanceText(): String = findTag("provider-export-guidance")?.let(::subtreeText).orEmpty()
     private fun nativeListText(): String = findTag("provider-export-list")?.let(::subtreeText).orEmpty()
     private fun ingestTags(): Set<String> = nodes().mapNotNull { it.viewIdResourceName }
         .filter { it.substringAfterLast('/').startsWith("provider-export-ingest-") }.toSet()
