@@ -35,7 +35,7 @@ internal suspend fun importReadyArchive(
         put("incremental", incremental)
     }).jsonObject
     if (result["status"]?.jsonPrimitive?.content == "imported") {
-        result["archive_key"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)?.let(onReceipt)
+        result["archive_key"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)?.let { onReceipt(it) }
         return ""
     }
     return result["issue"]?.jsonPrimitive?.content ?: "archive"
