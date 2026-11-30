@@ -147,7 +147,10 @@ Provider Download controls remain usable and belong to the same verified export.
 scan may retain an already-proven row/receipt binding only while the account, document generation
 and complete observed document signature remain unchanged. Navigation, a new request, changed
 account/session, processing or changed document evidence invalidates that binding; a date alone
-cannot restore it.
+cannot restore it. If a completed export’s provider file dialog still covers the export list,
+the pane preserves its Imported receipt and explains that the dialog must be closed on the
+provider page before scanning and choosing Re-import or Request new export. It does not treat
+an unscoped file Download control as authorization for a different root export action.
 
 The same bottom pane keeps **Request new export** discoverable when the keyboard is closed,
 including in a short window or a long/collapsed export list. Only deliberately selecting it and
