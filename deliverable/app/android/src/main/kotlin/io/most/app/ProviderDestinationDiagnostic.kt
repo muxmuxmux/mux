@@ -25,3 +25,13 @@ internal fun providerDestinationDiagnostic(url: String, policy: ExportBrowserPol
         else -> ProviderDestinationDiagnostic.NonHttps
     }
 }
+
+internal enum class ProviderNavigationDiagnosticScope { Root, Confirmation, Other }
+
+/** Fixed classes only. The rejected URL and provider data never enter this formatter. */
+internal fun providerRejectedNavigationDiagnostic(
+    scope: ProviderNavigationDiagnosticScope,
+    destination: ProviderDestinationDiagnostic,
+    hasGesture: Boolean,
+    isRedirect: Boolean,
+): String = "browser destination rejected scope=${scope.name} class=${destination.name} gesture=$hasGesture redirect=$isRedirect"
