@@ -271,10 +271,7 @@ private final class NativeMacPhotosLibrary: NSObject, MacPhotosLibrary, PHPhotoL
     func assets() throws -> MacPhotosAssetSnapshot {
         guard access.canRead else { throw MacPhotosError.accessUnavailable }
         let options = Self.fetchOptions()
-        options.sortDescriptors = [
-            NSSortDescriptor(key: "creationDate", ascending: false),
-            NSSortDescriptor(key: "localIdentifier", ascending: true),
-        ]
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         return NativeMacPhotosSnapshot(results: PHAsset.fetchAssets(with: options))
     }
 
