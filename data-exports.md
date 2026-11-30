@@ -206,6 +206,10 @@ limitation and retain earlier imported data. Per-part receipts belong to the ori
 collection and make repeated taps and interrupted imports safe to resume. The import shows
 completed and remaining files and stays partial while any required file is missing, skipped,
 unavailable or failed. Only verified successful processing of every part completes the collection.
+A provider date, file count and file sizes alone do not identify an archive across browser sessions.
+Without a stable provider archive ID, a fresh selection rechecks bounded contents rather than
+inheriting another collection’s completed parts or labeling the row Ingested. The original bound
+collection survives same-session retries and password returns; earlier receipts remain visible.
 An empty supported-data part can be recorded as checked without replacing earlier relationships.
 Partial collections add data; they do not replace the account's existing directory. Neither a
 file selection nor a failure creates a new provider export.
