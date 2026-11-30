@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261129-tested-provider-imports-and-search",
+  "buildId": "android-20261129-unified-provider-export-list",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -404,7 +404,7 @@
     },
     {
       "id": "provider-ready-archive-history",
-      "description": "Import ready Facebook, Instagram and LinkedIn exports and show their status and import history",
+      "description": "Choose dated Facebook, Instagram and LinkedIn exports in the provider browser",
       "destination": "accounts"
     },
     {
@@ -424,7 +424,7 @@
     },
     {
       "id": "provider-continue-existing-archive",
-      "description": "Continue importing a ready archive in the same provider browser",
+      "description": "Continue the exact archive file after a provider download needs a tap",
       "destination": "accounts"
     },
     {
