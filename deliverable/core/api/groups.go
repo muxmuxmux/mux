@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -46,7 +48,7 @@ type GroupSuggestionView struct {
 	MemberCount   int                   `json:"member_count,omitempty"`
 }
 
-func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
+func (c *Core) groupDetail(convID int64, profileID string, q store.TimelineQuery) (*GroupDetail, error) {
 	ctx := c.ctx
 	convs, lastSent, err := c.Store.GroupConversations(ctx, convID)
 	if err != nil {
@@ -66,11 +68,13 @@ func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
 	}
 	d.ThreadID = store.ThreadIDOf(anchor)
 	d.Title, d.Avatar = anchor.Title, anchor.Avatar
+	titleSource := anchor
 	var best int64
 	ids := make([]any, 0, len(convs))
 	for _, cv := range convs {
 		if cv.ID == d.ID {
 			d.Title, d.Avatar = cv.Title, cv.Avatar
+			titleSource = cv
 			if cv.Kind == "group" && cv.ThreadKind == "group" {
 				d.CustomName, err = c.Store.GroupName(ctx, cv.NativeID)
 				if err != nil {
@@ -89,6 +93,16 @@ func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
 	}
 	if d.ReplyConversationID == 0 {
 		d.ReplyConversationID = convs[0].ID
+	}
+	displaySources, err := c.fillScopedMessengerGroupTitles(ctx, convs, profileID, q)
+	if err != nil {
+		return nil, err
+	}
+	if d.CustomName == "" && titleSource.NeedsMessengerGroupTitle() {
+		d.Title = ""
+		if len(displaySources) > 0 {
+			d.Title = displaySources[0].Title
+		}
 	}
 	pins, err := c.Store.PinnedThreads(ctx)
 	if err != nil {
@@ -153,6 +167,32 @@ func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
 	return d, nil
 }
 
+// The group API still lists original channels for its normal routing and editing actions.
+// Only visible channels may supply a new member-derived title.
+func (c *Core) fillScopedMessengerGroupTitles(ctx context.Context, convs []*store.Conversation, profileID string, q store.TimelineQuery) ([]*store.Conversation, error) {
+	var candidates []*store.Conversation
+	for _, cv := range convs {
+		if !cv.NeedsMessengerGroupTitle() {
+			continue
+		}
+		cv.Title = ""
+		if (len(q.Networks) == 0 || slices.Contains(q.Networks, cv.Network)) && (len(q.AccountIDs) == 0 || slices.Contains(q.AccountIDs, cv.AccountID)) {
+			candidates = append(candidates, cv)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	if profileID != "" && profileID != store.EverythingProfile {
+		membership, err := c.reads.LoadMembership(ctx)
+		if err != nil {
+			return nil, err
+		}
+		candidates = slices.DeleteFunc(candidates, func(cv *store.Conversation) bool { return !membership.In(cv, profileID) })
+	}
+	return candidates, c.reads.FillMessengerGroupTitles(ctx, candidates)
+}
+
 // handleGroups answers the merged-group methods; ok is false for any other.
 func (c *Core) handleGroups(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ok = true
@@ -174,7 +214,7 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 	}
 	switch method {
 	case "group.get":
-		d, err := c.groupDetail(p.ConversationID)
+		d, err := c.groupDetail(p.ConversationID, p.ProfileID, p.TimelineQuery)
 		return d, ok, err
 	case "group.set_name":
 		if p.Name == nil {
@@ -220,6 +260,17 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 	case "groups.suggestions":
 		snapshot, err := c.groupSuggestionSnapshot(p.ProfileID, c.discoveryHidden(c.ctx))
 		if err != nil {
+			return nil, ok, err
+		}
+		var convs []*store.Conversation
+		for _, view := range snapshot.views {
+			for _, conv := range view.Conversations {
+				if strings.TrimSpace(conv.Title) == "" {
+					convs = append(convs, conv)
+				}
+			}
+		}
+		if err = c.reads.FillMessengerGroupTitles(c.ctx, convs); err != nil {
 			return nil, ok, err
 		}
 		return snapshot.views, ok, nil

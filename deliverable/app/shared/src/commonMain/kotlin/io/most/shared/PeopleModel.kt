@@ -488,8 +488,14 @@ data class GroupSuggestionView(
 @Serializable
 data class GroupMergeResult(val conversationId: Long = 0)
 
-suspend fun Api.group(conversationId: Long): GroupDetail =
-    client.request("group.get", buildJsonObject { put("conversation_id", conversationId) })
+suspend fun Api.group(
+    conversationId: Long, profileId: String? = null, networks: List<String> = emptyList(), accountIds: List<String> = emptyList(),
+): GroupDetail = client.request("group.get", buildJsonObject {
+    put("conversation_id", conversationId)
+    profileId?.let { put("profile_id", it) }
+    if (networks.isNotEmpty()) put("networks", strings(networks))
+    if (accountIds.isNotEmpty()) put("account_ids", strings(accountIds))
+})
 
 suspend fun Api.setGroupName(conversationId: Long, name: String) {
     client.call("group.set_name", buildJsonObject { put("conversation_id", conversationId); put("name", name) })

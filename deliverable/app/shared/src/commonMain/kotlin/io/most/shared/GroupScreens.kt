@@ -106,7 +106,7 @@ fun GroupScreen(
     LaunchedEffect(active) { if (active) refresh.trySend(Unit) }
 
     suspend fun reload() {
-        val g = api.group(conversationId)
+        val g = api.group(conversationId, profileId, nets, initialAccountIds)
         group = g
         val cur = reply
         reply = g.conversations.firstOrNull { cur is ReplyTarget.Existing && it.id == cur.channel.id }?.let { ReplyTarget.Existing(it) }
@@ -133,7 +133,7 @@ fun GroupScreen(
         if (activeNow) for (c in g.conversations) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
     }
 
-    LaunchedEffect(conversationId, nets) {
+    LaunchedEffect(conversationId, nets, initialAccountIds, profileId) {
         entries = emptyList(); hasOlder = true
         launch {
             api.client.events.collect { evt ->
@@ -432,8 +432,9 @@ fun GroupProfileScreen(
     var nameError by remember(conversationId) { mutableStateOf<String?>(null) }
     var savingName by remember(conversationId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    suspend fun load() { group = try { api.group(conversationId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
-    LaunchedEffect(conversationId) {
+    val profileId = LocalProfiles.current?.scopeId
+    suspend fun load() { group = try { api.group(conversationId, profileId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
+    LaunchedEffect(conversationId, profileId) {
         load()
         api.client.events.collect { event ->
             val changed = (event["conversation"] as? JsonObject)?.long("id")

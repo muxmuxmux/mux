@@ -270,9 +270,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val calendarItem = if (conv?.kind == "event") items.lastOrNull { it.kind == "event" && !it.redacted } else null
     val calendarEvent = remember(calendarItem) { calendarItem?.eventPayload() }
     val openCalendarEvent = LocalCalendarOpenEvent.current
-    val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar, active) {
+    val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar, active, profileId) {
         if (isGroup) value = try {
-            api.group(conversationId)
+            api.group(conversationId, profileId)
         } catch (e: Exception) { e.rethrowCancellation(); null }
     }
     val linkedInArchive = rememberLinkedInChatArchive(api, conversationId.takeIf { conv?.network == "linkedin" })

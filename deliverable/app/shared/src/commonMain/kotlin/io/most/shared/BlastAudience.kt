@@ -81,6 +81,7 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val profileId = LocalProfiles.current?.scopeId
 
     LaunchedEffect(api, blastId) {
         if (blastId == null || ready) return@LaunchedEffect
@@ -94,14 +95,14 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
             error = e.message
         }
     }
-    LaunchedEffect(api, groupsPage, query, editingName) {
+    LaunchedEffect(api, groupsPage, query, editingName, profileId) {
         if (editingName) return@LaunchedEffect
         people = null
         groups = null
         if (query.isNotBlank()) delay(250)
         try {
             if (groupsPage) {
-                val offered = api.threads(HubFilter(kinds = listOf("group")), limit = 200)
+                val offered = api.threads(HubFilter(kinds = listOf("group"), profileId = profileId), limit = 200)
                     .filter { it.conversationKind == "group" || it.groupId != 0L }
                 groups = matchingGroupTitles(offered, query)
             } else {
