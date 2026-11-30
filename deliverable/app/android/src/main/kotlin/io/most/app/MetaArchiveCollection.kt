@@ -12,10 +12,11 @@ internal class MetaArchiveCollection(
     val manifest: String,
     val page: MetaArchivePartsPage,
     private val requested: String? = null,
+    reimport: Boolean = false,
 ) {
     private var recordedHandoff = false
-    var completed: Set<Int> = emptySet()
-        private set
+    private val attempt = MetaArchiveAttemptProgress(reimport)
+    val completed: Set<Int> get() = attempt.completed
 
     fun matches(candidate: MetaArchivePartsPage, profile: String): Boolean =
         manifest == metaArchiveManifest(candidate, profile)
@@ -32,12 +33,13 @@ internal class MetaArchiveCollection(
         if (result["manifest_digest"]?.jsonPrimitive?.content != manifest ||
             result["part_count"]?.jsonPrimitive?.content?.toIntOrNull() != page.parts.size)
             throw ReadyArchiveFailure("collection")
-        completed = (result["parts"] as? JsonArray).orEmpty().mapNotNull { part ->
+        val durable = (result["parts"] as? JsonArray).orEmpty().mapNotNull { part ->
             val row = part.jsonObject
             val index = row["index"]?.jsonPrimitive?.content?.toIntOrNull()
             index?.takeIf { it in 1..page.parts.size &&
                 row["state"]?.jsonPrimitive?.content in setOf("imported", "checked") }
         }.toSet()
+        attempt.refresh(durable)
     }
 
     suspend fun import(owner: String, index: Int, url: String, cookies: String, agent: String): String {
@@ -62,7 +64,7 @@ internal class MetaArchiveCollection(
         if (result["status"]?.jsonPrimitive?.content != "imported")
             return result["issue"]?.jsonPrimitive?.content ?: "archive"
         refresh(owner)
-        return if (index in completed) "" else "archive"
+        return if (attempt.confirmImported(index)) "" else "archive"
     }
 
     fun progress(): String = "${completed.size} of ${page.parts.size} archive files verified"
