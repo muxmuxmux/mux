@@ -128,11 +128,14 @@ internal actual fun VideoPlayer(
     path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)?, photoPlayback: PhotoVideoPlayback?,
     waitForFirstFrame: Boolean,
     onPresented: (() -> Unit)?,
+    playing: Boolean,
 ) {
     val playback by androidx.compose.runtime.rememberUpdatedState(onPlayback)
     val presented by androidx.compose.runtime.rememberUpdatedState(onPresented)
+    val playWhenReady by androidx.compose.runtime.rememberUpdatedState(playing)
     androidx.compose.runtime.key(path.takeIf { photoPlayback != null }, photoPlayback) {
         val lease = androidx.compose.runtime.remember { arrayOfNulls<PhotoVideoPlayback.Lease>(1) }
+        val playbackRequest = androidx.compose.runtime.remember { booleanArrayOf(playing) }
         AndroidView(
             modifier = modifier,
             factory = { ctx ->
@@ -151,14 +154,14 @@ internal actual fun VideoPlayer(
                     setOnPreparedListener {
                         if (ownership?.active != false) {
                             if (!waitForFirstFrame) playback?.invoke(true)
-                            start()
+                            if (playWhenReady) start()
                         }
                     }
                     if (waitForFirstFrame) setOnInfoListener { _, info, _ ->
                         val rendered = info == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START
                         if (rendered && ownership?.active != false) {
                             playback?.invoke(true)
-                            presented?.invoke()
+                            if (playWhenReady) presented?.invoke()
                         }
                         rendered
                     }
@@ -171,6 +174,12 @@ internal actual fun VideoPlayer(
                         }
                     }
                     setVideoURI(if (isContentUri(path)) Uri.parse(path) else Uri.fromFile(File(path)))
+                }
+            },
+            update = { view ->
+                if (playing != playbackRequest[0]) {
+                    playbackRequest[0] = playing
+                    if (playing) view.start() else view.pause()
                 }
             },
             onReset = null,

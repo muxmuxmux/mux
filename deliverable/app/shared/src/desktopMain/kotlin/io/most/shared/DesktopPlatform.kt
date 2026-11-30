@@ -148,6 +148,7 @@ actual fun loadPdfFirstPage(path: String, maxSize: Int): ImageBitmap? = null
     path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)?, photoPlayback: PhotoVideoPlayback?,
     waitForFirstFrame: Boolean,
     onPresented: (() -> Unit)?,
+    playing: Boolean,
 ) {
     if (waitForFirstFrame) androidx.compose.runtime.LaunchedEffect(path) { onPlayback?.invoke(true) }
     androidx.compose.material3.TextButton(onClick = {
