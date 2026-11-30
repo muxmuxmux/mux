@@ -2719,7 +2719,10 @@ Drive works only when its Android document provider supplies these capabilities.
 checks the provider's reopened bytes. It cannot establish when a provider finishes remote sync.
 If the provider explicitly reports that a folder listing is still loading, the job makes a
 bounded requery before writing. A loading timeout, permission denial, or unconfirmed listing
-stops the attempt. If a document was already created, review tracking before another write.
+stops the attempt. If the same scheduled run can prove it created an empty document and never
+attempted to write archive bytes to it, it removes that document and verifies its absence.
+If that cleanup cannot be verified or any archive bytes were attempted, review tracking before
+another write.
 Before opening a write descriptor, the app compares the returned document ID with its tracked
 files and the folder's complete prior listing. An unknown or reused target pauses the schedule.
 A record is considered missing only when both the folder listing and an exact document query

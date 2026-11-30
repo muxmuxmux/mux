@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-accounts-navigation-and-messenger-groups",
+  "buildId": "android-20261130-whatsapp-notices-and-backup-cleanup",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -576,6 +576,16 @@
       "id": "messenger-untitled-group-member-names",
       "description": "Untitled Messenger groups show the names of joined members",
       "destination": "inbox"
+    },
+    {
+      "id": "whatsapp-context-only-notice",
+      "description": "Unavailable WhatsApp messages keep their reactions and nearby albums",
+      "destination": "inbox"
+    },
+    {
+      "id": "scheduled-backup-empty-output-cleanup",
+      "description": "Scheduled backups clean up verified empty output files",
+      "destination": "settings"
     }
   ]
 }

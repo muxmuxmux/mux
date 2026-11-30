@@ -1,9 +1,11 @@
 # getmux.app
 
-The public site introduces mux as an on-device, open-source Android inbox. The home page describes the architecture and uses app screenshots with fictional data to show contact timelines and exact multi-send. It catalogs available inbox, messaging, calendar, mail, contact, tracking, nearby, and data features. Connector and device capabilities vary.
+The home page introduces mux as one inbox for chats and email. Its lead image shows the real portrait inbox with fictional data and the native channel sidebar open. An icon-only grid follows the hero. Keep the grid aligned with the app's `NetworkSpecs` registry and use the app's marks. Screen-reader labels and hover titles identify each icon.
 
-The download page links to public GitHub Releases. Store links and platform badges identify only published builds. The site uses no scripts, analytics, or external assets.
+Feature previews lead with Graph and Map, then show the combined chat and email timeline and other features. Each preview uses a screenshot from the app with fictional contacts and a short description.
 
-Serve the site with directory indexes for `/download/`. Deploy the HTML pages, `assets/`, `robots.txt`, and `sitemap.xml`. The 404 page is served for unknown routes. Site documentation stays in the source repository.
+The download page lists Android and macOS requirements and provides install links as each release becomes available. The site uses no scripts, analytics, or external assets.
 
-For local review, run `python3 -m http.server 8765 --bind 127.0.0.1 --directory site`. The feature claims follow the product docs and shipped connectors. [Beeper](https://www.beeper.com/) and [Mesh](https://onmesh.chat/en/) informed the site’s navigation and release-page structure.
+Serve the site with directory indexes for `/download/`. Deploy the HTML pages, `assets/`, `robots.txt`, and `sitemap.xml`. Serve the 404 page for unknown routes.
+
+For local review, run `python3 -m http.server 8765 --bind 127.0.0.1 --directory site`. Check the hero on narrow and wide screens.
