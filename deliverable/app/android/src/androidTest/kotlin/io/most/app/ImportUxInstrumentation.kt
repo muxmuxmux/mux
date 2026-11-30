@@ -49,7 +49,10 @@ class ImportUxInstrumentation : Instrumentation() {
     private lateinit var arguments: Bundle
     private var activity: Activity? = null
     private var checkpoint = "synthetic-safety"
-    private val owner = "fixture-instagram"
+    private val provider get() = arguments.getString("provider") ?: "Instagram"
+    private val owner get() = when(provider) { "Instagram" -> "fixture-instagram"; "Facebook" -> "fixture-messenger"; "LinkedIn" -> "fixture-linkedin"; else -> error("Unknown synthetic provider") }
+    private val host get() = when(provider) { "Instagram" -> "accountscenter.instagram.com"; "Facebook" -> "accountscenter.facebook.com"; "LinkedIn" -> "www.linkedin.com"; else -> error("Unknown synthetic provider") }
+    private val accountName get() = "Alice $provider Fixture"
     private val scenario get() = arguments.getString("scenario") ?: "ime-signed-out"
     private val scenarios = setOf("ime-signed-out", "ime-ready-list", "ime-bound-import", "import-reimport",
         "availability", "login-routing", "short-window-request")
@@ -63,6 +66,7 @@ class ImportUxInstrumentation : Instrumentation() {
             runBlocking { withTimeout(180_000L) { verify() } }
             report.putString("result", "passed")
             report.putString("scenario", scenario)
+            report.putString("provider", provider)
             report.putString("evidence", "synthetic native Import UX; actual system IME; no live-provider or human QA")
             result = Activity.RESULT_OK
         } catch (error: Throwable) {
@@ -87,6 +91,8 @@ class ImportUxInstrumentation : Instrumentation() {
 
     private suspend fun verify() {
         require(arguments.getString("fixture") == "synthetic-import-ux")
+        require(provider in setOf("Instagram", "Facebook", "LinkedIn"))
+        require(provider == "Instagram" || scenario == "import-reimport")
         require(arguments.getString("egress") == "verified-denied" && scenario in scenarios)
         require(Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator"))
         require(property("ro.kernel.qemu") == "1" && property("ro.boot.qemu.avd_name") == "MuxProviderGesture684")
@@ -94,8 +100,12 @@ class ImportUxInstrumentation : Instrumentation() {
             "instagram:96320002", "linkedin:fixture-member", "tracking:device", "androidcontacts:device")
         val database = targetContext.filesDir.resolve("most/most.db")
         SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            db.rawQuery("SELECT id FROM most_account", null).use { rows -> while (rows.moveToNext()) require(rows.getString(0) in allowed) }
-            db.rawQuery("SELECT metadata FROM user_login WHERE bridge_id='instagram' AND id='96320002'", null).use { rows ->
+            db.rawQuery("SELECT id FROM most_account", null).use { rows ->
+                var found = false
+                while (rows.moveToNext()) { require(rows.getString(0) in allowed); if(rows.getString(0) == owner) found = true }
+                require(found)
+            }
+            if(provider == "Instagram") db.rawQuery("SELECT metadata FROM user_login WHERE bridge_id='instagram' AND id='96320002'", null).use { rows ->
                 require(rows.moveToFirst() && JSONObject(rows.getString(0)).getString("igid") == "75310002")
             }
         }
@@ -104,14 +114,14 @@ class ImportUxInstrumentation : Instrumentation() {
             AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         uiAutomation.serviceInfo = service
         val initial = stats()
-        require(initial.getString("scenario") == scenario && requestAttempts(initial) == 0)
+        require(initial.getString("scenario") == scenario && initial.getString("provider") == provider && requestAttempts(initial) == 0)
         if (scenario == "import-reimport") require(initial.getInt("range_delay_ms") in 1_500..2_500)
         onMain { AndroidCore.ensureStarted(targetContext) }
         require(history().none { it.long("imported_at") > 0L })
         onMain { WebView(targetContext).apply { clearCache(true); destroy() } }
         activity = startActivitySync(Intent().setClassName(targetContext, "io.most.app.AccountExportBrowserActivity")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("guide", "Instagram")
-            .putExtra("account_id", owner).putExtra("account_name", "Alice Instagram Fixture").putExtra("mode", "Check"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("guide", provider)
+            .putExtra("account_id", owner).putExtra("account_name", accountName).putExtra("mode", "Check"))
         val web = onMain { field(requireNotNull(activity), "web") as WebView }
         until { evaluate(web, "true") == "true" && visibleTag("provider-export-pane") != null }
         when (scenario) {
@@ -168,9 +178,10 @@ class ImportUxInstrumentation : Instrumentation() {
         until { visibleAction("Import") != null && paneText().contains("Not yet imported", true) }
         tap(visibleAction("Import")!!)
         until(75) { visibleAction("Re-import") != null && paneText().contains("Imported", true) }
-        val firstHistory = history().filter { it.long("imported_at") > 0L }
-        require(firstHistory.size == 1)
-        val people = importStatus().int("people")
+        val firstHistory = history()
+        require(firstHistory.size == 1 && firstHistory.single().long("imported_at") > 0L)
+        val statusBefore = importStatus()
+        val projectionBefore = listOf("people", "messages", "invitations").associateWith { statusBefore.int(it) }
         val before = stats()
         require(count(before, "attachment") == 1 && count(before, "range") > 0)
         checkpoint = "one-use-reimport-during-busy-double-tap"
@@ -184,8 +195,9 @@ class ImportUxInstrumentation : Instrumentation() {
         pointer(coordinates.exactCenterX(), coordinates.exactCenterY())
         until(75) { visibleAction("Re-import") != null && count(stats(), "attachment") == 2 }
         require(count(stats(), "range") > count(before, "range"))
-        require(history().filter { it.long("imported_at") > 0L } == firstHistory)
-        require(importStatus().int("people") == people)
+        require(history() == firstHistory)
+        val statusAfter = importStatus()
+        require(listOf("people", "messages", "invitations").associateWith { statusAfter.int(it) } == projectionBefore)
         val complete = stats()
         tapTag("provider-export-refresh")
         until { visibleAction("Re-import") != null }
@@ -316,11 +328,11 @@ class ImportUxInstrumentation : Instrumentation() {
     private suspend fun operatorGet(path: String): JSONObject = withContext(Dispatchers.IO) {
         Socket().use { plain ->
             plain.connect(InetSocketAddress("127.0.0.1", 443), 5_000)
-            ((SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(plain, "accountscenter.instagram.com", 443, true) as SSLSocket).use { tls ->
+            ((SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(plain, host, 443, true) as SSLSocket).use { tls ->
                 tls.soTimeout = 5_000
                 val parameters = tls.sslParameters;parameters.endpointIdentificationAlgorithm = "HTTPS";tls.sslParameters = parameters
                 tls.startHandshake()
-                tls.outputStream.write(("GET $path HTTP/1.1\r\nHost: accountscenter.instagram.com\r\nX-Mux-Fixture-Operator: local-controlled-probe\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII));tls.outputStream.flush()
+                tls.outputStream.write(("GET $path HTTP/1.1\r\nHost: $host\r\nX-Mux-Fixture-Operator: local-controlled-probe\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII));tls.outputStream.flush()
                 val output = java.io.ByteArrayOutputStream();val buffer = ByteArray(4096)
                 while (true) { val n=tls.inputStream.read(buffer);if(n<0)break;require(output.size()+n<=65536);output.write(buffer,0,n) }
                 val response=output.toString("UTF-8");require(response.startsWith("HTTP/1.1 200 ")||response.startsWith("HTTP/1.0 200 "))
