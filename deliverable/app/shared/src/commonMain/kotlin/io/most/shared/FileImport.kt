@@ -160,22 +160,20 @@ internal fun AccountImportEntry(
 
 @Composable
 internal fun FileImportPanel(api: Api, accountId: String, network: String, onDone: () -> Unit,
-    legacy: Boolean = false, accountName: String = "", openFirstSignIn: Boolean = true) {
+    legacy: Boolean = false, accountName: String = "", openImporterOnEntry: Boolean = true) {
     val guide = AccountExportGuide.forNetwork(network)
-    val checkBrowser = AccountExportBrowserHook.check
     val browserOpen = AccountExportBrowserHook.open
-    val automatic = !legacy && guide != null && checkBrowser != null && browserOpen != null
+    val automatic = !legacy && guide != null && browserOpen != null
     var status by remember(accountId) { mutableStateOf(FileImportStatus()) }
     var history by remember(accountId) { mutableStateOf<List<ProviderArchiveEntry>?>(null) }
     var loaded by remember(accountId) { mutableStateOf(false) }
     var activityError by remember(accountId) { mutableStateOf<String?>(null) }
     var error by remember(accountId) { mutableStateOf<String?>(null) }
     var busy by remember(accountId) { mutableStateOf(false) }
-    var checking by remember(accountId) { mutableStateOf(false) }
     var forgetting by remember(accountId) { mutableStateOf(false) }
     var viewArchive by remember(accountId) { mutableStateOf(false) }
     var options by rememberSaveable(accountId) { mutableStateOf(false) }
-    var openedFirstSignIn by rememberSaveable(accountId) { mutableStateOf(false) }
+    var openedImporter by rememberSaveable(accountId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     suspend fun load() {
         try {
@@ -237,40 +235,18 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     }
     if (automatic && !options) {
         val action = providerImportAction(status, history)
-        val firstSignIn = openFirstSignIn && loaded && status.exportState.isBlank() && status.exportIssue.isBlank()
-        LaunchedEffect(accountId, firstSignIn) {
-            if (firstSignIn && !openedFirstSignIn) {
-                openedFirstSignIn = true
-                startSetup()
+        val entryReady = openImporterOnEntry && (loaded || activityError != null)
+        LaunchedEffect(accountId, entryReady) {
+            if (entryReady && !openedImporter) {
+                openedImporter = true
+                openSetup(providerImportEntryMode(status))
             }
         }
         ProviderImportOverview(
             provider = guide.provider, accountName = accountName, status = status, exports = history.orEmpty(),
-            loading = !loaded && activityError == null, checking = checking, action = action, error = error ?: activityError,
-            onAction = {
-                when (action) {
-                    ProviderImportAction.SignIn, ProviderImportAction.Retry -> openSetup()
-                    ProviderImportAction.ConfirmPassword -> openSetup(AccountExportMode.Resume)
-                    ProviderImportAction.Request -> openSetup(AccountExportMode.Request)
-                    else -> scope.launch {
-                        if (checking) return@launch
-                        checking = true
-                        error = null
-                        try {
-                            val checked = checkBrowser(guide, accountId)
-                            load()
-                            if (status.exportIssue == "reauth_required") openSetup(AccountExportMode.Resume)
-                            else if (!checked || status.exportIssue in setOf("sign_in", "error")) openSetup()
-                        } catch (e: Exception) {
-                            e.rethrowCancellation()
-                            error = "Couldn’t check the export. Try again."
-                        } finally {
-                            checking = false
-                        }
-                    }
-                }
-            },
-            onBrowser = startSetup.takeUnless { action in setOf(ProviderImportAction.SignIn, ProviderImportAction.ConfirmPassword, ProviderImportAction.Retry) },
+            loading = !loaded && activityError == null, checking = false, action = action, error = error ?: activityError,
+            onAction = { openSetup(providerImportEntryMode(status)) },
+            onBrowser = null,
             onViewArchive = ({ viewArchive = true }).takeIf { network == "linkedin" && (status.messages > 0 || status.invitations > 0) },
             onOptions = { options = true },
         )
@@ -384,16 +360,12 @@ internal fun ProviderImportOverview(
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
-        Button(onClick = onAction, enabled = !loading && !checking && !reading, modifier = Modifier.padding(top = 10.dp)) {
+        Button(onClick = onAction, enabled = !loading && !checking, modifier = Modifier.padding(top = 10.dp)) {
             Text(when {
                 loading || checking -> "Checking status…"
-                reading -> "Importing…"
                 action == ProviderImportAction.SignIn -> "Sign in to $provider"
                 action == ProviderImportAction.ConfirmPassword -> "Continue in $provider"
-                action == ProviderImportAction.ImportReady -> "Import ready export"
-                action == ProviderImportAction.Retry -> "Retry in $provider browser"
-                action == ProviderImportAction.Request -> "Request new export"
-                else -> "Check status"
+                else -> "Open export list"
             })
         }
         if (onBrowser != null) TextButton(onClick = onBrowser, enabled = !checking && !reading) {
