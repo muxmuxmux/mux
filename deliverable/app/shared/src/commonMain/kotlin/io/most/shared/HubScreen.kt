@@ -598,7 +598,9 @@ fun HubScreen(
                     key(api, profileId) { ScheduledList(api, profileId, onOpenScheduled) }
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
-                onShown = { session.open() }, header = {
+                onShown = { session.open() },
+                onSwipeDismiss = if (session.searching) ({ exitSearch() }) else null,
+                header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })
                     // One chip row, the same before and while searching: the types, then the hub
@@ -632,7 +634,7 @@ fun HubScreen(
                 // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
                 session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
-                    if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
+                    if (!results) SearchStart(Modifier.dismissSearchOnSwipe { exitSearch() })
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
                         val destinations = if (channel == null && filter == HubFilter() && session.type == null &&
                             onOpenSearchDestination != null
@@ -645,6 +647,7 @@ fun HubScreen(
                         UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
                             rail = searchScope, railScopeRevision = railScopeRevision,
                             destinations = destinations,
+                            onSwipeDismiss = { exitSearch() },
                             onOpenDestination = { target ->
                                 if (target.hubChannel() != null) {
                                     leaveSearchFor { onOpenSearchDestination?.invoke(target) }

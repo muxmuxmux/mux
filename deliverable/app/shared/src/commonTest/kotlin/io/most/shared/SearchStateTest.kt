@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.ui.geometry.Offset
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,6 +10,15 @@ import kotlin.test.assertTrue
 
 /** Hub search's state (views.md "Search and filters", "Hub search"). */
 class SearchStateTest {
+    @Test
+    fun searchDismissalNeedsAnUpwardDragPastTheThreshold() {
+        assertTrue(isUpwardSearchDrag(Offset(8f, -45f), 40f))
+        assertFalse(isUpwardSearchDrag(Offset(0f, -25f), 40f))
+        assertFalse(isUpwardSearchDrag(Offset(0f, 80f), 40f))
+        assertFalse(isUpwardSearchDrag(Offset(65f, -45f), 40f))
+        assertFalse(isUpwardSearchDrag(Offset(45f, -45f), 40f))
+    }
+
     @Test
     fun acceptsLivePhotoUpdatesOnlyForTheActiveQueryAndAccount() {
         val live = LiveSearchState()

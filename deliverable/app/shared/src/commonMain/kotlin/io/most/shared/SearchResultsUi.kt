@@ -134,6 +134,7 @@ internal fun UnifiedSearchResults(
     rail: HubFilter? = null,
     railScopeRevision: Int,
     destinations: List<HubSearchDestination>,
+    onSwipeDismiss: () -> Unit,
     onOpenDestination: (SettingsTarget) -> Unit,
     onOpenThread: (Thread) -> Unit,
     onOpenPerson: (Long) -> Unit,
@@ -150,7 +151,7 @@ internal fun UnifiedSearchResults(
         api.conversation(item.conversationId)?.let(onOpenConversation)
     } }
     if (res == null && destinations.isEmpty()) {
-        SearchNote("Searching…", modifier)
+        Box(modifier.fillMaxSize().dismissSearchOnSwipe(onSwipeDismiss)) { SearchNote("Searching…") }
         return
     }
     val liveHits = if (res != null) live.results.values.flatMap { it.results } else emptyList()
@@ -166,7 +167,7 @@ internal fun UnifiedSearchResults(
         else emptyList()
     val networkPending = res != null && type == null && live.pending.isNotEmpty()
     if (destinations.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
-        SearchEmpty(query, type, modifier, browsingContacts)
+        SearchEmpty(query, type, modifier.dismissSearchOnSwipe(onSwipeDismiss), browsingContacts)
         return
     }
     if (isVisualSearchType(type)) {
