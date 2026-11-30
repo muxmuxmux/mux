@@ -45,6 +45,7 @@ class SingleMetaModalInstrumentation : Instrumentation() {
     private lateinit var args: Bundle
     private var activity: Activity? = null
     private var checkpoint = "synthetic-safety"
+    private var syntheticEvidenceVerified = false
     private val owner = "fixture-instagram"
     private val name = "Alice Instagram Fixture"
     private val host = "accountscenter.instagram.com"
@@ -71,6 +72,16 @@ class SingleMetaModalInstrumentation : Instrumentation() {
             report.putString("checkpoint", checkpoint)
             report.putString("failure_location", error.stackTrace.filter { it.className.startsWith("io.most.app.") }
                 .take(4).joinToString(";") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
+            if (syntheticEvidenceVerified) runCatching { runBlocking { withTimeout(3_000L) {
+                report.putString("phase", onMain { runCatching { phase() }.getOrNull() }.orEmpty())
+                report.putBoolean("visible_Verifying", nativeText().contains("Verifying", true))
+                report.putInt("public_pending_zero", pendingGhostCount(history()))
+                val counters = stats()
+                report.putInt("programmatic_ignored_1", count(counters, "programmatic-ignored", 1))
+                report.putInt("selection_1", count(counters, "selection", 1))
+                report.putInt("range_start_1", count(counters, "range-start", 1))
+                report.putInt("range_1", count(counters, "range", 1))
+            } } }.onFailure { report.putBoolean("failure_aggregate_unavailable", true) }
         } finally { runOnMainSync { activity?.takeUnless { it.isFinishing }?.finish() } }
         finish(result, report)
     }
@@ -93,6 +104,7 @@ class SingleMetaModalInstrumentation : Instrumentation() {
         }
         val initial = stats()
         require(initial.getString("mode") == mode && mutationAttempts(initial) == 0)
+        syntheticEvidenceVerified = true
         if (action in setOf("recover", "missing-reply")) require(initial.getInt("range_delay_ms") in 1_500..2_500)
         val service = uiAutomation.serviceInfo
         service.flags = service.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
@@ -207,10 +219,14 @@ var deadline=Date.now()+4000;while(Date.now()<deadline){};return true;})()""", n
     private fun exactFileGuidance(): Boolean = nativeText().let {
         it.contains("file 1", true) && it.contains("of 1", true) && !it.contains("Verifying", true)
     }
-    private fun requireNoPendingGhosts(rows: List<JsonObject>) {
-        require(rows.none { row -> row.int("part_count") > 0 && row.int("completed_parts") == 0 && row.long("imported_at") == 0L &&
-            (row["parts"] as? JsonArray).orEmpty().all { it.jsonObject.string("state") == "pending" && it.jsonObject.long("imported_at") == 0L } })
+    private fun pendingGhostCount(rows: List<JsonObject>): Int = rows.count { row ->
+        row.int("part_count") > 0 && row.int("completed_parts") == 0 && row.long("imported_at") == 0L &&
+            (row["parts"] as? JsonArray).orEmpty().all {
+                it.jsonObject.string("state") == "pending" && it.jsonObject.long("imported_at") == 0L
+            }
     }
+    private fun requireNoPendingGhosts(rows: List<JsonObject>) { require(pendingGhostCount(rows) == 0) }
+
     private suspend fun history(): List<JsonObject> =
         (AndroidCore.call("directory.archive_history", buildJsonObject { put("account_id", owner) }) as JsonArray).map { it.jsonObject }
     private fun JsonObject.string(key: String) = this[key]?.jsonPrimitive?.content.orEmpty()
