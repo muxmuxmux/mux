@@ -189,4 +189,60 @@ class ProviderExportListTest {
         assertEquals("false", ProviderExportList.selectScript(fb, "Alice Example", row.copy(documentSignature = "")))
     }
 
+
+    @Test fun explicitMetaNoDownloadsAliasRequiresActivityAndUniqueRequestNavigation() {
+        val create = PageControl(9, "button", "Create export")
+        val empty = PageSnapshot(controls = listOf(create), text = "Export your information\nNo downloads available", url = fb.url)
+        val recognized = scanProviderExports(fb, "Alice Example", empty)
+        assertEquals(ProviderExportState.NoExports, recognized.state)
+        assertEquals(create, recognized.requestControl)
+        assertTrue(recognized.requestAllowed)
+        for (page in listOf(empty.copy(text = "Unrelated page\nNo downloads available"),
+            empty.copy(url = "https://accountscenter.facebook.com.invalid/info_and_permissions/"),
+            empty.copy(controls = emptyList()), empty.copy(controls = listOf(create.copy(disabled = true))),
+            empty.copy(controls = listOf(create, create.copy(i = 10))),
+            empty.copy(text = empty.text + "\nAlice Example (Facebook)"))) {
+            val rejected = scanProviderExports(fb, "Alice Example", page)
+            assertNotEquals(ProviderExportState.NoExports, rejected.state)
+            assertFalse(rejected.requestAllowed)
+        }
+    }
+
+    @Test fun linkedInPendingTextAndStatusSnapshotsDoNotRequireAButtonOrAuthorizeRequests() {
+        for (label in listOf("Request pending", "Request in progress")) {
+            val text = PageSnapshot(text = "Download my data\n$label", url = li.url)
+            for (result in listOf(scanProviderExports(li, "Alice Example", text),
+                scanProviderExports(li, "Alice Example", ProviderExportDocument(1, text)))) {
+                assertEquals(ProviderExportState.Processing, result.state)
+                assertNull(result.entries.single().providerDate)
+                assertNull(result.entries.single().control)
+                assertFalse(result.requestAllowed)
+            }
+            val disabled = text.copy(controls = listOf(download.copy(disabled = true), replacement))
+            assertEquals(ProviderExportState.Processing, scanProviderExports(li, "Alice Example", disabled).state)
+            assertFalse(scanProviderExports(li, "Alice Example", disabled).requestAllowed)
+            assertEquals(ProviderExportState.Unknown,
+                scanProviderExports(li, "Alice Example", text.copy(controls = listOf(download))).state)
+            assertEquals(ProviderExportState.Ambiguous,
+                scanProviderExports(li, "Alice Example", text.copy(text = text.text + "\n$label")).state)
+        }
+        val arbitrary = PageSnapshot(text = "Unrelated help\nRequest pending", url = li.url)
+        assertEquals(ProviderExportState.Unknown, scanProviderExports(li, "Alice Example", arbitrary).state)
+    }
+
+    @Test fun metaCreateNavigationIsIndependentOfReadyPriorityButNeverAReviewSubmit() {
+        val document = metaDocument()
+        val ready = scanProviderExports(fb, "Alice Example", document)
+        assertEquals(ProviderExportState.Ready, ready.state)
+        assertEquals(ready.requestControl, metaNewExportRequest(document.page))
+        for (page in listOf(document.page.copy(text = document.page.text + "\nConfirm your export"),
+            document.page.copy(text = document.page.text + "\nChoose a profile"),
+            document.page.copy(text = document.page.text + "\nConfirm your password"),
+            document.page.copy(controls = document.page.controls + PageControl(12, "button", "Start export")),
+            document.page.copy(url = li.url),
+            document.page.copy(text = "Export your information\nArbitrary copy"))) {
+            assertNull(metaNewExportRequest(page))
+        }
+    }
+
 }

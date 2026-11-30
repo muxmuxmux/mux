@@ -60,11 +60,13 @@ private val exportActions = setOf("Download", "Download archive", "Cancel", "Cre
 private val readySummary = Regex("Your request that was made at\\s+([\\s\\S]+?)\\s+is now available for download\\.\\s+By clicking the button below you will begin downloading the following items:")
 private val metaFormat = "Export to Device · Once · JSON"
 private val metaPreparing = "Your information is being prepared for export."
-private val emptyMarkers = setOf("No exports", "No exports available")
+private val emptyMarkers = setOf("No exports", "No exports available", "No downloads available")
+private val linkedInPendingMarkers = setOf("Request pending", "Request in progress")
 
 private fun semanticCard(guide: AccountExportGuide, text: String): String {
     if (guide != AccountExportGuide.LinkedIn) return text.exportLines().filter { it !in exportActions }.joinToString("\n")
-    val summary = readySummary.find(text) ?: return text.exportLines().filter { it in setOf("Request pending", "Request in progress") }.joinToString("\n")
+    val summary = readySummary.find(text) ?: return text.exportLines().filter { it in linkedInPendingMarkers }
+        .let { if (it.size == 1) "processing" else it.joinToString("\n") }
     val sections = text.substring(summary.range.last + 1).substringBefore("Download archive")
         .split(',', '\n').map { it.trim().trimStart('•', '◦', '-').trim().removeSuffix(".") }
         .filter(String::isNotEmpty).sorted()
@@ -101,6 +103,32 @@ internal fun linkedInReplacementRequest(page: PageSnapshot): PageControl? {
 internal fun linkedInReplacementRequestKey(page: PageSnapshot): String? =
     linkedInReplacementRequest(page)?.let { linkedInReady(page)?.archiveKey }
 
+/**
+ * Only identifies navigation from the official activity, never the final export submission.
+ * The caller must verify the exact linked provider identity and current session; labels do not
+ * authenticate an account. Execute the returned control with allowSubmit=false, since PageControl
+ * does not describe an HTML form's submission type.
+ */
+internal fun metaNewExportRequest(page: PageSnapshot): PageControl? {
+    if (listOf(AccountExportGuide.Facebook, AccountExportGuide.Instagram).none { exportPolicy(it).acceptsSetup(page.url) }) return null
+    val lines = page.text.exportLines()
+    if (lines.count { it == "Export your information" } != 1 ||
+        lines.none { it in setOf("Current activity", "Available downloads", "Requested", "Past activity") || it in emptyMarkers } || lines.any {
+            it in setOf("Confirm your export", "Choose a profile", "Choose where to export", "Format", "Date range",
+                "Choose specific info to export", "Confirm your password", "Security check", "Security check required")
+        }) return null
+    if (page.controls.any { it.label.exportLine() in setOf("Request archive", "Request new archive", "Start export", "Confirm export", "Submit request") }) return null
+    return page.controls.singleOrNull {
+        it.role in setOf("button", "link") && !it.disabled && it.checked == null && it.label.exportLine() == "Create export"
+    }
+}
+
+private fun linkedInPending(page: PageSnapshot): Boolean =
+    exportPolicy(AccountExportGuide.LinkedIn).acceptsSetup(page.url) &&
+        page.text.exportLines().any { it in linkedInExportHeadings } &&
+        page.text.exportLines().count { it in linkedInPendingMarkers } == 1 &&
+        page.controls.none { it.role in setOf("button", "link") && !it.disabled && it.label.exportLine() == "Download archive" }
+
 private fun unknown(issue: String, state: ProviderExportState = ProviderExportState.Unknown) =
     ProviderExportListing(state, issue = issue)
 
@@ -112,6 +140,8 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
         else "Export your information" in lines
     if (!root) return unknown("unrecognized_page")
     val downloads = page.controls.filter { it.role in setOf("button", "link") && it.label.exportLine() in setOf("Download", "Download archive") }
+    if (guide == AccountExportGuide.LinkedIn && lines.count { it in linkedInPendingMarkers } > 1)
+        return unknown("duplicate_pending_status", ProviderExportState.Ambiguous)
     if (downloads.size > 1 || guide != AccountExportGuide.LinkedIn && lines.count { it.endsWith(" (${guide.provider})") } > 1)
         return unknown("scoped_cards_required", ProviderExportState.Ambiguous)
     val card = if (guide == AccountExportGuide.LinkedIn) {
@@ -144,6 +174,11 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
         return unknown("duplicate_controls", ProviderExportState.Ambiguous)
     if (guide == AccountExportGuide.LinkedIn && !lines.any { it in linkedInExportHeadings } ||
         guide != AccountExportGuide.LinkedIn && "Export your information" !in lines) return unknown("unrecognized_page")
+    if (document.cards.isEmpty() && guide == AccountExportGuide.LinkedIn && lines.count { it in linkedInPendingMarkers } > 1)
+        return unknown("duplicate_pending_status", ProviderExportState.Ambiguous)
+    if (document.cards.isEmpty() && guide == AccountExportGuide.LinkedIn && linkedInPending(page))
+        return scanProviderExports(guide, accountName, document.copy(cards = listOf(
+            ProviderExportCardSnapshot(page.text, controlIndices = page.controls.map { it.i }))))
     val entries = mutableListOf<ProviderExportEntry>()
     val seenControls = mutableSetOf<Int>()
     for (card in document.cards) {
@@ -163,7 +198,7 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
         var key: String? = null
         var control: PageControl? = null
         val state = if (guide == AccountExportGuide.LinkedIn) {
-            if (controls.any { it.label.exportLine() == "Download archive" } &&
+            if (controls.any { !it.disabled && it.label.exportLine() == "Download archive" } &&
                 controls.any { it.label.exportLine() in setOf("Request pending", "Request in progress") })
                 return unknown("conflicting_export", ProviderExportState.Ambiguous)
             val ready = linkedInReady(scoped)
@@ -171,7 +206,7 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
                 date = ready.requestTime; key = ready.archiveKey
                 val download = controls.single { it.label.exportLine() == "Download archive" && it.role in setOf("button", "link") }
                 if (download.disabled) ProviderExportState.Unavailable else { control = download; ProviderExportState.Ready }
-            } else if (runCatching { linkedInArchiveAction(scoped, Instant.MIN) }.getOrNull() == LinkedInArchiveAction.Pending) ProviderExportState.Processing
+            } else if (linkedInPending(scoped)) ProviderExportState.Processing
             else ProviderExportState.Unknown
         } else {
             val observedDates = card.text.exportLines().filter { it.startsWith("Requested on ") }
@@ -198,7 +233,9 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
         entries += ProviderExportEntry(key, date, state, control, page, scoped, card.text, card.section, semantic)
     }
     if (page.controls.any { it.role in setOf("button", "link") &&
-            it.label.exportLine() in setOf("Download", "Download archive", "Request pending", "Request in progress") && it.i !in seenControls })
+            it.label.exportLine() in setOf("Download", "Download archive", "Request pending", "Request in progress") && it.i !in seenControls &&
+            !(guide == AccountExportGuide.LinkedIn && it.disabled && it.label.exportLine() == "Download archive" &&
+                entries.isNotEmpty() && entries.all { row -> row.state == ProviderExportState.Processing }) })
         return unknown("unscoped_export_control")
     if (entries.map { it.key }.distinct().size != entries.size) return unknown("duplicate_exports", ProviderExportState.Ambiguous)
     if (entries.any { it.state == ProviderExportState.Unknown }) return ProviderExportListing(ProviderExportState.Unknown,
@@ -206,8 +243,9 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
     if (entries.isNotEmpty() && lines.any { it in emptyMarkers }) return unknown("conflicting_empty_state", ProviderExportState.Ambiguous)
     val knownEmpty = if (guide == AccountExportGuide.LinkedIn)
         linkedInRequestOption(page) != null || linkedInLargerArchiveSelection(page) != null
-    else lines.any { it in emptyMarkers } && page.controls.none { it.label.exportLine() == "Download" } &&
-        lines.none { it.endsWith(" (${guide.provider})") }
+    else lines.any { it in emptyMarkers } && metaNewExportRequest(page) != null &&
+        page.controls.none { it.label.exportLine() == "Download" } &&
+        lines.none { it.endsWith(" (Facebook)") || it.endsWith(" (Instagram)") }
     if (entries.isEmpty() && !knownEmpty) return unknown("unrecognized_exports")
     val state = when {
         entries.isEmpty() -> ProviderExportState.NoExports
@@ -219,9 +257,7 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
         linkedInReplacementRequest(page) ?: if (knownEmpty) page.controls.singleOrNull {
             it.role == "button" && !it.disabled && it.label.exportLine() == "Request archive"
         } else null
-    } else page.controls.singleOrNull {
-        it.role in setOf("button", "link") && !it.disabled && it.label.exportLine() == "Create export"
-    }
+    } else metaNewExportRequest(page)
     return ProviderExportListing(state, entries.map { it.copy(documentSignature = exportDocumentSignature(guide, document)) }, request, request != null,
         if (guide == AccountExportGuide.LinkedIn) linkedInReplacementRequestKey(page) else null)
 }
@@ -255,7 +291,7 @@ function account(prefix){var a=Array.from(document.querySelectorAll('[aria-label
 function headings(e){return Array.from(e.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')).filter(visible).map(function(h){return line(h.innerText);});}
 function controls(e){return els.map(function(c,i){return e.contains(c)&&visible(c)?i:-1;}).filter(function(i){return i>=0;});}
 function section(e){for(var p=e;p&&p!==document.body.parentElement;p=p.parentElement){var h=headings(p).filter(function(s){return ['Available downloads','Requested','Past activity'].includes(s);});if(h.length===1)return {name:h[0],status:(p.innerText||'').split(/\r?\n/).map(line).includes('Your information is being prepared for export.')?'Your information is being prepared for export.':''};if(h.length>1)return {name:'',status:''};}return {name:'',status:''};}
-function semantic(card,network){if(network!=='linkedin')return card.text.split(/\r?\n/).map(line).filter(function(s){return s&&!['Download','Download archive','Cancel','Create export','Request archive','Request new archive'].includes(s);}).join('\n');var re=/Your request that was made at\s+([\s\S]+?)\s+is now available for download\.\s+By clicking the button below you will begin downloading the following items:/,m=re.exec(card.text);if(!m)return card.text.split(/\r?\n/).map(line).filter(function(s){return ['Request pending','Request in progress'].includes(s);}).join('\n');return [line(m[1])].concat(card.text.slice(m.index+m[0].length).split('Download archive')[0].split(/,|\n/).map(function(s){return s.trim().replace(/^[•◦-]+/,'').trim().replace(/\.$/,'');}).filter(Boolean).sort()).join('\n');}
+function semantic(card,network){if(network!=='linkedin')return card.text.split(/\r?\n/).map(line).filter(function(s){return s&&!['Download','Download archive','Cancel','Create export','Request archive','Request new archive'].includes(s);}).join('\n');var re=/Your request that was made at\s+([\s\S]+?)\s+is now available for download\.\s+By clicking the button below you will begin downloading the following items:/,m=re.exec(card.text);if(!m){var status=card.text.split(/\r?\n/).map(line).filter(function(s){return ['Request pending','Request in progress'].includes(s);});return status.length===1?'processing':status.join('\n');}return [line(m[1])].concat(card.text.slice(m.index+m[0].length).split('Download archive')[0].split(/,|\n/).map(function(s){return s.trim().replace(/^[•◦-]+/,'').trim().replace(/\.$/,'');}).filter(Boolean).sort()).join('\n');}
 function signature(doc,network){return JSON.stringify(doc.cards.map(function(card){var actions=card.control_indices.map(function(i){return doc.page.controls.find(function(c){return c.i===i;});}).filter(function(c){return c&&['Download','Download archive','Request pending','Request in progress'].includes(c.label);}).map(function(c){return c.role+':'+c.label+':'+c.disabled+':'+c.checked;}).sort();return JSON.stringify([card.section,card.status_text,semantic(card,network),actions]);}).sort());}
 function capture(network,provider,expectedName,prefix){
 var page={url:location.href,account:account(prefix),text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe),dialog_open:Array.from(document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true]')).some(visible)},cards=[],seen=[];
@@ -265,12 +301,20 @@ if(Array.from(document.querySelectorAll('input[type=password]')).some(visible)){
 function add(e,region){if(seen.includes(e))return;seen.push(e);cards.push({text:e.innerText||'',section:region.name,control_indices:controls(e),status_text:region.status});}
 if(network==='linkedin'){
  var actions=els.filter(function(e){return visible(e)&&['Download archive','Request pending','Request in progress'].includes(line(name(e)));});
- for(var button of actions){var found=null;
-  for(var p=button.parentElement;p&&p!==document.body.parentElement;p=p.parentElement){var text=p.innerText||'',ready=(text.match(/is now available for download\./g)||[]).length;
+ for(var button of actions){if(seen.some(function(card){return card.contains(button);}))continue;var found=null;
+  for(var p=button;p&&p!==document.body.parentElement;p=p.parentElement){var text=p.innerText||'',ready=(text.match(/is now available for download\./g)||[]).length;
    if(line(name(button))==='Download archive'){if(ready!==1)continue;var d=controls(p).filter(function(i){return line(name(els[i]))==='Download archive';});if(d.length!==1){doc.issue='ambiguous';return doc;}found=p;break;}
    if(ready===0&&controls(p).filter(function(i){return ['Request pending','Request in progress'].includes(line(name(els[i])));}).length===1){found=p;break;}
   }
-  if(!found){doc.issue='unrecognized_export';return doc;}add(found,{name:'',status:''});
+  if(!found){if(line(name(button))==='Download archive'&&describe(button,els.indexOf(button)).disabled&&page.text.split(/\r?\n/).map(line).some(function(s){return ['Request pending','Request in progress'].includes(s);}))continue;doc.issue='unrecognized_export';return doc;}add(found,{name:'',status:''});
+ }
+ var statusNodes=Array.from(document.querySelectorAll('body *'));if(statusNodes.length>12000){doc.issue='page_limit';return doc;}
+ var statuses=statusNodes.filter(function(e){var text=line(e.innerText);return visible(e)&&['Request pending','Request in progress'].includes(text)&&!Array.from(e.children).some(function(c){return visible(c)&&line(c.innerText)===text;});});
+ for(var status of statuses){
+  if(seen.some(function(card){return card.contains(status);}))continue;
+  var click=status.closest('button,a[href],[role=button],[role=link]');if(click&&actions.includes(click))continue;
+  if(controls(status).some(function(i){var c=describe(els[i],i);return c.label==='Download archive'&&!c.disabled;})){doc.issue='ambiguous';return doc;}
+  add(status,{name:'',status:''});
  }
 }else{
  var nodes=Array.from(document.querySelectorAll('body *'));if(nodes.length>12000){doc.issue='page_limit';return doc;}
@@ -286,7 +330,7 @@ if(network==='linkedin'){
   if(!found){doc.issue='unrecognized_export';return doc;}add(found.element,found.region);
  }
 }
-if(cards.length&&page.text.split(/\r?\n/).map(line).some(function(s){return ['No exports','No exports available'].includes(s);}))doc.issue='ambiguous';
+if(cards.length&&page.text.split(/\r?\n/).map(line).some(function(s){return ['No exports','No exports available','No downloads available'].includes(s);}))doc.issue='ambiguous';
 return doc;
 }
 """
