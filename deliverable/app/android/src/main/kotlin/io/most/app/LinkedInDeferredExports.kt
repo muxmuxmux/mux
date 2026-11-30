@@ -49,6 +49,14 @@ private fun isLinkedInSignIn(url: String): Boolean =
 
 internal fun hasLinkedInBrowserSession(): Boolean = currentLinkedInSession() != null
 
+internal fun linkedInBrowserSessionFingerprint(): String? = currentLinkedInSession()
+
+internal suspend fun verifyLinkedInBrowserAccount(accountId: String, userAgent: String): Boolean {
+    val before = currentLinkedInSession() ?: return false
+    val cookies = CookieManager.getInstance().getCookie(linkedin.url) ?: return false
+    return verifyLinkedInExportProfile(accountId, cookies, userAgent) && before == currentLinkedInSession()
+}
+
 internal fun linkedInDesktopUserAgent(userAgent: String): String =
     userAgent.replaceFirst(Regex("\\([^)]*\\)"), "(X11; Linux x86_64)")
         .replace(" Mobile ", " ").replace(" Version/4.0", "")

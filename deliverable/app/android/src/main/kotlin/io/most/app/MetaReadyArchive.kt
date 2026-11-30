@@ -93,6 +93,7 @@ internal object MetaReadyPickup {
         var observedFiles: MetaArchivePartsPage? = null
         var uncertainPart: Int? = null
         var invalidated = false
+        var importedReceiptKey: String? = null
     }
 
     private val pending = mutableMapOf<String, Pending>()
@@ -101,6 +102,7 @@ internal object MetaReadyPickup {
     fun hasBoundCollection(web: WebView): Boolean = bound[web]?.let { it.collection != null && !it.invalidated } == true
     fun isInvalidated(web: WebView): Boolean = bound[web]?.invalidated == true
     fun boundOperation(web: WebView): String? = bound[web]?.evidence?.key.orEmpty()
+    fun receiptKey(web: WebView): String? = bound[web]?.let { it.collection?.key ?: it.importedReceiptKey ?: it.evidence.key }
 
     fun release(web: WebView) { bound.remove(web) }
 
@@ -394,7 +396,8 @@ internal object MetaReadyPickup {
         setProviderExportPhase(entry.owner, "reading", detail = "reading", key = entry.evidence.operationKey)
         // A ready card can omit the date range. An additive import preserves
         // earlier relationships until a full snapshot is explicitly verified.
-        val failure = importReadyArchive(entry.owner, entry.evidence.key.orEmpty(), url, cookies, signal.userAgent, incremental = true)
+        val failure = importReadyArchive(entry.owner, entry.evidence.key.orEmpty(), url, cookies, signal.userAgent,
+            incremental = true, onReceipt = { entry.importedReceiptKey = it })
         if (failure == "unavailable") {
             entry.evidence.key?.let { observeProviderArchive(entry.owner, it, "unavailable", entry.evidence.requested) }
         }
