@@ -210,6 +210,7 @@ func (c *Core) privacyView() map[string]any {
 	p := c.receiptPolicyLocked()
 	return map[string]any{
 		"incognito": p.Incognito, "suppress_read_receipts": p.SuppressRead,
+		"story_incognito":            c.settings.StoryIncognito,
 		"suppress_typing_indicators": p.SuppressType, "receipt_banner": p.ShowBanner,
 		"link_previews": p.LinkPreviews,
 		"otp_codes":     !c.settings.OTPOff, "otp_auto_copy": c.settings.OTPAutoCopy,
@@ -219,11 +220,15 @@ func (c *Core) privacyView() map[string]any {
 
 func (c *Core) setPrivacy(p privacyParams) error {
 	c.mu.Lock()
+	previous := c.settings
 	if p.Incognito != nil {
 		c.settings.Incognito = *p.Incognito
 	}
 	if p.SuppressReadReceipts != nil {
 		c.settings.SuppressReadReceipts = p.SuppressReadReceipts
+	}
+	if p.StoryIncognito != nil {
+		c.settings.StoryIncognito = *p.StoryIncognito
 	}
 	if p.SuppressTypingIndicators != nil {
 		c.settings.SuppressTypingIndicators = p.SuppressTypingIndicators
@@ -241,6 +246,11 @@ func (c *Core) setPrivacy(p privacyParams) error {
 		c.settings.OTPAutoCopy = *p.OTPAutoCopy
 	}
 	err := c.saveSettings()
+	if err != nil {
+		c.settings = previous
+	} else if p.StoryIncognito != nil || p.Incognito != nil {
+		c.storyPrivacyUnknown = false
+	}
 	c.mu.Unlock()
 	if err != nil {
 		return err
@@ -256,6 +266,7 @@ func (c *Core) setPrivacy(p privacyParams) error {
 
 type privacyParams struct {
 	Incognito                *bool `json:"incognito"`
+	StoryIncognito           *bool `json:"story_incognito"`
 	SuppressReadReceipts     *bool `json:"suppress_read_receipts"`
 	SuppressTypingIndicators *bool `json:"suppress_typing_indicators"`
 	ReceiptBanner            *bool `json:"receipt_banner"`

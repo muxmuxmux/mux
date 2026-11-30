@@ -230,6 +230,39 @@ func TestTelegramStoriesFollowProviderExpiryBeyondOneDay(t *testing.T) {
 	}
 }
 
+func TestStoryReceiptClaimSurvivesGraphReopenAndIsSeparateFromViewing(t *testing.T) {
+	f := newFixture(t)
+	person := f.person("Alice", "engaged", "telegram/42")
+	f.on()
+	if _, err := f.g.IngestTelegramStories(f.ctx, "telegram:fixture", []TelegramStoryIn{{
+		UserID: 42, AccessHash: 7, StoryID: 8, Date: f.now.Add(-time.Minute).UnixMilli(),
+		Expire: f.now.Add(time.Hour).UnixMilli(), Caption: "Fixture story",
+	}}, true); err != nil {
+		t.Fatal(err)
+	}
+	const key = "tg:telegram:fixture:42:8"
+	target, err := f.g.SeenTargetOf(f.ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := f.g.ClaimStoryReceipt(f.ctx, key, target); err != nil || !claimed {
+		t.Fatalf("could not reserve one receipt: claimed=%t, err=%v", claimed, err)
+	}
+	f.g.Close()
+	reopened, err := New(f.dir, f.st.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	reopened.Now = func() time.Time { return f.now }
+	if stories, err := reopened.PersonStories(f.ctx, person); err != nil || len(stories) != 1 || stories[0].Viewed || !stories[0].ReceiptRequested {
+		t.Fatalf("receipt claim was lost or written as a local view: %+v %v", stories, err)
+	}
+	if claimed, err := reopened.ClaimStoryReceipt(f.ctx, key, target); err != nil || claimed {
+		t.Fatalf("reopening Graph could repeat an uncertain receipt: claimed=%t, err=%v", claimed, err)
+	}
+}
+
 func TestTelegramStoryStubRetainsFullStoryAfterHydration(t *testing.T) {
 	f := newFixture(t)
 	personID := f.person("Alice", "engaged", "telegram/42")

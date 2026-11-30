@@ -127,8 +127,10 @@ actual fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier) {
 internal actual fun VideoPlayer(
     path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)?, photoPlayback: PhotoVideoPlayback?,
     waitForFirstFrame: Boolean,
+    onPresented: (() -> Unit)?,
 ) {
     val playback by androidx.compose.runtime.rememberUpdatedState(onPlayback)
+    val presented by androidx.compose.runtime.rememberUpdatedState(onPresented)
     androidx.compose.runtime.key(path.takeIf { photoPlayback != null }, photoPlayback) {
         val lease = androidx.compose.runtime.remember { arrayOfNulls<PhotoVideoPlayback.Lease>(1) }
         AndroidView(
@@ -154,7 +156,10 @@ internal actual fun VideoPlayer(
                     }
                     if (waitForFirstFrame) setOnInfoListener { _, info, _ ->
                         val rendered = info == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START
-                        if (rendered && ownership?.active != false) playback?.invoke(true)
+                        if (rendered && ownership?.active != false) {
+                            playback?.invoke(true)
+                            presented?.invoke()
+                        }
                         rendered
                     }
                     setOnErrorListener { _, _, _ ->

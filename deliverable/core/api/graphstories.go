@@ -285,20 +285,82 @@ func (c *Core) startTelegramProfileRead(ctx context.Context) (func(), error) {
 	return func() { gate.mu.Lock(); gate.running = false; gate.mu.Unlock() }, nil
 }
 
-// markStorySeen sends the network's seen receipt for one status or story, on the user's tap.
-func (c *Core) markStorySeen(key string, accounts map[string]bool) (any, error) {
+func (c *Core) storyReceiptAllowedLocked(automatic bool) bool {
+	return !c.receiptsDisabled() && (!automatic || !c.storyPrivacyUnknown && !c.settings.Incognito && !c.settings.StoryIncognito)
+}
+
+// markStorySeen uses the same exact provider route for an explicit tap and for normal viewing.
+func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic bool) (any, error) {
+	reply := func(outcome networks.WhatsAppStoryReceipt) map[string]networks.WhatsAppStoryReceipt {
+		return map[string]networks.WhatsAppStoryReceipt{"outcome": outcome}
+	}
+	c.mu.Lock()
+	allowed := c.storyReceiptAllowedLocked(automatic)
+	c.mu.Unlock()
+	if !allowed {
+		return reply(networks.WhatsAppReceiptWithheld), nil
+	}
+	if automatic {
+		if activeProfile == "" || (profileID != "" && profileID != activeProfile) || c.checkCompareProfile(c.ctx, activeProfile) != nil {
+			return reply(networks.WhatsAppReceiptWithheld), nil
+		}
+		profileID = activeProfile
+	}
+	accounts, _, err := c.reads.ProfileAccounts(c.ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
 	t, err := c.graph.SeenTargetInAccounts(c.ctx, key, accounts)
 	if err != nil {
 		if strings.HasPrefix(key, "wa:") {
-			return map[string]networks.WhatsAppStoryReceipt{"outcome": networks.WhatsAppReceiptUnavailable}, nil
+			return reply(networks.WhatsAppReceiptUnavailable), nil
 		}
 		return nil, err
 	}
+	var claimed bool
+	var blocked networks.WhatsAppStoryReceipt
+	permit := func() bool {
+		if automatic && c.checkCompareProfile(c.ctx, activeProfile) != nil {
+			blocked = networks.WhatsAppReceiptWithheld
+			return false
+		}
+		accounts, _, err := c.reads.ProfileAccounts(c.ctx, profileID)
+		if err != nil {
+			blocked = networks.WhatsAppReceiptUnavailable
+			return false
+		}
+		current, err := c.graph.SeenTargetInAccounts(c.ctx, key, accounts)
+		if err != nil || current == nil || *current != *t {
+			blocked = networks.WhatsAppReceiptUnavailable
+			return false
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if !c.storyReceiptAllowedLocked(automatic) {
+			blocked = networks.WhatsAppReceiptWithheld
+			return false
+		}
+		claimed, err = c.graph.ClaimStoryReceipt(c.ctx, key, t)
+		if err != nil {
+			blocked = networks.WhatsAppReceiptUnavailable
+		} else if !claimed {
+			blocked = "already_requested"
+		}
+		return claimed
+	}
+	defer func() {
+		if claimed {
+			c.storiesChanged()
+		}
+	}()
 	switch t.Network {
 	case "whatsapp":
-		outcome := c.markWhatsAppStatusSeen(t)
+		outcome := c.markWhatsAppStatusSeen(t, permit)
+		if blocked != "" {
+			outcome = blocked
+		}
 		c.log.Debug().Str("outcome", string(outcome)).Msg("WhatsApp status receipt request")
-		return map[string]networks.WhatsAppStoryReceipt{"outcome": outcome}, nil
+		return reply(outcome), nil
 	case "telegram":
 		if t.Stub {
 			return nil, errors.New("load this story before marking it seen")
@@ -307,23 +369,29 @@ func (c *Core) markStorySeen(key string, accounts map[string]bool) (any, error) 
 			return nil, errors.New("Telegram is not part of this build")
 		}
 		acc, err := c.Store.GetAccount(c.ctx, t.AccountID)
-		if err != nil || acc == nil {
+		if err != nil || acc == nil || acc.Network != "telegram" {
 			return nil, errors.New("the Telegram account is gone")
 		}
 		login, err := c.bridgeLogin(acc)
 		if err != nil {
 			return nil, err
 		}
-		if err = networks.Graph.TelegramMarkStorySeen(c.ctx, login, t.UserID, t.AccessHash, t.StoryID); err != nil {
+		if !login.Client.IsLoggedIn() {
+			return reply(networks.WhatsAppReceiptDisconnected), nil
+		}
+		if err = networks.Graph.TelegramMarkStorySeen(c.ctx, login, t.UserID, t.AccessHash, t.StoryID, permit); err != nil {
 			return nil, err
 		}
-		c.log.Info().Msg("Marked a Telegram story seen at the user's request")
+		if blocked != "" {
+			return reply(blocked), nil
+		}
+		c.log.Info().Msg("Marked a Telegram story seen")
 		return nil, nil
 	}
 	return nil, errors.New("this story cannot be marked seen")
 }
 
-func (c *Core) markWhatsAppStatusSeen(target *graph.SeenTarget) networks.WhatsAppStoryReceipt {
+func (c *Core) markWhatsAppStatusSeen(target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
 	send := networks.Graph.WhatsAppMarkStatusSeen
 	if send == nil {
 		return networks.WhatsAppReceiptUnavailable
@@ -356,5 +424,5 @@ func (c *Core) markWhatsAppStatusSeen(target *graph.SeenTarget) networks.WhatsAp
 	if err != nil || message == nil || message.Room != portal {
 		return networks.WhatsAppReceiptUnavailable
 	}
-	return send(c.ctx, login, message.ID)
+	return send(c.ctx, login, message.ID, permit)
 }

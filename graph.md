@@ -309,8 +309,8 @@ through a connection it holds, and the profile plays them.
 - **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`, one call) at
   most every 7 hours, as Telegram recommends; each gives a `born_on` claim (with the year when
   shared), trusted below the phone card.
-- Listing stories does not mark them seen: that is a separate call (`stories.readStories`) that
-  `mux` makes only when the user taps **Mark seen**.
+- Listing stories does not mark them seen. The viewer calls `stories.readStories` when it shows
+  a story normally or the user taps **Mark seen** in Incognito.
 - **Spacing that survives restarts.** When each fetch may next run is kept in `graph.db` per
   account, and recorded before the call is made, so starting the app, a crash or a restart never
   causes a fetch: one runs only once its spacing (45 minutes, 7 hours) has passed since the last
@@ -368,14 +368,19 @@ sections are hidden.
   first unviewed story. A preview or thumbnail opens its exact story. Swiping or using the
   navigation controls moves through that person's stories.
 - The viewer plays cached photos and videos or shows text and captions. It distinguishes loading
-  from unavailable media and keeps the original caption visible when playback fails. Opening a
-  story updates its local viewed state and sends no receipt.
-  The existing **Mark seen on WhatsApp** or **Mark seen on Telegram** action remains explicit.
-  Source expiry and deletions apply to the viewer and to rings and tiles.
+  from unavailable media and keeps the original caption visible when playback fails. Showing a
+  story updates its local viewed state and sends the supported read receipt in normal viewing.
+  Global Incognito and **Always view stories in Incognito** both keep the view local. In those
+  modes the viewer offers **Mark seen on WhatsApp** or **Mark seen on Telegram** where supported.
+  A later normal reopen can send a receipt for a story previously viewed only in Incognito.
+  The viewer never sends a receipt for a preloaded or unopened story. Source expiry and deletions
+  apply to the viewer, rings and tiles. Telegram marks the author's stories through the selected
+  post, as defined by its provider API.
 - **Mark seen on WhatsApp** uses the account and status that received the post. It honors the
   account's read-receipt setting. With receipts off, the request is private to that account. The
   viewer distinguishes a submitted request from one it cannot confirm, and explains when the
-  connection or privacy setting cannot be verified. It does not repeat an uncertain send.
+  connection or privacy setting cannot be verified. A receipt attempt is recorded separately
+  from local viewing and is not repeated after an uncertain send.
 
 ### About
 
@@ -1179,8 +1184,7 @@ knows, which answers "Who do I know at…":
 - The GitHub people pass keeps its sync state (each repository's contributors and reviews, the
   organizations' members and teams, cursors and ETags) in the GitHub account's source state in
   `most.db`, as every source keeps its cursors; Graph reads it from there. Forgetting the source,
-  Delete Graph's data and removing the account delete it. It never sends, reacts, follows or
-  marks anything seen unless the user taps Mark seen.
+  Delete Graph's data and removing the account delete it. That pass only reads GitHub source data.
 
 ## Compare people
 

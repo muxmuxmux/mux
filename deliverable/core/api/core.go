@@ -142,6 +142,8 @@ type Core struct {
 
 	mu       sync.Mutex
 	settings networks.Settings
+	// Unreadable privacy settings must never authorize an automatic story receipt.
+	storyPrivacyUnknown bool
 	// tgHashInSecrets is set once the Telegram api_hash is kept in the secret store.
 	tgHashInSecrets bool
 	bridges         map[string]*bridgeHandle
@@ -285,6 +287,7 @@ func New(cfg Config) (*Core, error) {
 	c.ctx, c.cancel = context.WithCancel(c.log.WithContext(context.Background()))
 	c.keeper.logf = func(accountID, msg string) { c.log.Info().Str("account", accountID).Msg(msg) }
 	if err := c.loadSettings(); err != nil {
+		c.storyPrivacyUnknown = true
 		c.log.Warn().Err(err).Msg("Failed to read settings; using defaults")
 	}
 	if cfg.DeviceName != "" && c.settings.DeviceName == "" {

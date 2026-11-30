@@ -13,7 +13,7 @@ import (
 
 // Stories and statuses (graph.md "Stories and statuses"): WhatsApp statuses from the status chat
 // the WhatsApp connection already fills, and Telegram stories Graph fetches through the Telegram
-// connection. Viewing never sends a receipt; only MarkSeen's caller does, on the user's tap.
+// connection. The local view marker is separate from the viewer's provider receipt attempt.
 
 const (
 	SourceTGStories   = "tg.stories"
@@ -57,9 +57,12 @@ type Story struct {
 	BlobRef string `json:"blob_ref,omitempty"`
 	Mime    string `json:"mime,omitempty"`
 	// CanMarkSeen is true when the network takes a seen receipt for it.
-	CanMarkSeen bool `json:"can_mark_seen"`
-	Viewed      bool `json:"viewed"`
+	CanMarkSeen      bool `json:"can_mark_seen"`
+	Viewed           bool `json:"viewed"`
+	ReceiptRequested bool `json:"receipt_requested,omitempty"`
 }
+
+const storyReceiptKeyPrefix = "receipt:"
 
 type StoryPreview struct {
 	Key  string `json:"key"`
@@ -312,6 +315,7 @@ func (g *Graph) PersonStoriesInAccounts(ctx context.Context, personID int64, acc
 	}
 	for i := range out {
 		out[i].Viewed = seen[out[i].Key]
+		out[i].ReceiptRequested = seen[storyReceiptKeyPrefix+out[i].Key]
 	}
 	return out, nil
 }
@@ -429,21 +433,34 @@ func (g *Graph) ViewStoryInAccounts(ctx context.Context, personID int64, key str
 		if s.Key != key || s.Viewed {
 			continue
 		}
-		db, err := g.conn(true)
-		if err != nil {
-			return false, err
-		}
-		if _, err = db.ExecContext(ctx, `DELETE FROM g_story_viewed WHERE expires_ts <= ?`, g.now().UnixMilli()); err != nil {
-			return false, err
-		}
-		r, err := db.ExecContext(ctx, `INSERT INTO g_story_viewed (key, expires_ts) VALUES (?, ?) ON CONFLICT DO NOTHING`, s.Key, s.Expire)
-		if err != nil {
-			return false, err
-		}
-		n, err := r.RowsAffected()
-		return n > 0, err
+		return g.recordStoryMarker(ctx, s.Key, s.Expire)
 	}
 	return false, nil
+}
+
+// ClaimStoryReceipt reserves an outgoing receipt for a verified target before its network write.
+// A separate key in the expiring marker store keeps a local view independent of dispatch.
+func (g *Graph) ClaimStoryReceipt(ctx context.Context, key string, target *SeenTarget) (bool, error) {
+	if target == nil || target.Stub || target.Expires <= g.now().UnixMilli() {
+		return false, nil
+	}
+	return g.recordStoryMarker(ctx, storyReceiptKeyPrefix+key, target.Expires)
+}
+
+func (g *Graph) recordStoryMarker(ctx context.Context, key string, expires int64) (bool, error) {
+	db, err := g.conn(true)
+	if err != nil {
+		return false, err
+	}
+	if _, err = db.ExecContext(ctx, `DELETE FROM g_story_viewed WHERE expires_ts <= ?`, g.now().UnixMilli()); err != nil {
+		return false, err
+	}
+	r, err := db.ExecContext(ctx, `INSERT INTO g_story_viewed (key, expires_ts) VALUES (?, ?) ON CONFLICT DO NOTHING`, key, expires)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n > 0, err
 }
 
 // whatsAppStatuses reads the status chat's items of the last 24 hours, per poster's person (only
@@ -602,6 +619,7 @@ type SeenTarget struct {
 	AccessHash int64
 	StoryID    int
 	Stub       bool
+	Expires    int64
 }
 
 // SeenTargetOf resolves a story key for Mark seen.
@@ -632,7 +650,7 @@ func (g *Graph) SeenTargetInAccounts(ctx context.Context, key string, accounts m
 		}
 		for _, story := range stories {
 			if story.Key == key {
-				return &SeenTarget{Network: "whatsapp", ItemNativeID: native, AccountID: accountID}, nil
+				return &SeenTarget{Network: "whatsapp", ItemNativeID: native, AccountID: accountID, Expires: story.Expire}, nil
 			}
 		}
 		return nil, errUnknown("story", "")
@@ -664,7 +682,7 @@ func (g *Graph) SeenTargetInAccounts(ctx context.Context, key string, accounts m
 	if r.Expire <= g.now().UnixMilli() || (accounts != nil && !accounts[r.Account]) {
 		return nil, errUnknown("story", "")
 	}
-	t := &SeenTarget{Network: "telegram", AccountID: r.Account, StoryID: r.StoryID, Stub: r.Stub}
+	t := &SeenTarget{Network: "telegram", AccountID: r.Account, StoryID: r.StoryID, Stub: r.Stub, Expires: r.Expire}
 	_, _ = fmt.Sscan(r.AccessHash, &t.AccessHash)
 	_, _ = fmt.Sscan(r.UserID, &t.UserID)
 	return t, nil

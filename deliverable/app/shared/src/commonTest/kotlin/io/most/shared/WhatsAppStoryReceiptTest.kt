@@ -12,6 +12,39 @@ import kotlin.test.assertTrue
 
 class WhatsAppStoryReceiptTest {
     @Test
+    fun storedGlobalOrStoryIncognitoIsPrivateEvenWithChatReceiptsEnabled() {
+        assertFalse(privacyOf(null).storiesPrivate)
+        assertTrue(privacyOf(buildJsonObject {
+            put("incognito", true)
+            put("suppress_read_receipts", false)
+        }).storiesPrivate)
+        assertTrue(privacyOf(buildJsonObject { put("story_incognito", true) }).storiesPrivate)
+    }
+
+    @Test
+    fun automaticReceiptCarriesTheActiveViewerProfile() = runTest {
+        var method = ""
+        var received = JsonObject(emptyMap())
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(name: String, params: JsonObject): JsonObject {
+                method = name
+                received = params
+                return buildJsonObject { put("outcome", "withheld") }
+            }
+        })
+        assertEquals(WhatsAppStoryReceiptState.Withheld,
+            api.markWhatsAppStorySeen("wa:fixture-post", "fixture-profile", automatic = true, activeProfile = "fixture-profile"))
+        assertEquals("graph.story.seen", method)
+        assertEquals(buildJsonObject {
+            put("key", "wa:fixture-post")
+            put("profile_id", "fixture-profile")
+            put("active_profile_id", "fixture-profile")
+            put("automatic", true)
+        }, received)
+    }
+
+    @Test
     fun exactStoryAndProfileUseTruthfulOneAttemptOutcomes() = runTest {
         val cases = mapOf(
             "submitted" to WhatsAppStoryReceiptState.Submitted,

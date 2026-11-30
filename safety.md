@@ -278,9 +278,10 @@ those accounts.
   FLOOD_WAIT Telegram asks for; the hosts of the ICS links the user added; and OpenStreetMap tiles,
   as location messages load them. Settings → Graph lists each. Risky networks (Instagram, Facebook,
   LinkedIn, X) get pointers only, from their own emails: Instagram's stories endpoint is not used.
-- Graph never sends, reacts or follows, and never marks a status or story seen: viewing one in
-  `mux` sends no receipt. Only the viewer's **Mark seen** tap sends the network's own read receipt
-  for that one status or story.
+- Graph never sends messages, reacts or follows. The viewer sends a supported seen receipt when
+  a story is shown normally. Global Incognito and **Always view stories in Incognito** both keep
+  story viewing local until the user taps **Mark seen** for that story. WhatsApp's read-receipt
+  privacy setting still applies.
 - Nearby reads the phone's location only once per tap on Use my location, keeping just the city.
 - Sender logos (see [sender-logos.md](sender-logos.md)) make network lookups at most once a day per
   organisational domain. BIMI uses From addresses Gmail authenticated and follows the domain's

@@ -239,10 +239,13 @@ func telegramBirthdays(ctx context.Context, login *bridgev2.UserLogin) ([]Telegr
 	return out, nil
 }
 
-func telegramMarkStorySeen(ctx context.Context, login *bridgev2.UserLogin, userID, accessHash int64, storyID int) error {
+func telegramMarkStorySeen(ctx context.Context, login *bridgev2.UserLogin, userID, accessHash int64, storyID int, permit StoryReceiptPermit) error {
 	api, err := telegramAPI(login)
 	if err != nil {
 		return err
+	}
+	if !permit() {
+		return nil
 	}
 	_, err = api.StoriesReadStories(ctx, &tg.StoriesReadStoriesRequest{Peer: &tg.InputPeerUser{UserID: userID, AccessHash: accessHash},
 		MaxID: storyID})

@@ -52,7 +52,11 @@ const (
 	WhatsAppReceiptDisconnected   WhatsAppStoryReceipt = "disconnected"
 	WhatsAppReceiptPrivacyUnknown WhatsAppStoryReceipt = "privacy_unavailable"
 	WhatsAppReceiptUnconfirmed    WhatsAppStoryReceipt = "unconfirmed"
+	WhatsAppReceiptWithheld       WhatsAppStoryReceipt = "withheld"
 )
+
+// StoryReceiptPermit confirms local policy and reserves the exact attempt immediately before a provider write.
+type StoryReceiptPermit func() bool
 
 // GraphHooks are Graph's reads and its one explicit write (Mark seen).
 type GraphHooks struct {
@@ -63,12 +67,12 @@ type GraphHooks struct {
 	TelegramLoadStory func(context.Context, *bridgev2.UserLogin, int64, int64, int, int) (*TelegramStory, error)
 	// TelegramBirthdays lists the contacts' birthdays near today.
 	TelegramBirthdays func(ctx context.Context, login *bridgev2.UserLogin) ([]TelegramBirthday, error)
-	// TelegramMarkStorySeen marks a user's stories seen up to storyID (only on the user's tap).
-	TelegramMarkStorySeen func(ctx context.Context, login *bridgev2.UserLogin, userID, accessHash int64, storyID int) error
+	// TelegramMarkStorySeen marks a user's stories seen up to storyID, after the permit.
+	TelegramMarkStorySeen func(ctx context.Context, login *bridgev2.UserLogin, userID, accessHash int64, storyID int, permit StoryReceiptPermit) error
 	// FloodWait reports how long Telegram asked the client to wait, when err is a flood wait.
 	FloodWait func(err error) (time.Duration, bool)
-	// WhatsAppMarkStatusSeen sends the read receipt for one status (only on the user's tap).
-	WhatsAppMarkStatusSeen func(ctx context.Context, login *bridgev2.UserLogin, msgID networkid.MessageID) WhatsAppStoryReceipt
+	// WhatsAppMarkStatusSeen sends the read receipt for one status after the permit.
+	WhatsAppMarkStatusSeen func(ctx context.Context, login *bridgev2.UserLogin, msgID networkid.MessageID, permit StoryReceiptPermit) WhatsAppStoryReceipt
 }
 
 // Graph holds the hooks.
