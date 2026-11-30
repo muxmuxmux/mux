@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261129-meta-single-file-modal",
+  "buildId": "android-20261130-gallery-email-and-archive-recovery",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -516,6 +516,46 @@
       "id": "provider-export-browser-list",
       "description": "Facebook, Instagram, and LinkedIn show ready exports and import history in one browser view",
       "destination": "accounts"
+    },
+    {
+      "id": "meta-import-bound-file-retry",
+      "description": "Meta archive imports identify rejected downloads and keep the selected file available to retry",
+      "destination": "accounts"
+    },
+    {
+      "id": "gallery-batch-photo-preview",
+      "description": "Chat Gallery previews multiple attachments and preserves JPEG orientation",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-address-shared-conversation",
+      "description": "Typed email addresses open the contact’s shared conversation",
+      "destination": "inbox"
+    },
+    {
+      "id": "incoming-reaction-unread-activity",
+      "description": "Incoming reactions appear as unread chat activity",
+      "destination": "inbox"
+    },
+    {
+      "id": "emoji-picker-search-and-recents",
+      "description": "The emoji picker supports offline search and remembers recent choices",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-recipient-website-icons",
+      "description": "Eligible email participants can show website icons in the mail header",
+      "destination": "inbox"
+    },
+    {
+      "id": "sender-logo-round-avatar-framing",
+      "description": "Transparent brand artwork fits inside round avatars",
+      "destination": "inbox"
+    },
+    {
+      "id": "one-time-code-alert-actions",
+      "description": "One-time code alerts open the source chat and offer code rules directly",
+      "destination": "inbox"
     }
   ]
 }
