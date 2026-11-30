@@ -156,6 +156,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var selectedExportKey: String? = null
     private var retainedFilesView = false
     private var completedFilesDialogOpen by mutableStateOf(false)
+    private var completedFilesContextChanged by mutableStateOf(false)
     private var refreshHistory: () -> Unit = {}
     private var pendingExplicitRequest = false
     private var pendingRequestAllInformation = false
@@ -705,7 +706,23 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         val files = if (retainedFilesView && guide != AccountExportGuide.LinkedIn)
                                             decodeMetaArchiveParts(web.evaluateProviderPage(MetaArchiveParts.snapshotScript(policy, accountName)), guide, accountName) else null
                                         if (files == null) {
-                                            completedFilesDialogOpen = false
+                                            if (completedFilesDialogOpen) {
+                                                val visibleDialog = when (web.evaluateProviderPage(MetaArchiveParts.visibleDialogScript())) {
+                                                    "true" -> ProviderDialogVisibility.Visible
+                                                    "false" -> ProviderDialogVisibility.Absent
+                                                    else -> ProviderDialogVisibility.Unavailable
+                                                }
+                                                val row = listing.entries.singleOrNull { it.key == selectedExportKey }
+                                                val decision = completedProviderDialogDecision(visibleDialog,
+                                                    listing.state,
+                                                    selectedExportKey?.let { receiptBindingDocuments[it] }, row?.documentSignature)
+                                                if (decision != ProviderCompletedDialogDecision.Closed) {
+                                                    if (decision == ProviderCompletedDialogDecision.Changed) completedFilesContextChanged = true
+                                                    delay(1_000L)
+                                                    continue
+                                                }
+                                                completedFilesDialogOpen = false
+                                            }
                                             if (guide != AccountExportGuide.LinkedIn && listing.entries.any { it.state == ProviderExportState.Processing })
                                                 clearReceiptBindings()
                                             receiptBindings = retainProviderReceiptBindings(receiptBindings, receiptBindingDocuments,
@@ -827,7 +844,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         val context = ProviderActionContext(accountState, prompt, busy, pinned,
                             if (pageLoad == PageLoad.Ready) exportList?.state ?: ProviderExportState.Unknown else ProviderExportState.Unknown,
                             localHistoryIssue = historyIssue, manualFileGuidance = manualGuidance,
-                            requiresFreshBrowser = MetaReadyPickup.isInvalidated(web), operationBlocker = operationBlocker,
+                            requiresFreshBrowser = MetaReadyPickup.isInvalidated(web) || completedFilesContextChanged, operationBlocker = operationBlocker,
                             completedFilesDialogOpen = completedFilesDialogOpen)
                         val shownListing = exportList.takeIf { accountState == ProviderActionAccount.Verified }
                         // Keep this composition alive: IME visibility changes only its measured/drawn space.
@@ -919,6 +936,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
     }
 
     private fun clearReceiptBindings() {
+        completedFilesContextChanged = false
         completedFilesDialogOpen = false
         receiptBindings = emptyMap()
         receiptBindingDocuments = emptyMap()
