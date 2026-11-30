@@ -385,6 +385,9 @@ internal object MetaReadyPickup {
                                 return@withTimeoutOrNull MetaReadyResult.Imported
                             entry.selectedPart = null
                             entry.uncertainPart = null
+                            // A confirmed part can advance normally. A provider that required a
+                            // trusted retry keeps each following file behind its native gesture.
+                            entry.manualOnly = entry.gestureRecovery.retried
                             entry.gestureRecovery.clear()
                             handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
                         }
