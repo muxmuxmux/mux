@@ -173,4 +173,24 @@ class ProviderExportActionsTest {
             row(context = context.copy(manualFileGuidance = " ")).blocker!!.code)
     }
 
+
+    @Test fun changedArchiveRequiresFreshBrowserWithoutErasingTheImportedReceipt() {
+        val context = verified.copy(requiresFreshBrowser = true, busy = true, pinnedExportKey = "export-b", manualFileGuidance = "Tap file 2.")
+        val imported = row(receipt = ProviderActionReceipt(imported = true), context = context)
+        assertEquals("Imported", imported.localLabel)
+        assertEquals("Re-import", imported.action!!.label)
+        assertFalse(imported.action.enabled)
+        assertEquals(ProviderActionBlockerCode.ArchiveContextChanged, imported.blocker!!.code)
+        assertEquals(ProviderActionRecovery.ReopenExportPage, imported.blocker.recovery)
+        assertEquals("Reopen export list", imported.blocker.nextActionLabel)
+        assertEquals("This export changed while it was open. Reopen the export list in Mux before choosing an action. Earlier imports are kept.", imported.blocker.reason)
+        val request = providerRequestPresentation(context, true)
+        assertFalse(request.enabled)
+        assertEquals(ProviderActionBlockerCode.ArchiveContextChanged, request.blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.ImportHistory,
+            row(context = context.copy(localHistoryIssue = "Unavailable")).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.Password,
+            row(context = context.copy(prompt = ProviderActionPrompt.Password)).blocker!!.code)
+    }
+
 }
