@@ -130,7 +130,7 @@ internal fun storyStripPeople(
 ): List<GraphStoryPerson> = if (unfiltered && !searching && !selecting) people else emptyList()
 
 internal fun unpinnedStoryPeople(people: List<GraphStoryPerson>, pinnedPersonIds: Set<Long>): List<GraphStoryPerson> =
-    people.filter { it.unseenTs > 0 && it.person.id !in pinnedPersonIds }
+    people.filter { it.person.id !in pinnedPersonIds }
 
 suspend fun Api.graphStories(personId: Long, profileId: String?): List<GraphStory> =
     client.request("graph.stories", buildJsonObject {

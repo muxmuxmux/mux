@@ -921,9 +921,10 @@ The user pins the chats and groups they care about to the top of the hub.
   - In the unfiltered hub, a pinned person with a current story has a ring on their existing pin
     and a short story preview under their name. The ring and preview open the story; the name
     opens the chat and the pin keeps its long-press menu. Viewed stories keep a dimmer ring until
-    they expire. People with unviewed stories and no visible pin have separate story tiles after
-    the pins. Stories use the active profile's accounts and are absent during selection, searching
-    or filtering.
+    they expire. Every other person with a current story or WhatsApp Status has one tile to the
+    right of the pins, newest update first. With no pins, this row appears whenever there is a
+    current story or Status. Stories use the active profile's accounts and are absent during
+    selection, searching or filtering.
   - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
     closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
     rows' avatars.

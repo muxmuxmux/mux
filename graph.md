@@ -356,11 +356,15 @@ sections are hidden.
 
 ### Stories and statuses
 
-- A person's unexpired stories span the enabled sources and the active profile's accounts while Graph is on. The profile shows a
+- A person's stories are visible for up to 24 hours after posting, or until the provider's
+  earlier expiry or deletion. They span the enabled sources and the active profile's accounts
+  while Graph is on. The profile shows a
   ring and one thumbnail per story, oldest first, with its source glyph and time. New stories get
   a bright ring and viewed stories stay available on the profile until they expire.
 - The unfiltered hub shows stories directly on matching person pins. It appends separate tiles
-  for people with unviewed stories and no visible pin. A tile or ring opens the viewer at the
+  for every other person with a current story or WhatsApp Status, ordered by their newest
+  current post, most recent first. Viewed state only dims the ring. WhatsApp About remains a
+  separate profile field. A tile or ring opens the viewer at the
   first unviewed story. A preview or thumbnail opens its exact story. Swiping or using the
   navigation controls moves through that person's stories.
 - The viewer plays cached photos and videos or shows text and captions. It distinguishes loading

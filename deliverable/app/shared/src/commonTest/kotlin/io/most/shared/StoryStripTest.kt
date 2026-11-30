@@ -22,7 +22,15 @@ class StoryStripTest {
     fun pinnedPeopleKeepTheirCurrentStoryWithoutAnExtraTile() {
         val stories = listOf(alice, carol, bob)
         assertEquals(listOf(carol), unpinnedStoryPeople(stories, setOf(alice.person.id, bob.person.id)))
-        assertEquals(listOf(alice, carol), unpinnedStoryPeople(stories, emptySet()))
+        assertEquals(stories, unpinnedStoryPeople(stories, emptySet()))
+    }
+
+    @Test
+    fun viewedStoriesKeepTheirPositionAndCanFillAnOtherwiseEmptyStrip() {
+        val stories = listOf(bob, alice, carol)
+        assertEquals(listOf(bob, carol), unpinnedStoryPeople(stories, setOf(alice.person.id)))
+        assertEquals(listOf(bob), unpinnedStoryPeople(listOf(bob), emptySet()))
+        assertTrue(unpinnedStoryPeople(emptyList(), emptySet()).isEmpty())
     }
 
     @Test
