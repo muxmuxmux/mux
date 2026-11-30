@@ -403,8 +403,10 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                 Box(Modifier.fillMaxSize().background(if (story.kind == "text") storyColor(story) else Color.Black)
                     .pointerInput(page, stories.size) { detectTapGestures { at -> go(at.x >= size.width * 0.3f) } },
                     contentAlignment = Alignment.Center) {
-                    val visible = page == pager.settledPage && !pager.isScrollInProgress && window.isWindowFocused
-                    StoryBody(api, story, visible, videoPlayback) { onPresented(story) }
+                    // Preserve the native video surface across changes in window focus.
+                    val settledPage = page == pager.settledPage && !pager.isScrollInProgress
+                    val visible = settledPage && window.isWindowFocused
+                    StoryBody(api, story, visible, videoPlayback, keepVideoMounted = settledPage) { onPresented(story) }
                 }
             }
             val s = stories.getOrNull(pager.currentPage) ?: return@Box
@@ -475,7 +477,10 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
 }
 
 @Composable
-internal fun StoryBody(api: Api, story: GraphStory, active: Boolean, videoPlayback: PhotoVideoPlayback, onPresented: () -> Unit) {
+internal fun StoryBody(
+    api: Api, story: GraphStory, active: Boolean, videoPlayback: PhotoVideoPlayback,
+    keepVideoMounted: Boolean = active, onPresented: () -> Unit,
+) {
     if (story.kind == "text") {
         Text(story.text.ifBlank { "Story text unavailable" }, color = Color.White, fontSize = 26.sp, textAlign = TextAlign.Center,
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(32.dp))
@@ -501,7 +506,7 @@ internal fun StoryBody(api: Api, story: GraphStory, active: Boolean, videoPlayba
         val image = resolved?.second
         when {
             resolved == null -> Text("Loading story…", color = Color.White)
-            story.kind == "video" && path != null -> if (active) StoryVideoBody(path, videoPlayback, onPresented)
+            story.kind == "video" && path != null -> if (keepVideoMounted) StoryVideoBody(path, active, videoPlayback, onPresented)
             image != null -> {
                 Image(image, contentDescription = story.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 if (active && !story.stub) LaunchedEffect(story.key, image) { onPresented() }
@@ -512,15 +517,17 @@ internal fun StoryBody(api: Api, story: GraphStory, active: Boolean, videoPlayba
 }
 
 @Composable
-private fun StoryVideoBody(path: String, videoPlayback: PhotoVideoPlayback, onPresented: () -> Unit) {
+private fun StoryVideoBody(path: String, active: Boolean, videoPlayback: PhotoVideoPlayback, onPresented: () -> Unit) {
     var ready by remember(path) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(path) {
-        delay(10_000)
-        if (ready == null) ready = false
+    LaunchedEffect(path, active) {
+        if (active && ready == null) {
+            delay(10_000)
+            if (ready == null) ready = false
+        }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (ready != false) VideoPlayer(path, Modifier.fillMaxSize(), onPlayback = { ready = it },
-            photoPlayback = videoPlayback, waitForFirstFrame = true, onPresented = onPresented)
+            photoPlayback = videoPlayback, waitForFirstFrame = true, onPresented = onPresented, playing = active)
         if (ready == null) Text("Loading video…", color = Color.White)
         if (ready == false) Text("Story video unavailable", color = Color.White)
     }

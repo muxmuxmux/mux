@@ -31,6 +31,7 @@ internal expect fun VideoPlayer(
     photoPlayback: PhotoVideoPlayback? = null,
     waitForFirstFrame: Boolean = false,
     onPresented: (() -> Unit)? = null,
+    playing: Boolean = true,
 )
 
 /** The number of pages of a PDF, or 0 when it cannot be read. */
