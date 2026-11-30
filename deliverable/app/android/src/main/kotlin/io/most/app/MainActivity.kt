@@ -261,9 +261,6 @@ class MainActivity : ComponentActivity() {
             io.most.shared.AccountExportBrowserHook.open = { guide, accountId, accountName, mode ->
                 AccountExportBrowserActivity.open(this, guide, accountId, accountName, mode)
             }
-            io.most.shared.AccountExportBrowserHook.check = { guide, accountId ->
-                checkProviderArchive(applicationContext, guide, accountId)
-            }
             io.most.shared.AccountExportBrowserHook.forgetSetup = { guide, accountId ->
                 if (guide == io.most.shared.AccountExportGuide.LinkedIn) LinkedInDeferredExports.forget(applicationContext, accountId)
                 else MetaMonthlyExports.forget(applicationContext, accountId, guide)

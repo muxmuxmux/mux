@@ -3,7 +3,7 @@
 **Settings → Accounts** shows exports beneath the exact LinkedIn, Messenger or Instagram
 account. The import opens the provider in Mux on first use. After the correct provider account
 is confirmed, **Check status** reconciles the provider's visible exports with the account's
-import history. A ready archive can import automatically. A pending archive waits and a
+import history. The normal importer stays in one provider WebView with its export list in Mux’s bottom guidance. A pending archive waits and a
 recent successful import remains visible after its link expires. Only timestamps and date
 ranges shown by the provider appear as provider dates. Import times and totals come from the
 last verified local import. **Continue import**, **Check status**, and **Retry** can check or
@@ -124,11 +124,38 @@ Google Photos Takeout signs in through its in-app browser, confirms the account,
 export after it verifies each selection. Its export schedule and download flow are described in
 [Google Photos](google-photos.md#setup).
 
-On Android, opening a new LinkedIn or Meta import shows the selected provider's sign-in page.
-The in-app browser keeps the provider page visible below a compact toolbar. **Options** opens the
-setup guide or regular browser. After sign-in, mux can open **Export your information** when that
-entry is uniquely visible on the expected Meta **Your information and permissions** page and
-there is no dialog already open. The toolbar reports when the browser is waiting for sign-in.
+On Android, LinkedIn, Facebook and Instagram use the same in-WebView importer. The
+provider page stays visible above prominent persistent bottom guidance. If no usable session
+is present, the guidance explicitly asks the user to log in on the provider page. After login,
+Mux verifies the exact linked account, using the existing provider identity verification; a
+name, display label or Instagram EIMU is insufficient. Once verified, the same authenticated
+WebView automatically opens the provider’s official export settings or activity and scans
+existing exports without creating one.
+
+The bottom guidance contains dated per-export rows. It distinguishes **No exports** from
+**Processing**, **Ready**, **Unavailable**, and an unrecognized or ambiguous provider page.
+Only provider-observed dates are presented as provider dates. Durable local receipts add
+**Ingested** or **Partial** with file progress without erasing provider availability. Each ready,
+unimported row offers **Ingest** for that exact export. Selecting it revalidates the account,
+export and semantic control before continuing the existing bounded import machinery. Provider
+Download controls remain usable and are associated with the same verified export.
+
+The list also contains **Request new export**. Only deliberately selecting that item and
+confirming the request starts the provider’s request workflow. It remains available after a
+failed LinkedIn download, including when a ready export and a separate replacement-request
+control coexist. Login, routing, checking, scanning, continuing, retrying and parser recovery
+never submit a new export. A provider that does not expose a verified request control stays
+open for manual review; Mux does not guess or silently reuse Ingest authorization to request.
+
+Provider adapters recognize anchored semantic controls and corroborated structured state,
+including known alternate layouts, SPA changes and password returns. They preserve exact
+account/export binding and reject ambiguous, changed, unsupported-version and unrecognized
+states. A parser failure never becomes an empty export list. Existing history and completed
+receipts stay visible while provider parsing or availability needs attention. The bottom list
+can expand and scroll without covering all of the provider page; guidance and safe actions
+remain visible above the keyboard with system insets applied. **Options** retains the setup
+guide and regular-browser handoff.
+
 When it recognizes the export form, **Automate export** starts the verified sequence after the user
 confirms the intended account. During automation, the toolbar shows the current step and **Stop**
 cancels further actions. In Accounts Center, mux can open the profile chooser, choose a matching
@@ -151,10 +178,10 @@ a narrower recurring setup needs review. A ready archive stays visible while Fac
 password confirmation. **Continue in Facebook** reopens that export in the provider browser,
 where the user can finish the check. The completed import is recorded after verification.
 The provider page scrolls above a high-contrast bottom bar for Mux guidance and actions.
-The bar keeps the same height for loading, waiting, errors, and available actions. When
+The guidance retains a stable prominent minimum height for loading, waiting and errors; the export list can expand within its scrollable height. When
 the keyboard opens, the bar moves above it and the provider page can still scroll. The provider’s own **Download** starts an import on a verified
 ready card, including before choosing a Mux action, after an automatic attempt times out, and
-after password confirmation. **Continue import** can also start that same download. When the
+after password confirmation. **Ingest** on the matching export row can also start that same download. When the
 provider does not hand off a file, the bar directs the user to the provider’s **Download** on the
 existing ready card and keeps watching for it. Mux verifies
 the authenticated account and the selected archive before reading the ZIP. A provider password
@@ -179,6 +206,10 @@ limitation and retain earlier imported data. Per-part receipts belong to the ori
 collection and make repeated taps and interrupted imports safe to resume. The import shows
 completed and remaining files and stays partial while any required file is missing, skipped,
 unavailable or failed. Only verified successful processing of every part completes the collection.
+A provider date, file count and file sizes alone do not identify an archive across browser sessions.
+Without a stable provider archive ID, a fresh selection rechecks bounded contents rather than
+inheriting another collection’s completed parts or labeling the row Ingested. The original bound
+collection survives same-session retries and password returns; earlier receipts remain visible.
 An empty supported-data part can be recorded as checked without replacing earlier relationships.
 Partial collections add data; they do not replace the account's existing directory. Neither a
 file selection nor a failure creates a new provider export.

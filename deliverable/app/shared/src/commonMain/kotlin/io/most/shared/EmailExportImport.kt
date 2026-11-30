@@ -64,7 +64,7 @@ internal fun EmailExportImportScreen(api: Api, itemId: Long, onBack: () -> Unit)
             chosen != null && guide != null -> Column(Modifier.fillMaxSize().padding(padding)) {
                 key(chosen.id) {
                     FileImportPanel(api, chosen.id, guide.network, accountName = chosen.remoteName,
-                        onDone = onBack, openFirstSignIn = false)
+                        onDone = onBack)
                 }
             }
             display == null -> Text("Checking import accounts…", Modifier.padding(padding).padding(16.dp))

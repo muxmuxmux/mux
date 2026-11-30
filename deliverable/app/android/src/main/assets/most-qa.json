@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261129-meta-archive-handoff",
+  "buildId": "android-20261129-provider-export-browser",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -510,6 +510,11 @@
     {
       "id": "meta-import-recover-exact-file",
       "description": "Facebook and Instagram imports show the exact file to retry after a missed handoff",
+      "destination": "accounts"
+    },
+    {
+      "id": "provider-export-browser-list",
+      "description": "Facebook, Instagram, and LinkedIn show ready exports and import history in one browser view",
       "destination": "accounts"
     }
   ]
