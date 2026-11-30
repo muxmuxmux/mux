@@ -146,6 +146,7 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
             info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             uiAutomation.serviceInfo = info
             until {
+                uiAutomation.clearCache()
                 fun ready(node: android.view.accessibility.AccessibilityNodeInfo): Boolean {
                     val bounds = android.graphics.Rect()
                     node.getBoundsInScreen(bounds)

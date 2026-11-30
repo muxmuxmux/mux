@@ -404,6 +404,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         it.viewIdResourceName == tag || it.viewIdResourceName?.substringAfterLast('/') == tag
     }
     private fun nodes(): List<AccessibilityNodeInfo> {
+        uiAutomation.clearCache()
         val root = uiAutomation.rootInActiveWindow ?: return emptyList()
         val out = mutableListOf<AccessibilityNodeInfo>()
         fun visit(n: AccessibilityNodeInfo) {
