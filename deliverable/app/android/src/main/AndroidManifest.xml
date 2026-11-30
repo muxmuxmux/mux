@@ -68,6 +68,9 @@
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
         </intent>
+        <intent>
+            <action android:name="android.telecom.action.MANAGE_BLOCKED_NUMBERS" />
+        </intent>
         <!-- The default browser and Custom Tabs browsers, for opening links (links.md). -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
