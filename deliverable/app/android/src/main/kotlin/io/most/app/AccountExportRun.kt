@@ -104,6 +104,7 @@ internal class AccountExportRun(
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { false }
             if (closed || expectedRun != run) return@launch
+            android.util.Log.i("MuxProviderExport", "${guide.network} request account " + if (verified && accountVerified()) "verified" else "rejected")
             if (!verified || !accountVerified()) {
                 requestAuthorized = false
                 review("Log in with the exact linked provider account before requesting an export.")
@@ -118,6 +119,7 @@ internal class AccountExportRun(
             val source = decodeAccountExportPage(web.evaluateProviderPage(ExportBrowser.snapshotScript(policy)))
             requestStartArchiveKey = source?.let { scanProviderExports(guide, accountName, it).requestKey }
             requestAuthorized = true
+            android.util.Log.i("MuxProviderExport", "${guide.network} explicit request authorized")
             chosen.clear()
             allowAllInformation = includeAllInformation
             unchanged = 0
@@ -242,6 +244,7 @@ internal class AccountExportRun(
                     saveAcceptance(page, submittedMetaScope)
                     requestAuthorized = false
                     requestReceiptConfirmed = true
+                    android.util.Log.i("MuxProviderExport", "${guide.network} request receipt saved")
                     phase = ExportRunPhase.Waiting
                     status = "The provider confirmed the export request."
                     onAccepted()
@@ -249,6 +252,7 @@ internal class AccountExportRun(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
+                    android.util.Log.i("MuxProviderExport", "${guide.network} request receipt save_failed")
                     phase = ExportRunPhase.AcceptRequest
                     status = "Couldn’t save the confirmed request. Try again."
                 }
@@ -487,6 +491,7 @@ internal class AccountExportRun(
             }
             scope.launch {
                 val result = web.evaluateProviderPage(script)
+                if (step.submit) android.util.Log.i("MuxProviderExport", "${guide.network} request submit control " + when (result) { "true" -> "activated"; "null" -> "unknown"; else -> "rejected" })
                 if (!valid(expectedRun, expectedNavigation) || phase != ExportRunPhase.Running) return@launch
                 if (result != "true") {
                     if (result != "null" && step.metaAllInformation != null) submittedMetaScope = null

@@ -157,6 +157,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var retainedFilesView = false
     private var completedFilesDialogOpen by mutableStateOf(false)
     private var completedFilesContextChanged by mutableStateOf(false)
+    private var lastAccountDiagnostic: String? = null
+    private var lastListingDiagnostic: String? = null
     private var refreshHistory: () -> Unit = {}
     private var pendingExplicitRequest = false
     private var pendingRequestAllInformation = false
@@ -564,6 +566,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             refreshHistory()
         }
         fun ingestEntry(entry: ProviderExportEntry, kind: ProviderActionKind) {
+            android.util.Log.i("MuxProviderExport", "${guide.network} row action ${kind.name}")
             if (!accountVerified || verifiedFingerprint != providerBrowserSessionFingerprint(guide) || completedFilesDialogOpen ||
                 rowActionPending || historyLoading || historyIssue != null || pendingExplicitRequest ||
                 run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) ||
@@ -663,6 +666,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if (fingerprint == null || providerBrowserRequiresLogin(guide, web.url.orEmpty()) &&
                             run.phase != ExportRunPhase.Saving && pendingConfirmation == null) {
                             accountVerified = false
+                            logAccountState("signed_out")
                             if (!MetaReadyPickup.hasBoundPickup(web)) activeReimport = null
                             clearReceiptBindings()
                             verifiedFingerprint = null
@@ -674,14 +678,17 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 accountVerified = false
                                 clearReceiptBindings()
                                 if (failedFingerprint != fingerprint || android.os.SystemClock.elapsedRealtime() >= verifyAfter) {
+                                    logAccountState("verifying")
                                     accountGuidance = "Verifying the exact linked ${guide.provider} account…"
                                     val matches = verifyProviderBrowserAccount(guide, accountId, web.settings.userAgentString)
                                     if (matches && fingerprint == providerBrowserSessionFingerprint(guide)) {
                                         verifiedFingerprint = fingerprint
                                         accountVerified = true
+                                        logAccountState("verified")
                                         failedFingerprint = null
                                         accountGuidance = null
                                     } else {
+                                        logAccountState("not_matched")
                                         failedFingerprint = fingerprint
                                         verifyAfter = android.os.SystemClock.elapsedRealtime() + 30_000L
                                         accountGuidance = "This provider account couldn’t be matched to the linked account. Log in with the correct account on the provider page."
@@ -703,6 +710,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                     if (navigationEntry != null) openMetaEntry(guide, policy)
                                     else {
                                         val listing = decodeProviderExportListing(web.evaluateProviderPage(ProviderExportList.snapshotScript(guide, accountName)), guide, accountName)
+                                        logExportListing(listing)
                                         val files = if (retainedFilesView && guide != AccountExportGuide.LinkedIn)
                                             decodeMetaArchiveParts(web.evaluateProviderPage(MetaArchiveParts.snapshotScript(policy, accountName)), guide, accountName) else null
                                         if (files == null) {
@@ -933,6 +941,20 @@ class AccountExportBrowserActivity : ComponentActivity() {
         if (!accountVerified || fingerprint != verifiedFingerprint || entry.documentSignature.isBlank()) return null
         return ProviderReimportIdentity(entry.key, receiptKey, fingerprint, navigation, entry.documentSignature)
             .takeIf { it.complete }
+    }
+
+    private fun logAccountState(state: String) {
+        check(state in setOf("signed_out", "verifying", "verified", "not_matched"))
+        if (lastAccountDiagnostic == state) return
+        lastAccountDiagnostic = state
+        android.util.Log.i("MuxProviderExport", "account scope $state")
+    }
+
+    private fun logExportListing(listing: ProviderExportListing) {
+        val summary = "export list ${listing.state.name} rows=${listing.entries.size} ready=${listing.entries.count { it.state == ProviderExportState.Ready }} processing=${listing.entries.count { it.state == ProviderExportState.Processing }} unavailable=${listing.entries.count { it.state == ProviderExportState.Unavailable }}"
+        if (lastListingDiagnostic == summary) return
+        lastListingDiagnostic = summary
+        android.util.Log.i("MuxProviderExport", summary)
     }
 
     private fun clearReceiptBindings() {
