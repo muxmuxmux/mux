@@ -19,6 +19,10 @@ func (s *sink) CalendarInvitesChanged() {
 	s.core().publish(map[string]any{"type": "calendar.invites_changed"})
 }
 
+func (s *sink) AuthenticatedMailArrived(domain string) {
+	s.core().queueSenderFavicon(domain)
+}
+
 func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	c := s.core()
 	if it.Kind == "call" || it.FromMe && (it.Kind == "message" || it.Kind == "email") {

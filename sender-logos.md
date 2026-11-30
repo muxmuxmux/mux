@@ -235,6 +235,10 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 - Website icons are fetched in the background only while the global switch is on, and only for
   domains that are a candidate for some person; the picker fetches one on demand for the person it
   is open for (see [views.md](views.md#choose-photo)), within the same daily cache.
+- When Gmail receives a new message with an aligned DMARC pass, a due website icon for its domain
+  gets a background lookup within seconds while the device is awake and polls are allowed. The
+  app batches incoming domains, checks the current sender and person eligibility, and gives them
+  priority over the hourly logo poll. The usual daily cache and website icon switch still apply.
 - After a sender logo rendering update, existing BIMI and website icon lookups become due once.
   The usual authentication and settings still govern which logos are fetched. The prior cached
   picture stays available until the lookup completes.
