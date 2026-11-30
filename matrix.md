@@ -113,6 +113,8 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
   Mux keeps status text for the receiving account and a known direct chat only. A presence event
   without status text clears the prior text. Mux does not record online activity or last-seen time
   from these events. A homeserver that does not send status text leaves that line absent.
+  A contact's merged chat and profile show a current WhatsApp About when available. Otherwise
+  they can show Matrix status text for a known direct chat in the active profile.
 - After a gap (the phone was offline long enough that the server skips events, a "limited"
   timeline), the chat catches up from the homeserver within the shared human-like backfill limits.
 - **Wake check** (see [apps.md](apps.md#background-connection-android)): when the phone's network
