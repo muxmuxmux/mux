@@ -389,6 +389,13 @@ edit that carries `com.beeper.dont_render_edited`.
 - Placeholders stored before `localmx` knew the marker are converted when the core starts: their
   kind and text change, but the unread count they already added stays.
 
+### WhatsApp messages with only delivery metadata
+
+If the connector reports an unknown message and its retained WhatsApp event contains only message
+context, the timeline shows **WhatsApp message unavailable**. The item keeps its own timestamp
+and reactions. Nearby photos stay in their own stack. Other unsupported WhatsApp messages keep
+their connector notice.
+
 ## Facebook Marketplace
 
 Messenger delivers Marketplace chats as group portals with the thread type Marketplace (`5`) under
