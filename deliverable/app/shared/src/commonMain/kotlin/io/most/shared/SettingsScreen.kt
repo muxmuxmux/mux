@@ -412,7 +412,7 @@ private fun PrivacyPage(api: Api, nav: SettingsNav) {
     val scope = rememberCoroutineScope()
     IncognitoSettingsDialog(api)
     SettingsHeader("Read receipts and typing")
-    SettingsRow(settingsItem("incognito").label, "Read receipts, typing indicators and the receipt bar",
+    SettingsRow(settingsItem("incognito").label, "Read receipts, typing indicators and story viewing",
         onClick = { IncognitoState.pageOpen = true })
     HorizontalDivider(Modifier.padding(top = 8.dp))
     SettingsSwitchRow(settingsItem("keep-deleted-messages").label,

@@ -71,7 +71,7 @@ func TestWhatsAppStatusReceiptUsesOneExactPostAndRespectsPrivacy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &statusReceiptClientFixture{connected: tc.connected, loggedIn: tc.loggedIn,
 				privacy: tc.privacy, privacyErr: tc.privacyErr, sendErr: tc.sendErr}
-			got := sendWhatsAppStatusReceipt(context.Background(), client, func(types.JID) bool { return false }, msgID)
+			got := sendWhatsAppStatusReceipt(context.Background(), client, func(types.JID) bool { return false }, msgID, func() bool { return true })
 			if got != tc.receipt {
 				t.Fatalf("got %q, want %q", got, tc.receipt)
 			}
@@ -98,7 +98,7 @@ func TestWhatsAppStatusReceiptRejectsNonStatusAndOwnSender(t *testing.T) {
 		waid.MakeMessageID(types.StatusBroadcastJID, peer, ""),
 		waid.MakeFakeMessageID(types.StatusBroadcastJID, peer, "fixture-fake"),
 	} {
-		if got := sendWhatsAppStatusReceipt(context.Background(), client, func(jid types.JID) bool { return jid == own }, msg); got != WhatsAppReceiptUnavailable {
+		if got := sendWhatsAppStatusReceipt(context.Background(), client, func(jid types.JID) bool { return jid == own }, msg, func() bool { return true }); got != WhatsAppReceiptUnavailable {
 			t.Fatalf("wrong route admitted: %q", got)
 		}
 	}
@@ -107,8 +107,23 @@ func TestWhatsAppStatusReceiptRejectsNonStatusAndOwnSender(t *testing.T) {
 	}
 	// Use the actual pinned provider type without any transport or account.
 	login := &bridgev2.UserLogin{Client: &whatsapp.WhatsAppClient{Client: &whatsmeow.Client{}}}
-	if got := Graph.WhatsAppMarkStatusSeen(context.Background(), login, waid.MakeMessageID(types.StatusBroadcastJID, peer, "fixture-post")); got != WhatsAppReceiptDisconnected {
+	if got := Graph.WhatsAppMarkStatusSeen(context.Background(), login, waid.MakeMessageID(types.StatusBroadcastJID, peer, "fixture-post"), func() bool { return true }); got != WhatsAppReceiptDisconnected {
 		t.Fatalf("production hook used a disconnected WhatsApp client: %q", got)
+	}
+}
+
+func TestWhatsAppStoryPermitRunsAfterPrivacyPreflight(t *testing.T) {
+	peer := types.NewJID("16135550101", types.DefaultUserServer)
+	client := &statusReceiptClientFixture{connected: true, loggedIn: true, privacy: types.PrivacySettingAll}
+	permit := func() bool {
+		if client.privacyCalls != 1 {
+			t.Fatal("permit checked before privacy")
+		}
+		return false
+	}
+	if got := sendWhatsAppStatusReceipt(context.Background(), client, func(types.JID) bool { return false },
+		waid.MakeMessageID(types.StatusBroadcastJID, peer, "fixture-post"), permit); got != WhatsAppReceiptWithheld || client.sends != 0 {
+		t.Fatalf("blocked permit could send: %q, writes=%d", got, client.sends)
 	}
 }
 

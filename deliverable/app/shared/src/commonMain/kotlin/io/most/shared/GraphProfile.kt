@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -94,6 +96,7 @@ data class GraphStory(
     val mime: String = "",
     val canMarkSeen: Boolean = false,
     val viewed: Boolean = false,
+    val receiptRequested: Boolean = false,
 )
 
 @Serializable
@@ -146,10 +149,12 @@ suspend fun Api.graphStories(personId: Long, profileId: String?): List<GraphStor
         put("person_id", personId)
         if (profileId != null) put("profile_id", profileId)
     })
-suspend fun Api.graphStorySeen(key: String, profileId: String?) =
+suspend fun Api.graphStorySeen(key: String, profileId: String?, automatic: Boolean = false, activeProfile: String? = null) =
     client.call("graph.story.seen", buildJsonObject {
         put("key", key)
         if (profileId != null) put("profile_id", profileId)
+        if (automatic) put("automatic", true)
+        if (activeProfile != null) put("active_profile_id", activeProfile)
     })
 
 internal enum class WhatsAppStoryReceiptState(val message: String, val canSubmit: Boolean = false) {
@@ -159,17 +164,24 @@ internal enum class WhatsAppStoryReceiptState(val message: String, val canSubmit
     Unavailable("This WhatsApp status is unavailable"),
     Disconnected("Connect WhatsApp before marking this status seen", canSubmit = true),
     PrivacyUnavailable("Couldn’t check WhatsApp’s read-receipt setting", canSubmit = true),
+    Withheld("This story’s receipt was withheld"),
+    AlreadyRequested("A receipt was already requested"),
     Unconfirmed("Couldn’t confirm the request to WhatsApp");
 }
 
-internal suspend fun Api.markWhatsAppStorySeen(key: String, profileId: String?): WhatsAppStoryReceiptState {
-    val result = graphStorySeen(key, profileId) as? JsonObject
+internal suspend fun Api.markWhatsAppStorySeen(key: String, profileId: String?, automatic: Boolean = false,
+    activeProfile: String? = null,
+): WhatsAppStoryReceiptState = storyReceiptState(graphStorySeen(key, profileId, automatic, activeProfile) as? JsonObject)
+
+private fun storyReceiptState(result: JsonObject?): WhatsAppStoryReceiptState {
     return when ((result?.get("outcome") as? JsonPrimitive)?.content) {
         "submitted" -> WhatsAppStoryReceiptState.Submitted
         "submitted_privately" -> WhatsAppStoryReceiptState.SubmittedPrivately
         "unavailable" -> WhatsAppStoryReceiptState.Unavailable
         "disconnected" -> WhatsAppStoryReceiptState.Disconnected
         "privacy_unavailable" -> WhatsAppStoryReceiptState.PrivacyUnavailable
+        "withheld" -> WhatsAppStoryReceiptState.Withheld
+        "already_requested" -> WhatsAppStoryReceiptState.AlreadyRequested
         else -> WhatsAppStoryReceiptState.Unconfirmed
     }
 }
@@ -330,18 +342,39 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
         LaunchedEffect(Unit) { onDismiss() }
         return
     }
+    val profiles = LocalProfiles.current
+    val activeProfile = profiles?.active ?: GlobalProfileId
+    val profileId = profiles?.scopeId
+    val openedProfile = remember { activeProfile to profileId }
+    if (openedProfile != (activeProfile to profileId)) {
+        LaunchedEffect(activeProfile, profileId) { onDismiss() }
+        return
+    }
     val pager = rememberPagerState(initialPage = start.coerceIn(0, stories.lastIndex)) { stories.size }
-    val profileId = LocalProfiles.current?.scopeId
     val videoPlayback = remember { PhotoVideoPlayback() }
     val scope = rememberCoroutineScope()
     val settled = stories.getOrNull(pager.settledPage)
-    val whatsappReceipts = remember(profileId) { mutableStateMapOf<String, WhatsAppStoryReceiptState>() }
+    val receipts = remember { mutableStateMapOf<String, WhatsAppStoryReceiptState>() }
+    val presented = remember { mutableSetOf<String>() }
+    val currentStories by rememberUpdatedState(stories)
+    val privateViewing = IncognitoState.privacy.storiesPrivate
     var note by remember(settled?.key) { mutableStateOf<String?>(null) }
     var loadingStory by remember(settled?.key) { mutableStateOf(false) }
     val dismissDistance = with(LocalDensity.current) { 80.dp.toPx() }
-    LaunchedEffect(settled?.key, settled?.stub, profileId) {
-        if (settled != null && !settled.viewed && !settled.stub) {
-            try { api.graphStoryViewed(settled.personId, settled.key, profileId) } catch (e: Exception) { e.rethrowCancellation() }
+    fun requestReceipt(story: GraphStory, automatic: Boolean) {
+        if (!story.canMarkSeen || story.stub || story.receiptRequested || receipts[story.key]?.canSubmit == false) return
+        receipts[story.key] = WhatsAppStoryReceiptState.Sending
+        scope.launch {
+            receipts[story.key] = try {
+                if (story.network == "whatsapp") api.markWhatsAppStorySeen(story.key, profileId, automatic, activeProfile.takeIf { automatic })
+                else {
+                    val result = api.graphStorySeen(story.key, profileId, automatic, activeProfile.takeIf { automatic })
+                    if (result is JsonObject) storyReceiptState(result) else WhatsAppStoryReceiptState.Submitted
+                }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                WhatsAppStoryReceiptState.Unconfirmed
+            }
         }
     }
     fun go(next: Boolean) {
@@ -350,6 +383,17 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
         else if (next) onDismiss()
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val window = LocalWindowInfo.current
+        fun onPresented(story: GraphStory) {
+            if ((!window.isWindowFocused && !platformCapabilities.macSystemSources) || pager.isScrollInProgress ||
+                currentStories.getOrNull(pager.settledPage)?.key != story.key ||
+                story.stub || !presented.add(story.key)) return
+            val automatic = !IncognitoState.privacy.storiesPrivate && (profiles == null || profiles.loaded)
+            if (!story.viewed) scope.launch {
+                try { api.graphStoryViewed(story.personId, story.key, profileId) } catch (e: Exception) { e.rethrowCancellation() }
+            }
+            if (automatic) requestReceipt(story, automatic = true)
+        }
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(dismissDistance) {
             var dy = 0f
             detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy > dismissDistance) onDismiss() }) { _, delta -> dy += delta }
@@ -359,11 +403,12 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                 Box(Modifier.fillMaxSize().background(if (story.kind == "text") storyColor(story) else Color.Black)
                     .pointerInput(page, stories.size) { detectTapGestures { at -> go(at.x >= size.width * 0.3f) } },
                     contentAlignment = Alignment.Center) {
-                    StoryBody(api, story, page == pager.settledPage, videoPlayback)
+                    val visible = page == pager.settledPage && !pager.isScrollInProgress && window.isWindowFocused
+                    StoryBody(api, story, visible, videoPlayback) { onPresented(story) }
                 }
             }
             val s = stories.getOrNull(pager.currentPage) ?: return@Box
-            val whatsappReceipt = whatsappReceipts[s.key]
+            val receipt = receipts[s.key]
             Column(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.45f)).padding(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
                     stories.indices.forEach { i ->
@@ -384,8 +429,6 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                     IconButton(onClick = { go(false) }, enabled = pager.currentPage > 0) {
                         Icon(MenuGlyphs.ArrowLeft, "Previous story", tint = Color.White.copy(alpha = if (pager.currentPage > 0) 1f else 0.35f))
                     }
-                    if (!s.stub && whatsappReceipt == null) Text("Viewed privately", color = Color.White.copy(alpha = 0.8f),
-                        style = MaterialTheme.typography.labelSmall)
                     IconButton(onClick = { go(true) }, enabled = pager.currentPage < stories.lastIndex) {
                         Icon(MenuGlyphs.ArrowRight, "Next story", tint = Color.White.copy(alpha = if (pager.currentPage < stories.lastIndex) 1f else 0.35f))
                     }
@@ -408,26 +451,23 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                         }
                     }
                 }) { Text(if (loadingStory) "Loading…" else "Load story", color = Color.White) }
-                if (s.canMarkSeen && s.network == "whatsapp") {
-                    if (whatsappReceipt == null || whatsappReceipt.canSubmit) TextButton(onClick = {
-                        if (whatsappReceipts[s.key]?.canSubmit == false) return@TextButton
-                        whatsappReceipts[s.key] = WhatsAppStoryReceiptState.Sending
-                        scope.launch {
-                            whatsappReceipts[s.key] = try { api.markWhatsAppStorySeen(s.key, profileId) } catch (e: Exception) {
-                                e.rethrowCancellation()
-                                WhatsAppStoryReceiptState.Unconfirmed
-                            }
-                        }
-                    }) { Text("Mark seen on WhatsApp", color = Color.White) }
-                    whatsappReceipt?.let { Text(it.message, color = Color.White, fontSize = 12.sp, textAlign = TextAlign.Center) }
-                } else if (s.canMarkSeen) TextButton(onClick = {
-                    scope.launch {
-                        note = try { api.graphStorySeen(s.key, profileId); "Marked seen on " + networkLabel(s.network) } catch (e: Exception) {
-                            e.rethrowCancellation()
-                            "Couldn’t mark this story seen"
+                if (privateViewing) {
+                    if (s.canMarkSeen && !s.stub && !s.receiptRequested && (receipt == null || receipt.canSubmit)) {
+                        TextButton(onClick = { requestReceipt(s, automatic = false) }) {
+                            Text("Mark seen on " + networkLabel(s.network), color = Color.White)
                         }
                     }
-                }) { Text("Mark seen on " + networkLabel(s.network), color = Color.White) }
+                    if (receipt != null) {
+                        val message = if (s.network == "whatsapp") receipt.message else when (receipt) {
+                            WhatsAppStoryReceiptState.Sending -> "Sending request to Telegram…"
+                            WhatsAppStoryReceiptState.Submitted -> "Marked seen on Telegram"
+                            WhatsAppStoryReceiptState.AlreadyRequested, WhatsAppStoryReceiptState.Withheld -> receipt.message
+                            WhatsAppStoryReceiptState.Disconnected -> "Connect Telegram before marking this story seen"
+                            else -> "Couldn’t confirm the request to Telegram"
+                        }
+                        Text(message, color = Color.White, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    }
+                }
                 note?.let { Text(it, color = Color.White, fontSize = 12.sp) }
             }
         }
@@ -435,10 +475,11 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
 }
 
 @Composable
-private fun StoryBody(api: Api, story: GraphStory, active: Boolean, videoPlayback: PhotoVideoPlayback) {
+internal fun StoryBody(api: Api, story: GraphStory, active: Boolean, videoPlayback: PhotoVideoPlayback, onPresented: () -> Unit) {
     if (story.kind == "text") {
         Text(story.text.ifBlank { "Story text unavailable" }, color = Color.White, fontSize = 26.sp, textAlign = TextAlign.Center,
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(32.dp))
+        if (active && story.text.isNotBlank() && !story.stub) LaunchedEffect(story.key) { onPresented() }
         return
     }
     if (story.blobRef.isBlank()) {
@@ -460,15 +501,18 @@ private fun StoryBody(api: Api, story: GraphStory, active: Boolean, videoPlaybac
         val image = resolved?.second
         when {
             resolved == null -> Text("Loading story…", color = Color.White)
-            story.kind == "video" && path != null -> if (active) StoryVideoBody(path, videoPlayback)
-            image != null -> Image(image, contentDescription = story.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            story.kind == "video" && path != null -> if (active) StoryVideoBody(path, videoPlayback, onPresented)
+            image != null -> {
+                Image(image, contentDescription = story.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                if (active && !story.stub) LaunchedEffect(story.key, image) { onPresented() }
+            }
             else -> Text("Story media unavailable", color = Color.White)
         }
     }
 }
 
 @Composable
-private fun StoryVideoBody(path: String, videoPlayback: PhotoVideoPlayback) {
+private fun StoryVideoBody(path: String, videoPlayback: PhotoVideoPlayback, onPresented: () -> Unit) {
     var ready by remember(path) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(path) {
         delay(10_000)
@@ -476,7 +520,7 @@ private fun StoryVideoBody(path: String, videoPlayback: PhotoVideoPlayback) {
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (ready != false) VideoPlayer(path, Modifier.fillMaxSize(), onPlayback = { ready = it },
-            photoPlayback = videoPlayback, waitForFirstFrame = true)
+            photoPlayback = videoPlayback, waitForFirstFrame = true, onPresented = onPresented)
         if (ready == null) Text("Loading video…", color = Color.White)
         if (ready == false) Text("Story video unavailable", color = Color.White)
     }

@@ -502,6 +502,9 @@ It also offers the actions the hub, person view and merge screens need:
   scope provider content and actions to that profile's accounts. `graph.story.load` accepts a
   person ID and an active Telegram story stub key.
   It fetches one known story on the viewer's explicit action and sends no view receipt.
+  `graph.story.viewed` records local viewing. The viewer uses `graph.story.seen` with
+  `automatic` for normal viewing, and without it for a deliberate Mark seen action. Core
+  checks current Incognito settings immediately before an automatic provider receipt.
   For a WhatsApp status, `graph.story.seen` reports whether the exact request was submitted,
   submitted privately, unavailable, disconnected, blocked by unverified privacy, or unconfirmed.
   Submission describes the client write. WhatsApp does not confirm the author's view state here.
@@ -562,7 +565,7 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   confirmed new outgoing post can advance the exact conversation's earlier incoming receipts;
 - typing started and stopped follow the Incognito typing control and provider capabilities;
 - `settings.set_privacy` accepts `incognito`, `suppress_read_receipts`,
-  `suppress_typing_indicators` and `receipt_banner`. Store other privacy preferences alongside
+  `suppress_typing_indicators`, `receipt_banner` and `story_incognito`. Store other privacy preferences alongside
   them. `chat.set_incognito {conversation_id,show,profile_id?}` sets or clears Incognito for
   the exact chat and publishes `chat.incognito_changed`. The global and per-chat switches leave
   Hub and search visibility unchanged. Thread rows carry `incognito_option_ids` and

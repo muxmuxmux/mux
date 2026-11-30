@@ -116,12 +116,20 @@ func TestWhatsAppStorySeenUsesExactProfileAndBridgeReceiver(t *testing.T) {
 	original := networks.Graph.WhatsAppMarkStatusSeen
 	defer func() { networks.Graph.WhatsAppMarkStatusSeen = original }()
 	sends := 0
-	networks.Graph.WhatsAppMarkStatusSeen = func(_ context.Context, login *bridgev2.UserLogin, id networkid.MessageID) networks.WhatsAppStoryReceipt {
-		sends++
+	var beforePermit func()
+	var outcome = networks.WhatsAppReceiptPrivate
+	networks.Graph.WhatsAppMarkStatusSeen = func(_ context.Context, login *bridgev2.UserLogin, id networkid.MessageID, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
 		if login != first || id != native {
 			t.Fatalf("wrong receiving login or status ID: sends=%d", sends)
 		}
-		return networks.WhatsAppReceiptPrivate
+		if beforePermit != nil {
+			beforePermit()
+		}
+		if !permit() {
+			return networks.WhatsAppReceiptWithheld
+		}
+		sends++
+		return outcome
 	}
 	const storyKey = "wa:" + eventID
 	params := map[string]any{"profile_id": profile.ID, "key": storyKey}
@@ -149,7 +157,52 @@ func TestWhatsAppStorySeenUsesExactProfileAndBridgeReceiver(t *testing.T) {
 	if err := h.br.DB.Message.Update(ctx, message); err != nil {
 		t.Fatal(err)
 	}
-	if got := receipt(); got != networks.WhatsAppReceiptPrivate || sends != 1 {
-		t.Fatalf("exact explicit receipt did not report the private outcome: outcome=%q writes=%d", got, sends)
+	if err := c.Store.SetPref(ctx, "", "profile.active", profile.ID); err != nil {
+		t.Fatal(err)
+	}
+	params["active_profile_id"], params["automatic"] = profile.ID, true
+	set := func(global, stories bool) {
+		t.Helper()
+		chatReceipts := false
+		if err := c.setPrivacy(privacyParams{Incognito: &global, StoryIncognito: &stories, SuppressReadReceipts: &chatReceipts}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range []struct{ global, stories bool }{{true, false}, {false, true}} {
+		set(mode.global, mode.stories)
+		if got := receipt(); got != networks.WhatsAppReceiptWithheld || sends != 0 {
+			t.Fatalf("private automatic request reached WhatsApp: outcome=%q writes=%d", got, sends)
+		}
+		set(false, false)
+		beforePermit = func() { set(mode.global, mode.stories) }
+		if got := receipt(); got != networks.WhatsAppReceiptWithheld || sends != 0 {
+			t.Fatalf("enabling Incognito during preflight sent a receipt: outcome=%q writes=%d", got, sends)
+		}
+		beforePermit = nil
+	}
+	set(false, false)
+	beforePermit = func() {
+		if err := c.Store.SetPref(ctx, "", "profile.active", store.GlobalProfile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := receipt(); got != networks.WhatsAppReceiptWithheld || sends != 0 {
+		t.Fatalf("profile switched during preflight but still sent: outcome=%q writes=%d", got, sends)
+	}
+	beforePermit = nil
+	if err := c.Store.SetPref(ctx, "", "profile.active", profile.ID); err != nil {
+		t.Fatal(err)
+	}
+	outcome = networks.WhatsAppReceiptUnconfirmed
+	if got := receipt(); got != networks.WhatsAppReceiptUnconfirmed || sends != 1 {
+		t.Fatalf("normal reopen of an already-local view did not attempt exactly once: outcome=%q writes=%d", got, sends)
+	}
+	if got := receipt(); got != "already_requested" || sends != 1 {
+		t.Fatalf("normal reopen repeated an uncertain dispatch: outcome=%q writes=%d", got, sends)
+	}
+	set(true, false)
+	delete(params, "automatic")
+	if got := receipt(); got != "already_requested" || sends != 1 {
+		t.Fatalf("manual action repeated an uncertain dispatch: outcome=%q writes=%d", got, sends)
 	}
 }

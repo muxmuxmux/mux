@@ -22,6 +22,45 @@ func incognitoFixture(t *testing.T, c *Core, account, native string) int64 {
 	return conv
 }
 
+func TestStoryIncognitoPersistsAndDefaultsOff(t *testing.T) {
+	c, _ := newBareCore(t)
+	if c.privacyView()["story_incognito"] != false {
+		t.Fatal("story Incognito should be off by default")
+	}
+	call(t, c, "settings.set_privacy", map[string]any{"story_incognito": true})
+	copy := &Core{cfg: c.cfg}
+	if err := copy.loadSettings(); err != nil || !copy.settings.StoryIncognito || copy.settings.Incognito {
+		t.Fatalf("story Incognito did not persist independently: %v", err)
+	}
+	call(t, c, "settings.set_privacy", map[string]any{"story_incognito": false})
+	copy.settings.StoryIncognito = false
+	if err := copy.loadSettings(); err != nil || copy.settings.StoryIncognito {
+		t.Fatalf("clearing story Incognito did not persist: %v", err)
+	}
+}
+
+func TestStoryReceiptPolicyFailsClosedWithoutSavedPrivacy(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.mu.Lock()
+	c.storyPrivacyUnknown = true
+	allowed := c.storyReceiptAllowedLocked(true)
+	c.mu.Unlock()
+	if allowed {
+		t.Fatal("unreadable settings allowed a receipt")
+	}
+	call(t, c, "settings.set_privacy", map[string]any{"incognito": true, "story_incognito": true})
+	if err := os.Mkdir(c.settingsPath()+".tmp", 0700); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	if err := c.setPrivacy(privacyParams{Incognito: &off, StoryIncognito: &off}); err == nil {
+		t.Fatal("fixture save unexpectedly succeeded")
+	}
+	if got := c.privacyView(); got["incognito"] != true || got["story_incognito"] != true {
+		t.Fatal("a failed save cleared the active privacy policy")
+	}
+}
+
 func receiptFixtureItem(t *testing.T, c *Core, conv int64, account, native string, ts int64, mode string) *store.Item {
 	t.Helper()
 	item := &store.Item{AccountID: account, ConversationID: conv, Kind: "message", NativeID: native, TS: ts, Summary: "Fixture"}

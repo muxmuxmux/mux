@@ -50,7 +50,10 @@ data class Privacy(
     val otpCodes: Boolean = true,
     val otpAutoCopy: Boolean = false,
     val keepDeletedMessages: Boolean = true,
-)
+    val storyIncognito: Boolean = false,
+) {
+    val storiesPrivate: Boolean get() = incognito || storyIncognito
+}
 
 internal fun privacyOf(o: JsonObject?): Privacy {
     fun str(k: String) = (o?.get(k) as? JsonPrimitive)?.content
@@ -63,6 +66,7 @@ internal fun privacyOf(o: JsonObject?): Privacy {
         otpCodes = str("otp_codes") != "false",
         otpAutoCopy = str("otp_auto_copy") == "true",
         keepDeletedMessages = str("keep_deleted_messages") != "false",
+        storyIncognito = str("story_incognito") == "true",
     )
 }
 
@@ -81,6 +85,7 @@ suspend fun Api.setPrivacy(
     suppressReadReceipts: Boolean? = null, suppressTypingIndicators: Boolean? = null, banner: Boolean? = null,
     linkPreviews: Boolean? = null, otpCodes: Boolean? = null, otpAutoCopy: Boolean? = null,
     keepDeletedMessages: Boolean? = null,
+    storyIncognito: Boolean? = null,
 ): Privacy = privacyOf(client.call("settings.set_privacy", buildJsonObject {
     incognito?.let { put("incognito", it) }
     suppressReadReceipts?.let { put("suppress_read_receipts", it) }
@@ -90,6 +95,7 @@ suspend fun Api.setPrivacy(
     otpCodes?.let { put("otp_codes", it) }
     otpAutoCopy?.let { put("otp_auto_copy", it) }
     keepDeletedMessages?.let { put("keep_deleted_messages", it) }
+    storyIncognito?.let { put("story_incognito", it) }
 }) as? JsonObject)
 
 /** Opening always marks read locally; Core applies the conversation's receipt policy. */
@@ -225,6 +231,8 @@ fun IncognitoSettingsScreen(api: Api, onBack: () -> Unit) {
                 p.suppressTypingIndicators) { want -> save { api.setPrivacy(suppressTypingIndicators = want) } }
             SettingsSwitchRow("Show “Send receipts now” bar", "Send receipts manually from the chat",
                 p.banner) { want -> save { api.setPrivacy(banner = want) } }
+            SettingsSwitchRow("Always view stories in Incognito", "Send a story receipt only when you tap Mark seen",
+                p.storyIncognito) { want -> save { api.setPrivacy(storyIncognito = want) } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         }
     }

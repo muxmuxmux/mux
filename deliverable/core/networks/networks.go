@@ -52,6 +52,7 @@ type Settings struct {
 	ProfileAbout func(ProfileAboutEvent) `json:"-"`
 	// The Incognito inbox and its global settings (chat-networks.md "Incognito").
 	Incognito                bool  `json:"incognito,omitempty"`
+	StoryIncognito           bool  `json:"story_incognito,omitempty"`
 	SuppressReadReceipts     *bool `json:"suppress_read_receipts,omitempty"`
 	SuppressTypingIndicators *bool `json:"suppress_typing_indicators,omitempty"`
 	HideReceiptBanner        bool  `json:"hide_receipt_banner,omitempty"`

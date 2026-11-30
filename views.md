@@ -315,11 +315,13 @@ global switch is off. **Clear chat Incognito** removes that chat's own setting. 
 offers the same actions. For a merged row with several eligible native conversations, choose
 the exact conversation to change. Every chat stays in its usual place.
 
-Settings → Privacy & security → **Incognito** has three switches:
+Settings → Privacy & security → **Incognito** has these switches:
 
 - **Suppress read receipts:** keep read status local when opening an Incognito chat.
 - **Suppress typing indicators:** hide your typing from others in Incognito chats.
 - **Show “Send receipts now” bar:** put the receipt action above the composer when it applies.
+- **Always view stories in Incognito:** keep story views local even when global Incognito is off.
+  It is off by default. In story Incognito, **Mark seen** is available where the network supports it.
 
 Opening a chat clears its unread count on this device. When an outgoing message is successfully
 posted, supported receipts for earlier messages in that same conversation still go out. See
@@ -2591,8 +2593,8 @@ The groups, in order, and what each page holds:
   deliveries and flights**, the lookback, the services and their keys, and the scan state. The
   Tracking account's settings have a **Tracking settings** shortcut here.
 - **Privacy & security:**
-  - *Read receipts and typing:* **Incognito** opens the three settings for read receipts, typing
-    indicators and the receipt bar.
+  - *Read receipts and typing:* **Incognito** opens settings for read receipts, typing indicators,
+    the receipt bar and private story viewing.
   - The **Links** section (see [links.md](links.md#settings)): **Warn about suspicious links**, on
     by default; **Open links in**, the in-app browser by default or the browser app; **Check links
     with Google Safe Browsing**, off by default, with its key and privacy note; and **Unwrap

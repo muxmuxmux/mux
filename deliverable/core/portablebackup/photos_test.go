@@ -64,7 +64,7 @@ func TestPhotoSnapshotReadsWALAndDropsDeviceLocalState(t *testing.T) {
 		t.Fatalf("fixture didn't produce a WAL: %v", err)
 	}
 
-	if err = os.WriteFile(filepath.Join(live, "settings.json"), []byte(`{"telegram":{"api_hash":"synthetic-credential"},"device_name":"old-device","incognito":true,"receipt_mode":"never"}`), 0o600); err != nil {
+	if err = os.WriteFile(filepath.Join(live, "settings.json"), []byte(`{"telegram":{"api_hash":"synthetic-credential"},"device_name":"old-device","incognito":true,"story_incognito":true,"receipt_mode":"never"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	dir, m, err := stagePhotoSnapshot(t.Context(), dbName, blobs, t.TempDir())
@@ -83,7 +83,7 @@ func TestPhotoSnapshotReadsWALAndDropsDeviceLocalState(t *testing.T) {
 		t.Fatalf("want database, preferences and referenced crop, got %d entries", len(m.Files))
 	}
 	prefs, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-	if err != nil || string(prefs) != `{"incognito":true,"receipt_mode":"never"}` {
+	if err != nil || string(prefs) != `{"incognito":true,"story_incognito":true,"receipt_mode":"never"}` {
 		t.Fatalf("settings did not project to the allowed fields: %v", err)
 	}
 	staged, err := sql.Open("sqlite3", sqliteURI(filepath.Join(dir, "most.db"), url.Values{"mode": {"ro"}}))

@@ -147,9 +147,12 @@ actual fun loadPdfFirstPage(path: String, maxSize: Int): ImageBitmap? = null
 @Composable internal actual fun VideoPlayer(
     path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)?, photoPlayback: PhotoVideoPlayback?,
     waitForFirstFrame: Boolean,
+    onPresented: (() -> Unit)?,
 ) {
     if (waitForFirstFrame) androidx.compose.runtime.LaunchedEffect(path) { onPlayback?.invoke(true) }
-    androidx.compose.material3.TextButton(onClick = { openFile(path) }, modifier = modifier) { Text("Open video") }
+    androidx.compose.material3.TextButton(onClick = {
+        if (openFile(path) == null) onPresented?.invoke()
+    }, modifier = modifier) { Text("Open video") }
 }
 
 @Composable internal actual fun rememberEmailAttachmentFiles(api: Api): EmailAttachmentFiles = remember(api) {

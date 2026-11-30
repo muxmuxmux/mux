@@ -15,6 +15,7 @@ const maxSettingsBytes = 64 << 10
 // require fresh setup on the target device.
 type portableSettings struct {
 	Incognito                bool   `json:"incognito,omitempty"`
+	StoryIncognito           bool   `json:"story_incognito,omitempty"`
 	SuppressReadReceipts     *bool  `json:"suppress_read_receipts,omitempty"`
 	SuppressTypingIndicators *bool  `json:"suppress_typing_indicators,omitempty"`
 	ReceiptMode              string `json:"receipt_mode,omitempty"`

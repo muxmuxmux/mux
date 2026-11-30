@@ -225,8 +225,8 @@ func init() { Graph.WhatsAppMarkStatusSeen = whatsAppMarkStatusSeen }
 // whatsAppMarkStatusSeen sends the read receipt of exactly one status (graph.md "Stories and
 // statuses"): the connector's own Matrix receipt would mark every status in its time window, so
 // the login's whatsmeow client is asked for just this one, as the WhatsApp app does when the user
-// views it. Only the user's Mark seen tap calls it.
-func whatsAppMarkStatusSeen(ctx context.Context, login *bridgev2.UserLogin, msgID networkid.MessageID) WhatsAppStoryReceipt {
+// views it. The caller's permit applies the current story-viewing policy before dispatch.
+func whatsAppMarkStatusSeen(ctx context.Context, login *bridgev2.UserLogin, msgID networkid.MessageID, permit StoryReceiptPermit) WhatsAppStoryReceipt {
 	if login == nil {
 		return WhatsAppReceiptDisconnected
 	}
@@ -234,7 +234,7 @@ func whatsAppMarkStatusSeen(ctx context.Context, login *bridgev2.UserLogin, msgI
 	if !ok || wc == nil || wc.Client == nil {
 		return WhatsAppReceiptDisconnected
 	}
-	return sendWhatsAppStatusReceipt(ctx, wc.Client, wc.IsOwnJID, msgID)
+	return sendWhatsAppStatusReceipt(ctx, wc.Client, wc.IsOwnJID, msgID, permit)
 }
 
 type whatsAppStatusReceiptClient interface {
@@ -245,7 +245,7 @@ type whatsAppStatusReceiptClient interface {
 }
 
 func sendWhatsAppStatusReceipt(ctx context.Context, client whatsAppStatusReceiptClient, isOwnJID func(types.JID) bool,
-	msgID networkid.MessageID,
+	msgID networkid.MessageID, permit StoryReceiptPermit,
 ) WhatsAppStoryReceipt {
 	parsed, err := waid.ParseMessageID(msgID)
 	if err != nil || parsed.ID == "" || parsed.Chat != types.StatusBroadcastJID || parsed.Sender.User == "" ||
@@ -271,6 +271,9 @@ func sendWhatsAppStatusReceipt(ctx context.Context, client whatsAppStatusReceipt
 		kind, result = types.ReceiptTypeRead, WhatsAppReceiptSubmitted
 	default:
 		return WhatsAppReceiptPrivacyUnknown
+	}
+	if !permit() {
+		return WhatsAppReceiptWithheld
 	}
 	// If a write errors, the caller can't know how much was sent. Never retry it automatically.
 	if err := client.MarkRead(ctx, []types.MessageID{parsed.ID}, time.Now(), parsed.Chat, parsed.Sender, kind); err != nil {
