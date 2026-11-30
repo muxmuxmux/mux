@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-active-hub-stories",
+  "buildId": "android-20261130-whatsapp-status-mark-seen",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -600,6 +600,11 @@
     {
       "id": "hub-active-stories-after-pins",
       "description": "Active Hub stories and Status posts stay after pins, newest first, even after viewing",
+      "destination": "inbox"
+    },
+    {
+      "id": "whatsapp-status-mark-seen",
+      "description": "The WhatsApp Status viewer reports the result of Mark seen",
       "destination": "inbox"
     }
   ]
