@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-whatsapp-status-mark-seen",
+  "buildId": "android-20261130-story-seen-privacy",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -606,6 +606,11 @@
       "id": "whatsapp-status-mark-seen",
       "description": "The WhatsApp Status viewer reports the result of Mark seen",
       "destination": "inbox"
+    },
+    {
+      "id": "story-seen-privacy-setting",
+      "description": "Stories mark seen automatically in normal mode and can always open in Incognito from Privacy & security",
+      "destination": "settings"
     }
   ]
 }
