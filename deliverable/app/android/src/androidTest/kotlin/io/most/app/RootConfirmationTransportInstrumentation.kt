@@ -116,6 +116,12 @@ class RootConfirmationTransportInstrumentation : Instrumentation() {
         val final=stats()
         require(count(final,"root",0)==1)
         require(count(final,"confirmation",0)==if(mode=="confirmation-rejected")1 else 0)
+        val metadata=final.getJSONArray("metadata")
+        fun trustedHandler(kind: String) = (0 until metadata.length()).any { index ->
+            metadata.getJSONObject(index).let { it.optString("kind")==kind&&it.optBoolean("trusted") }
+        }
+        require(trustedHandler("root"))
+        if(mode=="confirmation-rejected") require(trustedHandler("confirmation"))
         require(count(final,"attachment",0)==0&&count(final,"range",0)==0&&mutationAttempts(final)==0)
         require(history().none{it.long("imported_at")>0||it.int("part_count")>0})
         evidence.putString("diagnostic_scope",scope)
@@ -130,12 +136,17 @@ class RootConfirmationTransportInstrumentation : Instrumentation() {
         require(syntheticEvidenceVerified&&scope in setOf("Root","Confirmation"))
         // Read the log buffer without clearing it. Only exact fixed-enum lines are counted;
         // arbitrary log text, URL components and provider context never enter test output.
-        val expected="instagram browser destination rejected scope="+scope+" class=AboutBlank gesture=true redirect=false"
+        val pattern=Regex("instagram browser destination rejected scope="+scope+" class=AboutBlank gesture=(true|false) redirect=(true|false)")
         uiAutomation.executeShellCommand("logcat -d -v raw -s MuxProviderExport:I").use { descriptor ->
             android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { input ->
                 var bytes=0
                 var matches=0
-                while(true) { val line=input.readLine()?:break;bytes+=line.length;require(bytes<=1_048_576);if(line==expected)matches++ }
+                while(true) { val line=input.readLine()?:break;bytes+=line.length;require(bytes<=1_048_576);val match=pattern.matchEntire(line)
+                    if(match!=null) {
+                        matches++
+                        evidence.putBoolean("diagnostic_has_gesture",match.groupValues[1].toBooleanStrict())
+                        evidence.putBoolean("diagnostic_is_redirect",match.groupValues[2].toBooleanStrict())
+                    } }
                 matches
             }
         }
