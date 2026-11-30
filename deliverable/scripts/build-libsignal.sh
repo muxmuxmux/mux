@@ -70,10 +70,36 @@ android_libcxx() {
 build_target() {
   target=$1
   dest=$OUT/$target/libsignal_ffi.a
+  cached=
+  case "$target" in
+    *-apple-darwin)
+      if [ -n "${MUX_MACOS_LIBSIGNAL_CACHE:-}" ]; then
+        cached="$MUX_MACOS_LIBSIGNAL_CACHE/$LIBSIGNAL_COMMIT/$RUST_TOOLCHAIN/$target/libsignal_ffi.a"
+      fi
+      ;;
+  esac
+  if [ ! -f "$dest" ] && [ -n "$cached" ] && [ -f "$cached" ]; then
+    mkdir -p "$OUT/$target"
+    cp "$cached" "$dest"
+    echo "$LIBSIGNAL_VERSION" > "$OUT/$target/VERSION"
+  fi
   if [ -f "$dest" ] && [ "$(cat "$OUT/$target/VERSION" 2>/dev/null)" = "$LIBSIGNAL_VERSION" ]; then
     echo "libsignal-ffi $LIBSIGNAL_VERSION $target: cached $dest"
-    return 0
+  else
+    compile_target "$target" "$dest"
   fi
+  if [ -n "$cached" ] && [ ! -f "$cached" ]; then
+    mkdir -p "$(dirname "$cached")"
+    pending=$(mktemp "$cached.XXXXXX")
+    cp "$dest" "$pending"
+    mv "$pending" "$cached"
+  fi
+}
+
+compile_target() {
+  target=$1
+  dest=$2
+  fetch_source
   rustup toolchain list | grep -q "^$RUST_TOOLCHAIN" || rustup toolchain install --profile minimal "$RUST_TOOLCHAIN"
   rustup target add --toolchain "$RUST_TOOLCHAIN" "$target"
   echo "libsignal-ffi $LIBSIGNAL_VERSION $target: building (several minutes)"
@@ -130,7 +156,6 @@ host_target() {
 }
 
 [ $# -gt 0 ] || set -- android host
-fetch_source
 for t in "$@"; do
   case "$t" in
     android) build_target aarch64-linux-android; android_libcxx ;;

@@ -26,6 +26,8 @@ type Contact struct {
 	Emails []string `json:"emails"`
 	// Photo is the contact's thumbnail (JPEG or PNG bytes); empty when it has none.
 	Photo []byte `json:"photo,omitempty"`
+	// The Mac host may omit a thumbnail when its independent photo budget is exhausted.
+	PhotoOmitted bool `json:"photo_omitted,omitempty"`
 	// Addresses are the contact's postal addresses. Here they only hint the country of numbers
 	// written without one; they are not stored on the card (Graph reads them separately).
 	Addresses []Address                  `json:"addresses,omitempty"`
@@ -72,7 +74,7 @@ type Result struct {
 // Phone numbers without a country code are read in region (the SIM's or locale's country).
 func Sync(ctx context.Context, o Options, region string, contacts []Contact) (*Result, error) {
 	st := o.Store
-	acc := &store.Account{ID: AccountID(o.Network), Kind: "contacts", Network: o.Network, RemoteName: "Phone contacts"}
+	acc := &store.Account{ID: AccountID(o.Network), Kind: "contacts", Network: o.Network, RemoteName: sourceName(o.Network)}
 	if err := st.UpsertAccount(ctx, acc); err != nil {
 		return nil, err
 	}
@@ -130,7 +132,7 @@ const (
 
 // SetState records a state the platform reports: access turned off, or a failed sync.
 func SetState(ctx context.Context, st *store.Store, network, state, msg string) error {
-	acc := &store.Account{ID: AccountID(network), Kind: "contacts", Network: network, RemoteName: "Phone contacts"}
+	acc := &store.Account{ID: AccountID(network), Kind: "contacts", Network: network, RemoteName: sourceName(network)}
 	if err := st.UpsertAccount(ctx, acc); err != nil {
 		return err
 	}
@@ -330,6 +332,9 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 		changed = true
 	}
 	avatar := ""
+	if o.Network == "maccontacts" && c.PhotoOmitted {
+		avatar = cur.Avatar
+	}
 	if len(c.Photo) > 0 && o.Blobs != nil && o.AvatarURI != nil {
 		hash, err := o.Blobs.Put(c.Photo)
 		if err != nil {
@@ -344,4 +349,11 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 		changed = true
 	}
 	return changed, nil
+}
+
+func sourceName(network string) string {
+	if network == "maccontacts" {
+		return "On this Mac"
+	}
+	return "Phone contacts"
 }

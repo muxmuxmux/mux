@@ -27,7 +27,7 @@ const MaxMosaicSenders = 4
 func (s *Store) EmailThreadSenders(ctx context.Context) (map[int64][]MosaicSender, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT it.conversation_id, COALESCE(p.id, -i.id), COALESCE(NULLIF(p.display_name, ''), NULLIF(i.display_name, ''), i.native_id),
-			COALESCE(NULLIF(p.avatar, ''), i.avatar, ''), MAX(it.ts)
+			COALESCE(NULLIF(`+emailSenderAvatarSQL+`, ''), i.avatar, ''), MAX(it.ts)
 		FROM most_conversation c
 		JOIN most_item it ON it.conversation_id = c.id
 		JOIN most_identity i ON i.id = it.sender_identity_id

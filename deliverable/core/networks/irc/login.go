@@ -50,7 +50,7 @@ const (
 const (
 	OptTLS       = "TLS (private)"
 	OptPlain     = "Plain text (not private)"
-	OptStayOpen  = "While most is open"
+	OptStayOpen  = "While mux is open"
 	OptStayAll   = "Always (uses more battery)"
 	OptSASL      = "SASL password"
 	OptSASLCert  = "SASL client certificate"
@@ -123,7 +123,7 @@ func (il *ircLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	nick := field(bridgev2.LoginInputFieldTypeUsername, FieldNick, "Nick", "The name others see")
 	nick.Pattern = nickPattern
 	password := optional(field(bridgev2.LoginInputFieldTypePassword, FieldPassword, "Password", "Your NickServ or server password"))
-	channels := optional(field(bridgev2.LoginInputFieldTypeUsername, FieldChannels, "Channels", "Channels to join, separated by commas, such as #libera, #most"))
+	channels := optional(field(bridgev2.LoginInputFieldTypeUsername, FieldChannels, "Channels", "Channels to join, separated by commas, such as #libera, #mux"))
 	account := optional(field(bridgev2.LoginInputFieldTypeUsername, FieldAccount, "Account name", "Your services account, if it isn't your nick"))
 	stay := choice(FieldStay, "Stay connected", "IRC needs a live connection; a bouncer keeps history while it's closed", OptStayOpen, OptStayOpen, OptStayAll)
 	host := field(bridgev2.LoginInputFieldTypeDomain, FieldHost, "Server", "Host name, such as irc.example.org")

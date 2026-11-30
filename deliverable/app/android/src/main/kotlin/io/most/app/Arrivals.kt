@@ -104,7 +104,7 @@ object Arrivals {
         try {
             c.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (e: SecurityException) {
-            ArrivalsHook.note.value = "Android did not let most keep access to that folder. Pick the Quick Share folder inside Download."
+            ArrivalsHook.note.value = "Android did not let mux keep access to that folder. Pick the Quick Share folder inside Download."
             return
         }
         val old = prefs(c).getString(PREF_TREE, null)?.let(Uri::parse)

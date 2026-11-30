@@ -15,25 +15,27 @@ type Thread struct {
 	// GroupID is the anchor conversation of a merged group thread (views.md "Merged groups").
 	GroupID int64 `json:"group_id,omitempty"`
 	// ConversationID is the thread's most recently active conversation.
-	ConversationID   int64          `json:"conversation_id"`
-	ConversationKind string         `json:"conversation_kind"`
-	ConversationIDs  []int64        `json:"conversation_ids"`
-	Title            string         `json:"title"`
-	Avatar           string         `json:"avatar,omitempty"`
-	AvatarMembers    []AvatarMember `json:"avatar_members,omitempty"`
-	Networks         []string       `json:"networks"`
-	AccountIDs       []string       `json:"account_ids"`
-	LastActivityTS   int64          `json:"last_activity_ts"`
-	UnreadCount      int            `json:"unread_count"`
-	Muted            bool           `json:"muted"`
-	Preview          string         `json:"preview"`
-	PreviewFromMe    bool           `json:"preview_from_me"`
-	PreviewSender    string         `json:"preview_sender,omitempty"`
-	PreviewNetwork   string         `json:"preview_network,omitempty"`
-	Pinned           bool           `json:"pinned"`
-	PinPosition      int            `json:"pin_position,omitempty"`
+	ConversationID           int64          `json:"conversation_id"`
+	ConversationKind         string         `json:"conversation_kind"`
+	ConversationIDs          []int64        `json:"conversation_ids"`
+	IncognitoOptionIDs       []int64        `json:"incognito_option_ids,omitempty"`
+	IncognitoConversationIDs []int64        `json:"incognito_conversation_ids,omitempty"`
+	Title                    string         `json:"title"`
+	Avatar                   string         `json:"avatar,omitempty"`
+	AvatarMembers            []AvatarMember `json:"avatar_members,omitempty"`
+	Networks                 []string       `json:"networks"`
+	AccountIDs               []string       `json:"account_ids"`
+	LastActivityTS           int64          `json:"last_activity_ts"`
+	UnreadCount              int            `json:"unread_count"`
+	Muted                    bool           `json:"muted"`
+	Preview                  string         `json:"preview"`
+	PreviewFromMe            bool           `json:"preview_from_me"`
+	PreviewSender            string         `json:"preview_sender,omitempty"`
+	PreviewNetwork           string         `json:"preview_network,omitempty"`
+	Pinned                   bool           `json:"pinned"`
+	PinPosition              int            `json:"pin_position,omitempty"`
 
-	// SearchAliases are the member chat titles used by unrestricted Hub search before ranking.
+	// SearchAliases are the titles of visible member chats used by Hub search before ranking.
 	SearchAliases []string `json:"-"`
 
 	// RecentNetworks are Networks ordered by each network's latest activity, most recent first
@@ -95,7 +97,7 @@ type HubFilter struct {
 	TrackingTypes []string `json:"tracking_types,omitempty"`
 	Limit         int      `json:"limit,omitempty"`
 
-	// SearchTitles includes member chat aliases of person threads for unrestricted Hub search.
+	// SearchTitles includes visible member chat titles for search.
 	SearchTitles bool `json:"-"`
 
 	// Mute beyond the chats' own flag (views.md "Hub list"), filled by the API: muted accounts
@@ -245,6 +247,10 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		convs = kept
 	}
+	incognito, err := s.Prefs(ctx, incognitoScope)
+	if err != nil {
+		return nil, err
+	}
 	persons, err := s.personInfos(ctx)
 	if err != nil {
 		return nil, err
@@ -260,9 +266,11 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	}
 
 	byID := map[string]*Thread{}
-	groupConvs := map[string][]*Conversation{}
+	photoConvs := map[string][]*Conversation{}
 	var order []*Thread
 	for _, c := range convs {
+		eligible := IncognitoEligible(c)
+		marked := eligible && incognito[incognitoKey(c)] == "1"
 		tid := ThreadIDOf(c)
 		t := byID[tid]
 		if t == nil {
@@ -301,7 +309,14 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			order = append(order, t)
 		}
 		t.ConversationIDs = append(t.ConversationIDs, c.ID)
-		if f.SearchTitles && t.PersonID != nil && c.Kind == "dm" && c.Title != "" && c.Title != t.Title && !containsStr(t.SearchAliases, c.Title) {
+		if eligible {
+			t.IncognitoOptionIDs = append(t.IncognitoOptionIDs, c.ID)
+		}
+		if marked {
+			t.IncognitoConversationIDs = append(t.IncognitoConversationIDs, c.ID)
+		}
+		usesTitleAlias := (t.PersonID != nil && c.Kind == "dm") || (t.Kind == "group" && c.Kind == "group")
+		if f.SearchTitles && usesTitleAlias && !c.NeedsMessengerGroupTitle() && c.Title != "" && c.Title != t.Title && !containsStr(t.SearchAliases, c.Title) {
 			t.SearchAliases = append(t.SearchAliases, c.Title)
 		}
 		t.UnreadCount += c.UnreadCount
@@ -324,14 +339,17 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if t.Avatar == "" && c.Avatar != "" {
 			t.Avatar = c.Avatar
 		}
-		if t.Kind == "group" {
-			groupConvs[tid] = append(groupConvs[tid], c)
+		if t.Kind == "group" || (c.Kind == "thread" && c.Network == GitHubNetwork) {
+			photoConvs[tid] = append(photoConvs[tid], c)
 		}
 	}
-	if err = s.applyGroupPhotos(ctx, byID, groupConvs); err != nil {
+	if err = s.applyThreadPhotos(ctx, byID, photoConvs); err != nil {
 		return nil, err
 	}
-	if len(groupConvs) > 0 {
+	if len(photoConvs) > 0 {
+		if err = s.fillMessengerThreadTitles(ctx, order, photoConvs); err != nil {
+			return nil, err
+		}
 		if err = s.applyGroupNames(ctx, byID, f.SearchTitles); err != nil {
 			return nil, err
 		}
@@ -393,18 +411,19 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if err = s.applyGroupAvatarMembers(ctx, out); err != nil {
 		return nil, err
 	}
-	var emailIDs []int64
+	var participantThreadIDs []int64
 	for _, thread := range out {
-		if thread.PersonID == nil && thread.ConversationKind == "email_thread" {
-			emailIDs = append(emailIDs, thread.ConversationID)
+		if thread.PersonID == nil && (thread.ConversationKind == "email_thread" ||
+			thread.ConversationKind == "thread" && containsStr(thread.Networks, GitHubNetwork)) {
+			participantThreadIDs = append(participantThreadIDs, thread.ConversationID)
 		}
 	}
-	emailMembers, err := s.EmailAvatarMembers(ctx, emailIDs, f.ProfileID)
+	threadMembers, err := s.ThreadAvatarMembers(ctx, participantThreadIDs, f.ProfileID)
 	if err != nil {
 		return nil, err
 	}
 	for _, thread := range out {
-		if members := emailMembers[thread.ConversationID]; len(members) > 0 {
+		if members := threadMembers[thread.ConversationID]; len(members) > 0 {
 			thread.AvatarMembers = members
 		}
 	}
@@ -622,6 +641,7 @@ func (s *Store) GroupSuggestionRooms(ctx context.Context) ([]*Conversation, erro
 			&c.LastActivityTS, &c.Archived, &c.ThreadGroupID, &c.Request); err != nil {
 			return nil, err
 		}
+		c.markMessengerTitle(c.Title)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -664,8 +684,8 @@ func (s *Store) accountNetworks(ctx context.Context) (map[string]string, error) 
 	return out, rows.Err()
 }
 
-// applyGroupPhotos sets each group thread's chosen photo (data-model.md "Chosen photo").
-func (s *Store) applyGroupPhotos(ctx context.Context, threads map[string]*Thread, convs map[string][]*Conversation) error {
+// applyThreadPhotos sets each eligible thread's chosen photo (data-model.md "Chosen photo").
+func (s *Store) applyThreadPhotos(ctx context.Context, threads map[string]*Thread, convs map[string][]*Conversation) error {
 	if len(convs) == 0 {
 		return nil
 	}

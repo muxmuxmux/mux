@@ -7,7 +7,8 @@ import kotlin.test.assertTrue
 
 class ProfileLayoutTest {
     private val everything = ProfileContent(
-        recent = 3, identityRows = 2, reachable = 1, graphOn = true, aboutFacts = 4, places = 2,
+        identityRows = 2, reachable = 1, graphOn = true, aboutFacts = 4, places = 2,
+        contactFields = setOf(ProfileSection.Contact, ProfileSection.Work),
         googlePhotos = true,
     )
 
@@ -36,8 +37,8 @@ class ProfileLayoutTest {
     @Test
     fun sectionsComeInTheirFixedOrder() {
         assertEquals(
-            listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Details, ProfileSection.Channels,
-                ProfileSection.Photos, ProfileSection.Places, ProfileSection.Recent),
+            listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Contact, ProfileSection.Work,
+                ProfileSection.Places, ProfileSection.Photos, ProfileSection.Channels),
             profileSections(everything),
         )
     }
@@ -45,8 +46,8 @@ class ProfileLayoutTest {
     @Test
     fun emptySectionsAreLeftOut() {
         assertEquals(emptyList(), profileSections(ProfileContent()))
-        assertEquals(listOf(ProfileSection.Details, ProfileSection.Channels, ProfileSection.Recent),
-            profileSections(ProfileContent(recent = 1, identityRows = 1)))
+        assertEquals(listOf(ProfileSection.About, ProfileSection.Channels),
+            profileSections(ProfileContent(identityRows = 1)))
         assertEquals(listOf(ProfileSection.Channels), profileSections(ProfileContent(reachable = 1)))
         assertFalse(ProfileSection.Connections in profileSections(everything.copy(graphOn = false)))
         assertFalse(ProfileSection.Places in profileSections(everything.copy(places = 0)))
@@ -60,7 +61,8 @@ class ProfileLayoutTest {
         assertTrue(ProfileSection.About in shown)
         assertFalse(ProfileSection.Photos in shown)
         assertFalse(ProfileSection.Connections in shown)
-        assertFalse(ProfileSection.About in profileSections(self.copy(aboutFacts = 0)))
+        assertTrue(ProfileSection.About in profileSections(self.copy(aboutFacts = 0)))
+        assertFalse(ProfileSection.About in profileSections(self.copy(aboutFacts = 0, identityRows = 0)))
     }
 
     @Test
@@ -74,7 +76,7 @@ class ProfileLayoutTest {
         assertEquals(
             listOf(
                 listOf(ProfileAction.Pin, ProfileAction.AllActivity),
-                listOf(ProfileAction.Rename, ProfileAction.ChoosePhoto, ProfileAction.Merge),
+                listOf(ProfileAction.ChooseName, ProfileAction.ChoosePhoto, ProfileAction.Merge),
                 listOf(ProfileAction.Mute, ProfileAction.Snooze, ProfileAction.Archive),
                 listOf(ProfileAction.Labels),
                 listOf(ProfileAction.ThisIsMe),
@@ -109,7 +111,7 @@ class ProfileLayoutTest {
     @Test
     fun theUsersOwnProfileHasNoThreadActions() {
         assertEquals(
-            listOf(listOf(ProfileAction.AllActivity), listOf(ProfileAction.Rename, ProfileAction.ChoosePhoto), listOf(ProfileAction.Copy)),
+            listOf(listOf(ProfileAction.AllActivity), listOf(ProfileAction.ChooseName, ProfileAction.ChoosePhoto), listOf(ProfileAction.Copy)),
             profileMenu(ProfileMenuState(isSelf = true, hasThread = false, chats = 2, identityRows = 1)),
         )
     }
@@ -117,7 +119,7 @@ class ProfileLayoutTest {
     @Test
     fun ownProfileWithSeveralIdentitiesRetainsTheEditor() {
         val menu = profileMenu(ProfileMenuState(isSelf = true, hasThread = false, identityRows = 2))
-        assertEquals(listOf(ProfileAction.Rename, ProfileAction.ChoosePhoto, ProfileAction.Merge), menu[1])
+        assertEquals(listOf(ProfileAction.ChooseName, ProfileAction.ChoosePhoto, ProfileAction.Merge), menu[1])
     }
 
     @Test
@@ -170,10 +172,4 @@ class ProfileLayoutTest {
         assertEquals("Alice\n+16135550101\nalice@example.com", profileCopyText("Alice", rows))
     }
 
-    @Test
-    fun recentLineMarksTheUsersOwn() {
-        assertEquals("You: See you at 6", recentLine(Item(1, fromMe = true, summary = "See you at 6\nBring the map")))
-        assertEquals("Lunch?", recentLine(Item(2, summary = "Lunch?")))
-        assertEquals("Call", recentLine(Item(3, kind = "call")))
-    }
 }

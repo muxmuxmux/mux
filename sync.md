@@ -24,6 +24,6 @@ the device that learned it.
 In the MVP, user-curated state does not sync. Auto-merges are deterministic from the same contacts,
 so both devices mostly agree without it.
 
-At P2, `most` syncs these op logs as encrypted, append-only files through any blob store: iCloud
+At P2, `mux` syncs these op logs as encrypted, append-only files through any blob store: iCloud
 Drive, a Google Drive app folder, or a self-hosted WebDAV server. Conflicts resolve last-writer-wins
 per key.

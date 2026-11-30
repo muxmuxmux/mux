@@ -1,46 +1,24 @@
 package io.most.shared
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -48,8 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -162,8 +138,21 @@ suspend fun Api.setCalendarOn(id: String, on: Boolean): CalendarSettings =
 suspend fun Api.setCalendarNotify(id: String, on: Boolean): CalendarSettings =
     client.request("calendar.set_notify", buildJsonObject { put("id", id); put("on", on) })
 
-suspend fun Api.activitySources(itemId: Long): List<ActivitySource> =
-    client.request("calendar.sources", buildJsonObject { put("item_id", itemId) })
+internal suspend fun Api.activitySources(itemId: Long, profileId: String?): List<ActivitySource> =
+    client.request("calendar.sources", buildJsonObject {
+        put("item_id", itemId)
+        profileId?.let { put("profile_id", it) }
+    })
+
+internal suspend fun Api.calendarOccurrenceSources(
+    event: CalendarOccurrence, calendar: WorkspaceCalendar, profileId: String?,
+): List<ActivitySource> = client.request("calendar.sources", buildJsonObject {
+    put("account_id", calendar.accountId)
+    put("calendar_id", event.calendarId)
+    put("event_id", event.eventId)
+    put("start", event.start)
+    profileId?.let { put("profile_id", it) }
+})
 
 /** The Join button's label for a meeting service. */
 fun joinLabel(kind: String): String = when (kind) {
@@ -172,8 +161,6 @@ fun joinLabel(kind: String): String = when (kind) {
     "teams" -> "Join Teams"
     else -> "Join"
 }
-
-private fun EventPayload.calEvent(ts: Long) = CalEvent(title, if (start > 0) start else ts, maxOf(end, start), allDay, location, description)
 
 /** "#RRGGBB" as a colour, or null. */
 fun parseHexColor(hex: String): Color? {
@@ -188,22 +175,30 @@ internal fun rsvpLabel(status: String): String = when (status) {
     else -> "Not answered"
 }
 
-/**
- * The event card of an event item (calendar-meetings.md "Event card"): D's event card content with
- * the calendar's colour, the attendees and RSVP, Join, the activity's other sources and Open in
- * calendar.
- */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) -> Unit)? = null) {
-    val p = item.eventPayload()
-    if (p == null) {
+fun CalendarEventCard(item: Item) {
+    val payload = item.eventPayload()
+    if (payload == null) {
         Text(item.summary)
         return
     }
+    val zone = localZoneId()
+    val event = remember(payload, item.ts, zone) { payload.inboxOccurrence(item.ts, zone) }
+    val openEvent = LocalCalendarOpenEvent.current
     val open = rememberUrlOpener {}
-    val profile = LocalProfiles.current?.takeIf { it.loaded }?.activeProfile?.id
-    var details by remember(item.id, profile) { mutableStateOf(false) }
+    val canJoin = payload.joinUrl.isNotBlank() && !payload.cancelled && payload.end > MinuteClock.now
+    CalendarCompactEvent(
+        event, zone, payload.calendar, parseHexColor(payload.color) ?: MaterialTheme.colorScheme.primary,
+        onOpen = openEvent?.let { go -> { go(item.eventReference()) } },
+        meetingAction = if (canJoin) ({ open(payload.joinUrl) }) else null,
+        meetingLabel = joinLabel(payload.joinKind),
+    )
+}
+
+@Composable
+internal fun rememberCalendarEventAvatars(api: Api, item: Item, p: EventPayload): List<AvatarMember> {
+    val profiles = LocalProfiles.current
+    val profile = if (profiles == null || profiles.loaded) profiles?.scopeId ?: EverythingProfileId else null
     var avatars by remember(api, item.id, profile, p.organizer, p.attendees) { mutableStateOf<List<AvatarMember>?>(null) }
     val initials = remember(p.organizer, p.attendees) {
         calendarParticipants("", CalendarOccurrenceDetails(p.attendees, emptyList(), p.organizer))
@@ -224,57 +219,7 @@ fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) 
             }
         }
     }
-    val sources by produceState(emptyList<ActivitySource>(), item.id) {
-        value = try { api.activitySources(item.id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
-    }
-    val accent = parseHexColor(p.color) ?: MaterialTheme.colorScheme.primary
-    Row(Modifier.sizeIn(maxWidth = 340.dp).clip(RoundedCornerShape(14.dp))
-        .clickable(onClickLabel = "Open event details") { details = true }
-        .background(MaterialTheme.colorScheme.surfaceVariant)) {
-        Box(Modifier.width(4.dp).height(64.dp).background(accent))
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CalendarEventPicture(avatars ?: initials, api, size = 38)
-                Column(Modifier.weight(1f, fill = false)) {
-                    if (p.cancelled) {
-                        Text("Cancelled", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-                        Text(p.title, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.LineThrough, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis)
-                    } else {
-                        EventCardContent(p.calEvent(item.ts), showCalendarMark = false)
-                    }
-                }
-            }
-            if (p.calendar.isNotBlank()) {
-                Text(p.calendar, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (p.attendees.isNotEmpty()) {
-                val names = p.attendees.map { it.name.ifBlank { it.email } }
-                val shown = names.take(3).joinToString(", ") + if (names.size > 3) " +${names.size - 3}" else ""
-                Text("With $shown", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (!p.organizedByMe && !p.cancelled) {
-                Text("You: " + rsvpLabel(p.selfStatus), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                if (p.joinUrl.isNotBlank() && !p.cancelled && p.end > MinuteClock.now) {
-                    FilledTonalButton(onClick = { open(p.joinUrl) }) { Text(joinLabel(p.joinKind)) }
-                }
-                for (s in sources) {
-                    AssistChip(onClick = { onOpenConversation?.invoke(s.conversationId, s.title) },
-                        label = { Text(sourceLabel(s), maxLines = 1) },
-                        leadingIcon = { NetworkIcon(s.network, 14) })
-                }
-                CalendarHook.openEvent?.let { openEvent ->
-                    TextButton(onClick = { openEvent(p.eventId, p.start, p.end) }) { Text("Open in calendar") }
-                }
-            }
-        }
-    }
-    if (details) InboxCalendarDetails(api, item, p,
-        response = if (!p.organizedByMe && !p.cancelled) rsvpLabel(p.selfStatus) else null,
-        onDismiss = { details = false })
+    return avatars ?: initials
 }
 
 @Composable
@@ -293,7 +238,7 @@ internal fun CalendarEventPicture(members: List<AvatarMember>, api: Api, size: I
     }
 }
 
-private fun sourceLabel(s: ActivitySource): String = when (s.kind) {
+internal fun sourceLabel(s: ActivitySource): String = when (s.kind) {
     "email" -> "Invite · " + networkLabel(s.network)
     "event" -> "Event · " + networkLabel(s.network)
     else -> networkLabel(s.network)
@@ -359,7 +304,7 @@ fun CalendarAccountSection(api: Api, accountId: String) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Event reminders")
-            Text("Off by default: your calendar app already reminds. When on, most reminds at each event's alert time, " +
+            Text("Off by default: your calendar app already reminds. When on, mux reminds at each event's alert time, " +
                 "with Join. A calendar's Remind switch overrides this.", style = MaterialTheme.typography.bodySmall)
         }
         Switch(checked = s.reminders, onCheckedChange = { on -> act { api.setEventReminders(on) } })

@@ -14,6 +14,15 @@ import kotlin.test.assertTrue
 /** Android notification content: the avatar badge's look (apps.md) and the email layout (email.md "Notifications"). */
 class NotificationContentTest {
     @Test
+    fun emailMessagesPreservePlainSubjectAndOnlyShowTheNewestBody() {
+        val older = EmailNotificationLine("Example Retail", "Your order is confirmed", "The full confirmation")
+        val newest = EmailNotificationLine("Example Retail", "Your order has shipped", "The full shipment preview")
+        assertEquals("Your order is confirmed", older.messageText(showBody = false))
+        assertEquals("Your order has shipped\nThe full shipment preview", newest.messageText(showBody = true))
+        assertEquals("Your order has shipped", newest.copy(body = " ").messageText(showBody = true))
+    }
+
+    @Test
     fun badgeModeFollowsTheNetworkIconSetting() {
         assertEquals("mono", notificationBadgeMode(colourIcons = false, darkTheme = false))
         assertEquals("mono", notificationBadgeMode(colourIcons = false, darkTheme = true))

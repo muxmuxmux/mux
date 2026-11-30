@@ -1,7 +1,9 @@
 package io.most.shared
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -29,27 +31,47 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-private val detailKinds = linkedMapOf(
-    "phone" to "Phone", "email" to "Email", "postal" to "Address", "company" to "Company",
-    "title" to "Job title", "birthday" to "Birthday", "nickname" to "Nickname", "website" to "Website",
-    "note" to "Note", "custom" to "Custom field",
+internal val detailKinds = linkedMapOf(
+    "name" to "Name", "given_name" to "Given name", "middle_name" to "Middle name", "family_name" to "Family name",
+    "name_prefix" to "Name prefix", "name_suffix" to "Name suffix", "phonetic_given_name" to "Phonetic given name",
+    "phonetic_middle_name" to "Phonetic middle name", "phonetic_family_name" to "Phonetic family name",
+    "nickname" to "Nickname", "pronouns" to "Pronouns", "gender" to "Gender", "phone" to "Phone", "email" to "Email",
+    "username" to "Username", "im" to "Messaging handle", "website" to "Website", "profile_url" to "Profile link",
+    "company" to "Company", "title" to "Job title", "department" to "Department", "occupation" to "Occupation",
+    "workspace" to "Workspace", "office_location" to "Office location", "headline" to "Headline", "bio" to "Bio",
+    "status" to "Status", "postal" to "Address", "city" to "City", "timezone" to "Time zone", "language" to "Language",
+    "birthday" to "Birthday", "anniversary" to "Anniversary", "contact_event" to "Date", "event" to "Date",
+    "relationship" to "Relationship", "connection_since" to "Connected since", "follows_since" to "Follows you since",
+    "following_since" to "Following since", "note" to "Note", "custom" to "Custom field",
 )
 
+private val phoneWritableKinds = setOf("phone", "email", "postal", "company", "title", "birthday", "nickname", "website", "note")
+
+internal fun detailSection(kind: String): ProfileSection = when (kind) {
+    "phone", "email", "website" -> ProfileSection.Contact
+    "username", "im", "profile_url", "company", "title", "department", "occupation", "workspace", "office_location",
+    "connection_since", "following_since", "follows_since" -> ProfileSection.Work
+    "postal", "city", "timezone" -> ProfileSection.Places
+    else -> ProfileSection.About
+}
+
 @Serializable
-private data class DetailSource(
+internal data class DetailSource(
     val network: String, val identityId: Long, val value: String, val label: String = "", val detailId: String = "",
+    val account: String = "", val collection: String = "", val sourceId: String = "", val original: String = "",
+    val originalNetwork: String = "",
 )
 
 @Serializable
-private data class ContactField(val kind: String, val value: String, val sources: List<DetailSource>) {
+internal data class ContactField(val kind: String, val value: String, val sources: List<DetailSource>) {
     val title: String get() = if (kind == "custom") sources.firstOrNull()?.label.orEmpty() else detailKinds[kind].orEmpty()
 }
 
@@ -59,12 +81,12 @@ private data class DetailsPhoneCard(val key: String, val name: String, val ident
 @Serializable
 private data class ContactDetailsData(
     val rows: List<ContactField> = emptyList(), val phoneCards: List<DetailsPhoneCard> = emptyList(),
-    val canAddLocal: Boolean = false,
+    val canAddLocal: Boolean = false, val hasPhotos: Boolean = false, val combinedSourcesVisible: Boolean = false,
 )
 
 private data class ContactFieldDraft(
     val kind: String = "phone", val value: String = "", val label: String = "", val local: DetailSource? = null,
-    val phoneOriginal: DetailSource? = null,
+    val phoneOriginal: DetailSource? = null, val correction: DetailSource? = null,
 )
 
 private suspend fun Api.contactFields(personId: Long, profileId: String): ContactDetailsData =
@@ -76,6 +98,7 @@ private suspend fun Api.changeContactField(
     put("person_id", personId)
     put("profile_id", profileId)
     draft.local?.let { put("detail_id", it.detailId); put("identity_id", it.identityId) }
+    draft.correction?.let { put("source_id", it.sourceId); put("identity_id", it.identityId) }
     if (!remove) {
         put("kind", draft.kind)
         put("label", draft.label)
@@ -84,14 +107,113 @@ private suspend fun Api.changeContactField(
 })
 
 private fun detailNetworkName(network: String): String = when (network) {
-    "most" -> "Most"
+    "most" -> "From you"
     "androidcontacts" -> "Phone contacts"
     else -> networkLabel(network)
 }
 
+private fun detailSourceLabel(source: DetailSource): String = listOf(
+    detailNetworkName(source.network), source.account,
+    when {
+        source.collection.contains(".archive.") -> "Export"
+        source.collection.endsWith(".profile") || source.collection == "profile" -> "Profile"
+        else -> ""
+    }, source.label,
+).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+
+private fun DetailSource.explain(): ProfileSourceExplanation {
+    val icon = if (network == "most") ProfileSourceIcon.Local else ProfileSourceIcon.Network(network)
+    val method = when {
+        network == "most" && original.isNotBlank() -> "Corrected in mux"
+        network == "most" -> "Added in mux"
+        collection.contains(".archive.") -> "Read from the account export"
+        collection.endsWith(".profile") || collection == "profile" -> "Read from the network profile"
+        network == "androidcontacts" || network == "maccontacts" -> "Read from the linked contact card"
+        else -> "From the linked identity"
+    }
+    return ProfileSourceExplanation(icon, detailSourceLabel(this), method)
+}
+
+internal data class ContactDetailsView(
+    val fields: List<ContactField>,
+    val canEdit: Boolean,
+    val hasPhotos: Boolean,
+    val combinedSourcesVisible: Boolean,
+    val error: String?,
+    val onEdit: () -> Unit,
+    val onSource: (ContactField) -> Unit,
+)
+
+internal data class ProfileFieldActions(
+    val email: (String) -> Unit,
+    val calendar: (Long) -> Unit,
+    val city: ((String) -> Unit)?,
+    val map: PersonMapFocus?,
+    val address: (PersonMapFocus, PersonMapPlace) -> Unit,
+)
+
 @Composable
-internal fun ContactDetailsContent(api: Api, personId: Long, profileId: String, onProfileChanged: () -> Unit) {
+internal fun ContactFieldRows(view: ContactDetailsView, section: ProfileSection, routes: ProfileFieldActions) {
+    val rows = view.fields.filter { detailSection(it.kind) == section }
+    if (rows.isEmpty()) return
+    val maps = rememberMapsOpener()
+    val dial = rememberDialer()
+    val clipboard = LocalClipboardManager.current
+    val today = calendarDay(MinuteClock.now, localZoneId())
+    var mapsNote by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        for ((index, group) in rows.groupBy { it.kind to it.title }.values.withIndex()) {
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ProfileFieldGroup(group.first().title) {
+                for (row in group) {
+                    val number = row.value.takeIf { row.kind == "phone" }?.let(::profileDialNumber)
+                    val date = row.value.takeIf { row.kind in setOf("birthday", "anniversary", "contact_event", "event",
+                        "connection_since", "follows_since", "following_since") }?.let { profileCalendarDay(it, today) }
+                    val place = routes.map?.exactAddress(row.value).takeIf { row.kind == "postal" }
+                    val actionable = number != null && dial != null || row.kind in setOf("email", "postal", "city", "website", "profile_url") || date != null
+                    val actions: (@Composable ColumnScope.() -> Unit)? = if (actionable) { {
+                        Row(Modifier.align(Alignment.End)) {
+                            if (number != null && dial != null) ProfileValueAction(Glyphs.Phone, "Dial ${row.value}") { dial(number) }
+                            if (row.kind == "email") ProfileValueAction(Glyphs.Mail, "Compose to ${row.value}") { routes.email(row.value) }
+                            if (row.kind == "postal" || row.kind == "city") {
+                                if (place != null && routes.map != null) ProfileValueAction(Glyphs.Pin, "Show ${row.value} on mux Map") {
+                                    routes.address(routes.map, place)
+                                }
+                                if (row.kind == "city" && routes.city != null) ProfileValueAction(Glyphs.Pin, "Show ${row.value} on mux Map") {
+                                    routes.city.invoke(row.value)
+                                }
+                                ProfileValueAction(Glyphs.OpenExternal, "Open ${row.value} in the map app") {
+                                    mapsNote = maps.show(MapsTarget(address = row.value))
+                                }
+                            }
+                            if (row.kind == "website" || row.kind == "profile_url") {
+                                ProfileValueAction(MenuGlyphs.Copy, "Copy ${row.value}") { clipboard.setText(AnnotatedString(row.value)) }
+                                ProfileValueAction(Glyphs.OpenExternal, "Open ${row.value}") {
+                                    Links.tap(if ("://" in row.value) row.value else "https://" + row.value)
+                                }
+                            }
+                            if (date != null) ProfileValueAction(Glyphs.Event, "Open ${row.value} in Calendar") { routes.calendar(date) }
+                        }
+                    } } else null
+                    ProfileFieldValue(row.value, row.sources.map { it.explain().icon },
+                        onSources = { view.onSource(row) }, actions = actions)
+                }
+            }
+        }
+    }
+    mapsNote?.let { note ->
+        AlertDialog(onDismissRequest = { mapsNote = null }, text = { Text(note) },
+            confirmButton = { TextButton(onClick = { mapsNote = null }) { Text("OK") } })
+    }
+}
+
+@Composable
+internal fun ContactDetailsPresentation(
+    api: Api, personId: Long, profileId: String, onProfileChanged: () -> Unit,
+    content: @Composable (ContactDetailsView) -> Unit,
+) {
     var details by remember(personId, profileId) { mutableStateOf(ContactDetailsData()) }
+    var editing by remember(personId, profileId) { mutableStateOf(false) }
     var editor by remember(personId, profileId) { mutableStateOf<ContactFieldDraft?>(null) }
     var storage by remember(personId, profileId) { mutableStateOf<ContactField?>(null) }
     var removing by remember(personId, profileId) { mutableStateOf<ContactFieldDraft?>(null) }
@@ -111,47 +233,62 @@ internal fun ContactDetailsContent(api: Api, personId: Long, profileId: String, 
     LaunchedEffect(api, personId, profileId) {
         refresh()
         api.client.events.collect { event ->
-            if (event.type() == "people.changed" || (event.type() == "contact.details_changed" && event.long("person_id") == personId)) refresh()
+            if (event.type() in setOf("people.changed", "directory.changed", "profile.about.changed", "profiles.changed", "account.changed") ||
+                (event.type() == "contact.details_changed" && event.long("person_id") == personId)) refresh()
         }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        for ((index, row) in details.rows.withIndex()) {
-            if (index > 0) HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(row.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(row.value, style = MaterialTheme.typography.bodyLarge)
-                }
-                for (network in row.sources.map { it.network }.distinct().take(4)) {
-                    IconButton(onClick = { storage = row }, modifier = Modifier.semantics {
-                        contentDescription = "${detailNetworkName(network)} storage for ${row.title}"
-                    }) {
-                        if (network == "most") Icon(Glyphs.Contact, null, Modifier.size(19.dp)) else NetworkIcon(network, 19)
+    content(ContactDetailsView(details.rows, details.canAddLocal, details.hasPhotos, details.combinedSourcesVisible, error, { editing = true }, { storage = it }))
+    if (editing && storage == null && editor == null && removing == null) {
+        AlertDialog(
+            onDismissRequest = { editing = false }, title = { Text("Edit contact fields") },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                    for (row in details.rows) {
+                        Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Edit ${row.title}") {
+                            val source = row.sources.singleOrNull()
+                            editor = when {
+                                source == null -> null
+                                source.detailId.isNotBlank() -> ContactFieldDraft(row.kind, row.value, source.label, source)
+                                source.sourceId.isNotBlank() -> ContactFieldDraft(row.kind, row.value, source.label, correction = source)
+                                else -> ContactFieldDraft(row.kind, row.value, source.label)
+                            }
+                            if (editor == null) storage = row
+                        }.padding(vertical = 8.dp)) {
+                            Text(row.title, style = MaterialTheme.typography.labelMedium)
+                            Text(row.value, style = MaterialTheme.typography.bodyMedium)
+                            Text(row.sources.map(::detailSourceLabel).distinct().joinToString(" • "),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
+                    TextButton(onClick = { editor = ContactFieldDraft() }, enabled = details.canAddLocal && !busy) { Text("Add field") }
                 }
-                if (row.sources.map { it.network }.distinct().size > 4) {
-                    IconButton(onClick = { storage = row }) { Icon(Glyphs.More, "More sources") }
-                }
-            }
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        if (details.canAddLocal) TextButton(onClick = { editor = ContactFieldDraft() }, enabled = !busy) { Text("Add detail") }
+            },
+            confirmButton = { TextButton(onClick = { editing = false }) { Text("Done") } },
+        )
     }
     storage?.let { field ->
         AlertDialog(
-            onDismissRequest = { storage = null }, title = { Text(field.title) },
+            onDismissRequest = { storage = null }, title = { Text("${field.title} sources") },
             text = {
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(field.value, style = MaterialTheme.typography.bodyLarge)
                     for (source in field.sources) {
-                        Text(listOf(detailNetworkName(source.network), source.label).filter { it.isNotBlank() }.joinToString(" · "))
+                        ProfileEvidenceItem(source.explain())
+                        if (source.original.isNotBlank()) Text(
+                            "Originally from ${detailNetworkName(source.originalNetwork)}: ${source.original}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (editing && source.sourceId.isNotBlank()) TextButton(onClick = {
+                            storage = null
+                            editor = ContactFieldDraft(field.kind, source.value, source.label, correction = source)
+                        }) { Text("Correct in mux") }
                         if (source.value != field.value) Text(source.value, style = MaterialTheme.typography.bodySmall)
                         if (source.detailId.isNotBlank()) Row {
                             val current = ContactFieldDraft(field.kind, source.value, source.label, source)
-                            TextButton(onClick = { storage = null; editor = current }) { Text("Edit in Most") }
+                            TextButton(onClick = { storage = null; editor = current }) { Text("Edit in mux") }
                             TextButton(onClick = { storage = null; removing = current }) { Text("Remove") }
                         }
-                        if (source.network == "androidcontacts" && PhoneContactsHook.editDetail != null) {
+                        if (source.network == "androidcontacts" && field.kind in phoneWritableKinds && PhoneContactsHook.editDetail != null) {
                             TextButton(onClick = {
                                 storage = null
                                 editor = ContactFieldDraft(field.kind, source.value, source.label, phoneOriginal = source)
@@ -209,7 +346,7 @@ internal fun ContactDetailsContent(api: Api, personId: Long, profileId: String, 
     }
     removing?.let { draft ->
         AlertDialog(
-            onDismissRequest = { if (!busy) removing = null }, title = { Text("Remove detail from Most?") },
+            onDismissRequest = { if (!busy) removing = null }, title = { Text("Remove detail from mux?") },
             text = { Text(draft.value) },
             confirmButton = { TextButton(enabled = !busy, onClick = {
                 busy = true
@@ -239,7 +376,8 @@ private fun EditContactFieldDialog(
     var selectedStorage by remember { mutableStateOf<String?>(null) }
     var targets by remember { mutableStateOf<List<PhoneContactTarget>>(emptyList()) }
     val writeAccess by PhoneContactsHook.writeAccess.collectAsState()
-    val phoneSupported = PhoneContactsHook.addDetail != null && phoneCards.isNotEmpty() && initial.local == null && draft.kind != "custom"
+    val phoneSupported = PhoneContactsHook.addDetail != null && phoneCards.isNotEmpty() && initial.local == null &&
+        initial.correction == null && draft.kind in phoneWritableKinds
     val phoneOnly = initial.phoneOriginal != null
     var checkingTargets by remember(phoneCards, writeAccess, phoneSupported) {
         mutableStateOf(writeAccess && phoneSupported)
@@ -263,7 +401,7 @@ private fun EditContactFieldDialog(
     })
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (initial.local == null && !phoneOnly) "Save detail" else "Edit detail") },
+        title = { Text(if (initial.local == null && !phoneOnly && initial.correction == null) "Add field" else "Edit field") },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -280,17 +418,17 @@ private fun EditContactFieldDialog(
                     label = { Text(if (draft.kind == "custom") "Field name" else "Label") }, singleLine = true, enabled = !busy)
                 OutlinedTextField(draft.value, { draft = draft.copy(value = it) }, modifier = Modifier.fillMaxWidth(),
                     label = { Text(if (draft.kind == "birthday") "Date · YYYY-MM-DD" else "Value") },
-                    singleLine = draft.kind !in setOf("postal", "note"), enabled = !busy)
-                TextButton(onClick = { targetMenu = true }, enabled = !busy) {
+                    singleLine = draft.kind !in setOf("postal", "note", "bio"), enabled = !busy)
+                TextButton(onClick = { targetMenu = true }, enabled = !busy && phoneSupported) {
                     Text(target?.let { "Phone contacts · ${it.label}" } ?: when {
                         checkingTargets -> "Checking phone contacts…"
                         phoneOnly -> "Choose phone card"
                         needsDestination -> "Choose storage"
-                        else -> "Save in Most"
+                        else -> "Save in mux"
                     })
                 }
                 DropdownMenu(expanded = targetMenu, onDismissRequest = { targetMenu = false }) {
-                    if (!phoneOnly) DropdownMenuItem(text = { Text("Most") }, onClick = {
+                    if (!phoneOnly) DropdownMenuItem(text = { Text("mux") }, onClick = {
                         selectedStorage = "most"; targetMenu = false
                     })
                     if (phoneSupported) {

@@ -36,7 +36,9 @@ The core library exports these functions:
   summaries and save a referenced attachment to a user-selected descriptor. Closing the
   session removes the private stage.
 
-Android binds these functions through JNI. Compose Desktop on macOS binds them through JNA.
+Android binds these functions through JNI. The macOS Swift host calls the C ABI in its own
+process. Compose Desktop uses a private local JSON transport to the host for requests and
+events.
 
 ## Requests and events
 
@@ -45,7 +47,40 @@ Android binds these functions through JNI. Compose Desktop on macOS binds them t
 - The core pushes changes to the UI as an event stream through the registered callback, so the UI
   never polls.
 
+An incoming `item.added` event that can post immediately may include up to four
+`conversation.avatar_members` when an in-profile group, email thread or GitHub thread has at
+least two participants. The entries carry `person_id`, `name` and optional `avatar`. The
+conversation's chosen or native photo takes precedence. Member selection uses the exact
+notified conversation in the owning profile. The message's own `sender_avatar` is independent.
+
+An eligible incoming reaction emits `item.added` with item kind `reaction_activity`. The
+notification uses its summary and exact conversation ID. The target remains the timeline item
+and receives the usual `item.changed` update for its reaction chip.
+
+### Settings exchange
+
+`settings.exchange.export` returns `file_name` and `contents`, both empty when there are
+no local settings edits to publish. The host writes the UTF-8 contents to a complete file
+named `mux-settings-v1-<sha256>.json` in the selected Export folder, then reopens it to
+check the written bytes. It can reuse an existing file with the same name and bytes.
+
+`settings.exchange.import` takes `file_name` and `contents` from the selected Import
+folder. Core checks the filename digest, version, bounded size and permitted preferences
+before a transaction applies the changes. The result contains `status` (`applied`,
+`unchanged` or `own_device`) and the number of settings `changed`. Changed preferences
+emit `prefs.changed` with `origin: "settings_exchange"` after commit. The host manages folder permissions, reads and writes.
+
 ### Required queries
+
+- `data.source_coverage(profile_id, account_id?)` returns committed revision, schema, coverage and
+  record/identity/person counts for the provider streams visible in the requested profile. These are
+  Store counts, independent of display or Graph limits.
+- `data.source_records(profile_id, account_id, collection, scope?, after?, limit?)` pages the visible
+  stream's typed records and evidence with a stable cursor bound to its committed revision. Archive
+  history is referenced by its existing row and remains read-only.
+- `data.account_people(profile_id, account_ids?, networks?, after_person_id?, limit?)` reads the
+  shared, evidence-backed account population. It returns distinct person counts before paging,
+  per-account counts and exact provenance for each returned person in person ID order.
 
 The API answers at least these queries:
 
@@ -58,14 +93,18 @@ The API answers at least these queries:
 - people search (see [directory.md](directory.md#people-search)): one request returns the local
   Chats, People and Messages sections at once with a search ID; live network results arrive as
   events per network and account (results, or limited, or error), and the UI cancels a search when
-  its query changes. A separate request runs the explicit "Search <network> for …" tap. For hub
+  its query changes. The same `search.results` event can update a completed account's results with
+  temporary `avatar_preview` JPEG bytes encoded as base64 for the same search ID and query. A
+  separate request runs the explicit "Search <network> for …" tap. For hub
   search the same request also returns the one ranked list (see [views.md](views.md#hub-search)):
   each result has its kind (person, chat or message), its score, its content type (message, photo, video,
   file, audio, location, link, event or call) and, for a person, the reason it matched. It takes
   content types to keep only messages of those types, which works with an empty query too, and the
   channel rail's filter (networks, accounts, labels, repositories, guilds, Drafts, Snoozed,
   Archived, Muted), which
-  scopes local and live results to it. Each live result carries its score on the same scale. Tracking items and trips are results of their own kind with
+  scopes local and live results to it. For an empty hub query with a network or account selected
+  and no content type, the request returns a local contact page in name order. Send the returned
+  `next_offset` as `offset` for the next page. Each live result carries its score on the same scale. Tracking items and trips are results of their own kind with
   their one-line summary, and `search.types` lists the tracking chips the user has items for
 
 It also offers the actions the hub, person view and merge screens need:
@@ -91,8 +130,9 @@ It also offers the actions the hub, person view and merge screens need:
   accepts no rows and advances no cursor. The channel offers an external compose link.
 - one-time codes (see [views.md](views.md#one-time-codes)): an incoming message's code rides on
   its `item.added` event as `otp`, with its score and why line; `otp.explain` gives an item's code,
-  its why line, the text that was read and the rule choices for the source view; `otp.rules`,
-  `otp.rule_add` and `otp.rule_delete` list, add and delete the **Not a code** rules; `otp.recent`
+  its why line, the text that was read and the rule choices. The **Not a code** notification
+  action uses the rule choices and any matching rule. `otp.rules`, `otp.rule_add` and
+  `otp.rule_delete` list, add and delete the rules; `otp.recent`
   lists the recent detections
 - deleted messages (see [views.md](views.md#message-actions)): `settings.set_privacy` sets
   `keep_deleted_messages`. Timeline tombstones can indicate that kept content is available.
@@ -147,6 +187,13 @@ It also offers the actions the hub, person view and merge screens need:
   the list on queue changes or `person.multi_send_failures.changed`
   from a linked item's updated status. The scoped timeline and source locator project only
   currently visible routes. Aggregate attachment metadata omits any local draft file path.
+- `calendar.delivery_estimates` reads Tracking's delivery outlook for the active
+  `profile_id` and half-open `from` / `to` window (epoch milliseconds), in the display time
+  `zone`. A row has a stable Tracking conversation ID, a title, start and end, and
+  `all_day` for a date without a clock window. `calendar.delivery_estimate` reads one current
+  estimate by `conversation_id` and repeats the active profile's evidence checks before
+  returning status, order and parcel details, and a source item when available. These reads
+  create no Calendar events, reminders or invitations.
 - Calendar view settings: `calendar.workspace` takes the active profile and returns its phone
   calendars with account, visibility, and writability, and the saved default when valid.
   `calendar.workspace_visibility` changes one calendar's visibility in this profile.
@@ -160,6 +207,9 @@ It also offers the actions the hub, person view and merge screens need:
   to the same contact. The lookup neither writes an event nor sends anything.
   `calendar.workspace_default` chooses an eligible writable calendar for new events. The Android
   view reads its date ranges, search results, and event details from the phone provider.
+  `calendar.sources` accepts a timeline item ID or the exact calendar account, calendar,
+  provider event ID and occurrence start. Related activity is limited to the active profile
+  when a profile ID is supplied.
   `calendar.pending_reminders` returns unhandled alert notices after Android registers its event
   listener, and `calendar.reminder_ack` removes a handled notice.
 - Inline Calendar audience: `calendar.audience_review` takes the active profile, organizer
@@ -217,7 +267,7 @@ It also offers the actions the hub, person view and merge screens need:
   separate composer action. `chat.start_address` rechecks the person, exact
   destination, account and profile before opening an address-backed in-app chat.
 - `chat.add_phone_recipient` takes a phone number and `profile_id` after an explicit Add. It returns
-  a Most-local person summary with a scoped address. It makes no phone book or provider changes.
+  a Mostmux-local person summary with a scoped address. It makes no phone book or provider changes.
 - `chat.group_options` takes `profile_id`, `person_ids`, and `group_ids`. It returns deduplicated
   people, the unresolved roster count, and candidates for the profile's accounts. Existing
   groups contribute locally recorded joined non-self members of visible rooms. Each available
@@ -254,7 +304,10 @@ It also offers the actions the hub, person view and merge screens need:
   profile. Copying a roster with unresolved or ambiguous destinations requires a new selection.
 - `group.set_name` accepts a group chat's `conversation_id` and a `name` string. It sets the local
   name on the group's anchor. An empty name restores the automatic title. `group.get` returns the
-  resulting `title` and an optional `custom_name`; each listed conversation keeps its source title.
+  resulting `title` and an optional `custom_name`. Its optional `profile_id`, `networks` and
+  `account_ids` limit the sources for a generated title. A Messenger conversation with an empty
+  source title displays a title derived from its saved joined roster, or **Messenger group** if
+  names are unavailable. Other conversation titles retain their source value.
 - Blast setup: `blast.candidates` takes `thread_ids`, `profile_id`, and optional `channels` or
   `route_ids` by thread. A person gets exact eligible one-to-one or deferred address routes.
   A group gets exact group-chat routes. Each channel carries the actual network and sending
@@ -291,7 +344,24 @@ It also offers the actions the hub, person view and merge screens need:
   identifies that origin. These queries do not geocode, contact providers, or download media.
 - contact directories (see [directory.md](directory.md)): the People directory list (filtered by
   network, account, origin and tier, paged), each account's directory status and mode, setting the
-  mode, a profile refresh, removing an account's synced contacts, and importing an export file
+  mode, a profile refresh, removing an account's synced contacts, and importing an export file.
+  The LinkedIn archive lookup takes the exact account ID and an opaque lower-case SHA-256
+  archive key derived from a verified provider archive identity, and returns imported status.
+  The directory import accepts that optional key with the verified archive. It records the
+  receipt with a successful import and returns the current counts unchanged when the
+  supported contents were already imported by that account. For guided setup, the app saves
+  the final user acceptance for the exact linked account once the provider confirms the
+  request or shows a ready archive. The import status reports waiting or complete for
+  accepted setup, with a separate fixed sign-in or error issue even before acceptance. The
+  app can list accepted accounts waiting for an export without a recovery issue. A
+  successful new import completes setup while retaining the account and archive counts. A
+  verified partial LinkedIn archive can leave an accepted export waiting for the remainder.
+  An accepted Facebook or Instagram account can import a monthly archive using
+  `directory.import` with `incremental: true`. It preserves existing entries and merges the
+  observed Instagram follow directions for accounts present in both imports.
+  Android records the watched-folder issue separately with `directory.set_export_folder_issue`.
+  The request names the exact `account_id` and sets `issue` to `unreadable`, `access`, or an
+  empty string when a successful check resolves the issue or the user stops watching.
 - Google Photos (see [google-photos.md](google-photos.md)): `gphotos.status` (the import status,
   each part's progress, the settings and the export emails waiting with their part links and
   expiry), `gphotos.download` (one part's URL with the in-app browser's cookies and user agent,
@@ -305,6 +375,18 @@ It also offers the actions the hub, person view and merge screens need:
   `gphotos.avatars` (a person's solo photos on the phone), and `gphotos.forget`; the event
   `gphotos.changed` when progress or the index changes, with `matched: true` after matching
   MediaStore photos so open previews can refresh
+- Apple Photos is available through the macOS host. `macphotos.ingest` accepts up to 500
+  `assets` with an opaque `id` beginning with `macphotos:`, `media_type` (image or video),
+  `width`, `height`, and optional `creation_ms` and `modification_ms`. It stores metadata
+  for `macphotos:device` as one batch and returns `count`. A native scan sends its `scan_id` UUID,
+  preceding accepted asset count as `offset`, and `coverage`. Intermediate and limited-access
+  pages use `limited` and preserve assets absent from those pages. A terminal `full` page from an
+  unchanged, fully authorized scan retires assets absent from that scan, including when the library
+  is empty. An interrupted scan preserves the saved index. Replayed or out-of-order pages fail.
+  `macphotos.list` returns `assets` in newest capture order and a `next_cursor`
+  when more are available. It accepts optional `limit`, `after`, and `profile_id`. The
+  current profile must include the Apple Photos account. `macphotos.changed` announces changes
+  to the saved index. Removing the account clears its index from mux.
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
   capabilities of each network, merged across its logged-in accounts and listed per account,
   starting a 1:1 with an identity through a chosen account, and creating a group from
@@ -317,12 +399,27 @@ It also offers the actions the hub, person view and merge screens need:
   content type and full-text queries. The time and item ID together identify an exact row when
   timestamps tie. Blast search limits its indexed candidates to replies attributed to that Blast
   and also matches text in its saved sends. Both paths exclude hidden Stories and deleted messages.
+- `group.seen` returns the latest provider-confirmed read position for each reader in the named
+  group. It takes `conversation_id` and optional `profile_id`, `account_ids`, `networks`, and
+  `exact` to select only the displayed conversations. Each result identifies the item and the
+  source reader. `group.seen_changed` carries the native conversation ID when a reader advances.
+
+- `chat.direct_seen` accepts `conversation_ids` and optional `profile_id`. For each visible direct
+  conversation with exactly one known remote recipient, it returns that reader and the newest
+  outgoing message the provider reported read. Both read-position methods can include a contact
+  photo and a network photo fallback; they retain the exact source conversation and item IDs.
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions
 - email rendering (see [email.md](email.md#rendering)): an email's HTML with `cid:` images inlined,
   its quoted history split off and the Content-Security-Policy to render it under; approving remote
   images for the people (or senders) of a set of emails; and a person's approval, with revoking it
+- `email.address_details` accepts one bare email address and the active profile. It returns eligible
+  email sender choices, eligible mail-history accounts, and the contact name, photo and person ID
+  when the exact stored address has one accessible match. `email.address_timeline` pages stored
+  incoming sender and outgoing To/Cc matches for that exact address in the profile's email accounts,
+  using the ordinary timeline cursor and search.
+  Both are read-only.
 - email drafts (see [email.md](email.md)): the standalone drafts of new emails, and saving or
   deleting one; sending a new email can name the draft it replaces
 - email attachments (see [email.md](email.md#rendering)): an email's attachment list, and one
@@ -407,7 +504,13 @@ It also offers the actions the hub, person view and merge screens need:
   people in that profile and record only a local decision. They never start a chat.
   `graph.network` with the active `profile_id` draws the same manual edges after computing the
   ordinary inferred graph. The response marks these links with `manual` so the app can identify
-  their source without publishing local relationship labels in the network payload.
+  their source without publishing local relationship labels in the network payload. The response also
+  includes each node's `account_ids` and display metadata in `accounts` for the account shortcuts.
+  Membership comes from chat, directory, contact card, and email provenance for exact accounts
+  available in that profile. File imports count toward the account that owns the import.
+  `graph.layout` reads a settled coordinate snapshot by a fingerprint of the profile, topology and
+  layout settings. Passing coordinates saves one of up to four snapshots in Graph's private
+  preferences. A missing snapshot or paused Graph returns an empty value.
   `person.profile_about` reads the local, provider-supplied About for a
   canonical person (WhatsApp About) or exact 1:1 channel. The reply includes `remaining_ms` when a
   visible About has a freshness limit. `person.profile_about.refresh` refreshes profile text for an
@@ -434,20 +537,31 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   many per person), edit (with its maximum age and number of edits) and delete for everyone (with
   its maximum age), read receipts and typing; each message carries how many times the user edited
   it;
-- send a text message, optionally as a reply to one of the conversation's items;
+- `channel.mention_candidates` accepts `conversation_id` and `profile_id`. It returns
+  `[{id,name,handle?,avatar?}]` for joined people in that exact conversation and account,
+  with an optional saved provider handle and local avatar. The IDs are opaque and usable only
+  in that conversation. Unsupported and unavailable rooms return an empty list;
+- `channel.send` sends text, optionally as a reply to an item in the conversation. Native
+  mentions add `profile_id` and `mentions: [{id,start,end}]`. Offsets count UTF-16 code units
+  in the exact sent text, with an inclusive start and exclusive end. The start points to
+  `@`. The core accepts up to 32 spans and rechecks the active scope, room features,
+  joined recipient and span boundaries before storing the outgoing message;
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;
 - delete the user's own message for everyone;
-- mark a conversation read, as opening the chat (the receipt policy decides whether it is marked
-  read and whether a receipt goes out) or as the user's **Mark as read** (marked read, and the
-  receipt goes out unless the chat's mode is Incognito);
-- send a read receipt for a conversation now, as an explicit user action;
-- typing started and stopped (dropped when the typing switch is off or the chat's mode is
-  Incognito);
-- get and set the receipt policy: the quick Incognito toggle, the chosen mode, the typing switch,
-  per-network modes and the banner switch, and a chat's own override (see
-  [chat-networks.md](chat-networks.md#incognito)); the features of a conversation include its
-  effective mode;
+- mark a conversation read locally. With Incognito receipt suppression active, keep a covered
+  incoming receipt for that conversation on this device. An inline notification reply can clear
+  its local notification with `after_notification_reply` while the provider confirms the post;
+- `channel.send_receipt {conversation_id}` explicitly sends the covered read receipt once. A
+  confirmed new outgoing post can advance the exact conversation's earlier incoming receipts;
+- typing started and stopped follow the Incognito typing control and provider capabilities;
+- `settings.set_privacy` accepts `incognito`, `suppress_read_receipts`,
+  `suppress_typing_indicators` and `receipt_banner`. Store other privacy preferences alongside
+  them. `chat.set_incognito {conversation_id,show,profile_id?}` sets or clears Incognito for
+  the exact chat and publishes `chat.incognito_changed`. The global and per-chat switches leave
+  Hub and search visibility unchanged. Thread rows carry `incognito_option_ids` and
+  `incognito_conversation_ids` in the requested scope. Conversation features report the effective
+  `incognito` state, the saved per-chat `show_in_incognito` choice and `receipt_pending`;
 - delete one message for me (this device only), and forward one message to another conversation;
 - mute or unmute a conversation, mark it unread, and delete it (see
   [chat-networks.md](chat-networks.md#chat-actions)); the features also say which of these reach
@@ -461,7 +575,7 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - share a live location where the features say `live_location`: `live.start` (conversation,
   first point, duration), `live.update` (a new point; the core sends it only when due),
   `live.stop` and `live.list` (the running shares). A live location's start carries `live` (its
-  newest point, update time, end and whether most follows it), and each new point arrives as
+  newest point, update time, end and whether mux follows it), and each new point arrives as
   `item.changed` (see [location-sharing.md](location-sharing.md)).
 
 Each of these is sent only after an explicit user action: a tap, or typing in the composer. A
@@ -472,6 +586,53 @@ they are typing, and how long the indicator lasts. A change of Incognito arrives
 event.
 
 Every change these actions cause reaches the UI as events, like any other change.
+
+## Compare people
+
+`people.compare` takes `{person_ids:[integer],profile_id:string}` with at least two
+distinct people and an explicit active profile. Everything is accepted while it is
+active. An unavailable person or a different profile makes the request fail. The response is read-only and contains:
+
+- `people`, in selection order, with `id`, `name`, optional `photo` and scoped typed
+  `details`.
+- `direct_links` with `a`, `b` and `kinds` (`kind`, `count`, `evidence`).
+- `mutual_people` with `person`, `selected_ids` and supporting `links`.
+- `shared_groups` with `conversation_id`, `title`, `network`, optional scoped `avatar`, `selected_ids`,
+  `current_ids` and `observed_ids`.
+- `shared_details` with `kind`, `value`, `selected_ids` and `matches` containing
+  each `person_id` and its typed `sources` (`source`, `network`, optional `label`).
+- `places` with `person_id` and `places` in the person Map place shape.
+- `graph_projection_limited`, true when a group, item or shared company value
+  covers more than 50 eligible people and is omitted from pairwise link projection.
+  Group and shared-detail selection counts remain complete.
+
+`people.compare_candidates` takes `{profile_id:string,query:string,include_ids?:[integer]}`
+and returns a bounded list of eligible people in the same active profile. Results include
+the scoped name and locally available photo, when present, plus source network IDs for
+the picker. The query can also find a saved Google Photos name with no chat. Names and
+aliases visible to the active profile use the same bounded typo tolerance as Hub search.
+Exact and prefix matches rank ahead of typos. Email addresses, phone numbers and
+handles use literal text matching. The same visibility rules govern requested selection IDs and the final comparison. When
+`include_ids` is supplied, the lookup is limited to those selection IDs. With the Graph
+Google Photos source enabled, Map can show city-level tagged photo evidence from
+that profile. It reports photo counts and the most recent tagged photo date.
+
+`people.compare_photos` takes the active profile and complete selection
+(`{profile_id:string,person_ids:[integer]}`) and lazily reads photos shared by
+every selected person. Optional `preview` selects one cover. Optional `zoom`
+and `south`, `west`, `north`, `east` select Map stacks, and `cells`
+restricts gallery reads to the chosen stacks. Gallery pages take `cursor`
+and `limit` and return `{enabled,photos,total,next_cursor?}`.
+The Google Photos account must be enabled and in the active profile. Matches use
+named Takeout tags or accepted phone-library links through eligible identities.
+An exact local media match counts once across both indexes. Only selected people are
+returned with the photo. The cover prefers a local image with only the two selected
+people when two are selected. Map uses saved coarse coordinates. The gallery never
+starts an import or obtains remote media. Graph drawing settings do not control it.
+
+Membership and matching IDs are distinct selected people. Compare restricts each evidence
+source to the requested profile before constructing links or returning values. It does
+not fetch provider data.
 
 ## The `ingest` API
 

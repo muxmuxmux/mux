@@ -31,7 +31,15 @@ Shopping adds four Tracking kinds:
 - **Card:** the store, the order number with Copy, the order date, the items (name and quantity
   where given), the total with its currency, each parcel with its carrier and stage (tap to open
   its chat), the status (Placed, Shipped, Delivered, Cancelled, Return started, Return label,
-  Return received, Refunded, Replacement), the refund amount, and the return-by date.
+  Return received, Refunded, Replacement), the refund amount, and the return-by date. A dated IKEA
+  order notice contributes its explicit **Estimated delivery date**, including when the value is on
+  the line below the label. The order shows that date even before it has a parcel number. An explicit
+  clock range on the next line is shown in the delivery's local time. A date without a clock range
+  stays date-only. Conflicting dates omit the estimate, and conflicting clock ranges keep the date.
+  In an IKEA delivery confirmation, general Click & Collect instructions and a tracking link are
+  informational. A separate notice that explicitly confirms collection or shipment still advances the
+  order’s status.
+  A parser update checks the locally stored Tracking window again, so saved notices also gain the estimate.
 - **Title:** "🛍️ <Store>: <first item or Order number>". Collapsed: store and item · status ·
   total, and the parcels' mini stage graph when it has one parcel.
 - **Merging:** the order email and the carrier's emails meet through the existing rules (see
@@ -95,7 +103,7 @@ Fixtures for every store are fictional.
   member messages and Etsy shop messages join the order they name, as their email bubbles.
 - **Kijiji and Craigslist:** each relayed reply email belongs to one `listing` chat per ad and
   person (`listing:<site>:<ad>:<person>`), a Marketplace thread, never merged into People.
-- **Read-only:** `most` never answers on its own. A message with a reply address offers **Reply by
+- **Read-only:** `mux` never answers on its own. A message with a reply address offers **Reply by
   email** (it opens the email thread, where the user writes), and a site link offers **Reply in
   <site>**. Nothing is sent automatically.
 

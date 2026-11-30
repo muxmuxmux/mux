@@ -150,20 +150,20 @@ private fun backgroundChecks(context: Context): List<BackgroundCheck> {
         id = "battery",
         title = if (samsung) "Battery is Unrestricted" else "Battery optimization is off",
         issue = when {
-            restricted -> "Background activity is restricted for most"
-            samsung -> "Battery for most is not Unrestricted"
-            else -> "Battery optimization may pause most"
+            restricted -> "Background activity is restricted for mux"
+            samsung -> "Battery for mux is not Unrestricted"
+            else -> "Battery optimization may pause mux"
         },
         detail = when {
-            batteryOk -> "most may keep its connections open in the background."
-            samsung -> (if (restricted) "Battery for most is Restricted, so One UI stops its connections." else "Battery for most is Optimized, so One UI pauses its connections.") +
+            batteryOk -> "mux may keep its connections open in the background."
+            samsung -> (if (restricted) "Battery for mux is Restricted, so One UI stops its connections." else "Battery for mux is Optimized, so One UI pauses its connections.") +
                 "\n1. Tap Set Unrestricted." +
-                (if (!exempt) "\n2. If Android asks to let most always run in the background, tap Allow." else "") +
-                "\n${if (exempt) 2 else 3}. If most's Battery page opens instead, choose Unrestricted." +
-                "\nBy hand: Settings → Apps → most → Battery → Unrestricted."
-            restricted -> "Background activity is restricted, so Android stops most's connections. " +
-                "Open most's battery page and allow background activity."
-            else -> "Android may pause most's connections to save battery. Allow most to ignore battery optimization."
+                (if (!exempt) "\n2. If Android asks to let mux always run in the background, tap Allow." else "") +
+                "\n${if (exempt) 2 else 3}. If mux's Battery page opens instead, choose Unrestricted." +
+                "\nBy hand: Settings → Apps → mux → Battery → Unrestricted."
+            restricted -> "Background activity is restricted, so Android stops mux's connections. " +
+                "Open mux's battery page and allow background activity."
+            else -> "Android may pause mux's connections to save battery. Allow mux to ignore battery optimization."
         },
         state = if (batteryOk) CheckState.Pass else CheckState.Fail,
         fixLabel = if (samsung) "Set Unrestricted" else "Allow",
@@ -173,14 +173,14 @@ private fun backgroundChecks(context: Context): List<BackgroundCheck> {
     if (samsung) {
         checks += BackgroundCheck(
             id = "samsung_never_sleeping",
-            title = "most is in Never sleeping apps",
-            issue = "Check that most is in Never sleeping apps",
-            detail = "One UI does not let apps read this list, so add most by hand and mark it done:" +
+            title = "mux is in Never sleeping apps",
+            issue = "Check that mux is in Never sleeping apps",
+            detail = "One UI does not let apps read this list, so add mux by hand and mark it done:" +
                 "\n1. Tap Open Never sleeping apps. If another page opens, go to Settings → Battery → " +
                 "Background usage limits → Never sleeping apps." +
                 "\n2. The list starts empty. Tap + (Add apps) at the top." +
-                "\n3. Find most, tick it and tap Add. most now shows in the list." +
-                "\n4. If most is in Sleeping apps or Deep sleeping apps, remove it there." +
+                "\n3. Find mux, tick it and tap Add. mux now shows in the list." +
+                "\n4. If mux is in Sleeping apps or Deep sleeping apps, remove it there." +
                 "\n5. Come back here and tap Mark done.",
             state = manual("samsung_never_sleeping"),
             fixLabel = "Open Never sleeping apps",
@@ -195,7 +195,7 @@ private fun backgroundChecks(context: Context): List<BackgroundCheck> {
             detail = "One UI does not let apps read this switch, so check it by hand and mark it done:" +
                 "\n1. Tap Open Background usage limits. If another page opens, go to Settings → Battery → " +
                 "Background usage limits." +
-                "\n2. Turn off \"Put unused apps to sleep\". If you keep it on, most must be in Never sleeping apps." +
+                "\n2. Turn off \"Put unused apps to sleep\". If you keep it on, mux must be in Never sleeping apps." +
                 "\n3. Come back here and tap Mark done.",
             state = manual("samsung_unused_sleep"),
             fixLabel = "Open Background usage limits",
@@ -211,9 +211,9 @@ private fun backgroundChecks(context: Context): List<BackgroundCheck> {
         checks += BackgroundCheck(
             id = "unused_permissions",
             title = "\"Remove permissions if app is unused\" is off",
-            issue = "Android may remove most's permissions if it is unused",
-            detail = if (exemptFromHibernation) "Android keeps most's permissions even if you don't open it for a while."
-            else "If you don't open most for a few months, Android removes its permissions and may stop it. Turn this off in most's app info.",
+            issue = "Android may remove mux's permissions if it is unused",
+            detail = if (exemptFromHibernation) "Android keeps mux's permissions even if you don't open it for a while."
+            else "If you don't open mux for a few months, Android removes its permissions and may stop it. Turn this off in mux's app info.",
             state = if (exemptFromHibernation) CheckState.Pass else CheckState.Fail,
             fixLabel = "Open app info",
             fix = { ctx -> openFirst(ctx, Intent(Intent.ACTION_AUTO_REVOKE_PERMISSIONS, pkgUri(ctx))) },
@@ -224,8 +224,8 @@ private fun backgroundChecks(context: Context): List<BackgroundCheck> {
     checks += BackgroundCheck(
         id = "notifications",
         title = "Notifications are allowed",
-        issue = "Notifications are off for most",
-        detail = if (notifications) "New messages can alert you." else "most cannot show new messages or its connection notice.",
+        issue = "Notifications are off for mux",
+        detail = if (notifications) "New messages can alert you." else "mux cannot show new messages or its connection notice.",
         state = if (notifications) CheckState.Pass else CheckState.Fail,
         fixLabel = "Allow notifications",
         fix = { ctx ->
@@ -233,7 +233,7 @@ private fun backgroundChecks(context: Context): List<BackgroundCheck> {
         },
     )
 
-    if (Build.VERSION.SDK_INT >= 34) {
+    if (Build.VERSION.SDK_INT >= 34 && context.declaresPermission(android.Manifest.permission.USE_FULL_SCREEN_INTENT)) {
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
         val fsi = nm.canUseFullScreenIntent()
         checks += BackgroundCheck(
@@ -241,7 +241,7 @@ private fun backgroundChecks(context: Context): List<BackgroundCheck> {
             title = "Full-screen notifications are allowed",
             issue = "Full-screen notifications are off, so calls do not ring over the lock screen",
             detail = if (fsi) "An incoming call can show over the lock screen."
-            else "Incoming calls show only as a notification. Turn on \"Full-screen notifications\" for most.",
+            else "Incoming calls show only as a notification. Turn on \"Full-screen notifications\" for mux.",
             state = if (fsi) CheckState.Pass else CheckState.Fail,
             fixLabel = "Allow full screen",
             fix = { ctx -> openFirst(ctx, Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkgUri(ctx))) },
@@ -252,10 +252,10 @@ private fun backgroundChecks(context: Context): List<BackgroundCheck> {
     val dataRestricted = cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
     checks += BackgroundCheck(
         id = "data_saver",
-        title = "Data Saver does not limit most",
-        issue = "Data Saver limits most's background data",
-        detail = if (dataRestricted) "Data Saver blocks most's background data on mobile networks. Allow unrestricted data for most."
-        else "most may use data in the background.",
+        title = "Data Saver does not limit mux",
+        issue = "Data Saver limits mux's background data",
+        detail = if (dataRestricted) "Data Saver blocks mux's background data on mobile networks. Allow unrestricted data for mux."
+        else "mux may use data in the background.",
         state = if (dataRestricted) CheckState.Fail else CheckState.Pass,
         fixLabel = "Allow background data",
         fix = { ctx -> openFirst(ctx, Intent(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS, pkgUri(ctx))) },
@@ -335,9 +335,9 @@ actual fun BackgroundHealthCard() {
     if (battery.state == CheckState.Pass) return
     Card(Modifier.fillMaxWidth().padding(12.dp)) {
         Column(Modifier.padding(12.dp)) {
-            Text("Let most run in the background", style = MaterialTheme.typography.titleSmall)
+            Text("Let mux run in the background", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Chats arrive only while most's service keeps its connections open. ${battery.detail} " +
+                "Chats arrive only while mux's service keeps its connections open. ${battery.detail} " +
                     "Accounts shows any other setting that needs fixing.",
                 style = MaterialTheme.typography.bodySmall,
             )

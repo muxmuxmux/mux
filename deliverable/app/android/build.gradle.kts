@@ -21,7 +21,17 @@ val steamLibrary by tasks.registering(Jar::class) {
 }
 
 // libmost.so is built by ../../scripts/build-core-android.sh into deliverable/build/core-android.
-val coreDir = rootProject.file("../build/core-android")
+val fdroid = providers.gradleProperty("muxFdroid").map(String::toBooleanStrict).getOrElse(false)
+val play = providers.gradleProperty("muxPlay").map(String::toBooleanStrict).getOrElse(false)
+require(!play || !fdroid) { "muxPlay and muxFdroid are mutually exclusive" }
+val playVersionCode = if (play) {
+    val code = providers.gradleProperty("muxPlayVersionCode").orNull?.toIntOrNull()
+    require(code != null && code in 1..2_100_000_000) { "Set muxPlayVersionCode to the approved Play version code" }
+    code
+} else 1
+val coreDir = rootProject.file(if (fdroid) "../build/core-android-fdroid" else "../build/core-android")
+if (fdroid) layout.buildDirectory.set(layout.projectDirectory.dir("build/fdroid"))
+if (play) layout.buildDirectory.set(layout.projectDirectory.dir("build/play"))
 
 android {
     namespace = "io.most.app"
@@ -29,9 +39,11 @@ android {
 
     defaultConfig {
         applicationId = "io.most.app"
+        testInstrumentationRunner = providers.gradleProperty("muxTestInstrumentationRunner")
+            .getOrElse("io.most.app.ProviderArchiveInstrumentation")
         minSdk = 29
-        targetSdk = 35
-        versionCode = 1
+        targetSdk = if (play) 36 else 35
+        versionCode = playVersionCode
         versionName = "0.1.0"
         ndk {
             abiFilters += "arm64-v8a"
@@ -54,11 +66,14 @@ android {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
+            if (fdroid) buildStagingDirectory = layout.projectDirectory.dir(".cxx/fdroid").asFile
+            if (play) buildStagingDirectory = layout.projectDirectory.dir(".cxx/play").asFile
         }
     }
     ndkVersion = "27.1.12297006"
 
     sourceSets["main"].jniLibs.srcDirs(coreDir.resolve("jniLibs"))
+    if (play) sourceSets["release"].manifest.srcFile("src/play/AndroidManifest.xml")
 
     packaging {
         jniLibs {
@@ -103,7 +118,7 @@ tasks.register("checkCoreLibrary") {
     doFirst {
         val lib = coreDir.resolve("jniLibs/arm64-v8a/libmost.so")
         if (!lib.exists()) {
-            throw GradleException("Missing $lib. Run deliverable/scripts/build-core-android.sh first.")
+            throw GradleException("Missing $lib. Run deliverable/scripts/build-core-android.sh${if (fdroid) " fdroid" else ""} first.")
         }
     }
 }
@@ -135,6 +150,7 @@ val generateLicenses = tasks.register<Exec>("generateLicenses") {
     dependsOn("exportLibraryDefinitions")
     val androidJson = layout.buildDirectory.file("generated/aboutlibraries/android.json")
     inputs.file(androidJson)
+    inputs.property("fdroid", fdroid)
     inputs.files(
         deliverableDir.resolve("core/go.mod"), deliverableDir.resolve("core/go.sum"),
         deliverableDir.resolve("deps.lock"), deliverableDir.resolve("scripts/gen-licenses.py"),
@@ -146,8 +162,8 @@ val generateLicenses = tasks.register<Exec>("generateLicenses") {
         "python3", deliverableDir.resolve("scripts/gen-licenses.py").absolutePath,
         "--android", androidJson.get().asFile.absolutePath,
         "--out", licensesDir.get().file("most-licenses.json.gz").asFile.absolutePath,
-        "--notice", deliverableDir.resolve("NOTICE").absolutePath,
     )
+    if (fdroid) args("--fdroid") else args("--notice", deliverableDir.resolve("NOTICE").absolutePath)
 }
 android.sourceSets["main"].resources.srcDir(licensesDir)
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(generateLicenses) }

@@ -60,6 +60,10 @@ type waConnector struct {
 	profileAbout func(ProfileAboutEvent)
 }
 
+func (wa *waConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
+	return explicitReadCapabilities(wa.WhatsAppConnector.GetCapabilities())
+}
+
 func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
 	if err := wa.WhatsAppConnector.LoadUserLogin(ctx, login); err != nil {
 		return err
@@ -201,7 +205,7 @@ func deviceName(s *Settings) string {
 	if s != nil && s.DeviceName != "" {
 		return s.DeviceName
 	}
-	return "most"
+	return "mux"
 }
 
 func resetWhatsApp(login *bridgev2.UserLogin) bool {

@@ -236,7 +236,7 @@ func (c *Core) scopedNewChatOptions(ctx context.Context, person *people.PersonDe
 		})
 		scoped.PersonSummary = &summary
 	}
-	out := []*NewChatOption{}
+	out := c.steamChatOptions(&scoped, allowed, all)
 	for _, option := range c.newChatOptions(&scoped) {
 		if !all && (option.AccountID == "" || !allowed[option.AccountID]) {
 			continue

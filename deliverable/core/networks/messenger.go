@@ -23,7 +23,13 @@ func newMessenger(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}
-	return connector, nil
+	return &messengerConnector{MetaConnector: connector}, nil
+}
+
+type messengerConnector struct{ *meta.MetaConnector }
+
+func (c *messengerConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
+	return explicitReadCapabilities(c.MetaConnector.GetCapabilities())
 }
 
 // wakeMessenger checks the encrypted-chat (whatsmeow) connection; the main Messenger socket pings

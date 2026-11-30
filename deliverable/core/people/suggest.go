@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Suggestion proposes merging two persons that look like the same person (people.md).
@@ -76,6 +77,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 		plan      *personPlan
 		networks  map[string]bool
 		names     [][]string
+		typoNames [][]string
 		fullNames map[string]bool
 		keys      map[string]bool
 		// cardNames are the names (joined words) that come from contact cards.
@@ -102,6 +104,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 			continue
 		}
 		seenName := map[string]bool{}
+		seenTypoName := map[string]bool{}
 		addName := func(name string, card bool) {
 			if looksLikePhone(name) {
 				return
@@ -121,6 +124,10 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 			}
 			if card {
 				c.cardNames[key] = true
+			}
+			if !strict && len(words) >= 2 && isNameText(name) && !seenTypoName[key] {
+				c.typoNames = append(c.typoNames, words)
+				seenTypoName[key] = true
 			}
 			if seenName[key] {
 				return
@@ -177,6 +184,11 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 		sort.Ints(nonDir[w])
 	}
 
+	eligibleNamePair := func(a, b *cand) bool {
+		cardAndDirectory := (a.hasCard && !a.hasChat && b.directory) || (b.hasCard && !b.hasChat && a.directory)
+		return b.known && (a.hasChat || b.hasChat || cardAndDirectory) && !(a.directory && b.directory) &&
+			disjoint(a.networks, b.networks) && disjoint(a.keys, b.keys)
+	}
 	evaluated := map[[2]int]*Suggestion{}
 	var out []*Suggestion
 	add := func(pair [2]int, reason string, score int) {
@@ -227,14 +239,9 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 					continue
 				}
 				b := cands[bi]
-				if !b.known {
-					continue
-				}
 				// Two persons without chats are suggested only when one is a contact card and the
 				// other a directory person; two directory persons never are.
-				cardAndDirectory := (a.hasCard && !a.hasChat && b.directory) || (b.hasCard && !b.hasChat && a.directory)
-				if (!a.hasChat && !b.hasChat && !cardAndDirectory) || (a.directory && b.directory) ||
-					!containsName(b.names, words) || !disjoint(a.networks, b.networks) || !disjoint(a.keys, b.keys) {
+				if !eligibleNamePair(a, b) || !containsName(b.names, words) {
 					continue
 				}
 				// A one-word name against a directory person must match exactly one directory person.
@@ -296,22 +303,18 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 		byPerson := map[int64]int{}
 		if !strict {
 			for ci, c := range cands {
-				if !c.known || !c.hasChat || c.plan.self {
+				if c.plan.self || excluded[c.plan.id] || snap.onlyInMarketplace(c.plan.members) {
 					continue
 				}
 				for _, index := range c.plan.members {
 					ident := snap.idents[index]
-					if !ident.known || ident.dirOnly || !avatarIdentityNetwork(ident.Ref.Network) {
+					if ident.searchOnly || ident.Ref.Network == "gphotos" {
 						continue
 					}
 					if hash := avatarBlobHash(ident.Avatar); hash != "" {
-						owners = append(owners, avatarOwner{hash: hash, person: c.plan.id, network: ident.Ref.Network})
+						owners = append(owners, avatarOwner{hash: hash, person: c.plan.id})
 						byPerson[c.plan.id] = ci
 					}
-				}
-				if len(owners) > maxAvatarReferences {
-					owners = nil
-					break
 				}
 			}
 		}
@@ -333,6 +336,35 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 			}
 		}
 	}
+	if !strict {
+		for ai, a := range cands {
+			if !a.known || len(a.typoNames) == 0 {
+				continue
+			}
+			seen := make(map[int]bool)
+			for _, name := range a.typoNames {
+				for _, anchor := range name {
+					hits := index[anchor]
+					if len(hits) > maxSpellingAnchorPeople {
+						continue
+					}
+					for _, bi := range hits {
+						if bi <= ai || seen[bi] {
+							continue
+						}
+						seen[bi] = true
+						b := cands[bi]
+						pk := [2]int{ai, bi}
+						if evaluated[pk] != nil || !eligibleNamePair(a, b) || !singleNameSpellingMatch(a.typoNames, b.typoNames) ||
+							g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
+							continue
+						}
+						add(pk, "Similar name spelling", -2)
+					}
+				}
+			}
+		}
+	}
 	out = capPerPerson(out, maxSuggestionsPerPerson)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PersonIDs[0] != out[j].PersonIDs[0] {
@@ -344,6 +376,51 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 }
 
 const similarPictureReason = "Similar profile pictures"
+
+// A common word can create too many unrelated pairs to provide useful spelling evidence.
+const maxSpellingAnchorPeople = 96
+
+func singleNameSpellingMatch(aNames, bNames [][]string) bool {
+	for _, a := range aNames {
+		for _, b := range bNames {
+			if len(a) == len(b) && singleNameSpellingEdit(a, b) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The sorted, unique name words must share all but one token. The other two
+// tokens may differ by one full-word edit, with an unchanged token as evidence.
+func singleNameSpellingEdit(a, b []string) bool {
+	if len(a) < 2 {
+		return false
+	}
+	var left, right string
+	for i, j := 0, 0; i < len(a) || j < len(b); {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			i++
+			j++
+		case j == len(b) || i < len(a) && a[i] < b[j]:
+			if left != "" {
+				return false
+			}
+			left = a[i]
+			i++
+		default:
+			if right != "" {
+				return false
+			}
+			right = b[j]
+			j++
+		}
+	}
+	l, r := utf8.RuneCountInString(left), utf8.RuneCountInString(right)
+	return l >= minTypoWord && r >= minTypoWord && l <= maxTypoWord && r <= maxTypoWord &&
+		editDistance(left, right, 1) == 1
+}
 
 // maxSuggestionsPerPerson is how many open suggestions one person shows at most.
 const maxSuggestionsPerPerson = 3

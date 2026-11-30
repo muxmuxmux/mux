@@ -69,64 +69,124 @@ internal fun messageStatus(item: Item, source: String): MessageStatus? {
 
 @Composable
 internal fun MessageWithStatus(
-    item: Item, source: String, account: String?, onOpenSource: (() -> Unit)? = null,
-    reactions: @Composable () -> Unit = {}, reactionOverlap: Dp = 0.dp, bubble: @Composable () -> Unit,
+    item: Item, source: String, account: String?, onSelectSource: (() -> Unit)? = null,
+    reactions: @Composable () -> Unit = {}, reactionOverlap: Dp = 0.dp,
+    showDelivery: Boolean = true,
+    senderAvatar: @Composable () -> Unit = {},
+    sourceAtTop: Boolean = false,
+    deliveryItem: Item = item,
+    readReceipts: @Composable () -> Unit = {},
+    bubble: @Composable () -> Unit,
+) {
+    MessageWithStatus(
+        fromMe = item.fromMe,
+        sourceBadge = { MessageSourceIcon(source, account, onSelectSource, badge = true) },
+        statusFooter = { MessageStatusBelow(item, showDelivery, deliveryItem) },
+        senderAvatar = senderAvatar,
+        sourceAtTop = sourceAtTop,
+        readReceipts = readReceipts,
+        reactions = reactions,
+        reactionOverlap = reactionOverlap,
+        bubble = bubble,
+    )
+}
+
+@Composable
+internal fun MessageWithStatus(
+    fromMe: Boolean,
+    sourceBadge: @Composable () -> Unit,
+    statusFooter: @Composable () -> Unit,
+    reactions: @Composable () -> Unit = {},
+    reactionOverlap: Dp = 0.dp,
+    senderAvatar: @Composable () -> Unit = {},
+    sourceAtTop: Boolean = false,
+    readReceipts: @Composable () -> Unit = {},
+    bubble: @Composable () -> Unit,
 ) {
     Layout(
         contents = listOf(
             { Box { bubble() } },
-            { Box { MessageSourceIcon(source, account, onOpenSource, badge = true) } },
+            { Box { sourceBadge() } },
             { Box { reactions() } },
-            { Box { MessageStatusBelow(item) } },
+            { Box { statusFooter() } },
+            { Box { senderAvatar() } },
+            { Box { readReceipts() } },
         ),
-    ) { (body, badge, chips, status), constraints ->
+    ) { slots, constraints ->
+        val (body, badge, chips, status, sender) = slots
+        val reads = slots[5]
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val surface = body.single().measure(loose)
-        val icon = badge.single().measure(loose.copy(maxWidth = surface.width))
-        val footer = status.single().measure(loose)
+        val avatar = sender.single().measure(loose)
+        val lane = loose.copy(maxWidth = (loose.maxWidth - avatar.width).coerceAtLeast(0))
+        val surface = body.single().measure(lane)
+        val icon = badge.single().measure(if (fromMe) lane else lane.copy(maxWidth = surface.width))
+        val footer = status.single().measure(lane)
+        val readers = reads.single().measure(lane)
         val reactionLane = (surface.width - icon.width - 16.dp.roundToPx()).coerceAtLeast(0)
-        val besideBadge = icon.width > 0 && reactionLane >= 64.dp.roundToPx()
-        val reactionRow = chips.single().measure(if (besideBadge) loose.copy(maxWidth = reactionLane) else loose)
+        val besideBadge = !sourceAtTop && icon.width > 0 && reactionLane >= 64.dp.roundToPx()
+        val reactionRow = chips.single().measure(if (besideBadge) lane.copy(maxWidth = reactionLane) else lane)
 
-        val badgeY = surface.height - minOf(surface.height, icon.height, 6.dp.roundToPx())
+        val badgeOverlap = minOf(surface.height, icon.height, 6.dp.roundToPx())
+        val bubbleTop = maxOf(avatar.height - surface.height, if (sourceAtTop) icon.height - badgeOverlap else 0)
+        val bubbleBottom = bubbleTop + surface.height
+        val badgeY = if (sourceAtTop) 0 else bubbleBottom - badgeOverlap
         val badgeBottom = badgeY + icon.height
-        val reactionsY = if (icon.height > 0 && !besideBadge) badgeBottom else {
-            surface.height - minOf(surface.height, reactionRow.height, reactionOverlap.roundToPx())
+        val reactionsY = if (!sourceAtTop && icon.height > 0 && !besideBadge) badgeBottom else {
+            bubbleBottom - minOf(surface.height, reactionRow.height, reactionOverlap.roundToPx())
         }
-        val footerY = maxOf(surface.height, badgeBottom, reactionsY + reactionRow.height)
-        val width = maxOf(surface.width, reactionRow.width, footer.width).coerceIn(constraints.minWidth, constraints.maxWidth)
-        val height = (footerY + footer.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+        val footerY = maxOf(bubbleBottom, badgeBottom, reactionsY + reactionRow.height)
+        val width = (avatar.width + maxOf(surface.width, icon.width, reactionRow.width, footer.width, readers.width))
+            .coerceIn(constraints.minWidth, constraints.maxWidth)
+        val readersY = footerY + footer.height
+        val height = (readersY + readers.height).coerceIn(constraints.minHeight, constraints.maxHeight)
 
         layout(width, height) {
-            val bubbleStart = if (item.fromMe) width - surface.width else 0
+            val bubbleStart = if (fromMe) width - surface.width else avatar.width
             val reactionsStart = when {
-                !item.fromMe -> 0
+                !fromMe -> avatar.width
                 besideBadge -> bubbleStart + reactionLane - reactionRow.width
                 else -> width - reactionRow.width
             }
-            surface.placeRelative(bubbleStart, 0)
+            surface.placeRelative(bubbleStart, bubbleTop)
+            avatar.placeRelative(0, bubbleBottom - avatar.height)
             reactionRow.placeRelative(reactionsStart, reactionsY)
             icon.placeRelative(bubbleStart + surface.width - icon.width, badgeY)
-            footer.placeRelative(if (item.fromMe) width - footer.width else 0, footerY)
+            footer.placeRelative(if (fromMe) width - footer.width else avatar.width, footerY)
+            readers.placeRelative(maxOf(avatar.width, bubbleStart + surface.width - readers.width), readersY)
         }
     }
 }
 
 @Composable
-private fun MessageStatusBelow(item: Item) {
-    val status = messageStatus(item, "") ?: return
+private fun MessageStatusBelow(item: Item, showDelivery: Boolean, deliveryItem: Item) {
+    val edited = item.edited && !item.redacted
+    val logged = messageStatus(deliveryItem, "")
+    val delivery = logged?.delivery.takeIf { showDelivery }
+    val sendError = logged?.error.orEmpty()
+    if (!edited && delivery == null) return
     val style = MaterialTheme.typography.labelSmall
-    Column(
-        Modifier.sizeIn(maxWidth = 300.dp).padding(start = 8.dp, end = 8.dp, top = 2.dp),
-        horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start,
-    ) {
+    MessageStatusFooter(item.fromMe) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (status.edited) Text("Edited", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            status.delivery?.let { Text(it.text, style = style, color = it.tone.color(), fontWeight = it.tone.weight) }
+            if (edited) Text("Edited", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            delivery?.let { MessageDeliveryText(it.text, it.tone) }
         }
-        if (status.error.isNotBlank()) {
-            Text(status.error, style = style, color = MaterialTheme.colorScheme.error,
+        if (delivery == DeliveryLabel.Failed && sendError.isNotBlank()) {
+            Text(sendError, style = style, color = MaterialTheme.colorScheme.error,
                 textAlign = if (item.fromMe) TextAlign.End else TextAlign.Start)
         }
     }
+}
+
+@Composable
+internal fun MessageStatusFooter(fromMe: Boolean, content: @Composable () -> Unit) {
+    Column(
+        Modifier.sizeIn(maxWidth = 300.dp).padding(start = 8.dp, end = 8.dp, top = 2.dp),
+        horizontalAlignment = if (fromMe) Alignment.End else Alignment.Start,
+    ) { content() }
+}
+
+@Composable
+internal fun MessageDeliveryText(text: String, tone: DeliveryTone, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.labelSmall,
+        color = tone.color(), fontWeight = tone.weight)
 }

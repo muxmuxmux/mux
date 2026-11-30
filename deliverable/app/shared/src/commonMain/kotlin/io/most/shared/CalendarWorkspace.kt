@@ -22,6 +22,7 @@ data class WorkspaceCalendar(
     val origin: String = "",
     val status: String = "",
     val refreshedAt: Long = 0L,
+    val accountLabel: String = "",
 ) {
     val subscription get() = source == "subscription"
     val label get() = name.ifBlank {
@@ -43,7 +44,7 @@ internal data class CalendarAccountGroup(val label: String, val calendars: List<
 internal fun calendarAccountGroups(calendars: List<WorkspaceCalendar>): List<CalendarAccountGroup> =
     calendars.groupBy { calendar -> calendar.accountId to calendar.accountName.takeIf { calendar.accountId.isBlank() } }
         .values.map { account ->
-            val label = account.firstNotNullOfOrNull { it.accountName.takeIf(String::isNotBlank) }
+            val label = account.firstNotNullOfOrNull { it.accountLabel.ifBlank { it.accountName }.takeIf(String::isNotBlank) }
             CalendarAccountGroup(label ?: "Phone calendar", account)
         }
 
@@ -77,7 +78,11 @@ data class CalendarOccurrence(
     val originalStart: Long = 0,
     val providerStart: Long = start,
     val providerEnd: Long = end,
+    val recurring: Boolean = false,
+    val recurrenceRule: String = "",
+    val deliveryId: Long = 0,
 ) {
+    val isDelivery get() = deliveryId > 0
     val key get() = "$calendarId/$eventId/$start"
     val label get() = title.ifBlank { "Untitled event" }
     val effectiveEnd get() = maxOf(end, start + 1)
@@ -276,6 +281,15 @@ internal fun calendarOnDay(event: CalendarOccurrence, day: Long, zone: String): 
 
 internal fun calendarSpansDays(event: CalendarOccurrence, zone: String): Boolean =
     calendarDay(event.start, zone) != calendarDay(event.effectiveEnd - 1, zone)
+
+internal fun calendarTimedDayPart(event: CalendarOccurrence, day: Long, zone: String): CalendarOccurrence? {
+    if (!event.isDelivery) return event.takeIf { calendarDay(it.start, zone) == day }
+    val from = zoneMillis(day, 0, 0, zone)
+    val to = zoneMillis(day + 1, 0, 0, zone)
+    val start = maxOf(from, event.start)
+    val end = minOf(to, event.end)
+    return if (end > start) event.copy(start = start, end = end) else null
+}
 
 internal fun calendarMatch(event: CalendarOccurrence, query: String): Boolean =
     query.split(Whitespace).filter(String::isNotBlank).all { word ->

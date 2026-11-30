@@ -144,11 +144,11 @@ object OneTimeCodeClipboard {
 
 /**
  * The banner at the top of the app while a code is fresh (views.md "One-time codes"): the code in
- * large type, where it came from and when it expires, Copy, Why?, Not a code and dismiss. Tapping
+ * large type, where it came from and when it expires, Copy, Not a code and dismiss. Tapping
  * the text opens the chat. It goes away when copied, dismissed, ruled out or expired.
  */
 @Composable
-fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) -> Unit, onWhy: (itemId: Long) -> Unit) {
+fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) -> Unit) {
     LaunchedEffect(api) {
         api.client.events.collect { evt ->
             // Only the platform knows whether it copied the code, so the banner starts with Copy.
@@ -194,9 +194,7 @@ fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) ->
                     }
                     CloseIconButton({ OneTimeCodeState.handled(c.itemId) }, description = "Dismiss")
                 }
-                // Why? and Not a code (views.md "One-time codes").
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { onWhy(c.itemId) }) { Text("Why?") }
                     NotACodeButton(api, c.itemId, c.choices) { }
                 }
                 }

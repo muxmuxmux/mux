@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * The one switch between the colour network icons and the one-colour ones (views.md "Network
@@ -49,6 +52,15 @@ object NetworkLogos {
     /** Reads the stored choice ("colour" or "mono"); an unset pref keeps [DEFAULT]. */
     suspend fun load(api: Api) {
         try { colour = colourFromPref(api.prefs()[PREF]) } catch (e: Exception) { e.rethrowCancellation() }
+    }
+
+    suspend fun observe(api: Api) = coroutineScope {
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            api.client.events.collect { event ->
+                event.exchangedPreference(PREF)?.let { colour = colourFromPref(it) }
+            }
+        }
+        load(api)
     }
 
     suspend fun set(api: Api, on: Boolean) {
@@ -99,7 +111,8 @@ data class NetworkColours(
 /** The Simple Icons slug of a network that has a real mark, or null. */
 fun simpleIconsSlug(network: String): String? = when (network) {
     "gmessages" -> "googlemessages"
-    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "googlechat", "github", "gmail", "matrix", "xmpp", "localsend" -> network
+    "igexport" -> "instagram"
+    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "googlechat", "github", "gmail", "matrix", "xmpp", "localsend", "steam" -> network
     else -> null
 }
 
@@ -119,7 +132,7 @@ fun networkColours(network: String): NetworkColours? {
             "googlemessages" -> NetworkColours(hex, backdrop = Backdrop.White, official = OfficialMarks.GoogleMessages)
             "gmail" -> NetworkColours(hex, backdrop = Backdrop.White, official = OfficialMarks.Gmail)
             "reddit" -> NetworkColours(hex, mark = hex, backdrop = Backdrop.White, markScale = 0.78f)
-            "github" -> NetworkColours(hex, mark = hex, backdrop = Backdrop.White, markScale = 0.78f, encircled = true)
+            "github", "steam" -> NetworkColours(hex, mark = hex, backdrop = Backdrop.White, markScale = 0.78f, encircled = true)
             else -> NetworkColours(hex)
         }
     }
@@ -141,11 +154,12 @@ fun networkColours(network: String): NetworkColours? {
         "email" -> NetworkColours(Color(0xFFEA4335))
         "imap", "pop3" -> networkSpec(network)?.let { NetworkColours(it.colour) }
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
-        "steam" -> networkSpec(network)?.let { NetworkColours(it.colour) }
         "androidsms" -> NetworkColours(Color(0xFF3F7E7A))
+        "imessage" -> NetworkColours(Color(0xFF318CE7))
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))
         // Google Photos: its pinwheel's yellow.
         "gphotos" -> NetworkColours(Color(0xFFFBBC04))
+        "macphotos" -> NetworkColours(Color(0xFF8664CF))
         // Tracking has no brand: a parcel's cardboard brown.
         TrackingNetwork -> NetworkColours(Color(0xFF8D6E63))
         "androidcalendar", "maccalendar", "gcal" -> NetworkColours(Color(0xFF4285F4))
@@ -195,14 +209,21 @@ private fun DrawScope.ellipticalGradient(centre: Offset, degrees: Float, rx: Flo
 fun brandBackgroundOn(brand: Color, darkTheme: Boolean): Color =
     if (darkTheme && brand.luminance() < 0.03f) lerp(brand, Color.White, 0.2f) else brand
 
+internal fun networkTileMarkSize(size: Dp, fraction: Float, limit: Dp?): Dp {
+    val artwork = size * fraction
+    return if (limit == null) artwork else minOf(artwork, limit)
+}
+
 /**
  * A network's icon as a filled [shape] of [size]: the brand's own logo (see [networkColours]). The
- * generic glyph has no brand and sits in the neutral surface colour.
+ * generic glyph has no brand and sits in the neutral surface colour. [maxMarkSize] limits the
+ * artwork without shrinking its tile.
  */
 @Composable
 fun NetworkTile(network: String, size: Dp, shape: Shape = CircleShape, markFraction: Float = 0.6f,
-    selected: Boolean = false, contentDescription: String? = networkLabel(network)) {
+    selected: Boolean = false, contentDescription: String? = networkLabel(network), maxMarkSize: Dp? = null) {
     val colours = networkColours(network)
+    fun markSize(fraction: Float) = networkTileMarkSize(size, fraction, maxMarkSize)
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var mod = Modifier.size(size).clip(shape)
     mod = if (colours == null) mod.background(MaterialTheme.colorScheme.surfaceVariant) else when (colours.backdrop) {
@@ -218,25 +239,25 @@ fun NetworkTile(network: String, size: Dp, shape: Shape = CircleShape, markFract
     Box(mod, contentAlignment = Alignment.Center) {
         when {
             colours == null -> Icon(networkGlyph(network), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(size * markFraction))
+                modifier = Modifier.size(markSize(markFraction)))
             // A multi-colour mark on white sits a little larger than a white mark on a filled shape.
             colours.bitmapMark != null -> {
                 val bitmap = remember(colours.bitmapMark) { bundledMark(colours.bitmapMark) }
                 if (bitmap != null) {
                     Image(bitmap, contentDescription = null, contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(size * (colours.markScale ?: (markFraction + 0.1f))))
+                        modifier = Modifier.size(markSize(colours.markScale ?: (markFraction + 0.1f))))
                 } else {
                     Icon(networkGlyph(network), contentDescription = null, tint = colours.background,
-                        modifier = Modifier.size(size * markFraction))
+                        modifier = Modifier.size(markSize(markFraction)))
                 }
             }
             colours.official != null -> Icon(colours.official, contentDescription = null, tint = Color.Unspecified,
-                modifier = Modifier.size(size * (colours.markScale ?: (markFraction + 0.1f))))
+                modifier = Modifier.size(markSize(colours.markScale ?: (markFraction + 0.1f))))
             // The whole disc in the brand colour, a hair larger than the clip so no white edge shows.
             colours.encircled && shape == CircleShape -> Icon(networkGlyph(network), contentDescription = null,
-                tint = colours.mark, modifier = Modifier.requiredSize(size * 1.06f))
+                tint = colours.mark, modifier = Modifier.requiredSize(markSize(1.06f)))
             else -> Icon(networkGlyph(network), contentDescription = null, tint = colours.mark,
-                modifier = Modifier.size(size * (colours.markScale ?: markFraction)))
+                modifier = Modifier.size(markSize(colours.markScale ?: markFraction)))
         }
     }
 }

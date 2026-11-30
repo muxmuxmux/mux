@@ -72,7 +72,7 @@ import kotlinx.serialization.json.put
 data class GraphPerson(val id: Long = 0, val name: String = "", val avatar: String = "")
 
 @Serializable
-data class GraphEvidence(val source: String = "", val label: String = "", val ts: Long = 0, val note: String = "")
+data class GraphEvidence(val source: String = "", val label: String = "", val ts: Long = 0, val note: String = "", val method: String = "")
 
 @Serializable
 data class GraphCard(
@@ -128,7 +128,7 @@ data class GraphStatus(
 )
 
 @Serializable
-data class GraphFactValue(val text: String = "", val sources: List<GraphEvidence> = emptyList())
+data class GraphFactValue(val text: String = "", val sources: List<GraphEvidence> = emptyList(), val date: String = "")
 
 @Serializable
 data class GraphFact(
@@ -137,11 +137,15 @@ data class GraphFact(
     val text: String = "",
     val sources: List<GraphEvidence> = emptyList(),
     val others: List<GraphFactValue> = emptyList(),
+    val date: String = "",
 )
 
 suspend fun Api.graphStatus(): GraphStatus = client.request("graph.status")
-suspend fun Api.graphSetState(state: String): GraphStatus =
-    client.request("graph.set_state", buildJsonObject { put("state", state) })
+suspend fun Api.graphSetState(state: String): GraphStatus {
+    val status = client.request<GraphStatus>("graph.set_state", buildJsonObject { put("state", state) })
+    if (status.state != "on") GraphLayouts.clear(this)
+    return status
+}
 suspend fun Api.graphSetSource(id: String, on: Boolean): GraphStatus =
     client.request("graph.source.set", buildJsonObject { put("id", id); put("on", on) })
 suspend fun Api.graphForget(source: String): GraphStatus =
@@ -161,8 +165,11 @@ suspend fun Api.graphFeeds(): List<GraphIcsFeed> = client.request("graph.ics.lis
 suspend fun Api.graphAddFeed(url: String): List<GraphIcsFeed> = client.request("graph.ics.add", buildJsonObject { put("url", url) })
 suspend fun Api.graphRemoveFeed(url: String): List<GraphIcsFeed> = client.request("graph.ics.remove", buildJsonObject { put("url", url) })
 
-suspend fun Api.graphFacts(personId: Long): List<GraphFact> =
-    client.request("graph.facts", buildJsonObject { put("person_id", personId) })
+suspend fun Api.graphFacts(personId: Long, profileId: String = EverythingProfileId): List<GraphFact> =
+    client.request("graph.facts", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+    })
 
 /** A moment's mark in a thread: a small sun. */
 val MomentGlyph: ImageVector = ImageVector.Builder("graph_moment", 24.dp, 24.dp, 24f, 24f).apply {
@@ -418,63 +425,74 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
     }
 }
 
+private fun GraphEvidence.profileExplanation(): ProfileSourceExplanation {
+    val icon = when {
+        source == "user" -> ProfileSourceIcon.Local
+        method == "inferred" -> ProfileSourceIcon.Inferred
+        source in setOf("androidcontacts", "gphotos") -> ProfileSourceIcon.Network(source)
+        else -> ProfileSourceIcon.Evidence
+    }
+    val methodLabel = when (method) {
+        "inferred" -> "Inferred"
+        "observed" -> "Observed"
+        "stated" -> "Stated"
+        else -> ""
+    }
+    val details = listOf(methodLabel, note, if (ts > 0) "Read ${friendlyDay(ts)}" else "")
+        .filter { it.isNotBlank() }.joinToString(" · ")
+    return ProfileSourceExplanation(icon, label, details)
+}
+
 /** The contact profile's About (graph.md "Profile"): the person's facts with their sources, while Graph is on. */
 @Composable
-fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, include: (GraphFact) -> Boolean = { true },
-    onPhotoMap: ((String) -> Unit)? = null, location: Boolean = false, onPickOnMap: ((Long) -> Unit)? = null) {
-    var facts by remember(personId) { mutableStateOf<List<GraphFact>>(emptyList()) }
+fun ProfileGraphFacts(api: Api, personId: Long, facts: List<GraphFact>, onMap: ((String) -> Unit)? = null,
+    onPhotoMap: ((String) -> Unit)? = null, location: Boolean = false, onPickOnMap: ((Long) -> Unit)? = null,
+    onOpenDate: ((Long) -> Unit)? = null) {
     // Where they live, combined from every source (graph.md "Where people live").
     var hasLocation by remember(personId) { mutableStateOf(false) }
     if (location) LaunchedEffect(personId) {
         hasLocation = runCatching { api.graphLocation(personId) }.getOrNull() != null
         api.client.events.collect { if (it.type() == "graph.changed") hasLocation = runCatching { api.graphLocation(personId) }.getOrNull() != null }
     }
-    var why by remember { mutableStateOf<GraphFact?>(null) }
+    var why by remember(personId, LocalProfiles.current?.scopeId) { mutableStateOf<GraphFact?>(null) }
     val maps = rememberMapsOpener()
     var mapsNote by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(personId) {
-        facts = runCatching { api.graphFacts(personId) }.getOrDefault(emptyList())
-        api.client.events.collect {
-            if (it.type() == "graph.changed") facts = runCatching { api.graphFacts(personId) }.getOrDefault(facts)
-        }
-    }
-    val shown = facts.filter(include)
-    if (shown.isEmpty() && !hasLocation) return
+    if (facts.isEmpty() && !(location && hasLocation)) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (LocalShowSectionTitle.current) Text("About", style = MaterialTheme.typography.titleSmall)
-        if (hasLocation) PersonLocationRow(api, personId, onMap, onPickOnMap)
-        for (f in shown) {
-            Row(Modifier.fillMaxWidth().clickable { why = f }.padding(vertical = 4.dp)) {
-                Text(f.label, Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.weight(1f)) {
-                    Text(f.text, style = MaterialTheme.typography.bodyMedium)
-                    Text(f.sources.firstOrNull()?.label ?: "", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (f.others.isNotEmpty()) Text("Also " + f.others.joinToString(", ") { it.text },
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    // A place together: a few of its photos (google-photos.md "Photos on the Map").
-                    if (f.predicate == "photo_place") PlacePhotoThumbs(api, personId, f.text.substringBefore(" · "))
-                    // A city inferred from photos: the user accepts or dismisses it (google-photos.md).
-                    if (f.predicate == "photo_home") Row {
-                        val scope = androidx.compose.runtime.rememberCoroutineScope()
-                        TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, true) } } }) { Text("Accept") }
-                        TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, false) } } }) { Text("Not right") }
-                    }
-                }
-                val target = factTarget(f.predicate, f.text, "")
-                Column(horizontalAlignment = Alignment.End) {
-                    if (f.predicate == "photo_place" && onPhotoMap != null) {
-                        // The Map with this person's photos there (google-photos.md "Photos on the Map").
-                        TextButton(onClick = { onPhotoMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
-                    } else if (onMap != null && (f.predicate == "lives_at" || f.predicate == "lives_in" || f.predicate == "photo_place")) {
-                        TextButton(onClick = { onMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
-                    }
-                    // Directions in the phone's maps app (graph.md "Directions"); an inferred home is its city only.
-                    if (target != null) {
-                        TextButton(onClick = { mapsNote = maps.directions(target) }) { Text("Directions") }
-                        if (target.approximate) Text(ApproximateNote, style = MaterialTheme.typography.labelSmall,
+        if (location && hasLocation) PersonLocationRow(api, personId, onMap, onPickOnMap)
+        for ((label, group) in facts.groupBy { it.label }) {
+            ProfileFieldGroup(label) {
+                for (f in group) {
+                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    val target = factTarget(f.predicate, f.text, "")
+                    val today = calendarDay(MinuteClock.now, localZoneId())
+                    val day = profileCalendarDay(f.date, today)
+                    val project = if (f.predicate == "photo_place" && onPhotoMap != null) onPhotoMap else onMap
+                    val showOnMap = project != null && f.predicate in setOf("lives_at", "lives_in", "photo_place")
+                    ProfileFieldValue(f.text, f.sources.map { it.profileExplanation().icon }, onSources = { why = f }) {
+                        if (f.predicate == "photo_place") PlacePhotoThumbs(api, personId, f.text.substringBefore(" · "))
+                        if (f.predicate == "photo_home") Row {
+                            TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, true) } } }) { Text("Accept") }
+                            TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, false) } } }) { Text("Not right") }
+                        }
+                        if (showOnMap || target != null) Row(Modifier.align(Alignment.End)) {
+                            if (showOnMap) TextButton(onClick = { project?.invoke(f.text.substringBefore(" · ")) }) { Text("On the map") }
+                            if (target != null) TextButton(onClick = { mapsNote = maps.directions(target) }) { Text("Directions") }
+                        }
+                        if (day != null && onOpenDate != null) Row(Modifier.align(Alignment.End)) {
+                            ProfileValueAction(Glyphs.Event, "Open ${f.text} in Calendar") { onOpenDate(day) }
+                        }
+                        if (target?.approximate == true) Text(ApproximateNote, style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    for (other in f.others) {
+                        ProfileFieldValue(other.text, other.sources.map { it.profileExplanation().icon },
+                            onSources = { why = f.copy(text = other.text, sources = other.sources, others = emptyList()) }) {
+                            val day = profileCalendarDay(other.date, today)
+                            if (day != null && onOpenDate != null) Row(Modifier.align(Alignment.End)) {
+                                ProfileValueAction(Glyphs.Event, "Open ${other.text} in Calendar") { onOpenDate(day) }
+                            }
+                        }
                     }
                 }
             }
@@ -485,8 +503,7 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, incl
             text = { Text(note) })
     }
     why?.let { f ->
-        val all = f.sources + f.others.flatMap { o -> o.sources.map { it.copy(note = "Says " + o.text) } }
-        WhyDialog(f.label + ": " + f.text, all, onDismiss = { why = null })
+        ProfileEvidenceDialog(f.label, f.text, f.sources.map { it.profileExplanation() }, onDismiss = { why = null })
     }
 }
 
@@ -499,7 +516,7 @@ fun GraphFeedsSection(api: Api, enabled: Boolean) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(enabled) { if (enabled) feeds = runCatching { api.graphFeeds() }.getOrDefault(emptyList()) }
     Text("Calendar feeds", style = MaterialTheme.typography.titleMedium)
-    Text("Paste an ICS link (a Luma calendar, a Meetup group). most fetches it hourly from that site only, and shows " +
+    Text("Paste an ICS link (a Luma calendar, a Meetup group). mux fetches it hourly from that site only, and shows " +
         "its events with the people you know who attend.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (f in feeds) {

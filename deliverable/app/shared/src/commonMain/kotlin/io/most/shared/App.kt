@@ -7,7 +7,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -17,24 +20,45 @@ sealed interface Screen {
     @Serializable
     data object Hub : Screen
     @Serializable
-    data class Channel(val conversationId: Long, val title: String, val blastReply: BlastReply? = null) : Screen
+    data class Channel(
+        val conversationId: Long,
+        val title: String,
+        val blastReply: BlastReply? = null,
+        val scheduledId: Long? = null,
+    ) : Screen
     @Serializable
     data object Accounts : Screen
+    @Serializable
+    data class EmailExportImport(val itemId: Long) : Screen
+    @Serializable
+    data object MuxAccount : Screen
+    @Serializable
+    data object MuxImport : Screen
     @Serializable
     data class Login(val network: String, val flowId: String, val flowName: String) : Screen
     @Serializable
     data object TelegramSetup : Screen
     @Serializable
-    data class Person(val personId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList()) : Screen
+    data class TelegramAddSetup(val hasAccount: Boolean) : Screen
+    @Serializable
+    data class Person(val personId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList(),
+        val steamAccount: String = "", val steamIdentity: Long = 0, val preferredEmail: String = "", val typedEmail: String = "") : Screen
     @Serializable
     data class Profile(val personId: Long) : Screen
+    @Serializable
+    data class ComparePeople(val personIds: List<Long>, val openPicker: Boolean = false) : Screen
     @Serializable
     data class Activity(val personId: Long) : Screen
     @Serializable
     data object NewConversation : Screen
     @Serializable
+    data class CalendarDate(val day: Long) : Screen
+    @Serializable
+    data class CalendarEventDetails(val profileId: String?, val event: CalendarEventReference) : Screen
+    @Serializable
     data class CalendarEventForm(
         val profileId: String?, val date: Long, val zone: String, val target: CalendarEventTarget? = null,
+        val gridDraft: CalendarGridDraft? = null,
     ) : Screen {
         @kotlinx.serialization.Transient
         internal var initialSettings: CalendarWorkspace? = null
@@ -45,6 +69,8 @@ sealed interface Screen {
     data class Group(val conversationId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList()) : Screen
     @Serializable
     data class GroupProfile(val conversationId: Long) : Screen
+    @Serializable
+    data class ThreadProfile(val conversationId: Long, val title: String) : Screen
     @Serializable
     data class EditGroup(val conversationId: Long) : Screen
     @Serializable
@@ -57,8 +83,6 @@ sealed interface Screen {
     data object Logs : Screen
     @Serializable
     data class AccountSettings(val accountId: String) : Screen
-    @Serializable
-    data object Scheduled : Screen
     @Serializable
     data object Labels : Screen
     @Serializable
@@ -85,7 +109,7 @@ sealed interface Screen {
     /** The Map; with [photos] its Photos layer is on, filtered to [photoPerson] when set (google-photos.md). */
     data class GraphMap(val query: String? = null, val photos: Boolean = false, val photoPerson: Long = 0, val photoPersonName: String = "",
         /** Picking a place for this person's location (graph.md "Where people live"). */
-        val pickFor: Long = 0, val focusPerson: Long = 0) : Screen {
+        val pickFor: Long = 0, val focusPerson: Long = 0, val focusPlace: String = "") : Screen {
         @kotlinx.serialization.Transient
         internal var preview: PersonMapFocus? = null
         @kotlinx.serialization.Transient
@@ -117,9 +141,6 @@ sealed interface Screen {
     /** Connect (views.md "Connect"): the user's codes and the scanner, or a contact's codes to share. */
     @Serializable
     data class Connect(val sharePersonId: Long? = null) : Screen
-    /** A one-time code's source view (views.md "One-time codes", Why?), with Not a code open when asked. */
-    @Serializable
-    data class CodeSource(val itemId: Long, val notACode: Boolean = false) : Screen
 }
 
 /** The app root: a back stack of screens over the hub (views.md "Opening screens"). */
@@ -139,25 +160,31 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     // Opening a person: their person view while there is a way to message them, else their
     // profile, so a person known only from Google Photos never lands on an empty chat (views.md).
     val navScope = androidx.compose.runtime.rememberCoroutineScope()
-    fun openPerson(id: Long, replaceTop: Boolean = false) {
+    fun openPerson(id: Long, replaceTop: Boolean = false, fromSplitHub: Boolean = false) {
         navScope.launch {
             val screen = try {
                 personEntryScreen(api.person(id), try { api.emailAddresses(id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() })
             } catch (e: Exception) { e.rethrowCancellation(); Screen.Person(id) }
-            if (replaceTop) replace(screen) else push(screen)
+            if (replaceTop) replace(screen) else stack.openHubConversation(screen, fromSplitHub)
         }
     }
 
+    val developerFlags = rememberDeveloperFlags(api)
+    val visibleUpdates = developerFlags.whatsNew(qaChecklist)
     val accounts = rememberAccounts(api)
     // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
     val hubChrome = rememberHubChrome(api)
+    fun selectHubRail(channel: RailChannel) {
+        if (channel.scheduled) hubChrome.searchSession.exit()
+        hubChrome.pick(channel)
+    }
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
     // Graph (graph.md): its rail entry and settings show only while the core says it is on.
     val graph = rememberGraphState(api)
     // The colour or one-colour network icons, as last chosen (views.md "Network branding").
-    androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.load(api) }
+    androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.observe(api) }
     // Google Photos exports: the hub chips, the import bars and Settings share one status.
     GPhotosStatusSync(api)
     // The viewer's Show on map: the Map's Photos layer centred on the photo's place.
@@ -165,6 +192,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         GPhotosHook.showOnMap = { photo -> AppNavigation.request(NavRequest.PhotoMap(photo.city)) }
         onDispose { GPhotosHook.showOnMap = null }
     }
+    var correctionItemId by remember { mutableStateOf<Long?>(null) }
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(profiles.loaded) {
         AppNavigation.requests.collect { r ->
@@ -177,7 +205,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 }
                 profiles.select(r.profileId)
             }
-            applyNavRequest(stack, r)
+            applyNavRequest(stack, r, onCodeCorrection = { correctionItemId = it }, onHubRail = ::selectHubRail)
             if (r is NavRequest.Hub) profiles.select(r.profileId)
             // A request's notification: the hub on the Requests filter (requests.md "Notifications").
             if (r is NavRequest.Requests) hubChrome.pick(RequestsChannel)
@@ -186,36 +214,48 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
-        LocalCalendarOpenProfile provides { id -> push(Screen.Profile(id)) },
+        LocalDeveloperFlags provides developerFlags,
+        LocalCalendarOpenParticipantChat provides { id -> push(Screen.Person(id)) },
         LocalCalendarEventEditor provides { form -> push(form) },
+        LocalCalendarOpenEvent provides { event -> push(Screen.CalendarEventDetails(profiles.scopeId, event)) },
+        LocalCalendarOpenSource provides { source -> push(Screen.Channel(source.conversationId, source.title)) },
     ) {
         Surface {
             LinkSheetHost(api) // every link's tap and long-press (links.md)
             // Each stack entry gets its own state, so two person views in a row never share a filter.
             // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.
             lateinit var render: @Composable (Screen) -> Unit
-            val settingsNav = SettingsNav(open = { push(it) }, openDrafts = {
-                // Back to the hub, on the rail's Drafts entry (views.md "Drafts").
-                hubChrome.pick(DraftsChannel)
+            val settingsNav = SettingsNav(open = { push(it) }, openHubRail = { channel ->
+                selectHubRail(channel)
                 stack.popToRoot()
             })
-            render = { screen -> when (val s = screen) {
+            render = { screen ->
+            val split = LocalPersistentHubRail.current
+            fun openHubConversation(destination: Screen) = stack.openHubConversation(destination, split)
+            when (val s = screen) {
+                is Screen.CalendarDate -> ProfileCalendarDate(api, profiles.scopeId, s.day, onBack = { pop() })
                 is Screen.CalendarEventForm -> CalendarEventPage(api, s, onBack = { pop() })
+                is Screen.CalendarEventDetails -> CalendarEventDetailsPage(api, s, onBack = { pop() })
                 Screen.Hub -> HubScreen(api,
-                    onOpenThread = { t, networks, accounts -> push(threadScreen(t, networks, accounts)) },
-                    onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
-                    onOpenPerson = { openPerson(it) },
-                    onOpenContactChat = { id, networks, accounts -> push(Screen.Person(id, networks, accounts)) },
+                    onOpenThread = { t, networks, accounts -> openHubConversation(threadScreen(t, networks, accounts, profiles.scopeId)) },
+                    onOpenConversation = { conversation ->
+                        openHubConversation(if (conversation.kind == "event")
+                            Screen.CalendarEventDetails(profiles.scopeId, CalendarEventReference.Timeline(conversation.id))
+                        else Screen.Channel(conversation.id, conversation.title))
+                    },
+                    onOpenScheduled = { conversation, id -> openHubConversation(Screen.Channel(conversation.id, conversation.title, scheduledId = id)) },
+                    onOpenPerson = { openPerson(it, fromSplitHub = split) },
+                    onOpenContactChat = { id -> openHubConversation(Screen.Person(id)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },
-                    onScheduled = { push(Screen.Scheduled) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
-                    onQa = qaChecklist?.let { { push(Screen.Qa) } },
-                    pendingQa = qaChecklist?.pending?.size ?: 0,
+                    onOpenSearchDestination = settingsNav::go,
+                    onQa = visibleUpdates?.let { { push(Screen.Qa) } },
+                    pendingQa = visibleUpdates?.pending?.size ?: 0,
                     onSuggestions = { push(Screen.Suggestions) },
                     onConnect = { push(Screen.Connect()) },
                     onOpenMe = {
@@ -238,7 +278,6 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())
                             RailView.Network -> push(Screen.GraphNetwork())
-                            RailView.SendLater -> push(Screen.Scheduled)
                             else -> {} // Inbox and the rail filters narrow the hub in place
                         }
                     },
@@ -252,20 +291,35 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onMerge = { push(Screen.EditGroup(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
+                is Screen.ThreadProfile -> ThreadProfileScreen(api, s.conversationId, s.title,
+                    onBack = { pop() }, onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.EditGroup -> EditGroupScreen(api, s.conversationId, onBack = { pop() },
                     onDone = { pop() })
                 is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
                     onDone = { pop() })
-                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetworks = s.networks, initialAccountIds = s.accountIds,
-                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
-                    onOpenProfile = { push(Screen.Profile(it)) })
+                is Screen.Person -> androidx.compose.runtime.key(s.typedEmail.takeIf { it.isNotEmpty() }?.let { profiles.scopeId }) {
+                    PersonScreen(api, s.personId, onBack = { pop() },
+                        preferredSteamAccount = s.steamAccount, preferredSteamIdentity = s.steamIdentity,
+                        preferredEmail = s.preferredEmail, typedEmail = s.typedEmail,
+                        onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
+                        onOpenProfile = { push(Screen.Profile(it)) })
+                }
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
                     onMessage = { id -> stack.openChatFromProfile(id) },
+                    onMessageSteam = { id, option -> push(Screen.Person(id, steamAccount = option.accountId, steamIdentity = option.identityId)) },
                     onAllActivity = { push(Screen.Activity(it)) },
                     onEdit = { push(Screen.EditPerson(it)) },
                     onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenMap = { push(Screen.GraphMap(it)) },
+                    onOpenAddressMap = { focus, place ->
+                        push(Screen.GraphMap(focusPerson = focus.personId, focusPlace = place.id).also {
+                            it.preview = focus.onlyPlace(place.id)
+                            it.previewProfile = profiles.active
+                        })
+                    },
+                    onOpenEmail = { id, address -> push(Screen.Person(id, preferredEmail = address)) },
+                    onOpenDate = { push(Screen.CalendarDate(it)) },
                     onPickLocation = { push(Screen.GraphMap(pickFor = it)) },
                     onOpenPersonMap = { preview ->
                         push(Screen.GraphMap(focusPerson = preview.personId).also {
@@ -276,7 +330,13 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenPersonGraph = { push(Screen.GraphNetwork(focusPerson = it)) },
                     onOpenPhotoMap = { city, id, name -> push(Screen.GraphMap(city, photos = true, photoPerson = id, photoPersonName = name)) },
                     onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
-                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
+                    onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
+                    onCompare = { push(Screen.ComparePeople(listOf(it), openPicker = true)) })
+                is Screen.ComparePeople -> androidx.compose.runtime.key(api, profiles.activeProfile.id) {
+                    ComparePeopleScreen(api, s.personIds, s.openPicker, profiles.activeProfile.id, onBack = { pop() },
+                        onOpenProfile = { push(Screen.Profile(it)) },
+                        onOpenGroup = { id, title -> push(Screen.Channel(id, title)) })
+                }
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.NewConversation, Screen.NewBroadcast -> androidx.compose.runtime.key(profiles.active, s) {
@@ -284,6 +344,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         api, onBack = { pop() },
                         onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                         onOpenPerson = { replace(Screen.Person(it)) },
+                        onOpenTypedEmail = { push(it) },
                         onOpenGroup = { replace(Screen.Group(it)) },
                         onOpenProfile = { replace(Screen.Profile(it)) },
                         onOpenBlast = { replace(Screen.Blast(it)) },
@@ -295,15 +356,22 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
                     onOpenPerson = { openPerson(it) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
-                is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply,
+                is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply, scheduledId = s.scheduledId,
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
+                    onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) })
+                Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
+                Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() })
+                is Screen.EmailExportImport -> EmailExportImportScreen(api, s.itemId, onBack = { pop() })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
-                    onTelegramSetup = { push(Screen.TelegramSetup) },
-                    onAccount = { push(Screen.AccountSettings(it)) })
+                    onTelegramSetup = { hasAccount -> push(Screen.TelegramAddSetup(hasAccount)) },
+                    onAccount = { push(Screen.AccountSettings(it)) },
+                    onGlobalSettings = { settingsNav.go(SettingsSection.AccountsGlobal.target) },
+                    onMuxAccount = { push(Screen.MuxAccount) },
+                    onMuxImport = { push(Screen.MuxImport) })
                 is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTrackingSettings = { push(settingsRouteScreen("tracking")) },
@@ -311,8 +379,9 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
                     onSwitchFlow = { replace(Screen.Login(s.network, it.id, it.name)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
+                is Screen.TelegramAddSetup -> TelegramSetupScreen(api, onDone = { pop() }, hasAccount = s.hasAccount,
+                    onSignIn = { flow -> replace(Screen.Login("telegram", flow.id, flow.name)) })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
-                Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
                 Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) },
                     onOpen = { push(Screen.Broadcast(it)) }, onOpenBlast = { push(Screen.Blast(it)) })
@@ -334,7 +403,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) },
                         onOpenNameGroup = { id, title, merged ->
                             push(if (merged) Screen.Group(id) else Screen.Channel(id, title))
-                        }, focusPerson = s.focusPerson, profileScope = profiles.scopeId)
+                        }, focusPerson = s.focusPerson, profileScope = profiles.scopeId,
+                        onCompare = { push(Screen.ComparePeople(it)) })
                 }
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })
@@ -343,7 +413,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     androidx.compose.runtime.SideEffect { s.preview = null }
                     WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,
                         photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName, pickFor = s.pickFor,
-                        focusPerson = s.focusPerson, preview = preview,
+                        focusPerson = s.focusPerson, focusPlace = s.focusPlace, preview = preview,
                         onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) })
                 }
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
@@ -355,9 +425,9 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
-                    onOpenThread = { push(threadScreen(it)) })
-                Screen.Qa -> if (qaChecklist != null) {
-                    QaChecklistScreen(qaChecklist, onBack = { pop() }, onOpen = { destination ->
+                    onOpenThread = { push(threadScreen(it, profileId = profiles.scopeId)) })
+                Screen.Qa -> if (visibleUpdates != null) {
+                    QaChecklistScreen(visibleUpdates, onBack = { pop() }, onOpen = { destination ->
                         when (val target = destination.screen()) {
                             Screen.Hub -> {
                                 hubChrome.pick(
@@ -370,20 +440,22 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                             else -> push(target)
                         }
                     })
+                } else if (developerFlags.loaded) {
+                    androidx.compose.runtime.LaunchedEffect(stack) {
+                        if (stack.top.screen == Screen.Qa) pop()
+                    }
                 } else Unit
                 Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
                 Screen.Licences -> OpenSourceLicencesScreen(onBack = { pop() }, onOpen = { push(Screen.LicenceText(it)) })
                 is Screen.LicenceText -> LicenceTextScreen(s.component, onBack = { pop() })
-                is Screen.CodeSource -> CodeSourceScreen(api, s.itemId, s.notACode, onBack = { pop() },
-                    onOpenChat = { id, title -> push(Screen.Channel(id, title)) })
             } }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 // Back pops; the screens slide, and the hub stays alive under the others.
                 NavHost(stack) { render(it) }
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
-                OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) },
-                    onWhy = { push(Screen.CodeSource(it)) })
+                OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) })
+                correctionItemId?.let { OneTimeCodeCorrectionDialog(api, it, onDismiss = { correctionItemId = null }) }
                 // LocalSend's Accept prompt, PIN prompt and share sheet, above every screen (localsend.md).
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
             }
@@ -407,11 +479,15 @@ fun mostColorScheme(dark: Boolean) = if (dark) {
 fun networkColor(network: String): Color = networkSpec(network)?.colour ?: Color(0xFF888888)
 
 /** The screen a hub row opens: the person view, a merged group, or the channel view. */
-fun threadScreen(t: Thread, networks: List<String> = emptyList(), accountIds: List<String> = emptyList()): Screen {
+fun threadScreen(
+    t: Thread, networks: List<String> = emptyList(), accountIds: List<String> = emptyList(), profileId: String? = null,
+): Screen {
     val person = t.personId
     return when {
-        t.kind == "person" && person != null -> Screen.Person(person, networks, accountIds)
+        t.kind == "person" && person != null -> Screen.Person(person)
         t.groupId != 0L -> Screen.Group(t.groupId, networks, accountIds)
+        t.conversationKind == "event" && t.conversationId > 0 ->
+            Screen.CalendarEventDetails(profileId, CalendarEventReference.Timeline(t.conversationId))
         else -> Screen.Channel(t.conversationId, t.title)
     }
 }

@@ -19,9 +19,11 @@ type emailHeaderContact struct {
 }
 
 type emailDisplay struct {
-	Avatar   string                        `json:"avatar,omitempty"`
-	BCC      []gmail.Address               `json:"bcc,omitempty"`
-	Contacts map[string]emailHeaderContact `json:"contacts,omitempty"`
+	Avatar         string                        `json:"avatar,omitempty"`
+	BCC            []gmail.Address               `json:"bcc,omitempty"`
+	Contacts       map[string]emailHeaderContact `json:"contacts,omitempty"`
+	RecipientIcons map[string]string             `json:"recipient_icons,omitempty"`
+	ExportImport   *emailExportImport            `json:"export_import,omitempty"`
 }
 
 func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, error) {
@@ -44,6 +46,10 @@ func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, er
 		}
 	}
 	var display emailDisplay
+	display.ExportImport, err = c.emailExportImportFor(item, payload, accounts, all)
+	if err != nil {
+		return display, err
+	}
 	if item.FromMe {
 		// Some providers strip BCC even from Sent. Use the cached outgoing header as evidence.
 		display.BCC = c.cachedOutgoingBCC(item)
@@ -59,7 +65,34 @@ func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, er
 		}
 	}
 	display.Contacts, err = c.emailHeaderContacts(item, keys, accounts, all)
-	return display, err
+	if err != nil {
+		return display, err
+	}
+	display.RecipientIcons, err = c.cachedRecipientFavicons(c.ctx, item, payload, display)
+	if err != nil || item.FromMe || item.SenderIdentityID == nil {
+		return display, err
+	}
+	from := people.NormalizeEmail(payload.From.Addr)
+	if all {
+		if contact, ok := display.Contacts[from]; ok {
+			contact.Avatar = c.cachedEmailSenderAvatar(*item.SenderIdentityID)
+			display.Contacts[from] = contact
+		}
+		return display, nil
+	}
+	if contact, ok := display.Contacts[from]; ok && contact.Avatar == "" {
+		personID, avatar, err := c.reads.ScopedEmailSenderLogo(c.ctx, *item.SenderIdentityID, from)
+		if err != nil {
+			return display, err
+		}
+		if personID == contact.PersonID && avatar != "" {
+			if _, err := c.blobs.PathFor(id.ContentURIString(avatar)); err == nil {
+				contact.Avatar = avatar
+				display.Contacts[from] = contact
+			}
+		}
+	}
+	return display, nil
 }
 
 func (c *Core) emailHeaderContacts(item *store.Item, keys, accounts map[string]bool, all bool) (map[string]emailHeaderContact, error) {
@@ -195,9 +228,8 @@ func (c *Core) cachedEmailSenderAvatar(identityID int64) string {
 		_, err := c.blobs.PathFor(id.ContentURIString(uri))
 		return err == nil
 	}
-	// PersonAvatarOfIdentity includes the chosen photo and the sender-logo policy already
-	// resolved by grouping. Never fetch a sender image or website icon while rendering email.
-	if avatar, err := c.Store.PersonAvatarOfIdentity(c.ctx, identityID); err == nil && isLocal(avatar) {
+	// The stored portrait or exact sender-approved logo is local, so rendering does no fetch.
+	if avatar, err := c.reads.EmailSenderAvatarOfIdentity(c.ctx, identityID); err == nil && isLocal(avatar) {
 		return avatar
 	}
 	if sender, err := c.Store.GetIdentity(c.ctx, identityID); err == nil && sender != nil && isLocal(sender.Avatar) {

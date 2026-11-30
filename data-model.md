@@ -74,7 +74,12 @@ A contact card is an identity on a contacts network: `androidcontacts` (P1) or
   [people.md](people.md#connect-codes)).
 - Provider file imports are directory identities scoped to the owner of the export. They keep
   dates and profile fields on the imported identity, with the import as their source (see
-  [Data exports](data-exports.md)).
+  [Data exports](data-exports.md)). A LinkedIn import stores receipts under its exact account.
+  A receipt can record an opaque digest of a verified provider archive identity, and it also
+  records a digest of the exact supported CSV contents. It is written with the successful
+  import, so a ready archive whose provider receipt exists can be skipped before downloading
+  and a repeated file with identical supported contents can be skipped on import. Forgetting
+  the import or removing the account clears its receipts.
 
 ### Identity sources
 
@@ -92,6 +97,53 @@ records how each account knows an identity (see [directory.md](directory.md#prov
   written; they are shown with the card's phones but are not keys. Its `extra.phone_country_hint`
   maps each phone key read in a hinted country to the hint (`address` or `identity`, see
   [contacts.md](contacts.md#phone-contacts-on-android-p1)).
+
+### Provider records and evidence
+
+The Store keeps a provider stream per account and collection. A stream identifies the provider's
+record schema version, what the last committed batch covered, the committed cursor when the
+provider supplies one, and a monotonic revision. Provider records use source-native keys within
+the stream and refer to existing identities or archive rows. Typed facts hold values from that
+record, using the same predicate and value types across providers. A provider record supplies
+evidence for a fact. Sharing an email value, belonging to the same person and having permission to
+send are separate. Existing identity keys, merge decisions and send routes keep their meaning.
+
+A batch commits its records, facts, revision and any cursor in one Store transaction. A complete
+collection replaces the previous snapshot. Partial or incremental input updates only the records
+and fields it covers. A previously captured field retains the revision that observed it if a
+partial update leaves it out. A missing collection leaves its previous revision and evidence in
+place. An identical
+LinkedIn archive receipt does not advance a revision. Forgetting an import removes its streams and
+facts while leaving independent conversations intact.
+
+LinkedIn archive connections, messages and invitations are the first streams. Connection evidence
+uses names, profile URLs, connection dates and the email, company and title when present. Archive
+history retains its existing bodies and participant records. Its evidence points back to those rows
+by position within the committed section, since the export supplies no stable per-message or
+per-invitation ID. Invitations remain historical evidence. Existing imports are backfilled from
+their saved rows with legacy coverage, because their fetch and parser version are unknown. A
+diagnostic read can compare captured records and distinct
+grouped people within the selected account and profile. Graph and inbox views still read their
+existing projections while this path is verified. Provider records belong to the Store and remain
+available when optional Graph enrichment is paused or deleted.
+
+Steam contributes a complete friend roster and an independently complete incoming-request list.
+Its account-scoped roster records retain provider-supplied names and avatar references across
+incomplete persona updates. These records follow the lifetime of their directory membership.
+
+The shared account-people read derives membership from persisted chat, directory, card and
+email provenance. It maps file-import evidence to the exact archive owner. It excludes the
+user's own identities and search-only or lookup-only entries. It applies the profile and
+account or network filter before counting or paging. A person linked to several identities
+counts once per account and once across all selected accounts. The diagnostic result includes
+the exact source rows for each returned person so Graph and Search membership can be compared
+without changing their presentation rules.
+
+The Go `knowledge` boundary defines provider batches, revision and coverage states, scoped read
+requests and returned records. Callers use the typed reader and the existing provider capture
+methods. The Store owns the SQLite tables, transactions and migrations. An adapter reports source
+records and coverage through that boundary, and never opens the Graph or Store database. Identity
+decisions continue to use People operations, so changes to identity tables stay inside the core.
 
 ## Person
 
@@ -126,7 +178,7 @@ Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_t
 `meetings` or `thread`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
 The pin flag is the network's own pinned or favourite mark; hub pins are stored separately (see
 [Pins](#pins)). The archive flag is the network's own state (a Gmail thread out of the Inbox, a
-chat the network removed); the user's archive in `most` is stored separately (see
+chat the network removed); the user's archive in `mux` is stored separately (see
 [Archive, reminders and labels](#archive-reminders-and-labels)).
 
 For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
@@ -558,10 +610,17 @@ they can later sync between devices (see [sync.md](sync.md)).
 - A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
   `unread_from`, key the conversation id, value the message's native id. Marking the conversation
   read removes it.
-- A chat's read receipt override is a `most_pref` row: scope `receipts`, key the chat's stable
-  thread key, value `always` or `never`. The global receipt policy is not a row; it lives in the
-  core's settings (see [chat-networks.md](chat-networks.md#incognito)).
-- `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
+- Per-chat Incognito and read receipt positions use local `most_pref` entries bound to the
+  conversation's native identity and owning account. A covered position records the exact incoming
+  item. Receipt position updates for the same conversation cannot move backward. Global Incognito
+  options are in the core settings. Existing receipt overrides do not set provider receipts or
+  typing under the new policy.
+- `group_read_position(conversation_id, reader_identity_id, item_native_id, item_id, item_ts)`
+  keeps one provider-confirmed position per reader in each native group. A newer message by
+  timeline order replaces the position. A missing or removed message hides the position while
+  the saved order prevents an older receipt from moving it back. Removing the conversation or
+  identity clears its positions. The aggregate send status of older messages provides no
+  initial positions.
 
 [outbound.md](outbound.md) describes these features.
 
@@ -600,7 +659,7 @@ key into it.
 Each device has one SQLite database in WAL mode, plus a blob directory:
 
 - `most.db` holds:
-  - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
+  - bridgev2's own tables (portal, ghost, message, user_login, …), which `mux` leaves untouched
   - mautrix-go's `crypto_*` and `mx_*` tables of the Matrix network's end-to-end encryption, with
     their own version tables (see [matrix.md](matrix.md#end-to-end-encryption))
   - the `most_*` tables for the model above

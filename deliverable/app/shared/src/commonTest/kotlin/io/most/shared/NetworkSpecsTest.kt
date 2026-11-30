@@ -36,7 +36,7 @@ class NetworkSpecsTest {
             assertNotEquals(Glyphs.Generic, networkGlyph(s.id), "${s.id} has no glyph (Glyphs.kt networkGlyph)")
             assertNotNull(networkColours(s.id), "${s.id} has no icon colours (NetworkColours.kt networkColours)")
             assertEquals(s.group, railGroupOf(RailChannel("net:${s.id}", s.label, s.id)), "${s.id}'s rail group (RailGroups.kt)")
-            assertEquals(s.receiptNote, networkReceiptNote(s.id), s.id)
+            assertEquals(s.receiptNote, networkSpec(s.id)?.receiptNote, s.id)
         }
     }
 

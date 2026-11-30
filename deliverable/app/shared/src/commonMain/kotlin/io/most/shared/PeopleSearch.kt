@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -26,22 +27,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
@@ -152,6 +163,7 @@ data class SearchResponse(
     val live: List<LiveSearching> = emptyList(),
     /** Hub search's one ranked list. */
     val results: List<RankedResult> = emptyList(),
+    val nextOffset: Int = 0,
 )
 
 /** The hub's type chips (views.md "Search and filters"): core type to label. */
@@ -174,6 +186,8 @@ data class LiveHit(
     val score: Double = 0.0,
     /** A saved picture of this exact network identity, when available locally. */
     val avatar: String = "",
+    /** The active search's temporary JPEG thumbnail, when supplied by this login. */
+    val avatarPreview: String = "",
 )
 
 /** One account's answer to a live search: done, limited, backoff or error. */
@@ -189,12 +203,13 @@ data class LiveResult(
 )
 
 suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null,
-    types: List<String> = emptyList(), rail: HubFilter? = null): SearchResponse =
+    types: List<String> = emptyList(), rail: HubFilter? = null, offset: Int = 0): SearchResponse =
     client.request("search.query", buildJsonObject {
         put("query", query); put("scope", scope); put("live", live); put("limit", limit)
         profileId?.let { put("profile_id", it) }
         if (types.isNotEmpty()) put("types", JsonArray(types.map { JsonPrimitive(it) }))
         rail?.let { put("rail", railJson(it)) }
+        if (offset > 0) put("offset", offset)
     })
 
 /** The channel rail's filter as search.query takes it (views.md "Search and filters"). */
@@ -242,9 +257,22 @@ class LiveSearchState {
         pending.clear(); results.clear()
         for (l in live) pending[l.accountId] = l
     }
+
+    internal fun accept(result: LiveResult) {
+        if (searchId.isEmpty() || result.searchId != searchId || result.query != query) return
+        val network = pending[result.accountId]?.network ?: results[result.accountId]?.network ?: return
+        if (network != result.network) return
+        results[result.accountId] = result
+        pending.remove(result.accountId)
+    }
 }
 
-private data class PeopleSearchScope(val scope: String, val profileId: String?, val types: List<String>, val rail: HubFilter?)
+private data class PeopleSearchScope(
+    val scope: String, val profileId: String?, val types: List<String>, val rail: HubFilter?, val browseContacts: Boolean,
+    val query: String,
+)
+
+internal const val SearchContactPageSize = 100
 
 /**
  * Runs a people search for [query] (debounced) and keeps its sections and live results current.
@@ -253,35 +281,49 @@ private data class PeopleSearchScope(val scope: String, val profileId: String?, 
 @Composable
 fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null,
     types: List<String> = emptyList(), rail: HubFilter? = null): Pair<SearchResponse?, LiveSearchState> {
-    val criteria = PeopleSearchScope(scope, profileId, types, rail)
+    val browseContacts = query.isBlank() && scope == "hub" && types.isEmpty() && rail.canBrowseContacts()
+    val q = query.trim()
     var scopedResponse by remember(api) { mutableStateOf<Pair<PeopleSearchScope, SearchResponse>?>(null) }
+    var rosterRevision by remember(api) { mutableIntStateOf(0) }
+    val criteria = PeopleSearchScope(scope, profileId, types, rail, browseContacts, q)
+    val watchingRoster by rememberUpdatedState(browseContacts)
     val live = remember(api) { LiveSearchState() }
+    val idle = remember { LiveSearchState() }
     LaunchedEffect(api) {
-        api.client.events.collect { evt ->
-            if (evt.type() != "search.results") return@collect
-            val r = (evt["result"] as? JsonObject)?.let { MostJson.decodeFromJsonElement<LiveResult>(it) } ?: return@collect
-            if (r.searchId == live.searchId) {
-                live.results[r.accountId] = r
-                live.pending.remove(r.accountId)
+        try {
+            api.client.events.collect { evt ->
+                val type = evt.type()
+                if (watchingRoster && type in setOf("people.changed", "directory.changed")) rosterRevision++
+                if (type != "search.results") return@collect
+                val r = (evt["result"] as? JsonObject)?.let { MostJson.decodeFromJsonElement<LiveResult>(it) } ?: return@collect
+                live.accept(r)
+            }
+        } finally {
+            withContext(NonCancellable) {
+                if (live.searchId.isNotBlank()) runCatching { api.searchCancel(live.searchId) }
             }
         }
     }
-    LaunchedEffect(api, query, criteria) {
-        val q = query.trim()
+    LaunchedEffect(api, criteria, rosterRevision.takeIf { browseContacts }) {
         if (live.searchId.isNotBlank()) try { api.searchCancel(live.searchId) } catch (e: Exception) { e.rethrowCancellation() }
-        if (q.isEmpty() && types.isEmpty()) {
+        if (q.isEmpty() && types.isEmpty() && !browseContacts) {
             scopedResponse = null
             live.reset("", "", emptyList())
             return@LaunchedEffect
         }
         delay(200)
         // Type chips find messages only, so no network is asked.
-        val res = try { api.searchQuery(q, scope, live = types.isEmpty(), profileId = profileId, types = types, rail = rail) }
+        val res = try {
+            api.searchQuery(q, scope, live = q.isNotEmpty() && types.isEmpty(),
+                limit = if (browseContacts) SearchContactPageSize else 30,
+                profileId = profileId, types = types, rail = rail)
+        }
             catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
-        live.reset(res.searchId, q, res.live)
+        live.reset(res.searchId.takeIf { q.isNotEmpty() }.orEmpty(), q, res.live)
         scopedResponse = criteria to res
     }
-    return scopedResponse?.takeIf { it.first == criteria }?.second to live
+    val current = scopedResponse?.takeIf { it.first == criteria }?.second
+    return current to (if (current == null) idle else live)
 }
 
 /** The People section: each person with how they are known and where they can be reached. */
@@ -302,6 +344,8 @@ fun PeopleResultRow(
     onOpenPerson: (Long) -> Unit,
     onOpenChannel: (Long, String) -> Unit,
     openDirectly: Boolean = false,
+    selected: Boolean = false,
+    onSelect: (() -> Unit)? = null,
     menuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
 ) {
     var menuOpen by remember(p.id) { mutableStateOf(false) }
@@ -316,16 +360,25 @@ fun PeopleResultRow(
         if (open && !openDirectly && detail == null) detail = try { api.person(p.id, profileId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null }
     }
     val onTap = { if (openDirectly) onOpenPerson(p.id) else open = !open }
-    val rowActions = if (menuItems == null) {
-        Modifier.clickable(onClick = onTap)
-    } else {
-        Modifier.combinedClickable(onClick = onTap, onLongClickLabel = "Contact actions", onLongClick = { menuOpen = true })
+    val rowActions = when {
+        menuItems != null -> Modifier.combinedClickable(
+            onClick = onTap, onLongClickLabel = "Contact actions", onLongClick = { menuOpen = true },
+        )
+        onSelect != null -> Modifier.combinedClickable(
+            onClick = onTap, onLongClickLabel = if (selected) "Deselect contact" else "Select contact", onLongClick = onSelect,
+        )
+        else -> Modifier.clickable(onClick = onTap)
     }
     Column {
         Box {
             Row(Modifier.fillMaxWidth().then(rowActions).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Avatar(p.displayName, p.reach.firstOrNull() ?: "", p.avatar, api, size = 40, networks = p.reach)
+                val avatarAction = if (onSelect == null) Modifier else
+                    Modifier.toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() })
+                Box(avatarAction) {
+                    if (selected) SelectedMark(40)
+                    else Avatar(p.displayName, p.reach.firstOrNull().orEmpty(), p.avatar, api, size = 40, networks = p.reach)
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -372,6 +425,7 @@ fun PeopleResultRow(
                                 scope.launch {
                                     try {
                                         if (o.openUrl.isNotBlank()) openUrl(o.openUrl)
+                                        else if (o.network == "steam") onOpenPerson(d.id)
                                         else onOpenChannel(api.startPersonChat(d.id, profileId, o).id, d.displayName)
                                     }
                                     catch (e: Exception) { e.rethrowCancellation(); error = e.message } finally { busy = false }
@@ -458,9 +512,18 @@ internal fun LiveHitRow(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val title = h.name.ifBlank { h.handle.ifBlank { "Unknown" } }
+    val preview by key(h.accountId, h.userId, h.avatarPreview) {
+        produceState<ImageBitmap?>(null) {
+            if (h.avatarPreview.isNotEmpty() && h.avatarPreview.length <= 100_000) {
+                value = withContext(Dispatchers.Default) {
+                    runCatching { decodeImage(Base64.decode(h.avatarPreview)) }.getOrNull()
+                }
+            }
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(title, h.network, h.avatar, api, size = 36)
+            Avatar(title, h.network, h.avatar, api, size = 36, preview = preview)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).clickable(enabled = h.personId != 0L) {
                 scope.launch {
@@ -507,6 +570,9 @@ fun provenanceText(sources: List<IdentitySource>, network: String): String? {
         "directory" -> when (s.relation) {
             "connection" -> "In your $name connections"
             "friend" -> "$name friend"
+            "follower" -> "Follows you on Instagram"
+            "following" -> "You follow on Instagram"
+            "mutual_follow" -> "You follow each other on Instagram"
             "member" -> "Member of your $name workspace"
             "photo" -> "Named in your Google Photos"
             // GitHub's people pass (github.md "Who becomes an identity").
@@ -519,8 +585,11 @@ fun provenanceText(sources: List<IdentitySource>, network: String): String? {
     }
 }
 
-suspend fun Api.refreshPerson(personId: Long) {
-    client.call("directory.refresh_person", buildJsonObject { put("person_id", personId) })
+suspend fun Api.refreshPerson(personId: Long, profileId: String) {
+    client.call("directory.refresh_person", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+    })
 }
 
 /**
@@ -528,35 +597,45 @@ suspend fun Api.refreshPerson(personId: Long) {
  * yet, each with how the person is known there and Message, after the tap only.
  */
 @Composable
-fun ProfileReachableChannels(api: Api, p: PersonDetail, onOpenChannel: (Long, String) -> Unit) {
+fun ProfileReachableChannels(
+    api: Api, p: PersonDetail, onOpenChannel: (Long, String) -> Unit, onMessageSteam: (Long, NewChatOption) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val openUrl = rememberUrlOpener { error = it }
-    LaunchedEffect(p.id) { try { api.refreshPerson(p.id) } catch (e: Exception) { e.rethrowCancellation() } }
-    val open = p.newChats.filter { it.available }
+    LaunchedEffect(p.id, profileId) { try { api.refreshPerson(p.id, profileId) } catch (e: Exception) { e.rethrowCancellation() } }
+    val open = p.newChats.filter { it.available || it.network == "steam" }
     if (open.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        SectionLabel("No conversation yet")
+        SectionLabel("Messaging options")
         for (o in open) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 NetworkIcon(o.network, 18)
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text("${networkWithAccount(LocalAccounts.current, o.network, o.accountId)} · no conversation yet")
-                    Text(o.known.ifBlank { o.handle }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(networkWithAccount(LocalAccounts.current, o.network, o.accountId))
+                    Text(if (o.available) o.known.ifBlank { o.handle } else o.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (o.steamStatus.isNotBlank()) {
+                        Text(listOf(o.steamStatus, o.steamGame).filter(String::isNotBlank).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                Button(enabled = !busy, onClick = {
+                if (o.available) Button(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         try {
                             if (o.openUrl.isNotBlank()) openUrl(o.openUrl)
+                            else if (o.network == "steam") onMessageSteam(p.id, o)
                             else onOpenChannel(api.startPersonChat(p.id, profileId, o).id, p.displayName)
                         }
                         catch (e: Exception) { e.rethrowCancellation(); error = e.message } finally { busy = false }
                     }
                 }) { Text(if (busy) "Starting…" else "Message") }
             }
+        }
+        for (url in open.map { it.profileUrl }.filter { it.isNotBlank() }.distinct()) {
+            TextButton(onClick = { openUrl(url) }) { Text("Open Steam profile") }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }

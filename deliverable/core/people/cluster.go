@@ -161,7 +161,7 @@ func (e *Engine) ClusterViews(ctx context.Context, excluded ...map[int64]bool) (
 		v.Title = v.Persons[0].DisplayName
 		out = append(out, v)
 	}
-	details, err := e.memberDetails(ctx, only, ps)
+	details, err := e.MemberDetails(ctx, ps)
 	if err != nil {
 		return nil, err
 	}
@@ -173,22 +173,23 @@ func (e *Engine) ClusterViews(ctx context.Context, excluded ...map[int64]bool) (
 	return out, nil
 }
 
-// memberDetails counts each person's 1:1 messages and finds the accounts of each identity's 1:1
+// MemberDetails counts each person's 1:1 messages and finds the accounts of each identity's 1:1
 // conversations.
-func (e *Engine) memberDetails(ctx context.Context, personIDs []int64, ps map[int64]*PersonSummary) (map[int64]*MemberDetail, error) {
+func (e *Engine) MemberDetails(ctx context.Context, ps map[int64]*PersonSummary) (map[int64]*MemberDetail, error) {
 	out := map[int64]*MemberDetail{}
+	if len(ps) == 0 {
+		return out, nil
+	}
 	owner := map[int64]int64{}
-	args := make([]any, 0, len(personIDs))
-	for _, id := range personIDs {
+	args := make([]any, 0, len(ps))
+	for id, p := range ps {
 		out[id] = &MemberDetail{PersonID: id, Accounts: []*IdentityAccount{}}
 		args = append(args, id)
-		if p := ps[id]; p != nil {
-			for _, ii := range p.Identities {
-				owner[ii.ID] = id
-			}
+		for _, ii := range p.Identities {
+			owner[ii.ID] = id
 		}
 	}
-	in := strings.TrimSuffix(strings.Repeat("?,", len(personIDs)), ",")
+	in := strings.TrimSuffix(strings.Repeat("?,", len(ps)), ",")
 	rows, err := e.s.DB.QueryContext(ctx, `
 		SELECT c.thread_person_id, COUNT(*) FROM most_item it JOIN most_conversation c ON c.id = it.conversation_id
 		WHERE c.thread_kind = 'person' AND it.relation_type = '' AND c.thread_person_id IN (`+in+`)

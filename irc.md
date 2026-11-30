@@ -1,6 +1,6 @@
 # IRC
 
-IRC is a chat network (P1, at the user's request). `most` connects to IRC servers itself, either
+IRC is a chat network (P1, at the user's request). `mux` connects to IRC servers itself, either
 directly (Libera.Chat, OFTC or any other server) or through the user's own bouncer (soju or ZNC).
 Channels and private messages (queries) become conversations, and nicks become identities.
 
@@ -9,8 +9,8 @@ Channels and private messages (queries) become conversations, and nicks become i
 | Option | Verdict |
 |---|---|
 | mautrix/irc (bridgev2, AGPL) | Has no release and calls itself "very early stage" (November 2026) |
-| matrix-appservice-irc, heisenbridge | Server-side Matrix bridges (TypeScript, Python); `most` has no homeserver |
-| **`most`'s own bridgev2 connector on ergochat/irc-go** | **Chosen.** IRC is simple and open, irc-go (from the authors of the Ergo server) has the most complete IRCv3 support of the Go libraries, and a bridgev2 connector gets `localmx`'s conversations, items, backfill, receipts and typing for free |
+| matrix-appservice-irc, heisenbridge | Server-side Matrix bridges (TypeScript, Python); `mux` has no homeserver |
+| **`mux`'s own bridgev2 connector on ergochat/irc-go** | **Chosen.** IRC is simple and open, irc-go (from the authors of the Ergo server) has the most complete IRCv3 support of the Go libraries, and a bridgev2 connector gets `localmx`'s conversations, items, backfill, receipts and typing for free |
 
 The connector is `irc` in the core (`core/networks/irc`), like Reddit's (see
 [chat-networks.md](chat-networks.md#reddit-p1)). It uses irc-go's `ircevent` connection (TLS, SASL,
@@ -37,8 +37,8 @@ The sign-in methods, each one user input step in the generic login UI (see
 
 - **Recommended:** the bouncer, "Keeps history while the phone sleeps". Without one the method list
   still offers every server.
-- **Channels** are typed comma- or space-separated (`#libera, #most`); a missing `#` is added.
-  `most` joins only these and the channels the user later joins from New conversation. On a bouncer
+- **Channels** are typed comma- or space-separated (`#libera, #mux`); a missing `#` is added.
+  `mux` joins only these and the channels the user later joins from New conversation. On a bouncer
   the bouncer's own channels are used and none are joined.
 - **Client certificates** (SASL EXTERNAL, and OFTC's and other servers' CertFP) are pasted as one PEM
   text holding the certificate and its private key, in a second step that only appears when a
@@ -46,14 +46,14 @@ The sign-in methods, each one user input step in the generic login UI (see
   services first (on Libera.Chat `/msg NickServ CERT ADD`), from another client.
 - **TLS** is on by default, on port 6697. Plain text (port 6667) is offered only by Other server and
   Bouncer, labelled "Plain text (not private)".
-- **Stay connected** is a choice of **While most is open** and **Always (uses more battery)**. The
-  default is Always for a bouncer and While most is open for a server (see
+- **Stay connected** is a choice of **While mux is open** and **Always (uses more battery)**. The
+  default is Always for a bouncer and While mux is open for a server (see
   [Battery](#battery-and-connection)). The direct methods offer it too.
 - The login connects once before the account is saved, so a wrong password, a refused certificate or
   an unreachable server is shown on the login screen (see
   [login-and-health.md](login-and-health.md#login-errors)). SASL failures say "The server refused
   the password or certificate (SASL)". A nick that is in use is not an error: the server's nick is
-  used and `most` asks for the chosen one again at each keepalive.
+  used and `mux` asks for the chosen one again at each keepalive.
 - Logging in again with the same nick and server (or bouncer username) replaces the login and keeps
   its conversations, so it is how the user changes a password, channels or the connection choice.
 - **Credentials** (password, certificate and key) are kept in the login's data in the bridge
@@ -63,7 +63,7 @@ The sign-in methods, each one user input step in the generic login UI (see
 ### Bouncers
 
 IRC servers keep no history, so a phone that sleeps misses what was said. A bouncer is a server the
-user runs (or rents) that stays connected and keeps the history; `most` connects to it as a client.
+user runs (or rents) that stays connected and keeps the history; `mux` connects to it as a client.
 
 - **soju** with `soju.im/bouncer-networks`: the login lists the bouncer's upstream networks
   (`BOUNCER LISTNETWORKS`) and opens one connection per network, authenticating as
@@ -77,7 +77,7 @@ user runs (or rents) that stays connected and keeps the history; `most` connects
 - **History:** soju's `chathistory` gives the backfill described below. ZNC's `znc.in/playback`
   module replays what was said since the account last connected (`PLAY * <time>`). Without either,
   ZNC replays its buffer on connect; messages already stored are recognised and not repeated.
-- **Read state:** with `draft/read-marker` (soju), marking a chat read in `most` sends `MARKREAD`, and
+- **Read state:** with `draft/read-marker` (soju), marking a chat read in `mux` sends `MARKREAD`, and
   a chat read in another client is marked read here too.
 
 ## Battery and connection
@@ -96,19 +96,19 @@ Android:
 
 So by default:
 
-- **Direct connections stay open only while most is open** (While most is open). When the grace
-  period after `most` leaves the screen ends (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)), each
+- **Direct connections stay open only while mux is open** (While mux is open). When the grace
+  period after `mux` leaves the screen ends (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)), each
   connection sends `QUIT` and closes; it opens
-  again, joins its channels and catches up when `most` returns. While closed the account shows grey
-  "Paused while most is closed", not an error. Messages sent while it was closed are missed, unless
+  again, joins its channels and catches up when `mux` returns. While closed the account shows grey
+  "Paused while mux is closed", not an error. Messages sent while it was closed are missed, unless
   the server offers `chathistory`.
 - **Bouncer connections stay open always** (Always), because the bouncer keeps history and a
-  connection to it carries only what the user's channels say. The user can choose While most is open
+  connection to it carries only what the user's channels say. The user can choose While mux is open
   for a bouncer too; the bouncer then fills the gap on return.
 - Always on a direct connection is allowed, with the battery warning in its label.
-- Until the app first reports `app.visible` after the core starts, `most` counts as not open. The
+- Until the app first reports `app.visible` after the core starts, `mux` counts as not open. The
   Android app reports it on every resume and pause; the macOS app must report it too before While
-  most is open works there.
+  mux is open works there.
 
 ## IRCv3
 
@@ -140,7 +140,7 @@ backfill limits (see [chat-networks.md](chat-networks.md#localmx)):
 - a channel or query seen for the first time loads its latest messages (`CHATHISTORY LATEST`);
 - after a reconnect, each conversation catches up from its last stored message
   (`CHATHISTORY AFTER`), and the bouncer's or server's list of conversations with recent activity
-  (`CHATHISTORY TARGETS`) opens queries that started while `most` was away;
+  (`CHATHISTORY TARGETS`) opens queries that started while `mux` was away;
 - scrolling up loads older messages (`CHATHISTORY BEFORE`).
 
 Without it, a conversation starts empty when it is first joined and has gaps for the times the
@@ -149,17 +149,17 @@ its time, sender, target and text, so a replay never adds a message twice.
 
 ## Conversations
 
-- **Channels** are group conversations, named by the channel (`#most`), with the topic as their
+- **Channels** are group conversations, named by the channel (`#mux`), with the topic as their
   description. They **start muted** on this device, like Slack's channels; the user unmutes the ones
   they want notifications from. Members are added as they speak, not from the full member list,
   so a large channel does not create thousands of identities; the member count is the server's.
 - **Queries** (private messages) are 1:1 conversations with the nick. They start unmuted.
 - **Notices** from a nick, such as NickServ's, go to that nick's query. Notices and numerics from
   the server itself are written to the diagnostic log only.
-- When the user is kicked from or leaves a channel elsewhere, its conversation stays, and `most`
+- When the user is kicked from or leaves a channel elsewhere, its conversation stays, and `mux`
   does not rejoin it until the user joins it again.
 - **Starting chats:** New conversation starts a query with a nick, and sends nothing until the user
-  sends a message. Typing a channel name (`#name`) joins that channel, at the user's tap. `most`
+  sends a message. Typing a channel name (`#name`) joins that channel, at the user's tap. `mux`
   creates no channels on purpose, but joining a channel that does not exist creates it on most
   servers.
 
@@ -193,7 +193,7 @@ its time, sender, target and text, so a replay never adds a message twice.
 
 ## Safety
 
-- `most` sends to IRC only what the user typed, tapped or scheduled, plus the protocol itself:
+- `mux` sends to IRC only what the user typed, tapped or scheduled, plus the protocol itself:
   registration, capability negotiation, SASL, `PONG`, keepalive `PING`, `JOIN` of the user's
   channels, `QUIT` on pause, the chathistory, playback and read-marker commands above, and, for the
   NickServ method only, one `IDENTIFY` to NickServ after connecting. Echoes of `IDENTIFY`, which
@@ -211,5 +211,5 @@ The Go tests run against a fake IRC server in the test (no real network): regist
 SASL PLAIN and EXTERNAL and their refusal, joining channels, channel and query messages, `/me`,
 `server-time`, echo-message, reactions and replies, typing, chathistory backfill and catch-up,
 `MARKREAD`, a soju bouncer with two networks, a ZNC-style replay without duplicates, the keepalive and
-its reset, and the pause while `most` is closed. Shared tests cover the app's IRC label, colour and
+its reset, and the pause while `mux` is closed. Shared tests cover the app's IRC label, colour and
 icon.

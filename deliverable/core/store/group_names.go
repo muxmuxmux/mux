@@ -56,7 +56,7 @@ func (s *Store) applyGroupNames(ctx context.Context, threads map[string]*Thread,
 		if thread == nil || thread.Kind != "group" {
 			continue
 		}
-		if searchTitles && thread.Title != "" && thread.Title != name {
+		if searchTitles && thread.Title != "" && thread.Title != name && !containsStr(thread.SearchAliases, thread.Title) {
 			thread.SearchAliases = append(thread.SearchAliases, thread.Title)
 		}
 		thread.Title = name

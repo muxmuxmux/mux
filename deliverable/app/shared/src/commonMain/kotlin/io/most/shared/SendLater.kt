@@ -1,29 +1,24 @@
 package io.most.shared
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -34,13 +29,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.random.Random
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-// Send later on the device (outbound.md): schedule from the composer, and the Scheduled screen.
+// Send later on the device (outbound.md): schedule from the composer, and manage the queue in the hub.
 
 /**
  * Send later's starting time at [now] in [zone] (views.md "Composer"): the next 9:00, today when it
@@ -68,6 +66,29 @@ fun sendLaterPresets(now: Long, zone: String): List<SnoozePreset> {
 
 /** Why a picked send time is refused, or null when it is in the future. */
 fun sendTimeError(due: Long, now: Long): String? = if (due <= now) "Pick a time in the future." else null
+
+private const val SendLaterRandomWindowMs = 5 * 60_000L
+
+/** The selected time stays stable. Confirmation resolves the optional window only once. */
+internal data class SendLaterTiming(
+    val selectedTs: Long,
+    val randomize: Boolean = false,
+    private val confirmedTs: Long? = null,
+) {
+    val dueTs: Long get() = confirmedTs ?: selectedTs
+
+    fun select(ts: Long) = if (ts == selectedTs) this else copy(selectedTs = ts, confirmedTs = null)
+
+    fun randomize(enabled: Boolean) =
+        if (enabled == randomize) this else copy(randomize = enabled, confirmedTs = null)
+
+    fun confirm(random: Random = Random.Default): SendLaterTiming {
+        if (!randomize || confirmedTs != null) return this
+        val maxOffset = if (selectedTs > Long.MAX_VALUE - SendLaterRandomWindowMs) Long.MAX_VALUE - selectedTs
+            else SendLaterRandomWindowMs
+        return copy(confirmedTs = selectedTs + random.nextLong(maxOffset + 1))
+    }
+}
 
 /**
  * The text send-later mode schedules (outbound.md "Send later"): with translate mode on, only a
@@ -113,7 +134,8 @@ suspend fun Api.scheduleSend(conversationId: Long, text: String, dueTs: Long, or
         if (original.isNotBlank()) put("original", original)
     })
 
-suspend fun Api.scheduledList(): List<ScheduledSend> = client.request("scheduled.list")
+suspend fun Api.scheduledList(profileId: String?): List<ScheduledSend> =
+    client.request("scheduled.list", buildJsonObject { profileId?.let { put("profile_id", it) } })
 
 /** The pending and sending messages of [conversationIds], soonest first (views.md "Pending scheduled messages"). */
 suspend fun Api.scheduledList(conversationIds: Collection<Long>): List<ScheduledSend> =
@@ -137,7 +159,13 @@ suspend fun Api.scheduleSendNow(id: Long): ScheduledSend =
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SendTimePicker(initialMillis: Long? = null, onDismiss: () -> Unit, onPicked: (Long) -> Unit) {
+fun SendTimePicker(
+    initialMillis: Long? = null,
+    onDismiss: () -> Unit,
+    confirmEnabled: Boolean = true,
+    timeOptions: @Composable () -> Unit = {},
+    onPicked: (Long) -> Unit,
+) {
     var day by remember { mutableStateOf<Long?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val start = initialMillis ?: (nowMillis() + 60 * 60 * 1000)
@@ -157,16 +185,17 @@ fun SendTimePicker(initialMillis: Long? = null, onDismiss: () -> Unit, onPicked:
             text = {
                 Column {
                     TimePicker(timeState)
+                    timeOptions()
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = confirmEnabled, onClick = {
                     val due = localDateTime(picked, timeState.hour, timeState.minute)
                     if (due <= nowMillis()) error = "Pick a time in the future." else onPicked(due)
                 }) { Text("Schedule") }
             },
-            dismissButton = { TextButton(onClick = { day = null }) { Text("Back") } },
+            dismissButton = { TextButton(enabled = confirmEnabled, onClick = { day = null }) { Text("Back") } },
         )
     }
 }
@@ -178,18 +207,39 @@ fun SendTimePicker(initialMillis: Long? = null, onDismiss: () -> Unit, onPicked:
 @Composable
 fun SendLaterFlow(api: Api, conversationId: Long, draft: String, onDone: () -> Unit, onScheduled: (ScheduledSend) -> Unit, onError: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    SendTimePicker(onDismiss = onDone, onPicked = { due ->
-        val text = draft.trim()
-        onDone()
-        scope.launch {
-            try {
-                onScheduled(api.scheduleSend(conversationId, text, due))
-            } catch (e: Exception) {
-                e.rethrowCancellation()
-                onError(e.message ?: "Could not schedule it")
+    var randomize by remember(conversationId) { mutableStateOf(false) }
+    var timing by remember(conversationId) { mutableStateOf<SendLaterTiming?>(null) }
+    var busy by remember(conversationId) { mutableStateOf(false) }
+    SendTimePicker(
+        onDismiss = { if (!busy) onDone() },
+        confirmEnabled = !busy,
+        timeOptions = {
+            SendLaterRandomization(randomize, enabled = !busy, onCheckedChange = {
+                randomize = it
+                timing = null
+            })
+        },
+        onPicked = pick@{ due ->
+            if (busy) return@pick
+            val text = draft.trim()
+            if (text.isEmpty()) return@pick
+            val confirmed = (timing?.select(due) ?: SendLaterTiming(due, randomize)).confirm()
+            timing = confirmed
+            busy = true
+            scope.launch {
+                try {
+                    val scheduled = api.scheduleSend(conversationId, text, confirmed.dueTs)
+                    onScheduled(scheduled)
+                    onDone()
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    onError(e.message ?: "Could not schedule it")
+                } finally {
+                    busy = false
+                }
             }
-        }
-    })
+        },
+    )
 }
 
 /** A small "Later" button beside a plain Send button. */
@@ -200,7 +250,7 @@ fun SendLaterButton(api: Api, conversationId: Long, draft: String, onScheduled: 
     if (picking) SendLaterFlow(api, conversationId, draft, onDone = { picking = false }, onScheduled = { onScheduled() }, onError = onError)
 }
 
-private fun statusLabel(m: ScheduledSend): String = when (m.status) {
+private fun scheduledStatusLabel(m: ScheduledSend): String = when (m.status) {
     "pending" -> if (m.error.isNotBlank()) "Retrying: ${m.error}" else "Scheduled " + friendlyTime(m.dueTs, MinuteClock.now)
     "sending" -> "Sending…"
     "sent" -> "Sent " + friendlyTime(m.sentTs ?: m.dueTs, MinuteClock.now)
@@ -210,104 +260,138 @@ private fun statusLabel(m: ScheduledSend): String = when (m.status) {
     else -> m.status
 }
 
-/** Every scheduled message, with edit, send now and cancel (outbound.md, "Send later"). */
+@Serializable
+data class ScheduledEntry(val send: ScheduledSend, val item: Item? = null)
+
+suspend fun Api.scheduledEntry(conversationId: Long, id: Long): ScheduledEntry? =
+    client.request("scheduled.entry", buildJsonObject {
+        put("conversation_id", conversationId)
+        put("id", id)
+    })
+
+internal fun ScheduledSend.opensPanel(): Boolean = when (status) {
+    "pending", "sending", "failed" -> true
+    else -> false
+}
+
+/** Scheduled outgoing messages in the hub (outbound.md, "Send later"). */
+@Composable
+fun ScheduledList(api: Api, profileId: String?, onOpenScheduled: (Conversation, Long) -> Unit) {
+    var list by remember { mutableStateOf<List<ScheduledSend>?>(null) }
+    var conversations by remember { mutableStateOf<Map<Long, Conversation>>(emptyMap()) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    val refresh = remember { Channel<Unit>(Channel.CONFLATED) }
+    LaunchedEffect(api, profileId) {
+        launch {
+            api.client.events.collect {
+                if (it.type() in RequestEvents || it.type() == "scheduled.changed" || it.type() == "people.changed") {
+                    refresh.trySend(Unit)
+                }
+            }
+        }
+        refresh.trySend(Unit)
+        for (ignored in refresh) {
+            try {
+                val rows = api.scheduledList(profileId)
+                conversations = rows.map { it.conversationId }.distinct().mapNotNull { id ->
+                    val conversation = try { api.conversation(id, profileId) } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        conversations[id]
+                    }
+                    conversation?.let { id to it }
+                }.toMap()
+                list = rows
+                loadError = null
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                loadError = e.message ?: "Could not load scheduled messages"
+            }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        loadError?.let { error ->
+            item { Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+        }
+        val rows = list
+        when {
+            rows == null -> {
+                if (loadError == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            }
+            rows.isEmpty() -> item {
+                Text(
+                    "Nothing scheduled. Use Send later… in a conversation's Send menu to schedule a message.",
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+            else -> items(rows, key = { it.id }) { row ->
+                val conversation = conversations[row.conversationId] ?: Conversation(row.conversationId)
+                val thread = Thread(
+                    id = "scheduled:${row.id}",
+                    kind = conversation.threadKind.ifBlank { "standalone" },
+                    personId = conversation.threadPersonId,
+                    conversationId = conversation.id,
+                    conversationKind = conversation.kind,
+                    title = conversation.title,
+                    avatar = conversation.avatar,
+                    avatarMembers = conversation.avatarMembers,
+                    networks = listOfNotNull(conversation.network.ifBlank { null }),
+                    lastActivityTs = row.sentTs ?: row.dueTs,
+                    preview = row.text,
+                    previewFromMe = true,
+                    scheduled = if (row.opensPanel()) 1 else 0,
+                )
+                HubThreadRowContent(thread, api,
+                    Modifier.fillMaxWidth().clickable { onOpenScheduled(conversation, row.id) },
+                    scheduledStatus = scheduledStatusLabel(row), scheduledFailed = row.status == "failed")
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ScheduledScreen(api: Api, onBack: () -> Unit, onOpenConversation: (Long, String) -> Unit) {
-    var list by remember { mutableStateOf<List<ScheduledSend>?>(null) }
-    var titles by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<ScheduledSend?>(null) }
-    val scope = rememberCoroutineScope()
-    suspend fun load() {
-        try {
-            val l = api.scheduledList()
-            list = l
-            titles = l.map { it.conversationId }.distinct().associateWith { id ->
-                titles[id] ?: runCatching { api.conversation(id)?.title.orEmpty() }.getOrDefault("")
-            }
-            error = null
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            error = e.message
-        }
+internal fun ScheduledMessagePanel(
+    send: ScheduledSend,
+    pending: PendingSends,
+    onDismiss: () -> Unit,
+    onEdit: (ScheduledSend) -> Unit,
+) {
+    var confirmCancel by remember { mutableStateOf(false) }
+    var changingTime by remember { mutableStateOf(false) }
+    if (changingTime) {
+        SendTimeSheet(send.dueTs, onPicked = { changingTime = false; pending.changeTime(send, it) },
+            onDismiss = { changingTime = false })
+        return
     }
-    fun act(block: suspend () -> Unit) {
-        scope.launch {
-            try { block() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-            load()
-        }
-    }
-    LaunchedEffect(api) {
-        load()
-        api.client.events.collect { if (it.type() == "scheduled.changed") load() }
-    }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Scheduled") }, navigationIcon = { BackIconButton(onBack) })
-    }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 12.dp)) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            val l = list
-            when {
-                l == null -> Text("Loading…")
-                l.isEmpty() -> Text(
-                    "Nothing scheduled. Use Send later… in a conversation's Send menu to schedule a message.",
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-                else -> LazyColumn {
-                    items(l, key = { it.id }) { m ->
-                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                            Column(Modifier.padding(12.dp)) {
-                                TextButton(onClick = { onOpenConversation(m.conversationId, titles[m.conversationId].orEmpty()) }) {
-                                    Text(titles[m.conversationId].orEmpty().ifBlank { "Conversation" }, style = MaterialTheme.typography.titleSmall)
-                                }
-                                Text(m.text, maxLines = 4)
-                                Text(statusLabel(m), style = MaterialTheme.typography.bodySmall,
-                                    color = if (m.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                                FlowRow {
-                                    if (m.status == "pending") {
-                                        TextButton(onClick = { editing = m }) { Text("Edit") }
-                                        TextButton(onClick = { act { api.scheduleCancel(m.id) } }) { Text("Cancel") }
-                                    }
-                                    if (m.status == "pending" || m.status == "failed") {
-                                        TextButton(onClick = { act { api.scheduleSendNow(m.id) } }) { Text("Send now") }
-                                    }
-                                }
-                            }
-                        }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Scheduled message", style = MaterialTheme.typography.titleLarge)
+            Text(send.text, modifier = Modifier.padding(vertical = 8.dp), maxLines = 8,
+                overflow = TextOverflow.Ellipsis)
+            Text(scheduledStatusLabel(send),
+                color = if (send.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow {
+                if (send.status == "pending") {
+                    TextButton(onClick = { onEdit(send) }) { Text("Edit") }
+                    TextButton(onClick = { changingTime = true }) { Text("Change time") }
+                    TextButton(onClick = { confirmCancel = true }) { Text("Cancel") }
+                }
+                if (send.status == "pending" || send.status == "failed") {
+                    TextButton(onClick = { pending.sendNow(send) }) {
+                        Text(if (send.status == "failed") "Retry" else "Send now")
                     }
                 }
             }
+            pending.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
-    editing?.let { m -> EditScheduled(m, onDismiss = { editing = null }, onSave = { text, due ->
-        editing = null
-        act { api.scheduleUpdate(m.id, text, due) }
-    }) }
-}
-
-@Composable
-private fun EditScheduled(m: ScheduledSend, onDismiss: () -> Unit, onSave: (String, Long) -> Unit) {
-    var text by remember { mutableStateOf(m.text) }
-    var due by remember { mutableStateOf(m.dueTs) }
-    var picking by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Edit scheduled message") },
-        text = {
-            Column {
-                OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth(), maxLines = 6)
-                Spacer(Modifier.height(8.dp))
-                Row {
-                    Text("Send " + friendlyTime(due, MinuteClock.now), modifier = Modifier.padding(top = 12.dp))
-                    OutlinedButton(onClick = { picking = true }, modifier = Modifier.padding(start = 8.dp)) { Text("Change") }
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim(), due) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    if (confirmCancel) AlertDialog(
+        onDismissRequest = { confirmCancel = false },
+        title = { Text("Cancel this scheduled message?") },
+        text = { Text("It will not be sent.") },
+        confirmButton = { TextButton(onClick = { confirmCancel = false; pending.cancel(send) }) { Text("Cancel message") } },
+        dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep") } },
     )
-    if (picking) SendTimePicker(initialMillis = due, onDismiss = { picking = false }, onPicked = { due = it; picking = false })
 }
 
 /** The "Send later…" entry of a composer's Send menu, and the picker it opens. */

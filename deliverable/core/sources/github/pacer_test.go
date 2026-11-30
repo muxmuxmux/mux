@@ -103,7 +103,7 @@ func TestPeoplePassIsPaced(t *testing.T) {
 	gql := pf.requests("POST /graphql")
 	hours := pf.now.Sub(start).Hours()
 	// Each resource: at most 12 an hour, plus what its bucket held before GitHub said the limit.
-	if float64(rest) > 12*hours+21 || float64(gql) > 12*hours+21 || hours < 0.5 {
+	if float64(rest) > 12*hours+21 || float64(gql) > 12*hours+21 || gql == 0 || rest != 0 {
 		t.Fatalf("%d REST and %d GraphQL in %.2f h", rest, gql, hours)
 	}
 }

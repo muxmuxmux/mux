@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -20,12 +21,63 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NavigationTest {
+    @Test
+    fun conversationBackIsRedundantOnlyBesideTheHub() {
+        assertTrue(showConversationBack(false, Screen.Hub))
+        assertEquals(false, showConversationBack(true, Screen.Hub))
+        assertTrue(showConversationBack(true, Screen.Person(7)))
+        assertTrue(showConversationBack(true, null))
+    }
+
+    @Test
+    fun choosingAnotherConversationBesideTheHubReplacesOnlyTheDetailStack() {
+        val channel = Screen.Channel(4, "Alice")
+        val split = BackStack(Screen.Hub, Screen.Person(7), Screen.Profile(7))
+        split.openHubConversation(channel, split = true)
+        assertEquals(listOf(Screen.Hub, channel), split.screens)
+        assertTrue(split.pop())
+        assertEquals(Screen.Hub, split.top.screen)
+        val narrow = BackStack(Screen.Hub, Screen.Person(7))
+        narrow.openHubConversation(channel, split = false)
+        assertEquals(listOf(Screen.Hub, Screen.Person(7), channel), narrow.screens)
+    }
+
+    @Test
+    fun desktopRailConvertsOldWidthsIntoTwoVisibleModes() {
+        assertFalse(desktopRailExpanded(0f))
+        assertFalse(desktopRailExpanded(56f))
+        assertFalse(desktopRailExpanded(80f))
+        assertTrue(desktopRailExpanded(120f))
+        assertTrue(desktopRailExpanded(220f))
+        assertEquals(64.dp, desktopRailWidth(expanded = false))
+        assertEquals(176.dp, desktopRailWidth(expanded = true))
+        assertTrue(desktopRailExpanded(DesktopExpandedRailWidth.value))
+    }
+
+    @Test
+    fun desktopSplitFitsTheFullRailBeforeOpeningAConversationPane() {
+        assertNull(hubPaneWidth(735.dp, desktop = true))
+        assertEquals(376.dp, hubPaneWidth(736.dp, desktop = true))
+        assertEquals(520.dp, hubPaneWidth(1600.dp, desktop = true))
+    }
+
+    @Test
+    fun wideNavigationFitsBothPanes() {
+        assertNull(hubPaneWidth(390.dp))
+        assertNull(hubPaneWidth(659.dp))
+        assertEquals(300.dp, hubPaneWidth(660.dp))
+        val landscape = hubPaneWidth(780.dp)!!
+        assertTrue(landscape >= 300.dp && 780.dp - landscape >= 360.dp)
+        assertEquals(520.dp, hubPaneWidth(1600.dp))
+    }
+
     @Test
     fun stackEntryIdsAreUnique() {
         val stack = BackStack(Screen.Hub, Screen.Person(7))

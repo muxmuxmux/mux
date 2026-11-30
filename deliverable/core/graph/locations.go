@@ -2,7 +2,9 @@ package graph
 
 import (
 	"context"
+
 	"fmt"
+	"most/core/store"
 	"sort"
 	"strings"
 
@@ -326,34 +328,19 @@ func clamp01(f float64) float64 {
 	return min(1, max(0, f))
 }
 
-// placeablePersons are the people Graph places (graph.md "Who is placed"): every person Graph
-// shows, plus GitHub co-contributors and teammates.
+// placeablePersons uses the same known-person admission as Graph before resolving map places.
 func (g *Graph) placeablePersons(ctx context.Context, hidden map[string]bool, scope ...int64) (*LocationInput, error) {
 	ps, err := g.loadPeople(ctx, scope, nil)
 	if err != nil {
 		return nil, err
 	}
-	gh := map[int64]bool{}
-	in := &LocationInput{Persons: map[int64]*Person{}, people: ps, scope: scope}
-	where, args := in.scopedPeople("pi.person_id", nil)
-	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT pi.person_id FROM most_person_identity pi
-		JOIN most_identity i ON i.id = pi.identity_id JOIN most_identity_source src ON src.identity_id = i.id
-		WHERE i.network = 'github' AND src.origin = 'directory' AND src.relation IN ('collaborator', 'team')`+where, args...)
+	known, err := store.New(g.main).GraphKnownPeople(ctx, "", g.SourceOn(ctx, SourceGitHub))
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var id int64
-		if rows.Scan(&id) == nil {
-			gh[id] = true
-		}
-	}
-	rows.Close()
+	in := &LocationInput{Persons: map[int64]*Person{}, people: ps, scope: scope}
 	for id, p := range ps.byID {
-		if p.self || p.hidden(hidden) {
-			continue
-		}
-		if p.shown(hidden) || gh[id] {
+		if known[id] && !p.self && !p.hidden(hidden) {
 			in.Persons[id] = p
 		}
 	}

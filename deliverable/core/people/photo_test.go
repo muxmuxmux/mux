@@ -75,6 +75,59 @@ func TestChosenPhoto(t *testing.T) {
 	}
 }
 
+func TestPersonPhotoRecomputedWhenLinked(t *testing.T) {
+	for _, link := range []string{"manual", "automatic"} {
+		t.Run(link, func(t *testing.T) {
+			f := newFixture(t)
+			card := f.ident("androidcontacts", "card", "Alice", "phone:+16135550123")
+			chat := f.ident("messenger", "chat", "Ally")
+			const cardPhoto = "mxc://x/card"
+			const chatPhoto = "mxc://x/chat"
+			readable := map[string]bool{chatPhoto: true}
+			f.e.AvatarAvailable = func(uri string) bool { return readable[uri] }
+			for identity, uri := range map[int64]string{card: cardPhoto, chat: chatPhoto} {
+				if err := f.s.SetIdentityAvatar(f.ctx, identity, uri); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.recompute()
+			if avatar := f.person(f.personOf(card)).Avatar; avatar != "" {
+				t.Fatalf("unavailable picture was selected: %q", avatar)
+			}
+			if link == "manual" {
+				if _, _, err := f.e.Merge(f.ctx, nil, []int64{card, chat}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := f.s.AddIdentityKey(f.ctx, chat, "phone", "+16135550123"); err != nil {
+					t.Fatal(err)
+				}
+				f.recompute()
+			}
+			person := f.personOf(card)
+			if got := f.person(person); len(got.Identities) != 2 || got.Avatar != chatPhoto {
+				t.Fatalf("merged contact has %d identities and picture %q", len(got.Identities), got.Avatar)
+			}
+
+			if err := f.s.SetPersonPhoto(f.ctx, person, &store.PhotoChoice{Identity: "messenger/chat"}); err != nil {
+				t.Fatal(err)
+			}
+			readable[cardPhoto] = true
+			f.recompute()
+			if got := f.person(person).Avatar; got != chatPhoto {
+				t.Fatalf("chosen photo was displaced by a newly available picture: %q", got)
+			}
+			if err := f.s.SetPersonPhoto(f.ctx, person, nil); err != nil {
+				t.Fatal(err)
+			}
+			f.recompute()
+			if got := f.person(person).Avatar; got != cardPhoto {
+				t.Fatalf("automatic did not choose the now available contact photo: %q", got)
+			}
+		})
+	}
+}
+
 // TestGroupPhoto: a group thread's chosen photo shows on its hub row, and Automatic restores the
 // conversation's picture (views.md "Choose photo").
 func TestGroupPhoto(t *testing.T) {

@@ -58,13 +58,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * The person view (views.md): the person's 1:1s on every network merged into one chat, with source
@@ -81,7 +87,12 @@ fun PersonScreen(
     onOpenProfile: (Long) -> Unit,
     initialNetworks: List<String> = emptyList(),
     initialAccountIds: List<String> = emptyList(),
+    preferredSteamAccount: String = "",
+    preferredSteamIdentity: Long = 0,
+    preferredEmail: String = "",
+    typedEmail: String = "",
 ) {
+    val typed = typedEmail.isNotBlank()
     // The networks shown: a filtered hub passes the networks of the row it opened (views.md).
     val nets = initialNetworks
     val network = nets.singleOrNull()
@@ -92,11 +103,15 @@ fun PersonScreen(
     val accountsNow by rememberUpdatedState(accounts)
     val chatSearch = rememberChatSearch(personId)
     var highlight by remember { mutableStateOf<String?>(null) }
-    var person by remember { mutableStateOf<PersonDetail?>(null) }
+    var person by remember(typedEmail) { mutableStateOf<PersonDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
-    var reply by remember { mutableStateOf<ReplyTarget?>(null) }
+    var reply by remember(personId, profileId, preferredEmail) { mutableStateOf<ReplyTarget?>(null) }
+    var honorSteamSelection by remember(personId, preferredSteamAccount, preferredSteamIdentity) {
+        mutableStateOf(preferredSteamAccount.isNotBlank())
+    }
+    var honorEmailSelection by remember(personId, preferredEmail) { mutableStateOf(preferredEmail.isNotBlank()) }
     var sending by remember { mutableStateOf(false) }
     var multiOffered by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(emptyList<PersonMultiSendOption>()) }
     var multiMode by rememberSaveable(personId, profileId) { mutableStateOf(false) }
@@ -116,8 +131,10 @@ fun PersonScreen(
     var discardRoute by remember(personId, profileId) { mutableStateOf<Pair<Long, PersonMultiSendRoute>?>(null) }
     var multiDiscarding by remember(personId, profileId) { mutableStateOf(false) }
     // The draft keeps an email's subject too (views.md "Composer").
-    val draftParts = SubjectDraft(rememberDraft(api, threadId = "p:$personId"))
+    val storedDraft = if (typed) remember(api, typedEmail, profileId) { DraftState {} } else rememberDraft(api, threadId = "p:$personId")
+    val draftParts = SubjectDraft(storedDraft)
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
+    var typedMailAccounts by remember { mutableStateOf(emptySet<String>()) }
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     // A Reply or Reply all writes into the email thread's own draft, which syncs with Gmail (email.md).
@@ -130,7 +147,29 @@ fun PersonScreen(
     val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null && !multiMode }
     var standaloneId by remember { mutableStateOf("") }
     var standaloneReady by remember { mutableStateOf(false) }
+    var typedDraftOwner by remember { mutableStateOf("") }
+    var typedDraftLoaded by remember { mutableStateOf(false) }
+    val typedDraftWrite = remember { Mutex() }
+    val typedOption = emails.singleOrNull().takeIf { typed }
+    LaunchedEffect(typedOption?.accounts) {
+        val option = typedOption?.takeIf { it.canCompose } ?: return@LaunchedEffect
+        if (typedDraftLoaded) return@LaunchedEffect
+        val existing = try {
+            typedEmailDraft(api.emailDrafts(profileId), option)
+        } catch (e: Exception) { e.rethrowCancellation(); null }
+        if (existing != null) {
+            standaloneId = existing.id
+            typedDraftOwner = existing.accountId
+            if (!storedDraft.touched) {
+                draftParts.subject = existing.subject
+                draftParts.body = existing.body
+                storedDraft.touched = false
+            }
+        }
+        typedDraftLoaded = true
+    }
     LaunchedEffect(newEmailTo?.address, newEmailTo?.defaultAccountId) {
+        if (typed) return@LaunchedEffect
         standaloneReady = false
         standaloneId = ""
         val addr = newEmailTo?.address ?: return@LaunchedEffect
@@ -148,7 +187,7 @@ fun PersonScreen(
     }
     LaunchedEffect(newEmailTo?.address, newEmailTo?.defaultAccountId, standaloneReady, draftParts.subject, draftParts.body) {
         val to = newEmailTo ?: return@LaunchedEffect
-        if (!standaloneReady) return@LaunchedEffect
+        if (typed || !standaloneReady) return@LaunchedEffect
         delay(800)
         val subj = draftParts.subject
         val body = draftParts.body
@@ -164,6 +203,32 @@ fun PersonScreen(
             standaloneId = api.emailDraftSet(EmailDraft(id = standaloneId, accountId = to.defaultAccountId,
                 to = listOf(to.address), subject = subj, body = body), profileId).id
         } catch (e: Exception) { e.rethrowCancellation() }
+    }
+    LaunchedEffect(typedDraftLoaded, newEmailTo, sending, draftParts.subject, draftParts.body) {
+        val to = newEmailTo ?: return@LaunchedEffect
+        if (!typed || !typedDraftLoaded || sending || !storedDraft.touched) return@LaunchedEffect
+        val subj = draftParts.subject
+        val body = draftParts.body
+        delay(800)
+        typedDraftWrite.withLock {
+            val owner = typedDraftOwner.ifBlank { to.defaultAccountId }
+            if (to.accounts.none { it.id == owner }) return@withLock
+            try {
+                // Once a save starts, keep its returned ID available to a concurrent Send.
+                withContext(NonCancellable) {
+                    if (subj.isBlank() && body.isBlank()) {
+                        if (standaloneId.isNotBlank()) api.emailDraftDelete(standaloneId, profileId)
+                        standaloneId = ""
+                        typedDraftOwner = ""
+                    } else {
+                        val saved = api.emailDraftSet(EmailDraft(id = standaloneId, accountId = owner,
+                            to = listOf(to.address), subject = subj, body = body), profileId)
+                        standaloneId = saved.id
+                        typedDraftOwner = saved.accountId
+                    }
+                }
+            } catch (e: Exception) { e.rethrowCancellation() }
+        }
     }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
@@ -188,13 +253,31 @@ fun PersonScreen(
         }
     }
 
-    suspend fun fetchTimeline(q: TimelineQuery): List<TimelineEntry> = api.timeline(personId, q, profileId)
+    suspend fun fetchTimeline(q: TimelineQuery): List<TimelineEntry> =
+        if (typed) api.emailAddressTimeline(typedEmail, profileId, q) else api.timeline(personId, q, profileId)
 
     suspend fun fetchOlder(first: TimelineEntry, networks: List<String>): List<TimelineEntry> =
         fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = networks, beforeTs = first.ts,
             beforeId = first.personCursor(), limit = 60))
 
     suspend fun reload() {
+        if (typed) {
+            val details = api.emailAddressDetails(typedEmail, profileId) ?: kotlin.error("Enter one valid email address.")
+            val latest = fetchTimeline(TimelineQuery(limit = 60))
+            val contact = details.person()
+            person = contact
+            emails = listOf(details.compose)
+            typedMailAccounts = details.mailAccountIds.toSet()
+            reply = resolveReply(contact, reply, details.replyOptions)
+            val oldest = latest.firstOrNull()
+            val latestKeys = latest.mapTo(HashSet(), ::personTimelineKey)
+            val older = entries.filter {
+                it.item?.accountId?.let(typedMailAccounts::contains) == true && personTimelineKey(it) !in latestKeys && oldest != null &&
+                    (it.ts < oldest.ts || it.ts == oldest.ts && it.personCursor() < oldest.personCursor())
+            }
+            entries = older + latest
+            return
+        }
         val changed = changedSources.toSet()
         changedSources.clear()
         val refreshAll = refreshAllDispatches.value
@@ -202,10 +285,23 @@ fun PersonScreen(
         val p = try { api.person(personId, profileId) } catch (e: CoreError) { gone = true; return }
         person = p
         emails = if (p.isSelf) emptyList() else try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
+        if (honorEmailSelection) {
+            val exact = try { api.contactFieldEmailOption(personId, profileId, preferredEmail) }
+                catch (e: Exception) { e.rethrowCancellation(); null }
+            if (profileId != profileNow) return
+            val option = exact?.takeIf { it.address == preferredEmail && it.canCompose }
+            if (option != null) emails = emails.filterNot { it.address == option.address } + option
+            reply = option?.let { ReplyTarget.Email(it) }
+            if (option == null) error = "This address has no available email route."
+        }
         // Opening: a network filter wins, then the contact's default, then the last used (views.md).
         val composerPerson = p.forPersonComposer(accountsNow)
-        reply = if (reply == null) network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
-            else resolveReply(composerPerson, reply, emails)
+        reply = when {
+            honorEmailSelection -> reply
+            honorSteamSelection -> steamReplyTarget(composerPerson, preferredSteamAccount, preferredSteamIdentity)
+            reply == null -> network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
+            else -> resolveReply(composerPerson, reply, emails)
+        }
         val latest = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = 60))
         val oldest = latest.firstOrNull()
         val latestKeys = latest.mapTo(HashSet(), ::personTimelineKey)
@@ -250,8 +346,23 @@ fun PersonScreen(
         launch {
             api.client.events.collect { evt ->
                 val t = evt.type()
+                if (typed) {
+                    val item = evt["item"] as? JsonObject
+                    val conversation = evt["conversation"] as? JsonObject
+                    val account = ((item?.get("account_id") ?: conversation?.get("account_id")) as? JsonPrimitive)?.contentOrNull
+                    val mailAccountChanged = account != null && account in typedMailAccounts
+                    val changed = evt.long("conversation_id")
+                    if (t in AccountListEvents || t == "people.changed" || t == "profiles.changed" || t == "person.avatars_changed" ||
+                        (t == "item.added" && (item?.get("kind") as? JsonPrimitive)?.contentOrNull == "email" && mailAccountChanged) ||
+                        (t == "conversation.changed" && mailAccountChanged) ||
+                        (t == "item.changed" && entries.any { it.item?.conversationId == changed })) {
+                        refresh.trySend(Unit)
+                    }
+                    return@collect
+                }
                 if (t == "hub.changed" || t == "people.changed") refreshAllDispatches.value = true
-                if (t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed") refresh.trySend(Unit)
+                if (t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed" || t == "account.changed" ||
+                    (honorSteamSelection && t == "steam.presence.changed")) refresh.trySend(Unit)
                 if (t == "item.added" || t == "item.changed" || t == "conversation.changed") {
                     val conv = evt.long("conversation_id") ?: (evt["conversation"] as? JsonObject)?.long("id")
                     val p = person
@@ -290,9 +401,11 @@ fun PersonScreen(
     // Choosing a network makes its 1:1 the default reply channel.
     val messagesAccounts = accounts.filter { it.network == "gmessages" }.map { it.id }.toSet()
     LaunchedEffect(network, person, emails, messagesAccounts) {
+        if (typed || honorEmailSelection) return@LaunchedEffect
         val p = person?.forPersonComposer(accountsNow) ?: return@LaunchedEffect
         val preferred = network?.takeIf { it != reply?.network }?.let { filterTarget(p, emails, it) }
-        reply = preferred ?: resolveReply(p, reply, emails)
+        reply = if (honorSteamSelection) steamReplyTarget(p, preferredSteamAccount, preferredSteamIdentity)
+            else preferred ?: resolveReply(p, reply, emails)
     }
 
     fun act(block: suspend () -> Unit) {
@@ -310,25 +423,57 @@ fun PersonScreen(
     val p = person
     // Pending scheduled messages of the shown channels (views.md "Pending scheduled messages").
     val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
+    val seenPositions = rememberChatReadPositions(api, directSources = shownChannels.asSequence()
+        .filter { it.kind == "dm" && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds) }
+        .map { it.id }.toSet())
     val pendingSends = rememberPendingSends(api, shownChannels.map { it.id }.toSet())
+    fun pickReply(next: ReplyTarget) {
+        honorSteamSelection = false
+        honorEmailSelection = false
+        val nextEmail = (next as? ReplyTarget.Email)?.option
+        if (!typed && (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId)) {
+            standaloneReady = false
+            standaloneId = ""
+        }
+        reply = next
+    }
+
+    fun canSelectSource() =
+        profileNow == profileId && !sending && !multiSending && timeline.editing == null && pendingSends.editing == null
+
+    fun sourceSelection(resolve: () -> ReplyTarget?): (() -> Unit)? {
+        if (!canSelectSource() || resolve() == null) return null
+        return select@{
+            if (!canSelectSource()) return@select
+            val target = resolve() ?: return@select
+            val conversation = (target as? ReplyTarget.Existing)?.channel?.id
+            if (timeline.replyingTo?.conversationId != conversation) timeline.replyingTo = null
+            multiMode = false
+            if (emailReply?.conversationId != conversation) emailReply = null
+            pickReply(target)
+        }
+    }
+
     Scaffold(topBar = {
         TopAppBar(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (p != null) ChatStoryAvatar(api, p.id, p.displayName, p.avatar) { onOpenProfile(p.id) }
+                    if (p != null && p.id > 0) ChatStoryAvatar(api, p.id, p.displayName, p.avatar) { onOpenProfile(p.id) }
+                    else if (typed) Avatar(typedEmail, "", api = api, size = 34)
                     Spacer(Modifier.width(8.dp))
-                    Column(if (p != null) Modifier.clickable { onOpenProfile(p.id) } else Modifier) {
+                    Column(if (p != null && p.id > 0) Modifier.clickable { onOpenProfile(p.id) } else Modifier) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (p?.isSelf == true) "Me" else p?.displayName?.ifBlank { null } ?: "Person", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Text(if (p?.isSelf == true) "Me" else p?.displayName?.ifBlank { null } ?: typedEmail.ifBlank { "Person" }, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             TimelineFilterMark(nets)
                         }
-                        if (p != null && !p.isSelf) ProfileAboutLine(api, personId = p.id)
+                        if (p != null && !p.isSelf && !typed) ProfileAboutLine(api, personId = p.id)
                     }
                 }
             },
-            navigationIcon = { BackIconButton(onBack) },
+            navigationIcon = { if (LocalConversationBackVisible.current) BackIconButton(onBack) },
             actions = {
-                if (p != null) {
+                if (typed && p != null) ChatSearchButton(chatSearch)
+                if (!typed && p != null) {
                     // Open in <Network>, one per network the person is on (views.md "Open in app"); the
                     // Discord and X ones also open the chat to call from.
                     val openInApp = rememberOpenInApp(api, p.channels)
@@ -358,7 +503,7 @@ fun PersonScreen(
                             val since = rowKeys.version
                             val page = entries.takeIf { rows -> rows.any { it.matchesPersonItem(hit.id) } }
                                 ?: run {
-                                    val parent = api.locatePersonMultiSend(personId, profileId, hit.id, nets, initialAccountIds)
+                                    val parent = if (typed) null else api.locatePersonMultiSend(personId, profileId, hit.id, nets, initialAccountIds)
                                     personPageAround(parent?.ts ?: hit.ts, parent?.cursorId ?: hit.id, nets, initialAccountIds, ::fetchTimeline)
                                 }
                             val match = page.firstOrNull { it.matchesPersonItem(hit.id) } ?: return@launch
@@ -373,8 +518,8 @@ fun PersonScreen(
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
                 }) return@Column
-            val emailImages = rememberRemoteImages("person:$personId")
-            val moments = rememberPersonMoments(api, personId)
+            val emailImages = rememberRemoteImages(if (typed) "email:$typedEmail" else "person:$personId")
+            val moments = if (typed) emptyList() else rememberPersonMoments(api, personId)
             EmailImagesBanner(api, emailImages)
             LazyColumn(
                 state = listState, reverseLayout = true,
@@ -384,7 +529,12 @@ fun PersonScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
-                val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                val items = entries.mapNotNull { it.item }
+                val albums = groupAlbums(items) // views.md "Albums"
+                val runs = timelineMessageRuns(entries, albums, opener.mark?.firstUnreadId,
+                    hasSeparator = { older, newer -> moments.any { it.ts > older && it.ts <= newer } })
+                val deliveryTail = chatMessageTail(entries)
+                val readers = visibleChatReadPositions(seenPositions, items, albums)
                 val showSources = showTimelineSources(shownChannels.map { it.id }, entries)
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
                 val newestTs = reversed.firstOrNull()?.ts ?: 0L
@@ -392,7 +542,7 @@ fun PersonScreen(
                     PendingSendBubbles(pendingSends, shownChannels.associate { it.id to it.network }) { m ->
                         // Edit: back in the composer, on its conversation, in send-later mode at its time.
                         multiMode = false
-                        shownChannels.firstOrNull { it.id == m.conversationId }?.let { reply = ReplyTarget.Existing(it) }
+                        shownChannels.firstOrNull { it.id == m.conversationId }?.let { pickReply(ReplyTarget.Existing(it)) }
                         draft = m.text
                         pendingSends.startEdit(m)
                     }
@@ -406,9 +556,12 @@ fun PersonScreen(
                     e.multiSend?.let { dispatch ->
                         Column {
                             Box(highlightModifier) {
-                                PersonMultiSendBubble(dispatch, reveal, onOpenConversation,
+                                PersonMultiSendBubble(api, dispatch, reveal,
+                                    selectRoute = { route -> sourceSelection { person?.multiSendReplyTarget(route, emails, accountsNow) } },
                                     onRetry = { route -> retryRoute = dispatch to route },
-                                    onDiscard = { route -> discardRoute = dispatch.id to route })
+                                    onDiscard = { route -> discardRoute = dispatch.id to route },
+                                    showDelivery = deliveryTail?.multiSend?.id == dispatch.id,
+                                    readers = multiSendReadPositions(dispatch, seenPositions))
                             }
                             if (i > 0) MomentLines(api, momentsBetween(moments, e.ts, reversed[i - 1].ts))
                         }
@@ -417,10 +570,15 @@ fun PersonScreen(
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
-                    val onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") }
                     val sourceNetwork = e.network.ifBlank { item.accountId.substringBefore(':') }
                     val sourceAccount = accountLabel(LocalAccounts.current, item.accountId)
-                    val openSource = onBadge.takeIf { item.conversationId > 0 }
+                    val selectSource = sourceSelection {
+                        val current = person
+                        current?.channels?.firstOrNull {
+                            it.id == item.conversationId && it.accountId == item.accountId &&
+                                it.canUseComposer(accountsNow) && (!current.isSelf || it.kind == "dm")
+                        }?.let { ReplyTarget.Existing(it) }
+                    }
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
@@ -429,34 +587,38 @@ fun PersonScreen(
                         if (system != null) {
                             SystemLine(system)
                         } else if (item.kind == "message") {
-                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
+                            MessageRow(api, item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
-                                    onReply = { multiMode = false; if (channel != null) reply = ReplyTarget.Existing(channel) },
+                                    onReply = { multiMode = false; if (channel != null) pickReply(ReplyTarget.Existing(channel)) },
                                     onEdit = { multiMode = false; draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
-                                    onSender = {}),
-                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
-                                canRevealDeleted = true)
+                                    onSender = { onOpenProfile(personId) }),
+                                network = sourceNetwork, account = sourceAccount, onSelectSource = selectSource,
+                                directName = p?.displayName.orEmpty(), directAvatar = p?.avatar.orEmpty().ifBlank { channel?.avatar.orEmpty() },
+                                canRevealDeleted = true, run = runs[item.id] ?: MessageRunPosition.Single,
+                                deliveryItem = chatDeliveryItem(deliveryTail?.item, item, albums),
+                                readers = readers[item.id].orEmpty())
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> multiMode = false; emailReply = r }) {
                                 EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages,
-                                    onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
-                                    onMarkedUnread = opener::apply)
+                                    onReport = { emailReport = item.reportTarget() }, onSelectSource = selectSource,
+                                    onMarkedUnread = opener::apply,
+                                    allowReply = !typed || typedOption?.accounts?.any { it.id == item.accountId } == true)
                             }
                         } else if (item.kind == "event") {
-                            CalendarEventCard(api, item, onOpenConversation)
+                            CalendarEventCard(item)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
-                            PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, openSource)
+                        } else RevealRow(reveal, item.ts) {
+                            PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource)
                         }
                     }
                     if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].ts))
                     }
                 }
                 if (entries.isEmpty() && p != null) {
-                    if (canMessage(p.forPersonComposer(accounts), emails)) {
+                    if (typed || canMessage(p.forPersonComposer(accounts), emails)) {
                         item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
                     } else item(key = "no-chats") {
                         // No way to write (a person known only from Google Photos): no composer, the
@@ -470,6 +632,12 @@ fun PersonScreen(
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+            if (typed && person != null && typedOption?.canCompose != true) {
+                Text(NoEmailAccount, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+            if (honorSteamSelection && reply == null && person != null) {
+                Text("The selected Steam account is unavailable for this friend.", modifier = Modifier.padding(horizontal = 12.dp))
+            }
             val target = reply?.takeIf { route -> when (route) {
                 is ReplyTarget.Existing -> route.channel.canUseComposer(accounts)
                 is ReplyTarget.New -> route.option.canUseComposer(accounts)
@@ -478,10 +646,10 @@ fun PersonScreen(
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.personCursor())
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
-            suspend fun sendOn(t: ReplyTarget, text: String): Item? {
+            suspend fun sendOn(t: ReplyTarget, text: String, mentions: ChatMentionContext? = null): Item? {
                 // Email: a reply to the chosen email, or a new email to the chosen address (views.md).
                 emailReply?.let { r ->
-                    val sent = api.emailReply(r.itemId, r.all, text)
+                    val sent = api.emailReply(r.itemId, r.all, text, profileId.takeIf { typed })
                     emailReply = null
                     error = null
                     refresh.trySend(Unit)
@@ -490,6 +658,22 @@ fun PersonScreen(
                 }
                 if (t is ReplyTarget.Email) {
                     // The standalone draft goes with it, so Gmail drops it (email.md, Drafts).
+                    if (typed) {
+                        val sent = typedDraftWrite.withLock {
+                            val draftId = standaloneId.takeIf { to ->
+                                to.isNotBlank() && t.option.accounts.any { it.id == typedDraftOwner }
+                            }.orEmpty()
+                            api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), subject, text,
+                                draftId, profileId)
+                        }
+                        standaloneId = ""
+                        typedDraftOwner = ""
+                        subject = ""
+                        error = null
+                        refresh.trySend(Unit)
+                        toNewest()
+                        return sent
+                    }
                     val draftId = standaloneId
                     standaloneId = ""
                     val sent = try {
@@ -501,13 +685,21 @@ fun PersonScreen(
                     toNewest()
                     return sent
                 }
+                if (t is ReplyTarget.New && t.network == "steam") {
+                    val sent = api.sendFirstSteamMessage(personId, profileId, t.option, text)
+                    reply = ReplyTarget.Existing(PersonChannel(id = sent.conversationId, accountId = t.option.accountId, network = t.network, kind = "dm"))
+                    error = null
+                    refresh.trySend(Unit)
+                    toNewest()
+                    return sent
+                }
                 val conv = when (t) {
                     is ReplyTarget.Existing -> t.channel.id
                     is ReplyTarget.New -> api.startPersonChat(personId, profileId, t.option).id
                     is ReplyTarget.Email -> return null
                 }
                 // A reply or an edit in progress goes with it (views.md "Person view").
-                val sent = timeline.send(conv, text)
+                val sent = timeline.send(conv, text, mentions)
                 val account = when (t) {
                     is ReplyTarget.Existing -> t.channel.accountId
                     is ReplyTarget.New -> t.option.accountId
@@ -534,14 +726,11 @@ fun PersonScreen(
             val canSendMulti = multi?.canSend == true && attachmentError == null && (draft.isNotBlank() || attachment != null)
             if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
-                ReplyComposer(p.forPersonComposer(accounts), target, sending || multiSending, onPick = { next ->
-                    val nextEmail = (next as? ReplyTarget.Email)?.option
-                    if (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId) {
-                        standaloneReady = false
-                        standaloneId = ""
-                    }
-                    reply = next
-                }, draft = draft, onDraft = { draft = it },
+                ReplyComposer(p.forPersonComposer(accounts), target, sending || multiSending || (typed && !typedDraftLoaded),
+                    onPick = ::pickReply,
+                    draft = draft, onDraft = { draft = it },
+                    draftMentions = composerText.mentionContext, onMentionDraft = composerText::setComposerText,
+                    allowMentions = timeline.editing == null,
                     multi = multi,
                     multiHasContent = canSendMulti,
                     contextBar = {
@@ -559,29 +748,41 @@ fun PersonScreen(
                             attachmentError?.let { Text(it, color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp)) }
                         } else {
-                            // A long-press is an explicit send of the suggested reply.
-                            TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
-                                onPick = { draft = it }, onSend = { conv, text ->
-                                    scope.launch {
-                                        try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
-                                        catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                                    }
-                                })
-                            timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount })
+                            if (typed && typedDraftOwner.isNotBlank() && typedDraftOwner != newEmailTo?.defaultAccountId) {
+                                typedOption?.accounts?.firstOrNull { it.id == typedDraftOwner }?.let {
+                                    Text("Draft saved in ${it.address}", style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(horizontal = 8.dp))
+                                }
+                            }
+                            if (!typed) PersonReplyChips(api, personId, profileId, target, p.channels, entries.mapNotNull { it.item }, draft,
+                                timeline.replyingTo != null, timeline.editing != null,
+                                idle = !sending && !multiSending && !multiMode && emailReply == null && pendingSends.editing == null && multiAttachment == null,
+                                current = {
+                                    val selected = (reply as? ReplyTarget.Existing)?.channel
+                                    val captured = (target as? ReplyTarget.Existing)?.channel
+                                    activeNow && profileNow == profileId && !sending && !multiSending && !multiMode &&
+                                        draft.isBlank() && timeline.replyingTo == null && timeline.editing == null &&
+                                        emailReply == null && pendingSends.editing == null && multiAttachment == null &&
+                                        selected != null && captured != null && selected.id == captured.id &&
+                                        selected.accountId == captured.accountId && selected.network == captured.network
+                                }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text) },
+                                accepted = { error = null; refresh.trySend(Unit); toNewest() }, onError = { error = it })
+                            timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = shownChannels
+                                .filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map { it.id })
                         }
                     },
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {
                         if (multiMode) {
-                            PersonMultiMediaButtons(media.filterValues { draft.isBlank() || it.caption }, multiSending,
+                            PersonMultiMediaButtons(api, media.filterValues { draft.isBlank() || it.caption }, multiSending,
                                 onAttach = { multiAttachment = it; multiError = null }, onEmoji = { draft += it }, onError = { multiError = it })
                         } else {
                             val newChat = (target as? ReplyTarget.New)?.option
                             ComposerMediaButtons(api, targetConv, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                                 replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
                                 onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
-                                startConversation = newChat?.let { o -> { api.startPersonChat(personId, profileId, o).id } })
+                                startConversation = newChat?.takeUnless { it.network == "steam" }?.let { o -> { api.startPersonChat(personId, profileId, o).id } })
                         }
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
@@ -590,7 +791,7 @@ fun PersonScreen(
                     pending = pendingSends.takeUnless { multiMode },
                     translate = translateSend.takeIf { !multiMode && targetConv != null && emailReply == null },
                     api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
-                    onSend = send@{
+                    onSend = send@{ mentions ->
                         if (multiMode) {
                             if (multiSending || !canSendMulti || !activeNow || profileNow != profileId) return@send
                             val payload = PersonMultiDraft(selectedRoutes.map { it.routeId }.sorted(), draft.trim(),
@@ -620,16 +821,19 @@ fun PersonScreen(
                             }
                             return@send
                         }
-                        if (emailReply == null && translateSend.interceptSend()) return@send
-                        val text = draft.trim()
+                        if (typed && (!activeNow || profileNow != profileId || sending)) return@send
+                        if (mentions == null && emailReply == null && translateSend.interceptSend()) return@send
+                        val original = draft
+                        val originalMentions = composerText.mentionContext
+                        val text = original.trim()
                         draft = ""
                         sending = true
                         scope.launch {
                             try {
-                                sendOn(target, text)
+                                sendOn(target, text, mentions)
                             } catch (e: Exception) { e.rethrowCancellation()
                                 error = e.message
-                                draft = text
+                                if (profileNow == profileId && draft.isEmpty()) composerText.setComposerText(original, originalMentions)
                             } finally {
                                 sending = false
                             }
@@ -644,7 +848,12 @@ fun PersonScreen(
         AlertDialog(
             onDismissRequest = { if (!multiRetrying) retryRoute = null },
             title = { Text("Retry on ${networkLabel(route.network)}?") },
-            text = { Text("Send this message again on the selected chat.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Send this message again on the selected chat.")
+                    if (route.error.isNotBlank()) Text(route.error)
+                }
+            },
             confirmButton = {
                 TextButton(enabled = !multiRetrying && route.canRetry, onClick = {
                     if (multiRetrying || profileNow != profileId) return@TextButton
@@ -705,10 +914,10 @@ fun PersonScreen(
 }
 
 @Composable
-private fun PersonBubble(api: Api, item: Item, source: String, account: String?, onOpenSource: (() -> Unit)?) {
+private fun PersonBubble(api: Api, item: Item, source: String, account: String?, onSelectSource: (() -> Unit)?) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        MessageWithStatus(item, source, account, onOpenSource, reactions = {
+        MessageWithStatus(item, source, account, onSelectSource, reactions = {
             if (item.reactions.isNotEmpty()) {
                 Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
@@ -736,6 +945,12 @@ private fun PersonBubble(api: Api, item: Item, source: String, account: String?,
  * the person thread's draft body (its subject stays in [parts]).
  */
 private class ComposerText(private val parts: SubjectDraft, private val reply: DraftState?) {
+    val mentionContext get() = if (reply != null) reply.mentionContext else parts.mentionContext
+
+    fun setComposerText(text: String, mentions: ChatMentionContext?) {
+        if (reply != null) reply.setComposerText(text, mentions) else parts.setComposerText(text, mentions)
+    }
+
     var body: String
         get() = reply?.value ?: parts.body
         set(v) { if (reply != null) reply.value = v else parts.body = v }

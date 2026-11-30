@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
+
+	"most/core/knowledge"
 )
 
 // Identity provenance and directory imports (directory.md "Provenance", data-model.md "Identity
@@ -145,6 +148,8 @@ type DirectoryEntry struct {
 	Keys     [][2]string
 	Extra    map[string]string
 	Relation string
+	// ProfileFacts are display-only observations from this account's directory response.
+	ProfileFacts []knowledge.Fact
 }
 
 // ImportIdentities writes a page of directory entries in one transaction: the identities, their
@@ -163,6 +168,11 @@ func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, 
 	ids, changed, err := importIdentities(ctx, tx, accountID, origin, gen, entries, false)
 	if err != nil {
 		return nil, err
+	}
+	if origin == OriginDirectory {
+		if err = applyDirectoryProfiles(ctx, tx, accountID, entries, ids); err != nil {
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
@@ -262,21 +272,113 @@ func importIdentities(ctx context.Context, tx *sql.Tx, accountID, origin string,
 	return ids, changed, nil
 }
 
+// ReplaceDirectorySnapshot applies a complete pushed roster atomically. Names can be refreshed
+// without replacing other identity metadata or any chat provenance.
+func (s *Store) ReplaceDirectorySnapshot(ctx context.Context, accountID string, entries []DirectoryEntry) (bool, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var gen int64
+	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sync_gen), 0) + 1 FROM most_identity_source
+		WHERE account_id = ? AND origin = 'directory'`, accountID).Scan(&gen); err != nil {
+		return false, err
+	}
+	ids, changed, err := importIdentities(ctx, tx, accountID, OriginDirectory, gen, entries, false)
+	if err != nil {
+		return false, err
+	}
+	for i, entry := range entries {
+		if entry.Name == "" {
+			continue
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE most_identity SET display_name = ?
+			WHERE id = ? AND display_name <> ?`, entry.Name, ids[i], entry.Name)
+		if err != nil {
+			return false, err
+		}
+		n, _ := res.RowsAffected()
+		changed = changed || n > 0
+	}
+	removed, err := deleteUnseenDirectory(ctx, tx, accountID, gen)
+	if err != nil {
+		return false, err
+	}
+	if isSteamAccount(accountID) {
+		if err = recordSteamRoster(ctx, tx, accountID, entries, ids, changed || removed > 0); err != nil {
+			return false, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	changed = changed || removed > 0
+	if changed {
+		s.identityChanged(0)
+	}
+	if removed > 0 {
+		_, err = s.CollectOrphanIdentities(ctx)
+	}
+	return changed, err
+}
+
+func deleteUnseenDirectory(ctx context.Context, db execer, accountID string, gen int64) (int, error) {
+	res, err := db.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin = 'directory' AND sync_gen < ?`, accountID, gen)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
 // FinishDirectoryPass removes the account's directory rows that the finished pass gen did not see,
 // then deletes identities left with no provenance, conversation or item. It reports how many
 // directory rows were removed.
 func (s *Store) FinishDirectoryPass(ctx context.Context, accountID string, gen int64) (int, error) {
-	res, err := s.DB.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin = 'directory' AND sync_gen < ?`, accountID, gen)
+	return s.finishDirectoryPass(ctx, accountID, gen, "", "", "")
+}
+
+// CommitDirectoryPass commits the completed pass's checkpoint and roster removals together.
+func (s *Store) CommitDirectoryPass(ctx context.Context, accountID string, gen int64, key, before, after string) error {
+	_, err := s.finishDirectoryPass(ctx, accountID, gen, key, before, after)
+	return err
+}
+
+func (s *Store) finishDirectoryPass(ctx context.Context, accountID string, gen int64, key, before, after string) (int, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		if _, err = s.CollectOrphanIdentities(ctx); err != nil {
-			return int(n), err
+	defer func() { _ = tx.Rollback() }()
+	if key != "" {
+		res, err := tx.ExecContext(ctx, `UPDATE most_source_state SET value = ? WHERE account_id = ? AND key = ? AND value = ?`, after, accountID, key, before)
+		if err != nil {
+			return 0, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return 0, errors.New("directory checkpoint changed before finalization")
 		}
 	}
-	return int(n), nil
+	n, err := deleteUnseenDirectory(ctx, tx, accountID, gen)
+	if err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		if err := removeUnseenDirectoryProfiles(ctx, tx, accountID); err != nil {
+			return 0, err
+		}
+		if _, err := collectOrphanIdentities(ctx, tx); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		s.identityChanged(0)
+	}
+	return n, nil
 }
 
 // RemoveAccountSources drops an account's provenance of the given origins (Remove synced
@@ -289,14 +391,37 @@ func (s *Store) RemoveAccountSources(ctx context.Context, accountID string, orig
 	for _, o := range origins {
 		args = append(args, o)
 	}
-	res, err := s.DB.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin IN (`+placeholders(len(origins))+`)`, args...)
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	n, _ := res.RowsAffected()
-	if _, err = s.CollectOrphanIdentities(ctx); err != nil {
-		return int(n), err
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin IN (`+placeholders(len(origins))+`)`, args...)
+	if err != nil {
+		return 0, err
 	}
+	if slices.Contains(origins, OriginDirectory) {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM most_provider_stream WHERE account_id=? AND scope='directory'
+			AND collection=(SELECT network||'.profile' FROM most_account WHERE id=?)`, accountID, accountID); err != nil {
+			return 0, err
+		}
+		if isSteamAccount(accountID) {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM most_provider_stream WHERE account_id=? AND collection=?`, accountID, SteamRosterCollection); err != nil {
+				return 0, err
+			}
+		}
+	}
+	removed, err := collectOrphanIdentities(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	if removed > 0 {
+		s.identityChanged(0)
+	}
+	n, _ := res.RowsAffected()
 	return int(n), nil
 }
 
@@ -318,7 +443,15 @@ func (s *Store) ExpireSearchSources(ctx context.Context, cutoff int64) (int, err
 // provenance row are older than provenance and are left alone; so are contact cards, whose sources
 // manage them.
 func (s *Store) CollectOrphanIdentities(ctx context.Context) (int, error) {
-	res, err := s.DB.ExecContext(ctx, `
+	n, err := collectOrphanIdentities(ctx, s.DB)
+	if n > 0 {
+		s.identityChanged(0)
+	}
+	return n, err
+}
+
+func collectOrphanIdentities(ctx context.Context, db execer) (int, error) {
+	res, err := db.ExecContext(ctx, `
 		DELETE FROM most_identity WHERE id IN (
 			SELECT i.id FROM most_identity i
 			WHERE json_extract(i.extra, '$.dir') = '1'
@@ -330,9 +463,6 @@ func (s *Store) CollectOrphanIdentities(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	n, _ := res.RowsAffected()
-	if n > 0 {
-		s.identityChanged(0)
-	}
 	return int(n), nil
 }
 

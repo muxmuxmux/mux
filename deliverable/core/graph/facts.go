@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,7 +18,8 @@ type Evidence struct {
 	// TS is when it was observed (read), 0 when not dated.
 	TS int64 `json:"ts,omitempty"`
 	// Note adds a detail: "41 conversations, usually every 9 days".
-	Note string `json:"note,omitempty"`
+	Note   string `json:"note,omitempty"`
+	Method string `json:"method,omitempty"`
 }
 
 // claim is one active claim with its evidence.
@@ -131,7 +133,7 @@ func describeEvidence(claims []*claim, ps *people) {
 					label = "Phone contact card"
 				}
 			}
-			c.evidence = append(c.evidence, Evidence{Source: src, Label: label, TS: c.observed})
+			c.evidence = append(c.evidence, Evidence{Source: src, Label: label, TS: c.observed, Method: c.method})
 		}
 	}
 }
@@ -180,6 +182,7 @@ type Fact struct {
 	Label     string `json:"label"`
 	// Text is the value in words: "14 March 1988 (38)", "Staff Engineer at Stripe".
 	Text    string     `json:"text"`
+	Date    string     `json:"date,omitempty"`
 	Sources []Evidence `json:"sources"`
 	// Others are disagreeing values with their sources.
 	Others []FactValue `json:"others,omitempty"`
@@ -188,12 +191,18 @@ type Fact struct {
 // FactValue is one other value of a fact.
 type FactValue struct {
 	Text    string     `json:"text"`
+	Date    string     `json:"date,omitempty"`
 	Sources []Evidence `json:"sources"`
 }
 
 // PersonFacts is a person's resolved facts, for the contact profile. It is empty while Graph is
 // off or paused, or the person is hidden from Graph.
 func (g *Graph) PersonFacts(ctx context.Context, personID int64) ([]Fact, error) {
+	return g.PersonFactsInScope(ctx, personID, nil, nil)
+}
+
+// PersonFactsInScope resolves the facts attached to authorized identity anchors and archive owners.
+func (g *Graph) PersonFactsInScope(ctx context.Context, personID int64, anchors, accounts map[string]bool) ([]Fact, error) {
 	if _, err := g.conn(true); err != nil {
 		return []Fact{}, nil
 	}
@@ -209,6 +218,11 @@ func (g *Graph) PersonFacts(ctx context.Context, personID int64) ([]Fact, error)
 	if p == nil || p.hidden(hidden) {
 		return []Fact{}, nil
 	}
+	if anchors != nil {
+		person := *p
+		person.anchors = slices.DeleteFunc(slices.Clone(p.anchors), func(anchor string) bool { return !anchors[anchor] })
+		p = &person
+	}
 	photos, err := g.photoFacts(ctx, p)
 	if err != nil {
 		return nil, err
@@ -217,7 +231,7 @@ func (g *Graph) PersonFacts(ctx context.Context, personID int64) ([]Fact, error)
 	if err != nil {
 		return nil, err
 	}
-	exports, err := g.fileExportFacts(ctx, personID)
+	exports, err := g.fileExportFacts(ctx, personID, accounts)
 	if err != nil {
 		return nil, err
 	}
@@ -251,6 +265,7 @@ func (g *Graph) contactFacts(ctx context.Context, p *Person, ps *people) ([]Fact
 		// One fact per distinct value; a single-valued predicate shows the winner and lists the rest.
 		type group struct {
 			text string
+			date string
 			ev   []Evidence
 		}
 		var groups []*group
@@ -262,7 +277,7 @@ func (g *Graph) contactFacts(ctx context.Context, p *Person, ps *people) ([]Fact
 			}
 			gr := byText[t]
 			if gr == nil {
-				gr = &group{text: t}
+				gr = &group{text: t, date: claimProfileDate(c)}
 				byText[t] = gr
 				groups = append(groups, gr)
 			}
@@ -273,17 +288,31 @@ func (g *Graph) contactFacts(ctx context.Context, p *Person, ps *people) ([]Fact
 		}
 		if info.Many {
 			for _, gr := range groups {
-				out = append(out, Fact{Predicate: pred, Label: claimLabel(pred, list, gr.text, today), Text: gr.text, Sources: gr.ev})
+				out = append(out, Fact{Predicate: pred, Label: claimLabel(pred, list, gr.text, today), Text: gr.text, Date: gr.date, Sources: gr.ev})
 			}
 			continue
 		}
-		f := Fact{Predicate: pred, Label: info.Label, Text: groups[0].text, Sources: groups[0].ev}
+		f := Fact{Predicate: pred, Label: info.Label, Text: groups[0].text, Date: groups[0].date, Sources: groups[0].ev}
 		for _, gr := range groups[1:] {
-			f.Others = append(f.Others, FactValue{Text: gr.text, Sources: gr.ev})
+			f.Others = append(f.Others, FactValue{Text: gr.text, Date: gr.date, Sources: gr.ev})
 		}
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+func claimProfileDate(c *claim) string {
+	if c.predicate != PredBornOn && c.predicate != PredAnniversaryOn {
+		return ""
+	}
+	month, day, year := c.num("month"), c.num("day"), c.num("year")
+	if month < 1 || month > 12 || day < 1 || day > 31 {
+		return ""
+	}
+	if year <= 0 {
+		return fmt.Sprintf("--%02d-%02d", month, day)
+	}
+	return fmt.Sprintf("%04d-%02d-%02d", year, month, day)
 }
 
 // claimLabel is the row label of a many-valued fact: an anniversary's own label, an address's.

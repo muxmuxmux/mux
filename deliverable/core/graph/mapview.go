@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"sort"
@@ -75,6 +76,7 @@ type MapResult struct {
 
 	markers  []MapMarker
 	revision int64
+	opening  bool
 }
 
 // MapPhotosOn reports whether the Map's Photos layer was last left on.
@@ -110,7 +112,7 @@ type mapCache struct {
 
 // Map supplies the legacy full response, including bands and the unplaced list.
 func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
-	res, err := g.mapProjection(ctx, true)
+	res, err := g.readMapProjection(ctx, true)
 	if err != nil || res.State != StateOn {
 		return res, err
 	}
@@ -121,14 +123,29 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 
 // MapPeople shares the marker projection with the Map's explicit person search.
 func (g *Graph) MapPeople(ctx context.Context) (map[string]MapPerson, error) {
-	res, err := g.mapProjection(ctx, false)
+	res, err := g.readMapProjection(ctx, false)
 	if err != nil {
 		return nil, err
 	}
 	return res.People, nil
 }
 
-func (g *Graph) mapProjection(ctx context.Context, full bool) (*MapResult, error) {
+// A one-shot reader can accept a newer generation. Marker pages instead tell their caller to
+// restart traversal so cached and rebuilt pages never mix.
+func (g *Graph) readMapProjection(ctx context.Context, full bool) (*MapResult, error) {
+	const maxAttempts = 3
+	for attempt := 1; ; attempt++ {
+		res, err := g.mapProjection(ctx, full, nil)
+		if !errors.Is(err, errMapProjectionChanged) || attempt == maxAttempts {
+			return res, err
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+}
+
+func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarkerBounds) (*MapResult, error) {
 	res := &MapResult{State: g.State(), Bands: map[string][]MapCluster{}, People: map[string]MapPerson{}, Unplaced: []MapPerson{}}
 	if res.State != StateOn {
 		return res, nil
@@ -137,16 +154,47 @@ func (g *Graph) mapProjection(ctx context.Context, full bool) (*MapResult, error
 	defer g.mapMu.Unlock()
 	gen := g.gen.Load()
 	excluded := g.DiscoveryHidden(ctx)
+	var openingRevision int64
 	if c := g.mapC; c != nil && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
-		if !full || c.full {
+		if (!c.res.opening && (!full || c.full)) || (c.res.opening && opening != nil && opening.hasVisible(c.res.markers)) {
+			if g.gen.Load() != gen || g.State() != StateOn {
+				return nil, errMapProjectionChanged
+			}
 			return c.res, nil
+		}
+		if c.res.opening {
+			openingRevision = c.res.revision
 		}
 	}
 	hidden, err := g.hiddenAnchors(ctx)
 	if err != nil {
 		return nil, err
 	}
-	locs, in, err := g.locations(ctx, hidden)
+	in, err := g.placeablePersons(ctx, hidden)
+	if err != nil {
+		return nil, err
+	}
+	res.revision = 1
+	if openingRevision != 0 {
+		res.revision = openingRevision
+	} else if g.mapC != nil {
+		res.revision = g.mapC.res.revision + 1
+	}
+	if opening != nil && openingRevision == 0 && len(in.Persons) > openingMapScope {
+		markers, err := g.openingMapMarkers(ctx, in, excluded, opening)
+		if err != nil {
+			return nil, err
+		}
+		if len(markers) != 0 {
+			if g.gen.Load() != gen || g.State() != StateOn {
+				return nil, errMapProjectionChanged
+			}
+			res.markers, res.opening = markers, true
+			g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, res: res}
+			return res, nil
+		}
+	}
+	locs, err := g.resolveLocations(ctx, in)
 	if err != nil {
 		return nil, err
 	}
@@ -184,12 +232,7 @@ func (g *Graph) mapProjection(ctx context.Context, full bool) (*MapResult, error
 		l := locs[pid]
 		p := in.Persons[pid]
 		pl := l.Place
-		mp := MapPerson{Person: *p, Lat: pl.Lat, Lon: pl.Lon, City: pl.Label, Country: pl.Country, Address: pl.Address,
-			Why: []Evidence{{Source: l.Source, Label: l.Evidence}}, Inferred: l.Tier == TierLikely, Tier: l.Tier,
-			Precision: l.Precision, Certainty: l.Certainty, Chosen: l.Chosen}
-		if l.Precision == PrecisionExact {
-			mp.Exact, mp.ExactLat, mp.ExactLon = true, pl.ExactLat, pl.ExactLon
-		}
+		mp := mapPersonAt(p, l)
 		res.People[fmt.Sprint(pid)] = mp
 		res.markers = append(res.markers, markerFromPerson(mp))
 		if !full {
@@ -272,12 +315,19 @@ func (g *Graph) mapProjection(ctx context.Context, full bool) (*MapResult, error
 	if g.gen.Load() != gen || g.State() != StateOn {
 		return nil, errMapProjectionChanged
 	}
-	res.revision = 1
-	if g.mapC != nil {
-		res.revision = g.mapC.res.revision + 1
-	}
 	g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, full: full, res: res}
 	return res, nil
+}
+
+func mapPersonAt(p *Person, l *PersonLocation) MapPerson {
+	pl := l.Place
+	mp := MapPerson{Person: *p, Lat: pl.Lat, Lon: pl.Lon, City: pl.Label, Country: pl.Country, Address: pl.Address,
+		Why: []Evidence{{Source: l.Source, Label: l.Evidence}}, Inferred: l.Tier == TierLikely, Tier: l.Tier,
+		Precision: l.Precision, Certainty: l.Certainty, Chosen: l.Chosen}
+	if l.Precision == PrecisionExact {
+		mp.Exact, mp.ExactLat, mp.ExactLon = true, pl.ExactLat, pl.ExactLon
+	}
+	return mp
 }
 
 // MapPlace is a search answer: where to centre the map.

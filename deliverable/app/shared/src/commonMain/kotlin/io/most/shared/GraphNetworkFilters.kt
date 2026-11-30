@@ -23,22 +23,17 @@ data class NetworkFilters(
     val maxPeople: Int = DefaultMaxPeople,
     /** Null means any positive link, 0 also keeps people with no links, positive values set a minimum. */
     val minStrength: Int? = null,
-    /** Scales link length and repulsion. Starts at the slider maximum. */
-    val spacing: Float = MaxSpacing,
+    /** The exact account selected in the Graph shortcuts. */
+    val account: String? = null,
 ) {
-    /** The filters that decide who is drawn: everything but spacing, which only spreads the picture. */
-    val people: NetworkFilters get() = copy(spacing = MaxSpacing)
-
-    /** Whether anything narrows the picture (spacing only spreads it). */
-    val narrowing: Boolean get() = people != NetworkFilters()
+    /** Whether any filter differs from its default. */
+    val narrowing: Boolean get() = this != NetworkFilters()
 
     /** Whether to also fetch the people with no links in the full graph. */
     val wantsUnlinked: Boolean get() = minStrength == 0
 
     companion object {
-        const val DefaultMaxPeople = 1000
-        const val MinSpacing = 0.5f
-        const val MaxSpacing = 2.5f
+        const val DefaultMaxPeople = 5000
     }
 }
 
@@ -83,7 +78,7 @@ fun filterPanelPlace(widthDp: Float, heightDp: Float): FilterPanelPlace =
 
 /**
  * The filter panel's state: open or closed; the Filters button toggles it, its close and the system
- * Back close it. [insetBottomPx] and [insetEndPx] are the space it takes, which Fit all and the
+ * Back close it. [insetBottomPx] and [insetEndPx] are the space it takes, which the camera and
  * floating controls keep clear of.
  */
 class FilterPanelState {
@@ -130,6 +125,7 @@ fun filterChoices(net: GraphNetwork): FilterChoices {
 fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters): GraphNetwork {
     var nodes = net.nodes.filter { n ->
         (f.network == null || f.network in n.networks) &&
+            (f.account == null || f.account in n.accountIds) &&
             (f.circle == null || n.circle == f.circle) &&
             (f.profile == null || f.profile in n.profiles) &&
             (f.place == null || f.place == "city:${n.city}" || f.place == "country:${n.country}")
@@ -140,7 +136,9 @@ fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters): GraphNetwork {
     if (!f.wantsUnlinked) {
         val linked = HashSet<Long>()
         for (l in links) { linked.add(l.a); linked.add(l.b) }
-        nodes = nodes.filter { it.person.id in linked }
+        nodes = nodes.filter {
+            it.person.id in linked || (f.network == "steam" && f.minStrength == null && it.steamFriend)
+        }
     }
     val eligible = nodes.size
     val most = f.maxPeople.coerceAtLeast(1)
@@ -166,35 +164,22 @@ internal fun withFocusedGraphPerson(
     return shown.copy(nodes = nodes, links = links + toFocus, total = maxOf(shown.total, nodes.size))
 }
 
-private const val Accented = "áàâäãåāăąçćčďđéèêëēěęíìîïīľĺłñńňóòôöõøōőŕřśšşťúùûüūůűýÿžźż"
-private const val Plain = "aaaaaaaaacccddeeeeeeeiiiiilllnnnoooooooorrssstuuuuuuuyyzzz"
-
-/** A name or query lowercased with Latin accents removed, so "Zuzana" matches "Žužana". */
-fun foldName(s: String): String {
-    val lower = s.lowercase()
-    val out = StringBuilder(lower.length)
-    for (ch in lower) { val k = Accented.indexOf(ch); out.append(if (k >= 0) Plain[k] else ch) }
-    return out.toString()
-}
-
-/** People on the page whose name contains [query], best matches first (name starts, then contains). */
+// The caller passes the currently shown graph, so search never adds nodes or changes its filters.
 fun searchNetwork(nodes: List<GraphNetworkNode>, query: String, limit: Int = 8): List<GraphNetworkNode> {
-    val q = foldName(query.trim())
-    if (q.isEmpty()) return emptyList()
-    return nodes.filter { foldName(it.person.name).contains(q) }
-        .sortedWith(compareBy({ !foldName(it.person.name).startsWith(q) }, { -it.strength }, { it.person.name }))
-        .take(limit)
+    val match = LocalNameQuery(query)
+    if (match.empty) return emptyList()
+    return nodes.mapNotNull { node ->
+        match.name(node.person.name).takeIf { it != LocalNameMatch.None }?.let { node to it }
+    }.sortedWith(compareByDescending<Pair<GraphNetworkNode, LocalNameMatch>> { it.second }
+        .thenByDescending { it.first.strength }.thenBy { it.first.person.name })
+        .take(limit).map { it.first }
 }
 
-/**
- * The people the picture highlights while the user types (graph.md "Graph page"): everyone whose
- * name contains the text, and nobody else (not their connections); null when there is no text, so
- * the picture shows as usual.
- */
+/** The nodes to highlight while searching, or null for the usual picture with no query. */
 fun searchHighlight(nodes: List<GraphNetworkNode>, query: String): Set<Long>? {
-    val q = foldName(query.trim())
-    if (q.isEmpty()) return null
-    return nodes.filter { foldName(it.person.name).contains(q) }.mapTo(HashSet()) { it.person.id }
+    val match = LocalNameQuery(query)
+    if (match.empty) return null
+    return nodes.asSequence().filter { match.name(it.person.name) != LocalNameMatch.None }.map { it.person.id }.toSet()
 }
 
 /**

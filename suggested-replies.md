@@ -1,10 +1,10 @@
 # Suggested replies
 
-`most` offers short replies to an incoming message in two ways:
+`mux` offers short replies to an incoming message in two ways:
 
 - **System suggestions:** Android's own smart replies and actions on message notifications. The
-  phone generates them, not `most`. On by default.
-- **Learned suggestions:** replies `most` learns on the device from the user's own short sent
+  phone generates them, not `mux`. On by default.
+- **Learned suggestions:** replies `mux` learns on the device from the user's own short sent
   messages, ranked for each incoming message by a small, explainable model, and shown only when
   the model is confident. On by default; the user can turn them off.
 
@@ -49,6 +49,19 @@ action as typed text.
 
 ## Learned suggestions
 
+### Merged person chats
+
+A person's suggestions use the newest eligible chat message across their direct conversations in
+the active profile. Changing the composer's send network keeps the same suggestions. A chip fills
+the draft; the composer uses the route the user selects when sending.
+
+The device considers at most 120 recent scoped chat messages. Once 30 eligible settled outgoing
+texts are available, repeated phrases in the newest 30 add weight to their groups in the reply
+bank. Personal and global candidates use the same language rules, confidence threshold and
+curation, with one suggestion per phrase group. Pending, failed, redacted, and non-text messages
+do not train this contact weighting. The contact sample is kept only for the request. The open
+composer keeps its suggestion list until the newest message, profile, or reply bank changes.
+
 ### The reply bank
 
 The reply bank holds the short replies the user has sent, grouped by similarity.
@@ -64,14 +77,14 @@ The reply bank holds the short replies the user has sent, grouped by similarity.
   ignored ("👍🏽" is "👍"); diacritics are folded ("ďakujem" is "dakujem"); laughter ("hahaha",
   "hehe") is one form.
 - **Grouping:** close variants form one group:
-  - a short synonym list shipped with `most`, in English and Slovak, kept small and generic: ok,
+  - a short synonym list shipped with `mux`, in English and Slovak, kept small and generic: ok,
     okay, k; yes, yeah, yep; no (counted as English, since a Slovak "no" means "yeah"); áno, hej, jj; thanks, thx, thank you; ďakujem, dík, diky, vďaka;
     you're welcome, np, no problem; hi, hey, hello; ahoj, čau; good night, gn; dobrú noc; haha,
     lol; sorry, sry; prepáč; on my way, omw; neviem; idk; and a few more;
   - otherwise a small edit distance between the normalised forms: one edit for forms of 5 or more
     letters, two for 9 or more. Short forms ("ok", "on") never merge by distance.
 - **Display form:** the variant the user sent most often, with his casing and emoji ("Okay!" if
-  that is what he types most).
+  that is what he types mux).
 - **Language:** each variant's language is detected cheaply in the core from its letters and a
   short word list per language (Slovak, Czech, English, German, and Cyrillic scripts). A group's
   language is its variants' most common detected language. Forms like "ok", "👍" or "haha" have no
@@ -94,7 +107,7 @@ The reply bank holds the short replies the user has sent, grouped by similarity.
 - **Pinned replies:** phrases the user adds are always candidates and never fade.
 - **Deleted:** Delete suppresses a group: it is never a candidate and new uses do not bring it back,
   until the user restores it or pins the same phrase.
-- **Live:** each sent message updates the bank at once, when it is stored (whether sent from `most`,
+- **Live:** each sent message updates the bank at once, when it is stored (whether sent from `mux`,
   a notification or another device). A message is counted once, by its native ID.
 
 ### What is learned
@@ -271,16 +284,15 @@ about ten features and compares one vector with each answered message, from an i
 - **In a chat:** when the last message of the target chat is someone else's, a row of chips sits
   above the composer, one per suggestion. The target chat is the channel in the channel view, and
   the chat the Send dropdown targets in the person and merged group views; the suggestions are
-  ranked for that chat, with its language and contact. Tapping a chip puts its text in the composer; a
-  long-press sends it at once, as the user's explicit action. The row hides while the user types,
-  replies to or edits a message, and once the user sends. **Show in chats** turns it off.
+  ranked for that chat, with its language and contact. Tap a chip to send its text to the selected
+  existing chat. Long-press the chip to edit the text in the composer. The row hides while the user
+  types, replies to or edits a message, and once the user sends. **Show in chats** turns it off.
 - **In notifications:** the suggestions become the Reply action's choices
   (`RemoteInput.setChoices`), next to any system suggestions. Tapping one sends it, like typed text,
   then marks the chat read the way the Reply action does; once the user has replied, the choices go.
-  When the chat is in Incognito or Manual mode, the Reply action's label says what replying
-  reveals: "Reply · sends a read receipt" in Manual mode, and "Reply · marks read on WhatsApp"
-  (Signal, Instagram) in Incognito, where those networks mark a chat read whenever the user sends
-  (see [chat-networks.md](chat-networks.md#incognito)). **Show in notifications** turns it off.
+  In Incognito, **Reply · sends a read receipt** explains what a successful send can release in
+  a chat with receipt support. [Incognito](chat-networks.md#incognito) describes the receipt scope.
+  **Show in notifications** turns suggestions off.
 
 ### Shown this week
 
@@ -373,7 +385,7 @@ The page says at the top: "Everything here is learned and kept on this device. I
   `variants` (`text`, `uses`).
 - `replies.suggest` answers the suggestions (`text`, `group_id`, `intent`, `confidence`, `why`) and
   the detected `lang` for a conversation's latest incoming message (`conversation_id`), only those
-  that show; or, for a typed `text` (Try a message), every candidate considered, with `hidden` on
+  that show; for a merged person chat (`person_id` and `profile_id`); or, for a typed `text` (Try a message), every candidate considered, with `hidden` on
   those under the threshold. It answers none while learned suggestions are off.
 - `replies.examples` (`limit`, default 10) answers the live examples: each with
   `conversation_id`, `network`, `title`, the last incoming `text`, and every candidate considered,

@@ -4,9 +4,19 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -25,12 +35,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -59,6 +74,12 @@ class BackStack private constructor(initial: List<StackEntry>, private var nextI
 
     fun push(screen: Screen) {
         entries.add(StackEntry(nextId++, screen))
+    }
+
+    /** Picking a different conversation beside the Hub replaces its detail stack. */
+    internal fun openHubConversation(screen: Screen, split: Boolean) {
+        if (split) popToRoot()
+        push(screen)
     }
 
     /** Closes the top screen; the bottom one stays. */
@@ -194,6 +215,33 @@ fun <T> jsonSaver(serializer: KSerializer<T>): Saver<T, String> = Saver(
 
 /** True for the screen on top of the stack, the one Back acts on; false under it. */
 val LocalScreenActive = compositionLocalOf { true }
+
+internal val LocalPersistentHubRail = compositionLocalOf { false }
+internal val LocalConversationBackVisible = compositionLocalOf { true }
+
+internal fun showConversationBack(split: Boolean, previous: Screen?): Boolean =
+    !split || previous != Screen.Hub
+
+private val HubPaneMinimum = 300.dp
+private val DetailPaneMinimum = 360.dp
+private val HubPaneMaximum = 520.dp
+
+/** The Hub including its existing rail still needs a readable list beside the destination. */
+internal fun hubPaneWidth(width: Dp, desktop: Boolean = false): Dp? {
+    val minimum = if (desktop) DesktopExpandedRailWidth + DesktopMinimumInboxWidth else HubPaneMinimum
+    if (width < minimum + DetailPaneMinimum) return null
+    return (width * 0.42f).coerceIn(minimum, minOf(HubPaneMaximum, width - DetailPaneMinimum))
+}
+
+@Composable
+private fun EmptyConversationPane(modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(MuxLogo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(34.dp).alpha(0.48f))
+            Text("Select a conversation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
 
 /** Each of [entries] in its own saved state, keyed by its id, so its state comes back with it. */
 @Composable
@@ -391,22 +439,38 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
     fun openNow(): Float = motion.openNow()
 
     val topId = stack.top.id
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val desktop = platformCapabilities.resizableRail
+        val splitWidth = hubPaneWidth(maxWidth, desktop)
+        if (desktop && splitWidth != null && stack.top.screen == Screen.Hub) {
+            EmptyConversationPane(Modifier.fillMaxSize().padding(start = splitWidth))
+        }
         NavEntries(composedEntries(stack.entries, transition), holder) { e ->
             val background = MaterialTheme.colorScheme.background
+            val hub = e.screen == Screen.Hub
             Box(
                 Modifier.fillMaxSize()
                     // Measured always, placed (and so drawn and touchable) only while shown.
                     .layout { m, c ->
-                        val p = m.measure(c)
-                        layout(p.width, p.height) {
-                            val t = transition
-                            val shown = if (t != null) e.id == t.back.id || e.id == t.front.id else e.id == stack.top.id
-                            if (shown) p.place(0, 0)
+                        if (splitWidth == null) {
+                            val p = m.measure(c)
+                            layout(p.width, p.height) {
+                                val t = transition
+                                val shown = if (t != null) e.id == t.back.id || e.id == t.front.id else e.id == stack.top.id
+                                if (shown) p.place(0, 0)
+                            }
+                        } else {
+                            val hubWidth = splitWidth.roundToPx()
+                            val width = if (hub) hubWidth else c.maxWidth - hubWidth
+                            val pane = m.measure(c.copy(minWidth = width, maxWidth = width))
+                            layout(c.maxWidth, pane.height) {
+                                if (hub || e.id == stack.top.id) pane.placeRelative(if (hub) 0 else hubWidth, 0)
+                            }
                         }
                     }
+                    .then(if (splitWidth != null) Modifier.clipToBounds() else Modifier)
                     .graphicsLayer {
-                        val t = transition
+                        val t = if (splitWidth == null) transition else null
                         if (t == null) {
                             translationX = 0f; alpha = 1f
                         } else {
@@ -420,7 +484,7 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                     }
                     .drawWithContent {
                         drawContent()
-                        val t = transition
+                        val t = if (splitWidth == null) transition else null
                         if (t != null && e.id == t.back.id) {
                             val dim = navLayers(openNow(), reducedMotion).backDim
                             if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
@@ -436,10 +500,22 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                     if (!active && stack.entries.any { it.id == e.id }) focusManager.clearFocus(force = true)
                 }
                 val reading = remember(e.id, readOpenings) { ReadOpening(readOpenings, e.id) }
-                CompositionLocalProvider(LocalScreenActive provides active, LocalReadOpening provides reading) {
+                CompositionLocalProvider(
+                    LocalScreenActive provides active,
+                    LocalReadOpening provides reading,
+                    LocalPersistentHubRail provides (splitWidth != null),
+                    LocalConversationBackVisible provides showConversationBack(
+                        splitWidth != null,
+                        stack.entries.getOrNull(stack.entries.indexOf(e) - 1)?.screen,
+                    ),
+                ) {
                     NavScreen(e.screen, content)
                 }
             }
+        }
+        if (splitWidth != null) {
+            Box(Modifier.fillMaxHeight().width(1.dp).offset(x = splitWidth - 1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant))
         }
     }
 }

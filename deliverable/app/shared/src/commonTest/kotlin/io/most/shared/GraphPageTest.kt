@@ -17,6 +17,58 @@ import kotlin.time.TimeSource
 
 /** The Graph page (graph.md "Graph page"): Barnes–Hut, filters, selection and share branding. Data is made up. */
 class GraphPageTest {
+    @Test
+    fun steamFilterIncludesConfirmedFriendsWithoutChatLinks() {
+        val friend = GraphNetworkNode(GraphPerson(id = 1), networks = listOf("steam"), steamFriend = true)
+        val other = GraphNetworkNode(GraphPerson(id = 2), networks = listOf("steam"))
+        val graph = GraphNetwork(nodes = listOf(friend, other))
+        assertEquals(listOf(friend), applyNetworkFilters(graph, NetworkFilters(network = "steam", minStrength = null)).nodes)
+        assertTrue(applyNetworkFilters(graph, NetworkFilters(minStrength = null)).nodes.isEmpty())
+        assertTrue(applyNetworkFilters(graph, NetworkFilters(network = "steam", minStrength = 2)).nodes.isEmpty())
+        assertEquals(listOf(friend, other), applyNetworkFilters(graph, NetworkFilters(network = "steam", minStrength = 0)).nodes)
+    }
+
+    @Test
+    fun accountShortcutsCountDistinctPeopleAndRankLargestFirst() {
+        val net = GraphNetwork(
+            accounts = listOf(
+                GraphNetworkAccount("work", "telegram", "Telegram Work"),
+                GraphNetworkAccount("personal", "telegram", "Telegram Personal"),
+                GraphNetworkAccount("offline", "telegram", "Telegram Offline"),
+                GraphNetworkAccount("archive", "linkedin", "Archive"),
+            ),
+            nodes = listOf(
+                GraphNetworkNode(GraphPerson(id = 1), accountIds = listOf("personal", "personal")),
+                GraphNetworkNode(GraphPerson(id = 2), accountIds = listOf("personal", "work", "archive")),
+                GraphNetworkNode(GraphPerson(id = 3), accountIds = listOf("personal")),
+            ),
+        )
+        val choices = graphAccountChoices(net)
+        assertEquals(listOf("personal" to 3, "archive" to 1, "work" to 1), choices.map { it.id to it.count })
+        assertEquals(listOf("T1", "", "T2"), choices.map { it.badge })
+    }
+
+    @Test
+    fun accountShortcutsKeepExactMembershipAlongsidePanelFilters() {
+        val first = GraphNetworkNode(GraphPerson(id = 1), networks = listOf("telegram"), accountIds = listOf("a"))
+        val second = GraphNetworkNode(GraphPerson(id = 2), networks = listOf("telegram"), accountIds = listOf("b"))
+        val fourth = GraphNetworkNode(GraphPerson(id = 4), networks = listOf("telegram"), accountIds = listOf("a", "b"),
+            city = "Ottawa")
+        val net = GraphNetwork(nodes = listOf(first, second, fourth), links = listOf(
+            GraphNetworkLink(1, 2, 2.0), GraphNetworkLink(2, 4, 1.0),
+        ))
+        val filters = NetworkFilters(network = "telegram", account = "b")
+        val shown = applyNetworkFilters(net, filters)
+        assertTrue(filters.narrowing)
+        assertEquals(listOf(second, fourth), shown.nodes)
+        assertEquals(listOf(GraphNetworkLink(2, 4, 1.0)), shown.links)
+        assertTrue(applyNetworkFilters(net, filters.copy(place = "city:Ottawa")).nodes.isEmpty())
+        assertEquals(listOf(fourth), applyNetworkFilters(net, filters.copy(place = "city:Ottawa", minStrength = 0)).nodes)
+        assertEquals(net.nodes, applyNetworkFilters(net, filters.copy(account = exclusiveChoice("b", "b"))).nodes)
+        assertEquals("b", Json.decodeFromString<NetworkFilters>(Json.encodeToString(filters)).account)
+        assertEquals(net.nodes, applyNetworkFilters(net, NetworkFilters()).nodes)
+    }
+
     private fun points(n: Int, seed: Int = 7): Pair<FloatArray, FloatArray> {
         val r = Random(seed)
         // Clumps, like circles, plus some loners.
@@ -167,10 +219,8 @@ class GraphPageTest {
         assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(minStrength = 2))))
         // Links only between people still shown.
         assertTrue(applyNetworkFilters(net, NetworkFilters(profile = "work", minStrength = 0)).links.isEmpty())
-        assertTrue(!NetworkFilters(spacing = 2f).narrowing)
-        // Spacing never changes who is drawn, so moving it keeps the same people and simulation.
-        assertEquals(NetworkFilters(), NetworkFilters(spacing = 2f).people)
-        assertEquals(NetworkFilters(network = "email"), NetworkFilters(network = "email", spacing = 0.5f).people)
+        assertTrue(!NetworkFilters().narrowing)
+        assertTrue(NetworkFilters(minStrength = 0).narrowing)
         assertTrue(NetworkFilters(network = "email").narrowing)
         // Chips carry their counts, the largest first.
         val choices = filterChoices(net)
@@ -194,10 +244,10 @@ class GraphPageTest {
         assertEquals(NetworkFilters(), f)
     }
 
-    /** The cap defaults to 1,000 and the strength slider includes a step for every positive link. */
+    /** The cap defaults to 5,000 and the strength slider includes a step for every positive link. */
     @Test
     fun sliderCaps() {
-        assertEquals(1000, NetworkFilters().maxPeople)
+        assertEquals(5000, NetworkFilters().maxPeople)
         assertEquals(null, NetworkFilters().minStrength)
         assertEquals(0, strengthStep(0))
         assertEquals(1, strengthStep(null))
@@ -216,13 +266,15 @@ class GraphPageTest {
         assertEquals(4, applyNetworkFilters(net, NetworkFilters(maxPeople = 1000)).nodes.size)
     }
 
-    /** The lowest step includes people without links and the default leaves them out. */
+    /** Only the explicit lowest slider step shows people without links. */
     @Test
     fun zeroLinkPeople() {
         val withLone = net.copy(nodes = net.nodes + GraphNetworkNode(GraphPerson(9, "Erin"), circle = -1, strength = 0.0),
             circles = net.circles + GraphNetworkCircle(-1, "No links", 1))
-        assertTrue(NetworkFilters(minStrength = 0).wantsUnlinked && !NetworkFilters().wantsUnlinked)
-        val zero = applyNetworkFilters(withLone, NetworkFilters(minStrength = 0))
+        assertTrue(!NetworkFilters().wantsUnlinked)
+        val unlinked = NetworkFilters(minStrength = 0)
+        assertTrue(unlinked.wantsUnlinked)
+        val zero = applyNetworkFilters(withLone, unlinked)
         assertEquals(setOf(1L, 2L, 3L, 4L, 9L), ids(zero))
         assertTrue(zero.links.none { it.a == 9L || it.b == 9L })
         assertEquals(3, zero.links.size, "every link, the weak one too")
@@ -242,7 +294,7 @@ class GraphPageTest {
     @Test
     fun fractionsQualifyAndZeroWeightDoesNotCountAsALink() {
         val weak = net.copy(links = listOf(GraphNetworkLink(1, 2, 0.25), GraphNetworkLink(3, 4, 0.0)))
-        val shown = applyNetworkFilters(weak, NetworkFilters())
+        val shown = applyNetworkFilters(weak, NetworkFilters(minStrength = null))
         assertEquals(setOf(1L, 2L), ids(shown))
         assertEquals(listOf(GraphNetworkLink(1, 2, 0.25)), shown.links)
         assertEquals(2, shown.total)
@@ -253,15 +305,15 @@ class GraphPageTest {
     fun peopleCountUsesTheCurrentFiltersBeforeTheCap() {
         val large = GraphNetwork(
             state = "on",
-            nodes = (1L..1004).reversed().map { GraphNetworkNode(GraphPerson(it, "Person $it"), strength = 0.25) },
-            links = (1L..1003).map { GraphNetworkLink(it, it + 1, 0.25) },
-            total = 1004,
+            nodes = (1L..5001).reversed().map { GraphNetworkNode(GraphPerson(it, "Person $it"), strength = 0.25) },
+            links = (1L..5000).map { GraphNetworkLink(it, it + 1, 0.25) },
+            total = 5001,
         )
         val limited = applyNetworkFilters(large, NetworkFilters())
-        assertEquals(1004, limited.total)
-        assertEquals((1L..1000).toList(), limited.nodes.map { it.person.id })
-        assertEquals(999, limited.links.size)
-        assertEquals(1004, applyNetworkFilters(large, NetworkFilters(maxPeople = Int.MAX_VALUE)).nodes.size)
+        assertEquals(5001, limited.total)
+        assertEquals((1L..5000).toList(), limited.nodes.map { it.person.id })
+        assertEquals(4999, limited.links.size)
+        assertEquals(5001, applyNetworkFilters(large, NetworkFilters(maxPeople = Int.MAX_VALUE)).nodes.size)
 
         val filtered = applyNetworkFilters(net, NetworkFilters(profile = "work", minStrength = 0, maxPeople = 1))
         assertEquals(2, filtered.total)
@@ -271,13 +323,18 @@ class GraphPageTest {
 
     @Test
     fun savedExplicitFiltersKeepTheirMeaning() {
-        val json = kotlinx.serialization.json.Json
-        val saved = json.decodeFromString(NetworkFilters.serializer(), """{"maxPeople":875,"minStrength":0}""")
+        val json = Json { ignoreUnknownKeys = true }
+        val saved = json.decodeFromString<NetworkFilters>("""{"maxPeople":875,"minStrength":0,"spacing":1.5,"account":"work"}""")
         assertEquals(875, saved.maxPeople)
         assertTrue(saved.wantsUnlinked)
+        assertEquals("work", saved.account)
         val default = json.decodeFromString(NetworkFilters.serializer(), "{}")
         assertEquals(NetworkFilters(), default)
         assertTrue(!default.wantsUnlinked)
+        val linkedOnly = NetworkFilters(maxPeople = 875, minStrength = null)
+        assertEquals(linkedOnly, json.decodeFromString(
+            NetworkFilters.serializer(), json.encodeToString(NetworkFilters.serializer(), linkedOnly),
+        ))
     }
 
     @Test
@@ -314,6 +371,20 @@ class GraphPageTest {
         assertEquals(null, searchHighlight(nodes, ""))
         assertEquals(null, searchHighlight(nodes, "   "))
         assertEquals("zofia stastna", foldName("Žofia Šťastná"))
+    }
+
+    @Test
+    fun typoSearchRanksOnlyVisibleGraphPeople() {
+        val visible = listOf(
+            GraphNetworkNode(GraphPerson(7, "Alaxandra Moss"), strength = 9.0),
+            GraphNetworkNode(GraphPerson(8, "Alexandra Moss Studio"), strength = 7.0),
+            GraphNetworkNode(GraphPerson(9, "Alexandra Moss"), strength = 1.0),
+        )
+        assertEquals(listOf(9L, 8L, 7L), searchNetwork(visible, "alexandra moss").map { it.person.id })
+        assertEquals(setOf(7L, 8L, 9L), searchHighlight(visible, "alexandra moss"))
+        assertEquals(setOf(7L, 8L), searchHighlight(visible.take(2), "alexandra moss"))
+        assertEquals(listOf(8L), searchNetwork(visible.take(2), "alexandra moss", limit = 1).map { it.person.id })
+        assertEquals(setOf(8L), searchHighlight(listOf(visible[1]), "alexnadra"))
     }
 
     /** A chip row fades only at an edge its chips go past. */
@@ -439,14 +510,6 @@ class GraphPageTest {
         }
     }
 
-    @Test
-    fun spacingDefaultsToMaximumAndKeepsSavedChoices() {
-        assertEquals(2.5f, NetworkFilters.MaxSpacing)
-        assertEquals(NetworkFilters.MaxSpacing, NetworkFilters().spacing)
-        assertEquals(NetworkFilters.MaxSpacing, Json.decodeFromString<NetworkFilters>("{}").spacing)
-        assertEquals(1.5f, Json.decodeFromString<NetworkFilters>("""{"spacing":1.5}""").spacing)
-    }
-
     /** The Spacing value reaches the simulation: it is read by every step, wakes it, and spreads the picture. */
     @Test
     fun spacingReachesTheSimulation() {
@@ -458,14 +521,14 @@ class GraphPageTest {
         s.settle()
         assertTrue(!s.active)
         val tight = extent(s)
-        val maxSpacing = NetworkFilters().spacing
+        val maxSpacing = ForceOverrides().effectiveSpacing
         assertTrue(s.applySpacing(maxSpacing), "a new value applies")
         assertEquals(maxSpacing, s.spacing)
         assertTrue(s.active, "the picture wakes")
         assertTrue(!s.applySpacing(maxSpacing), "the same value changes nothing")
         s.settle()
         assertTrue(extent(s) > 1.3f * tight, "spread: ${extent(s)} vs $tight")
-        s.applySpacing(NetworkFilters.MinSpacing); s.settle()
+        s.applySpacing(ForceOverrides.MinSpacing); s.settle()
         assertTrue(extent(s) < tight, "tightened: ${extent(s)} vs $tight")
     }
 

@@ -1,6 +1,69 @@
 package gmail
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"most/core/store"
+)
+
+type senderAuthTestSink struct {
+	testSink
+	onArrival func(string)
+}
+
+func (s *senderAuthTestSink) AuthenticatedMailArrived(domain string) {
+	s.onArrival(domain)
+}
+
+func TestAuthenticatedMailArrivalUsesStoredVerdict(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	accountID := AccountID(me)
+	if err := st.UpsertAccount(ctx, &store.Account{ID: accountID, LoginID: me, Network: Network, Kind: "email"}); err != nil {
+		t.Fatal(err)
+	}
+	var arrivals []string
+	sink := &senderAuthTestSink{}
+	sink.onArrival = func(domain string) {
+		auth, err := st.LoadAuthState(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		address := "alerts@" + domain
+		if auth.Senders[address].Result != "pass" || !auth.Bulk[address] || len(sink.added) == 0 {
+			t.Fatal("arrival was published before the email and its authentication evidence")
+		}
+		arrivals = append(arrivals, domain)
+	}
+	a := New(Options{AccountID: accountID, Address: me, Store: st, Sink: sink})
+	for i, sample := range []struct {
+		domain, verdict string
+		initial         bool
+	}{
+		{domain: "initial.example", verdict: "mx.google.com; dmarc=pass header.from=initial.example", initial: true},
+		{domain: "delivery.example", verdict: "mx.google.com; dmarc=pass header.from=delivery.example"},
+		{domain: "bad.example", verdict: "mx.google.com; dmarc=fail header.from=bad.example"},
+		{domain: "absent.example"},
+		{domain: "forged.example", verdict: "mx.not-google.example; dmarc=pass header.from=forged.example"},
+		{domain: "misaligned.example", verdict: "mx.google.com; dmarc=pass header.from=other.example"},
+	} {
+		id := fmt.Sprint(i + 1)
+		raw := mkMail("alerts@"+sample.domain, me, "", "Hello", id+"@example.test", "", "Text")
+		if sample.verdict != "" {
+			raw = append([]byte("Authentication-Results: "+sample.verdict+"\r\nPrecedence: bulk\r\n"), raw...)
+		}
+		if _, err := a.storeMessage(ctx, &meta{uid: uint32(i + 1), thrid: id, msgid: id, date: time.Now()},
+			raw, false, sample.initial, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(arrivals) != 1 || arrivals[0] != "delivery.example" {
+		t.Fatalf("arrival domains = %v", arrivals)
+	}
+}
 
 // TestIsBulk (sender-logos.md "Automated senders"): List-Unsubscribe without List-Post, or
 // Precedence bulk or junk; a discussion-list post is not bulk mail.

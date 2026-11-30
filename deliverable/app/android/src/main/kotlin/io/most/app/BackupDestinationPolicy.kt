@@ -15,6 +15,16 @@ internal fun isNewBackupDestination(
     candidate.document != folder.document && candidate !in existing && candidate !in tracked &&
     requestedName == actualName
 
+internal fun removeUnwrittenBackup(
+    attemptedWrite: Boolean,
+    confirmCreated: () -> Boolean,
+    readFirstByte: () -> Int,
+    delete: () -> Boolean,
+    confirmMissing: () -> Boolean,
+): Boolean = !attemptedWrite && runCatching {
+    confirmCreated() && readFirstByte() == -1 && delete() && confirmMissing()
+}.getOrDefault(false)
+
 internal fun reconcileMissingCopies(
     tracked: List<VerifiedBackup>,
     completeListing: Set<BackupDocumentId>?,

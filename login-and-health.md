@@ -21,7 +21,7 @@ Every account logs in through one generic, step-based login UI.
 - Steps that collect cookies run in an embedded webview.
 - Each device logs in to each account on its own.
 
-The login UI renders every part of a step that `most`'s connectors use:
+The login UI renders every part of a step that `mux`'s connectors use:
 
 - A `select` input field is shown as a picker of its options, for example Messenger's choice of how
   to finish two-factor sign-in. The user picks one before continuing.
@@ -33,7 +33,7 @@ The login UI renders every part of a step that `most`'s connectors use:
   - A `Cookie` request header is read from the webview's cookie store for the latest matching
     request URL, because the webview does not show that header to the app. It is read again until
     the step is submitted, so it holds the cookies set by signing in, such as LinkedIn's `li_at`.
-- A network can list which of its connector's login flows `most` offers and in what order. Flows it
+- A network can list which of its connector's login flows `mux` offers and in what order. Flows it
   does not list are hidden, and starting one is refused. LinkedIn offers "Cookies" first, then "Email and
   password (may not work)" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
   first, then "Email code", and hides its "Slack app" flow (see
@@ -44,7 +44,7 @@ The login UI renders every part of a step that `most`'s connectors use:
   takes a username, a full Matrix ID, or the email or phone number on the account, signed in on the
   homeserver the step names, and its hint says how to sign in without a remembered username. XMPP offers one flow, "JID
   and password", and Bonjour chat one setup step, a nickname and when it runs (see [xmpp.md](xmpp.md)). Signal offers only its linked-device QR login,
-  "Link as a device"; registering `most` as the primary device is never offered (see
+  "Link as a device"; registering `mux` as the primary device is never offered (see
   [chat-networks.md](chat-networks.md#signal-p1)). Discord offers "QR code" first, then "Browser",
   then "Token (advanced)", and hides its email-and-password flow (see
   [chat-networks.md](chat-networks.md#discord-p1)). X offers one flow, "Browser", a cookie step on
@@ -54,7 +54,7 @@ The login UI renders every part of a step that `most`'s connectors use:
   [chat-networks.md](chat-networks.md#instagram-p1)). LINE offers "QR code" first, then "Email and
   password", each followed by a PIN typed into the LINE app (see
   [chat-networks.md](chat-networks.md#line-p1)). Google Chat offers "Browser" first, a cookie step on
-  `chat.google.com`, then `most`'s own "Paste from a desktop browser", a masked step that takes a
+  `chat.google.com`, then `mux`'s own "Paste from a desktop browser", a masked step that takes a
   request copied from a desktop browser's developer tools, a `Cookie` header or a JSON object of the
   cookies; both carry its account warning (see [chat-networks.md](chat-networks.md#google-chat-p1)).
   A network can also give a flow its own name, such
@@ -115,7 +115,7 @@ The login UI renders every part of a step that `most`'s connectors use:
   dead end. When the step asks for a desktop user agent, a switch also reloads the sign-in page as
   the phone site, with the webview's own user agent, or back as the desktop site. Switching drops
   the browser headers collected so far.
-- A cookie step shows `most`'s own one-line hint above the webview instead of the connector's
+- A cookie step shows `mux`'s own one-line hint above the webview instead of the connector's
   instructions, which bridges write for pasting cookies by hand. A network's warning is shown there
   too, such as Google Chat's that the session is the whole Google account's.
 - **A cookie step never submits by itself.** Once every required field has a value and the page URL
@@ -138,7 +138,7 @@ account the page is signed in to, with **Confirm** and **Cancel**.
 - The account is found by the network's probe, a script run in the page, where the network has one
   (Google Chat's reads each signed-in Google account's address from its `chat.google.com/u/N/`
   page). Its result is shown only in this dialog: it is never logged, never sent to the core and
-  never stored. A network without a probe, or a probe that finds nothing, says that `most` couldn't
+  never stored. A network without a probe, or a probe that finds nothing, says that `mux` couldn't
   tell which account it is and asks the user to check that the page shows the account they mean.
 - **Several accounts:** when the probe finds more than one signed-in account, the dialog lists them,
   with the one the page shows preselected, and the user picks one before Confirm. A network whose
@@ -187,7 +187,7 @@ fields or web page, in an error block whose text can be selected and copied:
   domain.
 
 The block's **Details** shows the raw text behind the message (the full error or the step's
-instructions), **Copy** copies both, and **Settings → Logs** provides the network filter. A call that takes more than 45 seconds says it is taking longer
+instructions), **Copy** copies both, and **Settings → Developer → Logs** provides the network filter. A call that takes more than 45 seconds says it is taking longer
 than usual.
 
 ## Several accounts per network
@@ -215,26 +215,36 @@ Telegram accounts.
   WhatsApp numbers can ring differently. A network with one account keeps its single channel.
 - Telegram's app keys (`api_id`, `api_hash`) are per device, not per account; every Telegram
   account on the device uses them.
+  When adding Telegram for the first time, saving the app keys opens the Phone and QR sign-in
+  choices supported on this device. The account appears after sign-in. Saving app keys from an
+  existing account's settings returns to those settings.
 
 ## Accounts page
 
 The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
 shows a flat list of saved accounts, sorted by network name and then account name. Disconnected
-accounts stay in the list with their status and available recovery action. Networks with no saved
-accounts appear in the add picker. Managed imports have their own rows beside the accounts,
-including earlier standalone imports. Search appears above the list when more than eight accounts
-are saved and filters by name, label, or network.
+accounts stay in the list with their status. Each account row opens its settings, where recovery
+actions are available. Networks with no saved accounts appear in the add picker. **Global settings**
+opens the default chat history and GitHub inbox sync controls.
 
-- The floating **Add account** button opens a network picker sorted by name, with each network's
-  count of configured accounts. Choosing a network opens its existing sign-in or source setup.
-  Sources with one account keep their existing setup and restore-access rules. Providers that
-  offer a file import at sign-in still offer it after a successful login.
+Supported exports appear as indented **Import** rows under their saved accounts. An import row
+opens the importer, which offers guided browser setup, file selection and recovery. The row displays
+its current status, such as **Not set up** or **Watching export folder**. Earlier standalone imports
+have their own rows.
+The Google Photos account has a Takeout import row. **Settings → Import** also opens initial
+Takeout setup and mux archive restore.
+
+- The floating **Add account** button puts networks with no configured accounts first. Both
+  groups are sorted by network name and show their configured account counts. Choosing a network
+  opens its existing sign-in or source setup.
+  Sources with one account keep their existing setup and restore-access rules. After a supported
+  sign-in, the optional import shortcut opens Accounts.
 - Tapping an account opens its account settings, including a **Network settings** section for
   settings that apply to all accounts on the network. Google Photos opens its own settings page.
 - An account that needs attention keeps its existing recovery action. For Google Photos,
   **Sign in again** opens the Takeout browser and a successful sign-in resumes its export.
 - Startup errors and failed phone background checks can appear above the list. Diagnostic logs
-  are in **Settings → Logs**, where the network can be selected as a filter.
+  are in **Settings → Developer → Logs**, where the network can be selected as a filter.
 
 ### Sign-in methods
 
@@ -279,7 +289,7 @@ Each account's **Network settings** section contains options shared by that netw
 
 - **Notifications:** a shortcut to the network's Android notification channel.
 - Options the core supports for that network. They are kept in `settings.json` and take effect the
-  next time `most` starts:
+  next time `mux` starts:
   - Slack: **Mute channels by default** (on by default; DMs and mentions still notify).
   - LinkedIn: **Conversations to sync**, how many recent conversations a sync fetches.
   - Matrix: **Private read receipts** (off) and **Mute large rooms by default** (on) (see
@@ -301,7 +311,7 @@ Each account has a settings screen with:
   - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
     use and **Remove synced contacts** (see [directory.md](directory.md#sync-modes) and
     [views.md](views.md#contact-settings)). The LinkedIn and Messenger file imports have separate
-    entries under their networks in Accounts (see [Data exports](data-exports.md));
+    entries under **Settings → Import** (see [Data exports](data-exports.md));
   - address-book accounts: Off, On demand or Weekly, once the core offers it; until then the row
     says it syncs automatically.
 - **Servers** (Discord accounts only): the account's guilds, by name, each with a switch that
@@ -366,20 +376,22 @@ Each account has a settings screen with:
   "Needs new permissions", with "GitHub needs new permissions: Sign in again" and **Log in again**
   (state `NEEDS_REAUTH`, see [github.md](github.md#new-permissions)), while its inbox keeps syncing
   and notifying.
-- An IRC account is named "<nick> on <network>". While its connection is closed because `most` is
-  not open (see [irc.md](irc.md#battery-and-connection)), it is grey with "Paused while most is
+- An IRC account is named "<nick> on <network>". While its connection is closed because `mux` is
+  not open (see [irc.md](irc.md#battery-and-connection)), it is grey with "Paused while mux is
   closed"; a refused password or certificate is red with "log in again".
 
 ## Needs attention
 
 An account **needs attention** when the user has to act for it to work again. The core decides it,
-one rule for every screen, and sends it with the account: a reason in a few words and the one fix
-the row offers. The hub's "…" dot and its **Accounts** count (see
-[views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts;
-a network with one opens when the page loads, so none is hidden.
+one rule for every screen, and sends it with the account: a reason in a few words and a recovery
+action when available. The hub's "…" dot and its **Accounts** count (see
+[views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts.
+Open the account or its Import row to reach the recovery action.
 
 - **Logged out** or **logged out by the network**: fix **Log in again**.
 - **Error**: fix **Reconnect**, where the account can reconnect.
+- **Contact sync failed** for Phone Contacts: open the account and tap **Retry sync** to reread
+  the phone's address book. A successful sync clears the warning in Accounts and the hub's More menu.
 - **Contacts access off**: fix **Use phone contacts**. **Access off** has no button.
 - **Not connected for 2 h**: connecting, reconnecting or waiting for the network for more than 30
   minutes, timed from when the core first saw that state since it started; fix **Reconnect**. A
@@ -388,6 +400,13 @@ a network with one opens when the page loads, so none is hidden.
   an export whose links have not expired, and the user did not stop it; fix **Sign in again**,
   which opens the Takeout browser on that export (see
   [google-photos.md](google-photos.md#surviving-a-restart)).
+- **Sign in to continue the import** or **Export import needs attention**: an account export the
+  user opened or set up needs sign-in or recovery; fix **Open import**. The account counts once,
+  with its connection recovery taking priority when that also needs attention.
+- **Check export folder access** or **Couldn't read the export file**: a watched folder could not
+  be read, or its new export could not be imported. **Open import** opens that account's folder
+  controls. A successful check clears the folder warning. An empty folder after a successful
+  check and a confirmed **Waiting for export** status do not count as failures.
 
 Only an account the user added counts. A network with no account, such as a bridge installed but
 never logged in that reports itself not set up, never needs attention. A short reconnect, a green
@@ -397,7 +416,7 @@ accounts that need attention by account ID, network and reason code.
 ## Diagnostic log
 
 The core writes one log for itself and every bridge. The app shows it on a **Logs** screen, reached
-from **Settings → Logs**, where a stuck login or a dropped connection can be diagnosed:
+from **Settings → Developer → Logs**, where a stuck login or a dropped connection can be diagnosed:
 
 - The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn,
   Slack, Reddit) or to the core alone, and to warnings and errors only.
@@ -417,16 +436,16 @@ shows nothing.
 
 On Samsung One UI it checks:
 
-- Battery for `most` is set to **Unrestricted**: battery optimization is off and background activity
+- Battery for `mux` is set to **Unrestricted**: battery optimization is off and background activity
   is not restricted.
-- `most` is in **Never sleeping apps** (Battery → Background usage limits).
-- "Put unused apps to sleep" is off, or `most` is exempt.
+- `mux` is in **Never sleeping apps** (Battery → Background usage limits).
+- "Put unused apps to sleep" is off, or `mux` is exempt.
 - "Remove permissions if app is unused" is off.
 
 On every Android device, Samsung included, it also checks:
 
 - Notifications are allowed, so messages can alert.
-- Data Saver does not restrict `most`'s background data.
+- Data Saver does not restrict `mux`'s background data.
 - Full-screen notifications are allowed, so an incoming call can show over the lock screen
   (Android 14 and later).
 
@@ -444,13 +463,13 @@ done**. The mark is kept on the device; once marked, the row no longer shows.
 Each One UI check gives numbered steps, including the path through Settings for when its button
 opens a different page:
 
-- **Unrestricted:** tap the button, allow most to always run in the background if Android asks, or
-  choose Unrestricted on most's Battery page (Settings → Apps → most → Battery).
+- **Unrestricted:** tap the button, allow mux to always run in the background if Android asks, or
+  choose Unrestricted on mux's Battery page (Settings → Apps → mux → Battery).
 - **Never sleeping apps:** the button opens Never sleeping apps, or else Background usage limits or
-  the Battery page. The list starts empty: tap + (Add apps), tick most and tap Add. If most is in
+  the Battery page. The list starts empty: tap + (Add apps), tick mux and tap Add. If mux is in
   Sleeping apps or Deep sleeping apps, remove it there.
 - **Put unused apps to sleep:** the button opens Background usage limits, or else the Battery page.
-  Turn the switch off, or keep most in Never sleeping apps.
+  Turn the switch off, or keep mux in Never sleeping apps.
 
 Each of these two One UI checks also has a button to the Battery page, one tap from Background usage
 limits.

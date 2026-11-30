@@ -50,13 +50,11 @@ type Settings struct {
 	// ProfileAbout passes a profile update the already connected account received. It never
 	// persists in settings or requests additional profile information.
 	ProfileAbout func(ProfileAboutEvent) `json:"-"`
-	// The receipt policy (chat-networks.md "Incognito"). Incognito is the hub's quick toggle: on, it
-	// applies ReceiptMode ("never", the default, or "manual"); off is Normal.
-	Incognito           bool              `json:"incognito,omitempty"`
-	ReceiptMode         string            `json:"receipt_mode,omitempty"`
-	TypingOff           bool              `json:"typing_off,omitempty"`
-	NetworkReceiptModes map[string]string `json:"network_receipt_modes,omitempty"`
-	HideReceiptBanner   bool              `json:"hide_receipt_banner,omitempty"`
+	// The Incognito inbox and its global settings (chat-networks.md "Incognito").
+	Incognito                bool  `json:"incognito,omitempty"`
+	SuppressReadReceipts     *bool `json:"suppress_read_receipts,omitempty"`
+	SuppressTypingIndicators *bool `json:"suppress_typing_indicators,omitempty"`
+	HideReceiptBanner        bool  `json:"hide_receipt_banner,omitempty"`
 	// FetchLinkPreviews lets the app fetch OpenGraph tags for links without a network preview
 	// (chat-networks.md "Link previews"). Off by default: the site sees the phone's IP.
 	FetchLinkPreviews bool `json:"fetch_link_previews,omitempty"`
@@ -80,6 +78,13 @@ type ProfileAboutEvent struct {
 	NativeIDs []string
 	Text      string
 	Updated   time.Time
+}
+
+// Explicit receipts follow confirmed posts in Mux instead of running before every bridge event.
+func explicitReadCapabilities(caps *bridgev2.NetworkGeneralCapabilities) *bridgev2.NetworkGeneralCapabilities {
+	copy := *caps
+	copy.ImplicitReadReceipts = false
+	return &copy
 }
 
 // Network is one linked chat network.
@@ -137,7 +142,7 @@ type Network struct {
 	AccountName func(remoteName string) string
 	// Directory, when set, reads one page of the account's directory where the connector lists no
 	// contacts (directory.md "Directory sources"): from cursor ("" first), up to size entries.
-	Directory func(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) ([]directory.Entry, string, bool, error)
+	Directory func(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) (directory.Page, error)
 	// AdjustBridge, when set, changes the shared bridge config for this network only.
 	AdjustBridge func(cfg *bridgeconfig.BridgeConfig)
 	// StartMuted, when set, reports from a new room's m.bridge info whether its conversation starts
@@ -177,6 +182,9 @@ type Network struct {
 	// LiveLocation, when set, sends live locations (location-sharing.md "Sending"); only on the
 	// user's Share tap.
 	LiveLocation *LiveSender
+	// CanMentionUser checks local connector data needed to turn a joined ghost into a native
+	// mention. A nil hook means the connector needs only the joined ghost's ID.
+	CanMentionUser func(context.Context, bridgev2.NetworkAPI, networkid.UserID) bool
 	// InvitesAsRequests, when set, makes a room the user is only invited to a pending request that
 	// Requests accepts by joining and declines by leaving, such as a Google Chat space invitation
 	// (requests.md). The network must bridge the user's leave (AdjustBridge) for Decline to reach it.

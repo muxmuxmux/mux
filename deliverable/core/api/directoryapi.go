@@ -11,6 +11,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/directory"
+	"most/core/localmx"
 	"most/core/people"
 	"most/core/sources/fileimport"
 	"most/core/store"
@@ -20,11 +21,12 @@ import (
 // and the requests behind the People directory and the per-account contact settings.
 
 type dirRuntime struct {
-	mu             sync.Mutex
-	connectedSince map[string]time.Time
-	live           *directory.Live
-	sync           *directory.Sync
-	running        atomic.Bool
+	mu              sync.Mutex
+	connectedSince  map[string]time.Time
+	live            *directory.Live
+	sync            *directory.Sync
+	running         atomic.Bool
+	linkedinAvatars map[providerAvatarKey]pendingProviderAvatar
 }
 
 // livePref is the global "Search networks while typing" switch (views.md "Contact settings").
@@ -38,8 +40,9 @@ func (c *Core) live() *directory.Live {
 	defer c.dir.mu.Unlock()
 	if c.dir.live == nil {
 		c.dir.live = &directory.Live{
-			Store: c.Store,
-			Fold:  people.Fold,
+			Store:   c.Store,
+			Context: c.ctx,
+			Fold:    people.Fold,
 			HasLocalAvatar: func(uri string) bool {
 				return c.blobs != nil && c.blobs.HasLocalAvatar(uri)
 			},
@@ -150,6 +153,9 @@ func (c *Core) addLiveIdentity(accountID, userID string) (map[string]int64, erro
 		return nil, err
 	}
 	c.markPeopleDirty()
+	if bridge, ok := t.(*bridgeTarget); ok && network == "linkedin" {
+		go c.useLinkedInAvatar(bridge, networkid.UserID(userID))
+	}
 	return map[string]int64{"identity_id": identityID, "person_id": personID}, nil
 }
 
@@ -260,19 +266,24 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 
 	case "directory.refresh_person":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
+			AccountID string `json:"account_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		c.refreshPerson(p.PersonID)
+		go c.refreshPerson(p.PersonID, p.ProfileID, p.AccountID)
 		return map[string]bool{"ok": true}, ok, nil
 
 	case "directory.import":
 		p, err := parse[struct {
-			AccountID string `json:"account_id"`
-			FD        int    `json:"fd"`
-			Path      string `json:"path"`
+			AccountID   string `json:"account_id"`
+			FD          int    `json:"fd"`
+			Path        string `json:"path"`
+			ArchiveKey  string `json:"archive_key"`
+			KeepWaiting bool   `json:"keep_waiting"`
+			Incremental bool   `json:"incremental"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -284,22 +295,199 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		if p.AccountID == legacyFileImportID(kind) {
 			return nil, ok, errors.New("Pick a LinkedIn or Messenger account for this import")
 		}
+		if (p.ArchiveKey != "" || p.KeepWaiting) && kind != fileimport.LinkedIn {
+			return nil, ok, errors.New("An archive key requires a LinkedIn account")
+		}
+		if p.Incremental && kind != fileimport.Facebook && kind != fileimport.Instagram {
+			return nil, ok, errors.New("Pick a Facebook or Instagram account for this monthly archive")
+		}
 		file, err := openImport(p.FD, p.Path, "directory-export")
 		if err != nil {
 			return nil, ok, err
 		}
 		defer file.Close()
+		if kind == fileimport.LinkedIn {
+			res, err := c.importLinkedInArchive(p.AccountID, file, p.ArchiveKey, p.KeepWaiting)
+			return res, ok, err
+		}
 		records, err := fileimport.Read(file, kind)
 		if err != nil {
 			// Parser errors can contain field contents. Report a generic error to the client.
+			if kind == fileimport.Instagram {
+				return nil, ok, errors.New("Couldn't read this export. Pick an Instagram ZIP containing Followers and following in JSON")
+			}
 			return nil, ok, errors.New("Couldn't read this export. Pick the provider's ZIP or the extracted connections or friends file")
 		}
-		res, err := fileimport.Import(c.ctx, c.Store, kind, p.AccountID, records)
+		entries, err := fileimport.DirectoryEntries(kind, p.AccountID, records)
+		if err != nil {
+			return nil, ok, err
+		}
+		apply := c.Store.ReplaceFileImport
+		if p.Incremental {
+			apply = c.Store.MergeMetaFileImport
+		}
+		res, err := apply(c.ctx, p.AccountID, entries)
 		if err != nil {
 			return nil, ok, err
 		}
 		c.fileImportChanged(p.AccountID)
 		return res, ok, nil
+
+	case "directory.linkedin_archive_imported":
+		p, err := parse[struct {
+			AccountID  string `json:"account_id"`
+			ArchiveKey string `json:"archive_key"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		imported, err := c.Store.LinkedInArchiveImported(c.ctx, p.AccountID, p.ArchiveKey)
+		return map[string]bool{"imported": imported}, ok, err
+
+	case "directory.archive_collection":
+		p, err := parse[struct {
+			AccountID      string `json:"account_id"`
+			ArchiveKey     string `json:"archive_key"`
+			ManifestDigest string `json:"manifest_digest"`
+			PartCount      int    `json:"part_count"`
+			ReadOnly       bool   `json:"read_only"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if p.ReadOnly {
+			row, err := c.Store.InspectMetaArchiveCollection(c.ctx, p.AccountID, p.ArchiveKey, p.ManifestDigest, p.PartCount)
+			return row, ok, err
+		}
+		row, err := c.Store.MetaArchiveCollection(c.ctx, p.AccountID, p.ArchiveKey, p.ManifestDigest, p.PartCount)
+		if err == nil {
+			c.fileExportStatusChanged(p.AccountID)
+		}
+		return row, ok, err
+
+	case "directory.import_ready_archive":
+		p, err := parse[providerArchiveRequest](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		result, err := c.importProviderArchive(p)
+		return result, ok, err
+
+	case "directory.verify_export_profile":
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+			Profile   string `json:"profile"`
+			Cookie    string `json:"cookie"`
+			UserAgent string `json:"user_agent"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		verified := false
+		if p.Cookie != "" {
+			verified = c.verifyLinkedInExportProfile(p.AccountID, p.Cookie, p.UserAgent)
+		} else {
+			verified = c.verifyMetaExportProfile(p.AccountID, p.Profile)
+		}
+		return map[string]bool{"verified": verified}, ok, nil
+
+	case "directory.archive_history", "directory.archive_observation":
+		p, err := parse[struct {
+			AccountID string                   `json:"account_id"`
+			Archive   store.FileArchiveHistory `json:"archive"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if _, err = c.fileImportKind(p.AccountID); err != nil {
+			return nil, ok, err
+		}
+		if method == "directory.archive_observation" {
+			err = c.Store.ObserveFileArchive(c.ctx, p.AccountID, p.Archive)
+			if err == nil {
+				c.fileExportStatusChanged(p.AccountID)
+			}
+			return nil, ok, err
+		}
+		history, err := c.Store.FileArchiveHistory(c.ctx, p.AccountID)
+		return history, ok, err
+
+	case "directory.accept_export", "directory.set_export_state":
+		p, err := parse[struct {
+			AccountID     string                `json:"account_id"`
+			State         store.FileExportState `json:"state"`
+			ArchiveKey    string                `json:"archive_key"`
+			Detail        string                `json:"detail"`
+			ConnectedOnly bool                  `json:"connected_only"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var status store.FileImportStatus
+		if method == "directory.accept_export" {
+			if p.ConnectedOnly {
+				status, err = c.Store.ConnectFileExport(c.ctx, p.AccountID)
+			} else {
+				status, err = c.Store.AcceptFileExport(c.ctx, p.AccountID)
+			}
+		} else {
+			status, err = c.Store.SetFileExportProgress(c.ctx, p.AccountID, p.State, p.ArchiveKey, p.Detail)
+		}
+		if err == nil {
+			c.fileExportStatusChanged(p.AccountID)
+		}
+		return status, ok, err
+
+	case "directory.set_export_folder_issue":
+		p, err := parse[struct {
+			AccountID string                      `json:"account_id"`
+			Issue     store.FileExportFolderIssue `json:"issue"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		status, changed, err := c.Store.SetFileExportFolderIssue(c.ctx, p.AccountID, p.Issue)
+		if err == nil && changed {
+			c.fileExportStatusChanged(p.AccountID)
+		}
+		return status, ok, err
+
+	case "directory.waiting_exports":
+		offers, err := c.Store.ActiveFileExports(c.ctx)
+		waiting := make([]store.FileExportAccount, 0, len(offers))
+		for _, e := range offers {
+			if e.State == store.FileExportWaiting && e.Issue == "" {
+				waiting = append(waiting, e)
+			}
+		}
+		return waiting, ok, err
+
+	case "directory.linkedin_export_pickups":
+		pickups, err := c.Store.LinkedInExportPickups(c.ctx)
+		return pickups, ok, err
+
+	case "directory.linkedin_archive":
+		p, err := parse[struct {
+			AccountID    string `json:"account_id"`
+			Kind         string `json:"kind"`
+			Offset       int    `json:"offset"`
+			Conversation string `json:"conversation"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		rows, err := c.Store.LinkedInArchivePage(c.ctx, p.AccountID, p.Kind, p.Conversation, p.Offset)
+		return rows, ok, err
+
+	case "directory.linkedin_chat_archive":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		info, err := c.linkedInChatArchive(c.ctx, p.ConversationID)
+		return info, ok, err
 
 	case "directory.import_status", "directory.remove_import":
 		p, err := parse[struct {
@@ -359,12 +547,17 @@ func (c *Core) fileImportKind(accountID string) (string, error) {
 			return fileimport.LinkedIn, nil
 		case "messenger", store.FacebookExportNetwork:
 			return fileimport.Facebook, nil
+		case "instagram":
+			return fileimport.Instagram, nil
 		}
 	}
 	return "", errors.New("This account does not support file imports")
 }
 
 func legacyFileImportID(kind string) string {
+	if kind == fileimport.LinkedIn {
+		return store.LinkedInExportNetwork + ":device"
+	}
 	network, _, _ := fileimport.NetworkOf(kind)
 	return network + ":device"
 }
@@ -375,53 +568,96 @@ func (c *Core) fileImportChanged(accountID string) {
 		c.graph.MainChanged()
 		c.graphChanged()
 	}
-	c.publish(map[string]any{"type": "directory.import_changed", "account_id": accountID})
+	c.fileExportStatusChanged(accountID)
 }
 
-// refreshPerson re-reads a person's identities on their networks (directory.md "Triggers"): at
-// most once per identity per 7 days, through the connector's user info.
-func (c *Core) refreshPerson(personID int64) {
-	d, err := c.people.Person(c.ctx, personID)
-	if err != nil || d == nil {
-		return
+func (c *Core) fileExportStatusChanged(accountID string) {
+	c.publish(map[string]any{"type": "directory.import_changed", "account_id": accountID})
+	c.publishAccount(accountID)
+}
+
+type profileRefresh struct {
+	target *bridgeTarget
+	userID networkid.UserID
+}
+
+// profileRefreshes selects exact login and identity pairs with provenance in the active profile.
+func (c *Core) profileRefreshes(personID int64, profileID, accountID string, targets []directory.Target) []profileRefresh {
+	allowed, all, err := c.Store.ProfileAccounts(c.ctx, profileID)
+	if err != nil {
+		return nil
 	}
-	go func() {
-		for _, ii := range d.Identities {
-			if !isChatNetwork(ii.Network) {
+	person, err := c.people.Person(c.ctx, personID)
+	if err != nil || person == nil {
+		return nil
+	}
+	byAccount := make(map[string]*bridgeTarget)
+	for _, candidate := range targets {
+		if target, ok := candidate.(*bridgeTarget); ok && (accountID == "" || target.accountID == accountID) &&
+			(all || allowed[target.accountID]) {
+			byAccount[target.accountID] = target
+		}
+	}
+	var refreshes []profileRefresh
+	for _, identity := range person.Identities {
+		if store.IsLinkedInArchiveIdentity(identity.Network, identity.NativeID) {
+			continue
+		}
+		seen := make(map[string]bool)
+		for _, source := range identity.Sources {
+			target := byAccount[source.AccountID]
+			if target == nil || target.network != identity.Network || seen[target.accountID] {
 				continue
 			}
-			key := "refresh/" + ii.Network + "/" + ii.NativeID
-			last, _ := c.Store.SourceState(c.ctx, "people", key)
-			if last != "" {
-				var ts int64
-				_ = json.Unmarshal([]byte(last), &ts)
-				if time.Since(time.UnixMilli(ts)) < 7*24*time.Hour {
-					continue
-				}
-			}
-			_, login, err := c.chatLogin(ii.Network, "")
-			if err != nil {
-				continue
-			}
-			ghost, err := login.Bridge.GetGhostByID(c.ctx, bridgeUserID(ii.NativeID))
-			if err != nil || ghost == nil {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
-			info, err := login.Client.GetUserInfo(ctx, ghost)
+			seen[target.accountID] = true
+			refreshes = append(refreshes, profileRefresh{target, networkid.UserID(identity.NativeID)})
+		}
+	}
+	return refreshes
+}
+
+func (c *Core) refreshPerson(personID int64, profileID, accountID string) {
+	for _, refresh := range c.profileRefreshes(personID, profileID, accountID, c.directoryTargets()) {
+		login := refresh.target.login
+		if !login.Client.IsLoggedIn() {
+			continue
+		}
+		if refresh.target.network == "linkedin" {
+			// The pinned connector gets live profiles from messages and search results.
+			continue
+		}
+		ghost, err := login.Bridge.GetGhostByID(c.ctx, refresh.userID)
+		if err != nil || ghost == nil || !c.claimProfileRefresh(refresh, time.Now()) {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
+		info, err := login.Client.GetUserInfo(ctx, ghost)
+		if err != nil || info == nil {
 			cancel()
-			_ = c.Store.SetSourceState(c.ctx, "people", key, mustJSON(time.Now().UnixMilli()))
-			if err != nil || info == nil {
-				continue
+			continue
+		}
+		if mx, ok := login.Bridge.Matrix.(*localmx.Connector); ok && refresh.target.network == "googlechat" {
+			c.recordGoogleChatProfile(ctx, personID, refresh, info)
+			if mx.ApplyProfileRefresh(ctx, ghost, info) {
+				c.markPeopleDirty()
 			}
+			cancel()
+		} else {
+			cancel()
 			ghost.UpdateInfo(c.ctx, info)
 		}
-	}()
+	}
 }
 
-func mustJSON(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
+// Claim before fetching so concurrent profile opens follow the same per-account cooldown.
+func (c *Core) claimProfileRefresh(refresh profileRefresh, now time.Time) bool {
+	c.dir.mu.Lock()
+	defer c.dir.mu.Unlock()
+	key := "refresh/" + string(refresh.userID)
+	var last int64
+	if found, err := c.Store.SourceStateJSON(c.ctx, refresh.target.accountID, key, &last); err != nil ||
+		(found && now.Sub(time.UnixMilli(last)) < 7*24*time.Hour) {
+		return false
+	}
+	return c.Store.SetSourceStateJSON(c.ctx, refresh.target.accountID, key, now.UnixMilli()) == nil
 }
-
-func bridgeUserID(nativeID string) networkid.UserID { return networkid.UserID(nativeID) }

@@ -34,6 +34,20 @@ const (
 	commentPages    = 5
 )
 
+type PollCadence string
+
+const (
+	PollDefault  PollCadence = "provider_default"
+	PollWeekly   PollCadence = "weekly"
+	PollOnDemand PollCadence = "on_demand"
+	PollOff      PollCadence = "off"
+)
+
+// ValidPollCadence identifies supported persisted inbox modes.
+func ValidPollCadence(mode PollCadence) bool {
+	return mode == PollDefault || mode == PollWeekly || mode == PollOnDemand || mode == PollOff
+}
+
 // AccountID is the most account ID of a GitHub login.
 func AccountID(login string) string { return Network + ":" + lower(login) }
 
@@ -57,8 +71,9 @@ type Options struct {
 	Polled func()
 	// Hold, when it reports true, holds a timed poll until the next Kick: the core's wake policy
 	// allows polls only at its poll passes while the phone is unused (battery.md "Polls").
-	Hold func() bool
-	Now  func() time.Time
+	Hold        func() bool
+	Now         func() time.Time
+	PollCadence PollCadence
 }
 
 // Account polls one GitHub account's inbox and runs its actions.
@@ -68,13 +83,17 @@ type Account struct {
 	log    zerolog.Logger
 	kick   chan struct{}
 
-	mu         sync.Mutex
-	foreground bool
-	lastPoll   time.Time
-	pollEvery  time.Duration // X-Poll-Interval
-	lastState  string
-	stopped    bool // the token was rejected
-	reauth     bool // the token lacks read:org or read:user
+	mu          sync.Mutex
+	foreground  bool
+	pollCadence PollCadence
+	wakePoll    bool
+	manualPoll  bool
+	pollRunning bool
+	lastPoll    time.Time
+	pollEvery   time.Duration // X-Poll-Interval
+	lastState   string
+	stopped     bool // the token was rejected
+	reauth      bool // the token lacks read:org or read:user
 
 	// Sparse logging (github.md "Sync"): unchanged polls are counted and summarised with each full
 	// pass; a low rate limit and a backoff are logged once when they start and end.
@@ -115,7 +134,7 @@ func New(opts Options) *Account {
 	c.Now = opts.Now
 	pacer := NewPacer(opts.Now)
 	a := &Account{opts: opts, client: c, kick: make(chan struct{}, 1), pollEvery: time.Minute, pacer: pacer, peopleKick: make(chan struct{}, 1),
-		log: opts.Log.With().Str("source", Network).Str("account", opts.AccountID).Logger()}
+		pollCadence: opts.PollCadence, log: opts.Log.With().Str("source", Network).Str("account", opts.AccountID).Logger()}
 	c.Observe = func(resource string, limit, remaining int, reset time.Time) {
 		pacer.Observe(resource, limit, remaining, reset)
 		a.noteLimit(resource, limit, remaining, reset)
@@ -137,40 +156,83 @@ func (a *Account) SetForeground(on bool) {
 	}
 }
 
-// Kick asks for a poll as soon as X-Poll-Interval allows.
-func (a *Account) Kick() {
+// SetPollCadence changes the schedule without replacing the live account or inbox cursor.
+func (a *Account) SetPollCadence(mode PollCadence) {
+	a.mu.Lock()
+	if a.pollCadence == mode {
+		a.mu.Unlock()
+		return
+	}
+	a.pollCadence, a.wakePoll = mode, false
+	if mode == PollOff {
+		a.manualPoll = false
+	}
+	a.mu.Unlock()
+	a.signalPoll()
+}
+
+func (a *Account) signalPoll() {
 	select {
 	case a.kick <- struct{}{}:
 	default:
 	}
 }
 
-// NextDue is when the account next polls, for the core's shared timer (0 when stopped).
-func (a *Account) NextDue() time.Time {
+// Kick is an automatic wake. Weekly mode can use a wake only when already due.
+func (a *Account) Kick() {
+	a.mu.Lock()
+	due := a.nextDueLocked()
+	wake := !due.IsZero() && (a.pollCadence != PollWeekly || !due.After(a.opts.Now()))
+	if wake {
+		a.wakePoll = true
+	}
+	a.mu.Unlock()
+	if wake {
+		a.signalPoll()
+	}
+}
+
+// SyncNow queues one explicit inbox poll or joins the currently running pass.
+func (a *Account) SyncNow() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.stopped {
+		return ErrBadCredentials
+	}
+	if a.pollCadence == PollOff {
+		return errors.New("GitHub inbox sync is off")
+	}
+	if !a.pollRunning {
+		a.manualPoll = true
+		a.signalPoll()
+	}
+	return nil
+}
+
+// NextDue is when the account next polls automatically, for the core's shared timer.
+func (a *Account) NextDue() time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.nextDueLocked()
+}
+
+func (a *Account) nextDueLocked() time.Time {
+	if a.stopped || a.pollCadence == PollOff || a.pollCadence == PollOnDemand {
 		return time.Time{}
 	}
 	every := BackgroundEvery
-	if a.foreground {
+	if a.pollCadence == PollWeekly {
+		every = 7 * 24 * time.Hour
+	} else if a.foreground {
 		every = ForegroundEvery
 	}
-	every = max(every, a.pollEvery)
-	due := a.lastPoll.Add(every)
-	if b := a.client.BlockedUntil(); b.After(due) {
-		due = b
-	}
-	return due
+	return a.pollDueLocked(max(every, a.pollEvery))
 }
 
-// earliest is the soonest a kicked poll may run.
-func (a *Account) earliest() time.Time {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	due := a.lastPoll.Add(a.pollEvery)
-	if b := a.client.BlockedUntil(); b.After(due) {
-		due = b
+func (a *Account) pollDueLocked(every time.Duration) time.Time {
+	due, blocked := a.lastPoll.Add(every), a.client.BlockedUntil()
+	if blocked.After(due) {
+		return blocked
 	}
 	return due
 }
@@ -188,19 +250,28 @@ func (a *Account) setState(ctx context.Context, state, msg string) {
 // Run polls until ctx ends. After a restart the first poll keeps the cadence from the last one
 // (github.md "Sync"): a start is not a reason to poll early.
 func (a *Account) Run(ctx context.Context) {
-	a.setState(ctx, sources.StateConnecting, "")
-	if a.resume(ctx) && !a.wait(ctx) {
-		return
+	a.mu.Lock()
+	paused := a.pollCadence == PollOnDemand || a.pollCadence == PollOff
+	a.mu.Unlock()
+	if !paused {
+		a.setState(ctx, sources.StateConnecting, "")
 	}
-	for ctx.Err() == nil {
+	startup := !a.resume(ctx)
+	if startup && paused {
+		a.okState(ctx, sources.StateConnected)
+	}
+	for a.waitForPoll(ctx, startup) {
+		startup = false
 		err := a.Poll(ctx)
+		if ctx.Err() == nil {
+			a.reportPoll(ctx, err)
+		}
+		a.mu.Lock()
+		a.pollRunning = false
+		a.mu.Unlock()
 		if a.synced != nil {
 			a.synced(err)
 		}
-		if ctx.Err() != nil {
-			return
-		}
-		a.reportPoll(ctx, err)
 		if a.opts.Polled != nil {
 			a.opts.Polled()
 		}
@@ -209,46 +280,42 @@ func (a *Account) Run(ctx context.Context) {
 			<-ctx.Done()
 			return
 		}
-		if !a.wait(ctx) {
-			return
-		}
 	}
 }
 
-// wait waits until the next poll is due, or a kick allows one sooner, and while the wake policy
-// holds polls. It returns false when ctx ends.
-func (a *Account) wait(ctx context.Context) bool {
-	due := a.NextDue()
-	kicked := false
-	for {
+// waitForPoll rechecks the mode and the rate-limit floor before claiming the worker.
+func (a *Account) waitForPoll(ctx context.Context, startup bool) bool {
+	for ctx.Err() == nil {
+		held := a.opts.Hold != nil && a.opts.Hold()
+		a.mu.Lock()
+		due := a.nextDueLocked()
+		if a.manualPoll || (a.wakePoll && a.pollCadence != PollWeekly) {
+			due = a.pollDueLocked(a.pollEvery)
+		}
 		wait := time.Until(due)
-		if kicked {
-			wait = time.Until(a.earliest())
+		allowed := !held || a.manualPoll || a.wakePoll || (startup && (a.pollCadence == "" || a.pollCadence == PollDefault))
+		if !due.IsZero() && wait <= 0 && allowed {
+			a.manualPoll, a.wakePoll, a.pollRunning = false, false, true
+			a.mu.Unlock()
+			return true
 		}
-		if wait <= 0 {
-			break
+		a.mu.Unlock()
+		var timer *time.Timer
+		var tick <-chan time.Time
+		if !due.IsZero() && wait > 0 {
+			timer = time.NewTimer(wait)
+			tick = timer.C
 		}
-		t := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
-			t.Stop()
-			return false
-		case <-t.C:
-		case <-a.kick:
-			t.Stop()
-			kicked = true
-			continue
-		}
-		break
-	}
-	if !kicked && a.opts.Hold != nil && a.opts.Hold() {
-		select {
-		case <-ctx.Done():
-			return false
+		case <-tick:
 		case <-a.kick:
 		}
+		if timer != nil {
+			timer.Stop()
+		}
 	}
-	return ctx.Err() == nil
+	return false
 }
 
 // resume reads the last poll's time and X-Poll-Interval from the stored inbox cursor, so the cadence
@@ -507,6 +574,11 @@ func (a *Account) Poll(ctx context.Context) error {
 	if full && complete {
 		if err = a.archiveDone(ctx, seen, now); err != nil {
 			return err
+		}
+	}
+	if a.fetched > 0 {
+		if _, err := st.ReconcileGitHubDiscussions(ctx, a.opts.AccountID); err != nil && firstErr == nil {
+			firstErr = err
 		}
 	}
 	a.lookupEmails(ctx, users)
@@ -930,6 +1002,10 @@ func (a *Account) storeItem(ctx context.Context, convID int64, r store.GitHubThr
 	p.ThreadType, p.Repo, p.Number, p.Author = r.Type, r.FullName(), r.Number, author.Login
 	nativeID := a.itemNativeID(r, suffix)
 	summary := Summary(p)
+	fromMe := lower(author.Login) == a.opts.Login
+	if !fromMe && author.Login != "" && !people.IsGitHubBot(author.Login, author.Type) {
+		users[lower(author.Login)] = true
+	}
 	if old, err := st.ItemByNativeID(ctx, nativeID); err != nil {
 		return err
 	} else if old != nil {
@@ -960,10 +1036,6 @@ func (a *Account) storeItem(ctx context.Context, convID int64, r store.GitHubThr
 	senderID, err := a.identity(ctx, author)
 	if err != nil {
 		return err
-	}
-	fromMe := lower(author.Login) == a.opts.Login
-	if !fromMe && senderID != 0 && author.Type != "Bot" {
-		users[lower(author.Login)] = true
 	}
 	ts := a.opts.Now()
 	if t, err := time.Parse(time.RFC3339, created); err == nil {
@@ -1036,18 +1108,66 @@ func (a *Account) identity(ctx context.Context, u ghUser) (int64, error) {
 	return id, nil
 }
 
-// lookupEmails reads the public profile of new correspondents, each at most once a week, to add
-// their name and public email (github.md "Sync").
+// refreshContributorProfiles reuses stored contributors when the thread endpoints return 304.
+func (a *Account) refreshContributorProfiles(ctx context.Context, conversationID int64) {
+	st := a.opts.Store
+	participants, err := st.GitHubDiscussionParticipants(ctx, a.opts.AccountID, conversationID)
+	if err != nil {
+		return
+	}
+	users := make([]string, 0, len(participants))
+	repair := map[string]bool{}
+	for _, participant := range participants {
+		id := participant.IdentityID
+		ident, err := st.GetIdentity(ctx, id)
+		if err != nil || ident == nil {
+			continue
+		}
+		users = append(users, ident.NativeID)
+		var cached Profile
+		if err := st.IdentityExtraField(ctx, id, ProfileExtra, &cached); err == nil && cached.AvatarURL == "" && !cached.Identicon {
+			repair[ident.NativeID] = true
+		}
+	}
+	a.lookupProfiles(ctx, users, repair)
+}
+
 func (a *Account) lookupEmails(ctx context.Context, users map[string]bool) {
+	if len(users) == 0 {
+		return
+	}
+	participants, err := a.opts.Store.GitHubDiscussionParticipants(ctx, a.opts.AccountID, 0)
+	if err != nil {
+		return
+	}
+	logins := make([]string, 0, len(users))
+	for _, participant := range participants {
+		if users[participant.Login] {
+			logins = append(logins, participant.Login)
+			delete(users, participant.Login)
+		}
+	}
+	a.lookupProfiles(ctx, logins, nil)
+}
+
+// lookupProfiles keeps a separate cooldown for an explicit repair of missing profile data.
+func (a *Account) lookupProfiles(ctx context.Context, logins []string, repair map[string]bool) {
 	st := a.opts.Store
 	now := a.opts.Now()
 	n := 0
-	for login := range users {
-		if n >= usersPerPoll || a.client.Low() || strings.HasSuffix(login, "[bot]") {
+	for _, login := range logins {
+		if n >= usersPerPoll || a.client.Low() {
 			return
 		}
+		if login == a.opts.Login || !loginRe.MatchString(login) {
+			continue
+		}
 		key := "gh/user/" + login
-		if v, err := st.SourceState(ctx, a.opts.AccountID, key); err != nil {
+		cooldown := key
+		if repair[login] {
+			cooldown = "gh/profile-repair/" + login
+		}
+		if v, err := st.SourceState(ctx, a.opts.AccountID, cooldown); err != nil {
 			return
 		} else if last, _ := strconv.ParseInt(v, 10, 64); last > 0 && now.Sub(time.UnixMilli(last)) < userEvery {
 			continue
@@ -1060,7 +1180,11 @@ func (a *Account) lookupEmails(ctx context.Context, users map[string]bool) {
 			}
 			continue
 		}
-		_ = st.SetSourceState(ctx, a.opts.AccountID, key, strconv.FormatInt(now.UnixMilli(), 10))
+		timestamp := strconv.FormatInt(now.UnixMilli(), 10)
+		_ = st.SetSourceState(ctx, a.opts.AccountID, key, timestamp)
+		if cooldown != key {
+			_ = st.SetSourceState(ctx, a.opts.AccountID, cooldown, timestamp)
+		}
 		if u.Login == "" {
 			u.Login = login
 		}

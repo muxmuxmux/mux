@@ -85,7 +85,8 @@ fun GroupScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
-    var draft by rememberDraft(api, threadId = "c:$conversationId")
+    val draftState = rememberDraft(api, threadId = "c:$conversationId")
+    var draft by draftState
     var error by remember { mutableStateOf<String?>(null) }
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val scope = rememberCoroutineScope()
@@ -100,10 +101,12 @@ fun GroupScreen(
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
     val activeNow by rememberUpdatedState(active)
+    val profileId = LocalProfiles.current?.scopeId
+    val profileNow by rememberUpdatedState(profileId)
     LaunchedEffect(active) { if (active) refresh.trySend(Unit) }
 
     suspend fun reload() {
-        val g = api.group(conversationId)
+        val g = api.group(conversationId, profileId, nets, initialAccountIds)
         group = g
         val cur = reply
         reply = g.conversations.firstOrNull { cur is ReplyTarget.Existing && it.id == cur.channel.id }?.let { ReplyTarget.Existing(it) }
@@ -130,7 +133,7 @@ fun GroupScreen(
         if (activeNow) for (c in g.conversations) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
     }
 
-    LaunchedEffect(conversationId, nets) {
+    LaunchedEffect(conversationId, nets, initialAccountIds, profileId) {
         entries = emptyList(); hasOlder = true
         launch {
             api.client.events.collect { evt ->
@@ -169,9 +172,23 @@ fun GroupScreen(
 
 
     val g = group
+    val accounts = LocalAccounts.current
+    val accountsNow by rememberUpdatedState(accounts)
     // Pending scheduled messages of the group's conversations (views.md "Pending scheduled messages").
     val senderAvatars = rememberGroupSenderAvatars(api, remember(entries) { entries.mapNotNull { it.item } })
+    val seenPositions = rememberChatReadPositions(
+        api, groupId = conversationId.takeIf { g != null }, groupSources = g?.conversations.orEmpty().map { it.id }.toSet(),
+        exactGroup = false, networks = nets, accountIds = initialAccountIds,
+    )
     val pendingSends = rememberPendingSends(api, g?.conversations?.map { it.id }?.toSet().orEmpty())
+    fun badgeChannel(item: Item): PersonChannel? {
+        if (sending || pendingSends.editing != null || timeline.editing?.let { it.conversationId != item.conversationId } == true) return null
+        return group?.conversations?.singleOrNull { channel ->
+            channel.id == item.conversationId && channel.accountId == item.accountId &&
+                (initialAccountIds.isEmpty() || channel.accountId in initialAccountIds) &&
+                (netsNow.isEmpty() || channel.network in netsNow) && channel.canUseComposer(accountsNow)
+        }
+    }
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -190,7 +207,7 @@ fun GroupScreen(
                     }
                 }
             },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+            navigationIcon = { if (LocalConversationBackVisible.current) IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
                 // Open in <Network>, for the member chats that have a link (views.md "Open in app").
                 val openInApp = rememberOpenInApp(api, g?.conversations.orEmpty())
@@ -235,7 +252,11 @@ fun GroupScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
-                val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
+                val items = entries.mapNotNull { it.item }
+                val albums = groupAlbums(items) // views.md "Albums"
+                val runs = timelineMessageRuns(entries, albums, opener.mark?.firstUnreadId)
+                val deliveryTail = chatMessageTail(entries)?.item
+                val readers = visibleChatReadPositions(seenPositions, items, albums)
                 val shownGroupChannels = g?.conversations.orEmpty().filter { nets.isEmpty() || it.network in nets }
                 val showSources = showTimelineSources(shownGroupChannels.map { it.id }, entries)
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
@@ -250,10 +271,17 @@ fun GroupScreen(
                     val e = reversed[i]
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
-                    val onBadge = { onOpenConversation(item.conversationId, "") }
                     val sourceNetwork = e.network.ifBlank { item.accountId.substringBefore(':') }
-                    val sourceAccount = accountLabel(LocalAccounts.current, item.accountId)
-                    val openSource = onBadge.takeIf { item.conversationId > 0 }
+                    val sourceAccount = accountLabel(accounts, item.accountId)
+                    val selectSource = if (badgeChannel(item) != null) {
+                        {
+                            badgeChannel(item)?.let { channel ->
+                                if (timeline.replyingTo?.conversationId != channel.id) timeline.replyingTo = null
+                                reply = ReplyTarget.Existing(channel)
+                            }
+                            Unit
+                        }
+                    } else null
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
                     // The unread divider sits above the first unread message (views.md).
                     Column {
@@ -264,31 +292,33 @@ fun GroupScreen(
                         if (system != null) {
                             SystemLine(system)
                         } else if (item.kind == "message") {
-                            MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = true, reveal = reveal, album = albums.albumOf(item),
+                            MessageRow(api, item, isGroup = true, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
                                     onReply = { r -> g?.conversations?.firstOrNull { it.id == r.conversationId }?.let { reply = ReplyTarget.Existing(it) } },
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
-                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
-                                senderAvatar = item.senderIdentityId?.let(senderAvatars::get), canRevealDeleted = true)
+                                network = sourceNetwork, account = sourceAccount, onSelectSource = selectSource,
+                                senderAvatar = item.senderIdentityId?.let(senderAvatars::get), canRevealDeleted = true,
+                                run = runs[item.id] ?: MessageRunPosition.Single,
+                                deliveryItem = chatDeliveryItem(deliveryTail, item, albums),
+                                readers = readers[item.id].orEmpty())
                         } else if (item.kind == "email") {
                             EmailBubble(api, item, reveal, images = emailImages,
-                                onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
+                                onReport = { emailReport = item.reportTarget() }, onSelectSource = selectSource,
                                 onMarkedUnread = opener::apply)
                         } else if (item.kind == "event") {
-                            CalendarEventCard(api, item, onOpenConversation)
+                            CalendarEventCard(item)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
-                            GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, openSource, onSender)
+                        } else RevealRow(reveal, item.ts) {
+                            GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource, onSender)
                         }
                     }
                     }
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            val accounts = LocalAccounts.current
             val target = (reply as? ReplyTarget.Existing)?.takeIf { it.channel.canUseComposer(accounts) }
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
             val translateSend = rememberTranslateSend(api, target?.channel?.id, draft, { draft = it }) { text ->
@@ -299,6 +329,8 @@ fun GroupScreen(
             translateSend.Sheet()
             if (g != null && target != null) {
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    draftMentions = draftState.mentionContext, onMentionDraft = draftState::setComposerText,
+                    allowMentions = timeline.editing == null,
                     leading = {
                         ComposerMediaButtons(api, target.channel.id, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
@@ -309,29 +341,38 @@ fun GroupScreen(
                     translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
                     contextBar = {
                         // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
-                        TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
-                            onPick = { draft = it }, onSend = { conv, text ->
-                                // A long-press is the user's explicit send of that chip.
-                                scope.launch {
-                                    try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
-                                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                                }
-                            })
-                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.map { it.id to it.unreadCount }) },
-                    onSend = {
-                    if (translateSend.interceptSend()) return@ReplyComposer
-                    val text = draft.trim()
+                        TargetReplyChips(api, target, conversationId, profileId, entries.mapNotNull { it.item }, draft,
+                            timeline.replyingTo != null, timeline.editing != null,
+                            idle = !sending && pendingSends.editing == null,
+                            current = {
+                                val selected = (reply as? ReplyTarget.Existing)?.channel
+                                activeNow && profileNow == profileId && !sending && draft.isBlank() &&
+                                    timeline.replyingTo == null && timeline.editing == null && pendingSends.editing == null &&
+                                    selected?.id == target.channel.id && selected.accountId == target.channel.accountId &&
+                                    selected.network == target.channel.network &&
+                                    (initialAccountIds.isEmpty() || selected.accountId in initialAccountIds) &&
+                                    (netsNow.isEmpty() || selected.network in netsNow)
+                            }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text) },
+                            accepted = { error = null; refresh.trySend(Unit); toNewest() }, onError = { error = it })
+                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.filter {
+                            (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
+                        }.map { it.id }) },
+                    onSend = { mentions ->
+                    if (mentions == null && translateSend.interceptSend()) return@ReplyComposer
+                    val original = draft
+                    val originalMentions = draftState.mentionContext
+                    val text = original.trim()
                     draft = ""
                     sending = true
                     scope.launch {
                         try {
-                            timeline.send(target.channel.id, text)
+                            timeline.send(target.channel.id, text, mentions)
                             error = null
                             refresh.trySend(Unit)
                             toNewest()
                         } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
-                            draft = text
+                            if (draft.isEmpty()) draftState.setComposerText(original, originalMentions)
                         } finally {
                             sending = false
                         }
@@ -345,11 +386,11 @@ fun GroupScreen(
 
 @Composable
 private fun GroupBubble(
-    api: Api, item: Item, source: String, account: String?, onOpenSource: (() -> Unit)?, onSender: (Long) -> Unit,
+    api: Api, item: Item, source: String, account: String?, onSelectSource: (() -> Unit)?, onSender: (Long) -> Unit,
 ) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        MessageWithStatus(item, source, account, onOpenSource) {
+        MessageWithStatus(item, source, account, onSelectSource = onSelectSource) {
             Column(
                 Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
                     .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
@@ -391,8 +432,9 @@ fun GroupProfileScreen(
     var nameError by remember(conversationId) { mutableStateOf<String?>(null) }
     var savingName by remember(conversationId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    suspend fun load() { group = try { api.group(conversationId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
-    LaunchedEffect(conversationId) {
+    val profileId = LocalProfiles.current?.scopeId
+    suspend fun load() { group = try { api.group(conversationId, profileId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
+    LaunchedEffect(conversationId, profileId) {
         load()
         api.client.events.collect { event ->
             val changed = (event["conversation"] as? JsonObject)?.long("id")
@@ -525,7 +567,7 @@ fun GroupProfileScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { nameDraft = it }, singleLine = true,
                         enabled = !savingName, label = { Text("Group name") })
-                    Text("This name is shown only in most.", style = MaterialTheme.typography.bodySmall)
+                    Text("This name is shown only in mux.", style = MaterialTheme.typography.bodySmall)
                     nameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },

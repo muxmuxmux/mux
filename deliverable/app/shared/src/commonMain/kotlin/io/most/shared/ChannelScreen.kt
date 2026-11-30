@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -61,12 +62,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     /** Opens another conversation, such as a tracking update's email or a trip's other booking. */
     onOpenConversation: (Long) -> Unit = {},
     blastReply: BlastReply? = null,
+    onOpenThreadProfile: (Long, String) -> Unit = { _, _ -> },
+    scheduledId: Long? = null,
 ) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
-    var draft by rememberDraft(api, conversationId = conversationId)
+    val draftState = rememberDraft(api, conversationId = conversationId)
+    var draft by draftState
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -81,7 +85,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
     // Read again when an account connects or disconnects, so the menu follows the connection (views.md "Message actions").
     var accountRevision by remember { mutableStateOf(0) }
-    val features by produceState(ChatFeatures.Unknown, conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision) {
+    var receiptRevision by remember { mutableStateOf(0) }
+    val features by produceState(ChatFeatures.Unknown, conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision, receiptRevision) {
         value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures.Unknown }
     }
     var appliedBlastReply by rememberSaveable(conversationId, blastReply?.itemId) { mutableStateOf(false) }
@@ -104,6 +109,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
     val profileId = LocalProfiles.current?.scopeId
+    val profileNow by rememberUpdatedState(profileId)
     val activeNow by rememberUpdatedState(active)
     val unread = opener.mark
     val dirty = remember(conversationId) { Channel<Unit>(CONFLATED) }
@@ -134,8 +140,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 when (evt.type()) {
                     "item.added", "item.changed" -> if (evt.long("conversation_id") == conversationId) dirty.trySend(Unit)
                     "conversation.changed" ->
-                        if ((evt["conversation"] as? kotlinx.serialization.json.JsonObject)?.long("id") == conversationId) dirty.trySend(Unit)
-                    "person.avatars_changed", "people.changed" -> if (conv?.kind == "email_thread") dirty.trySend(Unit)
+                        if ((evt["conversation"] as? kotlinx.serialization.json.JsonObject)?.long("id") == conversationId) {
+                            receiptRevision++
+                            dirty.trySend(Unit)
+                        }
+                    "person.avatars_changed", "people.changed" ->
+                        if (conv?.let { it.kind == "email_thread" || it.isGitHubThread() } == true) dirty.trySend(Unit)
                     "account.changed", "core.ready" -> accountRevision++
                 }
             }
@@ -146,7 +156,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             try {
                 conv = api.conversation(conversationId, profileId)
                 reloadLatest()
-                if (!markedRead) {
+                if (!markedRead && scheduledId == null) {
                     // Open at the unread divider (views.md): rows are the typing line, then the
                     // messages newest first, with the divider right after the first unread one.
                     val counts = mapOf(conversationId to (conv?.unreadCount ?: 0))
@@ -186,19 +196,96 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }
     }
 
+    suspend fun jumpToMessage(hit: Item, isCurrent: () -> Boolean = { true }): Boolean {
+        val since = rowKeys.version
+        val page = items.takeIf { rows -> rows.any { it.id == hit.id } } ?: jumpPage(hit, { q ->
+            api.channelTimeline(conversationId, q).map { TimelineEntry("item", it.ts, item = it) }
+        }, emptyList()).mapNotNull { it.item }
+        if (!isCurrent() || page.none { it.id == hit.id && !it.redacted }) return false
+        items = page
+        hasOlder = true
+        val target = groupAlbums(page).visibleRowId(hit)
+        searchHighlight = target
+        chatSearch.close()
+        return rowKeys.awaitIndex(target, since)?.let { listState.scrollToItem(it); true } ?: false
+    }
+
     // Pending scheduled messages of this chat (views.md "Pending scheduled messages").
     val pendingSends = rememberPendingSends(api, setOf(conversationId))
+    var selectedScheduledId by rememberSaveable(conversationId, scheduledId) { mutableStateOf(scheduledId) }
+    var scheduledPanel by remember { mutableStateOf<ScheduledSend?>(null) }
+    LaunchedEffect(api, conversationId, selectedScheduledId) {
+        val id = selectedScheduledId ?: return@LaunchedEffect
+        val refresh = Channel<Unit>(CONFLATED)
+        val conversations = setOf(conversationId)
+        launch {
+            api.client.events.collect {
+                if (it.type() == "scheduled.changed" && pendingSendsChanged(it, conversations)) refresh.trySend(Unit)
+            }
+        }
+        refresh.trySend(Unit)
+        for (ignored in refresh) {
+            try {
+                val entry = api.scheduledEntry(conversationId, id)
+                if (entry?.send?.opensPanel() == true) {
+                    scheduledPanel = entry.send
+                    continue
+                }
+                scheduledPanel = null
+                val status = entry?.send?.status
+                if ((status == "sent" || status == "sent_late") && entry?.item?.let { jumpToMessage(it) } != true) {
+                    error = "The sent message is no longer available in this conversation."
+                }
+                selectedScheduledId = null
+                break
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message
+                selectedScheduledId = null
+                scheduledPanel = null
+                break
+            }
+        }
+    }
+    scheduledPanel?.let { message ->
+        fun dismiss() {
+            scheduledPanel = null
+            selectedScheduledId = null
+        }
+        ScheduledMessagePanel(message, pendingSends, onDismiss = ::dismiss, onEdit = {
+            dismiss()
+            draft = it.text
+            pendingSends.startEdit(it)
+        })
+    }
     // Unsubscribe for an email thread's sender (email.md "Unsubscribe").
     val unsubscribe = rememberUnsubscribe(api, conv)
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
-    val groupMessages = conv?.kind == "group"
-    val senderAvatars = rememberGroupSenderAvatars(api, items, enabled = groupMessages)
-    val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar, active) {
+    val senderAvatars = rememberGroupSenderAvatars(api, items)
+    val seenPositions = rememberChatReadPositions(
+        api, groupId = conversationId.takeIf { conv?.kind == "group" },
+        directSources = if (conv?.kind == "dm") setOf(conversationId) else emptySet(),
+    )
+    val calendarItem = if (conv?.kind == "event") items.lastOrNull { it.kind == "event" && !it.redacted } else null
+    val calendarEvent = remember(calendarItem) { calendarItem?.eventPayload() }
+    val openCalendarEvent = LocalCalendarOpenEvent.current
+    val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar, active, profileId) {
         if (isGroup) value = try {
-            api.group(conversationId)
+            api.group(conversationId, profileId)
         } catch (e: Exception) { e.rethrowCancellation(); null }
     }
+    val linkedInArchive = rememberLinkedInChatArchive(api, conversationId.takeIf { conv?.network == "linkedin" })
+    var showLinkedInArchive by remember(conversationId) { mutableStateOf(false) }
+    if (showLinkedInArchive && linkedInArchive != null) {
+        ModalBottomSheet(onDismissRequest = { showLinkedInArchive = false }) {
+            LinkedInArchivePanel(
+                api, linkedInArchive.accountId, FileImportStatus(messages = linkedInArchive.messages),
+                onBack = { showLinkedInArchive = false }, conversation = linkedInArchive.conversation,
+            )
+        }
+    }
+
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -208,13 +295,28 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val groupName = group?.takeIf { g -> g.conversations.count { it.kind == "group" } == 1 }
                     ?.customName?.ifBlank { null }
                 val chatTitle = market?.listing ?: groupName ?: channel?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }
-                val sourceOnAvatar = channel?.let { it.kind == "email_thread" || channelUsesChatHeader(it) } == true
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val sourceOnAvatar = channel?.let {
+                    it.hasThreadProfile() || calendarEvent != null || channelUsesChatHeader(it)
+                } == true
+                val openHeader = when {
+                    channel?.hasThreadProfile() == true -> Modifier.clickable(onClickLabel = "Open conversation profile") {
+                        onOpenThreadProfile(conversationId, chatTitle)
+                    }
+                    calendarItem != null && calendarEvent != null && openCalendarEvent != null ->
+                        Modifier.clickable(onClickLabel = "Open event details") { openCalendarEvent(calendarItem.eventReference()) }
+                    else -> Modifier
+                }
+                Row(openHeader, verticalAlignment = Alignment.CenterVertically) {
                     if (channel != null && sourceOnAvatar) {
                         when {
                             channel.kind == "email_thread" -> {
                                 EmailThreadPicture(chatTitle, channel.avatarMembers, api, size = 34, networks = listOf(channel.network))
                             }
+                            channel.isGitHubThread() -> GitHubThreadPicture(chatTitle, channel.avatar, channel.avatarMembers, api,
+                                size = 34, networks = listOf(channel.network))
+                            calendarItem != null && calendarEvent != null -> CalendarEventPicture(
+                                rememberCalendarEventAvatars(api, calendarItem, calendarEvent), api, size = 34, networks = listOf(channel.network),
+                            )
                             channel.kind == "group" -> {
                                 val members = remember(group?.members) { group?.members.orEmpty().map { it.avatarMember() } }
                                 GroupPicture(chatTitle, group?.avatar ?: channel.avatar, members, api,
@@ -253,7 +355,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 }
             },
-            navigationIcon = { BackIconButton(onBack) },
+            navigationIcon = { if (LocalConversationBackVisible.current) BackIconButton(onBack) },
             actions = {
                 // A 1:1's Call button, next to the "…" menu (views.md "Call").
                 val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
@@ -277,6 +379,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         chatActions.HeaderItems(conv, features, dismiss, opener::apply)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
                         TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })
+                        if (linkedInArchive != null) {
+                            MenuItem("Archived messages", Glyphs.Archive, onClick = {
+                                dismiss()
+                                showLinkedInArchive = true
+                            })
+                        }
                     })
                 EmailThreadMenu(api, conv, onBack, onMarkedUnread = opener::apply, extra = { dismiss ->
                     ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
@@ -301,17 +409,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     val isCurrent = chatSearch.claimPick()
                     scope.launch {
                         try {
-                            val since = rowKeys.version
-                            val page = items.takeIf { rows -> rows.any { it.id == hit.id } } ?: jumpPage(hit, { q ->
-                                api.channelTimeline(conversationId, q).map { TimelineEntry("item", it.ts, item = it) }
-                            }, emptyList()).mapNotNull { it.item }
-                            if (!isCurrent() || page.none { it.id == hit.id && !it.redacted }) return@launch
-                            items = page
-                            hasOlder = true
-                            val target = groupAlbums(page).visibleRowId(hit)
-                            searchHighlight = target
-                            chatSearch.close()
-                            rowKeys.awaitIndex(target, since)?.let { listState.scrollToItem(it) }
+                            jumpToMessage(hit, isCurrent)
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
                 }) return@Column
@@ -365,10 +463,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                     },
                 )
-                val reversed = items.asReversed()
                 // Photos and videos sent together show as one album (views.md "Albums").
                 val albums = groupAlbums(items)
-                reversed.forEachIndexed { i, item ->
+                val entries = items.map { TimelineEntry("item", it.ts, conv?.network.orEmpty(), it) }
+                val runs = timelineMessageRuns(entries, albums, unread?.firstUnreadId)
+                val deliveryTail = chatMessageTail(entries)?.item
+                val readers = visibleChatReadPositions(seenPositions, items, albums)
+                items.asReversed().forEach { item ->
                     item(key = item.id) { Column(searchHighlightModifier(item.id == searchHighlight)) {
                         // A tracking chat or trip gathers the emails and texts themselves (tracking.md "What is in a chat").
                         item.via?.let { TrackingViaLabel(it, onOpenConversation) }
@@ -378,20 +479,26 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             val emailThread = conv?.takeIf { it.id == item.conversationId && it.kind == "email_thread" }
                             EmailBubble(api, item, reveal, emailThread?.title.orEmpty(),
                                 onLeave = onBack, images = emailImages, onReport = { emailReport = item.reportTarget() },
-                                onOpenSource = if (item.conversationId != conversationId) ({ onOpenConversation(item.conversationId) }) else null,
                                 onMarkedUnread = opener::apply)
                         }
-                        else if (item.kind == "event") CalendarEventCard(api, item)
+                        else if (item.kind == "event") CalendarEventCard(item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
                         // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
                         else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
-                        else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
-                        else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
+                        else if (item.kind == "github") GitHubBubble(api, item,
+                            onReply = { editing = null; replyingTo = it }, onError = { error = it },
+                            sender = item.senderIdentityId?.let(senderAvatars::get), onOpenProfile = onOpenProfile)
+                        else if (!albums.hides(item)) MessageRow(api, item, isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
                             actions = actions, album = albums.albumOf(item),
-                            showGroupAvatar = groupMessages, senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
-                            canRevealDeleted = item.conversationId == conversationId)
+                            senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
+                            directName = conv?.title.orEmpty().takeIf { !isGroup }.orEmpty(),
+                            directAvatar = conv?.avatar.orEmpty().takeIf { !isGroup }.orEmpty(),
+                            canRevealDeleted = item.conversationId == conversationId,
+                            run = runs[item.id] ?: MessageRunPosition.Single,
+                            deliveryItem = chatDeliveryItem(deliveryTail, item, albums),
+                            readers = readers[item.id].orEmpty())
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
@@ -406,7 +513,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             }
             }
             (error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            ReceiptBanner(api, listOf(conversationId to (conv?.unreadCount ?: 0)), { features }, onError = { error = it })
+            ReceiptBanner(api, listOf(conversationId), { features })
             chatActions.Dialogs()
             TypingSender(api, conversationId, if (editing == null) draft else "", enabled = features.typing && features.sendTyping)
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
@@ -422,6 +529,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             }
             translateSend.Sheet()
             val composeConversation = conv ?: return@Column
+            if (composeConversation.network == "imessage") {
+                SystemSourcesHook.openMessages?.let { open ->
+                    TextButton(onClick = open) { Text("Open Messages") }
+                }
+                return@Column
+            }
             if (composeConversation.network == PhoneSmsNetwork || composeConversation.network == PhoneNetwork ||
                 composeConversation.network == "gmessages" && !hasMessagesAccount(LocalAccounts.current, composeConversation.accountId)
             ) return@Column
@@ -439,10 +552,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             // Suggested replies above the composer while the last message is theirs (views.md "Composer").
             val replySettings = rememberReplySettings(api)
-            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null)
-            val replyChips = rememberReplySuggestions(api, conversationId, items.lastOrNull()?.id, chipsShown)
+            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null) && pendingSends.editing == null && emailReply == null
+            val replyChips = rememberReplySuggestions(api, conversationId, items.lastOrNull()?.id, chipsShown, items.lastOrNull()?.replyTurnHash())
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},
                 draft = draft, onDraft = { draft = it },
+                draftMentions = draftState.mentionContext, onMentionDraft = draftState::setComposerText,
+                allowMentions = editing == null,
                 emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                 // Send later… and Translate… sit in the Send dropdown as modes (views.md "Composer").
                 onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread" && conv?.network != "steam") { text, due, original -> pendingSends.schedule(conversationId, text, due, original) } else null,
@@ -450,17 +565,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" },
                 api = api, onSentInMode = { toNewest(); scope.launch { reloadLatest() } },
                 contextBar = {
-                    if (chipsShown) SuggestedReplyChips(replyChips, onPick = { draft = it }, onSend = { text ->
-                        // A long-press is the user's explicit send of that chip.
-                        scope.launch {
-                            try {
-                                api.sendMessage(conversationId, text, null)
-                                error = null
-                                reloadLatest()
-                                toNewest()
-                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                        }
-                    })
+                    val turn = latestPersonReplyItem(items)
+                    val activation = if (chipsShown && turn != null) ReplyChipActivation(channel, profileId, turn.id, turn.replyTurnHash()) else null
+                    SendableReplyChips(api, replyChips, activation,
+                        current = {
+                            activeNow && profileNow == profileId && conv?.id == conversationId &&
+                                conv?.accountId == channel.accountId && conv?.network == channel.network &&
+                                draft.isBlank() && replyingTo == null && editing == null && emailReply == null && pendingSends.editing == null
+                        }, onEdit = { draft = it }, normalSend = { convId, text -> api.sendMessage(convId, text, null) },
+                        accepted = { error = null; reloadLatest(); toNewest() }, onError = { error = it },
+                        ownerKey = listOf("channel", conversationId, profileId))
                     replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
                     editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
                 },
@@ -473,9 +587,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             onError = { error = it })
                     }
                 },
-                onSend = {
-                    if (editing == null && emailReply == null && translateSend.interceptSend()) return@ReplyComposer
-                    val text = draft.trim()
+                onSend = { mentions ->
+                    if (mentions == null && editing == null && emailReply == null && translateSend.interceptSend()) return@ReplyComposer
+                    val original = draft
+                    val originalMentions = draftState.mentionContext
+                    val text = original.trim()
                     draft = ""
                     val replyTo = replyingTo
                     val edit = editing
@@ -488,14 +604,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             when {
                                 mail != null -> api.emailReply(mail.itemId, mail.all, text)
                                 edit != null -> api.editMessage(conversationId, edit.nativeId, text)
-                                else -> api.sendMessage(conversationId, text, replyTo?.nativeId)
+                                else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions)
                             }
                             error = null
                             reloadLatest()
                             toNewest()
                         } catch (e: Exception) { e.rethrowCancellation();
                             error = e.message
-                            draft = text
+                            if (draft.isEmpty()) draftState.setComposerText(original, originalMentions)
                             replyingTo = replyTo
                             editing = edit
                             emailReply = mail
@@ -509,6 +625,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { unsubscribe?.reload() })
     }
 }
+
+internal fun Conversation.isGitHubThread(): Boolean = kind == "thread" && network == "github"
+
+internal fun Conversation.hasThreadProfile(): Boolean = kind == "email_thread" || isGitHubThread()
 
 internal fun channelUsesChatHeader(c: Conversation): Boolean =
     (c.kind == "dm" || c.kind == "group") && c.threadKind != "marketplace" && c.network != TrackingNetwork

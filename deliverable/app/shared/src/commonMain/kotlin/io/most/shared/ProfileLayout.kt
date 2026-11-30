@@ -36,17 +36,16 @@ enum class ProfileSection(val title: String) {
     Connections("Connections"),
     Map("Map"),
     About("About"),
-    Details("Details"),
-    Channels("Channels and identities"),
-    Photos("Photos"),
+    Contact("Contact info"),
+    Work("Work & profiles"),
     Places("Places"),
-    Recent("Recent"),
+    Photos("In your photos"),
+    Channels("Channels and identities"),
 }
 
 /** What the profile knows before drawing, to decide which sections can have anything in them. */
 data class ProfileContent(
     val isSelf: Boolean = false,
-    val recent: Int = 0,
     val identityRows: Int = 0,
     /** Networks where the person is known with no conversation yet. */
     val reachable: Int = 0,
@@ -54,7 +53,9 @@ data class ProfileContent(
     /** Graph's facts for About (everything but the places together). */
     val aboutFacts: Int = 0,
     val showContactLanguage: Boolean = false,
+    val contactFields: Set<ProfileSection> = emptySet(),
     val places: Int = 0,
+    val github: Boolean = false,
     val googlePhotos: Boolean = false,
     val hasMap: Boolean = false,
 )
@@ -65,13 +66,13 @@ data class ProfileContent(
  */
 fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.entries.filter { s ->
     when (s) {
-        ProfileSection.Recent -> c.recent > 0
         ProfileSection.Channels -> c.identityRows > 0 || c.reachable > 0
-        ProfileSection.Details -> c.identityRows > 0
         // Graph's sections are absent for the user's own person, except About (graph.md "On the profile").
-        ProfileSection.About -> c.showContactLanguage || c.aboutFacts > 0 || (c.graphOn && !c.isSelf)
+        ProfileSection.About -> c.showContactLanguage || c.identityRows > 0 || c.aboutFacts > 0 || (c.graphOn && !c.isSelf)
         ProfileSection.Photos -> c.googlePhotos && !c.isSelf
-        ProfileSection.Places -> c.places > 0
+        ProfileSection.Contact -> s in c.contactFields
+        ProfileSection.Work -> s in c.contactFields || c.github
+        ProfileSection.Places -> s in c.contactFields || c.places > 0
         ProfileSection.Connections -> c.graphOn && !c.isSelf
         ProfileSection.Map -> c.graphOn && !c.isSelf && c.hasMap
     }
@@ -104,7 +105,7 @@ fun noChatsLine(name: String): String = "No chats with ${name.substringBefore(' 
 /** An item of the profile's ⋮ menu (views.md "Profile menu"). */
 enum class ProfileAction(val label: String) {
     Pin("Pin"), Unpin("Unpin"), AllActivity("All activity"),
-    Rename("Rename…"), ChoosePhoto("Choose photo"), Merge("Merge with…"),
+    ChooseName("Choose name"), ChoosePhoto("Choose photo"), Merge("Merge with…"), Compare("Compare"),
     Mute("Mute"), Unmute("Unmute"), Snooze("Snooze…"), Unsnooze("Unsnooze"), ClearSnooze("Clear"),
     Archive("Archive conversation"), Unarchive("Unarchive conversation"),
     Labels("Labels…"), Translation("Translation"), RemoteImages("Remote images"),
@@ -128,6 +129,7 @@ data class ProfileMenuState(
     val reminder: ReminderInfo? = null,
     val identityRows: Int = 0,
     val canShare: Boolean = false,
+    val canCompare: Boolean = false,
     val canTranslate: Boolean = false,
     val loadsRemoteImages: Boolean = false,
     val discovery: DiscoveryPreference = DiscoveryPreference(),
@@ -146,9 +148,10 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
             add(ProfileAction.AllActivity)
         },
         buildList {
-            add(ProfileAction.Rename)
+            add(ProfileAction.ChooseName)
             add(ProfileAction.ChoosePhoto)
             if (!s.isSelf || s.identityRows > 1) add(ProfileAction.Merge)
+            if (!s.isSelf && s.canCompare) add(ProfileAction.Compare)
         },
         buildList {
             if (thread && s.chats > 0) add(if (s.muted) ProfileAction.Unmute else ProfileAction.Mute)
@@ -186,9 +189,10 @@ fun profileActionEnabled(a: ProfileAction): Boolean = a != ProfileAction.FromAcc
 fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.Pin, ProfileAction.Unpin -> Glyphs.Pin
     ProfileAction.AllActivity -> Glyphs.Layers
-    ProfileAction.Rename -> MenuGlyphs.Edit
+    ProfileAction.ChooseName -> MenuGlyphs.Edit
     ProfileAction.ChoosePhoto -> Glyphs.Gallery
     ProfileAction.Merge -> MenuGlyphs.Merge
+    ProfileAction.Compare -> NetworkGlyph
     ProfileAction.Mute -> Glyphs.BellOff
     ProfileAction.Unmute -> MenuGlyphs.Bell
     ProfileAction.Snooze -> Glyphs.Snooze

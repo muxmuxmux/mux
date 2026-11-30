@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -101,18 +104,33 @@ private fun PresetChip(label: String, onClick: () -> Unit) {
         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp))
 }
 
+@Composable
+internal fun SendLaterRandomization(checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.padding(6.dp))
+        Text("Randomize up to 5 minutes after this time", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
 /**
  * Send-later mode's bar: a date chip and a time chip, each opening only its own picker, the relative
  * hint, small presets, and ×. A time in the past is refused.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SendLaterBar(due: Long, onChange: (Long) -> Unit, onClose: () -> Unit) {
+fun SendLaterBar(
+    due: Long, onChange: (Long) -> Unit, onClose: () -> Unit,
+    randomize: Boolean = false, onRandomize: ((Boolean) -> Unit)? = null, enabled: Boolean = true,
+) {
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     var pickCustom by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     fun set(ts: Long) {
+        if (!enabled) return
         error = sendTimeError(ts, nowMillis())
         if (error == null) onChange(ts)
     }
@@ -136,6 +154,7 @@ fun SendLaterBar(due: Long, onChange: (Long) -> Unit, onClose: () -> Unit) {
                 }
                 PresetChip("Custom…") { pickCustom = true }
             }
+            if (onRandomize != null) SendLaterRandomization(randomize, enabled, onRandomize)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
     }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,8 +40,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,6 +51,7 @@ private data class PickedBlastMember(
     val reason: String = "",
     val avatar: String = "",
     val avatarMembers: List<AvatarMember> = emptyList(),
+    val networks: List<String> = channels.map { it.network }.distinct(),
 )
 
 private fun BlastGroup.pickedMembers() = members.associate { recipient ->
@@ -83,6 +81,7 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val profileId = LocalProfiles.current?.scopeId
 
     LaunchedEffect(api, blastId) {
         if (blastId == null || ready) return@LaunchedEffect
@@ -96,19 +95,19 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
             error = e.message
         }
     }
-    LaunchedEffect(api, groupsPage, query, editingName) {
+    LaunchedEffect(api, groupsPage, query, editingName, profileId) {
         if (editingName) return@LaunchedEffect
         people = null
         groups = null
         if (query.isNotBlank()) delay(250)
         try {
             if (groupsPage) {
-                groups = api.threads(HubFilter(kinds = listOf("group")), limit = 200).filter {
-                    (it.conversationKind == "group" || it.groupId != 0L) &&
-                        it.title.contains(query.trim(), ignoreCase = true)
-                }
+                val offered = api.threads(HubFilter(kinds = listOf("group"), profileId = profileId), limit = 200)
+                    .filter { it.conversationKind == "group" || it.groupId != 0L }
+                groups = matchingGroupTitles(offered, query)
             } else {
-                people = api.searchPeople(query, limit = 80, contacts = query.isBlank()).filterNot { it.isSelf }
+                val mode = if (query.isBlank()) PeopleCandidateMode.Contacts else PeopleCandidateMode.People
+                people = api.searchPeopleCandidates(query, null, mode, limit = 80).filterNot { it.isSelf }
             }
             error = null
         } catch (e: Exception) {
@@ -174,7 +173,7 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
                 if (error == null) Text("Loading…", modifier = Modifier.padding(12.dp))
                 return@Column
             }
-            Row(
+            if (editingName) Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -229,38 +228,30 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
                     FilterChip(selected = !groupsPage, onClick = { groupsPage = false; query = "" }, label = { Text("People") })
                     FilterChip(selected = groupsPage, onClick = { groupsPage = true; query = "" }, label = { Text("Existing groups") })
                 }
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text(if (groupsPage) "Search groups" else "Search contacts") },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                SharedSearchField(
+                    query, { query = it }, if (groupsPage) "Search groups" else "Search contacts",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    enabled = !busy,
                 )
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                    items(picked.values.toList(), key = { it.member.threadId }) { entry ->
+                        PersonSearchRow(api, entry.title, entry.avatar, entry.networks,
+                            onClick = { picked -= entry.member.threadId }, selected = true, enabled = !busy)
+                        HorizontalDivider(thickness = 0.5.dp)
+                    }
                     if (groupsPage) {
-                        items(groups.orEmpty(), key = { it.id }) { group ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable(enabled = !busy) { toggleGroup(group) }
-                                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Avatar(group.title, group.networks.firstOrNull().orEmpty(), group.avatar, api, size = 40)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(group.title.ifBlank { "Unnamed group" }, fontWeight = FontWeight.Medium,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    NetworkBadges(group.networks)
-                                }
-                                Checkbox(checked = group.id in picked, onCheckedChange = { toggleGroup(group) }, enabled = !busy)
-                            }
+                        items(groups.orEmpty().filterNot { it.id in picked }, key = { it.id }) { group ->
+                            PersonSearchRow(api, group.title.ifBlank { "Unnamed group" }, group.avatar, group.networks,
+                                onClick = { toggleGroup(group) }, selected = false, enabled = !busy)
                             HorizontalDivider(thickness = 0.5.dp)
                         }
                     } else {
-                        items(people.orEmpty(), key = { it.id }) { person ->
+                        items(people.orEmpty().filterNot { "p:${it.id}" in picked }, key = { "p:${it.id}" }) { person ->
                             val id = "p:${person.id}"
-                            val toggle = {
-                                if (id in picked) picked -= id
-                                else picked += id to PickedBlastMember(BlastMember(id), person.displayName.ifBlank { "Unknown" }, avatar = person.avatar)
-                            }
-                            NewGroupContactRow(person, api, checked = id in picked, onToggle = toggle)
+                            CandidatePersonRow(person, api, selected = false, enabled = !busy, onClick = {
+                                picked += id to PickedBlastMember(BlastMember(id), person.displayName.ifBlank { "Unknown" },
+                                    avatar = person.avatar, networks = person.networks)
+                            })
                             HorizontalDivider(thickness = 0.5.dp)
                         }
                     }

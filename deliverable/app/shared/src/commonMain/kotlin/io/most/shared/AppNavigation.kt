@@ -27,11 +27,14 @@ sealed interface NavRequest {
     /** Open a person's contact profile (a person chip in the photo viewer, google-photos.md). */
     data class Profile(val personId: Long) : NavRequest
 
+    /** Open the existing import for a user-chosen account from a verified ready email. */
+    data class EmailExportImport(val itemId: Long) : NavRequest
+
     /** Back to the hub on the Requests filter (a new request's notification, requests.md "Notifications"). */
     data object Requests : NavRequest
 
-    /** A one-time code's source view: its notification's Why? or Not a code (views.md "One-time codes"). */
-    data class CodeSource(val itemId: Long, val notACode: Boolean) : NavRequest
+    /** The rule choices opened by a one-time code notification's Not a code action. */
+    data class CodeCorrection(val itemId: Long) : NavRequest
 
     /** A place in Settings by its route key ("codes", "battery"…), see SettingsRoutes.kt. */
     data class Settings(val route: String) : NavRequest
@@ -58,11 +61,20 @@ fun notificationRequest(conversationId: Long, title: String?, profileId: String?
     else -> null
 }
 
+/** Old explanation intents are ignored. A correction always needs a valid source item. */
+fun codeNotificationRequest(screen: String?, itemId: Long): NavRequest.CodeCorrection? =
+    if (screen == "otp_not" && itemId > 0) NavRequest.CodeCorrection(itemId) else null
+
 /**
  * Applies a request to the back stack: a conversation is pushed unless it is already on top; the
  * hub request clears the stack back to the hub.
  */
-fun applyNavRequest(stack: BackStack, r: NavRequest) {
+fun applyNavRequest(
+    stack: BackStack,
+    r: NavRequest,
+    onCodeCorrection: (Long) -> Unit = {},
+    onHubRail: (RailChannel) -> Unit = {},
+) {
     when (r) {
         is NavRequest.Conversation -> {
             val top = stack.top.screen
@@ -76,15 +88,21 @@ fun applyNavRequest(stack: BackStack, r: NavRequest) {
         is NavRequest.Hub -> stack.popToRoot()
         is NavRequest.Person -> if (stack.top.screen != Screen.Person(r.personId)) stack.push(Screen.Person(r.personId))
         is NavRequest.Profile -> if (stack.top.screen != Screen.Profile(r.personId)) stack.push(Screen.Profile(r.personId))
-        NavRequest.Requests -> stack.popToRoot()
-        is NavRequest.CodeSource -> {
-            val top = stack.top.screen
-            if (top is Screen.CodeSource && top.itemId == r.itemId) stack.replace(Screen.CodeSource(r.itemId, r.notACode))
-            else stack.push(Screen.CodeSource(r.itemId, r.notACode))
-        }
-        is NavRequest.Settings -> {
-            val screen = settingsRouteScreen(r.route)
+        is NavRequest.EmailExportImport -> {
+            val screen = Screen.EmailExportImport(r.itemId)
             if (stack.top.screen != screen) stack.push(screen)
+        }
+        NavRequest.Requests -> stack.popToRoot()
+        is NavRequest.CodeCorrection -> onCodeCorrection(r.itemId)
+        is NavRequest.Settings -> {
+            val channel = settingsRoute(r.route)?.hubChannel()
+            if (channel != null) {
+                onHubRail(channel)
+                stack.popToRoot()
+            } else {
+                val screen = settingsRouteScreen(r.route)
+                if (stack.top.screen != screen) stack.push(screen)
+            }
         }
         is NavRequest.PhotoMap -> stack.push(Screen.GraphMap(r.city, photos = true))
     }

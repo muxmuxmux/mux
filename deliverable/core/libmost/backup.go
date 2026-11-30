@@ -62,8 +62,11 @@ func most_backup_call(raw *C.char) *C.char {
 	defer backupMu.Unlock()
 	out, err := runBackup(req)
 	if err != nil {
-		if errors.Is(err, portablebackup.ErrUnifiedCodeRequired) {
-			return result(api.Response{Error: portablebackup.ErrUnifiedCodeRequired.Error()})
+		for _, diagnostic := range []error{portablebackup.ErrUnifiedCodeRequired, portablebackup.ErrUnifiedEmpty,
+			portablebackup.ErrUnifiedIncomplete, portablebackup.ErrUnifiedUnsupported} {
+			if errors.Is(err, diagnostic) {
+				return result(api.Response{Error: diagnostic.Error()})
+			}
 		}
 		// Never include recovery codes, provider details or private file names.
 		return result(api.Response{Error: "The backup operation could not be completed"})

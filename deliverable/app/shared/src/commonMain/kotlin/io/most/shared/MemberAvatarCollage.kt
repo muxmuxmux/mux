@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -44,9 +45,10 @@ data class AvatarMember(val personId: Long, val name: String = "", val avatar: S
 
 internal fun PersonSummary.avatarMember() = AvatarMember(id, displayName, avatar)
 
-internal data class MemberCircle(val center: Offset, val radius: Float)
+data class MemberCircle(val center: Offset, val radius: Float)
 
-internal fun memberAvatarCircles(count: Int): List<MemberCircle> {
+/** Normalized circle positions shared by the app and Android conversation notifications. */
+fun memberAvatarCircles(count: Int): List<MemberCircle> {
     if (count < 1) return emptyList()
     if (count == 1) return listOf(MemberCircle(Offset(.5f, .5f), .5f))
 
@@ -65,12 +67,15 @@ internal fun memberAvatarCircles(count: Int): List<MemberCircle> {
     }
 }
 
+fun orderedAvatarMembers(members: List<AvatarMember>): List<AvatarMember> =
+    members.distinctBy { it.personId }.sortedBy { it.personId }
+
 private val memberAvatarDecodes = Semaphore(3)
 
 /** A single accessible avatar, with each neighbor taking its turn in front around the ring. */
 @Composable
 internal fun MemberAvatarCollage(title: String, members: List<AvatarMember>, api: Api, size: Int = 40) {
-    val people = remember(members) { members.distinctBy { it.personId }.sortedBy { it.personId } }
+    val people = remember(members) { orderedAvatarMembers(members) }
     val circles = remember(people.size) { memberAvatarCircles(people.size) }
     if (circles.isEmpty()) {
         Avatar(title, "", api = api, size = size)
@@ -158,6 +163,8 @@ internal fun ThreadPicture(thread: Thread, title: String, api: Api, size: Int = 
             EmailThreadPicture(title, thread.avatarMembers, api, size, networks)
         thread.kind == "standalone" && thread.conversationKind == "event" ->
             CalendarEventPicture(thread.avatarMembers, api, size, networks)
+        thread.kind != "person" && thread.conversationKind == "thread" && "github" in thread.networks ->
+            GitHubThreadPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
         else -> GroupPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
     }
 }
@@ -167,13 +174,27 @@ internal fun EmailThreadPicture(title: String, members: List<AvatarMember>, api:
     if (members.isNotEmpty()) {
         GroupPicture(title, "", members, api, size, networks)
     } else {
-        Box {
-            Box(Modifier.size(size.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(Glyphs.Mail, contentDescription = null, modifier = Modifier.size((size * 0.48f).dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-            AvatarBadges(networks, size)
+        ThreadPicturePlaceholder(Glyphs.Mail, size, networks)
+    }
+}
+
+@Composable
+internal fun GitHubThreadPicture(title: String, uri: String, members: List<AvatarMember>, api: Api, size: Int, networks: List<String>) {
+    if (uri.isNotBlank() || members.isNotEmpty()) {
+        GroupPicture(title, uri, members, api, size, networks)
+    } else {
+        ThreadPicturePlaceholder(BrandMarks.GitHub, size, networks)
+    }
+}
+
+@Composable
+private fun ThreadPicturePlaceholder(mark: ImageVector, size: Int, networks: List<String>) {
+    Box {
+        Box(Modifier.size(size.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(mark, contentDescription = null, modifier = Modifier.size((size * 0.48f).dp),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer)
         }
+        AvatarBadges(networks, size)
     }
 }

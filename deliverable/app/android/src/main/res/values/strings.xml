@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">most</string>
+    <string name="app_name">mux</string>
+    <string name="quick_share_listener_name">mux: Quick Share device names</string>
 </resources>

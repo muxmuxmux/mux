@@ -13,17 +13,17 @@ The `androidcalendar` source reads the phone's own calendar provider (`CalendarC
 event instances, attendees and reminders). It covers every account the phone syncs (Google,
 Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 
-- **Access.** `most` reads the calendar only once `READ_CALENDAR` is granted. The permission is
+- **Access.** `mux` reads the calendar only once `READ_CALENDAR` is granted. The permission is
   asked for after the user taps **Use phone calendar** in setup under **Accounts → Calendar → + Add**
   or restores access for an existing Calendar account. It may already be granted for the
   attachment event picker. When access is turned off, the
   calendar accounts say "Calendar access off" and nothing is read.
-- **Accounts.** Each phone account that has calendars `most` reads is one `most` account of kind
+- **Accounts.** Each phone account that has calendars `mux` reads is one `mux` account of kind
   `calendar` and network `androidcalendar`, named after the phone account (`me@gmail.com`,
   "My calendar"). Its health line says "Synced N events". Profiles take calendar accounts as
   members like any other account (see [views.md](views.md#profiles)), so a work Google account's
   events can belong to Work.
-- **Which calendars.** By default `most` reads every visible calendar the user owns or can edit.
+- **Which calendars.** By default `mux` reads every visible calendar the user owns or can edit.
   Read-only calendars the user subscribed to (holidays, a colleague's shared calendar, birthdays)
   are off by default. A calendar account's settings (Accounts, then the account) list its calendars,
   each with a **Show** switch; a change syncs at once.
@@ -61,6 +61,19 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   app's search surface and matches event titles, locations, and descriptions across the selected
   calendars, grouping results by date. Calendar search covers one year on either side of today.
   It includes upcoming events before they would surface in the inbox.
+- Calendar includes **Delivery estimates** from Tracking in every view and in search. An estimate
+  with a date and no window appears above the timed grid on that date. A provider-supplied start
+  and end appear in the timed grid, using the displayed time zone. The package marker distinguishes
+  estimates from events. They show without access to a phone calendar.
+- Open an estimate for its current shipment status, expected date or window, tracking numbers
+  when known, and a link to the source message when available in the profile. Back keeps the current
+  Calendar date and scroll. Estimates have no guest, alert, edit or move actions. Reading and
+  opening them make no calendar writes, send no invitations and schedule no notifications.
+- Only source evidence visible in the current profile contributes to an estimate. Calendar uses
+  Tracking's existing orders and parcels. An order can supply its own estimate until linked
+  parcels are available in that profile. It never adds a second row for the same order once
+  those parcels are known. An updated window replaces the old one. Delivered, canceled, archived
+  and expired estimates leave Calendar. Tracking retains their history.
 - **Calendars** lists the calendars under their provider accounts with a colour and visibility
   control. Visibility and the default calendar for new events belong to the selected profile.
   Global starts with calendars from accounts unclaimed by another profile. A custom profile uses
@@ -74,17 +87,25 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   the most recent refresh. The row shows the feed host. It offers **Refresh** and **Remove** with
   confirmation. Subscription events can be opened in Calendar and searched. Event creation,
   editing, moves and RSVP use eligible phone-calendar sources.
-- Select an event to see its date, time, location, description, calendar, attendees, and reminders
-  when available. **Join** opens a meeting link. **Edit** is available when the phone calendar
-  account and event permit it. It keeps the event in its original calendar.
-- Calendar and the Inbox use the same event details. People have an avatar or initials and show
-  their role and response when available. An exact, unique address match in the active profile opens
-  that person's profile. Other rows show the participant's address with **Copy email**. A location
-  can open the device's Maps app on tap. Joining an online meeting is a separate action.
+- Select an event from Calendar or its standalone Inbox row to open the same event details page.
+  The page opens in the detail pane when the layout has one. Back returns to the source with
+  its current Calendar date and scroll or chat position. The page leads with the title and
+  occurrence date and time, then shows recurrence, location, people, alerts, description and
+  calendar when available. For all-day alerts with a time of day, show the number of calendar
+  days before the event and the local alert time. **Join** opens a meeting link. **Edit** is
+  available when the phone calendar account and event permit it and keeps the original calendar.
+- Chat and contact timelines show a compact card with the same title, occurrence time and
+  calendar marker. It opens the full event details page. Birthday, anniversary and travel events
+  with a known occasion use bundled Mux artwork in the page and a thumbnail in the card.
+- People have an avatar or initials and show their role and response when available. A participant
+  opens the existing merged chat when their verified email uniquely matches a person with a chat in
+  the active profile. Other participants have no chat action. **Copy email** remains available when
+  an unmatched participant has a valid address. **Back** returns to the same event occurrence. A location can open the device's Maps app on tap. Joining an online meeting is a
+  separate action.
 - For a recurring event the editor identifies whether it changes **This event** or the
   **Entire series**. A separated occurrence keeps its original recurrence link. An entire series
   edit changes details, guests or alerts without shifting the schedule. **Open in calendar** hands
-  off to the phone calendar for actions and scopes MOST cannot apply, such as changing the whole
+  off to the phone calendar for actions and scopes mux cannot apply, such as changing the whole
   schedule or this and following events.
 - Long-press an editable event and drag it in **Day**, **3 days** or **Week** to preview a move
   to a visible day and time. Timed starts snap to 15-minute slots. The all-day row and **Month**
@@ -100,6 +121,17 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   Move rechecks the event, calendar and edit scope before saving once through the same native
   editor write path. A stale or failed move is reported without applying the proposed position
   locally. The event stays in its existing calendar and profile.
+- Tap or click an empty timed slot in **Day**, **3 days** or **Week** to start a draft when
+  a writable calendar is visible. The outlined block starts on a 15-minute slot and initially
+  reserves one hour, or the time left in the day. Drag the block to move it or drag its lower edge
+  to change its end, with a minimum of 15 minutes. The grid uses the displayed time zone and
+  skips selections with unavailable or invalid local times. Events remain tappable and movable.
+  The all-day row still shows all-day and spanning events.
+- The draft preview at the bottom shows the selected date and time. Tap it or swipe it up to
+  open the full event editor with that time. The preview has explicit open and dismiss controls.
+  Selecting a time, adjusting it, expanding it, or dismissing it makes no calendar write.
+  **Save** in the editor creates the event. **New event** also opens the editor by keyboard
+  or accessibility action.
 - The floating **New event** plus opens a full event page when a writable calendar is visible.
   **Edit** opens the same page with the event's current details. Back from the people picker or
   a field editor returns to the event draft. Back from an event page with unsaved changes asks
@@ -110,10 +142,15 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   and alerts.
 - **Add people** searches existing people and groups in the active profile. Select several and
   add them together. A group contributes its available members to the same guest list as people
-  chosen individually. The editor displays each guest with their chosen destination. Calendar uses
-  a known eligible email address when possible, then an eligible one-to-one chat. A guest without
-  a usable destination stays visible until the user supplies an exact email or removes the guest.
-  Members outside the active profile appear as a count. Each exact destination appears once.
+  chosen individually. Members outside the active profile appear as a count. Each exact destination
+  appears once.
+- A new event shows each guest's destination. **Change destination** offers eligible attendee
+  emails and verified one-to-one chats from the active profile, labeled with their network and
+  sending account. The default prefers a saved eligible email when the organizer calendar
+  supports attendees, then another eligible email, then an eligible chat. Choosing a chat sends a
+  chat notice only and adds no provider attendee for that guest. An unavailable chosen destination
+  stays unresolved until the user changes or removes it. A guest without a usable destination can
+  be given an exact email or removed. Existing event edits retain their email-only guest flow.
 - Save asks for Android calendar write permission if needed, then writes through the phone calendar
   provider. The editor explains that the calendar service may notify guests when the event is saved.
   Delivery depends on the provider and its sync. Edits keep existing guest responses, organizer,
@@ -128,7 +165,7 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   and retried one recipient at a time.
 - Google Tasks has its own API and authorization, separate from Google Calendar and the Android
   calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
-  lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization
+  lists. mux leaves those tasks intact. Listing them in mux requires explicit API authorization
   with the Tasks scope.
 
 ### Calendars by link
@@ -136,7 +173,7 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 Add a read-only iCalendar subscription under **Calendars** from an HTTPS or webcal link. A
 webcal link uses HTTPS. The full link stays in device secret storage. Calendar shows its origin
 and last refresh status. The active profile controls visibility in Calendar, and the subscription
-supports renaming, color, refresh and removal. While MOST is running, subscriptions refresh about
+supports renaming, color, refresh and removal. While mux is running, subscriptions refresh about
 hourly. A valid refresh replaces the saved event snapshot, including retractions. A failed refresh
 keeps the last successful snapshot. Subscribed events appear in Calendar, search and the inbox
 through the normal event projection. Recurrences are saved from one year back to two years ahead.
@@ -165,14 +202,14 @@ Calendar shows the reply state for a synced event when its owner, organizer, UID
 identify the corresponding invitation. Calendar delegates provider-specific actions to the calendar
 app when the event cannot be bound to one invitation. If there is no matching phone calendar event,
 the email card still shows the response. The mail reply does not add an event to the phone calendar.
-MOST sends one iCalendar reply to the organizer using the mailing account.
+mux sends one iCalendar reply to the organizer using the mailing account.
 
 Only the current request revision can be answered. Updated requests and cancellations supersede
 earlier copies even when email arrives out of order or a newer email is removed. A cancellation
 removes the reply actions.
-MOST shows the current successful response, a confirmed submission failure, or unknown delivery.
+mux shows the current successful response, a confirmed submission failure, or unknown delivery.
 A confirmed failure can be retried after confirmation. An unknown delivery cannot be retried
-automatically. When the sent mailbox supplies the same message ID, MOST reconciles it as sent.
+automatically. When the sent mailbox supplies the same message ID, mux reconciles it as sent.
 
 ### Events in threads
 
@@ -214,7 +251,7 @@ automatically. When the sent mailbox supplies the same message ID, MOST reconcil
 
 ### Meeting links and Join
 
-- `most` finds a meeting link in the event's location and description: Zoom (`zoom.us/j/…`,
+- `mux` finds a meeting link in the event's location and description: Zoom (`zoom.us/j/…`,
   `zoom.us/w/…`, `zoommtg://…`), Google Meet (`meet.google.com/abc-defg-hij`) and Microsoft Teams
   (`teams.microsoft.com/l/meetup-join/…`, `teams.live.com/meet/…`). The first one found is the
   event's join link.
@@ -234,35 +271,28 @@ Each event item is attached to an activity (see [dedup.md](dedup.md)) with these
 - `meet_code`, for a Meet link of an event that does not repeat (a recurring event reuses its code).
 
 So the invitation email in Gmail, the calendar event and the meeting are one activity. The event
-card shows the other sources of its activity as chips ("Invite · Gmail"); tapping one opens that
-conversation.
+page shows related sources visible in the active profile as chips ("Invite · Gmail"); tapping
+one opens that conversation. Calendar and the Inbox resolve related sources against the same
+saved event occurrence.
 
 ### Event card
 
-An event item shows as an event card in the person view, a group or merged group, All activity and
-the channel view:
+The person view, group or merged group, All activity, and channel view show compact event cards.
+A card shows the title (struck through when cancelled), the date and time or **All day**, the
+calendar name and colour, and **Join** when a current meeting has a link. Occasion artwork is
+shown with the title when the event has a recognized occasion. The Inbox row keeps the event
+participant picture.
 
-- the title (struck through when cancelled), when it is ("Tomorrow 14:00–15:00", "All day"), and
-  where;
-- the calendar's colour as a small mark, with the calendar's name;
-- the organizer and up to three other saved participants as the same avatar collage used for
-  group chats. An exact, unique contact email match in the active profile can supply a saved
-  photo. Otherwise the avatar uses the participant's initials. With no saved people it shows a
-  calendar icon. A standalone event in the Inbox uses the same picture;
-- the attendees, up to three names and "+N", and the user's own RSVP as a plain line (Going, Maybe,
-  Declined, or "Not answered"); answering is done in the calendar app;
-- **Join** when it has a meeting link, the source chips of its activity, and **Open in calendar**,
-  which opens the event in the phone's calendar app.
-- Tap the event to see its full Calendar details, including participants, location, alerts and any
-  matching invitation response. If the original occurrence is still available in the active profile,
-  the same edit permissions and recurrence options apply from the Inbox.
+Tap the card to open the shared event page, including participants, location, alerts, related
+activity and any matching invitation response. Access to the original occurrence in the active
+profile determines edit permissions and recurrence options from either entry point.
 
 ### Event reminders
 
 - **Event reminders** are off by default, because the phone's calendar app already reminds. They
   are set on a calendar account's settings: a global **Event reminders** switch, and a **Remind**
   switch per calendar that overrides it.
-- When a calendar reminds, `most` posts a reminder at each of the event's alert times ("Team sync ·
+- When a calendar reminds, `mux` posts a reminder at each of the event's alert times ("Team sync ·
   In 10 min"), with **Join** when the event has a link; tapping the notification opens the event's
   conversation.
 - Reminders use the core's timer and the platform's exact alarm, like chat reminders (see
@@ -275,11 +305,25 @@ the channel view:
   Event alerts honor the owning profile's notification schedule and quiet hours. Silent delivery
   shows a silent system notification. Alerts suppressed by quiet hours are skipped.
 
-## Phone calendar on macOS (P2)
+## Calendar on macOS
 
-The Mac app reads the macOS Calendar store through EventKit as the `maccalendar` network, the same
-way and with the same behaviour as the Android source. This gives the Mac every account the Mac's
-Calendar app syncs, without Google sign-in.
+**Mac Calendar** in Accounts reads calendars already available in the Mac's Calendar app through
+EventKit, using the `maccalendar` network and requiring no separate provider sign-in. The user
+grants Calendar access on the Mac. EventKit requires Full Access to read events. Mux uses that
+grant to read calendars and events. The dedicated Calendar views read visible native calendars
+in the active profile by their EventKit identifiers, including identifiers that contain letters.
+These calendars are read-only in Mux, and their visibility follows the workspace's Calendar
+settings for the active profile.
+
+Each sync reads a complete window from 30 days before to 90 days after the sync time. Owned or
+editable calendars can be included by default. Read-only, subscribed, birthday and explicitly
+delegated calendars stay available to opt into. Explicit calendar choices take precedence. A
+cancelled or failed read leaves the previous snapshot in place.
+
+Calendar snapshots carry individual occurrences and keep exceptions with their recurring series
+when EventKit supplies the series identifier. They preserve local all-day dates, time zones,
+event and participant statuses, and Apple Calendar alerts that can be expressed as whole minutes
+before the event. Participant identities use email addresses supplied by the provider.
 
 ## Google Calendar API (deferred)
 
@@ -287,12 +331,12 @@ The `gcal` source is deferred indefinitely: Gmail has no Google OAuth grant to r
 need the user's own Google Cloud project and OAuth client, which is not worth its setup. The phone's calendar provider already holds every Google account the
 phone syncs, without a new OAuth scope, a change to the user's consent screen, or polling over the
 network. `gcal` is worth building only for a Google account that is on neither the phone nor the Mac,
-or for RSVP from `most`. When it is built:
+or for RSVP from `mux`. When it is built:
 
-- `most` supports several Google Calendar accounts.
+- `mux` supports several Google Calendar accounts.
 - The `gcal` source needs its own Google Cloud project and OAuth client.
 - It uses the `calendar.readonly` scope, and later `calendar.events` for RSVP. Both are sensitive,
-  not restricted, scopes. The user adds them to their own consent screen; `most` shows the steps.
+  not restricted, scopes. The user adds them to their own consent screen; `mux` shows the steps.
 - It syncs with `events.list` plus a `syncToken`, polling every few minutes. It does not use
   `events.watch`, which needs a public HTTPS webhook.
 - It expands recurring events within the window from 30 days ago to 90 days ahead.
@@ -300,13 +344,13 @@ or for RSVP from `most`. When it is built:
 
 ## Zoom (P2)
 
-`most` supports several Zoom accounts. [plan/zoom.md](plan/zoom.md) holds the plan and its open
+`mux` supports several Zoom accounts. [plan/zoom.md](plan/zoom.md) holds the plan and its open
 questions.
 
 - Each Zoom account authorizes through its own unpublished General (user-managed) OAuth app, because
   Zoom only lets an unpublished app be authorized inside the developer's own account. For an account
   the user owns or administers, a Server-to-Server OAuth app works instead.
-- `most` is not published to the Zoom Marketplace.
+- `mux` is not published to the Zoom Marketplace.
 - The `zoom` source polls `GET /users/me/meetings?type=upcoming` every few minutes, plus meeting
   details for occurrences and `join_url`.
 - Past meetings and participant lists may need a paid Zoom plan **[unverified]**.

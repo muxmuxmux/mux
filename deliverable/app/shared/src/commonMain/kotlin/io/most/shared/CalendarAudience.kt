@@ -5,20 +5,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -26,11 +33,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -48,19 +59,40 @@ internal data class CalendarAudienceChoice(
     val selection: CalendarAudienceSelection = CalendarAudienceSelection(),
     val excluded: Map<String, Long> = emptyMap(),
     val manualPeople: Map<String, CalendarManualGuest> = emptyMap(),
+    val emailOverrides: Map<String, String> = emptyMap(),
+    val chatOverrides: Map<String, CalendarAudienceChatDestination> = emptyMap(),
 ) {
     fun selecting(next: CalendarAudienceSelection): CalendarAudienceChoice {
         val readded = next.personIds - selection.personIds
+        val hasSeats = next.personIds.isNotEmpty() || next.groupIds.isNotEmpty()
         return copy(selection = next, excluded = excluded.filterValues { it !in readded },
-            manualPeople = manualPeople.filterKeys { address -> next.manualEmails.any { it.equals(address, ignoreCase = true) } })
+            manualPeople = manualPeople.filterKeys { address -> next.manualEmails.any { it.equals(address, ignoreCase = true) } },
+            emailOverrides = emailOverrides.takeIf { hasSeats }.orEmpty(),
+            chatOverrides = chatOverrides.takeIf { hasSeats }.orEmpty())
     }
 
-    fun excluding(row: CalendarAudienceRow): CalendarAudienceChoice = copy(
+    fun excluding(row: CalendarAudienceRow): CalendarAudienceChoice = clearingDestination(row.key).copy(
         selection = selection.copy(personIds = selection.personIds - row.personId,
             manualEmails = selection.manualEmails.filterNot { it.equals(row.address, ignoreCase = true) }),
         excluded = if (row.key.isBlank()) excluded else excluded + (row.key to row.personId),
         manualPeople = manualPeople - row.address.lowercase(),
     )
+
+    fun clearingDestination(key: String): CalendarAudienceChoice =
+        copy(emailOverrides = emailOverrides - key, chatOverrides = chatOverrides - key)
+
+    fun usingKnownEmail(row: CalendarAudienceRow, address: String): CalendarAudienceChoice {
+        val exact = row.availableEmails.firstOrNull { it.equals(address, ignoreCase = true) } ?: return this
+        if (row.key.isBlank()) return this
+        val next = clearingDestination(row.key)
+        return next.copy(emailOverrides = next.emailOverrides + (row.key to exact))
+    }
+
+    fun usingChat(row: CalendarAudienceRow, destination: CalendarAudienceChatDestination): CalendarAudienceChoice {
+        if (row.key.isBlank() || row.availableChats.none { it.destination == destination }) return this
+        val next = clearingDestination(row.key)
+        return next.copy(chatOverrides = next.chatOverrides + (row.key to destination))
+    }
 
     fun usingManualEmail(row: CalendarAudienceRow, address: String): CalendarAudienceChoice {
         val next = excluding(row)
@@ -79,12 +111,19 @@ internal data class CalendarAudienceChoice(
 internal data class CalendarManualGuest(val name: String, val avatar: String = "")
 
 @Serializable
+internal data class CalendarAudienceChatDestination(val conversationId: Long, val network: String, val accountId: String)
+
+@Serializable
 internal data class CalendarAudienceRoute(
     val conversationId: Long,
     val network: String,
     val accountId: String,
     val label: String = "",
-)
+    val accountLabel: String = "",
+) {
+    val destination get() = CalendarAudienceChatDestination(conversationId, network, accountId)
+    val usable get() = conversationId > 0 && network.isNotBlank() && accountId.isNotBlank()
+}
 
 @Serializable
 internal data class CalendarAudienceRow(
@@ -96,10 +135,15 @@ internal data class CalendarAudienceRow(
     val route: CalendarAudienceRoute? = null,
     val reason: String = "",
     val text: String = "",
+    val emailOptions: List<String> = emptyList(),
+    val chatOptions: List<CalendarAudienceRoute> = emptyList(),
+    val staleChoice: Boolean = false,
 ) {
-    val email get() = calendarGuestEmail(address)
-    val chat get() = route?.takeIf { email == null && it.conversationId > 0 && it.network.isNotBlank() && it.accountId.isNotBlank() }
+    val email get() = calendarGuestEmail(address).takeUnless { staleChoice }
+    val chat get() = route?.takeIf { !staleChoice && email == null && it.usable }
     val unresolved get() = email == null && chat == null
+    val availableEmails get() = (emailOptions + listOfNotNull(email)).mapNotNull(::calendarGuestEmail).distinctBy(String::lowercase)
+    val availableChats get() = (chatOptions + listOfNotNull(chat)).filter { it.usable }.distinctBy { it.destination }
 }
 
 @Serializable
@@ -121,8 +165,8 @@ internal data class CalendarAudienceResult(
     fun matchesDestinations(other: CalendarAudienceResult): Boolean =
         attendeeEmails.map(String::lowercase).toSet() == other.attendeeEmails.map(String::lowercase).toSet() &&
             hiddenCount == other.hiddenCount && incomplete == other.incomplete &&
-            rows.map { it.key to (it.email?.lowercase() to it.chat) }.toSet() ==
-            other.rows.map { it.key to (it.email?.lowercase() to it.chat) }.toSet()
+            rows.map { it.key to Triple(it.email?.lowercase(), it.chat?.destination, it.staleChoice) }.toSet() ==
+            other.rows.map { it.key to Triple(it.email?.lowercase(), it.chat?.destination, it.staleChoice) }.toSet()
 
     fun guests(existing: List<CalendarGuest>): List<CalendarGuest> = attendeeEmails.map { email ->
         val label = existing.firstOrNull { it.email.equals(email, ignoreCase = true) }?.name
@@ -143,27 +187,44 @@ internal data class CalendarAudienceDisplay(
 
 internal suspend fun Api.reviewCalendarAudience(
     request: CalendarAudienceRequest, time: CalendarAudienceTime? = null, resolveOnly: Boolean = time == null,
-): CalendarAudienceResult = client.request("calendar.audience_review", buildJsonObject {
-    put("profile_id", request.profileId)
-    put("calendar_account_id", request.calendar.accountId)
-    put("calendar_id", request.calendar.id)
-    put("person_ids", longs(request.choice.selection.personIds.sorted()))
-    put("group_ids", longs(request.choice.selection.groupIds.sorted()))
-    val manual = if (request.canInvite) (request.existing.map { it.email } + request.choice.selection.manualEmails)
-        .distinctBy(String::lowercase) else emptyList()
-    put("manual_emails", JsonArray(manual.map(::JsonPrimitive)))
-    put("excluded_keys", JsonArray(request.choice.excluded.keys.map(::JsonPrimitive)))
-    put("can_invite", request.canInvite)
-    put("edit", request.edit)
-    if (resolveOnly) put("resolve_only", true)
-    if (time != null) {
-        put("title", time.title)
-        put("start", time.start)
-        put("end", time.end)
-        put("all_day", time.allDay)
-        put("tz", time.tz)
+): CalendarAudienceResult = client.request("calendar.audience_review", calendarAudienceParams(request, time, resolveOnly))
+
+internal fun calendarAudienceParams(request: CalendarAudienceRequest, time: CalendarAudienceTime?, resolveOnly: Boolean): JsonObject =
+    buildJsonObject {
+        put("profile_id", request.profileId)
+        put("calendar_account_id", request.calendar.accountId)
+        put("calendar_id", request.calendar.id)
+        put("person_ids", longs(request.choice.selection.personIds.sorted()))
+        put("group_ids", longs(request.choice.selection.groupIds.sorted()))
+        val manual = if (request.canInvite) (request.existing.map { it.email } + request.choice.selection.manualEmails)
+            .distinctBy(String::lowercase) else emptyList()
+        put("manual_emails", JsonArray(manual.map(::JsonPrimitive)))
+        put("excluded_keys", JsonArray(request.choice.excluded.keys.map(::JsonPrimitive)))
+        if (request.choice.emailOverrides.isNotEmpty()) {
+            put("email_overrides", buildJsonObject { request.choice.emailOverrides.forEach { (key, address) -> put(key, address) } })
+        }
+        if (request.choice.chatOverrides.isNotEmpty()) {
+            put("chat_overrides", buildJsonObject {
+                request.choice.chatOverrides.forEach { (key, route) ->
+                    put(key, buildJsonObject {
+                        put("conversation_id", route.conversationId)
+                        put("network", route.network)
+                        put("account_id", route.accountId)
+                    })
+                }
+            })
+        }
+        put("can_invite", request.canInvite)
+        put("edit", request.edit)
+        if (resolveOnly) put("resolve_only", true)
+        if (time != null) {
+            put("title", time.title)
+            put("start", time.start)
+            put("end", time.end)
+            put("all_day", time.allDay)
+            put("tz", time.tz)
+        }
     }
-})
 
 internal suspend fun Api.validateCalendarAudience(profileId: String, snapshotId: String): CalendarAudienceResult =
     client.request("calendar.audience_validate", buildJsonObject {
@@ -205,60 +266,80 @@ internal fun CalendarPeoplePicker(
     onBack: () -> Unit, onAdd: (CalendarAudienceSelection) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var selection by rememberSaveable(stateSaver = jsonSaver(CalendarAudienceSelection.serializer())) { mutableStateOf(existing) }
+    var selection by rememberSaveable(profileId, stateSaver = jsonSaver(CalendarAudienceSelection.serializer())) { mutableStateOf(existing) }
+    var retainedPeople by remember(api, profileId) { mutableStateOf<List<ChatPick>>(emptyList()) }
     val term = query.trim()
-    var peopleError by remember(term) { mutableStateOf(false) }
-    var groupsError by remember(profileId) { mutableStateOf(false) }
-    val people by produceState<List<PersonSummary>?>(null, api, term, profileId) {
-        value = null
-        if (term.isNotEmpty()) delay(190)
-        value = try {
-            api.searchPeople(term, limit = 80, contacts = true, profileId = profileId, forMerge = true, newChat = true)
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            peopleError = true
-            emptyList()
+    var peopleError by remember(api, profileId, term) { mutableStateOf(false) }
+    var groupsError by remember(api, profileId) { mutableStateOf(false) }
+    val people by key(api, profileId, term) {
+        produceState<List<PersonSummary>?>(null) {
+            if (term.isNotEmpty()) delay(190)
+            value = try {
+                api.searchPeopleCandidates(term, profileId, PeopleCandidateMode.Audience, limit = 80)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                peopleError = true
+                emptyList()
+            }
         }
     }
-    val groupThreads by produceState<List<Thread>?>(null, api, profileId) {
-        value = try {
-            api.threads(HubFilter(kinds = listOf("group"), profileId = profileId))
-                .filter { it.groupId != 0L || it.conversationKind == "group" }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            groupsError = true
-            emptyList()
+    val groupThreads by key(api, profileId) {
+        produceState<List<Thread>?>(null) {
+            value = try {
+                api.threads(HubFilter(kinds = listOf("group"), profileId = profileId))
+                    .filter { it.groupId != 0L || it.conversationKind == "group" }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                groupsError = true
+                emptyList()
+            }
         }
     }
-    val groups = groupThreads.orEmpty().filter { it.title.contains(term, ignoreCase = true) }
     val typed = if (canInvite) calendarGuestEmail(term)?.takeUnless { it.equals(organizer, ignoreCase = true) } else null
-    val count = selection.personIds.size + selection.groupIds.size + selection.manualEmails.size
+    LaunchedEffect(people, selection.personIds) {
+        val current = people.orEmpty().filter { it.id in selection.personIds }.map { it.chatPick() }
+        retainedPeople = (current + retainedPeople.filter { it.id in selection.personIds }).distinctBy(ChatPick::id)
+    }
+    val selectedIds = selection.personIds.map { "p:$it" } + selection.groupIds.map { "c:$it" } +
+        selection.manualEmails.map { "email:${it.lowercase()}" }
+    fun groupPick(group: Thread): ChatPick? {
+        val id = group.groupId.takeIf { it > 0 } ?: group.conversationId
+        return if (id <= 0) null else ChatPick(id, group.title.ifBlank { "Unnamed group" }, group = true,
+            avatar = group.avatar, networks = group.networks)
+    }
+    val groups = remember(groupThreads, term) { matchingGroupTitles(groupThreads.orEmpty(), term) }.mapNotNull(::groupPick)
+    val emailPicks = selection.manualEmails.map { ChatPick(0, it, email = it) }
+    val matches = listOfNotNull(typed?.let { ChatPick(0, it, email = it) }) + people.orEmpty().map { it.chatPick() } + groups
+    val retained = retainedPeople + groupThreads.orEmpty().mapNotNull(::groupPick) + emailPicks +
+        selection.personIds.map { ChatPick(it, "Selected contact") } +
+        selection.groupIds.map { ChatPick(it, "Selected group", group = true) }
+    val rows = retainedSearchRows(matches, selectedIds, retained.distinctBy(ChatPick::threadId), ChatPick::threadId)
     PlatformBackHandler(enabled = LocalScreenActive.current, onBack = onBack)
     NewChatFrame(title = "Add people", onBack = onBack, action = "Add", actionEnabled = selection != existing,
         onAction = { onAdd(selection) }) {
-        OutlinedTextField(query, { query = it }, placeholder = { Text(if (canInvite) "Search people, groups, or email" else "Search people or groups") },
-            singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
-        if (count > 0) PickerReason("$count selected")
+        SharedSearchField(query, { query = it }, if (canInvite) "Search people, groups, or email" else "Search people or groups",
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        if (selectedIds.isNotEmpty()) PickerReason("${selectedIds.size} selected")
         LazyColumn(Modifier.fillMaxSize().padding(bottom = 72.dp)) {
-            if (typed != null) item("typed") {
-                val checked = selection.manualEmails.any { it.equals(typed, ignoreCase = true) }
-                ChatPickRow(api, typed, "", emptyList(), checked, {
-                    selection = selection.copy(manualEmails = if (checked) selection.manualEmails.filterNot { it.equals(typed, ignoreCase = true) }
-                        else selection.manualEmails + typed)
-                }, description = "Email address")
-            }
-            items(people.orEmpty(), key = { "person/${it.id}" }) { person ->
-                val checked = person.id in selection.personIds
-                NewGroupContactRow(person, api, checked) {
-                    selection = selection.copy(personIds = if (checked) selection.personIds - person.id else selection.personIds + person.id)
-                }
-            }
-            items(groups, key = { "group/${it.id}" }) { group ->
-                val id = group.groupId.takeIf { it > 0 } ?: group.conversationId
-                val checked = id in selection.groupIds
-                ChatPickRow(api, group.title.ifBlank { "Unnamed group" }, group.avatar, group.networks, checked, {
-                    selection = selection.copy(groupIds = if (checked) selection.groupIds - id else selection.groupIds + id)
-                }, description = "Group")
+            items(rows, key = ChatPick::threadId) { row ->
+                val checked = row.threadId in selectedIds
+                ChatPickRow(api, row.title, row.avatar, row.networks, checked, {
+                    selection = when {
+                        row.email.isNotBlank() -> selection.copy(
+                            manualEmails = if (checked) selection.manualEmails.filterNot { it.equals(row.email, ignoreCase = true) }
+                                else selection.manualEmails + row.email,
+                        )
+                        row.group -> selection.copy(groupIds = if (checked) selection.groupIds - row.id else selection.groupIds + row.id)
+                        else -> {
+                            retainedPeople = if (checked) retainedPeople.filterNot { it.id == row.id } else retainedPeople + row
+                            selection.copy(personIds = if (checked) selection.personIds - row.id else selection.personIds + row.id)
+                        }
+                    }
+                }, description = when {
+                    row.email.isNotBlank() -> "Email address"
+                    row.group -> "Group"
+                    else -> null
+                })
             }
             if (people == null || groupThreads == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (peopleError || groupsError) item { PickerReason("Some local contacts or groups could not be loaded.", error = true) }
@@ -269,15 +350,19 @@ internal fun CalendarPeoplePicker(
     }
 }
 
+internal fun calendarAudienceRouteLabel(accounts: List<Account>, route: CalendarAudienceRoute): String {
+    val network = networkLabel(route.network)
+    val account = route.accountLabel.ifBlank { accountLabel(accounts, route.accountId).orEmpty() }
+    return listOf(network, account, route.label).filter(String::isNotBlank).distinct().joinToString(" · ")
+}
+
 @Composable
-internal fun CalendarAudienceLine(api: Api, row: CalendarAudienceRow, onRemove: (() -> Unit)?, onEmail: (() -> Unit)?) {
+internal fun CalendarAudienceLine(api: Api, row: CalendarAudienceRow, onRemove: (() -> Unit)?, onDestination: (() -> Unit)?) {
     val accounts = LocalAccounts.current
     val name = row.name.ifBlank { row.email ?: "Guest" }
-    val detail = row.email?.let { "Calendar · $it" } ?: row.chat?.let {
-        listOf(networkWithAccount(accounts, it.network, it.accountId), it.label).filter { text -> text.isNotBlank() }
-            .distinct().joinToString(" · ")
-    }
-        ?: row.reason.ifBlank { "No eligible email or chat" }
+    val detail = row.email?.let { "Calendar · $it" } ?: row.chat?.let { chosen ->
+        calendarAudienceRouteLabel(accounts, row.chatOptions.firstOrNull { it.destination == chosen.destination } ?: chosen)
+    } ?: row.reason.ifBlank { if (row.staleChoice) "Choose the destination again." else "No eligible email or chat" }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Avatar(name, "", row.avatar, api, size = 36)
@@ -286,7 +371,8 @@ internal fun CalendarAudienceLine(api: Api, row: CalendarAudienceRow, onRemove: 
             Text(detail, style = MaterialTheme.typography.bodySmall,
                 color = if (row.unresolved) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (onEmail != null) TextButton(onClick = onEmail) { Text("Email") }
+        if (onDestination != null) TextButton(onClick = onDestination,
+            modifier = Modifier.semantics { contentDescription = "Change destination for $name" }) { Text("Change") }
         if (onRemove != null) IconButton(onClick = onRemove) {
             Icon(Glyphs.Close, contentDescription = "Remove $name", modifier = Modifier.size(18.dp))
         }
@@ -294,11 +380,67 @@ internal fun CalendarAudienceLine(api: Api, row: CalendarAudienceRow, onRemove: 
 }
 
 @Composable
-internal fun CalendarAudienceEmail(row: CalendarAudienceRow, organizer: String, onAddress: (String) -> Unit, onDismiss: () -> Unit) {
-    var typed by rememberSaveable(row.key) { mutableStateOf(row.email.orEmpty()) }
-    val address = calendarGuestEmail(typed)?.takeUnless { it.equals(organizer, ignoreCase = true) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(row.name.ifBlank { "Guest email" }) },
-        text = { OutlinedTextField(typed, { typed = it }, label = { Text("Email address") }, singleLine = true) },
-        confirmButton = { TextButton(enabled = address != null, onClick = { address?.let(onAddress) }) { Text("Use email") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+internal fun CalendarAudienceDestinationPicker(
+    row: CalendarAudienceRow,
+    organizer: String,
+    canInvite: Boolean,
+    canSendNotices: Boolean,
+    hasOverride: Boolean,
+    onKnownEmail: (String) -> Unit,
+    onChat: (CalendarAudienceChatDestination) -> Unit,
+    onManualEmail: (String) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val accounts = LocalAccounts.current
+    var enteringEmail by rememberSaveable(row.key) { mutableStateOf(false) }
+    var typed by rememberSaveable(row.key) { mutableStateOf("") }
+    val email = calendarGuestEmail(typed)?.takeUnless { it.equals(organizer, ignoreCase = true) }
+    val emailOptions = row.availableEmails.filterNot { it.equals(organizer, ignoreCase = true) }.takeIf { canInvite }.orEmpty()
+    val chatOptions = row.availableChats.takeIf { canSendNotices }.orEmpty()
+
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(row.name.ifBlank { "Guest destination" }) }, text = {
+        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (row.staleChoice) {
+                Text(row.reason.ifBlank { "This destination is no longer available. Choose another." },
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (emailOptions.isNotEmpty()) {
+                Text("Calendar invitation", style = MaterialTheme.typography.labelLarge)
+                for (address in emailOptions) {
+                    CalendarDestinationOption(address, selected = address.equals(row.email, ignoreCase = true)) {
+                        onKnownEmail(address)
+                    }
+                }
+            }
+            if (chatOptions.isNotEmpty()) {
+                Text("Chat notice", style = MaterialTheme.typography.labelLarge)
+                for (route in chatOptions) {
+                    CalendarDestinationOption(calendarAudienceRouteLabel(accounts, route), selected = row.chat?.destination == route.destination) {
+                        onChat(route.destination)
+                    }
+                }
+            }
+            if (canInvite) {
+                if (enteringEmail) {
+                    OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth(), label = { Text("Email address") }, singleLine = true)
+                } else {
+                    TextButton(onClick = { enteringEmail = true }) { Text("Enter another email") }
+                }
+            }
+            if (hasOverride) TextButton(onClick = onReset) { Text("Use default") }
+        }
+    }, confirmButton = {
+        if (enteringEmail && canInvite) TextButton(enabled = email != null, onClick = { email?.let(onManualEmail) }) { Text("Use email") }
+    }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+@Composable
+private fun CalendarDestinationOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RadioButton(selected, onClick = null)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
 }

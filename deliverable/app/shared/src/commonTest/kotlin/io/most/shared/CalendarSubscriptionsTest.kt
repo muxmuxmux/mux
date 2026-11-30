@@ -24,6 +24,28 @@ class CalendarSubscriptionsTest {
     }
 
     @Test
+    fun visibleMacCalendarUsesNativeReadWithItsOpaqueId() = runTest {
+        val mac = MostJson.decodeFromString<WorkspaceCalendar>(
+            """{"id":"mac-Y2FsZW5kYXI","account_id":"maccalendar:eventkit/source-fixture","name":"Work","shown":true}""",
+        )
+        val hidden = mac.copy(id = "mac-other", shown = false)
+        val invalidPhone = phone.copy(id = "mac-foreign", writable = false)
+        val blankMac = mac.copy(id = "")
+        val workspace = CalendarWorkspace(listOf(mac, hidden, invalidPhone, blankMac, feed))
+        val permitted = workspace.forCalendarAccess(true)
+        assertEquals(CalendarSourceIds(setOf(mac.id), setOf(feed.id)), permitted.calendarSourceIds())
+        assertTrue(permitted.writable.isEmpty())
+        assertEquals(CalendarSourceIds(emptySet(), setOf(feed.id)), workspace.forCalendarAccess(false).calendarSourceIds())
+
+        val event = CalendarOccurrence("fixture-event", mac.id, 1000L, 2000L, title = "Planning")
+        val result = readCalendarSources(permitted.calendarSourceIds(),
+            phone = { ids -> assertEquals(setOf(mac.id), ids); listOf(event, event.copy(calendarId = hidden.id)) },
+            subscriptions = { ids -> assertEquals(setOf(feed.id), ids); emptyList() })
+        assertEquals(listOf(event), result.events)
+        assertFalse(result.failed)
+    }
+
+    @Test
     fun eventReadsStayScopedAndAFeedFailureKeepsNativeResults() = runTest {
         val native = CalendarOccurrence("event", phone.id, 500L, 600L, title = "Planning")
         val linked = CalendarOccurrence("event", feed.id, 500L, 600L, title = "Workshop")

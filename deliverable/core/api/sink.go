@@ -19,6 +19,10 @@ func (s *sink) CalendarInvitesChanged() {
 	s.core().publish(map[string]any{"type": "calendar.invites_changed"})
 }
 
+func (s *sink) AuthenticatedMailArrived(domain string) {
+	s.core().queueSenderFavicon(domain)
+}
+
 func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	c := s.core()
 	if it.Kind == "call" || it.FromMe && (it.Kind == "message" || it.Kind == "email") {
@@ -67,7 +71,8 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	// Profiles decide how a message that notifies is delivered (chat-networks.md "Profiles and
 	// notifications"): loud, silent, held for a summary, or not at all.
 	if evt["notify"] == true && !it.FromMe {
-		fields, deliver := c.deliveryFields(ctx, conv.ID, it.Kind == "call")
+		decision, membership, deliveryErr := c.deliveryOf(ctx, conv, time.Now(), it.Kind == "call")
+		fields, deliver := c.deliveryFieldsOf(decision, membership, deliveryErr)
 		for k, v := range fields {
 			evt[k] = v
 		}
@@ -79,7 +84,7 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		if allowed && blast != nil && fields["delivery"] == "held" {
 			_ = c.Store.RecordHeldBlastNotice(ctx, it.ID, blast.GroupID)
 		}
-		if blast == nil && (deliver || fields["delivery"] == "held") {
+		if blast == nil && (deliver || fields["delivery"] == "held") && it.Kind != store.KindReactionActivity {
 			if code := c.detectOTP(ctx, it, conv, time.Now()); code != nil {
 				evt["otp"] = code
 			}
@@ -87,6 +92,15 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// The notification's reply suggestions, computed only now (suggested-replies.md).
 		if allowed && blast == nil && deliver && it.Kind == "message" {
 			c.notificationReplies(ctx, conv, evt)
+		}
+		if allowed && deliver && it.Kind == store.KindReactionActivity {
+			evt["system_replies"] = c.replySettings(ctx).System
+			evt["reply_note"] = c.replyNote(conv)
+		}
+		if allowed && deliver && blast == nil && deliveryErr == nil && membership != nil && decision.ProfileID != "" &&
+			membership.In(conv, decision.ProfileID) &&
+			it.AccountID == conv.AccountID && (it.Kind == "message" || it.Kind == "email" || it.Kind == "github" || it.Kind == store.KindReactionActivity) {
+			c.projectNotificationConversationAvatar(ctx, conv)
 		}
 	}
 	// Each message the user sends updates the reply bank once (suggested-replies.md).
@@ -106,7 +120,11 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	// The sender's picture, for the notification (apps.md): the person's, which honours a chosen
 	// photo (people.md "Person name and picture"), else the identity's.
 	if it.SenderIdentityID != nil && !it.FromMe {
-		if avatar, err := c.Store.PersonAvatarOfIdentity(ctx, *it.SenderIdentityID); err == nil && avatar != "" {
+		got := c.Store.PersonAvatarOfIdentity
+		if it.Kind == "email" {
+			got = c.Store.EmailSenderAvatarOfIdentity
+		}
+		if avatar, err := got(ctx, *it.SenderIdentityID); err == nil && avatar != "" {
 			evt["sender_avatar"] = avatar
 		} else if ident, err := c.Store.GetIdentity(ctx, *it.SenderIdentityID); err == nil && ident != nil && ident.Avatar != "" {
 			evt["sender_avatar"] = ident.Avatar
@@ -130,8 +148,25 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		c.gphotosKickAuto()
 	}
 	// A new sender may join an email thread's mosaic (views.md "Hub rows").
-	if !it.FromMe && it.Kind == "email" {
-		c.kickEmailMosaics()
+	if it.Kind == "email" {
+		c.queueFaviconArrival("", it.ID)
+		if !it.FromMe {
+			c.kickEmailMosaics()
+		}
+	}
+}
+
+func (c *Core) projectNotificationConversationAvatar(ctx context.Context, conv *store.Conversation) {
+	if conv.Kind == "email_thread" && conv.Avatar != "" {
+		// A cached email mosaic can contain pictures from the global person projection.
+		var cached mosaicState
+		_, err := c.reads.SourceStateJSON(ctx, mosaicAccount, emailMosaicKey(conv.ID), &cached)
+		if err != nil || cached.Avatar == conv.Avatar {
+			conv.Avatar = ""
+		}
+	}
+	if picture, members, err := c.reads.NotificationConversationAvatar(ctx, conv); err == nil {
+		conv.Avatar, conv.AvatarMembers = picture, members
 	}
 }
 
@@ -161,6 +196,10 @@ func (s *sink) ConversationChanged(ctx context.Context, conversationID int64) {
 		return
 	}
 	c.publish(map[string]any{"type": "conversation.changed", "conversation": conv})
+}
+
+func (s *sink) GroupSeenChanged(_ context.Context, conversationID int64) {
+	s.core().publish(map[string]any{"type": "group.seen_changed", "conversation_id": conversationID})
 }
 
 // Typing passes a contact's typing notification to the UI; it is never stored.

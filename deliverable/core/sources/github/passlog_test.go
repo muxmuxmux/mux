@@ -19,58 +19,6 @@ func (pf *peopleFixture) logged() *bytes.Buffer {
 	return &buf
 }
 
-// TestContributorsStillComputing (github.md "Pass log"): GitHub's 202 while it computes a
-// repository's contributors is neither an error nor "no contributors": the repository is asked again
-// at the end of the pass, and its people arrive then.
-func TestContributorsStillComputing(t *testing.T) {
-	ctx := context.Background()
-	pf := newPeopleFixture(t)
-	pf.gh.People.Repos["example-org/api"].Computing = 1
-	pf.gh.People.Repos["alice/dotfiles"].Empty = true
-	if err := pf.acc.PeoplePass(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got := pf.relationOf(t, "bob"); got != RelCollaborator {
-		t.Fatalf("bob after the retry = %q", got)
-	}
-	p := pf.acc.loadPass(ctx)
-	if p.Last == nil || len(p.Retry) != 0 || p.RetryAt != 0 {
-		t.Fatalf("pass = %+v", p)
-	}
-	var contrib, retry StepStat
-	for _, s := range p.Last.Steps {
-		switch s.Step {
-		case "contributors":
-			contrib = s
-		case "retry":
-			retry = s
-		}
-	}
-	if contrib.Skips[SkipComputing] != 1 || contrib.Skips[SkipEmpty] != 1 || contrib.Skips[SkipBig] != 1 {
-		t.Fatalf("contributors = %+v", contrib)
-	}
-	if retry.In != 1 || retry.Out != 1 || retry.Requests != 1 || retry.Skips[SkipBot] != 1 {
-		t.Fatalf("retry = %+v", retry)
-	}
-
-	// Still computing at the retry: the stored people stand, and a short pass is due later.
-	pf2 := newPeopleFixture(t)
-	pf2.gh.People.Repos["example-org/api"].Computing = 5
-	if err := pf2.acc.PeoplePass(ctx); err != nil {
-		t.Fatal(err)
-	}
-	p2 := pf2.acc.loadPass(ctx)
-	if p2.RetryAt == 0 || pf2.acc.PeopleDue(ctx).After(pf2.now.Add(20*time.Minute)) {
-		t.Fatalf("no early retry: %+v due %v", p2, pf2.acc.PeopleDue(ctx))
-	}
-	if d, _ := pf2.acc.loadRepo(ctx, "example-org/api"); d.Contributors != 0 || len(d.ETags) != 0 {
-		t.Fatalf("a 202 was stored as data: %+v", d)
-	}
-	if pf2.relationOf(t, "bob") != RelCollaborator {
-		t.Fatal("bob still comes in through his pull requests and reviews")
-	}
-}
-
 // TestPassSummariesAndPrivacy (github.md "Pass log"): the pass logs its trigger, plan, budget,
 // steps with counts and skips, and totals, and the settings get the same in words; nothing logged
 // names a login, a repository or an organization.
@@ -82,9 +30,9 @@ func TestPassSummariesAndPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := buf.String()
-	for _, want := range []string{`"trigger":"first_time"`, `"steps":"repos,contributors,reviews,orgs,identities,profiles,matching,retry"`,
-		`"core_per_hour":500`, `"graphql_per_hour":500`, `"message":"GitHub people pass step started"`, `"skip_fork":2`,
-		`"skip_too_many_contributors":1`, `"message":"GitHub people pass finished"`, `"new":4`} {
+	for _, want := range []string{`"trigger":"first_time"`, `"steps":"identities,profiles"`,
+		`"core_per_hour":500`, `"graphql_per_hour":500`, `"message":"GitHub people pass step started"`,
+		`"message":"GitHub people pass finished"`, `"people":4`} {
 		if !strings.Contains(log, want) {
 			t.Errorf("log lacks %s", want)
 		}
@@ -98,10 +46,10 @@ func TestPassSummariesAndPrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Last) != 9 || !strings.HasPrefix(v.Last[0], "First pass: ") || !strings.Contains(v.Last[0], "4 people (4 new, 0 updated)") {
+	if len(v.Last) != 3 || !strings.HasPrefix(v.Last[0], "First pass: ") || !strings.Contains(v.Last[0], "4 people") {
 		t.Fatalf("last = %q", v.Last)
 	}
-	if !strings.HasPrefix(v.Last[1], "repos: 5 in, 3 out") || !strings.Contains(v.Last[1], "skipped 2 fork") {
+	if !strings.HasPrefix(v.Last[1], "identities: 4 in, 4 out") {
 		t.Fatalf("repos line = %q", v.Last[1])
 	}
 	// Sync now: queued, then a running pass that is asked again says so.
@@ -111,7 +59,7 @@ func TestPassSummariesAndPrivacy(t *testing.T) {
 		t.Fatalf("queued: %s", buf.String())
 	}
 	_ = pf.acc.PeoplePass(ctx)
-	if p := pf.acc.loadPass(ctx); p.Last.Trigger != TriggerManual || p.Last.NotModified == 0 {
+	if p := pf.acc.loadPass(ctx); p.Last.Trigger != TriggerManual || p.Last.Requests != 0 {
 		t.Fatalf("second pass = %+v", p.Last)
 	}
 }
@@ -153,7 +101,7 @@ func TestStepLines(t *testing.T) {
 func TestWaitShowsInTheView(t *testing.T) {
 	ctx := context.Background()
 	pf := newPeopleFixture(t)
-	pf.gh.People.Limit = 120 // 12 an hour
+	pf.acc.pacer.Observe(ResourceGraphQL, 120, 1, pf.now.Add(time.Hour))
 	if err := pf.acc.PeoplePass(ctx); err != errPaused {
 		t.Fatalf("pass = %v", err)
 	}

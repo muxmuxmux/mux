@@ -1,6 +1,9 @@
 package io.most.shared
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -47,6 +50,78 @@ class ConnectionStrengthTest {
         // Kept within bounds however high the factor.
         assertEquals(MinRest, springRest(1f, 3f)); assertEquals(MaxRest, springRest(0f, 3f))
         assertEquals(MaxStiffness, springStiffness(1f, 3f))
+    }
+
+    @Test
+    fun multiplierScalesRankBeforeTheSpringIsBounded() {
+        val connection = 0.2f
+        assertEquals(springRest(0.5f, connection), springRest(0.5f, connection, 1f))
+        assertEquals(springStiffness(0.5f, connection), springStiffness(0.5f, connection, 1f))
+        assertEquals(springRest(1f, connection), springRest(0.5f, connection, 2f))
+        assertEquals(springStiffness(1f, connection), springStiffness(0.5f, connection, 2f))
+        assertTrue(springRest(1f, connection, 2f) < springRest(1f, connection))
+        assertTrue(springStiffness(1f, connection, 2f) > springStiffness(1f, connection))
+        assertEquals(springRest(0f, connection, 0f), springRest(1f, connection, 0f))
+        assertEquals(BaseStiffness, springStiffness(1f, connection, 0f))
+        assertEquals(MinRest, springRest(1f, 3f, 3f))
+        assertEquals(MaxStiffness, springStiffness(1f, 3f, 3f))
+    }
+
+    @Test
+    fun multiplierReachesTheExistingSimulation() {
+        val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"), ForceNode(3, "C"))
+        val links = listOf(ForceLink(1, 2, 0.5f), ForceLink(1, 3, 4f))
+        val auto = ForceParams.forNetwork(nodes.size)
+        val original = ForceSim(nodes, links, params = auto)
+        val adjusted = ForceSim(nodes, links, params = auto)
+        assertTrue(adjusted.applyParams(auto.copy(linkStrengthMultiplier = 2f)))
+        original.tick()
+        adjusted.tick()
+        assertTrue(!original.x.contentEquals(adjusted.x) || !original.y.contentEquals(adjusted.y))
+        assertTrue(original.linkS.contentEquals(adjusted.linkS))
+        assertTrue(original.linkW.contentEquals(adjusted.linkW))
+        assertTrue(original.linkA.contentEquals(adjusted.linkA))
+        assertTrue(original.linkB.contentEquals(adjusted.linkB))
+    }
+
+    @Test
+    fun multiplierPersistsAndResetsIndependently() {
+        val auto = ForceParams.forNetwork(100)
+        val legacy = ForceOverrides.decode("strength=0.8;spacing=1.5")
+        assertEquals(5f, legacy.applyTo(auto).linkStrengthMultiplier)
+        val changed = legacy.with(ForceKnob.LinkStrength, 6.5f)
+        assertEquals("6.5×", ForceKnob.LinkStrength.format(changed.applyTo(auto).linkStrengthMultiplier))
+        assertEquals(changed, ForceOverrides.decode(changed.encode()))
+        assertEquals(0.8f, changed.applyTo(auto).connection)
+        assertEquals(1.5f, changed.effectiveSpacing)
+        assertEquals(3f, ForceOverrides.decode("link_multiplier=3.0").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(10f, ForceOverrides.decode("link_multiplier=12.0").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(0f, ForceOverrides.decode("link_multiplier=-1.0").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(5f, ForceOverrides.decode("link_multiplier=NaN").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(auto, ForceOverrides().applyTo(auto))
+    }
+
+    @Test
+    fun weakLinksKeepContrastInLightAndDarkThemes() {
+        fun contrast(line: Color, surface: Color): Float {
+            val rendered = line.compositeOver(surface).luminance()
+            val background = surface.luminance()
+            return (maxOf(rendered, background) + 0.05f) / (minOf(rendered, background) + 0.05f)
+        }
+
+        for (dark in listOf(false, true)) {
+            val theme = mostColorScheme(dark)
+            val weak = graphLinkColour(theme.onSurface, userLink = false, sameCircle = false, emphasis = 0f)
+            val strong = graphLinkColour(theme.onSurface, userLink = false, sameCircle = false, emphasis = 1f)
+            assertTrue(contrast(weak, theme.surface) > 1.2f)
+            assertTrue(contrast(strong, theme.surface) > contrast(weak, theme.surface))
+            val you = graphLinkColour(theme.onSurface, userLink = true, sameCircle = false, emphasis = 0f)
+            assertTrue(contrast(you, theme.surface) > 1.1f)
+            for (group in 0L..9L) {
+                val weakCircle = graphLinkColour(forceGroupColour(group), userLink = false, sameCircle = true, emphasis = 0f)
+                assertTrue(contrast(weakCircle, theme.surface) > 1.2f, "circle $group dark $dark")
+            }
+        }
     }
 
     @Test

@@ -112,7 +112,7 @@ func (c *Core) avatarSuggestionLoop() {
 				return
 			case <-timer.C:
 			}
-			changed, pending := index.Work(c.ctx, 32, 250*time.Millisecond)
+			changed, pending := index.Work(c.ctx, 128, 250*time.Millisecond)
 			if changed && c.people.RefreshSuggestions(c.ctx) == nil {
 				c.publishPeopleSuggestions(c.discoveryHidden(c.ctx))
 			}

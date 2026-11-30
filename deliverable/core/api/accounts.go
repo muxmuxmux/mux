@@ -87,9 +87,11 @@ func (c *Core) accountViewIn(ctx context.Context, from *store.Store, a *store.Ac
 		}
 	}
 	switch {
+	case a.Network == macPhotosNetwork:
+		v.CanRemove = c.cfg.MacHost && a.ID == macPhotosAccount && a.Kind == "photos" && a.BridgeID == ""
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
-	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network || a.Network == androidsms.Network || a.Network == steamNetwork:
+	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network || a.Network == androidsms.Network || a.Network == steamNetwork || a.Network == "imessage":
 		v.CanRemove = true
 	}
 	return v
@@ -103,6 +105,9 @@ func (c *Core) listAccountViews(ctx context.Context) ([]*AccountView, error) {
 	}
 	out := make([]*AccountView, 0, len(accounts))
 	for _, a := range accounts {
+		if a.Network == macPhotosNetwork && !c.cfg.MacHost {
+			continue
+		}
 		out = append(out, c.accountViewIn(ctx, c.reads, a))
 	}
 	c.attend(ctx, c.reads, out, true)
@@ -198,6 +203,10 @@ func (c *Core) removeAccount(id string) error {
 	}
 	log := c.log.With().Str("network", acc.Network).Str("account", id).Logger()
 	switch {
+	case acc.Network == macPhotosNetwork:
+		if !c.cfg.MacHost || id != macPhotosAccount || acc.Kind != "photos" || acc.BridgeID != "" {
+			return errors.New("this account cannot be removed here")
+		}
 	case acc.BridgeID != "":
 		login, err := c.bridgeLogin(acc)
 		if err != nil {
@@ -233,6 +242,9 @@ func (c *Core) removeAccount(id string) error {
 		if err := c.secrets.Delete(steamSecretKey(id)); err != nil {
 			return err
 		}
+	case acc.Network == "imessage":
+		c.macMessagesMu.Lock()
+		defer c.macMessagesMu.Unlock()
 	case acc.Network == androidsms.Network:
 		c.smsMu.Lock()
 		defer c.smsMu.Unlock()
@@ -255,6 +267,10 @@ func (c *Core) removeAccount(id string) error {
 	_ = c.Store.SetMeta(c.ctx, accountPrefsKey(id), "")
 	c.keeper.forget(id)
 	log.Info().Msg("Removed account from this device (no remote logout)")
+	if acc.Network == steamNetwork {
+		c.steamPresence.Delete(id)
+		c.steamRosterDirty.Store(true)
+	}
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "account.removed", "account_id": id})
 	c.publish(map[string]any{"type": "hub.changed"})

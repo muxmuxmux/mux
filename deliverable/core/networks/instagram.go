@@ -49,5 +49,11 @@ func newInstagram(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}
-	return connector, nil
+	return &instagramConnector{IGConnector: connector}, nil
+}
+
+type instagramConnector struct{ *igconnector.IGConnector }
+
+func (c *instagramConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
+	return explicitReadCapabilities(c.IGConnector.GetCapabilities())
 }

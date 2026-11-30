@@ -53,7 +53,10 @@ fun letterAvatarColours(dark: Boolean): Pair<Int, Int> = mostColorScheme(dark).l
 }
 
 /** One new email as its notification shows it (email.md "Notifications"). */
-data class EmailNotificationLine(val sender: String, val subject: String, val body: String)
+data class EmailNotificationLine(val sender: String, val subject: String, val body: String) {
+    fun messageText(showBody: Boolean): String =
+        if (showBody && body.isNotBlank()) "$subject\n$body" else subject
+}
 
 /** The longest body an email notification shows. */
 const val EmailNotificationBodyMax = 600
@@ -92,7 +95,7 @@ fun emailNotificationBody(text: String, max: Int = EmailNotificationBodyMax): St
 
 /**
  * The text of an email thread's notification: [title] and [text] collapsed; expanded, one email
- * shows [subject] in bold and then [body], several show [lines]. [status] is the user's reply sent
+ * shows [subject] and then [body], several show [lines]. [status] is the user's reply sent
  * from the notification, or why it failed.
  */
 data class EmailNotificationText(

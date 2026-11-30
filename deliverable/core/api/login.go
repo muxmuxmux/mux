@@ -117,6 +117,13 @@ func (s *loginSession) settled() (*LoginStepResponse, error, bool) {
 }
 
 func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) {
+	if c.cfg.MacHost {
+		var err error
+		flowID, err = macLoginFlow(networkID, flowID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if proc, ok, err := c.nativeLogin(networkID, flowID); ok {
 		if err != nil {
 			return nil, err

@@ -91,14 +91,16 @@ class ChannelRailTest {
     }
 
     @Test
-    fun draftsSnoozedArchivedMutedAndRequestsAreFiltersTheRestAreDestinations() {
+    fun railViewsThatSelectHubContentHaveChannels() {
         assertEquals(DraftsChannel, RailView.Drafts.channel())
         assertEquals(SnoozedChannel, RailView.Snoozed.channel())
         assertEquals(ArchivedChannel, RailView.Archived.channel())
         assertEquals(MutedChannel, RailView.Muted.channel())
         assertEquals(RequestsChannel, RailView.Requests.channel())
-        // Send later lists scheduled messages, not threads, so it stays a page; Map too.
-        for (v in listOf(RailView.Inbox, RailView.Map, RailView.SendLater)) {
+        assertEquals(ScheduledChannel, RailView.SendLater.channel())
+        assertTrue(ScheduledChannel.scheduled)
+        assertNull(railSearchFilter(ScheduledChannel))
+        for (v in listOf(RailView.Inbox, RailView.Map)) {
             assertNull(v.channel(), v.name)
         }
         assertTrue(MutedChannel.apply(HubFilter()).mutedOnly)
@@ -224,8 +226,20 @@ class ChannelRailTest {
         assertEquals("99", railCountText(99))
         assertEquals("99+", railCountText(100))
         assertEquals("99+", railCountText(12_345))
-        // A 40 dp tile with the one gap on each side.
-        assertEquals(RailGap * 2 + 40.dp, RailWidth)
+        // A 48 dp tile with one gap on each side.
+        assertEquals(RailGap * 2 + 48.dp, RailWidth)
+    }
+
+    @Test
+    fun providerArtworkFitsTheSameSizeAsNavigationGlyphs() {
+        val regular = railGlyphSize().dp
+        val compact = railGlyphSize(small = true).dp
+        assertEquals(25.dp, regular)
+        assertEquals(20.dp, compact)
+        assertEquals(regular, networkTileMarkSize(48.dp, 1f, regular))
+        assertEquals(compact, networkTileMarkSize(40.dp, 0.75f, compact))
+        assertEquals(16.dp, networkTileMarkSize(40.dp, 0.4f, compact))
+        assertEquals(36.dp, networkTileMarkSize(48.dp, 0.75f, null))
     }
 
     @Test

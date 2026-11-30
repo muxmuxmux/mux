@@ -72,7 +72,7 @@ fun CallHistoryPrompt(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         if (access == CallHistoryAccess.Restricted) {
             Text(
-                "Android blocked call history access for most, because it was not installed from a store. To allow it:\n" +
+                "Android blocked call history access for mux, because it was not installed from a store. To allow it:\n" +
                     "1. Tap Open app settings.\n" +
                     "2. Tap ⋮ at the top right, then Allow restricted settings, and confirm.\n" +
                     "3. Tap Permissions → Call logs → Allow.\n" +

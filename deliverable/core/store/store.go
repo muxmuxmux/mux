@@ -157,9 +157,15 @@ func (s *Store) upgradeTo(ctx context.Context, target int) error {
 				migration = ""
 			}
 		}
+		if v+1 == providerFactRevisionVersion {
+			if err = ensureProviderFactRevision(ctx, tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("upgrade provider field evidence: %w", err)
+			}
+		}
 		if _, err = tx.ExecContext(ctx, fill.Replace(migration)); err != nil {
 			_ = tx.Rollback()
-			return fmt.Errorf("upgrade most schema to v%d: %w", v+1, err)
+			return fmt.Errorf("upgrade mux schema to v%d: %w", v+1, err)
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE most_version SET version = ?`, v+1); err != nil {
 			_ = tx.Rollback()
@@ -305,6 +311,14 @@ func (s *Store) SetIdentityName(ctx context.Context, id int64, name string) erro
 
 func (s *Store) SetIdentityAvatar(ctx context.Context, id int64, avatar string) error {
 	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET avatar = ? WHERE id = ? AND avatar <> ?`, avatar, id, avatar)
+}
+
+// RestoreIdentityAvatar reprojects a cached bridge photo without overwriting a concurrent update.
+func (s *Store) RestoreIdentityAvatar(ctx context.Context, id int64, previous, avatar string) error {
+	if previous == avatar {
+		return nil
+	}
+	return s.execIdentityChange(ctx, id, `UPDATE most_identity SET avatar=? WHERE id=? AND avatar=?`, avatar, id, previous)
 }
 
 func (s *Store) AddIdentityKey(ctx context.Context, identityID int64, typ, value string) error {
@@ -480,8 +494,9 @@ type Conversation struct {
 	Request bool `json:"request,omitempty"`
 	// PreviewCall describes the preview item when it is a call (views.md "Hub list").
 	PreviewCall *CallPreview `json:"preview_call,omitempty"`
-	// AvatarMembers is the scoped participant picture for an email channel header.
-	AvatarMembers []AvatarMember `json:"avatar_members,omitempty"`
+	// AvatarMembers is the scoped participant picture for a channel header or notification.
+	AvatarMembers         []AvatarMember `json:"avatar_members,omitempty"`
+	messengerTitleMissing bool
 }
 
 // CallPreview is a call item's direction, state, type and duration, for a hub row's preview line.
@@ -628,9 +643,8 @@ func (s *Store) SetConversationUnread(ctx context.Context, id int64, unread bool
 	return err
 }
 
-// conversationSelect yields hub rows. A conversation without a title (a DM whose name bridgev2 did not
-// set) falls back to its participants' names, and a DM without a picture to its contact's picture; the
-// preview is the latest timeline item.
+// conversationSelect yields the legacy participant title and the saved source title. A DM without a
+// picture falls back to its contact's picture, and the preview is the latest timeline item.
 const conversationSelect = `
 	SELECT c.id, c.account_id, COALESCE(a.network, ''), c.native_id, c.kind,
 		CASE WHEN c.title <> '' THEN c.title ELSE COALESCE((
@@ -644,7 +658,13 @@ const conversationSelect = `
 			JOIN most_identity i ON i.id = ci.identity_id
 			WHERE ci.conversation_id = c.id AND i.avatar <> '' LIMIT 1), '') END,
 		c.last_activity_ts, c.unread_count, c.muted, c.archived, c.pinned, c.thread_kind, c.thread_person_id, c.thread_group_id,
-		COALESCE(p.summary, ''), COALESCE(p.from_me, 0), COALESCE(pi.display_name, ''),
+		CASE WHEN p.kind = '` + KindReactionActivity + `' THEN
+			COALESCE(NULLIF(TRIM(pi.display_name), ''), 'Someone') || ' ' ||
+				COALESCE(CASE WHEN json_valid(p.payload) THEN
+					json_extract(p.payload, '$."` + reactionLineField + `"') END, 'reacted to your message')
+			ELSE COALESCE(p.summary, '') END,
+		COALESCE(p.from_me, 0), CASE WHEN p.kind = '` + KindReactionActivity + `' THEN ''
+			ELSE COALESCE(pi.display_name, '') END,
 		CASE WHEN c.account_id LIKE 'discord:%' THEN COALESCE((
 			SELECT CASE WHEN json_valid(st.content) THEN json_extract(st.content, '$.network.id') || char(31) ||
 				COALESCE(json_extract(st.content, '$.network.displayname'), '') END
@@ -656,22 +676,26 @@ const conversationSelect = `
 			'direction', COALESCE(json_extract(p.payload, '$."most.call_direction"'), ''),
 			'type', COALESCE(json_extract(p.payload, '$."com.beeper.action_message".call_type'), ''),
 			'duration', COALESCE(json_extract(p.payload, '$."most.call_duration"'), 0))
-			WHEN p.kind = 'call' THEN '{}' ELSE '' END
+			WHEN p.kind = 'call' THEN '{}' ELSE '' END,
+		c.title
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
 	LEFT JOIN most_item p ON p.id = CASE WHEN c.native_id LIKE 'tracking/trip/%' THEN (
 		SELECT id FROM most_item WHERE conversation_id IN (SELECT tt.conversation_id FROM most_tracking_trip tt WHERE tt.trip_conversation_id = c.id)
 			AND relation_type = '' ORDER BY ts DESC, id DESC LIMIT 1) ELSE (
-		SELECT id FROM most_item WHERE conversation_id = c.id AND relation_type = '' AND kind <> 'pending' ORDER BY ts DESC, id DESC LIMIT 1) END
+		SELECT activity.id FROM most_item activity WHERE activity.conversation_id = c.id
+			AND ((activity.relation_type = '' AND activity.kind <> 'pending') OR (` + visibleReactionActivity + `))
+		ORDER BY activity.ts DESC, activity.id DESC LIMIT 1) END
 	LEFT JOIN most_identity pi ON pi.id = p.sender_identity_id`
 
 func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error) {
 	var c Conversation
 	var personID, groupID sql.NullInt64
-	var space, call string
+	var space, call, sourceTitle string
 	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
 		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender,
-		&space, &c.Request, &call)
+		&space, &c.Request, &call, &sourceTitle)
+	c.markMessengerTitle(sourceTitle)
 	c.Space, c.SpaceName, _ = strings.Cut(space, "\x1f")
 	if call != "" {
 		c.PreviewCall = callPreviewOf(call, c.PreviewFromMe)
@@ -846,6 +870,15 @@ const KindPending = "pending"
 // move the conversation's last activity forward; bumpUnread also counts it as unread. A pending
 // placeholder does neither.
 func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool, error) {
+	return s.insertItem(ctx, it, bumpUnread, true, nil)
+}
+
+// InsertHistoricalItem stores a backward page without changing unread or activity state.
+func (s *Store) InsertHistoricalItem(ctx context.Context, it *Item) (bool, error) {
+	return s.insertItem(ctx, it, false, false, nil)
+}
+
+func (s *Store) insertItem(ctx context.Context, it *Item, bumpUnread, updateActivity bool, reactionActivity *string) (bool, error) {
 	if len(it.Payload) == 0 {
 		it.Payload = json.RawMessage("{}")
 	}
@@ -858,6 +891,12 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if reactionActivity != nil {
+		*reactionActivity, err = recordReactionActivity(ctx, tx, it)
+		if err != nil {
+			return false, err
+		}
+	}
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO most_item (account_id, conversation_id, kind, native_id, event_type, sender_identity_id, from_me, ts,
 			summary, payload, blob_ref, relates_to, relation_type, send_status, send_error)
@@ -901,7 +940,8 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 			return false, err
 		}
 	}
-	if it.RelationType == "" && it.Kind != KindPending && it.Kind != KindStory && !it.Redacted {
+	if updateActivity && (it.RelationType == "" || reactionActivity != nil && *reactionActivity != "") &&
+		it.Kind != KindPending && it.Kind != KindStory && !it.Redacted {
 		if err = bumpConversation(ctx, tx, it.ConversationID, it.TS, it.FromMe, bumpUnread); err != nil {
 			return false, err
 		}
@@ -909,7 +949,7 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 	if err = tx.Commit(); err != nil {
 		return false, err
 	}
-	if it.Kind != "message" && it.Kind != "call" && it.Kind != KindPending && it.Kind != KindStory {
+	if it.Kind != "message" && it.Kind != "call" && it.Kind != KindPending && it.Kind != KindStory && it.Kind != KindReactionActivity {
 		// Email, event and meeting participants decide their thread (views.md).
 		s.conversationChanged(it.ConversationID)
 	}
@@ -1317,6 +1357,8 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	for _, it := range items {
 		if it.Redacted {
 			it.Summary, it.Payload, it.BlobRef, it.Live = "", json.RawMessage("{}"), "", nil
+		} else if isWhatsAppMetadataNotice(it) {
+			it.Summary = "WhatsApp message unavailable"
 		}
 	}
 	return s.fillReplies(ctx, items)

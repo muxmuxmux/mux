@@ -9,11 +9,11 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class AccountAttention(
-    /** logged_out, bad_credentials, error, contacts_off, access_off, stuck, gphotos_sign_in. */
+    /** Reason code, such as logged_out, contacts_off, gphotos_sign_in or export_sign_in. */
     val reason: String = "",
     /** A few words for the account's row: "Logged out by the network", "Not connected for 2 h". */
     val text: String = "",
-    /** The row's one-tap fix: relogin, reconnect, contacts, gphotos_sign_in, or empty. */
+    /** The applicable recovery action, or empty when none is offered. */
     val fix: String = "",
 )
 
@@ -38,18 +38,15 @@ fun attentionFixLabel(fix: String): String? = when (fix) {
     "relogin" -> "Log in again"
     "reconnect" -> "Reconnect"
     "contacts" -> "Use phone contacts"
+    "contacts_sync" -> "Retry sync"
     "gphotos_sign_in" -> "Sign in again"
+    "account_export" -> "Open import"
     else -> null
 }
 
 /** Opens the export in Takeout. */
 fun openTakeoutExport(export: GPhotosExport) {
     GPhotosHook.openExport?.invoke(export.links, export.id)
-}
-
-/** Sign in again for Google Photos, using the current export status. */
-suspend fun Api.gphotosSignInAgain() {
-    signInExport(gphotosStatus())?.let(::openTakeoutExport)
 }
 
 /** The dot on the hub's "…" button (views.md "Top bar"). */

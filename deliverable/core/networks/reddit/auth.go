@@ -210,8 +210,8 @@ func isLoginPage(path string) bool {
 // loginTypeRedditToken is the only login flow Reddit's homeserver offers.
 const loginTypeRedditToken mautrix.AuthType = "com.reddit.token"
 
-// deviceName names most's device on Reddit's chat server.
-const deviceName = "most"
+// deviceName labels the linked device on Reddit's chat server.
+const deviceName = "mux"
 
 // matrixLogin turns a chat token into a Matrix session on Reddit's homeserver, reusing deviceID when
 // set so renewals do not add devices.

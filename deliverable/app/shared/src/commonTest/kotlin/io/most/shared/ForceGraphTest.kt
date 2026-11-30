@@ -1,12 +1,89 @@
 package io.most.shared
 
+import kotlin.io.encoding.Base64
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The live graph's simulation (graph.md "Graph page"). People and links are made up. */
 class ForceGraphTest {
+    @Test
+    fun settledPositionsReopenWithoutMotionAndLayoutChangesRequireAnotherKey() {
+        val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
+        val links = listOf(ForceLink(1, 2))
+        val first = ForceSim(nodes, links)
+        first.settle(600)
+        val key = ForceLayoutKey("profile-a", nodes, links, null, first.params, first.spacing)
+        val snapshot = assertNotNull(SettledForcePositions.capture(first, 1f)).encode(key)
+        val reopened = ForceSim(nodes.reversed(), links)
+        assertNotNull(SettledForcePositions.decode(key, snapshot)).restore(reopened)
+        assertFalse(reopened.active)
+        assertEquals(first.x.reversed(), reopened.x.toList())
+        assertEquals(first.y.reversed(), reopened.py.toList())
+        assertNotEquals(key, key.copy(profile = "profile-b"))
+        assertNotEquals(key, key.copy(links = listOf(ForceLink(1, 2, 2f))))
+        assertNotEquals(key.fingerprint, key.copy(spacing = 1.5f).fingerprint)
+    }
+
+    @Test
+    fun leavingDuringMotionRestoresTheDisplayedFrameAndSettlesWithoutTouchingANode() {
+        val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
+        val links = listOf(ForceLink(1, 2))
+        val leaving = ForceSim(nodes, links)
+        leaving.tick()
+        assertTrue(leaving.active)
+        val phase = 0.4f
+        val key = ForceLayoutKey("profile-a", nodes, links, null, leaving.params, leaving.spacing)
+        val snapshot = assertNotNull(SettledForcePositions.capture(leaving, phase)).encode(key)
+        val reopened = ForceSim(nodes, links)
+        assertNotNull(SettledForcePositions.decode(key, snapshot)).restore(reopened)
+        assertTrue(reopened.active)
+        assertEquals(leaving.alpha, reopened.alpha)
+        assertEquals(nodes.indices.map { leaving.drawX(it, phase) }, reopened.x.toList())
+        assertEquals(nodes.indices.map { leaving.drawY(it, phase) }, reopened.y.toList())
+        val before = reopened.x.toList()
+        reopened.settle(600)
+        assertFalse(reopened.active)
+        assertNotEquals(before, reopened.x.toList())
+    }
+
+    @Test
+    fun savedGraphCoordinatesRoundTripAndRejectMalformedSnapshots() {
+        val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
+        val links = listOf(ForceLink(1, 2))
+        val sim = ForceSim(nodes, links)
+        val key = ForceLayoutKey("profile-a", nodes, links, null, sim.params, sim.spacing)
+        sim.x[0] = -12.456789f
+        sim.y[1] = 0.00001234f
+        val encoded = assertNotNull(SettledForcePositions.capture(sim, 1f)).encode(key)
+        val resumed = ForceSim(nodes.reversed(), links)
+        assertNotNull(SettledForcePositions.decode(key, encoded)).restore(resumed)
+        assertEquals(sim.x[0].toRawBits(), resumed.x[1].toRawBits())
+        assertEquals(sim.y[1].toRawBits(), resumed.y[0].toRawBits())
+        assertNull(SettledForcePositions.decode(key, encoded.drop(1)))
+        assertNull(SettledForcePositions.decode(key.copy(nodes = nodes.take(1)), encoded))
+        val bytes = Base64.decode(encoded)
+        val legacySnapshot = Base64.encode(bytes.copyOfRange(8, bytes.size))
+        assertNotNull(SettledForcePositions.decode(key, legacySnapshot)).restore(resumed)
+        assertTrue(resumed.active)
+        assertEquals(sim.x[0].toRawBits(), resumed.x[1].toRawBits())
+        bytes[0] = 127
+        assertNull(SettledForcePositions.decode(key, Base64.encode(bytes)))
+        sim.x[0] = Float.NaN
+        assertNull(SettledForcePositions.capture(sim, 1f))
+        assertEquals(64, key.fingerprint.length)
+        assertEquals(key.fingerprint, key.copy(nodes = nodes.map { it.copy(name = "Renamed") }).fingerprint)
+        assertNotEquals(key.fingerprint, key.copy(profile = "profile-b").fingerprint)
+        assertNotEquals(key.fingerprint, key.copy(links = links.map { it.copy(weight = 2f) }).fingerprint)
+        assertNotEquals(key.fingerprint, key.copy(params = key.params.copy(radius = 75f)).fingerprint)
+        assertNotEquals(key.fingerprint, key.copy(params = key.params.copy(linkStrengthMultiplier = 1.5f)).fingerprint)
+    }
+
     private fun dist(s: ForceSim, a: Long, b: Long): Float {
         val i = s.indexOf(a)
         val j = s.indexOf(b)

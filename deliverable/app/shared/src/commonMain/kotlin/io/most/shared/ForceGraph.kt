@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +83,7 @@ data class ForceParams(
     val connection: Float = DefaultConnection,
     /** The You node's links' share of a link's usual stiffness (graph.md "Show me"). */
     val meAttraction: Float = MeAttraction,
+    val linkStrengthMultiplier: Float = DefaultLinkStrengthMultiplier,
 ) {
     /** Steps from a fresh start until the picture stops. */
     val settleTicks: Int get() = kotlin.math.ceil(kotlin.math.ln(ForceSim.AlphaMin.toDouble()) / kotlin.math.ln(1.0 - cooling)).toInt()
@@ -89,14 +91,17 @@ data class ForceParams(
     companion object {
         /** The automatic connection strength used by profile graphs (graph.md "Sizing"). */
         const val DefaultConnection = 1f
+        const val DefaultLinkStrengthMultiplier = 1f
 
         /** The main Graph page's automatic values, shared by its drawing and Advanced sliders. */
         fun forNetwork(n: Int): ForceParams = auto(n).copy(
             radius = 48f,
-            charge = 4000f,
+            linkLength = 63f,
+            charge = 300f,
             gravity = 0.15f,
-            clusterPull = 0.02f,
-            connection = 1.6f,
+            clusterPull = 0f,
+            connection = 0.65f,
+            linkStrengthMultiplier = 5f,
         )
 
         /**
@@ -285,19 +290,20 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
             val dx = x[b] + vx[b] - x[a] - vx[a]
             val dy = y[b] + vy[b] - y[a] - vy[a]
             val d = sqrt(dx * dx + dy * dy).coerceAtLeast(0.01f)
-            val rest = p.linkLength * spacing * springRest(linkS[k], p.connection)
+            val rest = p.linkLength * spacing * springRest(linkS[k], p.connection, p.linkStrengthMultiplier)
+            val stiffness = springStiffness(linkS[k], p.connection, p.linkStrengthMultiplier)
             val f: Float
             val bias: Float
             if (linkMine[k]) {
                 // The user's links pull softly, as a person's link would with their own links,
                 // and move the user little: they are linked to almost everyone.
                 val other = if (a == meIndex) b else a
-                f = (d - rest) / d * alpha * springStiffness(linkS[k], p.connection) * p.meAttraction / degree[other].coerceAtLeast(1)
+                f = (d - rest) / d * alpha * stiffness * p.meAttraction / degree[other].coerceAtLeast(1)
                 val da = if (a == meIndex) meDegree else degree[a] + 1
                 val db = if (b == meIndex) meDegree else degree[b] + 1
                 bias = da.toFloat() / (da + db)
             } else {
-                f = (d - rest) / d * alpha * springStiffness(linkS[k], p.connection) / min(degree[a], degree[b]).coerceAtLeast(1)
+                f = (d - rest) / d * alpha * stiffness / min(degree[a], degree[b]).coerceAtLeast(1)
                 bias = degree[a].toFloat() / (degree[a] + degree[b])
             }
             vx[b] -= dx * f * bias; vy[b] -= dy * f * bias
@@ -635,6 +641,15 @@ private val GroupColours = listOf(
 
 fun forceGroupColour(group: Long): Color = GroupColours[(((group % GroupColours.size) + GroupColours.size) % GroupColours.size).toInt()]
 
+internal fun graphLinkColour(colour: Color, userLink: Boolean, sameCircle: Boolean, emphasis: Float): Color {
+    val minimumAlpha = when {
+        userLink -> 0.1f
+        sameCircle -> 0.45f
+        else -> 0.18f
+    }
+    return colour.copy(alpha = minimumAlpha * (1f + 0.35f * emphasis))
+}
+
 /**
  * The force graph's camera and its requests, hoisted so the page's controls can fit everything,
  * focus a person, or change spacing.
@@ -655,7 +670,7 @@ class ForceGraphController {
 
     /**
      * Whether the camera keeps the whole picture in view while it settles; the user's own pan or
-     * zoom turns it off, Fit all turns it back on.
+     * zoom turns it off.
      */
     var follow = true
 
@@ -685,6 +700,15 @@ class ForceGraphController {
     fun fitAll() {
         follow = true
         easeToFit(1f)
+    }
+
+    val canZoomIn: Boolean get() = scale < 4f
+    val canZoomOut: Boolean get() = scale > 0.05f
+
+    fun zoom(inward: Boolean) {
+        val centre = Offset(viewSize.width / 2f, viewSize.height / 2f)
+        val visibleCentre = centre - Offset(insetEnd / 2f, insetBottom / 2f)
+        backgroundGesture(Offset.Zero, if (inward) 1.35f else 1f / 1.35f, visibleCentre, centre, 0f)
     }
 
     /** Moves the camera [t] of the way to showing everyone. */
@@ -736,14 +760,14 @@ fun linkStrengths(weights: FloatArray): FloatArray {
 }
 
 /**
- * A link's rest length as a share of the base length, for strength [s] (0..1) and the Connection
- * strength factor [k]: 1 − k·0.25·(2s − 1), kept between [MinRest] and [MaxRest]. At k = 0 every link
- * is the base length; a stronger link is shorter, a weaker one longer.
+ * The spring's length and stiffness use [s], the link's rank, scaled by [multiplier] after
+ * ranking. [k] controls how the scaled strength affects the spring.
  */
-fun springRest(s: Float, k: Float): Float = (1f - k * 0.25f * (2f * s.coerceIn(0f, 1f) - 1f)).coerceIn(MinRest, MaxRest)
+fun springRest(s: Float, k: Float, multiplier: Float = ForceParams.DefaultLinkStrengthMultiplier): Float =
+    (1f - k * 0.25f * (2f * (multiplier * s.coerceIn(0f, 1f)) - 1f)).coerceIn(MinRest, MaxRest)
 
-/** A link's spring stiffness for strength [s] and factor [k]: 0.25 × (1 + k·s), at most [MaxStiffness]. */
-fun springStiffness(s: Float, k: Float): Float = (BaseStiffness * (1f + k.coerceAtLeast(0f) * s.coerceIn(0f, 1f))).coerceAtMost(MaxStiffness)
+fun springStiffness(s: Float, k: Float, multiplier: Float = ForceParams.DefaultLinkStrengthMultiplier): Float =
+    (BaseStiffness * (1f + k.coerceAtLeast(0f) * (multiplier * s.coerceIn(0f, 1f)))).coerceAtMost(MaxStiffness)
 
 /**
  * The You node's links pull with this share of a link's usual stiffness (graph.md "Show me"), so
@@ -867,16 +891,25 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     hideNames: Boolean = false, matchIds: Set<Long>? = null, overrides: ForceOverrides = ForceOverrides(), pannable: Boolean = true,
     circleNames: Map<Long, String> = emptyMap(), auto: ForceParams = ForceParams.auto(nodes.size),
     highlightCircle: Set<Long> = emptySet(), onCircleTap: ((Long) -> Unit)? = null,
-    onBackground: () -> Unit = {}, onReady: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
+    onBackground: () -> Unit = {}, onReady: () -> Unit = {}, layoutProfile: String? = null,
+    outlinedPeople: Set<Long> = emptySet(), outlinedPeopleWidth: Float = 2.5f, onTap: (ForceNode) -> Unit) {
     // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
     val onCurrentReady by androidx.compose.runtime.rememberUpdatedState(onReady)
     val active = LocalScreenActive.current
     val currentActive by rememberUpdatedState(active)
     val params = remember(auto, overrides) { overrides.applyTo(auto) }
     // A new set of people (a filter change) continues from the last picture.
-    val last = remember { arrayOfNulls<ForceSim>(1) }
+    val last = remember(api, layoutProfile) { arrayOfNulls<ForceSim>(1) }
     val layoutNodes = remember(nodes) { forceLayoutNodes(nodes) }
-    val sim = remember(layoutNodes, links, pinnedId) {
+    val topology = remember(layoutNodes) { layoutNodes.map { it.copy(name = "") }.sortedBy { it.id } }
+    val topologyLinks = remember(links) {
+        links.map { if (it.a <= it.b) it else it.copy(a = it.b, b = it.a) }
+            .sortedWith(compareBy(ForceLink::a, ForceLink::b, ForceLink::weight))
+    }
+    fun layoutKey(params: ForceParams, spacing: Float) = layoutProfile?.let {
+        ForceLayoutKey(it, topology, topologyLinks, pinnedId, params, spacing)
+    }
+    val sim = remember(api, layoutProfile, layoutNodes, links, pinnedId) {
         ForceSim(layoutNodes, links, pinnedId, from = last[0], params = params).also { last[0] = it }
     }
     val currentNodes by rememberUpdatedState(nodes)
@@ -898,6 +931,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     val measurer = rememberTextMeasurer()
     val lineColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val labelColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+    val outlineColour = androidx.compose.material3.MaterialTheme.colorScheme.primary
     val surface = androidx.compose.material3.MaterialTheme.colorScheme.surface
     // Measured names, kept while the people and the theme stay the same.
     val labels = remember(nodes, labelColour) { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
@@ -921,17 +955,26 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         pictures.keys.filter { it !in wanted }.forEach { pictures.remove(it) }
         for (uri in avatarUris) if (uri !in pictures) pictures[uri] = avatarBitmap(api, uri, 96)
     }
+    DisposableEffect(sim, active) {
+        onDispose {
+            if (active && ready) {
+                layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.save(api, it, sim, phase.coerceIn(0f, 1f)) }
+            }
+        }
+    }
     LaunchedEffect(sim) {
-        slow = !reducedMotion && !sim.warm
         phase = 1f
         sim.spacing = spacing
+        val restored = layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.restore(api, it, sim) } == true
+        val resumed = restored && sim.active
+        slow = !restored && !reducedMotion && !sim.warm
         // The tangle is shown untangling (graph.md "Graph page"); the camera follows it so everyone
         // stays in view until the user moves it. With reduced motion it is laid out at once and
         // only moves when dragged. Once settled, nothing is drawn until something changes.
         suspend fun waitUntilActive() {
             if (!currentActive) snapshotFlow { currentActive }.first { it }
         }
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        if (!restored || (reducedMotion && resumed)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val ticks = if (reducedMotion) sim.params.settleTicks + 20 else ForceSim.warmUpTicks(sim.n)
             val stop = if (reducedMotion) ForceSim.AlphaMin else ForceSim.WarmUpStop
             repeat(ticks) {
@@ -946,14 +989,16 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         withFrameNanos { }
         waitUntilActive()
         // A fresh picture is fitted at once; a continued one is followed as it settles.
-        if (sim.warm) controller.follow = true else controller.fitAll()
+        if (!restored && sim.warm) controller.follow = true else controller.fitAll()
         onCurrentReady()
         frame++
+        var saved = restored && !resumed
         while (true) {
             waitUntilActive()
             withFrameNanos { }
             if (!currentActive) continue
             if (sim.active) {
+                saved = false
                 // The first untangle runs slowly, a step every FramesPerTick frames, drawn in
                 // between; a grab or a later settle runs a step a frame.
                 if (slow && sim.held >= 0) slow = false
@@ -965,9 +1010,15 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 }
                 if (controller.follow && sim.held < 0) controller.easeToFit(0.08f)
                 frame++
-            } else if (phase < 1f) {
-                // Finish drawing the last step, then stop drawing.
-                phase = 1f; slow = false; frame++
+            } else {
+                if (!saved) {
+                    layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.save(api, it, sim) }
+                    saved = true
+                }
+                if (phase < 1f) {
+                    // Finish drawing the last step, then stop drawing.
+                    phase = 1f; slow = false; frame++
+                }
             }
         }
     }
@@ -1042,10 +1093,11 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             val mine = selecting && !searching && (na.id == highlightId || nb.id == highlightId)
             val circleEdge = circleSelected && circleLinkHighlighted(highlightCircle, na.id, nb.id)
             val same = na.group == nb.group
+            val emphasis = (sim.linkS[k] + sim.linkW[k]) * 0.5f
             // The user's links (Show me) are fainter than any other: they reach almost everyone.
-            var c = if (sim.linkMine[k]) lineColour.copy(alpha = 0.1f)
-                else if (same) forceGroupColour(na.group).copy(alpha = 0.45f) else lineColour.copy(alpha = 0.18f)
-            var width = (1f + 3.5f * sim.linkW[k]) * scale.coerceIn(0.5f, 1.5f)
+            val baseColour = if (same && !sim.linkMine[k]) forceGroupColour(na.group) else lineColour
+            var c = graphLinkColour(baseColour, sim.linkMine[k], same, emphasis)
+            var width = (1.2f + 3.3f * emphasis) * scale.coerceIn(0.5f, 1.5f)
             if (mine) { c = ringColour(sim.nodes[sim.indexOf(highlightId!!)], lineColour).copy(alpha = 0.95f); width *= 2.2f }
             else if (circleEdge) { c = forceGroupColour(na.group).copy(alpha = 0.95f); width *= 2.2f }
             else if (selecting) c = c.copy(alpha = c.alpha * 0.2f)
@@ -1086,7 +1138,9 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 }
             }
             if (big) drawCircle(ring, r + 4f, p, style = Stroke(width = 2.5f))
-            val named = !hideNames && (big || (showProminentNames && node.id in prominent) ||
+            val outlined = node.id in outlinedPeople
+            if (outlined) drawCircle(outlineColour, r + 6f, p, style = Stroke(width = outlinedPeopleWidth))
+            val named = !hideNames && (big || (outlined && outlinedPeople.size <= 12) || (showProminentNames && node.id in prominent) ||
                 ((!selecting || circleSelected) && nameShown(node.weight, scale)))
             if (named) {
                 val label = labels.getOrPut(node.id) {

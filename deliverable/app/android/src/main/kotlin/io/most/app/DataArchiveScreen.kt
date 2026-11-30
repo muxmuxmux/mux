@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -25,6 +24,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import io.most.shared.BackupSelectionRow
+import io.most.shared.archiveLabel
 
 @Composable
 internal fun BackupEncryptionChoice(encrypted: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
@@ -49,7 +50,6 @@ internal fun DataArchiveDialog(
     onExport: () -> Unit,
     onImport: () -> Unit,
     onLegacyPhotos: () -> Unit,
-    onLegacyHistory: () -> Unit,
 ) {
     val panel = DataArchivePanel
     val screen = panel.screen ?: return
@@ -85,7 +85,7 @@ internal fun DataArchiveDialog(
                         Text("Android can save to locations offered by your document providers, including Drive if available.")
                     }
                     export && panel.code.isNotBlank() -> {
-                        Text("Save the recovery code separately. Most keeps it on this screen until you close it.")
+                        Text("Save the recovery code separately. mux keeps it on this screen until you close it.")
                         TextButton(onClick = { panel.showCode = !panel.showCode }) {
                             Text(if (panel.showCode) "Hide recovery code" else "Show recovery code")
                         }
@@ -114,7 +114,6 @@ internal fun DataArchiveDialog(
                         if (fresh) {
                             TextButton(enabled = !panel.busy, onClick = onLegacyPhotos) { Text("Restore an older Google Photos backup") }
                         }
-                        TextButton(enabled = !panel.busy, onClick = onLegacyHistory) { Text("Open older Portable History") }
                         if (!fresh) Text("Review a backup here. To restore data or an older Google Photos backup, open Import data on a fresh installation.")
                     }
                     coverage != null -> {
@@ -175,20 +174,4 @@ internal fun DataArchiveDialog(
         },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
     )
-}
-
-@Composable
-private fun BackupSelectionRow(label: String, selected: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = selected, onCheckedChange = onSelect, enabled = enabled)
-        Text(label)
-    }
-}
-
-private fun archiveLabel(id: String): String = when (id) {
-    "photos", "gphotos" -> "Google Photos"
-    "graph" -> "People and groups"
-    "history" -> "Message and email history"
-    "blasts" -> "Blast groups"
-    else -> id.replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
 }

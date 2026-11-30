@@ -23,18 +23,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -56,9 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -72,25 +67,25 @@ internal fun NewConversationScreen(
     onBack: () -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
+    onOpenTypedEmail: (Screen.Person) -> Unit,
     onOpenGroup: (Long) -> Unit,
     onOpenProfile: (Long) -> Unit,
     onOpenBlast: (Long) -> Unit,
     initialMode: NewChatMode? = null,
 ) {
-    var picks by rememberSaveable(stateSaver = jsonSaver(ListSerializer(ChatPick.serializer()))) {
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    var picks by rememberSaveable(profileId, stateSaver = jsonSaver(ListSerializer(ChatPick.serializer()))) {
         mutableStateOf(emptyList<ChatPick>())
     }
-    var addedPhones by rememberSaveable(stateSaver = jsonSaver(MapSerializer(String.serializer(), ChatPick.serializer()))) {
+    var addedPhones by rememberSaveable(profileId, stateSaver = jsonSaver(MapSerializer(String.serializer(), ChatPick.serializer()))) {
         mutableStateOf(emptyMap<String, ChatPick>())
     }
     var manualMode by rememberSaveable { mutableStateOf(initialMode?.name) }
-    var setupMode by rememberSaveable { mutableStateOf<String?>(null) }
-    var draftEmail by rememberSaveable { mutableStateOf<String?>(null) }
+    var setupMode by rememberSaveable(profileId) { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var groupName by rememberSaveable { mutableStateOf("") }
     var blastName by rememberSaveable { mutableStateOf("") }
     var showInfo by remember { mutableStateOf(false) }
-    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val searchKey = chatPickerQueryKey(query)
     val listState = rememberLazyListState()
     val pickerResults = rememberChatPickerResults(api, searchKey, profileId)
@@ -166,10 +161,6 @@ internal fun NewConversationScreen(
         }
     }
 
-    draftEmail?.let { address ->
-        TypedEmailSetup(api, address, profileId) { draftEmail = null }
-        return
-    }
     when (setupMode) {
         NewChatMode.Group.name -> {
             GroupSetup(api, picks, profileId, groupOptions, groupError, retry, groupName, { groupName = it },
@@ -245,8 +236,8 @@ internal fun NewConversationScreen(
         onAddPhone = ::addPhone,
         onAction = action@{
             if (!hasSelection || progress != null || problem != null || routeError != null || checking) return@action
-            if (mode == NewChatMode.Conversation && selectedPick != null && selectedPick.email.isNotBlank()) {
-                draftEmail = selectedPick.email
+            selectedPick?.typedEmailConversation(mode)?.let {
+                onOpenTypedEmail(it)
                 return@action
             }
             if ((mode == NewChatMode.Group && groupRoute == null) || (mode == NewChatMode.Blast && blastMembers == null)) {
@@ -338,7 +329,7 @@ private fun rememberChatPickerResults(api: Api, query: String, profileId: String
     LaunchedEffect(api, profileId, query) {
         if (query.isNotBlank()) delay(220)
         try {
-            people = api.searchPeople(query, limit = 80, contacts = query.isBlank(), profileId = profileId, newChat = true)
+            people = api.searchPeopleCandidates(query, profileId, PeopleCandidateMode.NewConversation, limit = 80)
                 .filterNot { it.isSelf }
         } catch (e: Exception) {
             e.rethrowCancellation()
@@ -349,7 +340,9 @@ private fun rememberChatPickerResults(api: Api, query: String, profileId: String
         if ('@' !in query) return@LaunchedEffect
         delay(220)
         try {
-            email = api.emailComposeOptions(query, profileId)
+            email = api.emailAddressDetails(query, profileId)?.let { details ->
+                details.compose.copy(contactName = details.contact?.name.orEmpty(), contactAvatar = details.contact?.avatar.orEmpty())
+            }
         } catch (e: Exception) {
             e.rethrowCancellation()
             emailError = true
@@ -387,7 +380,7 @@ private fun ChatPicker(
 ) {
     val accounts = LocalAccounts.current
     val (people, groups, email, emailPending, emailError, peopleError, groupsError) = results
-    val matchingGroups = groups.orEmpty().filter { it.title.contains(chatPickerQueryKey(query), ignoreCase = true) }
+    val matchingGroups = remember(groups, query) { matchingGroupTitles(groups.orEmpty(), query) }
     val emailPick = email?.let { target ->
         val network = accounts.firstOrNull { it.id == target.defaultAccountId }?.network
         ChatPick(0, target.contactName.ifBlank { target.address }, email = target.address,
@@ -423,11 +416,10 @@ private fun ChatPicker(
 
     NewChatFrame("New chat", onBack, action = action, actionEnabled = actionEnabled, onAction = onAction, snackbar = snackbar) {
         NewChatModes(mode, if (busy) emptySet() else enabledModes, onMode, onInfo)
-        OutlinedTextField(
-            value = query, onValueChange = onQuery, singleLine = true,
+        SharedSearchField(
+            query, onQuery, "Search people, groups, email, or phone",
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             enabled = !busy,
-            placeholder = { Text("Search people, groups, email, or phone") },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 76.dp)) {
             items(rows, key = { it.threadId }) { pick ->
@@ -443,7 +435,7 @@ private fun ChatPicker(
                     else -> null
                 }
                 ChatPickRow(api, pick.title, pick.avatar, pick.networks, checked, { onToggle(pick) },
-                    description = description, enabled = !busy && (!unavailableEmail || checked), phoneRow = pick.phone.isNotBlank(),
+                    description = description, enabled = !busy, phoneRow = pick.phone.isNotBlank(),
                     onAddPhone = if (checked && pick.phone.isNotBlank()) ({ onAddPhone(pick) }) else null)
                 HorizontalDivider(thickness = 0.5.dp)
             }
@@ -507,8 +499,17 @@ private fun NewChatModes(mode: NewChatMode, enabledModes: Set<NewChatMode>, onMo
 }
 
 @Composable
-internal fun NewGroupContactRow(p: PersonSummary, api: Api, checked: Boolean, onToggle: () -> Unit) {
-    ChatPickRow(api, p.displayName.ifBlank { "Unknown" }, p.avatar, p.networks, checked, onToggle)
+internal fun CandidatePersonRow(
+    person: PersonSummary, api: Api, onClick: () -> Unit,
+    selected: Boolean? = null, enabled: Boolean = true, showIdentities: Boolean = false,
+) {
+    val description = if (showIdentities) identityRows(person.identities).joinToString(" · ") {
+        "${networkLabel(it.network)} ${it.name}"
+    }.ifBlank { null } else null
+    PersonSearchRow(
+        api, person.displayName.ifBlank { "Unknown" }, person.avatar, person.networks, onClick,
+        selected = selected, description = description, enabled = enabled,
+    )
 }
 
 @Composable
@@ -518,24 +519,22 @@ internal fun ChatPickRow(
     phoneRow: Boolean = false,
     onAddPhone: (() -> Unit)? = null,
 ) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
-            .then(if (phoneRow) Modifier.heightIn(min = 66.dp) else Modifier)
-            .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(name, networks.firstOrNull().orEmpty(), avatar, api, size = 40)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, fontWeight = FontWeight.Medium, maxLines = if (description == null) 1 else 2, overflow = TextOverflow.Ellipsis)
-            description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            NetworkBadges(networks)
-        }
-        if (onAddPhone != null) IconButton(onClick = onAddPhone, enabled = enabled) {
-            Icon(Glyphs.Add, contentDescription = "Add phone recipient", modifier = Modifier.size(20.dp))
-        } else if (phoneRow) Spacer(Modifier.width(48.dp))
-        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
+    PersonSearchRow(
+        api, name, avatar, networks, onToggle,
+        selected = checked,
+        description = description,
+        enabled = enabled,
+        modifier = if (phoneRow) Modifier.heightIn(min = 66.dp) else Modifier,
+        trailing = if (onAddPhone != null) {
+            {
+                IconButton(onClick = onAddPhone, enabled = enabled) {
+                    Icon(Glyphs.Add, contentDescription = "Add phone recipient", modifier = Modifier.size(20.dp))
+                }
+            }
+        } else if (phoneRow) {
+            { Spacer(Modifier.width(48.dp)) }
+        } else null,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

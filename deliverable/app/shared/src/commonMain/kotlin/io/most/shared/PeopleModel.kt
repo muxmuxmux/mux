@@ -53,6 +53,8 @@ data class Thread(
     /** A tracking chat's type ("deliveries", "flights", …, "trips"), for the rail's Deliveries and Travel groups. */
     val trackingType: String = "",
     val avatarMembers: List<AvatarMember> = emptyList(),
+    val incognitoOptionIds: List<Long> = emptyList(),
+    val incognitoConversationIds: List<Long> = emptyList(),
 )
 
 /** A call item's direction ("incoming" or "outgoing"), state, type and duration, for a hub row's preview. */
@@ -167,9 +169,13 @@ data class PersonDetail(
     val unlinkableIdentityIds: List<Long> = emptyList(),
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
+    val nameChoice: NameChoice? = null,
     /** The picture is a BIMI logo from a Verified Mark Certificate (views.md "Contact profile"). */
     val logoVerified: Boolean = false,
 )
+
+@Serializable
+data class NameChoice(val identityId: Long = 0, val custom: String = "")
 
 /**
  * A chosen photo: an identity's ("network/native") or a group conversation's picture, the user's own
@@ -247,6 +253,9 @@ data class NewChatOption(
     val handle: String = "",
     val address: String = "",
     val openUrl: String = "",
+    val profileUrl: String = "",
+    val steamStatus: String = "",
+    val steamGame: String = "",
     val available: Boolean = false,
     val reason: String = "",
     /** How the identity is known when there is no conversation yet (directory.md). */
@@ -479,8 +488,14 @@ data class GroupSuggestionView(
 @Serializable
 data class GroupMergeResult(val conversationId: Long = 0)
 
-suspend fun Api.group(conversationId: Long): GroupDetail =
-    client.request("group.get", buildJsonObject { put("conversation_id", conversationId) })
+suspend fun Api.group(
+    conversationId: Long, profileId: String? = null, networks: List<String> = emptyList(), accountIds: List<String> = emptyList(),
+): GroupDetail = client.request("group.get", buildJsonObject {
+    put("conversation_id", conversationId)
+    profileId?.let { put("profile_id", it) }
+    if (networks.isNotEmpty()) put("networks", strings(networks))
+    if (accountIds.isNotEmpty()) put("account_ids", strings(accountIds))
+})
 
 suspend fun Api.setGroupName(conversationId: Long, name: String) {
     client.call("group.set_name", buildJsonObject { put("conversation_id", conversationId); put("name", name) })
@@ -549,6 +564,15 @@ suspend fun Api.startPersonChat(personId: Long, profileId: String, option: NewCh
         put("address", option.address)
     })
 
+
+internal suspend fun Api.sendFirstSteamMessage(personId: Long, profileId: String, option: NewChatOption, text: String): Item =
+    client.request("steam.friend_send", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+        put("identity_id", option.identityId)
+        put("id", option.accountId)
+        put("text", text)
+    })
 
 /** Starts (or finds) the 1:1 with an identity. Call only after the user tapped to do so. */
 suspend fun Api.startChat(identityId: Long, accountId: String = ""): Conversation =
@@ -648,8 +672,12 @@ suspend fun Api.unlinkProfileIdentities(personId: Long, profileId: String, ident
 suspend fun Api.split(personId: Long, identityIds: List<Long>): MergeResult =
     client.request("people.split", buildJsonObject { put("person_id", personId); put("identity_ids", longs(identityIds)) })
 
-suspend fun Api.rename(personId: Long, name: String) {
-    client.call("people.rename", buildJsonObject { put("person_id", personId); put("name", name) })
+internal suspend fun Api.setPersonName(personId: Long, choice: NameChoice?) {
+    client.call("person.set_name", buildJsonObject {
+        put("person_id", personId)
+        put("identity_id", choice?.identityId ?: 0)
+        put("name", choice?.custom.orEmpty())
+    })
 }
 
 /**

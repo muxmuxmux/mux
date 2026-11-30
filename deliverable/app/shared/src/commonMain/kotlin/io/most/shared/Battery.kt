@@ -351,7 +351,7 @@ fun BatteryPage(api: Api, nav: SettingsNav) {
         val summary = wakeSummary(history.wakes, clock, history.sinceTs)
         Text(summaryLine(summary, history.sinceTs, clock), fontWeight = FontWeight.Medium)
         Sparkline(summary.perHour)
-        Small("Per hour, the last 24 h. Kept in memory since most started; never stored.")
+        Small("Per hour, the last 24 h. Kept in memory since mux started; never stored.")
         var showAll by remember { mutableStateOf(false) }
         val rows = if (showAll) history.wakes else history.wakes.take(20)
         if (rows.isEmpty()) Small("No wake-ups yet")

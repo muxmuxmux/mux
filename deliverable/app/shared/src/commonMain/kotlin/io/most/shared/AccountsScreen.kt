@@ -6,6 +6,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +23,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,16 +50,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextOverflow
 
+private val AccountImportIndent = 24.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsScreen(
     api: Api,
     onBack: () -> Unit,
     onLogin: (String, LoginFlow) -> Unit,
-    onTelegramSetup: () -> Unit,
+    onTelegramSetup: (Boolean) -> Unit,
     onAccount: (String) -> Unit = {},
+    onGlobalSettings: () -> Unit = {},
+    onMuxAccount: () -> Unit = {},
+    onMuxImport: () -> Unit = onMuxAccount,
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
+    var accountsLoaded by remember { mutableStateOf(false) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -66,17 +73,21 @@ fun AccountsScreen(
     var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
     var addingPhoneSource by remember { mutableStateOf<String?>(null) }
+    var importAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var addingGPhotos by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf<Account?>(null) }
 
     LaunchedEffect(api) {
         suspend fun load() {
             try {
-                accounts = api.accounts(); nets = api.networks(); error = null
-                trackingSupported = runCatching { api.trackingStatus() }.isSuccess
+                accounts = api.accounts()
+                accountsLoaded = true
+                nets = api.networks().filter { net ->
+                    platformCapabilities.linkableNetworks?.contains(net.id) != false
+                }
+                error = null
+                trackingSupported = platformCapabilities.deviceSources && runCatching { api.trackingStatus() }.isSuccess
             } catch (e: Exception) {
                 error = e.message
             }
@@ -88,34 +99,11 @@ fun AccountsScreen(
     }
 
     fun add(net: NetworkInfo) {
-        if (net.needsConfig == "telegram_api_keys") onTelegramSetup() else adding = net
+        if (net.needsConfig == "telegram_api_keys") {
+            onTelegramSetup(accounts.any { it.network == "telegram" && it.state != "UNCONFIGURED" })
+        } else adding = net
     }
-    fun reconnect(acc: Account) {
-        scope.launch {
-            try { api.reconnectAccount(acc.id); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-        }
-    }
-    // The fix an account's problem offers inline, if any: the one the core names with its attention.
-    fun fixFor(acc: Account, net: NetworkInfo?): AccountFix? {
-        val fix = acc.attention?.fix ?: return null
-        val label = attentionFixLabel(fix) ?: return null
-        return when (fix) {
-            "contacts" -> PhoneContactsHook.request?.let { r -> AccountFix(label) { r() } }
-            "relogin" -> if (net != null && net.flows.isNotEmpty()) AccountFix(label) { adding = net } else null
-            "reconnect" -> AccountFix(label) { reconnect(acc) }
-            // Google Photos: the browser at Google's sign-in for the stored account (google-photos.md).
-            "gphotos_sign_in" -> if (GPhotosHook.openExport != null) AccountFix(label) {
-                scope.launch {
-                    try { api.gphotosSignInAgain(); error = null }
-                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                }
-            } else null
-            else -> null
-        }
-    }
-
     var pickingNetwork by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
     val netById = nets.associateBy { it.id }
     // Google Photos opens its settings page; every other account its account settings.
     fun open(acc: Account) {
@@ -128,6 +116,7 @@ fun AccountsScreen(
     val arrivalsAccess by ArrivalsHook.access.collectAsState()
     val calendarAccess by CalendarHook.access.collectAsState()
     val phoneSetup = buildSet {
+        if (!platformCapabilities.deviceSources) return@buildSet
         if (callHistoryPromptShown(callAccess)) add(PhoneNetwork)
         if (smsAccess == PhoneSmsAccess.Off || smsAccess == PhoneSmsAccess.NeedsAccess) add(PhoneSmsNetwork)
         if (arrivalsPromptShown(arrivalsAccess)) add(ArrivalsNetwork)
@@ -136,30 +125,25 @@ fun AccountsScreen(
     LaunchedEffect(phoneSetup) {
         if (addingPhoneSource?.let { it !in phoneSetup } == true) addingPhoneSource = null
     }
+    val nativeStates by SystemSourcesHook.states.collectAsState()
+    val systemSetup = SystemSourcesHook.sync.takeIf { platformCapabilities.macSystemSources }
+    val nativeNetworks = if (systemSetup == null) emptySet() else nativeMacNetworks
     val sourceSetup = buildMap<String, () -> Unit> {
         if (BitchatHook.requestPermissions != null) put("bitchat") { addingBitchat = true }
         if (LocalSendHook.available) put("localsend") { addingLocalSend = true }
         if (KdeConnectHook.available) put("kdeconnect") { addingKdeConnect = true }
-        if (GPhotosHook.openSetup != null) put(GPhotosNetwork) { addingGPhotos = true }
         if (trackingSupported) put(TrackingNetwork) {
             scope.launch {
                 try { api.trackingSet(enabled = true); error = null }
                 catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             }
         }
+        if (systemSetup != null) for (source in nativeNetworks) put(source) { systemSetup(source) }
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
-    importing?.let { owner ->
-        val network = fileImportNetwork(owner.network)
-        if (network != null) {
-            ModalBottomSheet(onDismissRequest = { importing = null }) {
-                FileImportPanel(api, owner.id, network, legacy = isLegacyFileImport(owner.network), onDone = { importing = null })
-            }
-        }
-    }
-    val visibleAccounts = accountsInDisplayOrder(accounts, query)
-    val configured = configuredAccounts(accounts)
-    val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup)
+    val visibleAccounts = accountsInDisplayOrder(accountsWithNativeSetup(accounts, nativeStates))
+    val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup + (nativeNetworks - nativeStates.keys))
+        .filterNot { it.network == GPhotosNetwork || it.network in nativeStates }
     Scaffold(
         topBar = { TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) }) },
         floatingActionButton = {
@@ -170,27 +154,44 @@ fun AccountsScreen(
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
             item(key = "background") { BackgroundIssues() }
+            item(key = "global-settings") {
+                SettingsRow(SettingsSection.AccountsGlobal.title, SettingsSection.AccountsGlobal.summary,
+                    icon = MenuGlyphs.Settings, onClick = onGlobalSettings)
+            }
+            item(key = "mux-account") {
+                SettingsRow("Mux", "Backup and settings outbox", icon = MuxLogo, iconTint = Color.Unspecified,
+                    onClick = onMuxAccount)
+            }
+            item(key = "mux-import") {
+                Box(Modifier.padding(start = AccountImportIndent)) {
+                    AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
+                        icon = { Icon(MuxLogo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(20.dp)) },
+                        onOpen = onMuxImport)
+                }
+            }
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
             if (nets.isEmpty()) item(key = "starting") { Text("Starting networks…", modifier = Modifier.padding(16.dp)) }
-            if (configured.size > AccountsSearchAfter || query.isNotBlank()) item(key = "search") {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search accounts") },
-                    leadingIcon = { Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-            }
             for (net in nets.filter { it.startError.isNotBlank() }) item(key = "start:${net.id}") {
-                IssueRow("${net.displayName.ifBlank { accountNetworkLabel(net.id) }} failed to start", null)
+                IssueRow("${net.displayName.ifBlank { accountNetworkLabel(net.id) }} failed to start")
             }
             for (acc in visibleAccounts) {
+                val legacyImport = isLegacyFileImport(acc.network)
                 val importNetwork = fileImportNetwork(acc.network)
-                if (!isLegacyFileImport(acc.network)) item(key = "acct:${acc.id}") {
-                    AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
+                if (!legacyImport) item(key = "acct:${acc.id}") {
+                    AccountListRow(acc, nativeState = nativeStates[acc.network], onClick = { open(acc) })
                 }
                 if (importNetwork != null) item(key = "import:${acc.id}") {
-                    FileImportRow(api, acc, importNetwork) { importing = acc }
+                    Box(Modifier.padding(start = if (legacyImport) 0.dp else AccountImportIndent)) {
+                        FileImportRow(api, acc, importNetwork) { importAccountId = acc.id }
+                    }
+                } else if (acc.network == GPhotosNetwork) item(key = "import:${acc.id}") {
+                    Box(Modifier.padding(start = AccountImportIndent)) {
+                        SettingsRow("Takeout import", onClick = { open(acc) })
+                    }
                 }
             }
             if (visibleAccounts.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
-                Text(if (query.isBlank()) "No saved accounts" else "No account matches",
+                Text("No saved accounts",
                     modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -240,25 +241,32 @@ fun AccountsScreen(
     }
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
-    if (addingGPhotos) GPhotosWizard(api, onDismiss = { addingGPhotos = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
+    val importOwner = visibleAccounts.firstOrNull { it.id == importAccountId }
+    LaunchedEffect(importAccountId, importOwner, accountsLoaded) {
+        if (accountsLoaded && importOwner == null) importAccountId = null
+    }
+    if (importOwner != null) {
+        val network = fileImportNetwork(importOwner.network)
+        if (network != null) ModalBottomSheet(onDismissRequest = { importAccountId = null }) {
+            FileImportPanel(api, importOwner.id, network, legacy = isLegacyFileImport(importOwner.network),
+                accountName = importOwner.remoteName, onDone = { importAccountId = null })
+        }
+    }
 }
-
-/** The inline fix for an account's problem: a short label and what it does. */
-private class AccountFix(val label: String, val run: () -> Unit)
 
 /** An indicator's colour: red or amber. */
 private fun indicatorColor(level: HealthLevel): Color = Health(level, "").color
 
-/** One account in one 56 dp row: its network's logo, its name, its status in a few words (a dot only for red or amber), and a chevron or its fix. */
+/** An account row opens its details and shows its current status. */
 @Composable
-private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) {
+private fun AccountListRow(acc: Account, nativeState: String?, onClick: () -> Unit) {
     val health = accountHealth(acc)
     // An address book shows what it last synced (contacts.md), not "Connected".
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
     val status = buildList {
         add(accountNetworkLabel(acc.network))
-        add(if (synced) acc.stateMessage else health.label)
+        add(nativeState?.let(::systemSourceSummary) ?: if (synced) acc.stateMessage else health.label)
         if (acc.prefs.muted) add("muted")
     }.joinToString(" · ")
     val name = when {
@@ -267,40 +275,37 @@ private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) 
         acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() -> "On this phone"
         else -> accountDisplayName(acc)
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClickLabel = "Open account settings", onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(acc.network, 20)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                health.level.takeIf { it == HealthLevel.Bad || it == HealthLevel.Busy }?.let {
+                val level = when {
+                    nativeState == null -> health.level
+                    systemSourceBusy(nativeState) -> HealthLevel.Busy
+                    nativeState in setOf("ready", "limited", "catching_up") -> HealthLevel.Good
+                    else -> HealthLevel.Bad
+                }
+                level.takeIf { it == HealthLevel.Bad || it == HealthLevel.Busy }?.let {
                     Spacer(Modifier.size(8.dp).clip(CircleShape).background(indicatorColor(it)))
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(status, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (health.level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (fix != null) FixButton(fix)
-        else Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** A short warning line with its fix, for a network that failed to start. */
+/** A short warning line for a network that failed to start. */
 @Composable
-private fun IssueRow(text: String, fix: AccountFix?) {
+private fun IssueRow(text: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        if (fix != null) FixButton(fix)
-    }
-}
-
-@Composable
-private fun FixButton(fix: AccountFix) {
-    OutlinedButton(onClick = fix.run, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-        modifier = Modifier.height(32.dp).padding(start = 8.dp)) {
-        Text(fix.label, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -316,7 +321,9 @@ fun accountDisplayName(acc: Account): String =
 @Composable
 fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, onPick: (LoginFlow) -> Unit) {
     // Telegram's bot-token and manual-session flows are not personal-account logins.
-    val flows = net.flows.filterNot { net.id == "telegram" && it.id in setOf("bot", "manual") }
+    val flows = net.flows.filterNot {
+        net.id == "telegram" && it.id in setOf("bot", "manual")
+    }
         .sortedByDescending { it.recommended }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
@@ -344,7 +351,7 @@ fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, on
                 GoogleChatAccountWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
             )
             if (net.id == "signal") Text(
-                "most links as one of your Signal devices, like Signal Desktop; Signal stays on your phone. " +
+                "mux links as one of your Signal devices, like Signal Desktop; Signal stays on your phone. " +
                     "On your phone, open Signal → Settings → Linked devices → Link a new device, and scan the code. " +
                     "Signal allows up to 5 linked devices.",
                 style = MaterialTheme.typography.bodySmall,
@@ -401,7 +408,7 @@ fun healthOf(state: String): Health = when (state) {
     "TRANSIENT_DISCONNECT" -> Health(HealthLevel.Busy, "Reconnecting")
     "BRIDGE_UNREACHABLE" -> Health(HealthLevel.Busy, "Waiting for the network")
     // An IRC connection closed while most is not open (irc.md "Battery and connection").
-    "PAUSED" -> Health(HealthLevel.Unknown, "Paused while most is closed")
+    "PAUSED" -> Health(HealthLevel.Unknown, "Paused while mux is closed")
     "BAD_CREDENTIALS" -> Health(HealthLevel.Bad, "Logged out by the network", relogin = true)
     // A working account whose sign-in lacks new permissions (github.md "New permissions").
     "NEEDS_REAUTH" -> Health(HealthLevel.Bad, "Needs new permissions", relogin = true)
@@ -415,13 +422,24 @@ fun healthOf(state: String): Health = when (state) {
 }
 
 /** Telegram app keys: the user creates them at my.telegram.org; most never creates them (safety.md). */
+internal fun telegramSignInNetwork(networks: List<NetworkInfo>): NetworkInfo? =
+    networks.firstOrNull { it.id == "telegram" && it.running && it.needsConfig.isBlank() }
+        ?.let { network ->
+            network.copy(flows = network.flows.filter { it.id == "phone" || it.id == "qr" })
+                .takeIf { it.flows.isNotEmpty() }
+        }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TelegramSetupScreen(api: Api, onDone: () -> Unit) {
+fun TelegramSetupScreen(
+    api: Api, onDone: () -> Unit, hasAccount: Boolean = false, onSignIn: ((LoginFlow) -> Unit)? = null,
+) {
     var apiId by remember { mutableStateOf("") }
     var apiHash by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var saved by remember { mutableStateOf(false) }
+    var signIn by remember { mutableStateOf<NetworkInfo?>(null) }
     val scope = rememberCoroutineScope()
     Scaffold(topBar = {
         TopAppBar(title = { Text("Set up Telegram") }, navigationIcon = { BackIconButton(onDone) })
@@ -433,23 +451,46 @@ fun TelegramSetupScreen(api: Api, onDone: () -> Unit) {
                     "3. Copy the api_id and api_hash here. They stay on this device.",
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(apiId, { apiId = it.filter(Char::isDigit) }, label = { Text("api_id") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(apiHash, { apiHash = it.trim() }, label = { Text("api_hash") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (!saved) {
+                OutlinedTextField(apiId, { apiId = it.filter(Char::isDigit) }, label = { Text("api_id") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(apiHash, { apiHash = it.trim() }, label = { Text("api_hash") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            } else Text("App keys saved. Continue to sign in to your Telegram account.")
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(12.dp))
-            Button(enabled = !busy && apiId.isNotBlank() && apiHash.length >= 16, onClick = {
+            Button(enabled = !busy && (saved || apiId.toIntOrNull()?.let { it > 0 } == true && apiHash.length >= 16), onClick = {
                 busy = true
                 scope.launch {
                     try {
-                        api.configureTelegram(apiId.toInt(), apiHash)
-                        onDone()
+                        error = null
+                        if (!saved) {
+                            api.configureTelegram(apiId.toInt(), apiHash)
+                            saved = true
+                            apiId = ""
+                            apiHash = ""
+                        }
+                        if (onSignIn == null) onDone()
+                        else {
+                            signIn = telegramSignInNetwork(api.networks())
+                            if (signIn == null) error = "Telegram sign-in is unavailable. Try again."
+                        }
                     } catch (e: Exception) {
-                        error = e.message
+                        e.rethrowCancellation()
+                        error = e.message ?: "Telegram setup could not finish."
+                    } finally {
+                        busy = false
                     }
-                    busy = false
                 }
-            }) { Text(if (busy) "Starting Telegram…" else "Save") }
+            }) {
+                Text(when {
+                    busy -> "Starting Telegram…"
+                    saved -> "Continue to sign in"
+                    else -> "Save"
+                })
+            }
         }
+    }
+    if (onSignIn != null) signIn?.let { network ->
+        SignInSheet(network, hasAccount, onDismiss = onDone, onPick = onSignIn)
     }
 }

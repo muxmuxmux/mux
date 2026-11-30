@@ -1,6 +1,7 @@
 package tracking
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -259,5 +260,71 @@ func TestOrderCard(t *testing.T) {
 	}
 	if c.Title != "🛍️ Amazon: Wool Socks" || c.StatusLabel != "Refunded" || c.Brief.CopyValue != d.Order {
 		t.Fatalf("card: %+v", c)
+	}
+}
+
+func TestIKEAOrderEstimateUsesItsLabelAndWindow(t *testing.T) {
+	day := time.Date(2026, 12, 11, 0, 0, 0, 0, toronto)
+	placement := "Thank you for your order.\nOrder number: 804661523\nOrder date: December 1, 2026\n"
+	dateBlock := "Estimated delivery date:\r\nFriday, December 11, 2026"
+	full := dateBlock + "\r\n10:15 – 14:30"
+	for _, tc := range []struct {
+		name, host, text string
+		start, end       time.Time
+	}{
+		{"complete, repeated preview", "orders.ikea.com", dateBlock + "\n\n" + full, day.Add(10*time.Hour + 15*time.Minute), day.Add(14*time.Hour + 30*time.Minute)},
+		{"date only", "ikea.ca", dateBlock, day, time.Time{}},
+		{"reverse range", "ikea.ca", dateBlock + "\n17:00-08:00", day, time.Time{}},
+		{"unrelated clock range", "ikea.ca", dateBlock + "\nContact our support team\n09:30-11:00", day, time.Time{}},
+		{"conflicting dates", "ikea.ca", full + "\n\nEstimated delivery date:\nDecember 12, 2026", time.Time{}, time.Time{}},
+		{"conflicting times", "ikea.ca", full + "\n\n" + dateBlock + "\n12:30-14:45", day, time.Time{}},
+		{"missing explicit date", "ikea.ca", "Estimated delivery date:\nContact support\n10:00-16:00", time.Time{}, time.Time{}},
+		{"unsupported retailer shape", "walmart.ca", full, time.Time{}, time.Time{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			findings := shopEmail("orders@"+tc.host, "Store", "Your order 804661523", placement+tc.text, "")
+			order := oneOrder(t, findings)
+			ms := func(at time.Time) int64 {
+				if at.IsZero() {
+					return 0
+				}
+				return at.UnixMilli()
+			}
+			if order.ExpectedTS != ms(tc.start) || order.ExpectedEnd != ms(tc.end) {
+				t.Fatalf("estimate = %d–%d, want %d–%d", order.ExpectedTS, order.ExpectedEnd, ms(tc.start), ms(tc.end))
+			}
+			if len(only(findings, KindDelivery)) > 0 {
+				t.Fatal("an estimated order must not create a parcel")
+			}
+		})
+	}
+}
+
+func TestIKEADeliveryConfirmationSeparatesPickupGuidanceFromStatus(t *testing.T) {
+	const checkout = "Order number: 804661523\nFor Click & Collect please wait for an email telling you the order is\nready for pickup before visiting.\n"
+	body := checkout + strings.Repeat("Details of your purchase.\n", 130) +
+		"Truck delivery\n\nEstimated delivery date:\nFriday, December 11, 2026\n10:15–14:30"
+	const link = `<a href="https://orders.example.com/status">Track order</a>`
+	for _, test := range []struct {
+		name, subject, suffix, status string
+		hasEstimate                   bool
+	}{
+		{"checkout confirmation", "Order 804661523", "", StageOrdered, true},
+		{"separate pickup notice", "Order 804661523 is ready for pickup", "", StagePickup, false},
+		{"explicit pickup body", "Order 804661523", "\n\nYour order is ready for pickup.", StagePickup, false},
+		{"explicit shipment subject", "Order 804661523 has shipped", "", StageShipped, true},
+		{"explicit shipment body", "Order 804661523", "\nYour order has shipped.", StageShipped, true},
+		{"explicit cancellation", "Order 804661523 has been cancelled", "", StatusCancelled, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			findings := shopEmail("orders@ikea.com", "IKEA", test.subject, body+test.suffix, link)
+			order := oneOrder(t, findings)
+			if order.Status != test.status || (order.ExpectedTS != 0) != test.hasEstimate || (order.ExpectedEnd != 0) != test.hasEstimate {
+				t.Fatalf("order status or estimate is incorrect: %s, %d–%d", order.Status, order.ExpectedTS, order.ExpectedEnd)
+			}
+			if len(only(findings, KindDelivery)) > 0 {
+				t.Fatal("a general tracking link must not create a parcel")
+			}
+		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	_ "image/gif" // icon formats a site may serve
 	_ "image/jpeg"
 	"image/png"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
@@ -241,8 +242,7 @@ func DecodeIcon(data []byte) ([]byte, error) {
 }
 
 // DecodeAnyIcon decodes a PNG, JPEG, GIF or ICO icon, or an SVG that passes CheckSVG (rasterised by
-// RasterizeSVG; any other SVG is skipped), and re-encodes it as a PNG scaled down to at most
-// LogoPixels on its long side.
+// RasterizeSVG; any other SVG is skipped) and fits it in a square PNG up to LogoPixels.
 func DecodeAnyIcon(data []byte) (DecodedIcon, error) {
 	if looksSVG(data) {
 		out, err := RasterizeSVG(data)
@@ -264,21 +264,81 @@ func DecodeAnyIcon(data []byte) (DecodedIcon, error) {
 	if b.Dx() < 16 || b.Dy() < 16 {
 		return DecodedIcon{}, ErrNoIcon // too small to show as a picture
 	}
-	w, h := b.Dx(), b.Dy()
-	if w > LogoPixels || h > LogoPixels {
-		if w >= h {
-			w, h = LogoPixels, max(1, h*LogoPixels/w)
-		} else {
-			w, h = max(1, w*LogoPixels/h), LogoPixels
-		}
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	side := min(LogoPixels, max(b.Dx(), b.Dy()))
+	tw, th := logoAvatarFrame(float64(b.Dx()), float64(b.Dy()), float64(side))
+	w, h := max(1, int(tw)), max(1, int(th))
+	x, y := (side-w)/2, (side-h)/2
+	dst := image.NewRGBA(image.Rect(0, 0, side, side))
+	draw.CatmullRom.Scale(dst, image.Rect(x, y, x+w, y+h), img, b, draw.Src, nil)
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, dst); err != nil {
+	if err := png.Encode(&buf, fitTransparentLogo(dst)); err != nil {
 		return DecodedIcon{}, err
 	}
 	return DecodedIcon{PNG: buf.Bytes(), Width: b.Dx(), Height: b.Dy()}, nil
+}
+
+// fitTransparentLogo brings visible ink inside the round mask. Filled tiles keep their frame.
+func fitTransparentLogo(src image.Image) image.Image {
+	b := src.Bounds()
+	side := b.Dx()
+	if side < 16 || side != b.Dy() {
+		return src
+	}
+	opaque, clipped := true, false
+	ink := image.Rectangle{}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			_, _, _, alpha := src.At(x, y).RGBA()
+			opaque = opaque && alpha >= 0xf000
+			if alpha <= 0x0800 {
+				continue
+			}
+			ink = ink.Union(image.Rect(x, y, x+1, y+1))
+			dx, dy := 2*(x-b.Min.X)+1-side, 2*(y-b.Min.Y)+1-side
+			clipped = clipped || dx*dx+dy*dy > (side-2)*(side-2)
+		}
+	}
+	if opaque || !clipped {
+		return src
+	}
+	var diameterSquared int
+	for y := ink.Min.Y; y < ink.Max.Y; y++ {
+		for x := ink.Min.X; x < ink.Max.X; x++ {
+			_, _, _, alpha := src.At(x, y).RGBA()
+			if alpha > 0x0800 {
+				dx, dy := 2*(x-ink.Min.X)+1-ink.Dx(), 2*(y-ink.Min.Y)+1-ink.Dy()
+				diameterSquared = max(diameterSquared, dx*dx+dy*dy)
+			}
+		}
+	}
+	scale := min(1, float64(side-4)/math.Sqrt(float64(diameterSquared)))
+	w := max(1, int(float64(ink.Dx())*scale))
+	h := max(1, int(float64(ink.Dy())*scale))
+	x, y := (side-w)/2, (side-h)/2
+	out := image.NewRGBA(image.Rect(0, 0, side, side))
+	draw.CatmullRom.Scale(out, image.Rect(x, y, x+w, y+h), src, ink, draw.Src, nil)
+	return out
+}
+
+// ReframeCachedLogoPNG returns a corrected copy of a previously stored logo only if it needs one.
+func ReframeCachedLogoPNG(data []byte) ([]byte, error) {
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Width > LogoPixels || cfg.Height != cfg.Width {
+		return nil, nil
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, nil
+	}
+	fitted := fitTransparentLogo(img)
+	if fitted == img {
+		return nil, nil
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, fitted); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // looksSVG reports whether data starts like an SVG document.

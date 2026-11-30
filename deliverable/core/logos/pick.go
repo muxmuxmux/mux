@@ -13,10 +13,12 @@ import (
 // State is what the picture order needs besides the person: the kept verdicts, the cached lookups,
 // the switches and the number of persons per organisational domain.
 type State struct {
-	Auth     *store.AuthState
-	Logos    map[string]map[string]*store.SenderLogo
-	Settings store.LogoSettings
-	NowMS    int64
+	Auth *store.AuthState
+	// Recipients is exact, local To and Cc evidence for website icons only.
+	Recipients map[string]bool
+	Logos      map[string]map[string]*store.SenderLogo
+	Settings   store.LogoSettings
+	NowMS      int64
 	// DomainPersons counts the distinct persons with an email address on each organisational domain.
 	DomainPersons map[string]int
 	// DomainPersonal counts, per organisational domain, the distinct personal persons (sender-logos.md
@@ -47,6 +49,8 @@ type PersonLogos struct {
 	FaviconStatus string
 	// Favicon is the cached website icon lookup of Domain, when eligible and looked up.
 	Favicon *store.SenderLogo
+	// FaviconRecipientOnly prevents recipient evidence from adding a sender-poll target.
+	FaviconRecipientOnly bool
 	// Authenticated are the person's authenticated, not blocked organisational domains.
 	Authenticated []string
 }
@@ -122,6 +126,15 @@ func (s *State) candidate(addrs []string, domain string, personal bool) bool {
 	return s.DomainPersons[domain] == 1 || s.brandSender(addrs, domain) || (!personal && s.DomainPersonal[domain] == 0)
 }
 
+// RecipientWebsiteDomain applies the existing person/domain heuristic independently of From authentication.
+func (s *State) RecipientWebsiteDomain(addrs []string, personal bool) string {
+	domains := EmailDomains(addrs)
+	if len(domains) == 1 && s.candidate(addrs, domains[0], personal) {
+		return domains[0]
+	}
+	return ""
+}
+
 // EmailDomains returns the distinct organisational domains of email addresses.
 func EmailDomains(addrs []string) []string {
 	seen := map[string]bool{}
@@ -193,6 +206,15 @@ func (s *State) ForPerson(addrs []string, personal bool) PersonLogos {
 		}
 	}
 	domains := EmailDomains(addrs)
+	recipient := false
+	if s.Settings.Favicon {
+		for _, a := range addrs {
+			if s.Recipients[strings.ToLower(a)] {
+				recipient = true
+				break
+			}
+		}
+	}
 	switch {
 	case len(domains) == 0:
 		pl.FaviconStatus = FaviconNoDomain
@@ -200,10 +222,11 @@ func (s *State) ForPerson(addrs []string, personal bool) PersonLogos {
 		pl.FaviconStatus = FaviconConflict
 	case !s.candidate(addrs, domains[0], personal):
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconShared
-	case authTS[domains[0]] == 0:
+	case authTS[domains[0]] == 0 && !recipient:
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconUnauthenticated
 	default:
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconEligible
+		pl.FaviconRecipientOnly = authTS[domains[0]] == 0
 		pl.Favicon = s.Logos[store.LogoFavicon][domains[0]]
 	}
 	return pl

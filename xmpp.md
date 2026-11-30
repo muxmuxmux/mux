@@ -1,6 +1,6 @@
 # XMPP and Bonjour chat
 
-`most` speaks XMPP twice: as a client of the user's own XMPP (Jabber) accounts, and as a serverless
+`mux` speaks XMPP twice: as a client of the user's own XMPP (Jabber) accounts, and as a serverless
 Bonjour chat peer on the local network (link-local XMPP, XEP-0174). Both are **P1** at the user's
 request (see [roadmap.md](roadmap.md#pulled-forward)), and both are built on the same XMPP stack:
 mellium.im/xmpp and the stanza types of the XMPP connector.
@@ -11,8 +11,8 @@ mellium.im/xmpp and the stanza types of the XMPP connector.
 
 | Option | Verdict |
 |---|---|
-| **keplersj/mautrix-xmpp** (bridgev2, MIT, v0.2.1, 2026-11-12) | **Chosen.** A bridgev2 connector on mellium.im/xmpp v0.23.0 that covers every XEP `most` needs (below), builds unmodified on the release set's mautrix-go v0.33.0, and is tested upstream against Prosody. `most` embeds it like the other connectors and adapts only its config |
-| A connector of `most`'s own on mellium.im/xmpp | More code for the same features; kept for if the community connector stalls |
+| **keplersj/mautrix-xmpp** (bridgev2, MIT, v0.2.1, 2026-11-12) | **Chosen.** A bridgev2 connector on mellium.im/xmpp v0.23.0 that covers every XEP `mux` needs (below), builds unmodified on the release set's mautrix-go v0.33.0, and is tested upstream against Prosody. `mux` embeds it like the other connectors and adapts only its config |
+| A connector of `mux`'s own on mellium.im/xmpp | More code for the same features; kept for if the community connector stalls |
 | xmppo/go-xmpp (BSD-3) | A single client file with no IQ correlation and no MUC, MAM or bookmark helpers |
 
 mautrix-xmpp is a young, single-maintainer project (first release 2026-10-20) **[unverified long-term
@@ -26,8 +26,8 @@ One flow, **JID and password**, through the generic login UI (see
 
 - The step asks for the XMPP address (`user@example.org`), the password, and an optional server
   address (`host:port` for STARTTLS or `tls://host:port` for direct TLS) for servers without DNS SRV
-  records. Its instructions say that `most` connects as one more client of the account and that
-  messages are not end-to-end encrypted in `most`.
+  records. Its instructions say that `mux` connects as one more client of the account and that
+  messages are not end-to-end encrypted in `mux`.
 - The connector finds the server through `_xmpps-client._tcp` and `_xmpp-client._tcp` SRV records,
   else the domain on port 5222. TLS is mandatory, and the certificate must match the JID's domain
   under the system's roots; there is no plaintext or unverified fallback. Authentication is SASL
@@ -37,8 +37,8 @@ One flow, **JID and password**, through the generic login UI (see
 - The account is `xmpp:<bare JID>`, named by the JID. Several accounts work at once. The password is
   kept in the login's metadata in the core's database, like other connectors' session tokens, and is
   sent only to the server during SASL; it is never logged.
-- `most` binds its own resource, `most.<random>`, so the user's other clients see it as one more
-  device. Removing the account in `most` never changes anything on the server.
+- `mux` binds its own resource, `most.<random>`, so the user's other clients see it as one more
+  device. Removing the account in `mux` never changes anything on the server.
 
 ### What is bridged
 
@@ -64,13 +64,13 @@ One flow, **JID and password**, through the generic login UI (see
   manual merge (see [people.md](people.md#merge-rules)).
 - XEP-0198 session resumption is not done: a reconnect binds a new session, re-sends unacknowledged
   messages and catches up from MAM. Without MAM on the server there is no history and no catch-up.
-- Not bridged: group private messages, joining or creating group chats from `most`, presence and
+- Not bridged: group private messages, joining or creating group chats from `mux`, presence and
   status, answering subscription requests, PEP avatars, voice or video (Jingle), and XEP-0080 user
   location in either direction (see [location-sharing.md](location-sharing.md#xmpp)).
 
 ### Encryption (OMEMO)
 
-`most` ships XMPP **unencrypted between the server and `most`**, and says so on the login step:
+`mux` ships XMPP **unencrypted between the server and `mux`**, and says so on the login step:
 
 - OMEMO-encrypted messages (`eu.siacs.conversations.axolotl`, `urn:xmpp:omemo:2`) and OpenPGP
   messages are not decrypted. Each shows a notice to read it in the user's XMPP app.
@@ -78,15 +78,15 @@ One flow, **JID and password**, through the generic login UI (see
   2023-08; meszmate/xmpp-go's `crypto/omemo` (OMEMO v2) and jim-ww/omemo-go (v0.1.4) are young and
   unaudited, and most clients (Conversations, Monal, Gajim) still speak legacy OMEMO 0.3, so both
   versions would be needed **[unverified interoperability]**. libomemo-c through cgo is GPL-3 C code
-  **[unverified licence fit]**. `most` hand-rolls no cryptography.
+  **[unverified licence fit]**. `mux` hand-rolls no cryptography.
 - OMEMO is a follow-up (see [Follow-ups](#follow-ups)). It needs a maintained Go library, a device
   list and bundle publication over PEP, and trust UI.
 
 ### Receipts, typing and Incognito
 
 - Read markers and typing go out only when `localmx` hands them to the connector, which follows the
-  receipt policy (see [chat-networks.md](chat-networks.md#incognito)): never in Incognito, read
-  markers only with **Mark as read** in Manual.
+  receipt and typing controls. A confirmed post can release its earlier read marker while
+  Incognito is active. See [Incognito](chat-networks.md#incognito).
 - Delivery receipts (XEP-0184) are answered when a contact asks, in every mode, as WhatsApp's
   delivery ticks are: they say a message arrived, not that it was read.
 
@@ -116,7 +116,7 @@ third-party clients take that instead. Nothing is created on the server.
   **[unverified exact version]**. Pidgin 2 still ships its Bonjour protocol (with Avahi on Linux and
   Apple's Bonjour service on Windows), and Adium's last release (1.5.10.4) still has one
   **[unverified on current macOS]**. Few people run either now.
-- **Verdict:** almost nobody is reachable this way, which `most` says on the setup step. It is built
+- **Verdict:** almost nobody is reachable this way, which `mux` says on the setup step. It is built
   anyway because it is cheap on top of the XMPP stack: under two thousand lines, no new module, and no
   account, server or cloud setup.
 - **Android:** feasible. Multicast needs a `WifiManager.MulticastLock` and the
@@ -130,7 +130,7 @@ third-party clients take that instead. Nothing is created on the server.
 
 - **Accounts** lists Bonjour under **Add a network**. Its setup step explains what it reaches, its
   privacy cost and its battery cost (below), then asks for the name people on the Wi-Fi will see (up
-  to 32 characters) and **When**: **Only while most is open** (the default) or **Always, also in the
+  to 32 characters) and **When**: **Only while mux is open** (the default) or **Always, also in the
   background**.
 - Bonjour has at most one account, `bonjour:local`, named by that name. Setting it up again changes
   the name or the mode and keeps this device's instance name.
@@ -144,7 +144,7 @@ third-party clients take that instead. Nothing is created on the server.
 - **Icon:** with colour icons on, Bonjour shows Apple's Bonjour mark, a bitmap the project owner
   supplied, bundled unaltered on white (Wikipedia lists the file as non-free; its source and checksum
   are in `deliverable/deps.lock` and NOTICE). The one-colour icons and the notification icon keep
-  `most`'s own glyph, a speech bubble with two radio arcs. Its network colour is amber #F57C00, clear
+  `mux`'s own glyph, a speech bubble with two radio arcs. Its network colour is amber #F57C00, clear
   of Reddit's orange.
 
 ### Protocol
@@ -154,7 +154,7 @@ third-party clients take that instead. Nothing is created on the server.
   the SRV (the listening port, host `most-<hex>.local.`), the TXT (`txtvers=1`, `1st`, `last`,
   `nick`, `status=avail`, `msg`, `port.p2pj`, `node=most`, `ver`) and the A records of the Wi-Fi
   addresses. TTLs are 120 seconds for the SRV and A records and 75 minutes for the others.
-- **mDNS** is `most`'s own small responder and browser on golang.org/x/net's DNS codec and multicast
+- **mDNS** is `mux`'s own small responder and browser on golang.org/x/net's DNS codec and multicast
   sockets, for this one service. The Go mDNS libraries (hashicorp/mdns, grandcat/zeroconf) list
   interfaces through netlink, which Android refuses. It announces at once, after 1 and 3 seconds,
   queries for `_presence._tcp` at the same times and then every minute, asks for a peer's missing SRV,
@@ -162,9 +162,9 @@ third-party clients take that instead. Nothing is created on the server.
   unicast answers when asked, and legacy unicast answers to one-shot queries from other ports), drops
   peers whose records expire, and sends a goodbye (TTL 0) when it stops. It does not probe for name
   conflicts; the random host label makes one unlikely. IPv4 only.
-- **Streams:** a peer that connects sends its stream header; `most` answers with its own (and empty
+- **Streams:** a peer that connects sends its stream header; `mux` answers with its own (and empty
   stream features when the peer speaks XMPP 1.0). A peer is known by its header's `from` when that
-  names a peer seen on mDNS, else by its address when only one peer is there. `most` opens a stream
+  names a peer seen on mDNS, else by its address when only one peer is there. `mux` opens a stream
   itself when it writes first, and both sides send on whichever stream is open. One stanza is capped
   at 256 KiB; a stream idle for 10 minutes closes.
 - **Stanzas** are the XMPP connector's own types: text messages (with `/me` as an emote), delivery
@@ -183,8 +183,8 @@ third-party clients take that instead. Nothing is created on the server.
   (`lan.link`). Otherwise it takes the link away and releases the lock.
 - With the link, the connector listens on a free TCP port, advertises and browses. Without it,
   Bonjour sends its goodbye, closes every stream and the listener, and the account reads "Paused until
-  most is open on Wi-Fi".
-- **Battery:** the default mode costs nothing while `most` is closed. Always mode keeps the multicast
+  mux is open on Wi-Fi".
+- **Battery:** the default mode costs nothing while `mux` is closed. Always mode keeps the multicast
   lock held in the background, which keeps the Wi-Fi radio receiving multicast traffic; its cost is
   measured on the test phone before it is recommended.
 - On macOS the same `lan.link` call will come from the Mac app (later).
@@ -193,7 +193,7 @@ third-party clients take that instead. Nothing is created on the server.
 
 The setup step states these before Bonjour is turned on:
 
-- Everyone on the Wi-Fi can see the chosen name, this phone's address and that it runs `most`.
+- Everyone on the Wi-Fi can see the chosen name, this phone's address and that it runs `mux`.
 - Messages travel unencrypted over the local network, and a peer's name is only a claim: anyone on
   the network can advertise any name.
 
@@ -216,5 +216,5 @@ The setup step states these before Bonjour is turned on:
 ## Follow-ups
 
 - OMEMO, once a maintained Go implementation of both OMEMO 0.3 and v2 exists.
-- XEP-0198 resumption, group chats joined from `most`, presence.
+- XEP-0198 resumption, group chats joined from `mux`, presence.
 - Bonjour on macOS through the Mac app, IPv6, and file transfer.

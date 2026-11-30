@@ -39,6 +39,7 @@ const (
 
 // Policies by network.
 var Policies = map[string]Policy{
+	"steam": {Local: true, DefaultMode: ModeOnDemand},
 	"whatsapp": {DirectoryDay: 0, TriggerMinGap: 10 * time.Minute, MinChars: 1, Debounce: 150 * time.Millisecond,
 		LookupDay: 20, LookupGap: 10 * time.Second, Local: true, DefaultMode: ModeWeekly},
 	"telegram": {DirectoryDay: 4, TriggerMinGap: 6 * time.Hour, MinChars: 3, Debounce: 500 * time.Millisecond,
@@ -70,24 +71,25 @@ const (
 // State is an account's directory state, kept in most_source_state under dir/ keys
 // (data-model.md "Storage layout").
 type State struct {
-	Mode         string           `json:"mode"`
-	Gen          int64            `json:"gen"`
-	Cursor       string           `json:"cursor"`
-	PassOpen     bool             `json:"pass_open"`
-	PassStarted  int64            `json:"pass_started"`
-	LastFull     int64            `json:"last_full"`
-	NextTS       int64            `json:"next_ts"`
-	BackoffUntil int64            `json:"backoff_until"`
-	BackoffS     int64            `json:"backoff_s"`
-	Day          string           `json:"day"`
-	Used         map[string]int   `json:"used"` // directory, search, lookup, forced
-	Count        int              `json:"count"`
-	LastError    string           `json:"last_error"`
-	Notice       string           `json:"notice"`
-	Triggers     map[string]int64 `json:"triggers"`
-	LastLookup   int64            `json:"last_lookup"`
-	SearchTimes  []int64          `json:"search_times"` // the last minute's searches
-	PassSeen     int              `json:"pass_seen"`
+	Mode          string           `json:"mode"`
+	Gen           int64            `json:"gen"`
+	Cursor        string           `json:"cursor"`
+	PassOpen      bool             `json:"pass_open"`
+	FinishPending bool             `json:"finish_pending,omitempty"`
+	PassStarted   int64            `json:"pass_started"`
+	LastFull      int64            `json:"last_full"`
+	NextTS        int64            `json:"next_ts"`
+	BackoffUntil  int64            `json:"backoff_until"`
+	BackoffS      int64            `json:"backoff_s"`
+	Day           string           `json:"day"`
+	Used          map[string]int   `json:"used"` // directory, search, lookup, forced
+	Count         int              `json:"count"`
+	LastError     string           `json:"last_error"`
+	Notice        string           `json:"notice"`
+	Triggers      map[string]int64 `json:"triggers"`
+	LastLookup    int64            `json:"last_lookup"`
+	SearchTimes   []int64          `json:"search_times"` // the last minute's searches
+	PassSeen      int              `json:"pass_seen"`
 }
 
 const stateKey = "dir/state"

@@ -13,7 +13,11 @@ func TestChosenAvatarRefreshesCachedGraph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const picture = "mxc://most.local/avatar-fixture"
+	hash, err := c.blobs.Put([]byte("contact photo fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	picture := string(c.blobs.URI(hash))
 	if _, err = c.Store.DB.Exec(`UPDATE most_identity SET display_name = 'Alice', avatar = ? WHERE id = ?`, picture, id); err != nil {
 		t.Fatal(err)
 	}

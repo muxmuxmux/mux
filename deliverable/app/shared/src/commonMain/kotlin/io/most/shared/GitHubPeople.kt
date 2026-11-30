@@ -1,6 +1,5 @@
 package io.most.shared
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,10 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,7 +20,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -119,7 +115,6 @@ private val everyChoices = listOf("daily" to "Daily", "weekly" to "Weekly", "mon
 fun GitHubPeopleSection(api: Api, accountId: String) {
     var state by remember { mutableStateOf<GitHubPeopleView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var forget by remember { mutableStateOf<String?>(null) }
     var details by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun update(call: suspend () -> GitHubPeopleView) {
@@ -133,8 +128,7 @@ fun GitHubPeopleSection(api: Api, accountId: String) {
     }
     LaunchedEffect(api, accountId) { update { api.githubPeople(accountId) } }
     Column(Modifier.fillMaxWidth()) {
-        Text("Co-contributors, reviewers and teammates from your non-fork repositories and organizations, linked in Graph. " +
-            "Read with at most a tenth of GitHub's limits.", style = MaterialTheme.typography.bodySmall)
+        Text("People who took part in the same issues or pull requests as you.", style = MaterialTheme.typography.bodySmall)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         val s = state ?: run { Text("Loading…", style = MaterialTheme.typography.bodySmall); return@Column }
         Text(githubPeopleStatus(s), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
@@ -153,10 +147,6 @@ fun GitHubPeopleSection(api: Api, accountId: String) {
             if (s.current.isEmpty() && s.last.isEmpty()) Text("No pass has run yet.", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { update { api.githubPeople(accountId) } }) { Text("Refresh") }
         }
-        if (s.missingScopes.isNotEmpty()) {
-            Text("GitHub needs new permissions (${s.missingScopes.joinToString(", ")}): sign in again to read organizations and teams.",
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
         Text("Sync people", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((id, label) in everyChoices) {
@@ -164,47 +154,6 @@ fun GitHubPeopleSection(api: Api, accountId: String) {
             }
         }
         TextButton(onClick = { update { api.githubPeopleSyncNow(accountId) } }, enabled = s.enabled) { Text("Sync now") }
-        Row(Modifier.fillMaxWidth().clickable { update { api.setGitHubPeopleInclude(accountId, !s.includeMembers) } },
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("Include org members who never contributed with you", modifier = Modifier.weight(1f))
-            Switch(checked = s.includeMembers, onCheckedChange = { on -> update { api.setGitHubPeopleInclude(accountId, on) } })
-        }
-        if (s.orgs.isNotEmpty()) Text("Organizations", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-        for (o in s.orgs) {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(o.login, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val detail = listOfNotNull(
-                        when {
-                            o.members > 1000 -> "more than 1,000 members"
-                            o.members > 0 -> "${o.members} members"
-                            else -> null
-                        },
-                        o.note.ifBlank { null },
-                    ).joinToString(" · ")
-                    if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall)
-                }
-                TextButton(onClick = { forget = o.login }) { Text("Forget") }
-                Switch(checked = o.on, onCheckedChange = { on -> update { api.setGitHubPeopleOrg(accountId, o.login, on) } })
-            }
-        }
-    }
-    forget?.let { org ->
-        AlertDialog(
-            onDismissRequest = { forget = null },
-            title = { Text("Forget $org?") },
-            text = {
-                Text("Turns $org off and deletes what was learned from it: its repositories, members and teams. " +
-                    "People known only through it are removed.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    forget = null
-                    update { api.forgetGitHubPeopleOrg(accountId, org) }
-                }) { Text("Forget") }
-            },
-            dismissButton = { TextButton(onClick = { forget = null }) { Text("Cancel") } },
-        )
     }
 }
 
@@ -226,8 +175,8 @@ data class GitHubSection(
     val together: List<GitHubTogether> = emptyList(), val reviews: String = "", val groups: List<String> = emptyList(),
 )
 
-suspend fun Api.graphGitHub(personId: Long): List<GitHubSection> =
-    client.request("graph.github", buildJsonObject { put("person_id", personId) })
+suspend fun Api.graphGitHub(personId: Long, profileId: String): List<GitHubSection> =
+    client.request("graph.github", buildJsonObject { put("person_id", personId); put("profile_id", profileId) })
 
 /** The profile rows a GitHub profile gives, each sourced "GitHub profile". */
 fun githubProfileRows(p: GitHubProfile?): List<String> {
@@ -243,12 +192,12 @@ fun githubProfileRows(p: GitHubProfile?): List<String> {
 
 /** The profile's GitHub block (graph.md "GitHub"), in About; absent while Graph or its source is off. */
 @Composable
-fun GraphGitHub(api: Api, personId: Long) {
+fun GraphGitHub(api: Api, personId: Long, profileId: String) {
     val on = LocalGraph.current?.state == "on"
-    var sections by remember(personId) { mutableStateOf<List<GitHubSection>>(emptyList()) }
+    var sections by remember(personId, profileId) { mutableStateOf<List<GitHubSection>>(emptyList()) }
     var all by remember { mutableStateOf(false) }
-    LaunchedEffect(personId, on) {
-        sections = if (on) runCatching { api.graphGitHub(personId) }.getOrDefault(emptyList()) else emptyList()
+    LaunchedEffect(personId, profileId, on) {
+        sections = if (on) runCatching { api.graphGitHub(personId, profileId) }.getOrDefault(emptyList()) else emptyList()
     }
     for (s in sections) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {

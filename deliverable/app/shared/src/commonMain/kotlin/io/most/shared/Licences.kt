@@ -17,7 +17,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -125,10 +124,12 @@ fun AboutRows(
 ) {
     val build = rememberAppBuildInfo()
     val uri = LocalUriHandler.current
-    row("most", "A personal, on-device unified inbox. Chats, email, contacts and calendars in one list, " +
+    row(MuxName, "A personal, on-device unified inbox. Chats, email, contacts and calendars in one list, " +
         "grouped by person. Everything stays on your devices.", null)
     row("Version", build.line, null)
-    row("Licence", "most is free software under the GNU AGPL-3.0. Tap to read the licence.", onLicence)
+    row("Licence", "mux is free software under the GNU AGPL-3.0. Tap to read the licence.", onLicence)
+    row("Website", "getmux.app") { runCatching { uri.openUri("https://getmux.app") } }
+    row("Android downloads", "GitHub Releases") { runCatching { uri.openUri("https://github.com/smotanacom/mux/releases") } }
     row("Source code on GitHub", SOURCE_URL.removePrefix("https://")) { runCatching { uri.openUri(SOURCE_URL) } }
     row("Report an issue", ISSUES_URL.removePrefix("https://")) { runCatching { uri.openUri(ISSUES_URL) } }
     row("Open-source licences", "The third-party components in the app, with their licences", onOpenSource)
@@ -149,7 +150,7 @@ fun OpenSourceLicencesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
                 list == null -> Text("This build has no licence list. Rebuild with deliverable/scripts/build-all.sh.",
                     modifier = Modifier.padding(16.dp))
                 else -> {
-                    OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Filter by name or licence") },
+                    SharedSearchField(query, { query = it }, "Filter by name or licence",
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
                     val q = query.trim()
                     val shown = remember(list, q) {
@@ -160,7 +161,7 @@ fun OpenSourceLicencesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         if (q.isEmpty()) {
                             item {
-                                Text("${list.components.size} components. most itself is under the ${list.app.license}.",
+                                Text("${list.components.size} components. mux itself is under the ${list.app.license}.",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                             }
@@ -218,7 +219,7 @@ fun LicenceTextScreen(component: Int, onBack: () -> Unit) {
                     item {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             if (c == null) {
-                                Text("most is free software: you can redistribute it and/or modify it under the terms of the " +
+                                Text("mux is free software: you can redistribute it and/or modify it under the terms of the " +
                                     "GNU Affero General Public License, version 3. Its source code is at $SOURCE_URL.")
                                 TextButton(onClick = { runCatching { uri.openUri(SOURCE_URL) } }) { Text("Source code on GitHub") }
                             } else {

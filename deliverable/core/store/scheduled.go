@@ -27,6 +27,8 @@ type ScheduledSend struct {
 // ErrNotPending is returned when a scheduled message is no longer pending.
 var ErrNotPending = errors.New("this message is no longer scheduled")
 
+const interruptedSendMessage = "mux stopped while sending; check the conversation before sending it again"
+
 const scheduledCols = `id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts, created_ts, updated_ts,
 	COALESCE((SELECT o.original FROM most_scheduled_original o WHERE o.scheduled_id = most_scheduled_send.id), '')`
 
@@ -41,6 +43,9 @@ func scanScheduled(row interface{ Scan(...any) error }) (*ScheduledSend, error) 
 	}
 	if sentTS.Valid {
 		s.SentTS = &sentTS.Int64
+	}
+	if s.Error == "most stopped while sending; check the conversation before sending it again" {
+		s.Error = interruptedSendMessage
 	}
 	return &s, nil
 }
@@ -216,8 +221,8 @@ func (s *Store) FinishScheduled(ctx context.Context, id int64, status, errText s
 // gone out, and sending again could send twice, so the user decides.
 func (s *Store) FailStuckScheduled(ctx context.Context) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE most_scheduled_send SET status = 'failed',
-		error = 'most stopped while sending; check the conversation before sending it again', updated_ts = ?
-		WHERE status = 'sending'`, now())
+		error = ?, updated_ts = ?
+		WHERE status = 'sending'`, interruptedSendMessage, now())
 	return err
 }
 

@@ -138,7 +138,8 @@ func fillFrom(d, o *Details) {
 		d.Passengers = o.Passengers
 	}
 	if d.ExpectedTS == 0 {
-		d.ExpectedTS = o.ExpectedTS
+		d.ExpectedTS, d.ExpectedEnd = o.ExpectedTS, o.ExpectedEnd
+		d.ExpectedDate, d.ExpectedEndDate, d.ExpectedWindow = o.ExpectedDate, o.ExpectedEndDate, o.ExpectedWindow
 	}
 	if d.Depart.Local == "" {
 		d.Depart = o.Depart

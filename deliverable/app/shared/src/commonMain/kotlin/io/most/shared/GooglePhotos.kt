@@ -88,7 +88,7 @@ data class GPhotosDeviceStats(val total: Int = 0, val withPlace: Int = 0, val pl
 /** Whether to ask for where photos were taken: phone photos are indexed, none has a place, and access is off. */
 fun needsPhotoLocation(d: GPhotosDeviceStats, locationAccess: Boolean): Boolean = !locationAccess && d.total > 0 && d.withPlace == 0
 
-const val PhotoLocationPrompt = "Allow most to read where your photos were taken"
+const val PhotoLocationPrompt = "Allow mux to read where your photos were taken"
 
 /** The stored Google session as the core shows it: the account and when the schedule ends, never a cookie. */
 @Serializable
@@ -324,19 +324,19 @@ fun partLine(p: GPhotosPart): String {
  * The sign-in note in the Takeout browser's first step (google-photos.md "The Takeout browser"): the
  * browser opens at once, and this one line says what happens to the sign-in.
  */
-const val TakeoutSignInNote = "most keeps this Google sign-in encrypted on the phone so new exports download by themselves. " +
+const val TakeoutSignInNote = "mux keeps this Google sign-in encrypted on the phone so new exports download by themselves. " +
     "Sign out anytime in Settings → Google Photos."
 
 /** Why unnamed faces don't come in, and what to do (google-photos.md "People without a name"). */
 const val NamePeopleText = "Google Takeout exports only the people you have named in Google Photos: faces you haven't " +
-    "named leave no trace in the export, and most doesn't recognise faces itself. Open Google Photos, go to People, tap a " +
+    "named leave no trace in the export, and mux doesn't recognise faces itself. Open Google Photos, go to People, tap a " +
     "face and add a name (you can pick one of your contacts). The next export brings every named person in, with their " +
-    "photos, places and links, and most suggests merging them with your contacts."
+    "photos, places and links, and mux suggests merging them with your contacts."
 
-const val GPhotosPrivacyText = "most reads only the photos' details (when, the city, the names you gave). It never copies " +
+const val GPhotosPrivacyText = "mux reads only the photos' details (when, the city, the names you gave). It never copies " +
     "or uploads a photo, and downloads are read as they arrive, never saved."
 
-/** Settings → People & contacts → Google Photos (google-photos.md "Settings"). */
+/** Settings → Import → Google Photos (google-photos.md "Settings"). */
 @Composable
 fun GooglePhotosPage(api: Api) {
     var status by remember { mutableStateOf<GPhotosStatus?>(null) }
@@ -370,6 +370,9 @@ fun GooglePhotosPage(api: Api) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         if (GPhotosHook.openSetup != null) {
             Button(onClick = { settingUp = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Set up") }
+        }
+        GPhotosHook.pickFile?.let { pick ->
+            SettingsRow("Import an export file…", "Open an existing Takeout ZIP or TGZ", onClick = pick)
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
         return
@@ -439,7 +442,7 @@ fun GooglePhotosPage(api: Api) {
     // An export that the core could not start by itself (no part links on its page): one tap.
     for (e in s.exports.filter { !it.expired && !it.complete && s.auto[it.id] == "browser" &&
         s.parts.none { p -> p.exportId == it.id } }) {
-        SettingsRow(exportLine(e, now), "Open it in most to download", onClick = { GPhotosHook.openExport?.invoke(e.links, e.id) },
+        SettingsRow(exportLine(e, now), "Open it in mux to download", onClick = { GPhotosHook.openExport?.invoke(e.links, e.id) },
             value = "Download")
     }
 
@@ -508,7 +511,7 @@ fun GooglePhotosPage(api: Api) {
                     onClick = { GPhotosHook.requestLocation?.invoke() })
             }
             SettingsRow("Match photos now", if (media) "${s.stats.local} saved matches"
-                else "Lets most offer a person's photos as their picture; needs access to your photos",
+                else "Lets mux offer a person's photos as their picture; needs access to your photos",
                 onClick = { GPhotosHook.matchPhotos?.invoke() })
 
         }

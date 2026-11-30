@@ -20,6 +20,7 @@ class NetworkColoursTest {
             "whatsapp" to 0xFF25D366, "telegram" to 0xFF26A5E4, "messenger" to 0xFF0866FF, "instagram" to 0xFFFF0069,
             "gmessages" to 0xFF1A73E8, "signal" to 0xFF3B45FD, "discord" to 0xFF5865F2, "reddit" to 0xFFFF4500,
             "x" to 0xFF000000, "github" to 0xFF181717, "gmail" to 0xFFEA4335, "matrix" to 0xFF000000, "xmpp" to 0xFF002B5C,
+            "steam" to 0xFF000000,
         )
         for ((network, argb) in expected) assertEquals(Color(argb), networkColours(network)?.background, network)
         for (network in listOf("whatsapp", "signal", "discord", "x", "instagram", "matrix")) {
@@ -28,6 +29,7 @@ class NetworkColoursTest {
         }
         assertEquals(Backdrop.Instagram, networkColours("instagram")!!.backdrop)
         assertTrue(networkColours("github")!!.encircled)
+        assertTrue(networkColours("steam")!!.encircled)
         assertFalse(networkColours("whatsapp")!!.encircled)
     }
 
@@ -42,8 +44,8 @@ class NetworkColoursTest {
             assertSame(mark, c.official, network)
             assertEquals(Backdrop.White, c.backdrop, network)
         }
-        // Reddit's and GitHub's one-colour marks are drawn in the brand colour on white.
-        for (network in listOf("reddit", "github")) {
+        // These one-colour marks are drawn in the brand colour on white.
+        for (network in listOf("reddit", "github", "steam")) {
             val c = networkColours(network)!!
             assertEquals(Backdrop.White, c.backdrop, network)
             assertEquals(c.background, c.mark, network)

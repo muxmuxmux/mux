@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -70,8 +69,14 @@ fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
     val out = mutableListOf<IdentityRow>()
     for ((network, idents) in all.groupBy { it.network }) {
         val rows = mutableListOf<MutableList<IdentityInfo>>()
-        for (ii in idents) {
-            val joined = rows.filter { row -> row.any { o -> o.phones.any { it in ii.phones } } }
+        val linkedInAccount = if (network == "linkedin") {
+            idents.singleOrNull { !it.nativeId.startsWith("owner/") }
+        } else null
+        for (ii in idents.sortedBy { it != linkedInAccount }) {
+            val imported = linkedInAccount != null && ii.nativeId.startsWith("owner/")
+            val joined = rows.filter { row ->
+                (imported && linkedInAccount in row) || row.any { o -> o.phones.any { it in ii.phones } }
+            }
             if (joined.isEmpty()) rows += mutableListOf(ii)
             else {
                 val first = joined.first()
@@ -96,12 +101,6 @@ private fun rowLinkLabel(all: List<IdentityInfo>, row: IdentityRow): String? {
 fun profileCopyText(name: String, rows: List<IdentityRow>): String =
     (listOf(name) + rows.flatMap { it.handles }).filter { it.isNotBlank() }.distinct().joinToString("\n")
 
-/** One line of the Recent section: "You: " for the user's own, then the item's first line. */
-fun recentLine(item: Item): String {
-    val text = item.summary.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty().ifBlank { item.kind.replaceFirstChar { it.uppercase() } }
-    return (if (item.fromMe) "You: " else "") + text
-}
-
 /**
  * The contact profile (views.md "Contact profile"): header actions, the ⋮ menu, and the sections
  * in their fixed order, each a collapsible card.
@@ -113,6 +112,7 @@ internal fun ProfileScreen(
     personId: Long,
     onBack: () -> Unit,
     onMessage: (Long) -> Unit,
+    onMessageSteam: (Long, NewChatOption) -> Unit,
     onAllActivity: (Long) -> Unit,
     onEdit: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
@@ -122,6 +122,9 @@ internal fun ProfileScreen(
     onOpenProfile: (Long) -> Unit = {},
     /** Opens Graph's map at a city, from About's On the map (graph.md "Map"). */
     onOpenMap: (String) -> Unit = {},
+    onOpenAddressMap: (PersonMapFocus, PersonMapPlace) -> Unit = { _, _ -> },
+    onOpenEmail: (Long, String) -> Unit = { _, _ -> },
+    onOpenDate: (Long) -> Unit = {},
     onOpenPersonMap: (PersonMapFocus) -> Unit = {},
     onOpenPersonGraph: (Long) -> Unit = {},
     /** Custom → Pick on the map in the location picker (graph.md "Where people live"). */
@@ -129,12 +132,13 @@ internal fun ProfileScreen(
     onOpenPhotoMap: (city: String, personId: Long, name: String) -> Unit = { c, _, _ -> onOpenMap(c) },
     /** Opens the person's photo timeline (google-photos.md "Photos with a person"). */
     onOpenPhotos: (personId: Long, name: String) -> Unit = { _, _ -> },
+    onCompare: ((Long) -> Unit)? = null,
 ) {
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     var person by remember(personId, profileId) { mutableStateOf<PersonDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember(personId, profileId) { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
+    var choosingName by remember(personId, profileId) { mutableStateOf(false) }
     var choosingPhoto by remember(personId, profileId) { mutableStateOf(false) }
     var translating by remember(personId) { mutableStateOf(false) }
     var showingRemoteImages by remember { mutableStateOf(false) }
@@ -150,10 +154,8 @@ internal fun ProfileScreen(
     // The hub thread's state and whether every chat is muted, for the ⋮ menu.
     var thread by remember { mutableStateOf<ThreadState?>(null) }
     var muted by remember { mutableStateOf(false) }
-    // The three newest items, for Recent.
-    var recent by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     // Graph's facts, for the summary line and which sections can show.
-    var facts by remember { mutableStateOf<List<GraphFact>>(emptyList()) }
+    var facts by remember(personId, profileId) { mutableStateOf<List<GraphFact>>(emptyList()) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -169,19 +171,17 @@ internal fun ProfileScreen(
         muted = chats.isNotEmpty() && chats.all { c ->
             try { api.conversation(c.id)?.muted == true } catch (e: Exception) { e.rethrowCancellation(); false }
         }
-        recent = try {
-            api.timeline(personId, TimelineQuery(limit = 12)).filter { it.item != null }.sortedByDescending { it.ts }.take(3)
-        } catch (e: Exception) { e.rethrowCancellation(); recent }
+
     }
     suspend fun loadFacts() {
-        facts = try { api.graphFacts(personId) } catch (e: Exception) { e.rethrowCancellation(); facts }
+        facts = try { api.graphFacts(personId, profileId) } catch (e: Exception) { e.rethrowCancellation(); facts }
     }
     LaunchedEffect(personId, profileId) {
         load()
         loadFacts()
         api.client.events.collect {
-            if (it.isPeopleEvent()) load()
-            if (it.type() == "graph.changed") loadFacts()
+            if (it.isPeopleEvent() || it.type() == "account.changed" || it.type() == "steam.presence.changed") load()
+            if (it.type() in setOf("graph.changed", "gphotos.changed", "profiles.changed", "directory.changed", "people.changed")) loadFacts()
         }
     }
     fun act(block: suspend () -> Unit) {
@@ -268,7 +268,7 @@ internal fun ProfileScreen(
                         isSelf = p.isSelf, hasThread = p.threadId.isNotBlank(), pinned = p.pinned,
                         chats = p.channels.count { it.network !in EmailNetworks }, muted = muted,
                         archived = thread?.archived == true, reminder = thread?.reminder,
-                        identityRows = rows.size, canShare = onShare != null,
+                        identityRows = rows.size, canShare = onShare != null, canCompare = onCompare != null,
                         canTranslate = p.channels.isNotEmpty() && LanguageTools.translation.available,
                         loadsRemoteImages = loadsRemoteImages, discovery = discovery,
                         selfMarked = p.selfMarked.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
@@ -279,10 +279,11 @@ internal fun ProfileScreen(
                             ProfileAction.Pin -> act { api.pin(p.threadId) }
                             ProfileAction.Unpin -> act { api.unpin(p.threadId) }
                             ProfileAction.AllActivity -> onAllActivity(p.id)
-                            ProfileAction.Rename -> renaming = true
+                            ProfileAction.ChooseName -> choosingName = true
                             ProfileAction.ChoosePhoto -> choosingPhoto = true
                             // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
                             ProfileAction.Merge -> onEdit(p.id)
+                            ProfileAction.Compare -> onCompare?.invoke(p.id)
                             ProfileAction.Mute -> act { api.muteChats(chatIds, true) }
                             ProfileAction.Unmute -> act { api.muteChats(chatIds, false) }
                             ProfileAction.Snooze -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Snooze)
@@ -318,111 +319,138 @@ internal fun ProfileScreen(
         if (choosingPhoto) {
             ProfileChoosePhoto(api, p, onReload = { scope.launch { load() } }, onDismiss = { choosingPhoto = false })
         }
+        if (choosingName) {
+            ChooseNameDialog(p, onSave = { choice -> api.setPersonName(p.id, choice); load() },
+                onDismiss = { choosingName = false })
+        }
         // Graph's stories and statuses (graph.md "Stories and statuses"): a ring on the picture and a strip.
         val stories = rememberPersonStories(api, p.id)
         var storyAt by remember(p.id) { mutableStateOf<String?>(null) }
         storyAt?.let { key -> StoryViewer(api, p.displayName, stories,
             stories.indexOfFirst { it.key == key }.coerceAtLeast(0), onDismiss = { storyAt = null }) }
-        val content = ProfileContent(
-            isSelf = p.isSelf, recent = recent.size, identityRows = rows.size,
-            reachable = p.newChats.count { it.available }, graphOn = graphOn,
-            aboutFacts = facts.count { it.predicate != "photo_place" }, showContactLanguage = !p.isSelf,
-            places = facts.count { it.predicate == "photo_place" },
-            googlePhotos = p.identities.any { it.network == "gphotos" },
-            hasMap = mapPreview?.points?.isNotEmpty() == true,
-        )
-        val sections = profileSections(content)
-        val summary = if (p.isSelf) "You · Settings › People & contacts › My addresses"
-        else profileSummary(facts, p.networks.map { networkLabel(it) })
-        // One column, edge to edge on a phone and at most 720 dp wide, centred, on a wide window.
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            item(key = "header") {
-                Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                    ProfileHeader(
-                        api, p, emails, summary, stories, onStory = { storyAt = stories.getOrNull(it)?.key },
-                        onPhoto = {
-                            if (p.avatar.isBlank()) choosingPhoto = true
-                            else scope.launch {
-                                val path = api.mediaPath(p.avatar)
-                                if (path.isNullOrBlank()) snackbar.showSnackbar("Photo unavailable")
-                                else MediaViewerState.openFile(path, "image/*", "Profile photo", sender = p.displayName)
-                            }
-                        },
-                        onMessage = { onMessage(p.id) }, starred = keep?.starred, starEnabled = !changingKeep,
-                        onStar = { on -> changeKeep { api.graphStar(p.id, on) } },
-                    )
-                    if (ProfileSection.Connections !in sections) GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
-                    Spacer(Modifier.height(8.dp))
+        ContactDetailsPresentation(api, p.id, profileId, onProfileChanged = { scope.launch { load() } }) { details ->
+            val fieldActions = ProfileFieldActions(
+                email = { address -> scope.launch {
+                    try {
+                        val eligible = api.contactFieldEmailOption(p.id, profileId, address)
+                        if (eligible?.canCompose == true) onOpenEmail(p.id, eligible.address)
+                        else snackbar.showSnackbar("This address has no available email route.")
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        snackbar.showSnackbar(e.message ?: "This address has no available email route.")
+                    }
+                } },
+                calendar = onOpenDate,
+                city = onOpenMap.takeIf { graphOn },
+                map = mapPreview.takeIf { graphOn && details.combinedSourcesVisible },
+                address = onOpenAddressMap,
+            )
+            val placePredicates = setOf("photo_place", "photo_home", "lives_at", "lives_in")
+            val photoPredicates = setOf("photos", "known_since")
+            val content = ProfileContent(
+                isSelf = p.isSelf, identityRows = rows.size,
+                reachable = p.newChats.count { it.available || it.network == "steam" }, graphOn = graphOn,
+                aboutFacts = facts.count { it.predicate !in placePredicates && it.predicate !in photoPredicates }, showContactLanguage = !p.isSelf,
+                contactFields = details.fields.mapTo(mutableSetOf()) { detailSection(it.kind) },
+                places = facts.count { it.predicate in placePredicates } + if (graphOn && details.combinedSourcesVisible) 1 else 0,
+                github = graphOn && p.identities.any { it.network == "github" },
+                googlePhotos = details.hasPhotos,
+                hasMap = details.combinedSourcesVisible && mapPreview?.points?.isNotEmpty() == true,
+            )
+            val sections = profileSections(content)
+            val summary = if (p.isSelf) "You · Settings › People & contacts › My addresses"
+            else profileSummary(facts, p.networks.map { networkLabel(it) })
+            // One column, edge to edge on a phone and at most 720 dp wide, centred, on a wide window.
+            LazyColumn(Modifier.padding(padding).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                item(key = "header") {
+                    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                        ProfileHeader(
+                            api, p, emails, summary, stories, onStory = { storyAt = stories.getOrNull(it)?.key },
+                            onName = { choosingName = true },
+                            onPhoto = {
+                                if (p.avatar.isBlank()) choosingPhoto = true
+                                else scope.launch {
+                                    val path = api.mediaPath(p.avatar)
+                                    if (path.isNullOrBlank()) snackbar.showSnackbar("Photo unavailable")
+                                    else MediaViewerState.openFile(path, "image/*", "Profile photo", sender = p.displayName)
+                                }
+                            },
+                            onMessage = { onMessage(p.id) }, starred = keep?.starred, starEnabled = !changingKeep,
+                            onStar = { on -> changeKeep { api.graphStar(p.id, on) } },
+                        )
+                        if (ProfileSection.Connections !in sections) GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
+                        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
-            }
-            for (section in sections) {
-                item(key = section.name) {
-                    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                        when (section) {
-                            ProfileSection.Recent -> ProfileCard(section, action = {
-                                TextButton(onClick = { onAllActivity(p.id) }) { Text("All activity") }
-                            }) { RecentItems(recent, onOpen = { onMessage(p.id) }) }
-                            ProfileSection.Details -> ProfileCard(section) {
-                                ContactDetailsContent(api, p.id, profileId) { scope.launch { load() } }
-                            }
-                            ProfileSection.Channels -> ProfileCard(section) {
-                                ChannelsAndIdentities(api, p, profileId, rows, onOpenConversation, onMarkMine = { ids ->
-                                    act { api.markSelf(identityIds = ids) }
-                                }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
-                                if (!p.isSelf) SignatureSuggestions(api, p.id)
-                            }
-                            ProfileSection.About -> ProfileCard(section) {
-                                if (!p.isSelf) {
-                                    val description = chosenLanguage?.let { "${languageName(it)} · Chosen" }
-                                        ?: inferredLanguage?.let {
-                                            "${languageName(it.code)} · ${it.confidence} (${it.agreeing} of ${it.sampled} samples)"
-                                        } ?: if (identifyingLanguage) "Checking recent messages…" else "Unknown"
-                                    Text("Language · $description", style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                for (section in sections) {
+                    item(key = section.name) {
+                        Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                            when (section) {
+                                ProfileSection.Channels -> ProfileCard(section) {
+                                    ChannelsAndIdentities(api, p, profileId, rows, onOpenConversation, onMessageSteam, onMarkMine = { ids ->
+                                        act { api.markSelf(identityIds = ids) }
+                                    }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
                                 }
-                                GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate != "photo_place" }, location = true,
-                                    onPickOnMap = onPickLocation)
-                                GraphGitHub(api, p.id)
-                                GraphLifeEvents(api, p.id, onOpenConversation)
-                                keep?.let { current ->
-                                    GraphKeepRow(current, enabled = !changingKeep, onAction = { action, lastTs ->
-                                        changeKeep {
-                                            api.graphAct(current.key, action, lastTs)
-                                            api.graphKeep(p.id)
-                                        }
-                                    }, onCadence = { days -> changeKeep { api.graphCadence(p.id, days) } })
+                                ProfileSection.About -> ProfileCard(section, action = {
+                                    if (details.canEdit) TextButton(onClick = details.onEdit) { Text("Edit") }
+                                }) {
+                                    details.error?.let { Text(it, modifier = Modifier.padding(horizontal = 16.dp),
+                                        color = MaterialTheme.colorScheme.error) }
+                                    ContactFieldRows(details, section, fieldActions)
+                                    if (!p.isSelf) ProfileLanguage(chosenLanguage, inferredLanguage, identifyingLanguage)
+                                    ProfileGraphFacts(api, p.id, facts.filter { it.predicate !in placePredicates &&
+                                        it.predicate !in photoPredicates && it.predicate != "works_at" && it.predicate != "connected_since" }, onOpenDate = onOpenDate)
+                                    if (!p.isSelf) SignatureSuggestions(api, p.id, profileId)
+                                    if (details.combinedSourcesVisible) GraphLifeEvents(api, p.id, onOpenConversation)
+                                    keep?.let { current ->
+                                        GraphKeepRow(current, enabled = !changingKeep, onAction = { action, lastTs ->
+                                            changeKeep {
+                                                api.graphAct(current.key, action, lastTs)
+                                                api.graphKeep(p.id)
+                                            }
+                                        }, onCadence = { days -> changeKeep { api.graphCadence(p.id, days) } })
+                                    }
                                 }
-                            }
-                            // Photos with <name> (google-photos.md "Photos with a person").
-                            ProfileSection.Photos -> ProfileCard(section, action = {
-                                TextButton(onClick = { onOpenPhotos(p.id, p.displayName) }) { Text("See all") }
-                            }) {
-                                GPhotosPersonStrip(api, p.id, p.displayName)
-                                // Phone photos that may show them (google-photos.md "May be in this photo").
-                                GPhotosNearStrip(api, p.id, p.displayName)
-                            }
-                            ProfileSection.Places -> ProfileCard(section) {
-                                GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate == "photo_place" },
-                                    onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
-                            }
-                            ProfileSection.Map -> Column {
-                                ProfileCard(section) {
-                                    mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(it) } }
+                                ProfileSection.Contact -> ProfileCard(section) { ContactFieldRows(details, section, fieldActions) }
+                                ProfileSection.Work -> ProfileCard(section) {
+                                    ContactFieldRows(details, section, fieldActions)
+                                    GraphGitHub(api, p.id, profileId)
                                 }
-                                GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
-                            }
-                            ProfileSection.Connections -> Column {
-                                ProfileCard(section) {
-                                    GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile) { onOpenPersonGraph(p.id) }
+                                // Photos with <name> (google-photos.md "Photos with a person").
+                                ProfileSection.Photos -> ProfileCard(section, action = {
+                                    TextButton(onClick = { onOpenPhotos(p.id, p.displayName) }) { Text("See all") }
+                                }) {
+                                    ProfileGraphFacts(api, p.id, facts.filter { it.predicate in photoPredicates })
+                                    GPhotosPersonStrip(api, p.id, p.displayName, showSummary = facts.none { it.predicate == "photos" })
+                                    // Phone photos that may show them (google-photos.md "May be in this photo").
+                                    GPhotosNearStrip(api, p.id, p.displayName)
                                 }
-                                if (ProfileSection.Map !in sections) GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
+                                ProfileSection.Places -> ProfileCard(section) {
+                                    ContactFieldRows(details, section, fieldActions)
+                                    ProfileGraphFacts(api, p.id, facts.filter { it.predicate in placePredicates && (it.predicate != "lives_at" ||
+                                        details.fields.none { field -> field.kind == "postal" && field.value == it.text }) },
+                                        onMap = onOpenMap, location = graphOn && details.combinedSourcesVisible, onPickOnMap = onPickLocation,
+                                        onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
+                                }
+                                ProfileSection.Map -> Column {
+                                    ProfileCard(section) {
+                                        mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(it) } }
+                                    }
+                                    GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
+                                }
+                                ProfileSection.Connections -> Column {
+                                    ProfileCard(section) {
+                                        GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile) { onOpenPersonGraph(p.id) }
+                                    }
+                                    if (ProfileSection.Map !in sections) GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
+                                }
                             }
                         }
                     }
                 }
+                item(key = "end") { Spacer(Modifier.height(24.dp)) }
             }
-            item(key = "end") { Spacer(Modifier.height(24.dp)) }
         }
     }
     threadActions.Dialogs()
@@ -445,22 +473,6 @@ internal fun ProfileScreen(
                 }) { Text("Revoke") }
             },
             dismissButton = { TextButton(onClick = { showingRemoteImages = false }) { Text("Cancel") } },
-        )
-    }
-
-    if (renaming && p != null) {
-        var name by remember { mutableStateOf(p.displayName) }
-        AlertDialog(
-            onDismissRequest = { renaming = false },
-            title = { Text("Rename") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Name") }) },
-            confirmButton = { TextButton(onClick = { renaming = false; act { api.rename(p.id, name) } }) { Text("Save") } },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { renaming = false; act { api.rename(p.id, "") } }) { Text("Automatic") }
-                    TextButton(onClick = { renaming = false }) { Text("Cancel") }
-                }
-            },
         )
     }
 }
@@ -489,6 +501,7 @@ private fun ProfileHeader(
     summary: String,
     stories: List<GraphStory>,
     onStory: (Int) -> Unit,
+    onName: () -> Unit,
     onPhoto: () -> Unit,
     onMessage: () -> Unit,
     starred: Boolean?,
@@ -509,7 +522,8 @@ private fun ProfileHeader(
         }
         Spacer(Modifier.height(10.dp))
         Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.clickable(onClickLabel = "Choose name", onClick = onName))
         if (summary.isNotBlank()) {
             Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
@@ -584,26 +598,6 @@ private fun ProfileChoosePhoto(api: Api, p: PersonDetail, onReload: () -> Unit, 
         googlePhotos = googlePhotos, automatic = automaticAvatar(p.avatar, chosen = p.photo != null, identities = p.identities))
 }
 
-/** Recent (views.md "Sections"): the newest items, each opening the person view. */
-@Composable
-private fun RecentItems(entries: List<TimelineEntry>, onOpen: () -> Unit) {
-    if (entries.isEmpty()) return
-    Column(Modifier.fillMaxWidth()) {
-        for (e in entries) {
-            val item = e.item ?: continue
-            Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                NetworkIcon(e.network, 18)
-                Spacer(Modifier.width(12.dp))
-                Text(recentLine(item), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                FriendlyTime(item.ts, style = MaterialTheme.typography.labelSmall)
-            }
-        }
-    }
-}
-
 /** Channels and identities (views.md "Sections"): identity rows, the default send channel, networks with no chat yet. */
 @Composable
 private fun ChannelsAndIdentities(
@@ -612,6 +606,7 @@ private fun ChannelsAndIdentities(
     profileId: String,
     rows: List<IdentityRow>,
     onOpenConversation: (Long, String) -> Unit,
+    onMessageSteam: (Long, NewChatOption) -> Unit,
     onMarkMine: (List<Long>) -> Unit,
     onCopy: (String) -> Unit,
     act: (suspend () -> Unit) -> Unit,
@@ -644,7 +639,7 @@ private fun ChannelsAndIdentities(
         for (route in p.defaultRoutes.filterNot { it in shown }) {
             ProfileDefaultRouteRow(route, p.defaultChannel == route.channel, { changeDefault(route) }, null)
         }
-        ProfileReachableChannels(api, p, onOpenConversation)
+        ProfileReachableChannels(api, p, onOpenConversation, onMessageSteam)
     }
     detaching?.let { row ->
         val destination = row.handles.joinToString(", ").ifBlank { row.name }

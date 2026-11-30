@@ -75,6 +75,58 @@ func (s *Store) CalendarEventAvatarMembers(ctx context.Context, itemID int64, pr
 	return calendarAvatarMembers(people, contacts), nil
 }
 
+// CalendarParticipantChats resolves unique exact address evidence before looking for a canonical
+// chat. A second contact with the address stays ambiguous even if only one of them has a chat.
+func (s *Store) CalendarParticipantChats(ctx context.Context, profileID string, emails []string) (map[string]AvatarMember, error) {
+	out := map[string]AvatarMember{}
+	if profileID == "" || len(emails) == 0 {
+		return out, nil
+	}
+	membership, err := s.LoadMembership(ctx)
+	if err != nil || profileID != EverythingProfile && membership.Profile(profileID) == nil {
+		return out, err
+	}
+	people := make([]calendarAvatarPerson, 0, len(emails))
+	for _, email := range emails {
+		people = append(people, calendarAvatarPerson{Email: email})
+	}
+	contacts, err := s.calendarAvatarContacts(ctx, profileID, [][]calendarAvatarPerson{people})
+	if err != nil || len(contacts) == 0 {
+		return out, err
+	}
+	ids := make([]any, 0, len(contacts))
+	seen := map[int64]bool{}
+	for _, contact := range contacts {
+		if !seen[contact.PersonID] {
+			seen[contact.PersonID] = true
+			ids = append(ids, contact.PersonID)
+		}
+	}
+	allowed, all, err := s.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	conversations, err := s.liteConversations(ctx, `c.thread_kind = 'person' AND c.kind IN ('dm', 'email_thread')
+		AND c.last_activity_ts > 0
+		AND NOT EXISTS (SELECT 1 FROM most_request_chat r WHERE r.conversation_id = c.id)
+		AND c.thread_person_id IN (SELECT id FROM most_person WHERE NOT is_self AND id IN (`+placeholders(len(ids))+`))`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	eligible := map[int64]bool{}
+	for _, conv := range conversations {
+		if conv.ThreadPersonID != nil && (all || allowed[conv.AccountID]) && membership.In(conv, profileID) {
+			eligible[*conv.ThreadPersonID] = true
+		}
+	}
+	for email, contact := range contacts {
+		if eligible[contact.PersonID] {
+			out[email] = contact
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) applyCalendarAvatarMembers(ctx context.Context, threads []*Thread, profileID string) error {
 	events := map[int64]*Thread{}
 	var ids []int64

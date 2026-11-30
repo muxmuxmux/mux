@@ -6,16 +6,10 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.face.FaceDetection
-import com.google.mlkit.vision.face.FaceDetectorOptions
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Decodes [path] at most [maxSize] px on its long side, rotated as its EXIF orientation says. */
-private fun uprightBitmap(path: String, maxSize: Int): Bitmap? {
+internal fun uprightBitmap(path: String, maxSize: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -53,35 +47,6 @@ actual fun writeSquareCrop(path: String, left: Float, top: Float, width: Float, 
         null
     } finally {
         src.recycle()
-    }
-}
-
-/**
- * The largest face in the upright image, by ML Kit's bundled face detection model on the device
- * (google-photos.md "Avatars"). Detection only: no landmarks, no classification, no embedding, and
- * nothing is kept.
- */
-actual suspend fun findFace(path: String): FaceBox? = findFaces(path).firstOrNull()
-
-actual suspend fun findFaces(path: String): List<FaceBox> = withContext(Dispatchers.Default) {
-    val bmp = uprightBitmap(path, 1024) ?: return@withContext emptyList()
-    val detector = FaceDetection.getClient(FaceDetectorOptions.Builder()
-        .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
-        .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
-        .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
-        .setContourMode(FaceDetectorOptions.CONTOUR_MODE_NONE)
-        .build())
-    try {
-        val faces = Tasks.await(detector.process(InputImage.fromBitmap(bmp, 0)))
-        faces.sortedByDescending { it.boundingBox.width() * it.boundingBox.height() }.map { f ->
-            val b = f.boundingBox
-            FaceBox(b.exactCenterX() / bmp.width, b.exactCenterY() / bmp.height, b.width().toFloat() / minOf(bmp.width, bmp.height))
-        }
-    } catch (e: Exception) {
-        emptyList()
-    } finally {
-        detector.close()
-        bmp.recycle()
     }
 }
 

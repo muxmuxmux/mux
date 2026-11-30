@@ -20,7 +20,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,14 +44,13 @@ import kotlinx.coroutines.launch
 /** Where a Settings page's rows lead; the app wires each to its screen. */
 class SettingsNav(
     val open: (Screen) -> Unit,
-    /** Opens the hub on the rail's Drafts entry (views.md "Drafts"). */
-    val openDrafts: () -> Unit,
+    val openHubRail: (RailChannel) -> Unit,
 )
 
 /** Follows a row, search result or route to its destination. */
 fun SettingsNav.go(target: SettingsTarget) {
     val screen = target.screen()
-    if (screen != null) open(screen) else openDrafts()
+    if (screen != null) open(screen) else target.hubChannel()?.let(openHubRail)
 }
 
 /**
@@ -76,6 +75,9 @@ fun SettingsScreen(
         if (!profileReady) return@LaunchedEffect
         suggestions = try { api.suggestionCardCount(profileId) } catch (e: Exception) { e.rethrowCancellation(); 0 }
     }
+    val availableGroups = if (platformCapabilities.deviceSources) SettingsGroups else SettingsGroups.filterNot {
+        it in setOf(SettingsSection.Storage, SettingsSection.Tracking, SettingsSection.Battery)
+    }
     var query by rememberSaveable { mutableStateOf("") }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -86,7 +88,7 @@ fun SettingsScreen(
             val section = when (target) {
                 is SettingsTarget.Page -> target.section
                 is SettingsTarget.Open -> SettingsGroups.firstOrNull { it.screen == target.screen }
-                SettingsTarget.HubDrafts -> null
+                SettingsTarget.HubDrafts, SettingsTarget.HubScheduled -> null
             }
             if (wide && section != null) { selected = section; query = "" } else nav.go(target)
         }
@@ -94,14 +96,20 @@ fun SettingsScreen(
         fun ListBody(highlight: SettingsSection?) {
             SettingsSearchField(query) { query = it }
             if (query.isBlank()) {
-                for (s in SettingsGroups) {
+                for (s in availableGroups) {
                     GroupRow(s, if (s == SettingsSection.Contacts && suggestions > 0) suggestionsLine(suggestions) else null,
                         selected = s == highlight, chevron = !wide) {
                         if (wide) selected = s else nav.go(s.target)
                     }
                 }
             } else {
-                val results = searchSettings(query)
+                val results = searchSettings(query).filter { result ->
+                    val target = result.destination()
+                    platformCapabilities.deviceSources ||
+                        result.page !in setOf(SettingsSection.Storage, SettingsSection.Tracking, SettingsSection.Battery) &&
+                        (target !is SettingsTarget.Page ||
+                            target.section !in setOf(SettingsSection.GooglePhotos, SettingsSection.Battery))
+                }
                 if (results.isEmpty()) {
                     Text("No setting matches “${query.trim()}”.", style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
@@ -145,12 +153,7 @@ private fun BackButton(onBack: () -> Unit) {
 
 @Composable
 private fun SettingsSearchField(query: String, onChange: (String) -> Unit) {
-    OutlinedTextField(query, onChange, singleLine = true,
-        placeholder = { Text("Search settings") },
-        leadingIcon = { Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-        trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { onChange("") }) {
-            Icon(Glyphs.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
-        } } } else null,
+    SharedSearchField(query, onChange, "Search settings",
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
 }
 
@@ -211,6 +214,7 @@ internal fun SettingsRow(
     icon: ImageVector? = null,
     trailingIcon: ImageVector? = if (onClick != null) SettingsGlyphs.Chevron else null,
     enabled: Boolean = true,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val faded = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
@@ -220,7 +224,7 @@ internal fun SettingsRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = iconTint)
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -281,9 +285,13 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             when (section) {
+                SettingsSection.AccountsGlobal -> {
+                    GitHubInboxSyncControls(api)
+                    AccountHistoryControls(api)
+                }
                 SettingsSection.Notifications -> NotificationsPage(api, nav)
                 // One-time codes (views.md "One-time codes").
-                SettingsSection.Codes -> OneTimeCodesPage(api) { nav.open(Screen.CodeSource(it)) }
+                SettingsSection.Codes -> OneTimeCodesPage(api)
                 SettingsSection.Messaging -> MessagingPage(api, nav)
                 SettingsSection.Replies -> SuggestedRepliesPage(api)
                 SettingsSection.Contacts -> PeopleAndContactsPage(api, nav)
@@ -305,6 +313,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         if (NetworkLogos.colour) "Each network's mark in white on its brand colour" else "Each network's mark in the text colour",
                         NetworkLogos.colour) { want -> scope.launch { NetworkLogos.set(api, want) } }
                 }
+                SettingsSection.Developer -> DeveloperSettingsRows(api, nav)
                 SettingsSection.About -> AboutRows(
                     onLicence = { nav.go(settingsItem("licence").destination()) },
                     onOpenSource = { nav.go(settingsItem("open-source").destination()) },
@@ -401,15 +410,10 @@ const val PRODUCT_PICTURES_NOTE = "Order and parcel chats show the item pictures
 private fun PrivacyPage(api: Api, nav: SettingsNav) {
     IncognitoSync(api)
     val scope = rememberCoroutineScope()
-    // The Incognito page (views.md "Incognito"): receipt mode, typing, per network.
     IncognitoSettingsDialog(api)
     SettingsHeader("Read receipts and typing")
-    SettingsSwitchRow(settingsItem("incognito").label,
-        if (IncognitoState.privacy.chosenMode == "manual") "Manual read: chats stay unread until Mark as read. Tap for options"
-        else "No read receipts or typing. WhatsApp still marks read when you send. Tap for options",
-        IncognitoState.on, onClick = { IncognitoState.pageOpen = true }) { want ->
-        scope.launch { try { IncognitoState.privacy = api.setPrivacy(incognito = want) } catch (e: Exception) { e.rethrowCancellation() } }
-    }
+    SettingsRow(settingsItem("incognito").label, "Read receipts, typing indicators and the receipt bar",
+        onClick = { IncognitoState.pageOpen = true })
     HorizontalDivider(Modifier.padding(top = 8.dp))
     SettingsSwitchRow(settingsItem("keep-deleted-messages").label,
         "Keep locally available content after supported deletes for everyone",
@@ -422,6 +426,14 @@ private fun PrivacyPage(api: Api, nav: SettingsNav) {
     HorizontalDivider()
     // Links (links.md "Settings").
     LinkSettingsSection(api)
+    SettingsSwitchRow("Fetch link previews",
+        "The site sees your IP address. Incognito and Bitchat chats never fetch previews.",
+        IncognitoState.privacy.linkPreviews) { want ->
+        scope.launch {
+            try { IncognitoState.privacy = api.setPrivacy(linkPreviews = want) }
+            catch (e: Exception) { e.rethrowCancellation() }
+        }
+    }
     HorizontalDivider()
     SettingsHeader("Email")
     SettingsRow(settingsItem("remote-images").label, "Blocked in emails until you allow them for a sender, from the email itself")

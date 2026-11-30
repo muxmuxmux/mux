@@ -277,7 +277,10 @@ fun GitHubThreadMenu(api: Api, conv: Conversation?, thread: GitHubThread?, onLea
  * Open in browser.
  */
 @Composable
-fun GitHubBubble(api: Api, item: Item, onReply: (Item) -> Unit, onError: (String?) -> Unit = {}) {
+internal fun GitHubBubble(
+    api: Api, item: Item, onReply: (Item) -> Unit, onError: (String?) -> Unit = {},
+    sender: SenderAvatar? = null, onOpenProfile: (Long) -> Unit = {},
+) {
     val p = remember(item.id, item.payload) { item.githubPayload() } ?: GitHubPayload(body = item.summary)
     val mine = item.fromMe
     var menu by remember(item.id) { mutableStateOf(false) }
@@ -288,7 +291,7 @@ fun GitHubBubble(api: Api, item: Item, onReply: (Item) -> Unit, onError: (String
             try { api.githubReact(item.id, key, on); onError(null) } catch (e: Exception) { e.rethrowCancellation(); onError(e.message) }
         }
     }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+    val bubble: @Composable () -> Unit = {
         Column(
             Modifier.sizeIn(maxWidth = 380.dp).clip(RoundedCornerShape(14.dp))
                 .combinedClickable(onClick = {}, onLongClick = { menu = true })
@@ -297,8 +300,6 @@ fun GitHubBubble(api: Api, item: Item, onReply: (Item) -> Unit, onError: (String
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (mine) "You" else item.senderName.ifBlank { p.author }, style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 when (p.type) {
                     "opening" -> GitHubChip(if (p.threadType == "pull") "Opened the pull request" else "Opened")
                     "review" -> GitHubChip(when (p.reviewState) {
@@ -342,6 +343,13 @@ fun GitHubBubble(api: Api, item: Item, onReply: (Item) -> Unit, onError: (String
                 if (p.htmlUrl.isNotBlank()) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { menu = false; Links.tap(p.htmlUrl) })
             }
         }
+    }
+    if (mine) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) { bubble() }
+    } else {
+        val name = sender?.name.orEmpty().ifBlank { item.senderName.ifBlank { p.author.ifBlank { "Unknown sender" } } }
+        val profile = sender?.personId?.takeIf { it > 0 }
+        SenderAvatarRow(api, name, sender?.avatar.orEmpty(), onOpen = profile?.let { id -> { onOpenProfile(id) } }, content = bubble)
     }
 }
 

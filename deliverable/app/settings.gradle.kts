@@ -13,4 +13,8 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "most"
-include(":shared", ":android")
+include(":shared")
+if (!providers.gradleProperty("muxDesktopOnly").isPresent) include(":android")
+if (!providers.gradleProperty("muxFdroid").map(String::toBooleanStrict).getOrElse(false)) {
+    include(":desktop")
+}

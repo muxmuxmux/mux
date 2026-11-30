@@ -61,7 +61,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 // Sharing a picture of the Graph page or the Map (graph.md "Sharing a picture"): a framing mode
-// over the live view, then exactly the framed area, with the most mark in the bottom right corner,
+// over the live view, then exactly the framed area, with the mux mark in the bottom right corner,
 // to the phone's share sheet.
 
 /** Shares a picture: one cache file, overwritten each time, handed over as a content:// link. */
@@ -76,7 +76,7 @@ fun Modifier.recordInto(layer: GraphicsLayer): Modifier = drawWithContent {
 
 /** The branding's words. */
 object ShareBrand {
-    const val Wordmark = "most"
+    const val Wordmark = MuxName
     const val MapAttribution = "© OpenStreetMap contributors"
 }
 
@@ -132,14 +132,14 @@ fun exportCrop(frame: FrameRect, viewW: Float, viewH: Float): PixelCrop {
 /** How much larger than on screen the picture is drawn: up to twice, at most 2048 pixels on its longer side. */
 fun exportScale(crop: PixelCrop): Float = (2048f / max(crop.width, crop.height)).coerceIn(1f, 2f)
 
-/** The size of the most mark on a [w] by [h] picture: a fifteenth of its shorter side, 32 to 160 pixels. */
+/** The size of the mux mark on a [w] by [h] picture: a fifteenth of its shorter side, 32 to 160 pixels. */
 fun brandMarkSize(w: Float, h: Float): Float = (min(w, h) / 15f).coerceIn(32f, 160f)
 
 /** Where the mark and the wordmark go on a picture: the mark's square and the wordmark's top left. */
 data class BrandLayout(val mark: Rect, val textLeft: Float, val textTop: Float)
 
 /**
- * The most mark and the wordmark (measured [textW] by [textH]) in the bottom right corner of a [w]
+ * The mux mark and the wordmark (measured [textW] by [textH]) in the bottom right corner of a [w]
  * by [h] picture, the wordmark rightmost, both a half mark's width in from the edges.
  */
 fun brandLayout(w: Float, h: Float, textW: Float, textH: Float): BrandLayout {
@@ -184,7 +184,7 @@ fun BoxScope.ShareFraming(state: ShareState, layer: GraphicsLayer, title: String
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val measurer = rememberTextMeasurer()
-    val logo = rememberVectorPainter(MostLogo)
+    val logo = rememberVectorPainter(MuxLogo)
     val exportLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }

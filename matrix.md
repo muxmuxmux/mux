@@ -1,6 +1,6 @@
 # Matrix
 
-`most` adds the user's own Matrix accounts, on any homeserver (matrix.org, a self-hosted Synapse or
+`mux` adds the user's own Matrix accounts, on any homeserver (matrix.org, a self-hosted Synapse or
 Conduit, an employer's), at the user's request. It is P1.
 
 This is a real Matrix account on a real homeserver. It has nothing to do with `localmx`, the fake
@@ -10,14 +10,14 @@ users and stores never mix.
 
 ## How it runs
 
-- `most`'s own bridgev2 connector, `matrix` (`core/networks/matrix`), is a Matrix client built on
+- `mux`'s own bridgev2 connector, `matrix` (`core/networks/matrix`), is a Matrix client built on
   mautrix-go (MPL-2.0, the version pinned in `deps.lock`), the same library and connector shape as
   the Reddit connector (see [chat-networks.md](chat-networks.md#reddit-p1)). `localmx` maps its rooms
   to conversations like any other connector's.
 - End-to-end encryption uses mautrix-go's `crypto` package with its pure-Go Olm/Megolm (`goolm`, the
   build tag every bridge already uses), so no libolm is linked. It works the same on Android and
   macOS.
-- No `most` server, no push gateway and no cloud project are involved: the phone talks only to the
+- No `mux` server, no push gateway and no cloud project are involved: the phone talks only to the
   user's homeserver.
 
 ## Login
@@ -87,7 +87,7 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 
 - The login is keyed by the Matrix ID. The account is named by it ("Matrix · @name:example.org"),
   and its profile is the user's display name and avatar.
-- The device is named "most" (with the device name from settings, when set). Logging in to the
+- The device is named "mux" (with the device name from settings, when set). Logging in to the
   same account again reuses this device's ID, so its encryption keys and its place in the account's
   session list stay the same. Single sign-on names the account only after signing in, so it reuses
   the device only when this phone has exactly one Matrix account on that server.
@@ -127,11 +127,11 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 - **Large rooms start muted:** a group with more than 20 members starts muted on this device, so
   public rooms don't notify; the user can unmute it. The network setting **Mute large rooms by
   default** (on) turns this off.
-- **Invites** stay on the server: `most` neither accepts nor declines them. An invite accepted in
+- **Invites** stay on the server: `mux` neither accepts nor declines them. An invite accepted in
   another client appears like any other room.
 - **Identities** are Matrix users keyed by their Matrix ID, named by their display name, with their
   avatar. They carry no phone or email keys, so they join persons only by a name suggestion or a
-  manual merge (see [people.md](people.md#merge-rules)). `most` never queries an identity server.
+  manual merge (see [people.md](people.md#merge-rules)). `mux` never queries an identity server.
 - Threads (`m.thread`) read as replies to their root in the room's timeline, as Slack threads do.
 
 ## Messages
@@ -146,7 +146,7 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 | Images, video, audio, files, stickers | yes, encrypted or not | yes; encrypted in encrypted rooms |
 | Locations (`m.location`) | yes | yes |
 | Live locations (MSC3489 beacons, stable and unstable names) | yes, moving in the chat and on the Map | yes, on the user's Share (see [location-sharing.md](location-sharing.md#matrix)) |
-| Typing | yes | yes, unless Typing is off or Incognito |
+| Typing | yes | yes, unless suppressed in Incognito |
 | Read receipts | others' receipts mark messages read | see below |
 
 - Media is downloaded through the authenticated media API (client-server v1.11), falling back to
@@ -159,7 +159,7 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 - A message the homeserver refuses with `M_FORBIDDEN` (the room's power levels don't let the user
   post, as in an announcement room or after being muted) is marked failed with "you can't post in
   this room: its admins don't allow you to send messages", not the server's raw error.
-- `most` creates no rooms, starts no chats, never joins, leaves, kicks, bans or reports, and hides
+- `mux` creates no rooms, starts no chats, never joins, leaves, kicks, bans or reports, and hides
   those actions for Matrix.
 
 ## End-to-end encryption
@@ -169,7 +169,7 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
   default.
 - The encryption state (the Olm account, sessions, device lists, cross-signing public keys) lives in
   the core's database, in mautrix-go's own `crypto_` tables and its `mx_` room-state tables, each
-  with its own version table; it is not part of `most`'s own schema. Each login has its own crypto
+  with its own version table; it is not part of `mux`'s own schema. Each login has its own crypto
   account, keyed by Matrix ID and device ID.
 - The pickle key that encrypts those secrets at rest is 32 random bytes made on first use and kept
   in the core's secret store (see [data-model.md](data-model.md)). If the secret store is lost,
@@ -188,21 +188,21 @@ leaves the placeholder.
 ### Verification and key backup
 
 A new device is unverified: other users' clients may warn about it, and older encrypted history
-can't be read. `most` verifies with the **recovery key** (Element's "Security Key") or the
+can't be read. `mux` verifies with the **recovery key** (Element's "Security Key") or the
 **security phrase** of the account's secret storage:
 
 - The user enters it on the login's last step or on the account's settings ("Encryption"). It is
   used once and never stored.
-- With it, `most` reads the cross-signing keys from secret storage, signs its own device (so it shows
+- With it, `mux` reads the cross-signing keys from secret storage, signs its own device (so it shows
   as verified to the user's other devices and to others) and signs the master key.
 - It also reads the key backup key from secret storage and restores every room key in the
   server-side backup (`m.megolm_backup.v1.curve25519-aes-sha2`), so older encrypted history becomes
   readable. Pending placeholders are retried. The backup key is kept in the crypto store, so later
   missing keys are looked up in the backup too.
-- `most` only reads the backup; it does not upload keys to it. The user's other devices still get
-  the keys of messages `most` sends, because they are shared with all of the user's devices.
+- `mux` only reads the backup; it does not upload keys to it. The user's other devices still get
+  the keys of messages `mux` sends, because they are shared with all of the user's devices.
 - A wrong key is refused ("that recovery key doesn't match this account") and nothing changes.
-- An account without secret storage can't be verified this way. `most` does not set up cross-signing
+- An account without secret storage can't be verified this way. `mux` does not set up cross-signing
   or secret storage itself; the device stays unverified and still decrypts new messages.
 - Emoji (SAS) and QR verification with another device are P2.
 
@@ -217,8 +217,8 @@ key field with **Verify**.
   contact's Matrix identity gives the same code in share mode.
 - A scanned `matrix.to` link or `matrix:u/` URI naming a user reads as that Matrix user: the card
   matches an existing identity by its Matrix ID and offers **Add to contact…**. It offers no
-  **Message on Matrix**, because `most` starts no Matrix chats (see [Messages](#messages)). A
-  room link (`#alias`, `!room`, `matrix:r/`) reads as a Matrix invite, which `most` does not join.
+  **Message on Matrix**, because `mux` starts no Matrix chats (see [Messages](#messages)). A
+  room link (`#alias`, `!room`, `matrix:r/`) reads as a Matrix invite, which `mux` does not join.
 
 ## Network settings
 
@@ -228,14 +228,14 @@ has, besides Notifications and Background:
 - **Private read receipts** (off): mark read privately (`m.read.private`).
 - **Mute large rooms by default** (on): new groups with more than 20 members start muted.
 
-Both take effect the next time `most` starts.
+Both take effect the next time `mux` starts.
 
 ## Safety
 
-- The user logs in; `most` never stores the password or the recovery key.
-- Removing the account only stops the client. `most` never logs out its device or any other session
+- The user logs in; `mux` never stores the password or the recovery key.
+- Removing the account only stops the client. `mux` never logs out its device or any other session
   (the device stays in the account's session list until the user removes it in another client),
   never deletes devices, and never changes the account's cross-signing or backup.
 - No automated sends; no invites accepted; no rooms joined or left.
-- Rooms on a homeserver with its own bridges (Beeper's, for example) can mirror chats `most` already
+- Rooms on a homeserver with its own bridges (Beeper's, for example) can mirror chats `mux` already
   has through its own connectors; they are separate conversations, merged only as any other.

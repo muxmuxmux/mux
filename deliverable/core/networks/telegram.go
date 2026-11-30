@@ -10,13 +10,28 @@ import (
 	"unsafe"
 
 	telegram "go.mau.fi/mautrix-telegram/pkg/connector"
+	"go.mau.fi/mautrix-telegram/pkg/connector/ids"
 	gotd "go.mau.fi/mautrix-telegram/pkg/gotd/telegram"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 func init() {
 	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram, FetchProfileAbout: telegramFetchBio,
-		Recommended: "qr", RecommendReason: "Most reliable; no code by SMS"})
+		CanMentionUser: telegramCanMentionUser, Recommended: "qr", RecommendReason: "Most reliable; no code by SMS"})
+}
+
+func telegramCanMentionUser(ctx context.Context, client bridgev2.NetworkAPI, target networkid.UserID) bool {
+	tc, ok := client.(*telegram.TelegramClient)
+	if !ok || tc.ScopedStore == nil {
+		return false
+	}
+	peerType, userID, err := ids.ParseUserID(target)
+	if err != nil || peerType != ids.PeerTypeUser || userID <= 0 {
+		return false
+	}
+	hash, err := tc.ScopedStore.GetAccessHash(ctx, peerType, userID)
+	return err == nil && hash != 0
 }
 
 // Telegram keepalive (chat-networks.md, "Telegram keepalive"). gotd's own ping loop sends

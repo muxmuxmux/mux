@@ -31,13 +31,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
-internal data class SenderAvatar(val identityId: Long, val personId: Long = 0, val avatar: String = "")
+internal data class SenderAvatar(val identityId: Long, val personId: Long = 0, val avatar: String = "", val name: String = "")
 
 internal fun usesGroupSenderAvatar(item: Item): Boolean =
     !item.fromMe && item.kind == "message" && item.systemLine() == null
 
 internal fun groupSenderIds(items: List<Item>): Set<Long> = items.asSequence()
-    .filter(::usesGroupSenderAvatar)
+    .filter { usesGroupSenderAvatar(it) || (!it.fromMe && it.kind == "github") }
     .mapNotNull { it.senderIdentityId?.takeIf { id -> id > 0 } }
     .toSet()
 
@@ -77,26 +77,26 @@ internal fun rememberGroupSenderAvatars(api: Api, items: List<Item>, enabled: Bo
 }
 
 @Composable
-internal fun GroupSenderRow(
+internal fun SenderAvatarRow(
     api: Api,
-    item: Item,
-    senderAvatar: SenderAvatar?,
-    startsRun: Boolean,
-    onSender: ((Long) -> Unit)?,
+    name: String,
+    avatar: String,
+    startsRun: Boolean = true,
+    onOpen: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val name = item.senderName.ifBlank { "Unknown sender" }
-    val sender = item.senderIdentityId
-    val openPerson = if (sender != null && senderAvatar?.personId?.let { it > 0 } == true && onSender != null) {
-        Modifier.clickable(onClickLabel = "View sender profile") { onSender(sender) }
+    val openPerson = if (onOpen != null) {
+        Modifier.clickable(onClickLabel = "Open sender profile", onClick = onOpen)
     } else Modifier
     Row(Modifier.fillMaxWidth().padding(top = if (startsRun) 4.dp else 0.dp), verticalAlignment = Alignment.Top) {
-        Box(openPerson) {
-            Avatar(name, "", senderAvatar?.avatar.orEmpty(), api, size = 32)
-        }
+        if (startsRun) {
+            Box(openPerson) {
+                Avatar(name, "", avatar, api, size = 32)
+            }
+        } else Spacer(Modifier.width(32.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (startsRun) Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).then(openPerson))

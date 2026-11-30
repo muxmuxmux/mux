@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"time"
 
 	"maunium.net/go/mautrix/id"
 
@@ -11,247 +10,223 @@ import (
 	"most/core/store"
 )
 
-// The receipt policy (chat-networks.md "Incognito"): whether opening a chat marks it read, whether a
-// read receipt goes to the network, and whether typing is sent.
-
-// ReceiptMode is how a chat treats read receipts.
 type ReceiptMode string
 
 const (
-	ModeNormal ReceiptMode = "normal" // opening marks read and sends the receipt
-	ModeNever  ReceiptMode = "never"  // opening marks read here only; receipts and typing never go
-	ModeManual ReceiptMode = "manual" // opening leaves it unread; Mark as read marks and sends
+	ModeNormal ReceiptMode = "normal"
+	ModeNever  ReceiptMode = "never"
 )
 
-func validMode(m string) bool {
-	return m == string(ModeNormal) || m == string(ModeNever) || m == string(ModeManual)
-}
-
-// receiptPrefScope is the most_pref scope of per-chat overrides, keyed by the chat's thread key.
-const receiptPrefScope = "receipts"
-
-// Per-chat overrides.
-const (
-	OverrideAlways = "always"
-	OverrideNever  = "never"
-)
-
-// ReceiptPolicy is the user's setting, kept in the core's settings.
 type ReceiptPolicy struct {
-	// Incognito is the hub's quick toggle: on applies Chosen, off is Normal.
-	Incognito bool
-	// Chosen is the mode the toggle turns on: never or manual.
-	Chosen ReceiptMode
-	// TypingOff stops typing notifications in every mode.
-	TypingOff bool
-	// Networks are per-network modes that replace the global one.
-	Networks map[string]ReceiptMode
+	Incognito    bool
+	SuppressRead bool
+	SuppressType bool
+	ShowBanner   bool
+	LinkPreviews bool
 }
 
-// Global is the mode chats follow when neither their network nor the chat says otherwise.
-func (p ReceiptPolicy) Global() ReceiptMode {
-	if !p.Incognito {
-		return ModeNormal
-	}
-	if p.Chosen == ModeManual {
-		return ModeManual
-	}
-	return ModeNever
-}
+func defaultOn(v *bool) bool { return v == nil || *v }
 
-// ModeFor is the effective mode of one chat: its own override, then its network's mode, then the
-// global one. "Always send receipts here" is Normal; "Never" is Incognito.
-func (p ReceiptPolicy) ModeFor(network, override string) ReceiptMode {
-	switch override {
-	case OverrideAlways:
-		return ModeNormal
-	case OverrideNever:
+func (p ReceiptPolicy) mode(conv *store.Conversation) ReceiptMode {
+	if conv.Request || p.Incognito && p.SuppressRead {
 		return ModeNever
 	}
-	if m, ok := p.Networks[network]; ok && validMode(string(m)) {
-		return m
-	}
-	return p.Global()
-}
-
-// ReadDecision is what marking a chat read does.
-type ReadDecision struct {
-	MarkLocal   bool // clear the unread count (and mark email seen)
-	SendReceipt bool // tell the network
-}
-
-// DecideRead decides what marking read does in a mode. auto is true when the chat was merely opened;
-// false when the user asked (Mark as read, a notification's Mark read).
-func DecideRead(mode ReceiptMode, auto bool) ReadDecision {
-	switch mode {
-	case ModeNever:
-		return ReadDecision{MarkLocal: true}
-	case ModeManual:
-		if auto {
-			return ReadDecision{}
-		}
-		return ReadDecision{MarkLocal: true, SendReceipt: true}
-	default:
-		return ReadDecision{MarkLocal: true, SendReceipt: true}
-	}
-}
-
-// TypingAllowed reports whether typing goes out in a mode.
-func (p ReceiptPolicy) TypingAllowed(mode ReceiptMode) bool {
-	return !p.TypingOff && mode != ModeNever
+	return ModeNormal
 }
 
 func (c *Core) receiptPolicy() ReceiptPolicy {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	p := ReceiptPolicy{Incognito: c.settings.Incognito, Chosen: ReceiptMode(c.settings.ReceiptMode), TypingOff: c.settings.TypingOff,
-		Networks: map[string]ReceiptMode{}}
-	for n, m := range c.settings.NetworkReceiptModes {
-		p.Networks[n] = ReceiptMode(m)
-	}
-	return p
+	return c.receiptPolicyLocked()
 }
 
-// chatOverride is a chat's own receipt choice, or "".
-func (c *Core) chatOverride(convID int64) string {
-	key, err := c.Store.ConversationKey(c.ctx, convID)
-	if err != nil {
-		return ""
-	}
-	prefs, err := c.Store.Prefs(c.ctx, receiptPrefScope)
-	if err != nil {
-		return ""
-	}
-	return prefs[key]
+func (c *Core) receiptPolicyLocked() ReceiptPolicy {
+	return ReceiptPolicy{Incognito: c.settings.Incognito,
+		SuppressRead: defaultOn(c.settings.SuppressReadReceipts), SuppressType: defaultOn(c.settings.SuppressTypingIndicators),
+		ShowBanner: !c.settings.HideReceiptBanner, LinkPreviews: c.settings.FetchLinkPreviews}
 }
 
-// chatMode is the effective receipt mode of a conversation.
+// chatPrivacy combines the global switch and the saved choice for this exact chat.
+func (c *Core) chatPrivacy(conv *store.Conversation) (ReceiptPolicy, bool) {
+	policy := c.receiptPolicy()
+	if !store.IncognitoEligible(conv) {
+		return policy, false
+	}
+	saved, err := c.Store.ShowInIncognito(c.ctx, conv)
+	policy.Incognito = policy.Incognito || saved || err != nil
+	return policy, saved
+}
+
 func (c *Core) chatMode(conv *store.Conversation) ReceiptMode {
-	// Reading a pending message request sends no receipt and no typing (requests.md).
-	if conv.Request {
-		return ModeNever
-	}
-	return c.receiptPolicy().ModeFor(conv.Network, c.chatOverride(conv.ID))
+	policy, _ := c.chatPrivacy(conv)
+	return policy.mode(conv)
 }
 
-func (c *Core) setChatOverride(convID int64, value string) error {
-	if value != "" && value != OverrideAlways && value != OverrideNever {
-		return errors.New("override is always, never or empty")
-	}
-	key, err := c.Store.ConversationKey(c.ctx, convID)
+func (c *Core) setChatIncognito(convID int64, profileID string, show bool) error {
+	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil {
 		return err
 	}
-	if err = c.Store.SetPref(c.ctx, receiptPrefScope, key, value); err != nil {
+	if !store.IncognitoEligible(conv) {
+		return errors.New("this conversation is unavailable for Incognito")
+	}
+	if profileID != "" && profileID != store.EverythingProfile {
+		membership, err := c.Store.LoadMembership(c.ctx)
+		if err != nil {
+			return err
+		}
+		if !membership.In(conv, profileID) {
+			return errors.New("this conversation is outside the profile")
+		}
+	}
+	if err := c.Store.SetShowInIncognito(c.ctx, conv, show); err != nil {
 		return err
 	}
-	(*sink)(c).ConversationChanged(c.ctx, convID)
+	c.publish(map[string]any{"type": "chat.incognito_changed", "conversation_id": convID, "show": show})
 	return nil
 }
 
-// sendReceiptNow is the banner's "Send read receipt": an explicit tap that overrides the chat's
-// mode, Incognito included, once. The chat counts as read too. The receipt is for the newest message
-// someone else sent and reaches the network before this returns, so every reason it did not go out
-// is an error the banner shows.
+func (c *Core) receiptsDisabled() bool {
+	return c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts
+}
+
 func (c *Core) sendReceiptNow(convID int64) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil {
 		return err
-	} else if conv == nil {
-		return errors.New("no such conversation")
 	}
-	if err = c.markReadLocally(conv); err != nil {
+	if !store.IncognitoEligible(conv) {
+		return errors.New("no receipt is available for this conversation")
+	}
+	p, err := c.Store.WithheldReceipt(c.ctx, conv)
+	if err != nil {
 		return err
 	}
-	if c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts {
-		return errors.New("read receipts are turned off in the core's config")
+	if p.ID == 0 {
+		return errors.New("there are no withheld read receipts")
 	}
-	if bitchatConversation(conv) {
-		c.bitchatMarkRead(conv)
+	return c.dispatchReadReceipt(conv, p)
+}
+
+// dispatchReadReceipt serializes exact cumulative targets while the connector confirms the receipt.
+func (c *Core) dispatchReadReceipt(conv *store.Conversation, p store.ReceiptPosition) error {
+	if p.ID == 0 {
 		return nil
 	}
-	latest, ts, err := c.Store.LatestIncomingItem(c.ctx, convID)
+	if c.receiptsDisabled() {
+		return errors.New("read receipts are turned off in the core's config")
+	}
+	mu := &c.receiptLocks[uint64(conv.ID)%uint64(len(c.receiptLocks))]
+	mu.Lock()
+	defer mu.Unlock()
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	current, err := c.Store.GetConversation(c.ctx, conv.ID)
 	if err != nil {
 		return err
-	} else if latest == "" {
-		return errors.New("no message from them to send a read receipt for")
+	}
+	if !store.IncognitoEligible(current) || current.AccountID != conv.AccountID || current.NativeID != conv.NativeID || current.Network != conv.Network {
+		return errors.New("this conversation has no matching receipt route")
+	}
+	sent, err := c.Store.SentReceipt(c.ctx, conv)
+	if err != nil || !p.After(sent) {
+		return err
+	}
+	present, err := c.Store.ReceiptTargetExists(c.ctx, conv, p)
+	if err != nil {
+		return err
+	}
+	if !present {
+		return errors.New("the covered receipt target is unavailable")
 	}
 	if c.receiptHook != nil {
-		c.receiptHook(convID)
+		c.receiptHook(conv.ID)
 	}
 	if c.explicitReceipt != nil {
-		return c.explicitReceipt(conv, latest)
+		err = c.explicitReceipt(conv, p.NativeID)
+	} else if bitchatConversation(conv) {
+		err = c.bitchatMarkRead(conv, p)
+	} else {
+		r, e := c.chatRoomFor(conv)
+		if e != nil || r.login == nil || localmx.AccountID(conv.Network, r.login.ID) != conv.AccountID {
+			return errors.New("the receipt account is not connected")
+		}
+		err = localmx.SendAccountReadReceipt(c.ctx, r.portal, r.login, id.EventID(p.NativeID))
 	}
-	r, err := c.chatRoom(convID)
 	if err != nil {
 		return err
-	} else if r.portal == nil {
-		return errors.New("this chat is not bridged")
 	}
-	if err = localmx.SendReadReceipt(c.ctx, r.portal, id.EventID(latest), time.UnixMilli(ts)); err != nil {
-		c.log.Warn().Err(err).Int64("conversation_id", convID).Str("network", conv.Network).Msg("Explicit read receipt failed")
+	if err := c.Store.RecordSentReceipt(c.ctx, conv, p); err != nil {
 		return err
 	}
-	c.log.Info().Int64("conversation_id", convID).Str("network", conv.Network).Msg("Sent explicit read receipt")
+	(*sink)(c).ConversationChanged(c.ctx, conv.ID)
 	return nil
 }
 
-// mayFetchLinkPreviews is whether the app may fetch a link's page for this chat: the setting is on,
-// the chat's mode is Normal, and it is not a Bitchat chat (chat-networks.md "Link previews").
-func (c *Core) mayFetchLinkPreviews(conv *store.Conversation, mode ReceiptMode) bool {
-	c.mu.Lock()
-	on := c.settings.FetchLinkPreviews
-	c.mu.Unlock()
-	return on && mode == ModeNormal && !bitchatConversation(conv)
+// postConfirmed is called only after a previously queued local post advances to a confirmed
+// send. It cannot call back into the bridge's event handler synchronously.
+func (c *Core) postConfirmed(convID int64, nativeID string) {
+	c.receiptWorkMu.Lock()
+	if c.ctx.Err() != nil {
+		c.receiptWorkMu.Unlock()
+		return
+	}
+	c.receiptWork.Add(1)
+	c.receiptWorkMu.Unlock()
+	go func() {
+		defer c.receiptWork.Done()
+		if err := c.receiptAfterPost(convID, nativeID); err != nil && c.ctx.Err() == nil {
+			c.log.Debug().Err(err).Int64("conversation_id", convID).Msg("Could not send the earlier read receipt after a post")
+		}
+	}()
 }
 
-// privacyView is the privacy configuration as the UI reads it.
+func (c *Core) receiptAfterPost(convID int64, nativeID string) error {
+	if c.receiptsDisabled() {
+		return nil
+	}
+	conv, err := c.Store.GetConversation(c.ctx, convID)
+	if err != nil || !store.IncognitoEligible(conv) {
+		return err
+	}
+	outgoing, err := c.Store.ItemByNativeID(c.ctx, nativeID)
+	if err != nil || outgoing == nil || outgoing.ConversationID != conv.ID || outgoing.AccountID != conv.AccountID ||
+		outgoing.Kind != "message" || !outgoing.FromMe || outgoing.RelationType != "" ||
+		(outgoing.SendStatus != "sent" && outgoing.SendStatus != "delivered" && outgoing.SendStatus != "read") {
+		return err
+	}
+	p, err := c.Store.ReceiptBeforePost(c.ctx, conv, outgoing)
+	if err != nil {
+		return err
+	}
+	return c.dispatchReadReceipt(conv, p)
+}
+
 func (c *Core) privacyView() map[string]any {
 	keepDeleted, _ := c.Store.KeepDeletedMessages(c.ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	chosen := c.settings.ReceiptMode
-	if chosen != string(ModeManual) {
-		chosen = string(ModeNever)
-	}
-	nets := map[string]string{}
-	for n, m := range c.settings.NetworkReceiptModes {
-		nets[n] = m
-	}
+	p := c.receiptPolicyLocked()
 	return map[string]any{
-		"incognito": c.settings.Incognito, "receipt_mode": chosen, "send_typing": !c.settings.TypingOff,
-		"network_receipt_modes": nets, "receipt_banner": !c.settings.HideReceiptBanner,
-		"link_previews": c.settings.FetchLinkPreviews,
+		"incognito": p.Incognito, "suppress_read_receipts": p.SuppressRead,
+		"suppress_typing_indicators": p.SuppressType, "receipt_banner": p.ShowBanner,
+		"link_previews": p.LinkPreviews,
 		"otp_codes":     !c.settings.OTPOff, "otp_auto_copy": c.settings.OTPAutoCopy,
 		"keep_deleted_messages": keepDeleted,
 	}
 }
 
-// setPrivacy changes the fields that are set.
 func (c *Core) setPrivacy(p privacyParams) error {
-	if p.ReceiptMode != nil && *p.ReceiptMode != string(ModeNever) && *p.ReceiptMode != string(ModeManual) && *p.ReceiptMode != string(ModeNormal) {
-		return errors.New("receipt_mode is normal, never or manual")
-	}
-	for n, m := range p.NetworkReceiptModes {
-		if m != "" && !validMode(m) {
-			return errors.New("bad mode for " + n)
-		}
-	}
 	c.mu.Lock()
-	if p.ReceiptMode != nil {
-		// Normal turns the toggle off; Incognito and Manual become the chosen mode and turn it on.
-		if *p.ReceiptMode == string(ModeNormal) {
-			c.settings.Incognito = false
-		} else {
-			c.settings.ReceiptMode = *p.ReceiptMode
-			c.settings.Incognito = true
-		}
-	}
 	if p.Incognito != nil {
 		c.settings.Incognito = *p.Incognito
 	}
-	if p.SendTyping != nil {
-		c.settings.TypingOff = !*p.SendTyping
+	if p.SuppressReadReceipts != nil {
+		c.settings.SuppressReadReceipts = p.SuppressReadReceipts
+	}
+	if p.SuppressTypingIndicators != nil {
+		c.settings.SuppressTypingIndicators = p.SuppressTypingIndicators
 	}
 	if p.ReceiptBanner != nil {
 		c.settings.HideReceiptBanner = !*p.ReceiptBanner
@@ -264,18 +239,6 @@ func (c *Core) setPrivacy(p privacyParams) error {
 	}
 	if p.OTPAutoCopy != nil {
 		c.settings.OTPAutoCopy = *p.OTPAutoCopy
-	}
-	if p.NetworkReceiptModes != nil {
-		if c.settings.NetworkReceiptModes == nil {
-			c.settings.NetworkReceiptModes = map[string]string{}
-		}
-		for n, m := range p.NetworkReceiptModes {
-			if m == "" {
-				delete(c.settings.NetworkReceiptModes, n)
-			} else {
-				c.settings.NetworkReceiptModes[n] = m
-			}
-		}
 	}
 	err := c.saveSettings()
 	c.mu.Unlock()
@@ -292,18 +255,16 @@ func (c *Core) setPrivacy(p privacyParams) error {
 }
 
 type privacyParams struct {
-	Incognito           *bool             `json:"incognito"`
-	ReceiptMode         *string           `json:"receipt_mode"`
-	SendTyping          *bool             `json:"send_typing"`
-	ReceiptBanner       *bool             `json:"receipt_banner"`
-	LinkPreviews        *bool             `json:"link_previews"`
-	OTPCodes            *bool             `json:"otp_codes"`
-	OTPAutoCopy         *bool             `json:"otp_auto_copy"`
-	KeepDeletedMessages *bool             `json:"keep_deleted_messages"`
-	NetworkReceiptModes map[string]string `json:"network_receipt_modes"`
+	Incognito                *bool `json:"incognito"`
+	SuppressReadReceipts     *bool `json:"suppress_read_receipts"`
+	SuppressTypingIndicators *bool `json:"suppress_typing_indicators"`
+	ReceiptBanner            *bool `json:"receipt_banner"`
+	LinkPreviews             *bool `json:"link_previews"`
+	OTPCodes                 *bool `json:"otp_codes"`
+	OTPAutoCopy              *bool `json:"otp_auto_copy"`
+	KeepDeletedMessages      *bool `json:"keep_deleted_messages"`
 }
 
-// handleReceipts routes the receipt-policy methods; ok is false for any other method.
 func (c *Core) handleReceipts(method string, params json.RawMessage) (result any, ok bool, err error) {
 	switch method {
 	case "settings.set_privacy":
@@ -315,10 +276,11 @@ func (c *Core) handleReceipts(method string, params json.RawMessage) (result any
 			return nil, true, err
 		}
 		return c.settingsView(), true, nil
-	case "chat.set_receipts", "channel.send_receipt":
+	case "chat.set_incognito", "channel.send_receipt":
 		p, err := parse[struct {
 			ConversationID int64  `json:"conversation_id"`
-			Value          string `json:"value"`
+			ProfileID      string `json:"profile_id"`
+			Show           *bool  `json:"show"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -326,7 +288,10 @@ func (c *Core) handleReceipts(method string, params json.RawMessage) (result any
 		if method == "channel.send_receipt" {
 			return nil, true, c.sendReceiptNow(p.ConversationID)
 		}
-		return nil, true, c.setChatOverride(p.ConversationID, p.Value)
+		if p.Show == nil {
+			return nil, true, errors.New("show is required")
+		}
+		return nil, true, c.setChatIncognito(p.ConversationID, p.ProfileID, *p.Show)
 	}
 	return nil, false, nil
 }

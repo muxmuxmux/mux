@@ -41,7 +41,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -484,16 +483,16 @@ private fun AddToContactDialog(api: Api, s: Scanned, matches: List<PersonSummary
     LaunchedEffect(query) {
         if (query.isBlank()) { results = matches; return@LaunchedEffect }
         delay(200)
-        results = try { api.searchPeople(query, limit = 20, contacts = true) } catch (e: Exception) { e.rethrowCancellation(); results }
+        results = try { api.searchPeopleCandidates(query, null, PeopleCandidateMode.Contacts, limit = 20) } catch (e: Exception) { e.rethrowCancellation(); results }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add to contact") },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search people") }, modifier = Modifier.fillMaxWidth())
+                SharedSearchField(query, { query = it }, "Search people")
                 LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                    items(results, key = { it.id }) { p -> PersonRow(p, api, onClick = { onPick(p.id) }) }
+                    items(results, key = { it.id }) { p -> CandidatePersonRow(p, api, onClick = { onPick(p.id) }, showIdentities = true) }
                 }
             }
         },

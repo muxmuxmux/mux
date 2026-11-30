@@ -15,7 +15,7 @@ enum class SettingsSection(
     val screen: Screen? = null,
     val parent: String? = null,
 ) {
-    Accounts("accounts", "Accounts", "Networks, sign-ins, calendars and call history, and anything that needs fixing", Screen.Accounts),
+    Accounts("accounts", "Accounts", "Networks, sign-ins, sync, history and calendars", Screen.Accounts),
     Notifications("notifications", "Notifications", "Android permission, live updates, quiet hours, profiles, accounts, requests, codes and Graph"),
     Messaging("messaging", "Messaging", "Scheduled, broadcasts, drafts, suggested replies, voice and translation, labels"),
     /** People and contacts: merging, Search everyone, and the contact sources (its key is "people"). */
@@ -25,15 +25,17 @@ enum class SettingsSection(
     Storage("storage", "Storage", "Local usage, map tiles and link-preview cache"),
     Tracking("tracking", "Tracking", "Deliveries and flights found in your mail and texts, and their services"),
     Privacy("privacy", "Privacy & security", "Incognito, links, remote images and sender logos"),
-    Battery("battery", "Battery & background", "How often most wakes the phone, background features and system checks"),
+    Battery("battery", "Battery & background", "How often mux wakes the phone, background features and system checks"),
     Appearance("appearance", "Appearance", "Colour or one-colour network icons"),
-    Logs("logs", "Logs", "What the app and each network did, and the debug level", Screen.Logs),
+    Developer("developer", "Developer", "Experimental features and logs"),
     About("about", "About", "Version, licence, source code and open-source licences"),
 
     // Sub-pages: reached from a row of their group.
+    Logs("logs", "Logs", "App and network logs and the debug level", Screen.Logs, parent = "developer"),
+    AccountsGlobal("account-global-settings", "Global settings", "Inbox sync and default chat history", parent = "accounts"),
     Codes("codes", "One-time codes", "Copying codes, what is never a code, and recent detections", parent = "notifications"),
     Replies("replies", "Suggested replies", "Smart replies in chats and notifications, learned on this device", parent = "messaging"),
-    GooglePhotos("google-photos", "Google Photos", "Takeout exports: names, places and dates for merges and Graph", parent = "people"),
+    GooglePhotos("google-photos", "Google Photos", "Takeout exports: names, places and dates for merges and Graph", parent = "accounts"),
     /** The user's own identities and the "Is this you?" candidates (people.md "Marking yourself"). */
     MyAddresses("my-addresses", "My addresses", "Your own addresses and aliases, and ones that look like yours", parent = "people"),
     ;
@@ -64,7 +66,7 @@ val SettingsGroups: List<SettingsSection> = listOf(
     SettingsSection.Privacy,
     SettingsSection.Battery,
     SettingsSection.Appearance,
-    SettingsSection.Logs,
+    SettingsSection.Developer,
     SettingsSection.About,
 )
 
@@ -78,13 +80,22 @@ sealed interface SettingsTarget {
 
     /** The hub on the rail's Drafts entry (views.md "Drafts"). */
     data object HubDrafts : SettingsTarget
+
+    /** The hub on the rail’s Send later entry. */
+    data object HubScheduled : SettingsTarget
 }
 
-/** The screen a target pushes, or null for one that is not a screen (the hub's Drafts). */
+/** The screen a target pushes, if its destination is a screen. */
 fun SettingsTarget.screen(): Screen? = when (this) {
     is SettingsTarget.Page -> section.screen ?: Screen.SettingsPage(section)
     is SettingsTarget.Open -> screen
-    SettingsTarget.HubDrafts -> null
+    SettingsTarget.HubDrafts, SettingsTarget.HubScheduled -> null
+}
+
+fun SettingsTarget.hubChannel(): RailChannel? = when (this) {
+    SettingsTarget.HubDrafts -> DraftsChannel
+    SettingsTarget.HubScheduled -> ScheduledChannel
+    else -> null
 }
 
 /**
@@ -94,13 +105,13 @@ fun SettingsTarget.screen(): Screen? = when (this) {
 fun SettingsTarget.title(): String? = when (this) {
     is SettingsTarget.Page -> section.title
     SettingsTarget.HubDrafts -> "Drafts"
+    SettingsTarget.HubScheduled -> ScheduledChannel.label
     is SettingsTarget.Open -> when (val s = screen) {
         is Screen.SettingsPage -> s.section.title
         Screen.Accounts -> "Accounts"
         Screen.Profiles -> "Profiles"
         Screen.GraphSettings -> "Graph"
         Screen.Logs -> "Logs"
-        Screen.Scheduled -> "Scheduled"
         Screen.Broadcasts -> "Broadcasts"
         Screen.Labels -> "Labels"
         Screen.VoiceSettings -> "Voice and translation"
@@ -153,6 +164,9 @@ private val onBattery = SettingsSection.Battery
 val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     SettingsItem(s.key, s.title, null, s.target, groupKeywords[s].orEmpty())
 } + listOf(
+    // Accounts.
+    si("account-global-settings", "Global settings", SettingsSection.Accounts, SettingsSection.AccountsGlobal.target,
+        keywords = "older chat history, default history, github inbox sync, account sync, sync now, backfill"),
     // Notifications.
     si("notification-permission", "Android notification settings", onNotifications,
         keywords = "permission, allow notifications, blocked, system, full screen, calls, lock screen, sound, importance, channel"),
@@ -178,7 +192,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("not-a-code", "Never a code from", SettingsSection.Codes, keywords = "rules, block sender, not a code"),
     si("recent-codes", "Recent detections", SettingsSection.Codes, keywords = "history, otp, why"),
     // Messaging.
-    si("scheduled", "Scheduled", onMessaging, SettingsTarget.Open(Screen.Scheduled), keywords = "send later, schedule, pending, outbox"),
+    si("scheduled", ScheduledChannel.label, onMessaging, SettingsTarget.HubScheduled, keywords = "scheduled, schedule, pending, outbox"),
     si("broadcasts", "Broadcasts", onMessaging, SettingsTarget.Open(Screen.Broadcasts), keywords = "mass message, many people, bulk"),
     si("drafts", "Drafts", onMessaging, SettingsTarget.HubDrafts, keywords = "unsent"),
     si("replies", "Suggested replies", onMessaging, SettingsTarget.Page(SettingsSection.Replies),
@@ -199,9 +213,12 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("phone-contacts", "Phone contacts", onPeople, keywords = "address book, google contacts"),
     si("search-networks", "Search networks while typing", onPeople, keywords = "live search, directory"),
     si("contact-directories", "Each account's directory", onPeople,
-        keywords = "contacts sync, linkedin, messenger, import connections, import friends"),
-    si("gphotos", "Google Photos", onPeople, SettingsTarget.Page(SettingsSection.GooglePhotos),
+        keywords = "contacts sync, linkedin, messenger"),
+    si("gphotos", "Google Photos", SettingsSection.Accounts, SettingsTarget.Page(SettingsSection.GooglePhotos),
         keywords = "takeout, export, photos, faces, people, import, download"),
+    si("linkedin-import", "LinkedIn Import", SettingsSection.Accounts, keywords = "connections, csv, zip, archive"),
+    si("messenger-import", "Messenger Import", SettingsSection.Accounts, keywords = "facebook, friends, json, zip, archive"),
+    si("instagram-import", "Instagram Import", SettingsSection.Accounts, keywords = "followers, following, json, zip, archive"),
     si("gphotos-wifi", "Wi-Fi only", SettingsSection.GooglePhotos, keywords = "metered, mobile data, takeout download"),
     si("gphotos-forget", "Forget Google Photos data", SettingsSection.GooglePhotos, keywords = "delete, takeout"),
     // Graph's own screen.
@@ -213,7 +230,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("track-deliveries", "Track deliveries and flights", SettingsSection.Tracking,
         keywords = "parcel, package, shipment, flight, travel, order, api key, services, lookback"),
     // Privacy & security.
-    si("incognito", "Incognito", onPrivacy, keywords = "read receipts, typing, invisible, manual read, seen"),
+    si("incognito", "Incognito", onPrivacy, keywords = "read receipts, typing, invisible, send receipts now, seen"),
     si("keep-deleted-messages", "Keep deleted messages", onPrivacy, keywords = "deleted, redaction, revoke, unsend"),
     si("links", "Links", onPrivacy, keywords = "safe browsing, suspicious, warn, browser, redirect, unwrap, phishing"),
     si("remote-images", "Remote images", onPrivacy, keywords = "email pictures, tracking pixels"),
@@ -232,7 +249,8 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
         keywords = "unrestricted, doze, samsung, sleeping apps, permissions, data saver, battery optimisation"),
     // Appearance.
     si("colour-icons", "Colour network icons", SettingsSection.Appearance, keywords = "color, logos, monochrome, theme, icons"),
-    // Logs.
+    // Developer. Experimental switches are shown only within the page.
+    si("logs", "Logs", SettingsSection.Developer, SettingsSection.Logs.target, keywords = "diagnostics, debug, troubleshooting"),
     si("debug-level", "Debug level", SettingsSection.Logs, keywords = "verbose, diagnostics, troubleshoot"),
     // About.
     si("version", "Version", SettingsSection.About, keywords = "build, commit"),
@@ -256,7 +274,7 @@ private val groupKeywords: Map<SettingsSection, List<String>>
         SettingsSection.Battery to listOf("background", "power", "wake"),
         SettingsSection.Appearance to listOf("look", "theme"),
         SettingsSection.Storage to listOf("disk", "cache", "purge", "space", "size", "quota", "tiles", "previews", "backup", "portable", "history"),
-        SettingsSection.Logs to listOf("diagnostics", "debug"),
+        SettingsSection.Developer to listOf("experimental", "diagnostics", "debug"),
         SettingsSection.About to listOf("version", "licences"),
     )
 

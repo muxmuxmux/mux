@@ -28,14 +28,32 @@ object PhoneContactsHook {
     /** Asks for READ_CONTACTS and, once granted, syncs. Called only from a "Use phone contacts" tap. */
     var request: (() -> Unit)? = null
 
-    /** Reads the address book again now, when Graph is turned on (graph.md "On and off"). */
+    /** Reads the full address book when the user requests it or Graph is turned on. */
     var resync: (() -> Unit)? = null
+    val syncing = MutableStateFlow(false)
 
     val writeAccess = MutableStateFlow(false)
     var requestWrite: (() -> Unit)? = null
     var writableTargets: (suspend (lookupKey: String) -> List<PhoneContactTarget>)? = null
     var addDetail: (suspend (target: PhoneContactTarget, kind: String, value: String, label: String) -> Unit)? = null
     var editDetail: (suspend (target: PhoneContactTarget, kind: String, oldValue: String, oldLabel: String, value: String, label: String) -> Unit)? = null
+}
+
+internal fun Account.isPhoneContactsAccount(): Boolean = network == "androidcontacts" && id == "androidcontacts:device"
+
+internal class PhoneContactsFix(val label: String, val enabled: Boolean = true, val run: () -> Unit)
+
+internal fun phoneContactsFix(account: Account, access: ContactsAccess, syncing: Boolean): PhoneContactsFix? {
+    if (!account.isPhoneContactsAccount()) return null
+    return when (access) {
+        ContactsAccess.Unavailable -> null
+        ContactsAccess.NotGranted -> PhoneContactsHook.request?.let { PhoneContactsFix("Use phone contacts", run = it) }
+        ContactsAccess.On -> PhoneContactsHook.resync?.let { run ->
+            val retry = account.attention?.fix?.takeIf { it == "contacts_sync" }?.let(::attentionFixLabel)
+            val label = if (syncing) "Syncing…" else retry ?: "Sync now"
+            PhoneContactsFix(label, enabled = !syncing, run = run)
+        }
+    }
 }
 
 /**
@@ -50,7 +68,7 @@ fun PhoneContactsCard(modifier: Modifier = Modifier, showWhenOn: Boolean = true)
         Column(Modifier.padding(12.dp)) {
             Text("Phone contacts", style = MaterialTheme.typography.titleSmall)
             if (access == ContactsAccess.On) {
-                Text("On. most links SMS, WhatsApp, Telegram and email to the same person by the numbers and " +
+                Text("On. mux links SMS, WhatsApp, Telegram and email to the same person by the numbers and " +
                     "addresses in your phone's contacts, and suggests matches by name.",
                     style = MaterialTheme.typography.bodySmall)
             } else {

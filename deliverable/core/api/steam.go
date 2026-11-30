@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"most/core/directory"
 	"most/core/networks"
 	"most/core/people"
 	"most/core/secrets"
@@ -18,6 +19,14 @@ const steamNetwork = "steam"
 type steamCredentials struct {
 	AccountName string `json:"account_name"`
 	Token       string `json:"refresh_token"`
+}
+
+type steamRosterFriend struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	AvatarHash string `json:"avatar_hash"`
+	Status     string `json:"status"`
+	Game       string `json:"game"`
 }
 
 type steamMessage struct {
@@ -74,10 +83,17 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	}
 
 	p, err := parse[struct {
-		ID       string           `json:"id"`
-		Account  steamCredentials `json:"account"`
-		State    string           `json:"state"`
-		Messages []steamMessage   `json:"messages"`
+		ID         string               `json:"id"`
+		Account    steamCredentials     `json:"account"`
+		State      string               `json:"state"`
+		Friends    *[]steamRosterFriend `json:"friends"`
+		Incoming   *[]steamRosterFriend `json:"incoming"`
+		AvatarHash string               `json:"avatar_hash"`
+		Peer       string               `json:"peer"`
+		PersonID   int64                `json:"person_id"`
+		IdentityID int64                `json:"identity_id"`
+		ProfileID  string               `json:"profile_id"`
+		Messages   []steamMessage       `json:"messages"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -97,6 +113,25 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	}
 
 	switch method {
+	case "steam.roster":
+		if p.Friends == nil {
+			return nil, errors.New("Steam roster must be complete")
+		}
+		for _, friend := range *p.Friends {
+			if !steamID(friend.ID) {
+				return nil, errors.New("Invalid Steam friend ID")
+			}
+		}
+		if p.Incoming != nil {
+			if err := c.replaceSteamRequests(account, *p.Incoming); err != nil {
+				return nil, err
+			}
+		}
+		return nil, c.replaceSteamRoster(account, *p.Friends)
+	case "steam.friend_target":
+		return c.steamFriendTarget(p.ID, p.PersonID, p.IdentityID, p.ProfileID)
+	case "steam.avatar":
+		return nil, c.refreshSteamAvatar(account.ID, p.Peer, p.AvatarHash, fetchSteamAvatar)
 	case "steam.credentials":
 		raw, err := c.secrets.Get(steamSecretKey(p.ID))
 		if err != nil {
@@ -112,6 +147,9 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 		case "CONNECTING", "CONNECTED", "TRANSIENT_DISCONNECT", "BAD_CREDENTIALS":
 		default:
 			return nil, errors.New("Invalid Steam connection state")
+		}
+		if p.State != "CONNECTED" {
+			c.steamPresence.Delete(p.ID)
 		}
 		changed, err := c.Store.SetAccountState(c.ctx, p.ID, p.State, "", "", "")
 		if changed {
@@ -140,6 +178,76 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	default:
 		return nil, errors.New("Unknown Steam operation")
 	}
+}
+
+func (c *Core) replaceSteamRequests(account *store.Account, incoming []steamRosterFriend) error {
+	requests := make([]*store.StoredRequest, 0, len(incoming))
+	for _, person := range incoming {
+		if !steamID(person.ID) {
+			return errors.New("Invalid Steam requester ID")
+		}
+		if account.ID == steamNetwork+"/"+person.ID {
+			continue
+		}
+		requests = append(requests, &store.StoredRequest{
+			Network: steamNetwork, Kind: store.RequestFriend, NativeID: person.ID,
+			Name: strings.TrimSpace(person.Name), Context: "Friend request",
+			URL: "https://steamcommunity.com/profiles/" + strings.TrimPrefix(account.ID, steamNetwork+"/") + "/friends/pending",
+		})
+	}
+	seeded, err := c.Store.SourceState(c.ctx, account.ID, requestsSeededKey)
+	if err != nil {
+		return err
+	}
+	fresh, changed, err := c.Store.ReplaceRequests(c.ctx, account.ID, []string{store.RequestFriend}, requests, seeded == "")
+	if err != nil {
+		return err
+	}
+	if seeded == "" {
+		_ = c.Store.SetSourceState(c.ctx, account.ID, requestsSeededKey, "1")
+	}
+	for _, request := range fresh {
+		_ = c.Store.MarkRequestNotified(c.ctx, request.ID)
+		c.announceRequest(storedRequestView(request), request.ScopeConversation())
+	}
+	if changed {
+		c.publishRequestsChanged()
+	}
+	return nil
+}
+
+func (c *Core) replaceSteamRoster(account *store.Account, friends []steamRosterFriend) error {
+	state, err := directory.LoadState(c.ctx, c.Store, account.ID, steamNetwork)
+	if err != nil || state.Mode == directory.ModeOff {
+		return err
+	}
+	entries := make([]store.DirectoryEntry, 0, len(friends))
+	seen := make(map[string]bool, len(friends))
+	for _, friend := range friends {
+		if account.ID == steamNetwork+"/"+friend.ID || seen[friend.ID] {
+			continue
+		}
+		seen[friend.ID] = true
+		entry := store.DirectoryEntry{
+			Network: steamNetwork, NativeID: friend.ID, Name: strings.TrimSpace(friend.Name), Relation: "friend",
+		}
+		if validSteamAvatarHash(friend.AvatarHash) {
+			entry.Extra = map[string]string{"steam_avatar_expected": friend.AvatarHash}
+		}
+		entries = append(entries, entry)
+	}
+	changed, err := c.Store.ReplaceDirectorySnapshot(c.ctx, account.ID, entries)
+	if changed {
+		c.steamRosterDirty.Store(true)
+		c.markPeopleDirty()
+	}
+	if err != nil {
+		return err
+	}
+	c.updateSteamPresence(account.ID, friends)
+	state.Count = len(entries)
+	state.LastFull = c.now().UnixMilli()
+	return state.Save(c.ctx, c.Store, account.ID)
 }
 
 func (c *Core) registerSteam(id string, creds steamCredentials) (*store.Account, error) {
@@ -189,6 +297,9 @@ func (c *Core) ingestSteamMessage(account string, msg steamMessage) (*store.Item
 		if err = c.Store.SetIdentityName(ctx, identity, name); err != nil {
 			return nil, err
 		}
+	}
+	if err = c.Store.AddIdentitySource(ctx, identity, account, store.OriginChat, "", 0); err != nil {
+		return nil, err
 	}
 	if _, err = people.Resolve(ctx, c.Store, identity); err != nil {
 		return nil, err

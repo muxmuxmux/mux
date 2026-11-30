@@ -3,6 +3,7 @@ package people
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -238,43 +239,130 @@ func digitsOf(s string) string {
 // Search finds persons by name, phone, email or network handle across all networks (people.md),
 // most recently active first.
 func (e *Engine) Search(ctx context.Context, query string, limit int) ([]*PersonSummary, error) {
-	return e.search(ctx, query, limit, false)
+	return e.SearchFiltered(ctx, query, limit, false, nil)
 }
 
 // SearchForMerge searches contacts and synced identities without including cached live results.
 func (e *Engine) SearchForMerge(ctx context.Context, query string, limit int) ([]*PersonSummary, error) {
-	return e.search(ctx, query, limit, true)
+	return e.SearchFiltered(ctx, query, limit, true, nil)
 }
 
-func (e *Engine) search(ctx context.Context, query string, limit int, forMerge bool) ([]*PersonSummary, error) {
+// SearchFiltered applies caller eligibility before capping results.
+func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, forMerge bool, include func(*PersonSummary) (bool, error)) ([]*PersonSummary, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	q := fold(query)
 	qDigits := digitsOf(query)
-	ids, err := e.searchCandidates(ctx, query, limit)
-	if err != nil {
-		return nil, err
+	if q == "" && include != nil {
+		return e.browseFiltered(ctx, limit, forMerge, include)
 	}
-	all, err := e.loadSummaries(ctx, ids)
+	nameQuery := newFoldedNameQuery(q)
+	ids, err := e.searchCandidates(ctx, query, nameQuery, limit)
 	if err != nil {
 		return nil, err
 	}
 	var out []*PersonSummary
-	for _, p := range all {
-		if forMerge {
-			p = mergeSearchSummary(p)
+	ranks := make(map[int64]NameMatch)
+	for chunk := range slices.Chunk(ids, 256) {
+		all, err := e.loadSummaries(ctx, chunk)
+		if err != nil {
+			return nil, err
 		}
-		if len(p.Identities) == 0 {
-			continue
-		}
-		if q == "" || matches(p, q, qDigits) {
+		for _, p := range all {
+			p = searchSummary(p, forMerge)
+			if p == nil {
+				continue
+			}
+			rank := matchPersonSearch(p, nameQuery, qDigits)
+			if q != "" && rank == NameNoMatch {
+				continue
+			}
 			out = append(out, p)
+			ranks[p.ID] = rank
 		}
 	}
 	SortPeople(out, q)
+	if q != "" {
+		sort.SliceStable(out, func(i, j int) bool { return ranks[out[i].ID] > ranks[out[j].ID] })
+	}
+	if include != nil {
+		return eligibleSearchRows(out, limit, include)
+	}
 	if len(out) > limit {
 		out = out[:limit]
+	}
+	return out, nil
+}
+
+func searchSummary(p *PersonSummary, forMerge bool) *PersonSummary {
+	if p != nil && forMerge {
+		p = mergeSearchSummary(p)
+	}
+	if p == nil || len(p.Identities) == 0 {
+		return nil
+	}
+	return p
+}
+
+func eligibleSearchRows(rows []*PersonSummary, limit int, include func(*PersonSummary) (bool, error)) ([]*PersonSummary, error) {
+	kept := rows[:0]
+	for _, person := range rows {
+		allowed, err := include(person)
+		if err != nil {
+			return nil, err
+		}
+		if allowed {
+			kept = append(kept, person)
+			if len(kept) == limit {
+				break
+			}
+		}
+	}
+	return kept, nil
+}
+
+func (e *Engine) browseFiltered(ctx context.Context, limit int, forMerge bool, include func(*PersonSummary) (bool, error)) ([]*PersonSummary, error) {
+	// Match SortPeople for engaged people and cards with an empty query, then hydrate in batches.
+	rows, err := e.s.DB.QueryContext(ctx, `SELECT p.id FROM most_person p WHERE p.tier <> 'directory'
+		ORDER BY (p.tier = 'card'),
+			COALESCE((SELECT MAX(c.last_activity_ts) FROM most_conversation c WHERE c.thread_person_id = p.id), 0) DESC,
+			p.display_name COLLATE BINARY, p.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []*PersonSummary
+	for chunk := range slices.Chunk(ids, 128) {
+		people, err := e.loadSummaries(ctx, chunk)
+		if err != nil {
+			return nil, err
+		}
+		candidates := make([]*PersonSummary, 0, len(chunk))
+		for _, id := range chunk {
+			if person := searchSummary(people[id], forMerge); person != nil {
+				candidates = append(candidates, person)
+			}
+		}
+		kept, err := eligibleSearchRows(candidates, limit-len(out), include)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, kept...)
+		if len(out) == limit {
+			break
+		}
 	}
 	return out, nil
 }
@@ -308,10 +396,9 @@ func mergeSearchIdentity(identity *IdentityInfo) bool {
 	return false
 }
 
-// searchCandidates finds the persons a query may match through the full-text indexes and the key
-// and handle columns, so a search never loads every person (directory.md "Local search"). An empty
-// query lists persons the user talks to or has a card for, by recent activity.
-func (e *Engine) searchCandidates(ctx context.Context, query string, limit int) ([]int64, error) {
+// searchCandidates reads from the full-text indexes and literal keys. Typo candidates come from a
+// name-only scan, so keys, provenance and identities are only hydrated for matching persons.
+func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery foldedNameQuery, limit int) ([]int64, error) {
 	db := e.s.DB
 	var ids []int64
 	seen := map[int64]bool{}
@@ -392,6 +479,31 @@ func (e *Engine) searchCandidates(ctx context.Context, query string, limit int) 
 			return nil, err
 		}
 	}
+	if nameQuery.allowTypo {
+		rows, err := db.QueryContext(ctx, `SELECT p.id, p.display_name FROM most_person p WHERE p.display_name <> ''
+			UNION ALL
+			SELECT p.id, i.display_name FROM most_person p
+			JOIN most_person_identity pi ON pi.person_id = p.id JOIN most_identity i ON i.id = pi.identity_id
+			WHERE i.display_name <> '' AND i.display_name <> p.display_name`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return nil, err
+			}
+			if !seen[id] && nameQuery.match(fold(name)) == NameTypo {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
 	return nonEmpty(ids), nil
 }
 
@@ -432,7 +544,7 @@ func TierRank(p *PersonSummary) int { return tierRank(p) }
 
 func relationStrength(relation string) int {
 	switch relation {
-	case "friend", "connection", "contact", "address_book", "collaborator", "team":
+	case "friend", "connection", "contact", "address_book", store.GitHubDiscussionRelation:
 		return 2
 	case "member", "correspondent", "org_member":
 		return 1
@@ -474,34 +586,60 @@ func SortPeople(out []*PersonSummary, foldedQuery string) {
 	})
 }
 
-func matches(p *PersonSummary, q, qDigits string) bool {
-	if strings.Contains(fold(p.DisplayName), q) {
-		return true
-	}
+func matchPersonSearch(p *PersonSummary, query foldedNameQuery, qDigits string) NameMatch {
+	q := query.text
+	rank := query.match(fold(p.DisplayName))
 	for _, ii := range p.Identities {
-		if strings.Contains(fold(ii.DisplayName), q) || strings.Contains(strings.ToLower(ii.NativeID), q) {
-			return true
-		}
+		rank = max(rank, query.match(fold(ii.DisplayName)), literalPersonMatch(strings.ToLower(ii.NativeID), q),
+			literalPersonMatch(fold(ii.Username), q))
 		for _, e := range ii.Emails {
-			if strings.Contains(e, q) {
-				return true
-			}
+			rank = max(rank, literalPersonMatch(e, q))
 		}
 		if len(qDigits) >= 3 {
 			for _, ph := range ii.Phones {
-				if strings.Contains(digitsOf(ph), qDigits) {
-					return true
-				}
+				rank = max(rank, literalPersonMatch(digitsOf(ph), qDigits))
 			}
 		}
+		if rank == NameExact {
+			return rank
+		}
 	}
-	return false
+	return rank
+}
+
+func literalPersonMatch(value, query string) NameMatch {
+	switch {
+	case query == "":
+		return NameNoMatch
+	case value == query:
+		return NameExact
+	case strings.HasPrefix(value, query):
+		return NamePrefix
+	case strings.Contains(value, query):
+		return NameSubstring
+	default:
+		return NameNoMatch
+	}
 }
 
 // Channel is one of a person's 1:1 conversations, for the person view's reply picker.
 type Channel struct {
 	*store.Conversation
 	LastSentTS int64 `json:"last_sent_ts"`
+}
+
+// NameChoice describes the saved name currently used on a contact.
+type NameChoice struct {
+	IdentityID int64  `json:"identity_id,omitempty"`
+	Custom     string `json:"custom,omitempty"`
+}
+
+// SavedNameChoice returns the existing local name choice for a person.
+func (e *Engine) SavedNameChoice(personID int64) NameChoice {
+	if choices := e.nameChoices.Load(); choices != nil {
+		return (*choices)[personID]
+	}
+	return NameChoice{}
 }
 
 // PersonDetail is everything the person view's header needs.
@@ -514,7 +652,8 @@ type PersonDetail struct {
 	ReplyConversationID int64 `json:"reply_conversation_id,omitempty"`
 	// SelfMarked are the identities of a self person that the user marked as their own: This isn't
 	// me removes these marks (people.md "Marking yourself"); the others come from accounts.
-	SelfMarked []int64 `json:"self_marked,omitempty"`
+	SelfMarked []int64     `json:"self_marked,omitempty"`
+	NameChoice *NameChoice `json:"name_choice,omitempty"`
 }
 
 // Person returns one person with identities, channels and view settings, or nil.
@@ -528,6 +667,9 @@ func (e *Engine) Person(ctx context.Context, personID int64) (*PersonDetail, err
 		return nil, nil
 	}
 	d := &PersonDetail{PersonSummary: p, ThreadID: store.PersonThreadID(personID), Channels: []*Channel{}}
+	if choice := e.SavedNameChoice(personID); choice != (NameChoice{}) {
+		d.NameChoice = &choice
+	}
 	pins, err := e.s.PinnedThreads(ctx)
 	if err != nil {
 		return nil, err

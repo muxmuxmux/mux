@@ -127,3 +127,104 @@ func TestScheduledPerConversation(t *testing.T) {
 		t.Errorf("send now event names %v", got)
 	}
 }
+
+func TestScheduledListFollowsActiveProfile(t *testing.T) {
+	core, _ := newBareCore(t)
+	ctx := core.ctx
+	work, err := core.Store.CreateProfile(ctx, "Work", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(account string) *store.ScheduledSend {
+		t.Helper()
+		if err := core.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: "whatsapp"}); err != nil {
+			t.Fatal(err)
+		}
+		id, _, err := core.Store.EnsureConversation(ctx, "fixture-"+account, account, "dm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := core.scheduleAdd(id, "Fixture message", "", "", core.now().Add(time.Hour).UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	workRow := add("whatsapp:work")
+	homeRow := add("whatsapp:home")
+	if err := core.Store.SetAccountMember(ctx, work.ID, "whatsapp:work", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.scheduleCancel(homeRow.ID); err != nil {
+		t.Fatal(err)
+	}
+	check := func(profile string, want ...int64) {
+		t.Helper()
+		var rows []store.ScheduledSend
+		if err := json.Unmarshal(call(t, core, "scheduled.list", map[string]any{"profile_id": profile}), &rows); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != len(want) {
+			t.Fatalf("%s: got %d rows, want %d", profile, len(rows), len(want))
+		}
+		for i, id := range want {
+			if rows[i].ID != id {
+				t.Fatalf("%s row %d: got %d, want %d", profile, i, rows[i].ID, id)
+			}
+		}
+	}
+	check(work.ID, workRow.ID)
+	check(store.GlobalProfile, homeRow.ID)
+	check(store.EverythingProfile, workRow.ID, homeRow.ID)
+}
+
+func TestScheduledEntryFindsExactRevisedTimelineItem(t *testing.T) {
+	core, _ := newBareCore(t)
+	ctx := core.ctx
+	account := "messenger:fixture"
+	if err := core.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: "messenger"}); err != nil {
+		t.Fatal(err)
+	}
+	convID, _, err := core.Store.EnsureConversation(ctx, "!fixture:most.local", account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(it *store.Item) {
+		t.Helper()
+		it.AccountID, it.ConversationID, it.Kind, it.FromMe = account, convID, "message", true
+		if _, err := core.Store.InsertItem(ctx, it, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent := &store.Item{NativeID: "$sent", TS: 1000, Summary: "first version"}
+	add(sent)
+	add(&store.Item{NativeID: "$other", TS: 1000, Summary: "first version"})
+	add(&store.Item{NativeID: "$edit", TS: 2000, Summary: "revised version",
+		RelatesTo: sent.NativeID, RelationType: "edit", SendStatus: "sent"})
+
+	row, err := core.scheduleAdd(convID, sent.Summary, "", "", core.now().Add(time.Hour).UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Store.FinishScheduled(ctx, row.ID, "sent_late", "", &sent.ID); err != nil {
+		t.Fatal(err)
+	}
+	var entry scheduledEntry
+	got := call(t, core, "scheduled.entry", map[string]any{"id": row.ID, "conversation_id": convID})
+	if err := json.Unmarshal(got, &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Item == nil || entry.Item.ID != sent.ID || entry.Item.TS != sent.TS {
+		t.Fatalf("scheduled anchor = %+v", entry.Item)
+	}
+	page, err := core.Store.ChannelTimeline(ctx, convID, store.TimelineQuery{
+		AfterTS: entry.Item.TS, AfterID: entry.Item.ID, Limit: 1,
+	})
+	if err != nil || len(page) != 1 || page[0].ID != sent.ID || page[0].Summary != "revised version" {
+		t.Fatalf("revised timeline page = %+v, %v", page, err)
+	}
+	wrong := call(t, core, "scheduled.entry", map[string]any{"id": row.ID, "conversation_id": convID + 1})
+	if string(wrong) != "null" {
+		t.Fatalf("cross-conversation result = %s", wrong)
+	}
+}

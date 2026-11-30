@@ -1,0 +1,75 @@
+package io.most.shared
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal data class ProviderArchiveEntry(
+    val key: String,
+    val state: String = "",
+    val requested: String? = null,
+    val ready: String? = null,
+    val expires: String? = null,
+    val rangeStart: String? = null,
+    val rangeEnd: String? = null,
+    val importedAt: Long = 0,
+    val people: Int = 0,
+    val messages: Int = 0,
+    val invitations: Int = 0,
+    val partCount: Int = 0,
+    val completedParts: Int = 0,
+)
+
+internal enum class ProviderImportAction { SignIn, ConfirmPassword, Check, ImportReady, Request, Retry }
+
+internal fun providerImportAction(status: FileImportStatus, history: List<ProviderArchiveEntry>?): ProviderImportAction {
+    if (status.exportIssue == "reauth_required") return ProviderImportAction.ConfirmPassword
+    if (status.exportIssue == "sign_in") return ProviderImportAction.SignIn
+    val outstanding = history.orEmpty().filter { it.importedAt == 0L }
+    if (outstanding.any { it.state == "ready" || it.state == "partial" }) {
+        return if (status.exportIssue == "error") ProviderImportAction.Retry else ProviderImportAction.ImportReady
+    }
+    if (status.exportIssue == "error") return ProviderImportAction.Retry
+    if (history != null && status.at == 0L && status.exportState.isBlank() && status.exportDetail.isBlank() && history.isEmpty()) {
+        return ProviderImportAction.SignIn
+    }
+    if (outstanding.isNotEmpty() && outstanding.all { it.state in setOf("expired", "unavailable") }) {
+        return ProviderImportAction.Request
+    }
+    return ProviderImportAction.Check
+}
+
+internal fun providerArchiveLabel(entry: ProviderArchiveEntry, status: FileImportStatus): String = when {
+    entry.importedAt > 0L && entry.state in setOf("unavailable", "expired") -> "Imported · Download unavailable"
+    entry.importedAt > 0L -> "Imported"
+    entry.state == "partial" && entry.partCount > 0 ->
+        "Partial · ${entry.completedParts.coerceIn(0, entry.partCount)} of ${entry.partCount} files verified"
+    entry.key.isNotBlank() && entry.key == status.exportArchiveKey && entry.state == "ready" -> when {
+        status.exportIssue == "reauth_required" && status.exportDetail == "checkpoint" -> "Ready · Waiting for provider verification"
+        status.exportIssue == "reauth_required" -> "Ready · Waiting for password confirmation"
+        status.exportDetail == "reading" -> "Importing…"
+        else -> "Ready"
+    }
+    entry.state == "ready" -> "Ready"
+    entry.state == "pending" -> "Pending"
+    entry.state == "expired" -> "Expired"
+    else -> "Unavailable"
+}
+
+fun providerImportProblem(detail: String): String = when (detail) {
+    "page" -> "Couldn’t verify the provider’s export page"
+    "link" -> "Mux didn’t receive a verified download link"
+    "link_timeout" -> "The provider didn’t start the archive download"
+    "link_origin" -> "The download destination couldn’t be verified"
+    "link_response" -> "The provider returned a page instead of an archive"
+    "download" -> "The download didn’t finish"
+    "provider_error" -> "The provider couldn’t prepare the download. Try the same archive again later."
+    "collection" -> "The archive files no longer match this import. Earlier imported data is kept."
+    "ranges" -> "The provider couldn’t supply the requested parts of this archive"
+    "archive" -> "Couldn’t read the downloaded archive"
+    "storage" -> "Couldn’t save the import. Check available storage."
+    "expired" -> "The provider’s download expired"
+    "unavailable" -> "The provider’s download is no longer available"
+    "account", "sign_in" -> "Sign in with the same provider account as this Mux connection"
+    "confirmation" -> "The provider hasn’t confirmed the download yet"
+    else -> "Export import needs attention"
+}

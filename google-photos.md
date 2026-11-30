@@ -1,6 +1,6 @@
 # Google Photos
 
-`most` reads the user's Google Photos library **metadata** from Google Takeout exports: when each
+`mux` reads the user's Google Photos library **metadata** from Google Takeout exports: when each
 photo was taken, the city it was taken in and the people the user named in it. It uses that to
 suggest merging people, to link people who appear in photos together, and to show on a person's
 profile how long the user has known them and where they have been together. It is P1, at the
@@ -26,7 +26,7 @@ read; **`.zip` in 50 GB parts is recommended**:
   HTTP `Range` request from the first entry not yet written (see
   [Surviving a restart](#surviving-a-restart)). A `.tgz` part always starts again from its first
   byte, because a gzip stream cannot be picked up in the middle.
-- A `.zip` part ends with a central directory that lists every entry and where it starts, so most
+- A `.zip` part ends with a central directory that lists every entry and where it starts, so mux
   can fetch only the small JSON sidecars and skip the photos and videos (see
   [Only the sidecars](#only-the-sidecars)).
 - Because a `.zip` part resumes, a large part costs little when interrupted, and 50 GB parts keep
@@ -38,7 +38,7 @@ an interrupted 50 GB part starts again from the beginning, and every part is str
 ## What an export holds
 
 Each photo or video in the archive (`Takeout/Google Photos/<album or "Photos from 2019">/…`) has a
-JSON **sidecar** beside it. The fields `most` reads:
+JSON **sidecar** beside it. The fields `mux` reads:
 
 | Field | Meaning |
 |---|---|
@@ -85,30 +85,30 @@ name's extension; a cut name pairs with the one media entry in its folder that s
 Google Photos has a row on the Accounts page. Its stored Google sign-in is used to read Takeout
 exports.
 
-- With zero accounts, **+ Add** under **Google Photos** starts [Setup](#setup) and creates the
+- In **Settings → Import → Google Photos**, **Set up** starts [Setup](#setup) and creates the
   account `gphotos:takeout` ("Google Photos").
 - While an export waits for a new Google sign-in, the account is in the "needs sign-in" state
   (`BAD_CREDENTIALS`, "Sign in to download the new Google Photos export"), and
   its fix is **Sign in again** (see [The stored Google session](#the-stored-google-session)).
 - The account's card shows its status: "934 photos · 11 people · 32 places · last import 25 Nov",
-  and while parts are read, "Reading part 3 of 12". Tapping it opens Settings → People & contacts →
+  and while parts are read, "Reading part 3 of 12". Tapping it opens Settings → Import →
   Google Photos, where **Forget Google Photos data** also removes the account.
 - The account also appears on its own once an export has been read in any other way.
 
 ## Setup
 
-**Set up** on the Google Photos page and **+ Add** under **Google Photos** on Accounts start one
+**Set up** in **Settings → Import → Google Photos** starts one
 guided flow: two short screens in the app, then the
-[Takeout browser](#the-takeout-browser), where the user only signs in and most asks Takeout for the
+[Takeout browser](#the-takeout-browser), where the user only signs in and mux asks Takeout for the
 export.
 
 **What this does.** One screen, in plain words:
 
-- most reads who's in your photos, and where and when they were taken, so it can show photos with
+- mux reads who's in your photos, and where and when they were taken, so it can show photos with
   people, the places you've been together and how long you've known someone;
-- Google offers this only through Takeout, so most asks Google for a monthly export;
+- Google offers this only through Takeout, so mux asks Google for a monthly export;
 - only the photo info is kept; photos and videos are never stored;
-- with .zip exports most downloads just the small info files when Google allows it; otherwise it
+- with .zip exports mux downloads just the small info files when Google allows it; otherwise it
   streams the whole export once and discards the photos as it reads.
 
 Then **Continue**.
@@ -129,32 +129,32 @@ is one list of steps:
 1. **Sign in to Google**: the user picks the account that holds the photos and signs in on
    Google's own page.
 2. **Confirm the account**: once Takeout's page has loaded in an account, the step names it and
-   holds **Confirm account** and **Pick another**, with one line on the sign-in: "most keeps this
+   holds **Confirm account** and **Pick another**, with one line on the sign-in: "mux keeps this
    Google sign-in encrypted on the phone so new exports download by themselves. Sign out anytime in
    Settings → Google Photos." This is the only question; there is no choice about keeping the
    sign-in (see [The stored Google session](#the-stored-google-session)).
-3. **Choosing Google Photos**: most deselects every product and selects only **Google Photos**,
+3. **Choosing Google Photos**: mux deselects every product and selects only **Google Photos**,
    with **All photo albums included**, then taps **Next step**.
 4. **Settings**: destination **Send download link via email**; frequency **Export every month for 1
    year**, or **Export every 2 months for 1 year** when monthly is not offered, which the step then
    says; after the first export, **Only new and updated items**; file type **.zip**; size **50 GB**.
-5. **Creating export**: most taps **Create export**. The user started Setup to create the export,
+5. **Creating export**: mux taps **Create export**. The user started Setup to create the export,
    so this click needs no further question.
-6. **Done**: "Export requested. Google will email you when it's ready, and most will download it
+6. **Done**: "Export requested. Google will email you when it's ready, and mux will download it
    automatically. The first export can take hours to days." The browser's session is stored for the
    schedule, and later exports need no setup again.
 
-While most works the page, the panel says "most is filling in the export settings for you" and the
+While mux works the page, the panel says "mux is filling in the export settings for you" and the
 steps tick as they happen. **Do it myself** stops it at any point.
 
 **How the page is worked.** A script in the browser reads the page as its accessible controls: each
 button, link, checkbox, radio, option and drop-down with its role, its accessible name (its
 `aria-label`, the element it is labelled by, its `<label>`, else its text) and whether it is checked
-or selected, plus the page's visible text. most never selects by CSS class. For each step a pure
+or selected, plus the page's visible text. mux never selects by CSS class. For each step a pure
 function picks the control to click from that snapshot, and the next snapshot checks that the click
 took effect (the product unchecked, the radio checked, the drop-down showing `.zip`). A step that is
 already in place is not clicked. When a control is missing, or a click does not take after two
-tries, most looks again for a few seconds (the page may still be drawing) and then **stops**: it
+tries, mux looks again for a few seconds (the page may still be drawing) and then **stops**: it
 never clicks blindly. The panel then marks that step and lists what is left to do by hand, from that
 step on, with the guide's wording:
 
@@ -203,13 +203,13 @@ export download with no tap.
   Photos export" with **Sign in again**. Otherwise it is started with the stored session: its part links come from the email when it lists them, else from its
   Manage page, fetched with the session's cookies, user agent and account. That the Manage page's
   HTML carries the part links, rather than drawing them with script, is **[unverified]**; when it
-  lists none, the export waits for **Download in most**. Opening an export manually is its own
+  lists none, the export waits for **Download in mux**. Opening an export manually is its own
   step and carries no sign-in warning. The parts are queued like a
   hand-over from the browser, under the Wi-Fi only rule, with the progress notification. Waiting
   for the phone to charge or to be idle is not done.
 - **When Google wants a sign-in.** Google expires sessions and often asks for the password again
   before a download (a re-authentication, "rapt"). A sign-in page, a redirect to
-  `accounts.google.com`, `401` or `403`, on the Manage page or on a part, pauses that export. most
+  `accounts.google.com`, `401` or `403`, on the Manage page or on a part, pauses that export. mux
   never tries to get around it. The Google Photos account then shows the usual "needs sign-in"
   state on the Accounts page and the channel rail (see
   [login-and-health.md](login-and-health.md#accounts-page)), with **Sign in again**. Settings and
@@ -257,7 +257,7 @@ The main path. Nothing is saved on the phone: each part is downloaded by the cor
 arrives.
 
 1. **The email.** Takeout's "Your Google data is ready to download" email (from
-   `noreply@google.com`, one per export) reaches `most` through the Gmail account it already syncs.
+   `noreply@google.com`, one per export) reaches `mux` through the Gmail account it already syncs.
    On the user's export it links only the export's **Manage** page,
    `https://takeout.google.com/manage/archive/<archive ID>`, wrapped in Google's account chooser
    (`accounts.google.com/AccountChooser?continue=<that page>`), says "You can download your files
@@ -267,16 +267,16 @@ arrives.
    as older exports did, is read the same way, with one link per part. The "scheduled" and "has
    started" emails are not exports ready to download. Only English is read for now. A message that
    failed DMARC is ignored, and only links on `takeout.google.com` are ever opened.
-2. **The card.** Settings → People & contacts → **Google Photos** then shows a card: "Google Photos
+2. **The card.** Settings → Import → **Google Photos** then shows a card: "Google Photos
    export ready · links expire 2 Dec" (with "· 6 parts" when the email lists them, and "· 2 parts
-   read" once some are read), with **Download in most**. An export whose links have expired says so
+   read" once some are read), with **Download in mux**. An export whose links have expired says so
    ("Links expired on 2 Dec; ask Takeout for a new export") and offers nothing. Exports whose listed
    parts are all read show as done.
    **Tapping the email's own links** (Manage, or a part's Download link) opens the same Takeout
-   browser as **Download in most**, not the ordinary link browser.
-3. **No dialog first.** Tapping **Download in most** (on the card, the email's bar, or the email's
+   browser as **Download in mux**, not the ordinary link browser.
+3. **No dialog first.** Tapping **Download in mux** (on the card, the email's bar, or the email's
    own links) opens the browser at once; there is no confirmation before it. The browser's first
-   step, **Sign in to Google**, carries one line about the sign-in: "most keeps this Google sign-in
+   step, **Sign in to Google**, carries one line about the sign-in: "mux keeps this Google sign-in
    encrypted on the phone so new exports download by themselves. Sign out anytime in Settings →
    Google Photos." With a [stored session](#the-stored-google-session), a new export usually
    starts by itself and this step is not needed at all.
@@ -292,11 +292,11 @@ arrives.
    own. When the export's page has loaded in the chosen account, the browser reads every part's
    download link from the page (links to `takeout.google.com/…download?j=<job>&i=<part>…`;
    **[unverified]** against the current page). The panel's second step names the Google account the
-   page is signed in with (on screen only, never logged) and says "most will download all N parts
+   page is signed in with (on screen only, never logged) and says "mux will download all N parts
    with this account", with **Confirm account** and **Pick another** inline. The account's index
    (`/u/N/` or `authuser=N`) rides on every part link. A download that answers with a sign-in page,
    401 or 403 says "Google asked to sign in again, or this export belongs to a different Google
-   account; open the export in most and pick another account".
+   account; open the export in mux and pick another account".
 6. **Downloading every part with no more taps.** After **Confirm account**, the browser opens each
    part's link itself, one after another. The first usually brings Google's password prompt; the
    user completes it once in the browser, and the browser carries on. Each part's download is
@@ -331,10 +331,10 @@ details), or still to come (dimmed):
 
 1. **Sign in to Google**: active until the export's page has loaded in an account. Its details
    say to pick the account that made the export, and carry the one line on how the sign-in is kept.
-2. **Confirm the account**: active once it has. It names the account, says "most will download all
+2. **Confirm the account**: active once it has. It names the account, says "mux will download all
    N parts with this account" (or "this export's parts" when the page lists none), and holds
    **Confirm account** and **Pick another**. Until the user confirms, nothing is handed over.
-3. **Handing parts to most…**: a progress bar of parts handed over, "2 of 6 handed over", when the
+3. **Handing parts to mux…**: a progress bar of parts handed over, "2 of 6 handed over", when the
    page's links give the total, or "2 parts so far" when they don't. A part the core has already
    read counts as handed over. When Google asks for the password again, this step is highlighted in
    the error colour: "Google wants your password again (part 3 of 6)".
@@ -381,8 +381,8 @@ no sound, no vibration, alerting once.
   ("Part 3 couldn't be read: …"), which opens the import's place. When a download pauses because
   Google wants a new sign-in, the notification ends quietly: the account's "needs sign-in" state
   says so instead (see [The stored Google session](#the-stored-google-session)).
-- **Tap** opens the export email's conversation, with its import bar, or Settings → People &
-  contacts → Google Photos when the part has no export email. **Stop** stops every part, as **Stop
+- **Tap** opens the export email's conversation, with its import bar, or Settings → Import →
+  Google Photos when the part has no export email. **Stop** stops every part, as **Stop
   all** does.
 - **On finish**, it becomes an ordinary dismissible notification: "Imported · 8,412 photos · 96
   people · 41 places", from the whole photo index.
@@ -391,7 +391,7 @@ no sound, no vibration, alerting once.
 - It is a standard progress notification on every Android version, not a promoted Live Update: an
   import runs for hours and nothing about it is urgent at a glance, which Android's Live Update
   rules ask for. Its accent is the app's own colour.
-- The core runs inside `most`'s foreground service (see
+- The core runs inside `mux`'s foreground service (see
   [apps.md](apps.md#background-connection-android)), so a long download is not stopped when the app
   is in the background; the notification is separate from the service's own.
 
@@ -412,7 +412,7 @@ is a shortcut to the same state as the Settings card, not a second import:
     bar (in precision mode its sidecars read of all it holds; streamed, its bytes of its size) and
     what was fetched ("2 MB fetched"); then **Stop** and **Google Photos settings**;
   - before downloading: "Google Photos export · 6 parts · expires 2 Dec" (the part count only when
-    the email lists the parts), with **Download in most**, which opens the Takeout browser;
+    the email lists the parts), with **Download in mux**, which opens the Takeout browser;
   - on errors: "a part needs attention" with **Retry**, **Resume (fast)** when the unfinished parts
     were only stopped, or **Sign in again** when Google wants a sign-in;
   - after: "Imported · 8,412 photos · 96 people · 41 places" (from the whole photo index) as one line
@@ -445,7 +445,7 @@ connection the old network left half-open.
 
 **Resuming.** The core keeps each part's progress (bytes read, sidecars read, its state). A
 connection that breaks is retried with backoff (5 s, 15 s, 45 s, 2 min, 5 min); after that the part
-fails, and **Download in most** on the export's card hands it over again. A connection on which no
+fails, and **Download in mux** on the export's card hands it over again. A connection on which no
 byte arrives for 60 seconds counts as broken: an idle watchdog cancels the request, so a read on a
 connection left half-open (a phone waking on another network) never waits forever; time spent
 handing bytes to the reader does not count. Connecting, the TLS handshake and the answer's headers
@@ -527,7 +527,7 @@ picks up by itself, with no new sign-in:
 - **The notification comes back** with the resumed import (see
   [The import notification](#the-import-notification)).
 - **The trade-off.** A full Google session sits on the phone, encrypted, for the export schedule
-  (see [The stored Google session](#the-stored-google-session)). It is the same trade-off `most`
+  (see [The stored Google session](#the-stored-google-session)). It is the same trade-off `mux`
   makes for Google Chat's cookies (see [safety.md](safety.md)): it lets each export download
   unattended, and it lasts at most a year, until Sign out or Forget.
 
@@ -538,7 +538,7 @@ For when the in-app sign-in is refused, or the user prefers to download in a bro
 - **Watched folder.** **Watch a folder for exports** opens Android's folder picker (the Storage
   Access Framework, as for [Quick Share arrivals](nearby-share.md#the-files-a-folder-grant)), opened
   at `Download/`. Android 11 and later refuse the root of `Download/` itself, so the user picks a
-  folder inside it, for example a `Download/Takeout` folder they save exports to. `most` keeps a
+  folder inside it, for example a `Download/Takeout` folder they save exports to. `mux` keeps a
   persisted read grant (and a write grant, used only to delete a part when the user turned that on).
   Archives that appear there (`takeout-*.zip` and `takeout-*.tgz`, including multi-part names such as
   `takeout-20261124T010203Z-001.zip`) are read automatically: at start, on resume, when MediaStore
@@ -552,13 +552,13 @@ For when the in-app sign-in is refused, or the user prefers to download in a bro
   closes its one. The core never reopens the file by a path: on Android, `/proc/self/fd/<n>` leads
   back to the file's path in shared storage, which MediaProvider refuses to an app that holds only
   a document grant. A descriptor that cannot seek is read as a stream (a zip by its local headers).
-- **Errors say what failed**: "This file isn't a Takeout zip or tgz", "Android didn't give most
+- **Errors say what failed**: "This file isn't a Takeout zip or tgz", "Android didn't give mux
   access to this folder — pick it again", or "The file couldn't be read: <reason>".
 - Either way, a part read before (the same name and size) is not read again unless it stopped
   half-way. A part that failed, to open or to read, is not tried again on every look: it is tried
   again once its size or change time differs, or when the user taps **Import now**. Its error shows
   once in the status.
-- **Delete after reading** (off by default): once a part is read in full, `most` deletes the file
+- **Delete after reading** (off by default): once a part is read in full, `mux` deletes the file
   from the watched folder. A part from the file picker is never deleted.
 
 ## Streaming
@@ -640,7 +640,7 @@ when they do not, every part is streamed in full as before.
 
 ## The photo index
 
-Everything `most` keeps is in `most.db` (see [data-model.md](data-model.md#google-photos)), one row
+Everything `mux` keeps is in `most.db` (see [data-model.md](data-model.md#google-photos)), one row
 per photo:
 
 - **Key**: the title (folded to lower case) and the taken time in seconds. The same photo appears in
@@ -721,11 +721,11 @@ While Graph is on and its **Google Photos** source is on:
 
 ## Photos on this phone
 
-Many of the exported photos are also on the phone (the camera roll). Matching them lets `most` show
+Many of the exported photos are also on the phone (the camera roll). Matching them lets `mux` show
 them and crop avatars from them.
 
 - **Opt-in.** **Match photos on this phone** asks for image and video access (Android 13+;
-  shared storage on older Android). Android 14+ can grant access to selected media. Most
+  shared storage on older Android). Android 14+ can grant access to selected media. mux
   distinguishes full image and video access from selected access and only scans visible items.
   Settings shows photo and video access separately, including selected access, and offers
   the relevant permission action. Expanding access requires a user tap.
@@ -745,7 +745,7 @@ them and crop avatars from them.
 
 ## Every Google Photos name is a person
 
-- Each Google Photos identity is a person in `most` from the start, merged or not: it has a
+- Each Google Photos identity is a person in `mux` from the start, merged or not: it has a
   profile (with its photos, places and Graph sections), and it is a node on the Graph page, linked
   to the people it is photographed with. A person that is only a Google Photos name is in the
   `directory` tier like other directory people, but Graph treats it as known: it takes part in
@@ -788,7 +788,7 @@ them and crop avatars from them.
   **Show all** for the rest).
   Every tile opens in [the media viewer](views.md#media-viewer), including a card with no
   thumbnail. Linked MediaStore videos use a video frame for photo tiles. If the phone's thumbnail
-  provider cannot supply one, Most tries the video frame extractor. A failed preview can be retried
+  provider cannot supply one, mux tries the video frame extractor. A failed preview can be retried
   when the tile loads again. A matched local photo or video opens its media when readable. A Takeout entry
   without a local match opens its details and says that no matching file was found on the phone.
   An unreadable match says the local file could not be opened. Swiping moves through the strip's
@@ -852,7 +852,7 @@ them and crop avatars from them.
 
 ## The phone's own photos
 
-`most` also indexes the photos and videos on the phone itself, whether or not Takeout is set up, so
+`mux` also indexes the photos and videos on the phone itself, whether or not Takeout is set up, so
 the Map and the suggestions below cover photos Google never tagged.
 
 - **Permissions.** The same photo access as matching (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, or
@@ -874,7 +874,7 @@ the Map and the suggestions below cover photos Google never tagged.
   and folder only.
 - **Where they were taken.** Without `ACCESS_MEDIA_LOCATION`, Android hides the location in a
   photo's EXIF. When phone photos are indexed but none has a place and that access is off, the
-  Google Photos page and the Map's Photos layer say "Allow most to read where your photos were
+  Google Photos page and the Map's Photos layer say "Allow mux to read where your photos were
   taken", which asks for it (or opens the app's settings when Android no longer asks). Once it is
   granted, the pictures indexed without it are read again for their place, in batches under the
   same rules, once each: each row records whether its location was read with the access.
@@ -887,7 +887,7 @@ the Map and the suggestions below cover photos Google never tagged.
 
 ### "May be in this photo"
 
-When a phone photo was taken where and when a person is known to have been, `most` suggests that
+When a phone photo was taken where and when a person is known to have been, `mux` suggests that
 they may be in it. Suggestions only; nothing is linked until the user accepts.
 
 - **Sources**, each with its own reason line:
@@ -961,10 +961,11 @@ Designed in, not built yet:
 
 ## Settings
 
-Settings → People & contacts → **Google Photos** is a simple status page.
+Settings → Import → **Google Photos** is a simple status page.
 
-**Before Setup** (no stored sign-in, no index, no export email and no part yet) it shows only the
-"What this does" explanation and one large **Set up** button, which starts [Setup](#setup).
+**Before Setup** (no stored sign-in, no index, no export email and no part yet) it shows the
+"What this does" explanation, **Set up** for the guided flow, and **Import an export file…**
+for an existing Takeout archive.
 
 **After Setup** it shows only:
 
@@ -982,7 +983,7 @@ Settings → People & contacts → **Google Photos** is a simple status page.
 - **Name people** (see [People without a name](#people-without-a-name)).
 - **Forget Google Photos data**, which asks first and deletes the photo index, the part progress,
   the stored sign-in and every Google Photos identity's provenance, so identities nobody merged
-  disappear; and the privacy note: "most reads only the photos' details (when, the city, the names
+  disappear; and the privacy note: "mux reads only the photos' details (when, the city, the names
   you gave). It never copies or uploads a photo, and downloads are read as they arrive, never
   saved."
 - **Advanced**, collapsed, at the bottom: **Wi-Fi only** (on); **Parts at once** (3; tapping cycles

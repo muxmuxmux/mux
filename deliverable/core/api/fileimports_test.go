@@ -66,3 +66,59 @@ func TestDirectoryImportDescriptor(t *testing.T) {
 		t.Fatalf("forget removed its chat account: %v", err)
 	}
 }
+
+func TestInstagramDirectoryImportUsesSelectedAccount(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"whatsapp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	const owner = "instagram:alice-example"
+	const other = "instagram:eve-example"
+	for _, id := range []string{owner, other} {
+		if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: id, Network: "instagram", Kind: "chat"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "instagram.zip")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(f)
+	entry, err := z.Create("connections/followers_and_following/following.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = entry.Write([]byte(`{"relationships_following":[{"title":"bob_example","string_list_data":[{"timestamp":1704067200}]}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	status := func(raw json.RawMessage) store.FileImportStatus {
+		t.Helper()
+		var s store.FileImportStatus
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for _, id := range []string{owner, other} {
+		if got := status(call(t, c, "directory.import", map[string]any{"account_id": id, "path": path})); got.People != 1 {
+			t.Fatalf("import status = %+v", got)
+		}
+	}
+	if got := status(call(t, c, "directory.remove_import", map[string]any{"account_id": owner})); got.At != 0 {
+		t.Fatalf("forget status = %+v", got)
+	}
+	var count int
+	if err := c.Store.DB.QueryRow(`SELECT count(*) FROM most_identity WHERE network = ?`, store.InstagramExportNetwork).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("Instagram identities after forgetting one account = %d, %v", count, err)
+	}
+}

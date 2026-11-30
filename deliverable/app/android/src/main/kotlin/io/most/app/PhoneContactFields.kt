@@ -44,10 +44,8 @@ internal enum class PhoneContactField(val kind: String, val mime: String, val co
     Memo("note", Note.CONTENT_ITEM_TYPE, Note.NOTE);
 
     fun detail(value: String?, label: String, region: String, providerNumber: String? = null): PhoneContactFieldValue? {
-        val raw = boundedField(value, MaxValueBytes) ?: return null
-        val name = boundedField(label, MaxLabelBytes).orEmpty()
-        val normalized = if (this == PhoneNumber) contactE164(raw, region, providerNumber) else null
-        return PhoneContactFieldValue(kind, name, raw, normalized)
+        val field = phoneContactReadDetail(kind, value, label) ?: return null
+        return if (this == PhoneNumber) field.copy(normalizedValue = contactE164(field.value, region, providerNumber)) else field
     }
 
     fun label(resources: Resources, type: Int?, custom: String?): String {
@@ -123,6 +121,12 @@ internal enum class PhoneContactField(val kind: String, val mime: String, val co
         }
         return false
     }
+}
+
+/** Builds a bounded display value without adding a writable field or a matching key. */
+internal fun phoneContactReadDetail(kind: String, value: String?, label: String = ""): PhoneContactFieldValue? {
+    val raw = boundedField(value, MaxValueBytes) ?: return null
+    return PhoneContactFieldValue(kind, boundedField(label, MaxLabelBytes).orEmpty(), raw)
 }
 
 private fun boundedField(value: String?, maxBytes: Int): String? {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +22,10 @@ const reminderLead = 7 * 24 * time.Hour
 func (c *Core) handleCalendar(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ctx := c.ctx
 	switch method {
+	case "calendar.delivery_estimates", "calendar.delivery_estimate":
+		res, err := c.handleCalendarDeliveries(method, params)
+		return res, true, err
+
 	case "calendar.subscription_add", "calendar.subscription_update", "calendar.subscription_refresh",
 		"calendar.subscription_remove", "calendar.subscription_occurrences":
 		res, err := c.handleCalendarSubscription(method, params)
@@ -126,6 +131,36 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		res, err := c.handleCalendarWorkspace(method, params)
 		return res, true, err
 
+	case "calendar.participant_chats":
+		p, err := parse[struct {
+			ProfileID string   `json:"profile_id"`
+			Emails    []string `json:"emails"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if len(p.Emails) > 100 {
+			return nil, true, fmt.Errorf("too many participant addresses")
+		}
+		if err := c.checkCompareProfile(ctx, p.ProfileID); err != nil {
+			return nil, true, err
+		}
+		emails := make([]string, 0, len(p.Emails))
+		for _, raw := range p.Emails {
+			email := strings.ToLower(strings.TrimSpace(raw))
+			if email != "" && calendarAudienceEmail(email) == email {
+				emails = append(emails, email)
+			}
+		}
+		chats, err := c.reads.CalendarParticipantChats(ctx, p.ProfileID, emails)
+		if err != nil {
+			return nil, true, err
+		}
+		if err := c.checkCompareProfile(ctx, p.ProfileID); err != nil {
+			return nil, true, err
+		}
+		return chats, true, nil
+
 	case "calendar.event_avatars":
 		p, err := parse[struct {
 			ItemID    int64  `json:"item_id"`
@@ -138,13 +173,7 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		return res, true, err
 
 	case "calendar.sources":
-		p, err := parse[struct {
-			ItemID int64 `json:"item_id"`
-		}](params)
-		if err != nil {
-			return nil, true, err
-		}
-		res, err := c.Store.ActivitySources(ctx, p.ItemID)
+		res, err := c.calendarActivitySources(params)
 		return res, true, err
 
 	case "calendar.settings":

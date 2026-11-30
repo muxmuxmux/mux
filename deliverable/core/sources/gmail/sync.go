@@ -931,9 +931,10 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 			return 0, err
 		}
 	}
+	var senderDomain string
 	if gm && !fromMe {
 		// Gmail's DMARC verdict on the sender (sender-logos.md "Authenticated senders").
-		if err = RecordSenderAuth(ctx, st, raw, from.Addr, it.TS); err != nil {
+		if senderDomain, err = RecordSenderAuth(ctx, st, raw, from.Addr, it.TS); err != nil {
 			a.log.Warn().Err(err).Msg("Failed to keep the sender's authentication result")
 		}
 	}
@@ -975,6 +976,9 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 	}
 	if a.opts.Sink != nil {
 		a.opts.Sink.ItemAdded(ctx, it, !initial && !p.Seen && !fromMe)
+		if receiver, ok := a.opts.Sink.(interface{ AuthenticatedMailArrived(string) }); ok && !initial && senderDomain != "" {
+			receiver.AuthenticatedMailArrived(senderDomain)
+		}
 	}
 	return convID, nil
 }

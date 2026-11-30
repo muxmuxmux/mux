@@ -60,12 +60,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -94,15 +98,15 @@ fun HubScreen(
     api: Api,
     onOpenThread: (Thread, List<String>, List<String>) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
+    onOpenScheduled: (Conversation, Long) -> Unit,
     onOpenPerson: (Long) -> Unit,
-    onOpenContactChat: (Long, List<String>, List<String>) -> Unit,
+    onOpenContactChat: (Long) -> Unit,
     onAccounts: () -> Unit,
     /** The rail's + in edit mode: New label opens the Labels screen (views.md "Channel rail"). */
     onLabels: () -> Unit = {},
     onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onEditGroup: (Long) -> Unit,
-    onScheduled: () -> Unit = {},
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
     /** Opens the merge suggestion cards (views.md "Top bar"). */
@@ -113,7 +117,7 @@ fun HubScreen(
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
-    /** Opens a destination of the rail's top section: Map, Send later, Requests (views.md "Channel rail"). */
+    /** Opens a destination of the rail's top section: Map or Graph (views.md "Channel rail"). */
     onRailView: (RailView) -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
@@ -122,8 +126,10 @@ fun HubScreen(
     onOpenBlast: (Long) -> Unit = {},
     onQa: (() -> Unit)? = null,
     pendingQa: Int = 0,
+    onOpenSearchDestination: ((SettingsTarget) -> Unit)? = null,
 ) {
     val qaLabel = onQa?.let { qaPendingLabel(pendingQa) }
+    IncognitoSync(api)
     // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
     // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
     val snapshot = remember { Snapshot.withoutReadObservation { HubSnapshot.entry } }
@@ -151,20 +157,32 @@ fun HubScreen(
     val query = session.query
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
+    val searchScope = railSearchFilter(channel)
     val effectiveFilter = channel?.apply(filter) ?: filter
     val showPins = effectiveFilter.networks.isEmpty()
     val blastGroups = rememberBlastGroups(api)
     val photos = channel?.photos == true
     val calendar = channel?.calendar == true
+    val scheduled = channel?.scheduled == true
     val photoHubState = rememberSaveableStateHolder()
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
+    val currentSearchProfile by rememberUpdatedState(profileId)
     var suggestionCount by remember(profileId) { mutableStateOf(0) }
     val profileActions = rememberProfileActions(api)
     // The hub stays alive under other screens; this also survives Android stopping the app
     // (views.md "Opening screens").
     val listState = rememberLazyListState()
+    val railScopeRevision = chrome.railScopeRevision
+    var resetRailScopeRevision by remember { mutableIntStateOf(railScopeRevision) }
+    var loadedRailScopeRevision by remember { mutableIntStateOf(railScopeRevision) }
+    LaunchedEffect(railScopeRevision) {
+        if (resetRailScopeRevision != railScopeRevision) {
+            listState.requestScrollToItem(0)
+            resetRailScopeRevision = railScopeRevision
+        }
+    }
     // The muted block starts collapsed (views.md "Hub list").
     var mutedOpen by rememberSaveable { mutableStateOf(false) }
     // Tracking's past trips, below the active ones (tracking.md "Past trips").
@@ -188,7 +206,7 @@ fun HubScreen(
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
-    LaunchedEffect(api, filter, channel, profileId) {
+    LaunchedEffect(api, filter, channel, profileId, railScopeRevision) {
         // The remembered channel applies before the first load, so the hub does not flash unfiltered.
         snapshotFlow { chrome.loaded }.first { it }
         // The remembered profile scopes the first answer too, so an unscoped list never flashes.
@@ -197,7 +215,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railFilterChannels + PhotosChannel + listOfNotNull(CalendarChannel.takeIf { CalendarHook.workspaceAvailable }) + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(railFilterChannels + PhotosChannel + ScheduledChannel + listOfNotNull(CalendarChannel.takeIf { CalendarHook.workspaceAvailable }) + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -216,6 +234,11 @@ fun HubScreen(
                     answered = true
                 }
                 val t = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId)) }
+                if (loadedRailScopeRevision != railScopeRevision) {
+                    // Put the incoming list at the top even if its previous first row is still present.
+                    listState.requestScrollToItem(0)
+                    loadedRailScopeRevision = railScopeRevision
+                }
                 threads = t
                 pastTrips = if (channel?.network == TrackingNetwork)
                     runCatching { withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId, pastOnly = true)) } }.getOrDefault(pastTrips)
@@ -247,7 +270,7 @@ fun HubScreen(
     val snackbar = remember { SnackbarHostState() }
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
-        if (channel?.requests == true || photos) emptyList()
+        if (channel?.requests == true || photos || scheduled) emptyList()
         else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
         else l.partition { it.muted && !(showPins && it.pinned) }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
@@ -300,9 +323,9 @@ fun HubScreen(
     LaunchedEffect(session.focusRequests) {
         if (session.focusRequests == 0) return@LaunchedEffect
         search.animateTo(scope, true)
-        delay(50) // the field is laid out once the area starts to show
-        try { focus.requestFocus() } catch (e: Exception) { e.rethrowCancellation() }
-        keyboard?.show()
+        if (!calendar) snapshotFlow { search.fraction * search.extent }.first { it >= 1f }
+        withFrameNanos { }
+        if (session.searching && focus.requestFocus()) keyboard?.show()
     }
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
@@ -319,6 +342,11 @@ fun HubScreen(
     }
     // A rail entry that opens another screen leaves search first (views.md "Search and filters").
     fun leaveSearchFor(go: () -> Unit) { if (session.searching) { session.rail(RailTap.Destination); exitSearch() }; go() }
+    fun setIncognito(show: Boolean) {
+        scope.launch {
+            error = runAction { IncognitoState.privacy = api.setPrivacy(incognito = show) }
+        }
+    }
     // The networks a person or merged group opens filtered to (views.md "Search in conversation"):
     // while the hub is narrowed by network, account or label, the row's own networks, which the core
     // computed from only the matching conversations. Works the same for chips, the rail and labels.
@@ -332,9 +360,12 @@ fun HubScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // A wide window shows the rail permanently (views.md "Channel rail").
-    val wide = maxWidth >= 600.dp
+    val wide = LocalPersistentHubRail.current || maxWidth >= 600.dp
+    val desktopRail = if (wide && platformCapabilities.resizableRail) rememberDesktopRail() else null
+    val desktopExpanded = desktopRail?.let { desktopRailExpanded(it.value) } == true
+    val desktopWidth = desktopRail?.let { desktopRailWidth(desktopExpanded || chrome.railEdit.editing) }
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
-    val searchClosable = session.searching || (!photos && !calendar && search.open && !searchPinned)
+    val searchClosable = session.searching || (!photos && !calendar && !scheduled && search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
     // Inbox (views.md "Drafts").
     val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
@@ -374,7 +405,7 @@ fun HubScreen(
     // closes the rail (views.md "Channel rail").
     val hubBackAction = hubBack(session.searching, searchClosable, channel,
         parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing,
-        drawer = chrome.railLabels.open && (wide || rail.open))
+        drawer = desktopRail == null && chrome.railLabels.open && (wide || rail.open))
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
             HubBack.ExitEdit -> chrome.railEdit = RailEdit()
@@ -392,13 +423,13 @@ fun HubScreen(
     }
     // Back ends selection first (views.md "Multi-select").
     PlatformBackHandler(enabled = selection.active) { selection = HubSelection.None }
-    HubRailLayout(rail, permanent = wide, railWidth = RailWidth, rail = {
+    HubRailLayout(rail, permanent = wide, railWidth = desktopWidth ?: RailWidth, rail = {
         ChannelRail(
             channels = railMembers,
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { picked ->
-                if (picked?.photos == true || calendar || picked?.calendar == true) leaveSearchFor { chrome.pick(picked) }
+                if (picked?.photos == true || picked?.scheduled == true || calendar || picked?.calendar == true) leaveSearchFor { chrome.pick(picked) }
                 else chrome.pick(picked)
             },
             onAddAccount = { leaveSearchFor(onAccounts) },
@@ -421,11 +452,19 @@ fun HubScreen(
             expanded = chrome.railExpanded,
             onExpanded = { chrome.saveRailExpanded(it) },
             onNewLabel = { leaveSearchFor(onLabels) },
-            labelFraction = chrome.railLabels.fraction,
+            labelFraction = if (desktopRail != null) {
+                if (desktopExpanded || chrome.railEdit.editing) 1f else 0f
+            } else chrome.railLabels.fraction,
+            headerContent = {
+                if (desktopRail != null && !chrome.railEdit.editing) {
+                    DesktopRailToggle(desktopExpanded) { desktopRail.value = desktopRailWidth(!desktopExpanded).value }
+                }
+            },
         )
-    }, profileSwipe = profileSwipe, labels = chrome.railLabels,
+    }, profileSwipe = profileSwipe, labels = chrome.railLabels.takeIf { desktopRail == null },
+        railGestures = desktopRail == null,
         labelsWidth = if (chrome.railEdit.editing) 264.dp else railLabelsWidth(maxWidth),
-        onDismissRailEditor = if (chrome.railEdit.editing) ({ chrome.railEdit = RailEdit() }) else null,
+        onDismissRailEditor = if (desktopRail == null && chrome.railEdit.editing) ({ chrome.railEdit = RailEdit() }) else null,
     ) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownRows.size,
@@ -494,7 +533,6 @@ fun HubScreen(
                 if (c != null) RailTitle(c) else Wordmark()
             }
         }, actions = {
-            IncognitoBadge(api)
             if (onConnect != null) IconButton(onClick = onConnect) {
                 Icon(Glyphs.PersonAdd, contentDescription = "Connect", modifier = Modifier.size(22.dp))
             }
@@ -510,11 +548,7 @@ fun HubScreen(
                 }
                 HubMoreButton(qaLabel, statusDot = dot, onClick = { overflow = true })
                 // Only quick, frequent actions; everything else is in Settings (views.md "Top bar").
-                var scheduledCount by remember { mutableStateOf(0) }
-                LaunchedEffect(overflow) {
-                    if (overflow) scheduledCount = try { api.scheduledList().count { it.status == "pending" } }
-                        catch (e: Exception) { e.rethrowCancellation(); 0 }
-                }
+                val scheduledCount = railCounts.scheduled
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     if (onQa != null && qaLabel != null) {
                         QaOverflowItem(pendingQa) {
@@ -524,8 +558,11 @@ fun HubScreen(
                     }
                     for (entry in hubMenuItems(scheduledCount, suggestionCount)) when (entry) {
                         HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
-                        HubMenuItem.Incognito -> IncognitoMenuItem(api) { overflow = false }
-                        HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                        HubMenuItem.Incognito -> IncognitoMenuItem {
+                            overflow = false
+                            setIncognito(!IncognitoState.on)
+                        }
+                        HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; leaveSearchFor { chrome.pick(ScheduledChannel) } })
                         HubMenuItem.MergeSuggestions -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Merge),
                             text = { Text("Merge suggestions") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
                             onClick = { overflow = false; leaveSearchFor(onSuggestions) })
@@ -539,7 +576,7 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (!selection.active && !photos && !calendar) FloatingActionButton(onClick = onNewConversation) {
+        if (!selection.active && !photos && !calendar && !scheduled) FloatingActionButton(onClick = onNewConversation) {
             Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
@@ -556,7 +593,12 @@ fun HubScreen(
                 ) else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else if (photos && !session.searching) photoHubState.SaveableStateProvider(PhotosChannel.key) {
                 PhotosHubContent(api, photoStats, onOpenProfile, onOpenPhotos)
-            } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
+            } else if (scheduled && !session.searching) {
+                if (profiles?.loaded != false) {
+                    key(api, profileId) { ScheduledList(api, profileId, onOpenScheduled) }
+                } else LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
+                onShown = { session.open() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })
                     // One chip row, the same before and while searching: the types, then the hub
@@ -589,15 +631,50 @@ fun HubScreen(
                 // Search results are sectioned by source (SearchResultsUi.kt), in
                 // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
-                session.searching -> Crossfade(session.showsResults, label = "search") { results ->
+                session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
                     if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
-                        val searchScope = railSearchFilter(channel)
+                        val destinations = if (channel == null && filter == HubFilter() && session.type == null &&
+                            onOpenSearchDestination != null
+                        ) {
+                            val memberships = profiles?.custom.orEmpty().takeIf { profiles?.loaded != false }
+                            remember(query, accounts, profileId, memberships) {
+                                hubSearchDestinations(query, accounts, profileId, memberships)
+                            }
+                        } else emptyList()
                         UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
-                            rail = searchScope,
-                            onOpenThread = { onOpenThread(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },
+                            rail = searchScope, railScopeRevision = railScopeRevision,
+                            destinations = destinations,
+                            onOpenDestination = { target ->
+                                if (target.hubChannel() != null) {
+                                    leaveSearchFor { onOpenSearchDestination?.invoke(target) }
+                                } else {
+                                    hideKeyboard()
+                                    onOpenSearchDestination?.invoke(target)
+                                }
+                            },
+                            onOpenThread = {
+                                onOpenThread(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty())
+                            },
                             onOpenPerson = onOpenPerson,
-                            onOpenContactChat = { onOpenContactChat(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },
+                            onOpenContactChat = { id ->
+                                scope.launch {
+                                    val target = try {
+                                        val person = api.person(id, profileId.orEmpty())
+                                        if (person.channels.isNotEmpty() || person.newChats.any { it.canUseComposer(accounts) }) {
+                                            Screen.Person(id)
+                                        } else {
+                                            personEntryScreen(person.forPersonComposer(accounts), api.emailAddresses(id, profileId.orEmpty()))
+                                        }
+                                    } catch (e: Exception) {
+                                        e.rethrowCancellation()
+                                        Screen.Profile(id)
+                                    }
+                                    if (currentSearchProfile == profileId) {
+                                        if (target is Screen.Person) onOpenContactChat(id) else onOpenProfile(id)
+                                    }
+                                }
+                            },
                             onOpenProfile = onOpenProfile,
                             savedContactMenu = { person, thread, dismiss ->
                                 MenuItem("Open profile", Glyphs.Contact, { dismiss(); onOpenProfile(person.id) })
@@ -609,7 +686,10 @@ fun HubScreen(
                                 }
                             },
                             onOpenConversation = onOpenConversation,
-                            onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } })
+                            onOpenChannel = { id, _ -> scope.launch {
+                                val chat = api.conversation(id)
+                                if (chat != null && currentSearchProfile == profileId) onOpenConversation(chat)
+                            } })
                     }
                 }
                 // The Requests filter shows the pending requests in place of the threads (requests.md).
@@ -756,14 +836,6 @@ fun HubScreen(
     }
 }
 
-/** A selected row's picture: a check mark in a filled circle (views.md "Multi-select"). */
-@Composable
-private fun SelectedMark(size: Int = 44) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-        Icon(Glyphs.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size((size / 2).dp))
-    }
-}
-
 /** The "Muted (N)" row above the muted block; tapping it expands or collapses the block. */
 /** Tracking's "Past (N)" section under the active chats (tracking.md "Past trips"). */
 @Composable
@@ -873,96 +945,14 @@ private fun ThreadRow(
     selected: Boolean = false,
     onToggle: () -> Unit = {},
 ) {
-    val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
-    val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
     var menu by remember { mutableStateOf(false) }
     Box {
-        Row(
+        HubThreadRowContent(thread, api,
             Modifier.fillMaxWidth()
                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
-                .combinedClickable(onClick = if (selecting) onToggle else onClick, onLongClick = { if (selecting) onToggle() else menu = true })
-                // Muted rows are dimmed (views.md "Hub list").
-                .alpha(if (thread.muted) 0.58f else 1f)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // One network's badge, or the network cluster (views.md "Hub list", "Avatar badges").
-            val networks = badgeNetworks(thread)
-            // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
-            // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
-            Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).clickable(onClick = onToggle)) {
-                ThreadPicture(thread, title, api, networks = networks)
-                if (selected) SelectedMark()
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (labelColors.isNotEmpty()) {
-                        LabelDots(labelColors)
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
-                    if (thread.githubReason.isNotBlank()) {
-                        Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
-                    }
-                    // A Google Photos export email (google-photos.md "In the email's conversation").
-                    if (thread.conversationIds.isNotEmpty() || thread.conversationId != 0L) {
-                        GPhotosHubChip(thread.conversationIds + thread.conversationId)
-                    }
-                    if (showPinMark && thread.pinned) {
-                        Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 4.dp).size(14.dp))
-                    }
-                    FriendlyTime(thread.lastActivityTs, style = MaterialTheme.typography.labelSmall)
-                }
-                if (market != null) MarketplaceLabel(market.party)
-                HubMomentLine(thread)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val prefix = when {
-                        thread.previewFromMe -> "You: "
-                        thread.kind != "person" && thread.previewSender.isNotBlank() -> "${thread.previewSender.substringBefore(' ')}: "
-                        else -> ""
-                    }
-                    if (thread.draft.isNotBlank()) {
-                        Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    }
-                    // A pending scheduled message: a clock mark where "Draft:" sits (views.md "Hub list").
-                    if (thread.scheduled > 0) {
-                        Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 4.dp).size(14.dp))
-                    }
-                    // A call shows its mark and its direction, state and length (views.md "Hub list").
-                    val call = thread.previewCall?.takeIf { thread.draft.isBlank() }?.let { callPreviewLine(it) }
-                    if (call != null) {
-                        CallMark(call.arrow, call.video, call.missed)
-                        Spacer(Modifier.width(4.dp))
-                        Text(call.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-                            color = if (call.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f))
-                    } else {
-                        Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f))
-                    }
-                    if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp).size(14.dp))
-                    if (thread.unreadCount > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        // A muted row's badge is grey, not the accent colour.
-                        Box(Modifier.clip(CircleShape).background(if (thread.muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)) {
-                            Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp)
-                        }
-                    }
-                }
-                reminderLabel(thread.reminder)?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
+                .combinedClickable(onClick = if (selecting) onToggle else onClick, onLongClick = { if (selecting) onToggle() else menu = true }),
+            showPinMark = showPinMark, labelColors = labelColors, selected = selected,
+            avatarAction = Modifier.clickable(onClick = onToggle))
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (thread.pinned) {
                 DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Unpin") }, onClick = { menu = false; onUnpin() })
@@ -973,6 +963,109 @@ private fun ThreadRow(
             }
             if (onMerge != null) ThreadEditMenuItem(thread, onClick = { menu = false; onMerge() })
             menuExtras { menu = false }
+        }
+    }
+}
+
+/** The shared Inbox row layout, with interaction supplied by the list that owns it. */
+@Composable
+internal fun HubThreadRowContent(
+    thread: Thread,
+    api: Api,
+    modifier: Modifier,
+    showPinMark: Boolean = false,
+    labelColors: List<String> = emptyList(),
+    selected: Boolean = false,
+    avatarAction: Modifier = Modifier,
+    scheduledStatus: String? = null,
+    scheduledFailed: Boolean = false,
+) {
+    val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
+    val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
+    Row(
+        modifier // Muted rows are dimmed (views.md "Hub list").
+            .alpha(if (thread.muted) 0.58f else 1f)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // One network's badge, or the network cluster (views.md "Hub list", "Avatar badges").
+        val networks = badgeNetworks(thread)
+        // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
+        // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
+        Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).then(avatarAction)) {
+            ThreadPicture(thread, title, api, networks = networks)
+            if (selected) SelectedMark()
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (labelColors.isNotEmpty()) {
+                    LabelDots(labelColors)
+                    Spacer(Modifier.width(6.dp))
+                }
+                // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
+                if (thread.githubReason.isNotBlank()) {
+                    Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
+                }
+                // A Google Photos export email (google-photos.md "In the email's conversation").
+                if (thread.conversationIds.isNotEmpty() || thread.conversationId != 0L) {
+                    GPhotosHubChip(thread.conversationIds + thread.conversationId)
+                }
+                if (showPinMark && thread.pinned) {
+                    Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 4.dp).size(14.dp))
+                }
+                FriendlyTime(thread.lastActivityTs, style = MaterialTheme.typography.labelSmall)
+            }
+            if (market != null) MarketplaceLabel(market.party)
+            HubMomentLine(thread)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val prefix = when {
+                    thread.previewFromMe -> "You: "
+                    thread.kind != "person" && thread.previewSender.isNotBlank() -> "${thread.previewSender.substringBefore(' ')}: "
+                    else -> ""
+                }
+                if (thread.draft.isNotBlank()) {
+                    Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
+                // A pending scheduled message: a clock mark where "Draft:" sits (views.md "Hub list").
+                if (thread.scheduled > 0) {
+                    Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 4.dp).size(14.dp))
+                }
+                // A call shows its mark and its direction, state and length (views.md "Hub list").
+                val call = thread.previewCall?.takeIf { thread.draft.isBlank() }?.let { callPreviewLine(it) }
+                if (call != null) {
+                    CallMark(call.arrow, call.video, call.missed)
+                    Spacer(Modifier.width(4.dp))
+                    Text(call.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                        color = if (call.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f))
+                } else {
+                    Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f))
+                }
+                if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                if (thread.unreadCount > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    // A muted row's badge is grey, not the accent colour.
+                    Box(Modifier.clip(CircleShape).background(if (thread.muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+            }
+            val detail = scheduledStatus ?: reminderLabel(thread.reminder)
+            detail?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color =
+                    if (scheduledFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -1057,12 +1150,9 @@ private fun HubMoreButton(qaLabel: String?, statusDot: Color? = null, onClick: (
                 contentDescription = qaLabel?.let { "More, $it" } ?: "More",
                 modifier = Modifier.size(22.dp),
             )
-            if (statusDot != null) {
-                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(statusDot))
-            }
-            if (qaLabel != null) {
-                Box(Modifier.align(Alignment.BottomEnd).size(6.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.tertiary))
+            val dot = statusDot ?: MaterialTheme.colorScheme.primary.takeIf { qaLabel != null }
+            if (dot != null) {
+                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(dot))
             }
         }
     }

@@ -103,6 +103,57 @@ type AuthState struct {
 	Bulk map[string]bool
 }
 
+// EmailRecipientAddresses provides exact To and Cc evidence from saved mail. Bcc is read only
+// from a visible outgoing copy's retained MIME, without turning it into a contact or an index key.
+func (s *Store) EmailRecipientAddresses(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.queryer().QueryContext(ctx, `
+		SELECT LOWER(i.native_id) FROM most_identity i
+		WHERE INSTR(i.native_id, '@') > 0
+			AND EXISTS (
+				SELECT 1 FROM most_item_identity ii JOIN most_item it ON it.id = ii.item_id
+				JOIN most_account a ON a.id = it.account_id AND a.kind = 'email' AND a.network = i.network
+				WHERE ii.identity_id = i.id AND it.kind = 'email' AND ii.role IN ('to', 'cc')
+					AND LOWER(i.native_id) <> LOWER(a.login_id) AND `+searchableItemSQL+`
+			)
+			AND NOT EXISTS (SELECT 1 FROM most_self_identity self
+				WHERE self.network = i.network AND self.native_id = i.native_id AND self.state = 'mine')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var addr string
+		if err := rows.Scan(&addr); err != nil {
+			return nil, err
+		}
+		out[addr] = true
+	}
+	return out, rows.Err()
+}
+
+// RecentLogoMail is the bounded local starting point for existing recipient icons.
+func (s *Store) RecentLogoMail(ctx context.Context, limit int) ([]int64, error) {
+	rows, err := s.queryer().QueryContext(ctx, `
+		SELECT it.id FROM most_item it
+		JOIN most_account a ON a.id = it.account_id AND a.kind = 'email'
+		WHERE it.kind = 'email' AND `+searchableItemSQL+`
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var itemID int64
+		if err := rows.Scan(&itemID); err != nil {
+			return nil, err
+		}
+		items = append(items, itemID)
+	}
+	return items, rows.Err()
+}
+
 // LoadAuthState reads every kept verdict.
 func (s *Store) LoadAuthState(ctx context.Context) (*AuthState, error) {
 	st := &AuthState{Senders: map[string]SenderAuth{}, Domains: map[string]DomainAuth{}, Bulk: map[string]bool{}}
@@ -188,6 +239,19 @@ func (s *Store) SetSenderLogo(ctx context.Context, l *SenderLogo) error {
 			verified = excluded.verified, detail = excluded.detail, checked_ts = excluded.checked_ts`,
 		strings.ToLower(l.OrgDomain), l.Kind, l.Status, l.Blob, l.Verified, l.Detail, l.CheckedTS)
 	return err
+}
+
+// ReplaceSenderLogoBlob reframes an existing image without changing evidence or cache age.
+// It leaves a newer lookup's image untouched.
+func (s *Store) ReplaceSenderLogoBlob(ctx context.Context, l *SenderLogo, blob string) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_sender_logo SET blob = ?
+		WHERE org_domain = ? AND kind = ? AND blob = ? AND status = 'ok'`,
+		blob, l.OrgDomain, l.Kind, l.Blob)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // SenderLogo returns one domain's cached lookup of one kind, or nil.

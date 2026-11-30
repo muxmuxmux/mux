@@ -54,8 +54,8 @@ class TimelineActions internal constructor(
     }
 
     /** Read the loaded features again, keeping each until its new one arrives (an account connected or disconnected). */
-    fun reload() {
-        for (conversationId in features.keys.toList()) {
+    fun reload(changedConversation: Long? = null) {
+        for (conversationId in features.keys.filter { changedConversation == null || changedConversation == it }) {
             scope.launch {
                 try { features[conversationId] = api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation() }
             }
@@ -89,13 +89,14 @@ class TimelineActions internal constructor(
     }
 
     /** Sends the composer's text: the edit in progress (returning null), or a message to [conversationId], as a reply when one is set. */
-    suspend fun send(conversationId: Long, text: String): Item? {
+    internal suspend fun send(conversationId: Long, text: String, mentions: ChatMentionContext? = null): Item? {
         val edit = editing
+        check(edit == null || mentions == null)
         val reply = replyingTo?.takeIf { it.conversationId == conversationId }
         val sent = if (edit != null) {
             api.editMessage(edit.conversationId, edit.nativeId, text)
             null
-        } else api.sendMessage(conversationId, text, reply?.nativeId)
+        } else api.sendMessage(conversationId, text, reply?.nativeId, mentions)
         editing = null
         replyingTo = null
         return sent
@@ -103,8 +104,8 @@ class TimelineActions internal constructor(
 
     /** The "Replying to" or "Editing" bar above the composer. */
     @Composable
-    fun ContextBar(onCancelEdit: () -> Unit, receiptChats: List<Pair<Long, Int>> = emptyList()) {
-        // Incognito or Manual chats get the receipts banner (views.md "Message bubbles").
+    fun ContextBar(onCancelEdit: () -> Unit, receiptChats: List<Long> = emptyList()) {
+        // The receipt action is limited to pending receipts in visible Incognito chats.
         if (receiptChats.isNotEmpty()) ReceiptBanner(api, receiptChats, { featuresFor(it) })
         replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { "message" }}", r.summary) { replyingTo = null } }
         editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; onCancelEdit() } }
@@ -118,7 +119,13 @@ fun rememberTimelineActions(api: Api, onError: (String?) -> Unit): TimelineActio
     val actions = remember(api, reading) { TimelineActions(api, scope, onError, reading) }
     LaunchedEffect(IncognitoState.revision) { actions.refresh() }
     LaunchedEffect(actions) {
-        api.client.events.collect { if (it.type() == "account.changed" || it.type() == "core.ready") actions.reload() }
+        api.client.events.collect { event ->
+            when (event.type()) {
+                "account.changed", "core.ready" -> actions.reload()
+                "conversation.changed" -> (event["conversation"] as? kotlinx.serialization.json.JsonObject)
+                    ?.long("id")?.let(actions::reload)
+            }
+        }
     }
     return actions
 }

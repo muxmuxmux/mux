@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -21,7 +22,7 @@ var contactNetworks = map[string]int{"androidcontacts": 1, "maccontacts": 2, "qr
 
 // nameOnlyNetworks hold identities that are only a name, such as a face the user named in Google
 // Photos (google-photos.md "People"): they never link by rule 3's unique full name.
-var nameOnlyNetworks = map[string]bool{"gphotos": true, store.LinkedInExportNetwork: true, store.FacebookExportNetwork: true}
+var nameOnlyNetworks = map[string]bool{"gphotos": true, store.LinkedInExportNetwork: true, store.FacebookExportNetwork: true, store.InstagramExportNetwork: true}
 
 // IsContactNetwork reports whether network holds contact cards.
 func IsContactNetwork(network string) bool {
@@ -54,13 +55,16 @@ type Engine struct {
 	// automatic person suggestions without changing grouping or deliberate searches.
 	DiscoveryExcluded func(context.Context) map[int64]bool
 	AvatarIndex       *AvatarIndex
-	s                 *store.Store
-	mu                sync.Mutex
+	// AvatarAvailable checks whether the app can open a saved photo from its local blob store.
+	AvatarAvailable func(string) bool
+	s               *store.Store
+	mu              sync.Mutex
 
 	suggestions      []*Suggestion
 	groupSuggestions []*GroupSuggestion
 	// marketplaceOnly is swapped whole at each recomputation, so reading it never waits for one.
 	marketplaceOnly atomic.Pointer[map[int64]bool]
+	nameChoices     atomic.Pointer[map[int64]NameChoice]
 	// logoTargets and domainPersons are the sender-logo lookups due and the persons per email
 	// domain, as of the last recomputation (sender-logos.md).
 	logoTargets    logos.Targets
@@ -268,6 +272,10 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	}
 	addNameKeys(snap.idents)
 	addFacebookNameKeys(snap.idents)
+	addInstagramHandleKeys(snap.idents)
+	if err = addLinkedInArchiveKeys(ctx, db, snap); err != nil {
+		return nil, err
+	}
 	snap.members = make([]member, len(snap.idents))
 	for i := range snap.idents {
 		snap.members[i] = snap.idents[i].member
@@ -328,6 +336,10 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 	for i := range snap.idents {
 		r := &snap.idents[i]
 		r.known = small[r.ID] || IsContactNetwork(r.Ref.Network)
+		if r.Ref.Network == store.GitHubNetwork {
+			// An observed author can label historical items without qualifying as a contact.
+			r.known, r.dirOnly = false, true
+		}
 	}
 
 	rows, err := db.QueryContext(ctx, `
@@ -335,6 +347,7 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			SUM(src.origin IN ('chat', 'email', 'card')),
 			SUM(src.origin IN ('email', 'card')),
 			SUM(src.origin NOT IN ('search', 'lookup')),
+			SUM(src.origin='directory' AND src.relation='discussion'),
 			MAX(CASE WHEN src.origin IN ('search', 'lookup') THEN 0
 				WHEN src.relation IN ('friend', 'connection', 'contact', 'address_book', 'photo', 'collaborator', 'team') THEN 2
 				WHEN src.relation IN ('member', 'correspondent', 'org_member') THEN 1 ELSE 0 END),
@@ -347,9 +360,9 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
-		var strong, mailOrCard, nonLive, relation int
+		var strong, mailOrCard, nonLive, discussion, relation int
 		var inConv, inItem bool
-		if err = rows.Scan(&id, &strong, &mailOrCard, &nonLive, &relation, &inConv, &inItem); err != nil {
+		if err = rows.Scan(&id, &strong, &mailOrCard, &nonLive, &discussion, &relation, &inConv, &inItem); err != nil {
 			return err
 		}
 		i, ok := snap.byID[id]
@@ -357,6 +370,12 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			continue
 		}
 		r := &snap.idents[i]
+		if r.Ref.Network == store.GitHubNetwork {
+			r.known = mailOrCard > 0 || discussion > 0
+			r.dirOnly = !r.known
+			r.searchOnly = nonLive == 0
+			continue
+		}
 		r.relation = relation
 		// Every conversation member gets chat provenance, so a chat only counts through the 1:1 or
 		// small group above, or when it came from a network's own chat list (no conversation here).
@@ -406,7 +425,9 @@ func addNameKeys(idents []identRow) {
 		// A name-only network (Google Photos) is a name and nothing else: only ever suggested. So is
 		// a GitHub identity known only from the people pass: GitHub names are free text
 		// (github.md "Matching").
-		if nameOnlyNetworks[idents[i].Ref.Network] || idents[i].Ref.Network == "github" && idents[i].dirOnly {
+		ref := idents[i].Ref
+		if nameOnlyNetworks[ref.Network] || store.IsLinkedInArchiveIdentity(ref.Network, ref.NativeID) ||
+			ref.Network == store.GitHubNetwork {
 			continue
 		}
 		if others[n] == nil {
@@ -468,6 +489,36 @@ func addFacebookNameKeys(idents []identRow) {
 	}
 }
 
+// addInstagramHandleKeys attaches export rows to a unique local Instagram identity.
+// The provider's archive does not include the bridge's numeric identity IDs.
+func addInstagramHandleKeys(idents []identRow) {
+	live := map[string][]int{}
+	imported := map[string][]int{}
+	for i, id := range idents {
+		_, username, hasHandle := strings.Cut(id.handle, ":")
+		if !hasHandle || username == "" {
+			continue
+		}
+		switch id.Ref.Network {
+		case "instagram":
+			live[username] = append(live[username], i)
+		case store.InstagramExportNetwork:
+			imported[username] = append(imported[username], i)
+		}
+	}
+	for username, rows := range imported {
+		matches := live[username]
+		if len(matches) != 1 {
+			continue
+		}
+		key := "instagram-export:" + username
+		idents[matches[0]].Keys = append(idents[matches[0]].Keys, key)
+		for _, i := range rows {
+			idents[i].Keys = append(idents[i].Keys, key)
+		}
+	}
+}
+
 func loadOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 	rows, err := db.QueryContext(ctx, `SELECT op_id, ts, kind, args FROM most_merge_op ORDER BY ts, op_id`)
 	if err != nil {
@@ -484,6 +535,14 @@ func loadOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 		if json.Unmarshal([]byte(args), &op.Args) != nil {
 			continue
 		}
+		for _, refs := range [][]Ref{op.Args.Identities, op.Args.Off, op.Args.From} {
+			for i := range refs {
+				refs[i] = normalizeArchiveRef(refs[i])
+			}
+		}
+		if source := op.Args.NameSource; source != nil {
+			*source = normalizeArchiveRef(*source)
+		}
 		ops = append(ops, op)
 	}
 	return ops, rows.Err()
@@ -491,12 +550,13 @@ func loadOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 
 // personPlan is the desired state of one person after grouping.
 type personPlan struct {
-	members []int
-	id      int64
-	name    string
-	avatar  string
-	self    bool
-	tier    string
+	members    []int
+	id         int64
+	name       string
+	avatar     string
+	self       bool
+	tier       string
+	nameChoice NameChoice
 }
 
 // Person tiers (people.md "Tiers and directory identities").
@@ -556,13 +616,20 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	}
 	personOf := map[int64]int64{} // identity ID → person ID
 	selfPersons := map[int64]bool{}
+	nameChoices := map[int64]NameChoice{}
 	for _, p := range plans {
+		if p.nameChoice != (NameChoice{}) {
+			nameChoices[p.id] = p.nameChoice
+		}
 		for _, i := range p.members {
 			personOf[snap.idents[i].ID] = p.id
 		}
 		if p.self {
 			selfPersons[p.id] = true
 		}
+	}
+	if previous := e.nameChoices.Swap(&nameChoices); previous != nil && !maps.Equal(*previous, nameChoices) {
+		change.Persons = true
 	}
 	mailChanged, err := e.syncMarkedMail(ctx, snap)
 	if err != nil {
@@ -692,17 +759,48 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 	snap.logos.DomainPersons = logos.CountDomainPersons(addrs)
 	snap.logos.DomainPersonal = logos.CountDomainPersons(personalAddrs)
 	snap.logoTargets = bimiTargets(snap.logos)
+	checkedAvatars := map[string]bool{}
+	available := func(uri string) bool {
+		if uri == "" {
+			return false
+		}
+		if e.AvatarAvailable == nil {
+			return true
+		}
+		if ok, checked := checkedAvatars[uri]; checked {
+			return ok
+		}
+		ok := e.AvatarAvailable(uri)
+		checkedAvatars[uri] = ok
+		return ok
+	}
 	for gi, p := range plans {
 		p.name = pickName(snap, p.members)
-		if name, ok := g.renames[gi]; ok {
-			p.name = name
+		selection := g.renames[gi]
+		if selection.source != nil {
+			for _, i := range p.members {
+				id := snap.idents[i]
+				if id.Ref == *selection.source {
+					if name := strings.TrimSpace(id.Name); name != "" {
+						p.name = name
+						p.nameChoice.IdentityID = id.ID
+					}
+					break
+				}
+			}
+		} else if selection.custom != "" {
+			p.name = selection.custom
+			p.nameChoice.Custom = selection.custom
 		}
 		pl := snap.logos.ForPerson(addrs[gi], personal[gi])
-		if pl.FaviconStatus == logos.FaviconEligible {
+		if pl.FaviconStatus == logos.FaviconEligible && !pl.FaviconRecipientOnly {
 			snap.logoTargets.Favicon = append(snap.logoTargets.Favicon, pl.Domain)
 		}
 		pinned, pinnedAvatar := chosenAvatar(snap, p.members)
-		p.avatar = logos.Pick(pinned, pinnedAvatar, pickAvatar(snap, p.members), pl, snap.logos.Settings)
+		if !available(pinnedAvatar) {
+			pinnedAvatar = ""
+		}
+		p.avatar = logos.Pick(pinned, pinnedAvatar, pickAvatar(snap, p.members, available), pl, snap.logos.Settings)
 		p.tier = planTier(snap, p.members)
 		for _, i := range p.members {
 			if r := snap.idents[i].Ref; snap.selfRefs[r] || snap.markedRefs[selfKey(r.Network, r.NativeID)] {
@@ -770,21 +868,61 @@ func pickName(snap *snapshot, ids []int) string {
 	return ""
 }
 
-func pickAvatar(snap *snapshot, ids []int) string {
+func pickAvatar(snap *snapshot, ids []int, available func(string) bool) string {
 	best, bestRank := "", 1<<30
 	for _, i := range ids {
 		id := snap.idents[i]
 		if id.Avatar == "" {
 			continue
 		}
-		r := rank(avatarOrder, id.Ref.Network)
-		if id.Ref.Network == "github" {
-			// A GitHub avatar is often a logo or a cartoon: after every other network's picture
-			// (people.md "Person name and picture").
-			r = len(avatarOrder) + 1
-		}
-		if r < bestRank {
+		r := avatarRank(id.Ref.Network)
+		if r < bestRank && available(id.Avatar) {
 			best, bestRank = id.Avatar, r
+		}
+	}
+	return best
+}
+
+func avatarRank(network string) int {
+	switch network {
+	// GitHub and Steam often use a logo or cartoon. Prefer other pictures.
+	case "github":
+		return len(avatarOrder) + 1
+	case "steam":
+		return len(avatarOrder) + 2
+	default:
+		return rank(avatarOrder, network)
+	}
+}
+
+// ScopedAvatar picks a locally available photo from identities already filtered by the caller.
+// Source-avatar references and the identity carrying a choice must both be eligible.
+func ScopedAvatar(ids []*IdentityInfo, choices map[string]store.PhotoPref, available func(string) bool) string {
+	var pinned *store.PhotoPref
+	best, bestRank := "", 1<<30
+	for _, id := range ids {
+		if photo, ok := choices[store.PersonPinKey(id.Network, id.NativeID)]; ok && (pinned == nil || photo.UpdatedTS > pinned.UpdatedTS) {
+			pinned = &photo
+		}
+		r := avatarRank(id.Network)
+		if r < bestRank && id.Avatar != "" && available(id.Avatar) {
+			best, bestRank = id.Avatar, r
+		}
+	}
+	if pinned == nil {
+		return best
+	}
+	if pinned.Choice.Logo == "initials" {
+		return ""
+	}
+	if pinned.Choice.Blob != "" && available(pinned.Choice.Blob) {
+		return pinned.Choice.Blob
+	}
+	if network, native, ok := store.PhotoIdentity(pinned.Choice.Identity); ok {
+		for _, id := range ids {
+			if id.Network == network && id.NativeID == native && id.Avatar != "" && available(id.Avatar) {
+				return id.Avatar
+			}
 		}
 	}
 	return best

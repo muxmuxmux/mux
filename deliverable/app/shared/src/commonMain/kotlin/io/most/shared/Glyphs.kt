@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Icon
@@ -14,8 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
@@ -777,63 +774,6 @@ object Glyphs {
     }
 }
 
-/** most's logo (plan/logo/most-icon.svg): the bridge mark, white on the teal-to-blue tile. Draw it untinted. */
-val MostLogo: ImageVector = ImageVector.Builder(name = "most", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 1024f, viewportHeight = 1024f)
-    .apply {
-        path(fill = Brush.linearGradient(listOf(Color(0xFF17C3B2), Color(0xFF3A4FD8)), start = Offset(0f, 0f), end = Offset(1024f, 1024f))) {
-            moveTo(228f, 0f); lineTo(796f, 0f)
-            arcTo(228f, 228f, 0f, isMoreThanHalf = false, isPositiveArc = true, 1024f, 228f)
-            lineTo(1024f, 796f)
-            arcTo(228f, 228f, 0f, isMoreThanHalf = false, isPositiveArc = true, 796f, 1024f)
-            lineTo(228f, 1024f)
-            arcTo(228f, 228f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, 796f)
-            lineTo(0f, 228f)
-            arcTo(228f, 228f, 0f, isMoreThanHalf = false, isPositiveArc = true, 228f, 0f)
-            close()
-        }
-        val white = SolidColor(Color.White)
-        fun line(width: Float, alpha: Float = 1f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) =
-            path(stroke = white, strokeAlpha = alpha, strokeLineWidth = width, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round, pathBuilder = block)
-        line(56f) { moveTo(176f, 300f); horizontalLineTo(848f) }
-        line(64f) {
-            moveTo(256f, 680f); verticalLineTo(328f)
-            moveTo(256f, 500f); arcTo(128f, 128f, 0f, isMoreThanHalf = false, isPositiveArc = true, 512f, 500f); verticalLineTo(680f)
-            moveTo(512f, 500f); arcTo(128f, 128f, 0f, isMoreThanHalf = false, isPositiveArc = true, 768f, 500f); verticalLineTo(680f)
-        }
-        line(28f) {
-            for (x in listOf(448f, 576f, 704f)) { moveTo(x, 328f); verticalLineTo(392f) }
-        }
-        for ((start, alpha) in listOf(Offset(134f, 772f) to 0.8f, Offset(218f, 860f) to 0.5f)) {
-            line(40f, alpha) {
-                moveTo(start.x, start.y)
-                quadToRelative(42f, -40f, 84f, 0f)
-                repeat(7) { reflectiveQuadToRelative(84f, 0f) }
-            }
-        }
-    }.build()
-
-private val HubMark = glyph("most_m") {
-    stroked(2.5f) {
-        moveTo(5.5f, 18.5f)
-        lineTo(5.5f, 5.5f)
-        lineTo(12f, 13f)
-        lineTo(18.5f, 5.5f)
-        lineTo(18.5f, 18.5f)
-    }
-}
-
-/** The hub's top-bar wordmark. */
-@Composable
-fun Wordmark() {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(26.dp).background(Color.Black, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-            Icon(HubMark, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
-        }
-        androidx.compose.material3.Text("most", style = MaterialTheme.typography.titleLarge,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-    }
-}
-
 /** The glyph of a network, or the generic one. */
 fun networkGlyph(network: String): ImageVector = when (network) {
     // Real marks from Simple Icons (apps.md "Network marks").
@@ -842,13 +782,14 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "telegram" -> BrandMarks.Telegram
     "gmessages" -> BrandMarks.GoogleMessages
     "reddit" -> BrandMarks.Reddit
-    "instagram" -> BrandMarks.Instagram
+    "instagram", "igexport" -> BrandMarks.Instagram
     "signal" -> BrandMarks.Signal
     "discord" -> BrandMarks.Discord
     "x" -> BrandMarks.X
     "line" -> BrandMarks.Line
     "googlechat" -> BrandMarks.GoogleChat
     "github" -> BrandMarks.GitHub
+    "steam" -> BrandMarks.Steam
     "gmail" -> BrandMarks.Gmail
     "matrix" -> BrandMarks.Matrix
     "xmpp" -> BrandMarks.XMPP
@@ -865,9 +806,9 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "email", "imap", "pop3", "emailsig" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
-    "androidsms", "steam" -> Glyphs.Chat
+    "androidsms", "imessage" -> Glyphs.Chat
     "quickshare" -> Glyphs.Arrival
-    "gphotos" -> Glyphs.Gallery
+    "gphotos", "macphotos" -> Glyphs.Gallery
     TrackingNetwork -> Glyphs.Parcel
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag

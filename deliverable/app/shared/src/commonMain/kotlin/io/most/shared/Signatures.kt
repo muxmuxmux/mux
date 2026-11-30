@@ -53,8 +53,8 @@ suspend fun Api.signatureStatus(): SignatureStatus = client.request("signatures.
 suspend fun Api.setSignatures(on: Boolean): SignatureStatus =
     client.request("signatures.set", buildJsonObject { put("on", on) })
 
-suspend fun Api.personSignatures(personId: Long): List<SignatureSuggestion> =
-    client.request("signatures.person", buildJsonObject { put("person_id", personId) })
+suspend fun Api.personSignatures(personId: Long, profileId: String): List<SignatureSuggestion> =
+    client.request("signatures.person", buildJsonObject { put("person_id", personId); put("profile_id", profileId) })
 
 suspend fun Api.decideSignature(s: SignatureSuggestion, decision: String) {
     client.call("signatures.decide", buildJsonObject {
@@ -140,34 +140,36 @@ fun EmailSignaturesSwitch(api: Api) {
 
 /** The profile's "From email signatures" block, under the person's identities. */
 @Composable
-fun SignatureSuggestions(api: Api, personId: Long) {
-    var list by remember(personId) { mutableStateOf<List<SignatureSuggestion>>(emptyList()) }
+fun SignatureSuggestions(api: Api, personId: Long, profileId: String) {
+    var list by remember(personId, profileId) { mutableStateOf<List<SignatureSuggestion>>(emptyList()) }
     var reload by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(personId, reload) {
-        list = try { api.personSignatures(personId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+    LaunchedEffect(personId, profileId, reload) {
+        list = try { api.personSignatures(personId, profileId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
     LaunchedEffect(Unit) {
         api.client.events.collect { if (it.type() == "signatures.changed" || it.type() == "people.changed") reload++ }
     }
     if (list.isEmpty()) return
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    var explain by remember(personId, profileId) { mutableStateOf<SignatureSuggestion?>(null) }
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
         Text("From email signatures", style = MaterialTheme.typography.labelLarge)
-        for (s in list) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("${signatureLabel(s)}  ${s.value}", style = MaterialTheme.typography.bodyMedium)
-                    Text(signatureEvidence(s), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                for (a in signatureActions(s)) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            try { api.decideSignature(s, a.decision); reload++ } catch (e: Exception) { e.rethrowCancellation() }
-                        }
-                    }) { Text(a.label) }
+        for ((label, values) in list.groupBy(::signatureLabel)) {
+            ProfileFieldGroup(label) {
+                for (s in values) ProfileFieldValue(s.value, listOf(ProfileSourceIcon.Inferred), onSources = { explain = s }) {
+                    Row {
+                        for (a in signatureActions(s)) TextButton(onClick = {
+                            scope.launch {
+                                try { api.decideSignature(s, a.decision); reload++ } catch (e: Exception) { e.rethrowCancellation() }
+                            }
+                        }) { Text(a.label) }
+                    }
                 }
             }
         }
+    }
+    explain?.let { s ->
+        ProfileEvidenceDialog(signatureLabel(s), s.value,
+            listOf(ProfileSourceExplanation(ProfileSourceIcon.Inferred, s.address, signatureEvidence(s)))) { explain = null }
     }
 }

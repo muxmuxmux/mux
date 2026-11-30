@@ -1,7 +1,7 @@
 # Links
 
 Links arrive in chat messages, email bodies, link preview cards, GitHub threads, tracking cards and
-Graph pointers. `most` opens them quickly, shows where they really go, and warns before opening one
+Graph pointers. `mux` opens them quickly, shows where they really go, and warns before opening one
 that looks like a trick. The checks run on the device and use no network. An optional reputation check
 against Google Safe Browsing is off by default.
 
@@ -144,7 +144,7 @@ Google's Web Risk API instead ([Safe Browsing overview][sb-overview]).
 
 ### Getting a key
 
-`most` never creates the key. The user does, once:
+`mux` never creates the key. The user does, once:
 
 1. In the Google Cloud console, create or pick a project.
 2. Enable the **Safe Browsing API** for it (APIs & Services → Library → "Safe Browsing API").
@@ -178,8 +178,8 @@ What each platform offers, as of November 2026:
 | Option | What it does | Key | What leaves the phone | Verdict |
 |---|---|---|---|---|
 | Thunderbird scam detection | Flags a link whose text is an address on another base domain (by the Mozilla eTLD service), and IP-address hosts; warns on click ([support article][tb-kb], [source][tb-src]) | none | nothing | The model for the on-device checks |
-| Gmail | Shows "Be careful with this message" banners for failed authentication and known phishing, and a click-time warning for suspicious links ([Gmail help][gmail-help]) **[unverified]** for the exact triggers | n/a | n/a | Its server-side banners are not available to `most`; the DMARC reason reuses Gmail's own verdict |
-| Outlook Safe Links | Rewrites links to `safelinks.protection.outlook.com` and checks them when clicked ([Microsoft docs][safelinks]) | n/a | the clicked link, to Microsoft | `most` unwraps them to show the target, and opens the wrapper so Microsoft's check still runs |
+| Gmail | Shows "Be careful with this message" banners for failed authentication and known phishing, and a click-time warning for suspicious links ([Gmail help][gmail-help]) **[unverified]** for the exact triggers | n/a | n/a | Its server-side banners are not available to `mux`; the DMARC reason reuses Gmail's own verdict |
+| Outlook Safe Links | Rewrites links to `safelinks.protection.outlook.com` and checks them when clicked ([Microsoft docs][safelinks]) | n/a | the clicked link, to Microsoft | `mux` unwraps them to show the target, and opens the wrapper so Microsoft's check still runs |
 | Chrome Custom Tabs | Opens the page in the user's browser, with Chrome's Safe Browsing protecting it ([Custom Tabs overview][cct]) | none | what Chrome's Safe Browsing sends | **Default** for opening links |
 | WebView Safe Browsing (`WebView.startSafeBrowsing`, on by default since WebView 66) | Protects pages loaded inside a WebView ([Chromium blog][wv-sb]) | none | hash prefixes | Does not apply: email WebViews never navigate, and there is no lookup call for an arbitrary address |
 | SafetyNet Safe Browsing API (`SafetyNet.getClient().lookupUri`) | Google Play services client for the v4 local list, with a v5 `SafeBrowsingClient` described as a draft ([Android docs][safetynet-sb]) | own API key | hash prefixes after a local match | Not used: needs Play services' proprietary SafetyNet library and still the user's key; the v5 client's availability is **[unverified]** |

@@ -10,6 +10,7 @@ type SenderAvatar struct {
 	IdentityID int64  `json:"identity_id"`
 	PersonID   int64  `json:"person_id,omitempty"`
 	Avatar     string `json:"avatar,omitempty"`
+	Name       string `json:"name,omitempty"`
 }
 
 func (s *Store) SenderAvatars(ctx context.Context, identities []int64) ([]SenderAvatar, error) {
@@ -22,7 +23,9 @@ func (s *Store) SenderAvatars(ctx context.Context, identities []int64) ([]Sender
 		return nil, err
 	}
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT i.id, COALESCE(p.id, 0), COALESCE(NULLIF(p.avatar, ''), i.avatar)
+		SELECT i.id, COALESCE(p.id, 0),
+			CASE WHEN i.network = 'github' THEN i.avatar ELSE COALESCE(NULLIF(p.avatar, ''), i.avatar) END,
+			COALESCE(NULLIF(i.display_name, ''), i.native_id)
 		FROM most_identity i
 		LEFT JOIN most_person p ON p.id = (
 			SELECT MIN(pi.person_id) FROM most_person_identity pi WHERE pi.identity_id = i.id)
@@ -33,7 +36,7 @@ func (s *Store) SenderAvatars(ctx context.Context, identities []int64) ([]Sender
 	defer rows.Close()
 	for rows.Next() {
 		var sender SenderAvatar
-		if err = rows.Scan(&sender.IdentityID, &sender.PersonID, &sender.Avatar); err != nil {
+		if err = rows.Scan(&sender.IdentityID, &sender.PersonID, &sender.Avatar, &sender.Name); err != nil {
 			return nil, err
 		}
 		out = append(out, sender)

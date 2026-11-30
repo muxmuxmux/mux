@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,30 +153,136 @@ func TestSenderLogosEndToEnd(t *testing.T) {
 	}
 }
 
-// TestWebsiteIconsRecheckedOnce (sender-logos.md "Lookups and caching"): after the way icons are
-// found changed, every cached website icon is due once, keeping its picture until it is redone.
-func TestWebsiteIconsRecheckedOnce(t *testing.T) {
+func TestSenderFaviconArrivalPoll(t *testing.T) {
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixMilli())
+	c, events := newBareCoreWith(t, func() time.Time { return time.UnixMilli(clock.Load()) }, nil)
+	ctx := c.ctx
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 96, 96))); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/icon.png" {
+			_, _ = w.Write(pngData.Bytes())
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<link rel="icon" sizes="96x96" href="/icon.png">`))
+	}))
+	defer srv.Close()
+	var mu sync.Mutex
+	var attempts []string
+	c.logos.mu.Lock()
+	c.logos.fetcher = &logos.Fetcher{HTTP: srv.Client(), SiteURL: func(domain string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		if !strings.HasPrefix(domain, "www.") {
+			attempts = append(attempts, domain)
+		}
+		return srv.URL + "/"
+	}}
+	c.logos.mu.Unlock()
+	if next := c.nextLogosDue(); next <= 0 {
+		t.Fatal("no regular logo poll")
+	}
+	c.queueSenderFavicon("shop.example")
+	c.logos.mu.Lock()
+	offPending := len(c.logos.arrivals)
+	c.logos.mu.Unlock()
+	if offPending != 0 {
+		t.Fatal("mail queued when website icons were disabled")
+	}
+	call(t, c, "logos.set_settings", map[string]any{"favicon": true})
+	regular := c.now().Add(time.Hour)
+	c.logos.mu.Lock()
+	c.logos.next = regular
+	c.logos.mu.Unlock()
+	add := func(domain, verdict string) int64 {
+		t.Helper()
+		addr := "alerts@" + domain
+		identity, _, err := c.Store.EnsureIdentity(ctx, "gmail", addr, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if verdict != "" {
+			if err := c.Store.RecordSenderAuth(ctx, addr, domain, domain, verdict, clock.Load()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return identity
+	}
+	fresh := add("shop.example", "pass")
+	add("historical.example", "pass")
+	add("blocked.example", "fail")
+	add("unknown.example", "")
+	add("cached.example", "pass")
+	if err := c.Store.SetSenderLogo(ctx, &store.SenderLogo{
+		OrgDomain: "cached.example", Kind: store.LogoFavicon, Status: store.LogoNone, CheckedTS: clock.Load(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, domain := range []string{"shop.example", "shop.example", "blocked.example", "unknown.example", "cached.example"} {
+		c.queueSenderFavicon(domain)
+	}
+	due := c.nextLogosDue()
+	if due != c.now().Add(logosOnDelay).UnixMilli() {
+		t.Fatalf("arrival poll due in %v", time.UnixMilli(due).Sub(c.now()))
+	}
+	c.runLogos()
+	clock.Store(due)
+	c.runLogos()
+	waitUntil(t, func() bool {
+		c.logos.mu.Lock()
+		defer c.logos.mu.Unlock()
+		return !c.logos.running && len(c.logos.arrivals) == 0
+	})
+	mu.Lock()
+	gotAttempts := slices.Clone(attempts)
+	mu.Unlock()
+	if !slices.Equal(gotAttempts, []string{"shop.example"}) {
+		t.Fatalf("attempts = %v", gotAttempts)
+	}
+	if next := c.nextLogosDue(); next != regular.UnixMilli() {
+		t.Fatalf("arrival pass changed the hourly due to %d", next)
+	}
+	if avatar, err := c.Store.PersonAvatarOfIdentity(ctx, fresh); err != nil || !strings.HasPrefix(avatar, "mxc://") {
+		t.Fatalf("person's arrival favicon = %q, %v", avatar, err)
+	}
+	if !slices.ContainsFunc(events(), func(event map[string]any) bool { return event["type"] == "person.avatars_changed" }) {
+		t.Fatal("arrival icon did not publish an avatar update")
+	}
+}
+
+func TestSenderLogoImagesRecheckedOnce(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := c.ctx
+	kinds := []string{store.LogoBIMI, store.LogoFavicon}
 	set := func() {
 		t.Helper()
-		if err := c.Store.SetSenderLogo(ctx, &store.SenderLogo{OrgDomain: "shop.example", Kind: store.LogoFavicon,
-			Status: store.LogoOK, Blob: "mxc://x/icon", CheckedTS: time.Now().UnixMilli()}); err != nil {
-			t.Fatal(err)
+		for _, kind := range kinds {
+			if err := c.Store.SetSenderLogo(ctx, &store.SenderLogo{OrgDomain: "shop.example", Kind: kind,
+				Status: store.LogoOK, Blob: "mxc://x/icon", CheckedTS: time.Now().UnixMilli()}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	set()
-	c.recheckWebsiteIcons(ctx)
-	if !c.logoDue(ctx, "shop.example", store.LogoFavicon) {
-		t.Fatal("cached icon not due after the rules changed")
-	}
-	if l, _ := c.Store.SenderLogo(ctx, "shop.example", store.LogoFavicon); !l.Usable() {
-		t.Fatalf("cached icon lost: %+v", l)
+	c.recheckLogoImages(ctx)
+	for _, kind := range kinds {
+		if !c.logoDue(ctx, "shop.example", kind) {
+			t.Fatalf("cached %s logo not due after the renderer changed", kind)
+		}
+		if l, _ := c.Store.SenderLogo(ctx, "shop.example", kind); !l.Usable() {
+			t.Fatalf("cached %s logo lost: %+v", kind, l)
+		}
 	}
 	set()
-	c.recheckWebsiteIcons(ctx)
-	if c.logoDue(ctx, "shop.example", store.LogoFavicon) {
-		t.Fatal("icons re-checked twice")
+	c.recheckLogoImages(ctx)
+	for _, kind := range kinds {
+		if c.logoDue(ctx, "shop.example", kind) {
+			t.Fatalf("%s logo re-checked twice", kind)
+		}
 	}
 }
 

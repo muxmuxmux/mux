@@ -225,6 +225,7 @@ func (c *Core) handleChatActions(method string, params json.RawMessage) (result 
 		ConversationID   int64   `json:"conversation_id"`
 		ConversationIDs  []int64 `json:"conversation_ids"`
 		ToConversationID int64   `json:"to_conversation_id"`
+		ProfileID        string  `json:"profile_id"`
 		NativeID         string  `json:"native_id"`
 		Muted            bool    `json:"muted"`
 		FailedOnly       bool    `json:"failed_only"`
@@ -233,6 +234,9 @@ func (c *Core) handleChatActions(method string, params json.RawMessage) (result 
 		return nil, true, err
 	}
 	switch method {
+	case "chat.direct_seen":
+		positions, err := c.reads.DirectSeen(c.ctx, p.ConversationIDs, p.ProfileID)
+		return positions, true, err
 	case "chat.mute":
 		if len(p.ConversationIDs) == 0 {
 			return nil, true, c.muteChat(p.ConversationID, p.Muted)

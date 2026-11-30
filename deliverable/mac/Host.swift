@@ -1,0 +1,551 @@
+import AppKit
+import Darwin
+import Foundation
+import Security
+import ServiceManagement
+import UserNotifications
+
+private let service = "io.most.desktop"
+private let launchAgent = "io.most.desktop.host.plist"
+private let maxFrame = 8 * 1024 * 1024
+private let syntheticReads: Set<String> = [
+    "core.info", "accounts.list", "networks.list", "hub.threads", "search.query", "settings.get",
+    "conversation.get", "conversation.participants", "channel.items", "channel.timeline", "thread.get",
+    "draft.get", "profiles.list", "graph.status", "scheduled.list", "people.clusters", "groups.suggestions", "labels.list",
+    "email.attachments", "email.html", "person.timeline", "person.get",
+]
+
+private enum HostError: Error {
+    case system(String, Int32), keychain(OSStatus), missingKey, badResponse
+}
+
+private func wrappingKey(at directory: URL, library: String?) throws -> Data {
+    let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: library.map { "core-wrapping-key:" + $0 } ?? "core-wrapping-key",
+    ]
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(
+        query.merging([kSecReturnData as String: true]) { _, new in new } as CFDictionary, &item)
+    if status == errSecSuccess, let key = item as? Data, key.count == 32 { return key }
+    guard status == errSecItemNotFound else { throw HostError.keychain(status) }
+    // A missing key must not replace the key for an existing encrypted store.
+    let entries = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+    let freshMain = library == nil && entries.allSatisfy { $0 == "host.lock" }
+    let freshRestore = library != nil && entries.contains(".most-restore-generation") &&
+        !entries.contains { $0.hasPrefix("secrets.") }
+    guard freshMain || freshRestore else { throw HostError.missingKey }
+    var bytes = [UInt8](repeating: 0, count: 32)
+    let randomStatus = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+    guard randomStatus == errSecSuccess else { throw HostError.keychain(randomStatus) }
+    let key = Data(bytes)
+    let add = SecItemAdd(query.merging([kSecValueData as String: key]) { _, new in new } as CFDictionary, nil)
+    guard add == errSecSuccess else { throw HostError.keychain(add) }
+    return key
+}
+
+private func privateDirectory(_ url: URL) throws {
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                            attributes: [.posixPermissions: 0o700])
+    var info = stat()
+    guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR,
+          info.st_uid == getuid(), (info.st_mode & 0o077) == 0 else {
+        throw HostError.system("private directory", EACCES)
+    }
+}
+
+private func writeFrame(_ data: Data, to fd: Int32) -> Bool {
+    var frame = data
+    frame.append(10)
+    return frame.withUnsafeBytes { bytes in
+        var offset = 0
+        while offset < bytes.count {
+            let sent = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+            if sent < 0 && errno == EINTR { continue }
+            if sent <= 0 { return false }
+            offset += sent
+        }
+        return true
+    }
+}
+
+private func readFrame(from fd: Int32) -> Data? {
+    var frame = Data()
+    var buffer = [UInt8](repeating: 0, count: 8192)
+    while frame.count < maxFrame {
+        let count = Darwin.read(fd, &buffer, buffer.count)
+        if count < 0 && errno == EINTR { continue }
+        guard count > 0 else { return nil }
+        let chunk = buffer.prefix(count)
+        let end = chunk.firstIndex(of: 10)
+        let content = end.map { chunk.prefix(upTo: $0) } ?? chunk
+        guard frame.count + content.count <= maxFrame else { return nil }
+        frame.append(contentsOf: content)
+        if end != nil { return frame }
+    }
+    return nil
+}
+
+private func callABI(_ data: Data, _ call: (UnsafeMutablePointer<CChar>?) -> UnsafeMutablePointer<CChar>?) -> Data? {
+    var request = Array(data) + [0]
+    return request.withUnsafeMutableBytes { bytes in
+        guard let result = call(bytes.baseAddress?.assumingMemoryBound(to: CChar.self)) else { return nil }
+        defer { free(result) }
+        return Data(bytes: result, count: strlen(result))
+    }
+}
+
+private final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        NSWorkspace.shared.open(Bundle.main.bundleURL)
+        completionHandler()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list])
+    }
+}
+
+private final class Host {
+    private let events = DispatchQueue(label: "io.most.desktop.events")
+    private var subscribers: Set<Int32> = []
+    private var wakeObserver: NSObjectProtocol?
+    private var heartbeat: DispatchSourceTimer?
+    private let workers = DispatchSemaphore(value: 24)
+    private let notifications = NotificationHandler()
+    private var notificationCenter: UNUserNotificationCenter?
+    private let synthetic: Bool
+    private let library: String?
+    private let systemSources = MacSystemSources { method, params in
+        let request = try JSONSerialization.data(withJSONObject: ["method": method, "params": params])
+        guard let raw = callABI(request, most_call),
+              let answer = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              answer["ok"] as? Bool == true else { throw MacSourceError.provider }
+        return answer["result"] ?? NSNull()
+    }
+    private var writerLock: Int32 = -1
+    private var listener: Int32 = -1
+
+    init(synthetic: Bool, library: String?) {
+        self.synthetic = synthetic
+        self.library = library
+    }
+
+    func start(data: URL, socket: URL, notificationProbe: String?) throws {
+        try privateDirectory(data)
+        try privateDirectory(socket.deletingLastPathComponent())
+        writerLock = open(data.appendingPathComponent("host.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard writerLock >= 0, flock(writerLock, LOCK_EX | LOCK_NB) == 0 else {
+            throw HostError.system("Core host lock", errno)
+        }
+
+        let key: Data
+        if synthetic {
+            key = Data(repeating: 1, count: 32)
+        } else {
+            key = try wrappingKey(at: data, library: library)
+        }
+        let config = try JSONSerialization.data(withJSONObject: [
+            "data_dir": data.path,
+            "device_name": "mux for Mac",
+            "mac_host": true,
+            "secrets_key": key.base64EncodedString(),
+        ])
+        // Socket paths are private and short. Take the store lock before removing a stale socket.
+        var address = sockaddr_un()
+        let path = Array(socket.path.utf8CString)
+        guard path.count <= MemoryLayout.size(ofValue: address.sun_path) else {
+            throw HostError.system("socket path", ENAMETOOLONG)
+        }
+        address.sun_family = sa_family_t(AF_UNIX)
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.map { UInt8(bitPattern: $0) }) }
+        listener = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard listener >= 0 else { throw HostError.system("socket", errno) }
+        unlink(socket.path)
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard bound == 0 else { throw HostError.system("bind", errno) }
+        guard let data = callABI(config, most_init),
+              let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              result["ok"] as? Bool == true else { throw HostError.badResponse }
+        if (!synthetic || notificationProbe == "notifications"), Bundle.main.bundleIdentifier == "io.most.desktop" {
+            notificationCenter = muxNotificationCenter(notifications)
+        }
+        if !synthetic && notificationCenter == nil {
+            fputs("mux host: native notifications unavailable\n", stderr)
+        }
+        currentHost = self
+        most_set_event_callback { pointer in
+            guard let pointer else { return }
+            currentHost?.publish(Data(bytes: pointer, count: strlen(pointer)))
+        }
+        if !synthetic {
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: nil
+            ) { _ in
+                DispatchQueue.global(qos: .utility).async {
+                    _ = callABI(Data(#"{"method":"device.state","params":{"wake":true,"screen_on":true,"reason":"mac_wake"}}"#.utf8),
+                                most_call)
+                }
+            }
+        }
+        let timer = DispatchSource.makeTimerSource(queue: events)
+        timer.schedule(deadline: .now() + 20, repeating: 20)
+        timer.setEventHandler { [weak self] in
+            self?.broadcast(Data(#"{"type":"desktop.heartbeat"}"#.utf8))
+        }
+        timer.resume()
+        heartbeat = timer
+        guard listen(listener, 16) == 0 else { throw HostError.system("listen", errno) }
+        DispatchQueue.global(qos: .userInitiated).async { self.acceptClients() }
+    }
+
+    func acceptClients() {
+        while true {
+            let client = accept(listener, nil, nil)
+            if client < 0 {
+                if errno == EINTR { continue }
+                return
+            }
+            var uid: uid_t = 0
+            var group: gid_t = 0
+            guard getpeereid(client, &uid, &group) == 0, uid == getuid(),
+                  workers.wait(timeout: .now()) == .success else {
+                close(client)
+                continue
+            }
+            var noSignal: Int32 = 1
+            var timeout = timeval(tv_sec: 3, tv_usec: 0)
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer { self.workers.signal() }
+                if !self.handle(client) { close(client) }
+            }
+        }
+    }
+
+    private func handle(_ fd: Int32) -> Bool {
+        guard let request = readFrame(from: fd),
+              let payload = (try? JSONSerialization.jsonObject(with: request)) as? [String: Any],
+              let method = payload["method"] as? String else { return false }
+        switch method {
+        case "desktop.subscribe":
+            return events.sync {
+                guard subscribers.count < 4, writeFrame(Data(#"{"ok":true}"#.utf8), to: fd) else { return false }
+                let firstSubscriber = subscribers.isEmpty
+                subscribers.insert(fd)
+                if firstSubscriber { setAppVisible(true) }
+                return true
+            }
+        case "desktop.sources.run", "desktop.calendar.occurrences", "desktop.calendar.details",
+             "desktop.photos.thumbnail", "desktop.photos.stop":
+            let params = payload["params"] as? [String: Any] ?? [:]
+            do {
+                guard !synthetic && library == nil else { throw MacSourceError.denied }
+                let result: Any
+                if method == "desktop.sources.run" {
+                    guard let source = params["source"] as? String else { throw MacSourceError.provider }
+                    result = systemSources.run(source, request: params["request"] as? Bool == true)
+                } else if method == "desktop.photos.thumbnail" {
+                    guard let id = params["id"] as? String, let size = params["size"] as? Int,
+                          (1...1024).contains(size) else { throw MacSourceError.provider }
+                    result = systemSources.photoThumbnail(id: id, size: size) as Any? ?? NSNull()
+                } else if method == "desktop.photos.stop" {
+                    systemSources.stopPhotoBrowsing()
+                    result = NSNull()
+                } else if method == "desktop.calendar.details" {
+                    guard let id = params["event_id"] as? String else { throw MacSourceError.provider }
+                    result = try systemSources.calendarDetails(id: id)
+                } else {
+                    guard let ids = params["calendar_ids"] as? [String], ids.count <= 512,
+                          let start = params["start"] as? Int64, let end = params["end"] as? Int64,
+                          start < end else { throw MacSourceError.provider }
+                    result = try systemSources.calendarOccurrences(ids: Set(ids), start: start, end: end)
+                }
+                let frame = try JSONSerialization.data(withJSONObject: ["ok": true, "result": result])
+                _ = writeFrame(frame, to: fd)
+            } catch {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Mac system source unavailable."}"#.utf8), to: fd)
+            }
+        case "desktop.notifications.status":
+            _ = writeFrame(Data((notificationCenter == nil ? #"{"ok":true,"result":false}"#
+                : #"{"ok":true,"result":true}"#).utf8), to: fd)
+        case "desktop.notifications":
+            guard !synthetic, let notificationCenter else {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Native notifications are unavailable."}"#.utf8), to: fd)
+                return false
+            }
+            DispatchQueue.main.async {
+                notificationCenter.requestAuthorization(options: [.alert, .badge]) { _, _ in }
+            }
+            _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+        case "desktop.background.enable", "desktop.background.disable":
+            do {
+                guard !synthetic && library == nil else { return false }
+                let agent = SMAppService.agent(plistName: launchAgent)
+                if method.hasSuffix(".enable") { try agent.register() }
+                else { try agent.unregister() }
+                _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+            } catch {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Update Login Items in System Settings and try again."}"#.utf8), to: fd)
+            }
+        case "desktop.stop":
+            _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+            kill(getpid(), SIGTERM)
+        case "desktop.background.status":
+            let enabled = !synthetic && library == nil && SMAppService.agent(plistName: launchAgent).status == .enabled
+            _ = writeFrame(Data((enabled ? #"{"ok":true,"result":true}"# : #"{"ok":true,"result":false}"#).utf8), to: fd)
+        case "desktop.ping":
+            _ = writeFrame(Data(#"{"ok":true,"result":1}"#.utf8), to: fd)
+        default:
+            if method == "macphotos.ingest" ||
+                (method == "macphotos.list" && (synthetic || library != nil || !systemSources.canBrowsePhotos())) {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Apple Photos is unavailable."}"#.utf8), to: fd)
+                return false
+            }
+            let params = payload["params"] as? [String: Any] ?? [:]
+            let network = params["network"] as? String
+            // Rendering an opened fixture should not perform a provider read receipt.
+            if synthetic && method == "channel.mark_read" && params["auto"] as? Bool == true {
+                _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+                return false
+            }
+            // Offline fixtures can open forms whose first step makes no provider request.
+            let localForm = method == "login.start" &&
+                ["gmail", "imap", "pop3", "outlook", "github", "matrix", "xmpp", "irc", "linkedin", "discord", "whatsapp", "googlechat",
+                 "messenger", "instagram", "x", "reddit", "slack"].contains(network ?? "") &&
+                (network != "slack" || params["flow_id"] as? String == "token") &&
+                (network != "discord" || params["flow_id"] as? String == "DEBUG_USERINPUT_token") &&
+                (network != "whatsapp" || params["flow_id"] as? String == "phone")
+            let fixtureLogout = method == "account.remove" &&
+                (params["account_id"] as? String ?? "").hasPrefix("imap:")
+            let allowed = !synthetic || syntheticReads.contains(method) || method == "draft.set" ||
+                method == "login.cancel" || localForm || fixtureLogout
+            guard allowed else {
+                _ = writeFrame(Data(#"{"ok":false,"error":"This request is unavailable in the Mac preview."}"#.utf8), to: fd)
+                return false
+            }
+            guard let response = callABI(request, most_call) else { return false }
+            if method == "macphotos.list", !systemSources.canBrowsePhotos() {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Apple Photos is unavailable."}"#.utf8), to: fd)
+                return false
+            }
+            _ = writeFrame(response, to: fd)
+        }
+        return false
+    }
+
+    private func broadcast(_ data: Data) {
+        let hadSubscribers = !subscribers.isEmpty
+        for fd in subscribers.filter({ !writeFrame(data, to: $0) }) {
+            subscribers.remove(fd)
+            close(fd)
+        }
+        if hadSubscribers && subscribers.isEmpty { setAppVisible(false) }
+    }
+
+    private func setAppVisible(_ visible: Bool) {
+        guard !synthetic else { return }
+        let request = visible ? #"{"method":"app.visible","params":{"visible":true}}"#
+            : #"{"method":"app.visible","params":{"visible":false}}"#
+        _ = callABI(Data(request.utf8), most_call)
+    }
+
+    private func publish(_ data: Data) {
+        events.async {
+            self.broadcast(data)
+            guard !self.synthetic, let notificationCenter = self.notificationCenter,
+                  let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  event["type"] as? String == "item.added",
+                  event["notify"] as? Bool == true, event["system_allowed"] as? Bool != false,
+                  let item = event["item"] as? [String: Any], item["from_me"] as? Bool != true,
+                  let itemID = item["id"] as? Int else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "mux"
+            content.body = item["kind"] as? String == "reaction_activity" ? "New reaction" : "New message"
+            DispatchQueue.main.async {
+                notificationCenter.add(UNNotificationRequest(
+                    identifier: "message-\(itemID)", content: content, trigger: nil))
+            }
+        }
+    }
+}
+
+private var currentHost: Host?
+
+private let applicationSupport = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Application Support", isDirectory: true)
+
+private func validLibrary(_ id: String) -> Bool {
+    UUID(uuidString: id)?.uuidString.lowercased() == id
+}
+
+private func archiveLibrary(at root: URL, id: String) throws -> URL {
+    guard validLibrary(id) else { throw HostError.system("library ID", EINVAL) }
+    return root.appendingPathComponent(id, isDirectory: true)
+}
+
+private func runArchive(at root: URL, id: String, fixtureSource: URL? = nil) throws {
+    let parent = try archiveLibrary(at: root, id: id)
+    try privateDirectory(root)
+    try privateDirectory(parent)
+    let lock = open(parent.appendingPathComponent("archive.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard lock >= 0 else { throw HostError.system("archive lock", errno) }
+    defer { close(lock) }
+    guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw HostError.system("archive lock", errno) }
+    let limit = 64_000
+    var raw = Data()
+    while raw.count < limit,
+          let chunk = try FileHandle.standardInput.read(upToCount: limit - raw.count),
+          !chunk.isEmpty {
+        raw.append(chunk)
+    }
+    guard raw.count < limit,
+          let request = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+          let method = request["method"] as? String else { throw HostError.badResponse }
+    let live = parent.appendingPathComponent("most", isDirectory: true)
+    var liveInfo = stat()
+    let exists = lstat(live.path, &liveInfo) == 0 || errno != ENOENT
+    // The desktop helper has no operation that can edit an already restored library.
+    if exists {
+        throw HostError.system("archive requires a fresh destination", EEXIST)
+    }
+
+    var fields: [String: Any] = ["parent": parent.path, "method": method]
+    var fd: Int32 = -1
+    defer { if fd >= 0 { close(fd) } }
+    switch method {
+    case "unified.write":
+        guard let fixtureSource,
+              let name = request["name"] as? String, ["plain.mux", "encrypted.mux"].contains(name),
+              let encrypted = request["encrypted"] as? Bool else { throw HostError.badResponse }
+        fd = open(fixtureSource.appendingPathComponent(name).path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 3 else { throw HostError.system("archive fixture", errno) }
+        fields["parent"] = fixtureSource.path
+        fields["fd"] = fd
+        fields["encrypted"] = encrypted
+    case "unified.verify", "unified.prepare":
+        guard let path = request["path"] as? String, path.hasPrefix("/") else { throw HostError.badResponse }
+        fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        var info = stat()
+        guard fd >= 3, fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            throw HostError.system("archive file", EINVAL)
+        }
+        fields["fd"] = fd
+        fields["code"] = request["code"] as? String
+        if method == "unified.prepare" {
+            for key in ["bytes", "digest", "encrypted", "selection"] { fields[key] = request[key] }
+        }
+    case "unified.activate", "unified.discard":
+        fields["token"] = request["token"] as? String
+    case "archive.close":
+        // Session IDs are random and private. Never remove the active library.
+        try FileManager.default.removeItem(at: parent)
+        FileHandle.standardOutput.write(Data(#"{"ok":true}"#.utf8))
+        return
+    default:
+        throw HostError.badResponse
+    }
+    let input = try JSONSerialization.data(withJSONObject: fields)
+    guard let result = callABI(input, most_backup_call) else { throw HostError.badResponse }
+    FileHandle.standardOutput.write(result)
+}
+
+private func run() throws {
+    umask(0o077)
+    let args = Array(CommandLine.arguments.dropFirst())
+    if args.count == 3 && args.first == "--publish-settings" {
+        let temporary = URL(fileURLWithPath: args[1])
+        let final = URL(fileURLWithPath: args[2])
+        guard temporary.deletingLastPathComponent() == final.deletingLastPathComponent(),
+              temporary.lastPathComponent.hasPrefix(".mux-settings-"),
+              temporary.pathExtension == "part",
+              final.lastPathComponent.range(of: #"^mux-settings-v1-[0-9a-f]{64}\.json$"#, options: .regularExpression) != nil else {
+            throw HostError.badResponse
+        }
+        var info = stat()
+        guard lstat(temporary.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_uid == getuid(), (1...16_384).contains(info.st_size) else {
+            throw HostError.system("settings staging file", EINVAL)
+        }
+        if renamex_np(temporary.path, final.path, UInt32(RENAME_EXCL)) != 0 && errno != EEXIST {
+            throw HostError.system("publish settings file", errno)
+        }
+        return
+    }
+    if args.count == 2 && args.first == "--archive" {
+        try runArchive(at: applicationSupport.appendingPathComponent("mux-libraries"), id: args[1])
+        return
+    }
+    if args.count == 3 && args.first == "--archive-fixture", args[1].hasPrefix("/private/tmp/mux-test.") {
+        let testRoot = URL(fileURLWithPath: args[1], isDirectory: true)
+        try privateDirectory(testRoot)
+        try runArchive(at: testRoot.appendingPathComponent("libraries"), id: args[2], fixtureSource: testRoot)
+        return
+    }
+    let synthetic = args.first == "--synthetic"
+    let library = args.count == 2 && args.first == "--library" ? args[1] : nil
+    let data: URL
+    let socket: URL
+    var notificationProbe: String?
+    if synthetic {
+        guard args.count == 3, args[1].hasPrefix("/private/tmp/mux-test.") else {
+            throw HostError.system("synthetic directory", EINVAL)
+        }
+        let root = URL(fileURLWithPath: args[1], isDirectory: true)
+        try privateDirectory(root)
+        data = root.appendingPathComponent("data")
+        socket = root.appendingPathComponent("core.sock")
+        guard ["offline", "notifications", "notifications-unavailable"].contains(args[2]) else { throw HostError.system("synthetic mode", EINVAL) }
+        notificationProbe = args[2]
+    } else if let library {
+        let libraries = applicationSupport.appendingPathComponent("mux-libraries", isDirectory: true)
+        let parent = try archiveLibrary(at: libraries, id: library)
+        try privateDirectory(libraries)
+        try privateDirectory(parent)
+        data = parent.appendingPathComponent("most", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: data.appendingPathComponent(".most-restore-generation").path) else {
+            throw HostError.system("restored library", ENOENT)
+        }
+        socket = URL(fileURLWithPath: "/private/tmp/io.most.desktop-\(getuid())-\(library)/core.sock")
+    } else {
+        guard args.isEmpty else { throw HostError.system("arguments", EINVAL) }
+        data = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/mux")
+        socket = URL(fileURLWithPath: "/private/tmp/io.most.desktop-\(getuid())/core.sock")
+    }
+    let host = Host(synthetic: synthetic, library: library)
+    try host.start(data: data, socket: socket, notificationProbe: notificationProbe)
+
+    signal(SIGTERM, SIG_IGN)
+    let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    stop.setEventHandler {
+        most_set_event_callback(nil)
+        most_shutdown()
+        unlink(socket.path)
+        exit(0)
+    }
+    stop.resume()
+    RunLoop.main.run()
+    withExtendedLifetime(stop) {}
+}
+
+@main
+private enum MacHostMain {
+    static func main() {
+        do {
+            try run()
+        } catch {
+            fputs("mux host: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+}

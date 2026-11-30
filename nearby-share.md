@@ -1,18 +1,18 @@
 # Nearby file arrivals (Quick Share and AirDrop)
 
 Files that reach the phone by **Quick Share**, including files an iPhone or Mac sends by AirDrop
-through Quick Share's AirDrop interoperability, show up in `most` as items in a thread per sending
+through Quick Share's AirDrop interoperability, show up in `mux` as items in a thread per sending
 device. It is P1, at the user's request, and Android only for now. The macOS side is researched
 below but not built.
 
-`most` only watches for arrivals. It never sends, accepts or declines a transfer, never copies a
+`mux` only watches for arrivals. It never sends, accepts or declines a transfer, never copies a
 file and never touches the radio: the phone's own Quick Share keeps receiving exactly as before.
 
 ## What the user sees
 
 - **Accounts** has a **Quick Share** card, under the network's header with its icon, like Phone's
   (see [phone.md](phone.md#in-the-hub)). While the source is off, **+ Add** opens the opt-in: "Files you
-  receive by Quick Share (and AirDrop, where the phone supports it) show up in most, one thread per
+  receive by Quick Share (and AirDrop, where the phone supports it) show up in mux, one thread per
   device." with **Use Quick Share arrivals**; once on, it lists the account.
 - That tap opens Android's folder picker at `Download/Quick Share`, the folder the phone's Quick
   Share saves to. The user confirms the folder with **Use this folder** and **Allow**. Picking
@@ -31,7 +31,7 @@ file and never touches the radio: the phone's own Quick Share keeps receiving ex
   `m.video`, `m.audio` or `m.file`) with the file name, MIME type and size. It renders with the
   same bubbles as chat media: pictures and video frames fill the bubble, other files are file chips
   with the name. Tapping the picture or the chip opens the file like **Open**; arrivals do not open
-  in `most`'s own viewer and are not grouped into albums, because those work on stored copies.
+  in `mux`'s own viewer and are not grouped into albums, because those work on stored copies.
 - Under each arrival are two actions:
   - **Open** opens the file in the app that handles its type (`ACTION_VIEW` with a read grant).
   - **Show in Files** opens the folder in the phone's files app: Samsung's My Files at the
@@ -54,7 +54,7 @@ file and never touches the radio: the phone's own Quick Share keeps receiving ex
   receiver; the system owns the Bluetooth and Wi-Fi Direct endpoints and the "Everyone / Contacts"
   visibility. Running a second receiver (see [Open-source implementations](#open-source-implementations))
   would advertise a second device with the same name and fight the system service for the radio,
-  so `most` does not.
+  so `mux` does not.
 - Quick Share sends no broadcast an app can listen for when a transfer completes **[unverified]**:
   none is documented by Google or Samsung.
 - What an app can see is the result: the files Quick Share writes, and the notification it posts.
@@ -68,7 +68,7 @@ file and never touches the radio: the phone's own Quick Share keeps receiving ex
   without broad storage access. The Android 13 media permissions (`READ_MEDIA_IMAGES`,
   `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`) would show only photos, videos and audio, in every
   folder of the phone, and still not documents or archives.
-- So `most` asks for **one folder** instead, through the Storage Access Framework
+- So `mux` asks for **one folder** instead, through the Storage Access Framework
   (`ACTION_OPEN_DOCUMENT_TREE`, opened at `Download/Quick Share`), and keeps it with a persisted
   read grant. That covers every file type, asks for no runtime permission, and reaches nothing
   outside that folder. Android 11 and later refuse the root of `Download/` in the picker, but allow
@@ -83,10 +83,10 @@ file and never touches the radio: the phone's own Quick Share keeps receiving ex
   while the document URI is covered by the folder grant. Pictures and video frames load as
   thumbnails through the content resolver, and **Open** passes the read grant on to the viewing
   app.
-- A file that is moved or deleted outside `most` leaves the timeline at the next scan. A file that
+- A file that is moved or deleted outside `mux` leaves the timeline at the next scan. A file that
   cannot be read any more shows "Not on this device".
 
-### When `most` looks
+### When `mux` looks
 
 - The app lists the granted folder, and its subfolders two levels down, at start, when the app comes to the foreground, when MediaStore
   reports a change under external storage (a `ContentObserver` on `MediaStore.Files`, debounced by a
@@ -113,9 +113,9 @@ The sending device's name comes only from Quick Share's own notification.
   arrival goes to "Unknown device".
 - On a sideloaded app, Android 13 and later treat notification access as a restricted setting
   **[unverified on One UI]**. When the switch is greyed out, the settings show the same steps as
-  for the call history: Settings → Apps → most → ⋮ → **Allow restricted settings**, then turn
+  for the call history: Settings → Apps → mux → ⋮ → **Allow restricted settings**, then turn
   notification access on.
-- `most`'s listener reads only notifications posted by the Quick Share packages above, and from
+- `mux`'s listener reads only notifications posted by the Quick Share packages above, and from
   them only the title, the text and the time. Every other notification is dropped as it arrives,
   never stored and never logged. It never dismisses, answers or acts on any notification.
 - The core reads the device name and the file count from that text. Only English wording is
@@ -124,7 +124,7 @@ The sending device's name comes only from Quick Share's own notification.
   languages]**. The listener passes on only notifications whose title or text says "received". A notification about a
   transfer that failed, was declined or is still waiting for the user to accept gives no name.
 - Each file is matched to the earliest "received" notification posted at most 15 minutes after the
-  file was written (or first seen by `most`, in case Quick Share keeps the sender's file time) and
+  file was written (or first seen by `mux`, in case Quick Share keeps the sender's file time) and
   at most 1 minute before it. Notifications are kept for a day for matching. A new file seen less
   than 2 minutes ago with no notification to match is held back while device names are on, so a notification that is posted a
   moment after the file still names it; the app scans again 2 minutes later.
@@ -185,7 +185,7 @@ without conflict, which it cannot (see [What Android allows](#what-android-allow
 - A Mac receiver would be a separate project: reimplementing the protocol from NearDrop (whose
   Unlicense allows reuse) inside the Swift helper. It is not planned; the AirDrop path above covers
   the Mac's own arrivals.
-- `most` uses none of their code today. rquickshare is GPL-3.0, so nothing would be copied from it.
+- `mux` uses none of their code today. rquickshare is GPL-3.0, so nothing would be copied from it.
 
 ## Tests
 

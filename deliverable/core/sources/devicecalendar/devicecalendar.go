@@ -43,10 +43,11 @@ const MaxDescription = 2000
 
 // Calendar is one calendar as the platform reads it.
 type Calendar struct {
-	ID          string `json:"id"`
-	AccountName string `json:"account_name"`
-	AccountType string `json:"account_type"`
-	Name        string `json:"name"`
+	ID           string `json:"id"`
+	AccountName  string `json:"account_name"`
+	AccountLabel string `json:"account_label,omitempty"`
+	AccountType  string `json:"account_type"`
+	Name         string `json:"name"`
 	// Color is the calendar's colour as 0xAARRGGBB.
 	Color   int64  `json:"color"`
 	Owner   string `json:"owner"`
@@ -250,8 +251,12 @@ func Sync(ctx context.Context, st *store.Store, req *Request) (*Result, error) {
 		}
 	}
 	for id, cal := range accounts {
+		label := cal.AccountName
+		if req.Network == NetworkMac && cal.AccountLabel != "" {
+			label = cal.AccountLabel
+		}
 		if err = st.UpsertAccount(ctx, &store.Account{ID: id, Kind: "calendar", Network: req.Network,
-			LoginID: cal.AccountName, RemoteName: cal.AccountName}); err != nil {
+			LoginID: cal.AccountName, RemoteName: label}); err != nil {
 			return res, err
 		}
 	}

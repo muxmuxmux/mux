@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import io.most.shared.AccountExportFolders
 import io.most.shared.Api
 import io.most.shared.NetworkLogos
 import io.most.shared.request
@@ -199,6 +200,16 @@ class MostService : Service() {
                     GooglePhotos.periodic(this@MostService)
                 }
             }
+            scope.launch {
+                var periodic = false
+                while (true) {
+                    AccountExportFolders.scan(this@MostService, AndroidCore)
+                    LinkedInDeferredExports.scan(this@MostService)
+                    MetaMonthlyExports.scan(this@MostService, allowMonthlyRequest = periodic)
+                    kotlinx.coroutines.delay(AccountExportFolders.PeriodMs)
+                    periodic = true
+                }
+            }
             // Quick Share arrivals scan on change, at start and every 15 minutes (nearby-share.md).
             Arrivals.start(this)
             scope.launch {
@@ -248,7 +259,7 @@ class MostService : Service() {
         )
         return NotificationCompat.Builder(this, Notifications.CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("most is connected")
+            .setContentTitle("mux is connected")
             .setContentText("Keeping your chat networks connected on this device")
             .setOngoing(true)
             .setContentIntent(open)

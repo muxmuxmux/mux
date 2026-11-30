@@ -1,7 +1,7 @@
 # Tracking: deliveries and flights
 
 Tracking (P1, at the user's request) follows deliveries, flights and other bookings automatically.
-It reads the emails and texts `most` already stores, makes **one chat per parcel, flight or
+It reads the emails and texts `mux` already stores, makes **one chat per parcel, flight or
 booking**, collects every later update in that chat, and shows a status card at its top. Detection
 is local parsing on the device: nothing is sent anywhere. Live updates from a tracking service are
 optional, off by default, and use the user's own API keys.
@@ -38,7 +38,7 @@ about the same parcel or flight are one finding, the markup's fields winning.
 
 ### Structured markup
 
-Many stores, carriers and airlines put schema.org data in their HTML emails. `most` reads both
+Many stores, carriers and airlines put schema.org data in their HTML emails. `mux` reads both
 forms:
 
 - **JSON-LD**: every `<script type="application/ld+json">` block, as one object, an array, or a
@@ -185,7 +185,7 @@ when the airline is named in it or is the sender's name.
 Anyone can send an email that looks like a shipping notice. Only an **authenticated** email or text
 may create a tracking chat or change its status card:
 
-- **Email:** the email passes DMARC for its From domain. `most` reads the topmost
+- **Email:** the email passes DMARC for its From domain. `mux` reads the topmost
   `Authentication-Results` header, the one the user's own mail server added on receipt; any lower
   one could have been written by the sender. For Gmail its authserv-id must be `mx.google.com`; for
   Outlook it must be absent or end in `outlook.com` or `hotmail.com` (Microsoft's header carries
@@ -207,7 +207,7 @@ An unauthenticated email or text that names an existing parcel, order or flight 
 into that chat as a message, marked "Not verified", but it never changes the status card, never
 merges chats, and never notifies.
 
-Links on the card are safe by construction: **Track on <carrier>** is built by `most` from the
+Links on the card are safe by construction: **Track on <carrier>** is built by `mux` from the
 carrier and number, never taken from an email. An email's check-in or manage-booking link is used
 only from an authenticated email, and only when its host is the email's authenticated domain, the
 airline's own domain, or a subdomain of either.
@@ -397,7 +397,7 @@ the timeline scrolls underneath it, with room at its top so the first message is
 - The **live status**: On time, Delayed (with minutes), Cancelled, Boarding, Departed or Landed.
   Without a live update it is Scheduled, or what the latest airline email or text said.
 
-Airport local times come from a table of airport time zones built into `most`. For an airport not
+Airport local times come from a table of airport time zones built into `mux`. For an airport not
 in it, times show as the email wrote them, and reminders use the phone's time zone.
 
 ### Other bookings
@@ -499,7 +499,7 @@ flights, and paste their own API key for it:
 Prices and plans were read on the services' own pages in November 2026 and may change. AfterShip
 is offered because the user asked for it, but Ship24 is the free choice for deliveries.
 
-`most` never creates an account or a key. The keys are kept in the secret store under
+`mux` never creates an account or a key. The keys are kept in the secret store under
 `tracking/<service>/key` (see [data-model.md](data-model.md#secrets)), never in the database or the
 log.
 
@@ -524,7 +524,7 @@ log.
 
 ### Budgets
 
-- `most` counts each service's requests per calendar month (AfterShip: new trackings; the others:
+- `mux` counts each service's requests per calendar month (AfterShip: new trackings; the others:
   requests) and stops calling it once the month's budget is used up, until the next month.
 - The budget defaults to the service's free allowance (Ship24 10, AviationStack 100, AeroAPI 1,000)
   or, for AfterShip, 100, and the user can change it.
@@ -577,7 +577,7 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
 | Kind | Default | Starts | Ends |
 |---|---|---|---|
 | Delivery | on | the delivery is **Out for delivery**, or its expected day is today (the last day of a range) | **Delivered**, an **exception** or a cancellation, or the end of its day |
-| Flight | on | **check-in opens**: departure minus the airline's check-in window (see [Reminders](#reminders-and-notifications)); 4 hours before departure when the airline is not in `most`'s table and no check-in link is known | **30 minutes after landing** (the actual, else the estimated, else the scheduled arrival), or a cancellation |
+| Flight | on | **check-in opens**: departure minus the airline's check-in window (see [Reminders](#reminders-and-notifications)); 4 hours before departure when the airline is not in `mux`'s table and no check-in link is known | **30 minutes after landing** (the actual, else the estimated, else the scheduled arrival), or a cancellation |
 | Ride | off | **60 minutes before a scheduled ride's pick-up** | the pick-up time, the driver on the way (**Arriving**), Completed or a cancellation |
 
 - Only active, unarchived chats count, and only when the times are known: a flight needs its
@@ -589,7 +589,7 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
 - **Trips** get no Live Update of their own: the flight's covers the trip. Stays, rentals, trains,
   buses, events and orders get none.
 - **Rides:** only rides booked ahead (Scheduled), never an on-demand ride. Once the driver is on
-  the way, Uber, Lyft and the other ride apps post their own Live Update; `most` ends its
+  the way, Uber, Lyft and the other ride apps post their own Live Update; `mux` ends its
   countdown at that point (the Arriving status, or the pick-up time when no text says so), so the
   two never show at once. It is off by default because the ride app's own notification usually
   covers it.
@@ -599,7 +599,7 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
   or "Cancelled". Android withdraws it at the end (`setTimeoutAfter`). An item that reaches its end state
   without a Live Update showing gets none. Every other end withdraws the notification at once.
 - Android's guidance is that Live Updates are for imminent, user-started activities and that a
-  parcel is usually not one; `most` keeps deliveries to their day and makes each kind its own
+  parcel is usually not one; `mux` keeps deliveries to their day and makes each kind its own
   switch for that reason.
 
 ### What it shows
@@ -633,7 +633,7 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
   staying without one.
 - **The bar's look (Android 16 and later)**, the same in light and dark mode:
   - **One colour per bar**, set on every segment and as the notification's colour (`setColor`,
-    never `setColorized`, which would block promotion): `most`'s teal normally, amber for a
+    never `setColorized`, which would block promotion): `mux`'s teal normally, amber for a
     delayed flight before it departs, red for a delivery exception or a cancellation. Without a
     colour, One UI draws the bar in its neutral near-black or near-white. Each colour is a mid
     tone with at least 3:1 contrast against both light and dark notification backgrounds, the
@@ -652,7 +652,7 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
   with the chip text and never a photo. One UI's **Now Bar** builds its card for a promoted
   notification from the app's icon, the small icon, the title, the text and the progress; it reads
   neither the large icon nor the progress bar's icons (they are only in the notification itself),
-  so it shows the `most` icon, not the product picture. Read from One UI 9's SystemUI on the test
+  so it shows the `mux` icon, not the product picture. Read from One UI 9's SystemUI on the test
   phone; Samsung's own picture extras are for its partner apps only.
 - **Tapping** it opens that tracking chat. **Actions:** **Copy** the tracking number or booking
   code (the card's copy value, through the same no-UI copy activity as one-time codes, marked
@@ -755,7 +755,7 @@ It is on by default, because it is only local parsing.
 - It is **idempotent**: each source is linked to a chat once (by its native ID), so running it again
   adds nothing twice, and a chat it created is found again by its keys. **Scan again** in
   Settings → Tracking reruns it.
-- It reads emails only after a quick check of the subject, sender and text, so most emails are
+- It reads emails only after a quick check of the subject, sender and text, so mux emails are
   never parsed in full.
 - It sees only what is on the device. An email account's first sync keeps only its newest 200
   messages (see [email.md](email.md#gmail-p1)), often a few weeks, so the [Lookback](#lookback)

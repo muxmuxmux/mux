@@ -265,14 +265,46 @@ func TestRenameWinsAndClears(t *testing.T) {
 	}
 	f.ident("androidcontacts", "acc/people/1", "Nadja Card", "phone:+16135550122")
 	f.recompute()
-	if got := f.person(f.personOf(a)).DisplayName; got != "Nadi" {
-		t.Errorf("rename should win over the card: %q", got)
+	if got := f.person(f.personOf(a)); got.DisplayName != "Nadi" || got.NameChoice == nil || got.NameChoice.Custom != "Nadi" {
+		t.Errorf("rename should win over the card: %q, choice = %+v", got.DisplayName, got.NameChoice)
 	}
 	if _, err := f.e.Rename(f.ctx, f.personOf(a), ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.person(f.personOf(a)).DisplayName; got != "Nadja Card" {
 		t.Errorf("cleared rename: %q", got)
+	}
+}
+
+func TestContactNameFollowsTheChosenIdentity(t *testing.T) {
+	f := newFixture(t)
+	card := f.ident("androidcontacts", "account/people/1", "Alice Example", "phone:+16135550100")
+	source := f.ident("whatsapp", "contact", "Alice", "phone:+16135550100")
+	other := f.ident("telegram", "other", "Bob Example")
+	f.recompute()
+	p := f.personOf(card)
+	if _, err := f.e.SetPersonName(f.ctx, p, "", other); err == nil {
+		t.Fatal("accepted a name from another contact")
+	}
+	if _, err := f.e.SetPersonName(f.ctx, p, "", source); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.person(p); got.DisplayName != "Alice" || got.NameChoice == nil || got.NameChoice.IdentityID != source {
+		t.Fatalf("picked name = %+v, choice = %+v", got.PersonSummary, got.NameChoice)
+	}
+	if err := f.s.SetIdentityName(f.ctx, source, "Ally"); err != nil {
+		t.Fatal(err)
+	}
+	f.e = NewEngine(f.s)
+	f.recompute()
+	if got := f.person(p); got.DisplayName != "Ally" || got.NameChoice == nil || got.NameChoice.IdentityID != source {
+		t.Fatalf("replayed name = %+v, choice = %+v", got.PersonSummary, got.NameChoice)
+	}
+	if _, err := f.e.Rename(f.ctx, p, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.person(p); got.DisplayName != "Alice Example" || got.NameChoice != nil {
+		t.Fatalf("automatic name = %+v, choice = %+v", got.PersonSummary, got.NameChoice)
 	}
 }
 

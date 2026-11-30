@@ -443,7 +443,6 @@ private fun BlastIncomingBubble(
     val network = groupSenderNetwork(item, source?.network)
     val account = accountLabel(LocalAccounts.current, item.accountId)
     val quote = item.blastReply()
-    val hasSenderBadge = usesGroupSenderAvatar(item)
     val interaction = MessageActions(
         features = ChatFeatures.Unknown,
         onReply = {}, onEdit = {}, onReact = { _, _ -> }, onDelete = {},
@@ -463,13 +462,13 @@ private fun BlastIncomingBubble(
             if (source != null) TextButton(onClick = { onOpenSource(source.id, source.title, quote) }) { Text("Reply directly") }
         }
         if (item.kind == "email") {
-            RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
+            val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
+            val display = rememberEmailDisplay(api, item)
+            RevealRow(reveal, item.ts) {
+                EmailSenderRow(api, item, email, display, onOpenContact = { AppNavigation.request(NavRequest.Profile(it)) }) {
                     MessageWithStatus(item, network, account) {
                         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
-                            val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
-                            EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item),
-                                subject = email.subject.trim(), onReport = onReport)
+                            EmailMetadataHeader(api, item, email, display, subject = email.subject.trim(), onReport = onReport)
                             val text = email.text.ifBlank { item.summary }
                             LinkText(remember(text) { linkify(text) }, itemId = item.id)
                         }
@@ -477,8 +476,8 @@ private fun BlastIncomingBubble(
                 }
             }
         } else {
-            MessageRow(api, item, older = null, isGroup = true, reveal, interaction, network = network, account = account,
-                showSource = !hasSenderBadge, senderAvatar = senderAvatar)
+            MessageRow(api, item, isGroup = true, reveal, interaction, network = network, account = account,
+                senderAvatar = senderAvatar)
         }
     }
 }
@@ -492,7 +491,7 @@ private fun BlastSendBubble(
     onOpenSource: (Long, String, BlastReply?) -> Unit,
 ) {
     var expanded by rememberSaveable(broadcast.id) { mutableStateOf(false) }
-    RevealRow(reveal, broadcast.createdTs, null, null) {
+    RevealRow(reveal, broadcast.createdTs) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Column(Modifier.fillMaxWidth(0.92f), horizontalAlignment = Alignment.End) {
                 Text(

@@ -61,10 +61,11 @@ suspend fun Api.emailAddresses(personId: Long, profileId: String = ""): List<Ema
         if (profileId.isNotBlank()) put("profile_id", profileId)
     })
 
-internal suspend fun Api.emailComposeOptions(address: String, profileId: String): EmailAddressOption? =
-    client.request("email.compose_options", buildJsonObject {
-        put("address", address)
+internal suspend fun Api.contactFieldEmailOption(personId: Long, profileId: String, address: String): EmailAddressOption? =
+    client.request("person.detail_email", buildJsonObject {
+        put("person_id", personId)
         put("profile_id", profileId)
+        put("value", address)
     })
 
 /** Sends a new email; [accountId] empty picks the default account for the first recipient. */
@@ -83,9 +84,10 @@ suspend fun Api.emailCompose(
     })
 
 /** Sends a Reply or Reply all to one email, with its threading headers. */
-suspend fun Api.emailReply(itemId: Long, all: Boolean, body: String): Item =
+suspend fun Api.emailReply(itemId: Long, all: Boolean, body: String, profileId: String? = null): Item =
     client.request("email.compose", buildJsonObject {
         put("reply_to_item_id", itemId); put("reply_all", all); put("body", body)
+        profileId?.let { put("profile_id", it) }
     })
 
 /** What an email bubble's Reply or Reply all asks the composer to target. */

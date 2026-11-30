@@ -146,6 +146,7 @@ object SettingsGlyphs {
 /** The icon of a Settings page: its own, or its group's. */
 fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.Accounts -> SettingsGlyphs.Accounts
+    SettingsSection.AccountsGlobal -> MenuGlyphs.Settings
     SettingsSection.Notifications -> SettingsGlyphs.Bell
     SettingsSection.Messaging -> SettingsGlyphs.Chat
     SettingsSection.Contacts -> Glyphs.Group
@@ -156,6 +157,7 @@ fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.Privacy -> SettingsGlyphs.Shield
     SettingsSection.Battery -> SettingsGlyphs.Battery
     SettingsSection.Appearance -> SettingsGlyphs.Palette
+    SettingsSection.Developer -> MenuGlyphs.Settings
     SettingsSection.Logs -> SettingsGlyphs.Logs
     SettingsSection.About -> SettingsGlyphs.Info
     SettingsSection.Codes -> SettingsGlyphs.Key

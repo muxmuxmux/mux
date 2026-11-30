@@ -14,6 +14,7 @@ import android.telephony.TelephonyManager
 import android.util.Log
 import io.most.shared.CallHistoryAccess
 import io.most.shared.CallHistoryHook
+import io.most.shared.declaresPermission
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -41,6 +42,8 @@ object CallHistory {
     private val pending = Runnable { syncNow() }
     private val queued = AtomicBoolean(false)
     private lateinit var app: Context
+
+    fun available(context: Context) = context.declaresPermission(Manifest.permission.READ_CALL_LOG)
 
     fun granted(context: Context) =
         context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
@@ -72,6 +75,7 @@ object CallHistory {
 
     /** The periodic sync of the service; does nothing without access. */
     fun periodic(context: Context) {
+        if (!available(context)) return
         if (!::app.isInitialized) app = context.applicationContext
         if (granted(app)) syncNow()
         else if (wasEverOn()) worker.execute { runCatching { reportState("off") } }

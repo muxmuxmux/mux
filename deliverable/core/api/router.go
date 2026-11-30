@@ -12,7 +12,6 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
-	"most/core/sources/gmail"
 	"most/core/store"
 )
 
@@ -117,6 +116,24 @@ func (c *Core) networkInfo(networkID string) *NetworkInfo {
 func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	ctx := c.ctx
 	switch method {
+	case "settings.exchange.export":
+		return c.Store.ExportSettingsExchange(ctx)
+	case "settings.exchange.import":
+		file, err := parse[store.SettingsExchangeFile](params)
+		if err != nil {
+			return nil, err
+		}
+		result, err := c.Store.ImportSettingsExchange(ctx, file)
+		if err != nil {
+			return nil, err
+		}
+		for key, value := range result.Values {
+			c.publish(map[string]any{
+				"type": "prefs.changed", "conversation_id": 0, "key": key, "value": value, "origin": "settings_exchange",
+			})
+		}
+		return result, nil
+
 	case "core.info":
 		c.mu.Lock()
 		ready := c.ready
@@ -144,20 +161,14 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		c.setDebugLogging(p.On)
 		return map[string]any{"debug": c.debugLogging()}, nil
 
-	case "steam.accounts", "steam.credentials", "steam.register", "steam.state", "steam.ingest", "steam.sent", "steam.target":
+	case "steam.accounts", "steam.credentials", "steam.register", "steam.roster", "steam.avatar", "steam.state", "steam.ingest", "steam.sent", "steam.target", "steam.friend_target":
 		return c.handleSteam(method, params)
 
+	case "data.source_coverage", "data.source_records", "data.account_people":
+		return handleProviderData(ctx, c.reads, method, params)
+
 	case "networks.list":
-		out := []*NetworkInfo{}
-		if c.steamEnabled() {
-			out = append(out, c.steamNetworkInfo())
-		}
-		for _, id := range networks.IDs() {
-			if info := c.networkInfo(id); info != nil {
-				out = append(out, info)
-			}
-		}
-		return append(out, c.gmailNetworkInfo(), c.outlookNetworkInfo(), genericMailNetworkInfo(gmail.IMAPNetwork), genericMailNetworkInfo(gmail.POP3Network), c.githubNetworkInfo()), nil
+		return c.networkList(), nil
 
 	case "telegram.configure":
 		p, err := parse[struct {
@@ -244,6 +255,30 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.reads.ListHub(ctx, p.Limit, p.IncludeArchived)
 
+	case "conversation.participants":
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			ProfileID      string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		conv, err := c.reads.GetConversation(ctx, p.ConversationID)
+		if err != nil || conv == nil {
+			return []store.AvatarMember{}, err
+		}
+		if p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+			membership, err := c.reads.LoadMembership(ctx)
+			if err != nil || !membership.In(conv, p.ProfileID) {
+				return []store.AvatarMember{}, err
+			}
+		}
+		members, err := c.reads.ThreadParticipants(ctx, conv.ID, p.ProfileID)
+		if members == nil {
+			members = []store.AvatarMember{}
+		}
+		return members, err
+
 	case "conversation.get":
 		p, err := parse[struct {
 			ConversationID int64  `json:"conversation_id"`
@@ -259,7 +294,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if conv.Kind == store.KindStoryFeed {
 			return nil, nil
 		}
-		if conv.Kind == "email_thread" {
+		if conv.Kind == "email_thread" || (conv.Kind == "thread" && conv.Network == store.GitHubNetwork) {
 			if p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
 				membership, err := c.reads.LoadMembership(ctx)
 				if err != nil {
@@ -269,11 +304,14 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 					return conv, nil
 				}
 			}
-			members, err := c.reads.EmailAvatarMembers(ctx, []int64{conv.ID}, p.ProfileID)
+			members, err := c.reads.ThreadAvatarMembers(ctx, []int64{conv.ID}, p.ProfileID)
 			if err != nil {
 				return nil, err
 			}
 			conv.AvatarMembers = members[conv.ID]
+		}
+		if _, err = c.fillScopedMessengerGroupTitles(ctx, []*store.Conversation{conv}, p.ProfileID, store.TimelineQuery{}); err != nil {
+			return nil, err
 		}
 		// The same picture as the chat's hub row: a chosen photo wins (data-model.md "Chosen photo").
 		conv.Avatar = c.Store.ChatPicture(ctx, conv)
@@ -330,14 +368,29 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return map[string]string{"body": content.Body, "mime": content.MIME, "path": path}, nil
 
-	case "channel.send":
+	case "channel.mention_candidates":
 		p, err := parse[struct {
 			ConversationID int64  `json:"conversation_id"`
-			Text           string `json:"text"`
-			ReplyTo        string `json:"reply_to"`
+			ProfileID      string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, err
+		}
+		return c.mentionCandidates(p.ConversationID, p.ProfileID)
+
+	case "channel.send":
+		p, err := parse[struct {
+			ConversationID int64         `json:"conversation_id"`
+			Text           string        `json:"text"`
+			ReplyTo        string        `json:"reply_to"`
+			ProfileID      string        `json:"profile_id"`
+			Mentions       []mentionSpan `json:"mentions"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		if len(p.Mentions) > 0 {
+			return c.sendMentionText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo, p.Mentions)
 		}
 		return c.sendText(p.ConversationID, p.Text, p.ReplyTo)
 
@@ -345,12 +398,23 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		p, err := parse[struct {
 			ConversationID int64 `json:"conversation_id"`
 			// Auto is true when the chat was only opened, false for the user's Mark as read.
-			Auto bool `json:"auto"`
+			Auto                   bool `json:"auto"`
+			AfterNotificationReply bool `json:"after_notification_reply"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		err = c.markRead(p.ConversationID, p.Auto)
+		if p.AfterNotificationReply {
+			// The reply's confirmed post owns chat receipts. The notification can clear locally
+			// while the bridge is still waiting for the provider.
+			conv, getErr := c.Store.GetConversation(ctx, p.ConversationID)
+			if getErr != nil || conv == nil || conv.Kind == store.KindStoryFeed {
+				return nil, getErr
+			}
+			err = c.markReadLocally(conv)
+		} else {
+			err = c.markRead(p.ConversationID, p.Auto)
+		}
 		// A trip is read with the item chats it gathers (tracking.md "Trips").
 		if c.tracking != nil {
 			c.tracking.MarkRead(ctx, p.ConversationID)
@@ -399,11 +463,22 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "scheduled.list":
 		p, err := parse[struct {
 			ConversationIDs []int64 `json:"conversation_ids"`
+			ProfileID       string  `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return c.scheduleList(p.ConversationIDs...)
+		return c.scopedScheduledList(p.ProfileID, p.ConversationIDs...)
+
+	case "scheduled.entry":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+			ID             int64 `json:"id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduledEntry(ctx, p.ConversationID, p.ID)
 
 	case "scheduled.update":
 		p, err := parse[struct {
@@ -470,11 +545,19 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleGPhotos(method, params); ok {
 			return result, err
 		}
+		if method == "macphotos.ingest" || method == "macphotos.list" {
+			return c.handleMacPhotos(method, params)
+		}
 		if result, ok, err := c.handleReceipts(method, params); ok {
 			return result, err
 		}
 		if result, ok, err := c.handleOTP(method, params); ok {
 			return result, err
+		}
+		if (method == "imessage.cursor" || method == "imessage.ingest") && c.cfg.MacHost {
+			c.macMessagesMu.Lock()
+			defer c.macMessagesMu.Unlock()
+			return c.handleMacMessages(method, params)
 		}
 		if strings.HasPrefix(method, "sms.") {
 			return c.handleAndroidSMS(method, params)
@@ -581,6 +664,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if strings.HasPrefix(method, "account_history.") {
+			return c.handleAccountHistory(method, params)
+		}
 		if strings.HasPrefix(method, "replies.") {
 			if result, ok, err := c.handleReplies(method, params); ok {
 				return result, err
@@ -626,6 +712,9 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		return nil, err
 	} else if conv == nil || conv.Kind == store.KindStoryFeed {
 		return nil, errors.New("no such conversation")
+	}
+	if conv.Network == "imessage" {
+		return nil, errors.New("Open Messages to send on iMessage")
 	}
 	if acc := c.gmailAccount(conv); acc != nil {
 		it, err := c.sendEmail(acc, conv, text)
@@ -724,28 +813,28 @@ func (c *Core) sendChatEventContext(ctx context.Context, conv *store.Conversatio
 	return it, nil
 }
 
-// markRead clears the unread count and, unless disabled or Incognito, tells the network the chat was read.
-// The receipt policy decides (chat-networks.md "Incognito"): auto is an opening, which in Manual mode
-// leaves the chat unread; a receipt goes only when the chat's mode allows it.
+// markRead clears local unread state and applies the independently scoped receipt policy.
 func (c *Core) markRead(convID int64, auto bool) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil || conv == nil || conv.Kind == store.KindStoryFeed {
 		return err
 	}
-	d := DecideRead(c.chatMode(conv), auto)
-	if !d.MarkLocal {
-		return nil
+	if !store.IncognitoEligible(conv) {
+		return c.markReadLocally(conv)
 	}
-	if err = c.markReadLocally(conv); err != nil {
+	withhold := c.chatMode(conv) == ModeNever
+	p, err := c.Store.ReadChatLocally(c.ctx, conv, auto, withhold)
+	if err != nil {
 		return err
 	}
-	if !d.SendReceipt {
-		return nil
+	c.clearFiredReminder(convID)
+	(*sink)(c).ConversationChanged(c.ctx, convID)
+	if !withhold && !c.receiptsDisabled() && p.ID != 0 {
+		if err := c.dispatchReadReceipt(conv, p); err != nil {
+			c.log.Debug().Err(err).Int64("conversation_id", convID).Msg("Could not send a read receipt")
+		}
 	}
-	if bitchatConversation(conv) {
-		c.bitchatMarkRead(conv)
-	}
-	return c.sendReadReceipt(convID)
+	return nil
 }
 
 // markReadLocally clears the unread count and marks email and GitHub threads read at their source.

@@ -2,8 +2,29 @@
 
 On Android, add a Steam account from Accounts by displaying a Steam Guard QR challenge and approving it in Steam Mobile. The QR approval is the only sign-in method. Most keeps the returned refresh token in its encrypted local secret store and uses a stable app-generated machine ID. The client never reads the device serial or changes Android's global crypto providers.
 
-Steam appears in Chats. The first version brings in existing one-to-one Friends conversations and available recent text history. Incoming text lands in the normal conversation and person timeline. A text reply is sent when the user taps Send. Steam message timestamps and ordinals identify copies of the same message across history, live events, and echoes. Failed or uncertain sends report an error to the composer. Most never resends them automatically.
+Steam appears in Chats. Mux brings in existing one-to-one Friends conversations and available recent text history. A confirmed friend without a conversation can be messaged from their profile or search using a connected Steam account that lists them as a friend. Opening the composer does not create a conversation. The first confirmed send or an incoming message adds the conversation to the inbox. Incoming text lands in the normal conversation and person timeline. A text reply is sent when the user taps Send. Steam message timestamps and ordinals identify copies of the same message across history, live events, and echoes. Failed or uncertain sends report an error to the composer. Most never resends them automatically.
 
-The Android transport uses JavaSteam 1.8.0 and its OkHttp CM WebSocket connection with normal TLS validation. Most checks both the disconnect callback and detached state before reconnecting. The client runs on the device and talks directly to Steam. macOS, group chat, attachments, reactions, calls, live location, profile links, directory browsing, broadcasts and Steam read receipts are outside this version. Steam can show account activity while the connection is open.
+The Android transport uses JavaSteam 1.8.0 and its OkHttp CM WebSocket connection with normal TLS validation. Most checks both the disconnect callback and detached state before reconnecting. The client runs on the device and talks directly to Steam. macOS, group chat, attachments, reactions, calls, live location, broadcasts and Steam read receipts are outside this version. Steam can show account activity while the connection is open.
+
+A confirmed friend’s profile can open the official Steam Community profile and show the availability and current game name Steam reports to the connected account. This information is kept only during the session. Mux does not look up private activity or a game library.
+
+## Friends in Graph
+
+Steam syncs the confirmed friends roster Steam sends after login, including friends without a chat. Entries use the Steam account ID and carry Steam friend provenance. Pending requests, blocked accounts, clans, and your own account are excluded. Persona names update as Steam sends them. Friends appear in People and under Steam in Graph without creating conversations or counting them as people you chat with.
+
+Steam friend photos are cached on-device from Steam’s public avatar CDN using hashes supplied by the connected session. An explicit default avatar restores the normal fallback. Missing or malformed avatar data keeps the cached photo. A chosen person photo retains priority.
+
+A complete roster replaces this account’s directory membership, including when Steam confirms an empty roster. An incomplete sync, connection failure, or reconnect keeps the previous roster. A removed friend loses Steam friend provenance, while existing messages, conversations, and provenance from other accounts remain.
+
+The same complete roster commits typed friend and persona evidence with the account's directory
+rows. Names and avatar hashes update when Steam supplies them. Omitted persona fields retain
+their previous evidence for an existing friend. A cached avatar points to its current blob, and
+Steam's default clears that reference. Online state and current game live in memory for the
+connection. Removing the Steam directory removes its roster and persona evidence.
 
 For release verification, the offline Android fixture must cover QR request metadata, synthetic token logon, history, incoming text, sending to the mock, and reconnect. Real QR approval remains a separate account check.
+
+Incoming Steam friend requests appear in [Requests](requests.md) and open in Steam for a response. Requests sync independently of the Friends directory setting.
+
+An authoritative incoming-request list replaces the source evidence for those requests. A
+request that leaves the list is removed. An omitted request list leaves the prior state in place.

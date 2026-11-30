@@ -16,8 +16,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -74,6 +77,7 @@ internal class AndroidSteam(context: Context) {
                 JsonNull
             }
             method == "channel.send" -> send(params)
+            method == "steam.friend_send" -> send(params, first = true)
             else -> null
         }
     }
@@ -182,8 +186,18 @@ internal class AndroidSteam(context: Context) {
                     check(id == "steam/$ownId") { "Steam account changed" }
                     sessions[id] = transport
                     state(id, "CONNECTED")
-                    synchronizeHistory(id, ownId, transport)
-                    transport.disconnected.await()
+                    coroutineScope {
+                        val avatarQueue = MutableStateFlow(emptyList<SteamRosterFriend>())
+                        val rosterSync = launch { synchronizeRoster(id, ownId, transport, avatarQueue) }
+                        val avatarSync = launch { synchronizeAvatars(id, transport, avatarQueue) }
+                        try {
+                            synchronizeHistory(id, ownId, transport)
+                            transport.disconnected.await()
+                        } finally {
+                            rosterSync.cancelAndJoin()
+                            avatarSync.cancelAndJoin()
+                        }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: SteamRequestException) {
@@ -214,6 +228,67 @@ internal class AndroidSteam(context: Context) {
             }
         })
 
+    private suspend fun synchronizeRoster(
+        id: String, ownId: Long, transport: SteamFriendsTransport,
+        avatarQueue: MutableStateFlow<List<SteamRosterFriend>>,
+    ) {
+        var saved: SteamRosterSnapshot? = null
+        transport.rosterChanges.collect {
+            // Coalesce the burst of persona names that often follows a full roster.
+            delay(250)
+            val roster = transport.rosterSnapshot(ownId) ?: return@collect
+            if (roster == saved || sessions[id] !== transport || transport.disconnected.isCompleted) return@collect
+            try {
+                AndroidCore.callBlocking("steam.roster", buildJsonObject {
+                    put("id", id)
+                    put("friends", steamRosterPeople(roster.friends))
+                    put("incoming", steamRosterPeople(roster.incoming))
+                })
+                saved = roster
+                avatarQueue.value = roster.friends.filter { it.avatarHash != null }
+                    .map { SteamRosterFriend(it.id, null, it.avatarHash) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A failed write cannot replace the previous roster.
+            }
+        }
+    }
+
+    private fun steamRosterPeople(people: List<SteamRosterFriend>) = buildJsonArray {
+        for (person in people) {
+            add(buildJsonObject {
+                put("id", person.id.toString())
+                person.name?.let { put("name", it) }
+                person.avatarHash?.let { put("avatar_hash", it) }
+                person.status?.let { put("status", it) }
+                person.game?.let { put("game", it) }
+            })
+        }
+    }
+
+    private suspend fun synchronizeAvatars(
+        id: String, transport: SteamFriendsTransport, queue: MutableStateFlow<List<SteamRosterFriend>>,
+    ) {
+        queue.collectLatest { friends ->
+            for (friend in friends) {
+                if (sessions[id] !== transport || transport.disconnected.isCompleted) return@collectLatest
+                try {
+                    AndroidCore.callBlocking("steam.avatar", buildJsonObject {
+                        put("id", id)
+                        put("peer", friend.id.toString())
+                        put("avatar_hash", requireNotNull(friend.avatarHash))
+                    })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Keep the cached photo and retry eligible avatars on the next roster or session.
+                }
+                kotlinx.coroutines.yield()
+            }
+        }
+    }
+
     private suspend fun synchronizeHistory(id: String, ownId: Long, transport: SteamFriendsTransport) {
         try {
             for (peer in transport.activePeers()) {
@@ -232,14 +307,18 @@ internal class AndroidSteam(context: Context) {
         }
     }
 
-    private suspend fun send(params: JsonObject): JsonElement? {
-        val target = AndroidCore.callBlocking("steam.target", params) as? JsonObject ?: return null
+    private suspend fun send(params: JsonObject, first: Boolean = false): JsonElement? {
+        val target = AndroidCore.callBlocking(if (first) "steam.friend_target" else "steam.target", params)
+            as? JsonObject ?: return null
         val id = requireNotNull(target.string("id"))
         val peer = requireNotNull(target.string("peer")).toLong()
         val text = params.string("text").orEmpty()
         if (text.isBlank()) throw CoreError("Enter a message")
         if (!params.string("reply_to").isNullOrEmpty()) throw CoreError("Steam quoted replies are unavailable")
-        val session = sessions[id] ?: throw CoreError("Steam is disconnected")
+        val session = sessions[id]?.takeUnless { it.disconnected.isCompleted } ?: throw CoreError("Steam is disconnected")
+        if (first && !session.isConfirmedFriend(peer)) {
+            throw CoreError("Steam has not confirmed this friend on the selected account")
+        }
         val message = try {
             session.sendText(peer, text, UUID.randomUUID().toString())
         } catch (e: CancellationException) {

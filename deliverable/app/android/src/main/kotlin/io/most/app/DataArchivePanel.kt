@@ -52,6 +52,7 @@ internal object DataArchivePanel {
         cleanup = scope.launch(Dispatchers.IO) {
             context.cacheDir.resolve("portable-data").listFiles()?.forEach { it.delete() }
             runCatching { PortableBackup.call(context, "unified.cleanup") }
+            runCatching { PortableBackup.call(context, "history.cleanup") }
         }
     }
 

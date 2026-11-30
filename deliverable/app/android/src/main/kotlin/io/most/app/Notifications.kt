@@ -29,6 +29,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import io.most.shared.Account
+import io.most.shared.AvatarMember
 import io.most.shared.Conversation
 import io.most.shared.Item
 import io.most.shared.MostJson
@@ -94,6 +95,7 @@ object Notifications {
     private const val EXTRA_STACK_TITLE = "io.most.app.STACK_TITLE"
     private const val EXTRA_STACK_PROFILE_LABEL = "io.most.app.STACK_PROFILE_LABEL"
     private const val EXTRA_STACK_POST = "io.most.app.STACK_POST"
+    private const val EXTRA_STACK_COLLAGE = "io.most.app.STACK_COLLAGE"
     private const val EXTRA_HELD_SUMMARY = "io.most.app.HELD_SUMMARY"
     private const val AVATAR_PX = 128
     /** Every network's channel exists from the start, so its notification settings open before its first message. */
@@ -130,7 +132,7 @@ object Notifications {
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL_SERVICE, "Background connection", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "Shown while most keeps your networks connected"
+            description = "Shown while mux keeps your networks connected"
             setShowBadge(false)
         })
         nm.createNotificationChannelGroup(NotificationChannelGroup(CHANNEL_GROUP, "Messages"))
@@ -663,7 +665,7 @@ object Notifications {
         val n = NotificationCompat.Builder(context, CHANNEL_KDECONNECT_PAIR)
             .setSmallIcon(R.drawable.ic_net_kdeconnect)
             .setContentTitle("Pair with $name?")
-            .setContentText(if (key.isBlank()) "Open most to answer" else "Key $key. Open most to answer")
+            .setContentText(if (key.isBlank()) "Open mux to answer" else "Key $key. Open mux to answer")
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setAutoCancel(true)
             .setTimeoutAfter(30_000)
@@ -784,9 +786,8 @@ object Notifications {
         // A place in Settings by its route key, e.g. "settings:codes" (SettingsRoutes.kt).
         else if (intent.getStringExtra(EXTRA_SCREEN)?.startsWith("settings:") == true)
             io.most.shared.NavRequest.Settings(intent.getStringExtra(EXTRA_SCREEN)!!.removePrefix("settings:"))
-        else if ((intent.getStringExtra(EXTRA_SCREEN) == "otp" || intent.getStringExtra(EXTRA_SCREEN) == "otp_not") &&
-            intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0) != 0L)
-            io.most.shared.NavRequest.CodeSource(intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0), intent.getStringExtra(EXTRA_SCREEN) == "otp_not")
+        else if (intent.getStringExtra(EXTRA_SCREEN) == "otp" || intent.getStringExtra(EXTRA_SCREEN) == "otp_not")
+            io.most.shared.codeNotificationRequest(intent.getStringExtra(EXTRA_SCREEN), intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0))
         else io.most.shared.notificationRequest(
         intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
     )
@@ -805,20 +806,19 @@ object Notifications {
         val profile = profileFor(conv)
         val account = accountOf(conv)
         val channel = if (account != null) ensureAccountChannel(nm, conv.network, account, profile) else ensureChannel(nm, conv.network, profile)
-        val isGroup = conv.kind != "dm"
-        val convIcon = avatarIcon(context, conv.avatar, conv.network, conv.title)
 
         // An email thread is a conversation with its senders (email.md "Notifications"): each email
         // is a message from its sender's person, with the sender's picture as the app shows it, the
-        // subject in bold and, on the newest, the body. As a conversation, Android shows the sender's
-        // picture in the notification's icon slot, not the app's icon.
+        // subject and, on the newest, the body.
         val emailLines = lines.filter { it.email != null }
         val emailText = io.most.shared.emailNotificationText(emailLines.mapNotNull { it.email })
-        val emailGroup = emailLines.mapNotNull { it.email?.sender }.distinct().size > 1
-        val groupStyle = blast != null || if (emailText != null) emailGroup else isGroup
+        val appearance = notificationConversationAppearance(
+            conv, emailText != null, emailLines.mapNotNull { it.email?.sender }.distinct().size,
+        )
+        val groupStyle = blast != null || appearance.group
         val me = Person.Builder().setName("You").setKey("me").build()
         val messaging = NotificationCompat.MessagingStyle(me)
-            .setConversationTitle(blast?.name ?: if (emailText != null) (if (emailGroup) emailText.title else null) else if (isGroup) conv.title else null)
+            .setConversationTitle(blast?.name ?: if (appearance.group) emailText?.title ?: conv.title else null)
             .setGroupConversation(groupStyle)
         val people = HashMap<String, Person>()
         for (l in lines) {
@@ -829,10 +829,7 @@ object Notifications {
                     Person.Builder().setName(name).setKey(key).setIcon(avatarIcon(context, l.avatar, conv.network, name)).build()
                 }
             }
-            val text: CharSequence = if (email == null) l.text else android.text.SpannableStringBuilder().apply {
-                append(email.subject, android.text.style.StyleSpan(android.graphics.Typeface.BOLD), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                if (l === emailLines.last() && email.body.isNotBlank()) append("\n").append(email.body)
-            }
+            val text = email?.messageText(showBody = l === emailLines.last()) ?: l.text
             val message = NotificationCompat.MessagingStyle.Message(text, l.ts, sender)
             l.picture?.let { message.setData(it.mime, it.uri) }
             messaging.addMessage(message)
@@ -840,20 +837,23 @@ object Notifications {
         val style: NotificationCompat.Style = messaging
         val latestEmail = emailLines.lastOrNull()
         val emailPerson = latestEmail?.let { l -> people[l.senderKey ?: l.email?.sender.orEmpty()] }
-        val emailIcon = latestEmail?.let { l -> avatarIcon(context, l.avatar, conv.network, l.email?.sender.orEmpty()) }
-        // The conversation's picture: the sender's for an email, the chat's otherwise; the app's own
-        // icon only when no picture or letter could be drawn at all.
-        val shortcutIcon = (if (emailText != null) emailIcon else convIcon) ?: convIcon
+        val emailIcon = latestEmail?.takeIf { appearance.newestEmailSenderIcon }?.let { l ->
+            avatarIcon(context, l.avatar, conv.network, l.email?.sender.orEmpty())
+        }
+        val collage = appearance.members.takeIf { it.isNotEmpty() }?.let { conversationMemberAvatar(context, conv.network, it) }
+        val conversationIcon = collage ?: emailIcon ?: avatarIcon(context, conv.avatar, conv.network, conv.title)
 
         // A long-lived shortcut puts the notification in Android's Conversations section.
         val shortcut = ShortcutInfoCompat.Builder(context, shortcutId(conv.id))
             .setShortLabel((emailText?.title ?: conv.title).ifBlank { networkLabel(conv.network) })
             .setLongLived(true)
             .setIntent(conversationIntent(context, conv.id, conv.title, tap = TAP_SHORTCUT))
-            .setIcon(shortcutIcon ?: IconCompat.createWithResource(context, R.drawable.ic_launcher))
+            .setIcon(conversationIcon ?: IconCompat.createWithResource(context, R.drawable.ic_launcher))
             .apply {
-                if (emailText != null) { if (!emailGroup) emailPerson?.let { setPerson(it) } }
-                else if (!isGroup) people.values.firstOrNull()?.let { setPerson(it) }
+                if (!appearance.group) {
+                    val person = if (emailText != null) emailPerson else people.values.firstOrNull()
+                    person?.let { setPerson(it) }
+                }
             }
             .build()
         runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, shortcut) }
@@ -907,6 +907,7 @@ object Notifications {
                 putString(EXTRA_STACK_TITLE, blast?.name ?: emailText?.title ?: conv.title)
                 putString(EXTRA_STACK_PROFILE_LABEL, profile.headerBadge)
                 putString(EXTRA_STACK_POST, stackPost)
+                if (collage != null) putBoolean(EXTRA_STACK_COLLAGE, true)
             })
             .setSmallIcon(NotificationIcons.smallIcon(conv.network))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -920,7 +921,6 @@ object Notifications {
             // Delivered silently: listed, but no sound, vibration or heads-up (apps.md).
             .setSilent(silent)
             .apply { profileColor(profile)?.let { setColor(it) } }
-            // An email thread stays a conversation, so its sender's picture takes the icon slot.
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAllowSystemGeneratedContextualActions(spec.allowGenerated)
             .setSubText(header)
@@ -929,9 +929,9 @@ object Notifications {
             .setWhen(lines.last().ts)
             .setNumber(lines.size)
             .apply {
-                // An email shows its newest sender's picture; a chat group its own.
-                if (emailText != null) emailIcon?.let { setLargeIcon(it.toIcon(context)) }
-                else if (isGroup && convIcon != null) setLargeIcon(convIcon.toIcon(context))
+                if (emailText != null || appearance.group) {
+                    conversationIcon?.let { setLargeIcon(it.toIcon(context)) }
+                }
             }
             .apply {
                 if (blast == null) {
@@ -1060,7 +1060,8 @@ object Notifications {
                         ?.messages?.lastOrNull()?.text?.toString()
                         ?: extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
                 } else null
-                StackConversation(title, preview, n.channelId, n.contentIntent.takeIf { canMirror })
+                StackConversation(title, preview, n.channelId, n.contentIntent.takeIf { canMirror },
+                    hasPrivateCollage = canMirror && extras?.getBoolean(EXTRA_STACK_COLLAGE) == true)
             })
             val open = content.destination ?: PendingIntent.getActivity(context, SUMMARY_ID + 3,
                 hubIntent(context, profileId.ifEmpty { io.most.shared.GlobalProfileId }),
@@ -1075,6 +1076,7 @@ object Notifications {
                 .setContentText(content.preview)
                 .setSubText(profileLabel?.takeIf { it.isNotBlank() })
                 .apply {
+                    if (content.mirrorChildCollage) firstChild?.getLargeIcon()?.let { setLargeIcon(it) }
                     if (content.preview != null) {
                         setStyle(NotificationCompat.BigTextStyle().bigText(content.preview))
                     } else if (content.lines.isNotEmpty()) {
@@ -1110,20 +1112,9 @@ object Notifications {
      * Android draw the initial.
      */
     fun avatarIcon(context: Context, uri: String, network: String? = null, name: String = ""): IconCompat? {
-        // A picture that could not be read is not kept as "none": it is read again a minute later, so
-        // a notification posted before its file arrived gets it at its next update.
-        val picture = if (uri.isBlank()) null else {
-            val now = System.currentTimeMillis()
-            val (hit, recentMiss) = synchronized(avatars) {
-                avatars[uri] to (avatarMisses[uri]?.let { now - it < AVATAR_RETRY_MS } == true)
-            }
-            hit ?: if (recentMiss) null else loadAvatar(context, uri).also { b ->
-                synchronized(avatars) { if (b != null) { avatars[uri] = b; avatarMisses.remove(uri) } else { if (avatarMisses.size > 256) avatarMisses.clear(); avatarMisses[uri] = now } }
-            }
-        }
+        val picture = cachedAvatar(context, uri)
         if (network == null) return picture?.let { IconCompat.createWithBitmap(it) }
-        val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val night = notificationNight(context)
         val mode = io.most.shared.notificationBadgeMode(io.most.shared.NetworkLogos.colour, night)
         // A letter avatar takes the theme's colours, so it is kept per theme.
         val key = io.most.shared.notificationBadgeKey(network, uri, if (picture == null) "$name|${if (night) "dark" else "light"}" else "", mode)
@@ -1131,6 +1122,39 @@ object Notifications {
             NotificationIcons.badged(context, picture ?: NotificationIcons.letterAvatar(name, AVATAR_PX, night), network, mode)
         }.getOrNull()?.also { synchronized(avatars) { avatars[key] = it } }
         return (badged ?: picture)?.let { IconCompat.createWithBitmap(it) }
+    }
+
+    private fun conversationMemberAvatar(context: Context, network: String, members: List<AvatarMember>): IconCompat? {
+        val night = notificationNight(context)
+        val mode = io.most.shared.notificationBadgeMode(io.most.shared.NetworkLogos.colour, night)
+        return runCatching {
+            val picture = drawNotificationMemberAvatar(members, AVATAR_PX, night) { cachedAvatar(context, it) }
+            IconCompat.createWithBitmap(NotificationIcons.badged(context, picture, network, mode))
+        }.getOrNull()
+    }
+
+    private fun notificationNight(context: Context): Boolean =
+        (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    private fun cachedAvatar(context: Context, uri: String): Bitmap? {
+        if (uri.isBlank()) return null
+        // Retry unreadable pictures after a minute so later notification updates can use the photo.
+        val now = System.currentTimeMillis()
+        val (hit, recentMiss) = synchronized(avatars) {
+            avatars[uri] to (avatarMisses[uri]?.let { now - it < AVATAR_RETRY_MS } == true)
+        }
+        return hit ?: if (recentMiss) null else loadAvatar(context, uri).also { picture ->
+            synchronized(avatars) {
+                if (picture != null) {
+                    avatars[uri] = picture
+                    avatarMisses.remove(uri)
+                } else {
+                    if (avatarMisses.size > 256) avatarMisses.clear()
+                    avatarMisses[uri] = now
+                }
+            }
+        }
     }
 
     private fun loadAvatar(context: Context, uri: String): Bitmap? = runCatching {

@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +94,9 @@ fun notificationChannelFor(acc: Account, accountsOnNetwork: Int): String =
 /** The prefix of message notification channel IDs (apps.md "Android notifications"). */
 const val MessageChannelPrefix = "msg2_"
 
+internal fun showsAccountRelogin(acc: Account): Boolean =
+    acc.bridgeId.isNotBlank() || acc.network in EmailNetworks || acc.network == "github" || acc.attention?.fix == "relogin"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountSettingsScreen(
@@ -112,7 +116,15 @@ fun AccountSettingsScreen(
     var labelDraft by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val openNotificationChannel = rememberOpenNotificationChannel()
+    val setupNetwork = setupSourceFromAccountId(accountId)
     val acc = accounts.firstOrNull { it.id == accountId }
+    val nativeStates by SystemSourcesHook.states.collectAsState()
+    val nativeNetwork = (setupNetwork ?: acc?.network)?.takeIf {
+        SystemSourcesHook.sync != null && it in nativeMacNetworks
+    }
+    val nativeState = nativeNetwork?.let { nativeStates[it] ?: "stopped" }
+    val contactsAccess by PhoneContactsHook.access.collectAsState()
+    val contactsSyncing by PhoneContactsHook.syncing.collectAsState()
 
     LaunchedEffect(api, accountId) {
         suspend fun load() {
@@ -138,17 +150,35 @@ fun AccountSettingsScreen(
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text(acc?.let { accountDisplayName(it) } ?: "Account") },
+        TopAppBar(title = { Text(acc?.let { accountDisplayName(it) } ?: setupNetwork?.let(::accountNetworkLabel) ?: "Account") },
             navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (nativeNetwork != null && nativeState != null) {
+                Section("System access")
+                Text(if (nativeState == "stopped") "Sync is off" else systemSourceSummary(nativeState))
+                val busy = systemSourceBusy(nativeState)
+                SystemSourcesHook.sync?.let { sync ->
+                    OutlinedButton(onClick = { sync(nativeNetwork) }, enabled = !busy) {
+                        Text(when (nativeState) { "ready" -> "Sync now"; "stopped" -> "Resume sync"; else -> "Retry" })
+                    }
+                }
+                SystemSourcesHook.stop?.takeUnless { nativeState == "stopped" }?.let { stop ->
+                    TextButton(onClick = { act { stop(nativeNetwork); onBack() } }, enabled = !busy) {
+                        Text("Stop syncing")
+                    }
+                }
+                if (setupNetwork != null) return@Column
+            }
             if (acc == null) {
                 Text(if (accounts.isEmpty()) "Loading…" else "This account is no longer on this device.")
                 return@Column
             }
+            if (acc.network == "macphotos") ApplePhotosAccountSection(api, nativeState)
             val health = accountHealth(acc)
+            AccountHistoryControls(api, acc)
 
             Section("Label")
             val label = labelDraft ?: acc.prefs.label
@@ -203,7 +233,16 @@ fun AccountSettingsScreen(
                 }
             }
 
-            if (acc.kind == "contacts") {
+            if (acc.isPhoneContactsAccount()) {
+                Section("Contacts sync")
+                val status = if (health.level == HealthLevel.Good) acc.stateMessage.ifBlank { health.label } else health.label
+                Text(status, color = if (health.level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                phoneContactsFix(acc, contactsAccess, contactsSyncing)?.let { fix ->
+                    OutlinedButton(onClick = fix.run, enabled = fix.enabled, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text(fix.label)
+                    }
+                }
+            } else if (acc.kind == "contacts") {
                 Section("Contacts sync")
                 Text("Not offered by this version yet; the address book syncs on its own. Your choice is kept for when it is.",
                     style = MaterialTheme.typography.bodySmall)
@@ -255,6 +294,7 @@ fun AccountSettingsScreen(
             }
 
             if (acc.network == "github") {
+                GitHubInboxSyncControls(api, acc.id)
                 // Per-organisation mute for verifiable GitHub team activity.
                 Section("Team activity")
                 GitHubTeamMentionsSection(api, acc.id)
@@ -285,14 +325,18 @@ fun AccountSettingsScreen(
                 }
                 Text("Disconnects and connects again, which also catches up on chats.", style = MaterialTheme.typography.bodySmall)
             }
-            if (acc.bridgeId.isNotBlank() || acc.network in EmailNetworks || acc.network == "github") {
-                OutlinedButton(onClick = { relogin = true }, enabled = net != null, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            if (showsAccountRelogin(acc)) {
+                OutlinedButton(onClick = { relogin = true }, enabled = net?.flows?.isNotEmpty() == true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Text("Log in again")
                 }
                 Text("Signing in to the same account keeps its chats and data.", style = MaterialTheme.typography.bodySmall)
             }
             if (net?.id == acc.network) {
                 NetworkSettingsSection(api, acc.network, onTelegramSetup)
+            }
+            if (acc.network == "imessage") SystemSourcesHook.openMessages?.let { open ->
+                OutlinedButton(onClick = open) { Text("Open Messages") }
             }
             if (acc.canRemove) {
                 Spacer(Modifier.height(16.dp))
@@ -317,7 +361,7 @@ fun AccountSettingsScreen(
             AlertDialog(
                 onDismissRequest = { removeStep = 0 },
                 title = { Text("Remove $name?") },
-                text = { Text("Its chats and messages are deleted from this phone. most does not log out of $network.") },
+                text = { Text("Its chats and messages are deleted from this phone. mux does not log out of $network.") },
                 confirmButton = { TextButton(onClick = { removeStep = 2 }) { Text("Continue") } },
                 dismissButton = { TextButton(onClick = { removeStep = 0 }) { Text("Cancel") } },
             )
@@ -327,17 +371,21 @@ fun AccountSettingsScreen(
                 title = { Text("Remove from this device only") },
                 text = {
                     Text(
-                        "most stops using $name on this phone and deletes its chats here.\n\n" +
+                        "mux stops using $name on this phone and deletes its chats here.\n\n" +
                             "It does NOT log out or unlink: $network keeps this phone in its list of devices or sessions " +
                             "(for example WhatsApp's Linked devices) until you remove it there yourself. " +
                             "Your messages stay on $network and your other devices.\n\n" +
-                            "To use it in most again, add the account again.",
+                            "To use it in mux again, add the account again.",
                     )
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         removeStep = 0
-                        act { api.removeAccount(acc.id); onBack() }
+                        act {
+                            SystemSourcesHook.stop?.invoke(acc.network)
+                            api.removeAccount(acc.id)
+                            onBack()
+                        }
                     }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                 },
                 dismissButton = { TextButton(onClick = { removeStep = 0 }) { Text("Keep it") } },
@@ -365,7 +413,7 @@ private fun NetworkSettingsSection(api: Api, networkId: String, onTelegramSetup:
     Section("Network settings")
     Text("Applies to all ${networkLabel(networkId)} accounts.", style = MaterialTheme.typography.bodySmall)
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    if (saved) Text("Saved. It takes effect the next time most starts.", color = MaterialTheme.colorScheme.primary)
+    if (saved) Text("Saved. It takes effect the next time mux starts.", color = MaterialTheme.colorScheme.primary)
 
     Section("Notifications")
     TextButton(onClick = { openNotificationChannel(MessageChannelPrefix + networkId) }) { Text("Sound and importance…") }
@@ -429,7 +477,7 @@ private fun NetworkSettingsSection(api: Api, networkId: String, onTelegramSetup:
             )
             Section("Sync")
             Text(
-                "To keep traffic close to a person's, most loads the 10 most recent chats at sign-in and up to " +
+                "To keep traffic close to a person's, mux loads the 10 most recent chats at sign-in and up to " +
                     "20 messages of history in each, never sends anything by itself, and never includes Google " +
                     "Chat in broadcasts.",
                 style = MaterialTheme.typography.bodySmall,
@@ -438,7 +486,7 @@ private fun NetworkSettingsSection(api: Api, networkId: String, onTelegramSetup:
         "telegram" -> {
             Section("Connection")
             Text(
-                "most keeps Telegram connected with a small ping about once a minute, waking the phone briefly while " +
+                "mux keeps Telegram connected with a small ping about once a minute, waking the phone briefly while " +
                     "the screen is off, because Telegram closes a connection after about two minutes of silence.",
                 style = MaterialTheme.typography.bodySmall,
             )

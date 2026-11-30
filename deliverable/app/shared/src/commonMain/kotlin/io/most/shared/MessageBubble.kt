@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,7 +75,7 @@ import kotlin.time.ExperimentalTime
 // actions", "Typing and read receipts").
 
 /**
- * How far the message list is swiped left to reveal times and networks (views.md "Message
+ * How far the message list is swiped left to reveal timestamps (views.md "Message
  * bubbles"); it follows the finger and springs back on release, or snaps back with reduced motion.
  */
 class TimeReveal(private val scope: CoroutineScope) {
@@ -104,7 +106,7 @@ fun rememberTimeReveal(): TimeReveal {
     return reveal
 }
 
-/** Swiping left on the list reveals the times and networks (views.md); a horizontal drag only, so vertical scrolling keeps working. */
+/** Swiping left on the list reveals timestamps (views.md); a horizontal drag only, so vertical scrolling keeps working. */
 @Composable
 fun Modifier.swipeToRevealTimes(reveal: TimeReveal): Modifier {
     val maxPx = with(LocalDensity.current) { TimeRevealWidth.toPx() }
@@ -134,54 +136,74 @@ class MessageActions(
     val onMarkUnread: ((Item) -> Unit)? = null,
 )
 
-/**
- * One chat message with its bubble, reactions and swipe-left metadata. A received group message
- * aligns the sender avatar to the heading and keeps the bubble and its reactions in the same column.
- */
+/** One chat message, with its source and receipt positioned around the bubble itself. */
 @Composable
 internal fun MessageRow(
-    api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
+    api: Api, item: Item, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
     /** The album this message starts (views.md "Albums"): drawn as a stack, with all its reactions. */
     album: Album? = null,
     network: String? = null,
     account: String? = null,
-    showSource: Boolean = false,
-    onOpenSource: (() -> Unit)? = null,
+    onSelectSource: (() -> Unit)? = null,
     senderAvatar: SenderAvatar? = null,
-    showGroupAvatar: Boolean = isGroup,
+    directName: String = "",
+    directAvatar: String = "",
     canRevealDeleted: Boolean = false,
+    run: MessageRunPosition = MessageRunPosition.Single,
+    deliveryItem: Item? = null,
+    readers: List<GroupReadPosition> = emptyList(),
 ) {
     val mine = item.fromMe
-    val receivedGroup = isGroup && !mine
-    val useAvatar = isGroup && showGroupAvatar && usesGroupSenderAvatar(item)
-    val source = if (useAvatar) groupSenderNetwork(item, network) else network
-    val statusNetwork = source.orEmpty().takeIf { showSource || useAvatar }.orEmpty()
-    val startsRun = older == null || older.fromMe || older.kind == "email" ||
-        older.senderIdentityId != item.senderIdentityId || (useAvatar && older.conversationId != item.conversationId)
+    val source = groupSenderNetwork(item, network)
+    val name = item.senderName.ifBlank { senderAvatar?.name.orEmpty().ifBlank { directName } }.ifBlank { "Unknown sender" }
+    val onSender = actions.onSender
+    val sender = item.senderIdentityId
+    val openProfile = if (sender != null && senderAvatar?.personId?.let { it > 0 } == true && onSender != null) {
+        { onSender(sender) }
+    } else null
     // An album shows the reactions of all its items; toggling one acts on its first item.
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
         .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
-    val body: @Composable () -> Unit = {
-        MessageWithStatus(item, statusNetwork, account, onOpenSource.takeIf { showSource }, reactions = {
-            if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
-        }, reactionOverlap = 8.dp) {
-            MessageBubble(api, shown, actions, album, canRevealDeleted)
+    val hasSourceBadge = if (mine) run.startsRun else run.endsRun
+    RevealRow(reveal, item.ts) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+            if (!mine && isGroup && run.startsRun && item.kind == "message") {
+                val click = if (openProfile != null) Modifier.clickable(onClickLabel = "Open sender profile", onClick = openProfile) else Modifier
+                Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 48.dp, top = 4.dp, bottom = 2.dp).then(click))
+            }
+            MessageWithStatus(
+                item, source.takeIf { mine && hasSourceBadge }.orEmpty(), account, onSelectSource,
+                reactions = { if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions) },
+                reactionOverlap = 8.dp,
+                showDelivery = deliveryItem != null && messageDeliveryLabel(deliveryItem) != DeliveryLabel.Seen,
+                deliveryItem = deliveryItem ?: item,
+                sourceAtTop = mine,
+                readReceipts = { SeenAvatarRow(api, readers) },
+                senderAvatar = {
+                    if (!mine) Box(Modifier.width(40.dp)) {
+                        if (run.endsRun) SenderBadgeAvatar(api, name, senderAvatar?.avatar.orEmpty().ifBlank { directAvatar },
+                            source, account, openProfile, onSelectSource)
+                    }
+                },
+            ) {
+                MessageBubble(api, shown, actions, album, canRevealDeleted)
+            }
         }
     }
-    RevealRow(reveal, item.ts, source, account, showNetworkIcon = statusNetwork.isBlank()) {
-        if (useAvatar) {
-            GroupSenderRow(api, item, senderAvatar, startsRun, actions.onSender, body)
-        } else {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                if (receivedGroup && startsRun && item.senderName.isNotBlank()) {
-                    val sender = item.senderIdentityId
-                    val openSender = actions.onSender
-                    Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp)
-                            .then(if (sender != null && openSender != null) Modifier.clickable { openSender(sender) } else Modifier))
-                }
-                body()
-            }
+}
+
+@Composable
+private fun SenderBadgeAvatar(
+    api: Api, name: String, avatar: String, network: String, account: String?,
+    onOpenProfile: (() -> Unit)?, onSelectSource: (() -> Unit)?,
+) {
+    Box(Modifier.size(32.dp)) {
+        val click = if (onOpenProfile != null) Modifier.clickable(onClickLabel = "Open sender profile", onClick = onOpenProfile) else Modifier
+        Box(click) { Avatar(name, "", avatar, api, size = 32) }
+        Box(Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 1.dp)) {
+            MessageSourceIcon(network, account, onSelectSource, badge = true)
         }
     }
 }
@@ -288,7 +310,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     if (info) MessageInfoDialog(item, onDismiss = { info = false }, extra = { LanguageInfoLines(api, item) })
     if (raw) RawDataDialog(item) { raw = false }
     if (reactionPicker) {
-        EmojiPickerDialog(allowed = actions.features.allowedReactions, keepOpen = false,
+        EmojiPickerDialog(api = api, allowed = actions.features.allowedReactions, keepOpen = false,
             onPick = { actions.onReact(item, it) }, onDismiss = { reactionPicker = false })
     }
 }
@@ -506,8 +528,17 @@ fun TypingLine(names: List<String>, isGroup: Boolean) {
 fun TypingSender(api: Api, conversationId: Long, draft: String, enabled: Boolean) {
     val lastSent = remember(conversationId) { mutableLongStateOf(0L) }
     var active by remember(conversationId) { mutableStateOf(false) }
+    var previousDraft by remember(conversationId) { mutableStateOf(draft) }
     LaunchedEffect(conversationId, draft, enabled) {
-        if (!enabled || draft.isBlank()) {
+        val draftChanged = previousDraft != draft
+        previousDraft = draft
+        if (!enabled) {
+            active = false
+            lastSent.longValue = 0L
+            return@LaunchedEffect
+        }
+        if (!draftChanged) return@LaunchedEffect
+        if (draft.isBlank()) {
             if (active) {
                 active = false
                 lastSent.longValue = 0L

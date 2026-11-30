@@ -95,8 +95,8 @@ func (c *Core) outlookNetworkInfo() *NetworkInfo {
 	}
 }
 
-const outlookInstructions = `Outlook needs a Microsoft Entra app registration of your own; most never creates one. Once, on entra.microsoft.com:
-1. App registrations → New registration, name "most".
+const outlookInstructions = `Outlook needs a Microsoft Entra app registration of your own; mux never creates one. Once, on entra.microsoft.com:
+1. App registrations → New registration, name "mux".
 2. Supported account types: any organizational directory and personal Microsoft accounts.
 3. Redirect URI: Public client/native, ` + outlook.RedirectURI + `
 4. API permissions → Microsoft Graph → Delegated: IMAP.AccessAsUser.All, SMTP.Send, offline_access.
@@ -153,7 +153,7 @@ func (l *outlookLogin) SubmitUserInput(_ context.Context, input map[string]strin
 	}
 	return &bridgev2.LoginStep{
 		Type: bridgev2.LoginStepTypeCookies, StepID: "most.outlook.signin",
-		Instructions: "Sign in on Microsoft's page and accept access for your most app. most reads only the sign-in code Microsoft returns.",
+		Instructions: "Sign in on Microsoft's page and accept access for your mux app. mux reads only the sign-in code Microsoft returns.",
 		CookiesParams: &bridgev2.LoginCookiesParams{
 			URL:       outlook.AuthorizeURL(outlookLoginBase(), id, l.address, l.pkce),
 			Fields:    []bridgev2.LoginCookieField{special("code", true), special("state", false), special("error", false), special("error_description", false)},
@@ -174,7 +174,7 @@ func (l *outlookLogin) SubmitCookies(ctx context.Context, input map[string]strin
 		return l.inputStep(fmt.Sprintf("Microsoft did not sign you in (%s). %s", e, desc)), nil
 	}
 	if l.pkce.State == "" || input["state"] != l.pkce.State {
-		return l.inputStep("The sign-in did not come back from the page most opened. Try again."), nil
+		return l.inputStep("The sign-in did not come back from the page mux opened. Try again."), nil
 	}
 	tok, err := outlook.Redeem(ctx, outlookLoginBase(), l.clientID, input["code"], l.pkce.Verifier)
 	l.pkce = outlook.PKCE{} // a code is redeemed once

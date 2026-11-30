@@ -96,17 +96,28 @@ var IncomingMailCapabilities = Capabilities{
 // SteamCapabilities describes the Android Steam Friends source.
 var SteamCapabilities = Capabilities{
 	Broadcasts:          No("Steam supports individual text replies only"),
-	Requests:            No("Steam Friends direct messages do not expose pending requests here"),
+	Requests:            Yes("incoming friend requests from the Android Friends roster"),
 	Wake:                No("the Android Steam session reconnects itself"),
-	Directory:           No("friends appear when they have a conversation"),
+	Directory:           Yes("Steam delivers confirmed Friends and persona names through the logged-in session"),
 	LiveLocationReceive: No("Steam Friends text has no live location"),
 	LiveLocationSend:    No("Steam Friends text has no live location"),
 	StartByEmail:        No("Steam Friends uses Steam account IDs"),
 }
 
+var MacMessagesCapabilities = Capabilities{
+	Broadcasts:          No("iMessage reads history from Messages"),
+	Requests:            No("the Messages store supplies local history"),
+	Wake:                No("the Mac host checks the local store"),
+	Directory:           No("local chats supply their own participants"),
+	LiveLocationReceive: No("the Mac source imports plain message content"),
+	LiveLocationSend:    No("sending stays in Messages"),
+	StartByEmail:        No("starting conversations stays in Messages"),
+}
+
 // Source capabilities are declared separately from bridge registration and connector hooks.
 var sourceCapabilities = map[string]Capabilities{
-	"steam": SteamCapabilities,
+	"steam":    SteamCapabilities,
+	"imessage": MacMessagesCapabilities,
 	"androidsms": {
 		Broadcasts:          No("Phone SMS reads device history; send from the default SMS app"),
 		Requests:            No("the Android SMS provider holds sent and received messages"),
@@ -139,7 +150,7 @@ var declared = map[string]Capabilities{
 		Requests:            Yes(`"Not in contacts" chats (requests.md)`),
 		Wake:                Yes("wakeWhatsApp"),
 		Directory:           Yes("the address book WhatsApp synced, search, phone lookup"),
-		LiveLocationReceive: No("the connector bridges only the start; most follows later positions only if WhatsApp sends them to linked devices [unverified]"),
+		LiveLocationReceive: No("the connector bridges only the start; mux follows later positions only if WhatsApp sends them to linked devices [unverified]"),
 		LiveLocationSend:    No("how WhatsApp delivers updates is [unverified]; a one-time location is sent instead"),
 		StartByEmail:        No(noEmailPhone),
 	},
@@ -148,7 +159,7 @@ var declared = map[string]Capabilities{
 		Requests:            Yes(`"Not in contacts" chats (requests.md)`),
 		Wake:                Yes(`wakeTelegram (chat-networks.md "Telegram keepalive")`),
 		Directory:           Yes("contacts, search, phone and username lookup"),
-		LiveLocationReceive: Yes("most reads the live location edits the connector drops, from the login's gotd updates"),
+		LiveLocationReceive: Yes("mux reads the live location edits the connector drops, from the login's gotd updates"),
 		LiveLocationSend:    Yes("telegramLive: inputMediaGeoLive, then editMessage updates and stopped"),
 		StartByEmail:        No(noEmailID),
 	},
@@ -190,7 +201,7 @@ var declared = map[string]Capabilities{
 	},
 	"linkedin": {
 		Broadcasts:          Yes("throttled"),
-		Requests:            Yes("message requests, accepted by most's own call"),
+		Requests:            Yes("message requests, accepted by mux's own call"),
 		Wake:                No(ownKeepalive),
 		Directory:           Yes("typeahead search while typing, the Connections.csv export"),
 		LiveLocationReceive: No(noLiveNetwork),
@@ -253,12 +264,12 @@ var declared = map[string]Capabilities{
 	},
 	"matrix": {
 		Broadcasts:          Yes("throttled"),
-		Requests:            No("invites stay on the server; most neither accepts nor declines them (matrix.md)"),
+		Requests:            No("invites stay on the server; mux neither accepts nor declines them (matrix.md)"),
 		Wake:                Yes(`wakeMatrix (matrix.md "Sync and battery")`),
-		Directory:           No("most never queries an identity server (matrix.md)"),
-		LiveLocationReceive: Yes("MSC3489 beacon_info and beacons, stable and unstable names, in most's Matrix connector"),
+		Directory:           No("mux never queries an identity server (matrix.md)"),
+		LiveLocationReceive: Yes("MSC3489 beacon_info and beacons, stable and unstable names, in mux's Matrix connector"),
 		LiveLocationSend:    Yes("matrixLive: a beacon_info state event, beacons, and beacon_info with live false"),
-		StartByEmail:        No("Matrix IDs, not emails; most never queries an identity server (matrix.md)"),
+		StartByEmail:        No("Matrix IDs, not emails; mux never queries an identity server (matrix.md)"),
 	},
 	"irc": {
 		Broadcasts:          No("IRC chats never get broadcasts"),

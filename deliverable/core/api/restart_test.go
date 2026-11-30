@@ -269,9 +269,12 @@ func TestSendLaterAcrossRestart(t *testing.T) {
 	interrupted := add("interrupted", at(5*time.Minute))
 	late := add("late", at(time.Hour))
 	failing := add("fail for good", at(15*time.Minute))
-	retrying := add("fail for now", at(80*time.Minute))
+	// The UI supplies exact milliseconds after choosing its optional delay.
+	retryDue := at(82*time.Minute + 37*time.Second + 123*time.Millisecond)
+	futureDue := at(20*time.Hour + 3*time.Minute + 29*time.Millisecond)
+	retrying := add("fail for now", retryDue)
 	onTime := add("on time", at(89*time.Minute))
-	future := add("tomorrow", at(20*time.Hour))
+	future := add("tomorrow", futureDue)
 	// The core stops in the middle of sending the first one.
 	clock.Advance(5 * time.Minute)
 	if claimed, err := c1.Store.ClaimDueScheduled(ctx, clock.Now().UnixMilli(), true); err != nil || len(claimed) != 1 || claimed[0].ID != interrupted {
@@ -299,7 +302,13 @@ func TestSendLaterAcrossRestart(t *testing.T) {
 			t.Errorf("%q = %s (%s), want %s", m.Text, m.Status, m.Error, want)
 		}
 	}
-	if m := status(c2.Core, interrupted); !strings.Contains(m.Error, "stopped while sending") {
+	for id, want := range map[int64]int64{retrying: retryDue, future: futureDue} {
+		if m := status(c2.Core, id); m.DueTS != want || m.ConversationID != conv {
+			t.Errorf("restored schedule %+v, want time %d and conversation %d", m, want, conv)
+		}
+	}
+	const interruptedWarning = "mux stopped while sending; check the conversation before sending it again"
+	if m := status(c2.Core, interrupted); m.Error != interruptedWarning {
 		t.Errorf("interrupted error = %q", m.Error)
 	}
 	if sends.count("interrupted") != 0 {
@@ -309,6 +318,11 @@ func TestSendLaterAcrossRestart(t *testing.T) {
 		if n := sends.count(text); n != 1 {
 			t.Errorf("%q sent %d times, want 1", text, n)
 		}
+	}
+	// An interruption recorded by an older app uses the current label when it is displayed.
+	oldWarning := "most stopped while sending; check the conversation before sending it again"
+	if err := c2.Store.FinishScheduled(c2.ctx, interrupted, "failed", oldWarning, nil); err != nil {
+		t.Fatal(err)
 	}
 	c2.Shutdown()
 
@@ -323,6 +337,14 @@ func TestSendLaterAcrossRestart(t *testing.T) {
 		if m := status(c3.Core, id); m.Status != want {
 			t.Errorf("after the second start %q = %s, want %s", m.Text, m.Status, want)
 		}
+	}
+	for id, want := range map[int64]int64{retrying: retryDue, future: futureDue} {
+		if m := status(c3.Core, id); m.DueTS != want || m.ConversationID != conv {
+			t.Errorf("retried schedule %+v, want time %d and conversation %d", m, want, conv)
+		}
+	}
+	if m := status(c3.Core, interrupted); m.Error != interruptedWarning {
+		t.Errorf("stored interruption error = %q", m.Error)
 	}
 	for text, want := range map[string]int{"interrupted": 0, "late": 1, "fail for good": 1, "fail for now": 2, "on time": 1, "tomorrow": 1} {
 		if n := sends.count(text); n != want {

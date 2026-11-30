@@ -225,6 +225,11 @@ func (e *Engine) reanchorPins(ctx context.Context, off, from []Ref) error {
 
 // Rename names a person; an empty name returns to the automatic name.
 func (e *Engine) Rename(ctx context.Context, personID int64, name string) (*Change, error) {
+	return e.SetPersonName(ctx, personID, name, 0)
+}
+
+// SetPersonName chooses a linked identity's name, a custom name, or the automatic name.
+func (e *Engine) SetPersonName(ctx context.Context, personID int64, name string, identityID int64) (*Change, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	ids, err := e.personIdentityIDs(ctx, personID)
@@ -238,7 +243,27 @@ func (e *Engine) Rename(ctx context.Context, personID int64, name string) (*Chan
 	if err != nil {
 		return nil, err
 	}
-	if err = e.appendOp(ctx, OpRename, OpArgs{Identities: refs, Name: strings.TrimSpace(name)}); err != nil {
+	args := OpArgs{Identities: refs, Name: strings.TrimSpace(name)}
+	if identityID != 0 {
+		if args.Name != "" {
+			return nil, fmt.Errorf("choose a linked identity or enter a custom name")
+		}
+		var source Ref
+		var displayName string
+		err = e.s.DB.QueryRowContext(ctx, `
+			SELECT i.network, i.native_id, i.display_name
+			FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
+			WHERE pi.person_id = ? AND i.id = ?`, personID, identityID).
+			Scan(&source.Network, &source.NativeID, &displayName)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if strings.TrimSpace(displayName) == "" {
+			return nil, errors.New("this contact name is no longer available")
+		}
+		args.NameSource = &source
+	}
+	if err = e.appendOp(ctx, OpRename, args); err != nil {
 		return nil, err
 	}
 	return e.recomputeLocked(ctx)

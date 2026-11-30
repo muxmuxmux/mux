@@ -57,7 +57,7 @@ object AndroidCore : CoreClient {
                 put("cache_dir", app.cacheDir.resolve("most").absolutePath)
                 put("log_level", "info")
                 put("manage_closed_logs", true)
-                put("device_name", "most (" + (Build.MODEL ?: "Android") + ")")
+                put("device_name", "mux (" + (Build.MODEL ?: "Android") + ")")
                 // Phone numbers without a country code are read in the device's region (people.md).
                 java.util.Locale.getDefault().country.takeIf { it.length == 2 }?.let { put("default_region", it) }
                 // The secret store's data key, unwrapped with the Keystore key; in memory only.
@@ -67,7 +67,7 @@ object AndroidCore : CoreClient {
             val res = MostJson.parseToJsonElement(MostNative.nativeInit(config.toString().encodeToByteArray()).decodeToString()).jsonObject
             if (res["ok"] != JsonPrimitive(true)) {
                 Log.e(TAG, "Core failed to start: $res")
-                throw IllegalStateException("most core failed to start: " + (res["error"] ?: "unknown error"))
+                throw IllegalStateException("mux core failed to start: " + (res["error"] ?: "unknown error"))
             }
             steam = steamRuntime
             started = true

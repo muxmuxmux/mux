@@ -33,6 +33,7 @@ import (
 type Sink interface {
 	ItemAdded(ctx context.Context, it *store.Item, notify bool)
 	ItemChanged(ctx context.Context, conversationID int64, nativeID string)
+	GroupSeenChanged(ctx context.Context, conversationID int64)
 	ConversationChanged(ctx context.Context, conversationID int64)
 	BridgeState(ctx context.Context, bridgeID string, state *status.BridgeState)
 	// Typing reports someone typing in a conversation; it is never stored.
@@ -53,6 +54,7 @@ type NopSink struct{}
 
 func (NopSink) ItemAdded(context.Context, *store.Item, bool)             {}
 func (NopSink) ItemChanged(context.Context, int64, string)               {}
+func (NopSink) GroupSeenChanged(context.Context, int64)                  {}
 func (NopSink) ConversationChanged(context.Context, int64)               {}
 func (NopSink) BridgeState(context.Context, string, *status.BridgeState) {}
 func (NopSink) Typing(context.Context, Typing)                           {}
@@ -75,6 +77,8 @@ type Connector struct {
 	// RequestChanged, when set, is told when a conversation becomes or stops being a pending message
 	// request (requests.md). ConversationChanged follows as usual.
 	RequestChanged func(ctx context.Context, conversationID int64, request bool)
+	// PostConfirmed is notified after the first provider confirmation of a locally queued post.
+	PostConfirmed func(conversationID int64, nativeID string)
 	// InvitesAsRequests makes a room the user is only invited to a pending request until the user
 	// joins it, such as a Google Chat space invitation (requests.md). AnswerInviteEvent answers it.
 	InvitesAsRequests bool
@@ -191,13 +195,16 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 			ctx = store.WithMessageDeletion(ctx, c.BridgeID, true, false, c.deletionMediaExists)
 		}
 	}
-	convID, err := c.Store.SetItemSendStatus(ctx, string(evt.SourceEventID), statusText, errText)
+	convID, post, err := c.Store.SetItemSendStatusWithPost(ctx, string(evt.SourceEventID), statusText, errText)
 	if err != nil {
 		c.Log.Err(err).Msg("Failed to save message status")
 		return
 	}
 	if convID != 0 {
 		c.Sink.ItemChanged(ctx, convID, string(evt.SourceEventID))
+		if post && c.PostConfirmed != nil {
+			c.PostConfirmed(convID, string(evt.SourceEventID))
+		}
 	}
 }
 
@@ -294,7 +301,8 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 	if convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
 		oldestTS, _ = c.Store.OldestItemTS(ctx, convID)
 	}
-	unread := req.MarkReadBy == ""
+	quietHistory, _ := ctx.Value(olderHistoryKey{}).(bool)
+	unread := req.MarkReadBy == "" && !quietHistory
 	for i, evt := range req.Events {
 		if evt.ID == "" {
 			evt.ID = RandomEventID()
@@ -308,11 +316,11 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 		recent := time.Since(time.UnixMilli(evt.Timestamp)) < notifyWindow
 		notify := unread && isNew && recent
 		bumpUnread := unread && isNew && (req.Forward || recent)
-		if _, err := c.saveEvent(ctx, evt, notify, bumpUnread); err != nil {
+		if _, err := c.saveEvent(ctx, evt, notify, bumpUnread, false); err != nil {
 			return nil, err
 		}
 	}
-	if !c.isStoryRoom(roomID) && req.MarkReadBy != "" {
+	if !quietHistory && !c.isStoryRoom(roomID) && req.MarkReadBy != "" {
 		if convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
 			_ = c.Store.MarkConversationRead(ctx, convID)
 			c.Sink.ConversationChanged(ctx, convID)
@@ -434,7 +442,7 @@ func (c *Connector) ensureIdentity(ctx context.Context, userID networkid.UserID)
 }
 
 // saveEvent stores one timeline event as an item. It reports whether the item is new.
-func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bumpUnread bool) (bool, error) {
+func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bumpUnread, freshReaction bool) (bool, error) {
 	raw, err := json.Marshal(&evt.Content)
 	if err != nil {
 		return false, fmt.Errorf("marshal content: %w", err)
@@ -470,12 +478,30 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 	if hash := blobHash(mapped.MediaURL); hash != "" {
 		it.BlobRef = hash
 	}
-	inserted, err := c.Store.InsertItem(ctx, it, bumpUnread && mapped.RelationType == "")
+	var inserted bool
+	var reactionLine string
+	if quietHistory, _ := ctx.Value(olderHistoryKey{}).(bool); quietHistory {
+		inserted, err = c.Store.InsertHistoricalItem(ctx, it)
+	} else if freshReaction && mapped.RelationType == "reaction" {
+		inserted, reactionLine, err = c.Store.InsertLiveReaction(ctx, it)
+	} else {
+		inserted, err = c.Store.InsertItem(ctx, it, bumpUnread && mapped.RelationType == "")
+	}
 	if err != nil || !inserted {
 		return false, err
 	}
 	if mapped.RelationType != "" {
 		c.Sink.ItemChanged(ctx, convID, mapped.RelatesTo)
+		if reactionLine != "" {
+			if full, err := c.Store.GetItem(ctx, it.ID); err == nil && full != nil {
+				it = full
+			}
+			// The alert carries the actor and item kind only. It never carries the target's
+			// message content or attachments.
+			notice := *it
+			notice.Summary, notice.Payload, notice.BlobRef = reactionLine, json.RawMessage("{}"), ""
+			c.announce(ctx, &notice, notify)
+		}
 		return true, nil
 	}
 	if it.Redacted {

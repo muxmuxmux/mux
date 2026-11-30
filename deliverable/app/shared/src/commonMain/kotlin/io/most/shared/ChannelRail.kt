@@ -107,10 +107,11 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     /** The Photos browser takes the hub's content area while the rail remains available. */
     val photos: Boolean get() = key == PhotosChannel.key
     val calendar: Boolean get() = key == CalendarChannel.key
+    val scheduled: Boolean get() = key == ScheduledChannel.key
 
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (photos || calendar) f
+        if (photos || calendar || scheduled) f
         else if (filter != null) filter.apply(f)
         else if (trackingTypes.isNotEmpty()) f.copy(trackingTypes = trackingTypes, networks = emptyList(), accountIds = emptyList())
         else if (kind != null && group != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
@@ -123,7 +124,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
         else f.copy(networks = listOf(network), accountIds = emptyList())
 
     fun matches(t: Thread): Boolean = when {
-        photos -> false
+        photos || scheduled -> false
         filter != null -> filter.matches(t)
         trackingTypes.isNotEmpty() -> t.trackingType in trackingTypes || t.kind == "marketplace" && MarketplaceType in trackingTypes
         kind != null && group != null -> t.kind == kind
@@ -251,10 +252,13 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
 val PhotosChannel = RailChannel(RailView.Photos.layoutKey, RailView.Photos.label, network = "")
 val CalendarChannel = RailChannel(RailView.Calendar.layoutKey, RailView.Calendar.label, network = "")
 
+val ScheduledChannel = RailChannel(RailView.SendLater.layoutKey, RailView.SendLater.label, network = "")
+
 /** The hub selection for a top entry, where it switches the content in place. */
 fun RailView.channel(): RailChannel? = when (this) {
     RailView.Photos -> PhotosChannel
     RailView.Calendar -> CalendarChannel
+    RailView.SendLater -> ScheduledChannel
     else -> filter?.channel
 }
 
@@ -321,7 +325,10 @@ fun railTag(a: Account): String {
 val RailGap = 8.dp
 
 /** A rail tile's size. */
-private val RailTile = 40.dp
+private val RailTile = 48.dp
+
+/** Artwork inside the full hit targets and selection tiles. */
+internal fun railGlyphSize(small: Boolean = false): Int = if (small) 20 else 25
 
 /** The channel rail's width: a tile with [RailGap] on each side (views.md "Channel rail"). */
 val RailWidth = RailTile + RailGap * 2
@@ -381,6 +388,7 @@ fun ChannelRail(
     onExpanded: (Set<String>) -> Unit = {},
     /** How far the rail is into its labels stage: 0 icons only … 1 names beside every icon. */
     labelFraction: Float = 0f,
+    headerContent: @Composable ColumnScope.() -> Unit = {},
 ) = CompositionLocalProvider(LocalRailLabels provides labelFraction) {
     val editing = edit.editing
     val sections = railSections(railViews(views), channels, labels, layout, editing)
@@ -403,7 +411,7 @@ fun ChannelRail(
         RailEntry(c.label, c.network.ifBlank { null }, selected?.key == c.key, unread(c), color = c.color,
             icon = railChannelIcon(c), tag = c.tag ?: c.labelId?.let { c.label.take(RailTagLength).trimEnd() },
             modifier = modifier, onLongClick = enterEdit, eye = eyeKey?.let(::eye), rotation = wiggle,
-            enabled = !editing, editing = editing, small = member, slot = if (member) RailMemberSlot else RailWidth,
+            enabled = !editing, editing = editing, small = member, slot = if (member) RailGroupSlot else RailWidth,
             dim = editing && (layout.isHidden(c.key) || hiddenByParent), drag = drag) { onPick(c) }
     }
     Column(
@@ -413,6 +421,7 @@ fun ChannelRail(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(RailGap),
     ) {
+        headerContent()
         // The entries and the Edit button scroll; the profile switcher stays in place.
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -462,11 +471,11 @@ fun ChannelRail(
                     }
                 } else {
                     val shown = key in openKeys
-                    RailGroupBox(shown, reduced, mod.padding(top = if (key == networkKeys.first()) 0.dp else RailGroupSpace)) {
+                    RailGroupBox(shown, reduced, mod.padding(vertical = RailGroupSpace)) {
                         RailEntry(g.entry.label, null, selected?.key == g.entry.key, if (g.grouped) unread(g.entry) else 0,
                             icon = railGroupIcon(g.group), tag = g.entry.label, onLongClick = enterEdit,
                             eye = eye(key), rotation = wiggle, header = shown.takeIf { g.grouped }, enabled = g.grouped,
-                            slot = RailTile + RailGap, editing = editing, dim = editing && (groupHidden || !g.grouped),
+                            slot = RailGroupSlot, editing = editing, dim = editing && (groupHidden || !g.grouped),
                             drag = drag, grouping = grouping(g)) {
                             val tap = tapRailGroup(g, expanded, selected, sections.groups, editing)
                             onExpanded(tap.expanded)
@@ -506,7 +515,7 @@ fun ChannelRail(
             // Edit, or Done while editing: a plain icon on the rail's background, without a tile.
             Box(Modifier.fillMaxWidth().height(RailTile).clickable { onEdit(edit.toggle()) }, contentAlignment = Alignment.Center) {
                 Icon(if (editing) Glyphs.Check else MenuGlyphs.Edit, contentDescription = if (editing) "Done" else "Edit rail",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(railGlyphSize().dp))
             }
         }
         RailDivider()
@@ -514,14 +523,15 @@ fun ChannelRail(
     }
 }
 
-/** The extra space above a group's header, on top of the rail's gap (views.md "Channel rail"). */
+/** The extra space above and below a group, in addition to the rail's gap. */
 private val RailGroupSpace = 4.dp
 
 /** A member's tile inside an expanded group: smaller than a header's (views.md "Channel rail"). */
-private val RailMemberTile = 32.dp
+private val RailMemberTile = 40.dp
 
-/** The width a member's tile is centred in: the group's container less the guide line's indent. */
-private val RailMemberSlot = RailTile + RailGap - 6.dp
+/** The shared icon column for a group's header and its members. */
+private val RailGroupInset = RailGap / 2
+private val RailGroupSlot = RailWidth - RailGroupInset * 2
 
 /**
  * A group on the rail (views.md "Channel rail"): while [open], its header and members share a softly
@@ -534,26 +544,25 @@ private fun RailGroupBox(open: Boolean, reduced: Boolean, modifier: Modifier, co
     val shape = RoundedCornerShape(16.dp)
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier.padding(horizontal = RailGap / 2).fillMaxWidth()
+        modifier.padding(horizontal = RailGroupInset).fillMaxWidth()
             .background(colors.primary.copy(alpha = 0.07f * t), shape)
             .border(1.dp, colors.outlineVariant.copy(alpha = t), shape)
-            .padding(vertical = (RailGap / 2) * t),
+            .padding(vertical = RailGap * t),
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content,
     )
 }
 
-/** An expanded group's members: set in slightly, along a thin guide line on the left. */
+/** An expanded group's members share the header's center line, with the guide in the margin. */
 @Composable
 private fun RailGroupMembers(content: @Composable () -> Unit) {
     val line = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     Box(
-        Modifier.padding(top = RailGap / 2).fillMaxWidth()
+        Modifier.padding(top = RailGap).fillMaxWidth()
             .drawBehind {
                 val x = 4.dp.toPx()
                 drawLine(line, Offset(x, 2.dp.toPx()), Offset(x, size.height - 2.dp.toPx()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-            }
-            .padding(start = 6.dp),
+            },
         contentAlignment = Alignment.TopCenter,
     ) { content() }
 }
@@ -563,7 +572,7 @@ private fun RailGroupMembers(content: @Composable () -> Unit) {
 private fun RailAdd(onAddAccount: () -> Unit, onNewLabel: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().height(RailTile).clickable { menu = true }, contentAlignment = Alignment.Center) {
-        Icon(Glyphs.Add, contentDescription = "Add", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Icon(Glyphs.Add, contentDescription = "Add", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(railGlyphSize().dp))
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.PersonAdd), text = { Text("Add account") }, onClick = { menu = false; onAddAccount() })
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("New label") }, onClick = { menu = false; onNewLabel() })
@@ -743,7 +752,7 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
     header: Boolean? = null, small: Boolean = false, slot: Dp = RailWidth, live: Boolean = false,
     editing: Boolean = false, drag: RailDrag? = null, grouping: RailGroupControl? = null, onClick: () -> Unit) {
     val tile = if (small) RailMemberTile else RailTile
-    val glyph = if (small) 18 else 22
+    val glyph = railGlyphSize(small)
     val corner = RoundedCornerShape(if (small) 10.dp else 12.dp)
     // At the labels stage the name fades in beside the tile (views.md "Channel rail").
     val names = if (editing) 1f else railNamesAlpha(LocalRailLabels.current)
@@ -766,7 +775,8 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
                 Box {
                     if (icon == null && color == null && network != null && NetworkLogos.colour) {
                         // The colour icons: the tile itself takes the brand colour, a ring marks the selected one.
-                        NetworkTile(network, tile, corner, markFraction = 0.55f, selected = selected, contentDescription = null)
+                        NetworkTile(network, tile, corner, markFraction = glyph.dp / tile, selected = selected,
+                            contentDescription = null, maxMarkSize = glyph.dp)
                     } else Box(
                         Modifier.size(tile).clip(corner)
                             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),
@@ -852,6 +862,7 @@ fun RailTitle(channel: RailChannel) {
         val view = when {
             channel.photos -> RailView.Photos
             channel.calendar -> RailView.Calendar
+            channel.scheduled -> RailView.SendLater
             else -> channel.filter?.let { f -> RailView.entries.firstOrNull { it.filter == f } }
         }
         if (view != null) Icon(railViewIcon(view), contentDescription = null, modifier = Modifier.size(22.dp))

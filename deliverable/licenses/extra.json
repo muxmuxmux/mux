@@ -93,6 +93,7 @@
     {
       "group": "data",
       "name": "ML Kit models and Gemini Nano",
+      "standard_only": true,
       "version": "Google Play services",
       "license": "ML Kit Terms of Service",
       "url": "https://developers.google.com/ml-kit/terms",
@@ -147,6 +148,7 @@
     {
       "group": "data",
       "name": "Bonjour network mark",
+      "standard_only": true,
       "version": "supplied",
       "license": "Not licensed (trademark of Apple Inc.)",
       "url": "https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff",

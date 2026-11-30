@@ -28,7 +28,14 @@ func loadLogoState(ctx context.Context, s *store.Store) (*logos.State, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &logos.State{Auth: auth, Logos: lg, Settings: set, NowMS: time.Now().UnixMilli()}, nil
+	var recipients map[string]bool
+	if set.Favicon {
+		recipients, err = s.EmailRecipientAddresses(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &logos.State{Auth: auth, Recipients: recipients, Logos: lg, Settings: set, NowMS: time.Now().UnixMilli()}, nil
 }
 
 // emailAddrs are a person's email addresses: the native IDs of email identities and every email
@@ -126,6 +133,14 @@ func (e *Engine) PersonLogos(ctx context.Context, personID int64) (logos.PersonL
 	st.DomainPersons, st.DomainPersonal = e.domainPersons, e.domainPersonal
 	personal := e.personal[personID]
 	e.mu.Unlock()
+	addrs, err := e.personEmailAddresses(ctx, personID)
+	if err != nil {
+		return logos.PersonLogos{}, store.LogoSettings{}, err
+	}
+	return st.ForPerson(addrs, personal), st.Settings, nil
+}
+
+func (e *Engine) personEmailAddresses(ctx context.Context, personID int64) ([]string, error) {
 	rows, err := e.s.DB.QueryContext(ctx, `
 		SELECT i.native_id, '' FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
 			WHERE pi.person_id = ? AND i.native_id LIKE '%@%' AND i.native_id NOT LIKE '%/%'
@@ -133,22 +148,67 @@ func (e *Engine) PersonLogos(ctx context.Context, personID int64) (logos.PersonL
 		SELECT k.value, 'key' FROM most_person_identity pi JOIN most_identity_key k ON k.identity_id = pi.identity_id
 			WHERE pi.person_id = ? AND k.type = 'email'`, personID, personID)
 	if err != nil {
-		return logos.PersonLogos{}, store.LogoSettings{}, err
+		return nil, err
 	}
 	defer rows.Close()
 	var addrs []string
 	for rows.Next() {
 		var v, kind string
 		if err = rows.Scan(&v, &kind); err != nil {
-			return logos.PersonLogos{}, store.LogoSettings{}, err
+			return nil, err
 		}
 		if kind == "key" {
 			v = MatchEmail(v)
 		}
 		addrs = append(addrs, strings.ToLower(v))
 	}
-	if err = rows.Err(); err != nil {
-		return logos.PersonLogos{}, store.LogoSettings{}, err
+	return addrs, rows.Err()
+}
+
+// RecipientWebsiteDomains applies the ordinary person/domain rules to exact visible mail
+// recipients. A chip without a person can use a website icon while the domain has no saved
+// person and only one such recipient in the supplied batch.
+func (e *Engine) RecipientWebsiteDomains(ctx context.Context, recipients map[string]int64) (map[string]string, error) {
+	out := map[string]string{}
+	if len(recipients) == 0 {
+		return out, nil
 	}
-	return st.ForPerson(addrs, personal), st.Settings, nil
+	auth, err := e.s.LoadAuthState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	state := logos.State{Auth: auth, DomainPersons: e.domainPersons, DomainPersonal: e.domainPersonal}
+	personal := e.personal
+	e.mu.Unlock()
+	unknown := map[string]int{}
+	for address, personID := range recipients {
+		if personID == 0 {
+			unknown[logos.OrgDomain(logos.DomainOf(address))]++
+		}
+	}
+	domains := map[int64]string{}
+	for address, personID := range recipients {
+		domain := logos.OrgDomain(logos.DomainOf(address))
+		switch {
+		case domain == "" || personID < 0:
+			continue
+		case personID == 0:
+			if state.DomainPersons[domain] == 0 && unknown[domain] == 1 {
+				out[address] = domain
+			}
+		default:
+			if _, done := domains[personID]; !done {
+				addrs, err := e.personEmailAddresses(ctx, personID)
+				if err != nil {
+					return nil, err
+				}
+				domains[personID] = state.RecipientWebsiteDomain(addrs, personal[personID])
+			}
+			if domains[personID] == domain {
+				out[address] = domain
+			}
+		}
+	}
+	return out, nil
 }

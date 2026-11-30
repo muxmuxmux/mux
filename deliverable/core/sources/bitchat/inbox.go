@@ -20,9 +20,10 @@ const MeshTitle = "Bitchat nearby"
 // Inbox writes what the mesh hears into the store (bitchat.md "What the user sees"): the public
 // mesh chat is one group conversation, each peer's private messages one DM.
 type Inbox struct {
-	AccountID string
-	Store     *store.Store
-	Sink      sources.Sink
+	AccountID     string
+	Store         *store.Store
+	Sink          sources.Sink
+	PostConfirmed func(conversationID int64, nativeID string)
 }
 
 // AccountID is the account of a Bitchat identity.
@@ -180,12 +181,15 @@ func (in *Inbox) Outgoing(ctx context.Context, convID int64, messageID, text str
 
 // SetStatus records a send status reported by the mesh.
 func (in *Inbox) SetStatus(ctx context.Context, messageID, status, errMsg string) error {
-	convID, err := in.Store.SetItemSendStatus(ctx, in.ItemID(messageID), status, errMsg)
+	convID, post, err := in.Store.SetItemSendStatusWithPost(ctx, in.ItemID(messageID), status, errMsg)
 	if err != nil || convID == 0 {
 		return err
 	}
 	if in.Sink != nil {
 		in.Sink.ItemChanged(ctx, convID, in.ItemID(messageID))
+	}
+	if post && in.PostConfirmed != nil {
+		in.PostConfirmed(convID, in.ItemID(messageID))
 	}
 	return nil
 }

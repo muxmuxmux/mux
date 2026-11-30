@@ -359,12 +359,17 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	case "graph.github":
 		// The profile's GitHub block (graph.md "GitHub").
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		secs, err := c.graph.GitHub(ctx, p.PersonID)
+		visible, err := c.profileAllowsAggregateSource(ctx, p.ProfileID, func(a *store.Account) bool { return a.Network == "github" })
+		if err != nil || !visible {
+			return []graph.GitHubSection{}, ok, err
+		}
+		secs, err := c.graph.GitHubProfile(ctx, p.PersonID, p.ProfileID)
 		return secs, ok, err
 
 	case "graph.connections":
@@ -393,6 +398,20 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		return struct{}{}, ok, nil
 
+	case "graph.layout":
+		p, err := parse[struct {
+			Key   string  `json:"key"`
+			Value *string `json:"value"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if p.Value != nil {
+			return nil, ok, c.graph.SaveLayout(ctx, p.Key, *p.Value)
+		}
+		value, err := c.graph.Layout(ctx, p.Key)
+		return value, ok, err
+
 	case "graph.network":
 		p, err := parse[struct {
 			Limit int `json:"limit"` // 0 for everyone with a link, else the most connected
@@ -403,12 +422,19 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if err != nil {
 			return nil, ok, err
 		}
-		r, err := c.graph.NetworkWith(ctx, p.Limit, p.Unlinked)
+		r, err := c.graph.NetworkWithProfile(ctx, p.Limit, p.Unlinked, p.ProfileID)
 		if err != nil || r == nil || r.State != graph.StateOn {
 			return r, ok, err
 		}
 		if p.ProfileID != "" {
 			r, err = c.graphNetworkManual(r, p.ProfileID, p.Limit)
+			if err != nil {
+				return nil, ok, err
+			}
+		}
+		var directoryOwners map[string][]int64
+		if p.Unlinked {
+			r, directoryOwners, err = c.graphUnlinkedDirectory(ctx, c.reads, r, p.ProfileID)
 			if err != nil {
 				return nil, ok, err
 			}
@@ -420,10 +446,33 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		out := *r
 		out.Nodes = make([]graph.NetworkNode, len(r.Nodes))
 		copy(out.Nodes, r.Nodes)
+		if err := c.graphNetworkAccounts(ctx, &out, p.ProfileID); err != nil {
+			return nil, ok, err
+		}
 		if profiles, err := c.Store.ListProfiles(ctx); err == nil {
 			in := map[int64][]string{}
+			imported := map[string][]int64{}
+			for _, node := range out.Nodes {
+				for _, owner := range node.LinkedInImportOwners {
+					imported[owner] = append(imported[owner], node.Person.ID)
+				}
+			}
+			for account, ids := range directoryOwners {
+				imported[account] = append(imported[account], ids...)
+			}
 			for _, pr := range profiles {
 				if _, persons, err := c.Store.ProfileScope(ctx, pr.ID); err == nil {
+					if len(imported) > 0 {
+						if accounts, all, err := c.Store.ProfileAccounts(ctx, pr.ID); err == nil {
+							for owner, ids := range imported {
+								if all || accounts[owner] {
+									for _, id := range ids {
+										persons[id] = true
+									}
+								}
+							}
+						}
+					}
 					for id := range persons {
 						in[id] = append(in[id], pr.ID)
 					}
@@ -809,12 +858,28 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.facts":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		facts, err := c.graph.PersonFacts(ctx, p.PersonID)
+		accounts, all, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		var anchors map[string]bool
+		if !all {
+			identities, err := c.contactDetailIdentities(ctx, p.PersonID, p.ProfileID)
+			if err != nil {
+				return nil, ok, err
+			}
+			anchors = make(map[string]bool, len(identities))
+			for _, identity := range identities {
+				anchors[identity.Network+"/"+identity.NativeID] = true
+			}
+		}
+		facts, err := c.graph.PersonFactsInScope(ctx, p.PersonID, anchors, accounts)
 		return facts, ok, err
 
 	case "graph.photo_home":

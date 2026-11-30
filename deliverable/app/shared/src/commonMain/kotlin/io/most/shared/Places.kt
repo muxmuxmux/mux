@@ -130,17 +130,20 @@ fun LocationSheet(
                     for (o in options) FilterChip(selected = option == o, onClick = { option = o }, label = { Text(o.label) })
                 }
                 if (option == LocationOption.Pick) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search for an address") },
-                            modifier = Modifier.weight(1f))
-                        TextButton(enabled = query.isNotBlank() && !searching, onClick = {
+                    val search: () -> Unit = {
+                        if (query.isNotBlank() && !searching) {
+                            val address = query
                             searching = true
                             scope.launch {
-                                results = services.searchPlaces(query)
+                                results = services.searchPlaces(address)
                                 searching = false
-                                if (results.isEmpty()) onError("No place found for \"$query\"")
+                                if (results.isEmpty()) onError("No place found for \"$address\"")
                             }
-                        }) { Text(if (searching) "…" else "Search") }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SharedSearchField(query, { query = it }, "Search for an address", Modifier.weight(1f), onSubmit = search)
+                        TextButton(enabled = query.isNotBlank() && !searching, onClick = search) { Text(if (searching) "…" else "Search") }
                     }
                     if (results.isNotEmpty()) {
                         LazyColumn(Modifier.heightIn(max = 160.dp)) {
@@ -224,7 +227,7 @@ fun EventPicker(services: DeviceServices, onPicked: (CalEvent) -> Unit, onError:
                 TextButton(onClick = { form = true }) { Text("＋ New event") }
                 val list = events
                 when {
-                    allowed == false -> Text("most has no access to the calendar. Allow it in Android's settings, or make a new event.",
+                    allowed == false -> Text("mux has no access to the calendar. Allow it in Android's settings, or make a new event.",
                         style = MaterialTheme.typography.bodySmall)
                     list == null -> Text("Loading your calendar…", style = MaterialTheme.typography.bodySmall)
                     list.isEmpty() -> Text("No upcoming events in the calendar.", style = MaterialTheme.typography.bodySmall)

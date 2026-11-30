@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 private enum class SuggestionDialog { Settings, Explanation }
 
 @Composable
-internal fun SuggestionActions(state: SuggestionsState, api: Api) {
+internal fun SuggestionActions(state: SuggestionsState, api: Api, onShowDismissed: () -> Unit) {
     var menuOpen by remember(state) { mutableStateOf(false) }
     var dialog by remember(state) { mutableStateOf<SuggestionDialog?>(null) }
     val ready = LocalProfiles.current?.loaded != false && !state.recalculating
@@ -55,6 +55,13 @@ internal fun SuggestionActions(state: SuggestionsState, api: Api) {
                 onClick = {
                     menuOpen = false
                     state.requestRecalculation()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Show dismissed") },
+                onClick = {
+                    menuOpen = false
+                    onShowDismissed()
                 },
             )
             DropdownMenuItem(
@@ -195,7 +202,7 @@ private fun SuggestionExplanation(onClose: () -> Unit) {
                 Text("People", style = MaterialTheme.typography.titleSmall)
                 Text("Standard compares whole name words, ignoring case, accents and punctuation. " +
                     "Stronger evidence, such as full names and contact cards, ranks higher.")
-                Text("Standard can also suggest a match from chat and email profile pictures saved on this device. " +
+                Text("Standard can also suggest a match from profile pictures saved on this device, including directory entries and pictures on the same network. " +
                     "It skips blank, generic-looking, and widely shared pictures. You choose whether to merge.")
                 Text("Stricter needs the same full name, with at least two words in the same order. " +
                     "A matching saved GitHub handle can qualify in either mode.")

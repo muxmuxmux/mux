@@ -2,9 +2,11 @@ package tracking
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"most/core/store"
 	trk "most/core/tracking"
 )
 
@@ -196,4 +198,67 @@ func TestCrossBorderParcelJoinsItsOrder(t *testing.T) {
 	if oc, _ := f.e.Card(ctx, o[0].conv); len(oc.Legs) != 1 || oc.Legs[0].What != "Cainiao" {
 		t.Fatalf("its parcel: %+v", oc.Legs)
 	}
+}
+
+func TestIKEANoticePersistsItsDeliveryWindowOnTheOrder(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	const from = "orders@notice.ikea.com"
+	const subject = "Your IKEA order 804661523"
+	const checkout = "Order number: 804661523\nFor Click & Collect please wait for an email telling you your order is\nready for pickup before visiting the store.\n"
+	const prefix = "Your order details\nOrder number: 804661523\n\nEstimated delivery date:\n"
+	// The stored email text ends before the delivery estimate in the raw MIME.
+	f.stored = checkout
+	f.altPlain = checkout + strings.Repeat("Details of your purchase.\n", 130) +
+		"Truck delivery\n\nEstimated delivery date:\nFriday, December 11, 2026\n10:15-14:30"
+	f.email(f.now, from, "IKEA", subject, "", `<a href="https://orders.example.com/status">Track order</a>`, dmarc("notice.ikea.com"))
+	f.email(f.now.Add(time.Hour), from, "IKEA", "Invoice for your order", "Order number: 804661523\nThank you for your purchase.", "", dmarc("notice.ikea.com"))
+	f.email(f.now.Add(2*time.Hour), from, "IKEA", subject, prefix+"Saturday, December 12, 2026\n11:00-19:00", "",
+		"mx.google.com; dmarc=fail header.from=notice.ikea.com")
+	f.scan()
+	orders := f.orders()
+	if len(orders) != 1 || len(f.all()) != 0 || orders[0].status != trk.StageOrdered {
+		t.Fatalf("wanted one placed order and no parcel: %+v", orders)
+	}
+	if _, err := f.st.DB.Exec(`UPDATE most_tracking_source
+		SET finding=json_set(json_remove(finding,'$.expected_ts','$.expected_end'),'$.status','pickup')
+		WHERE tracking_id=? AND json_extract(finding,'$.expected_ts')>0`, orders[0].id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB.Exec(`UPDATE most_tracking SET status='pickup',
+		card=json_set(json_remove(card,'$.expected_ts','$.expected_end'),'$.status','pickup') WHERE id=?`,
+		orders[0].id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetSourceState(ctx, AccountID, "backfill", "13"); err != nil || !f.e.BackfillDue(ctx) {
+		t.Fatalf("the saved order needs a local re-scan: %v", err)
+	}
+	if _, err := f.e.Backfill(ctx); err != nil || f.e.BackfillDue(ctx) {
+		t.Fatalf("local backfill did not settle: %v", err)
+	}
+	if after := f.orders(); len(after) != 1 || after[0].id != orders[0].id || after[0].status != trk.StageOrdered || len(f.all()) != 0 {
+		t.Fatalf("the saved order should be updated in place: %+v", after)
+	}
+	card, err := f.e.Card(ctx, orders[0].conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 12, 11, 0, 0, 0, 0, toronto)
+	outlook, err := f.st.CalendarDeliveryEstimates(ctx, store.GlobalProfile, day.UnixMilli(),
+		day.AddDate(0, 0, 1).UnixMilli(), f.now, toronto, toronto)
+	if err != nil || len(outlook) != 1 {
+		t.Fatalf("stored order should produce one estimate: %+v, %v", outlook, err)
+	}
+	entry := outlook[0]
+	if entry.ConversationID != orders[0].conv || entry.AllDay || entry.Start != day.Add(10*time.Hour+15*time.Minute).UnixMilli() ||
+		entry.End != day.Add(14*time.Hour+30*time.Minute).UnixMilli() || entry.Source == nil || entry.Source.ItemID <= 0 {
+		t.Fatalf("Calendar lost explicit IKEA source times or provenance: %+v", entry)
+	}
+	for _, row := range card.Rows {
+		if row.Label == "Expected delivery" && row.Value == "Fri 11 Dec · 10:15–14:30" {
+			return
+		}
+	}
+	t.Fatalf("trusted delivery window missing after scan: %+v", card.Rows)
 }

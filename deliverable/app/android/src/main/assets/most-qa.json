@@ -1,11 +1,591 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-github-team-mute",
+  "buildId": "android-20261130-whatsapp-notices-and-backup-cleanup",
   "items": [
     {
-      "id": "github-team-only-mute",
-      "description": "Team-only GitHub activity stays visible and muted until you’re personally involved.",
+      "id": "chat-member-mention-picker",
+      "description": "Mention group members with the @ picker",
+      "destination": "inbox"
+    },
+    {
+      "id": "graph-github-discussion-people",
+      "description": "Include GitHub issue and pull request participants in Graph",
+      "destination": "graph"
+    },
+    {
+      "id": "calendar-grid-draft",
+      "description": "Draft and resize Calendar events directly on the time grid",
+      "destination": "calendar"
+    },
+    {
+      "id": "graph-advanced-link-strength",
+      "description": "Adjust Graph spacing and link weighting with Advanced controls",
+      "destination": "graph"
+    },
+    {
+      "id": "contact-typed-field-actions",
+      "description": "Group equivalent contact details and act on the exact value",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-settings-exchange-folders",
+      "description": "Set separate folders for Mux settings import and export",
       "destination": "accounts"
+    },
+    {
+      "id": "contact-about-field-sources",
+      "description": "Show where contact details came from and keep local corrections",
+      "destination": "inbox"
+    },
+    {
+      "id": "contact-profile-no-duplicate-cards",
+      "description": "Give connections, places and photos one section each on profiles",
+      "destination": "inbox"
+    },
+    {
+      "id": "live-search-photo-previews",
+      "description": "Show provider photos in live people search results",
+      "destination": "inbox"
+    },
+    {
+      "id": "rail-scroll-reset-and-search-clear",
+      "description": "Reset scroll when switching accounts and clear text without closing Search",
+      "destination": "inbox"
+    },
+    {
+      "id": "automatic-photo-after-merge",
+      "description": "Refresh the automatic profile photo after contacts merge",
+      "destination": "inbox"
+    },
+    {
+      "id": "google-chat-linkedin-provider-avatars",
+      "description": "Show Google Chat and LinkedIn profile photos when available",
+      "destination": "inbox"
+    },
+    {
+      "id": "graph-directory-only-contacts",
+      "description": "Include directory contacts without chats in account-filtered Graph",
+      "destination": "graph"
+    },
+    {
+      "id": "landscape-conversation-pane",
+      "description": "Keep the sidebar and inbox beside conversations in landscape",
+      "destination": "inbox"
+    },
+    {
+      "id": "graph-account-shortcuts-collapse",
+      "description": "Collapse Graph account shortcuts while keeping the active filter visible",
+      "destination": "graph"
+    },
+    {
+      "id": "steam-first-message-full-timeline",
+      "description": "Start Steam chats and open full merged timelines from filtered search",
+      "destination": "graph"
+    },
+    {
+      "id": "phone-contacts-retry-sync",
+      "description": "Show phone contact sync errors and retry from account settings",
+      "destination": "accounts"
+    },
+    {
+      "id": "steam-friend-avatars",
+      "description": "Show Steam friends’ custom profile photos",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-account-shortcuts",
+      "description": "Filter Graph by individual account shortcuts ordered by contact count",
+      "destination": "graph"
+    },
+    {
+      "id": "scoped-hub-contact-search",
+      "description": "Show saved contacts from the selected account before you type",
+      "destination": "inbox"
+    },
+    {
+      "id": "pull-search-focus",
+      "description": "Focus Search and open the keyboard when you pull down in Inbox",
+      "destination": "inbox"
+    },
+    {
+      "id": "graph-unlinked-and-linkedin",
+      "description": "Show imported LinkedIn connections in Graph without requiring chat history",
+      "destination": "graph"
+    },
+    {
+      "id": "steam-incoming-friend-requests",
+      "description": "Show incoming Steam friend requests with a shortcut to Steam",
+      "destination": "inbox"
+    },
+    {
+      "id": "steam-friends-graph",
+      "description": "Show Steam friends in Graph even without a chat",
+      "destination": "graph"
+    },
+    {
+      "id": "direct-contact-link-save",
+      "description": "Save contact links in one tap",
+      "destination": "inbox"
+    },
+    {
+      "id": "add-account-unconfigured-first",
+      "description": "List unconfigured networks first in Add account",
+      "destination": "accounts"
+    },
+    {
+      "id": "steam-network-mark",
+      "description": "Use the round Steam logo in Add account",
+      "destination": "accounts"
+    },
+    {
+      "id": "smaller-launcher-mark",
+      "description": "Center a smaller Mux launcher mark",
+      "destination": "qa"
+    },
+    {
+      "id": "steam-friends-accounts",
+      "description": "Sign in to Steam with a Steam Guard QR code",
+      "destination": "accounts"
+    },
+    {
+      "id": "mux-brand",
+      "description": "Adopt the Mux name, launcher icon and wordmark",
+      "destination": "qa"
+    },
+    {
+      "id": "message-network-receipts",
+      "description": "Group multi-send receipts by status and show their network icons",
+      "destination": "qa"
+    },
+    {
+      "id": "github-contributor-avatars",
+      "description": "Show participant avatars on GitHub threads",
+      "destination": "qa"
+    },
+    {
+      "id": "scheduled-backups-weekly",
+      "description": "Run automatic backups weekly",
+      "destination": "qa"
+    },
+    {
+      "id": "scheduled-inline",
+      "description": "Show scheduled messages in Inbox’s Send later view",
+      "destination": "qa"
+    },
+    {
+      "id": "progressive-map",
+      "description": "Show people on Map while remaining data loads",
+      "destination": "qa"
+    },
+    {
+      "id": "scoped-email-sender-logo",
+      "description": "Show verified email sender logos in account-filtered inboxes",
+      "destination": "qa"
+    },
+    {
+      "id": "thread-profiles",
+      "description": "Open participant profiles or event details from conversation headers",
+      "destination": "qa"
+    },
+    {
+      "id": "mux-network-labels",
+      "description": "Use Mux branding in network labels and send errors",
+      "destination": "qa"
+    },
+    {
+      "id": "settled-graph-and-map-controls",
+      "description": "Preserve Graph and Map views and show your location on Map",
+      "destination": "qa"
+    },
+    {
+      "id": "merged-suggested-replies",
+      "description": "Suggest familiar replies across a person’s merged chat",
+      "destination": "qa"
+    },
+    {
+      "id": "import-settings",
+      "description": "Group data import options in Settings",
+      "destination": "qa"
+    },
+    {
+      "id": "search-settings-accounts",
+      "description": "Find settings pages and accounts from Inbox Search",
+      "destination": "qa"
+    },
+    {
+      "id": "scheduled-conversation-jump",
+      "description": "Jump from Send later to the exact scheduled or sent message",
+      "destination": "qa"
+    },
+    {
+      "id": "matrix-reddit-history-settings",
+      "description": "Fetch older Matrix and Reddit chats on demand or weekly",
+      "destination": "qa"
+    },
+    {
+      "id": "github-inbox-sync-cadence",
+      "description": "Set GitHub’s inbox sync frequency or sync on demand",
+      "destination": "qa"
+    },
+    {
+      "id": "graph-layout-across-restarts",
+      "description": "Restore the Graph layout after an app restart",
+      "destination": "qa"
+    },
+    {
+      "id": "graph-layout-save-on-exit",
+      "description": "Save visible Graph positions when you leave",
+      "destination": "qa"
+    },
+    {
+      "id": "account-export-folders",
+      "description": "Import completed LinkedIn and Messenger exports from selected folders",
+      "destination": "qa"
+    },
+    {
+      "id": "instagram-archive-folder-feedback",
+      "description": "Import Instagram followers and following and report folder scan results",
+      "destination": "qa"
+    },
+    {
+      "id": "contact-name-picker",
+      "description": "Choose an automatic, provider or custom contact name",
+      "destination": "qa"
+    },
+    {
+      "id": "dismissed-suggestions-card-selection",
+      "description": "Reopen dismissed merge suggestions and select candidates in larger groups",
+      "destination": "qa"
+    },
+    {
+      "id": "graph-layout-resume-on-reopen",
+      "description": "Resume unfinished Graph layout when you reopen it",
+      "destination": "qa"
+    },
+    {
+      "id": "account-settings-and-imports",
+      "description": "Group imports under their accounts and shared defaults under Global settings",
+      "destination": "qa"
+    },
+    {
+      "id": "guided-account-export-browser",
+      "description": "Guide export setup for LinkedIn, Facebook and Instagram",
+      "destination": "qa"
+    },
+    {
+      "id": "facebook-export-browser-render",
+      "description": "Show Facebook export setup with browser and retry options",
+      "destination": "qa"
+    },
+    {
+      "id": "meta-export-review",
+      "description": "Review the Meta account and choose full or monthly archive imports",
+      "destination": "qa"
+    },
+    {
+      "id": "linkedin-ready-export",
+      "description": "Import an existing LinkedIn export as soon as it is ready",
+      "destination": "qa"
+    },
+    {
+      "id": "account-export-attention",
+      "description": "Open import issues in the owning account’s setup",
+      "destination": "qa"
+    },
+    {
+      "id": "compare-people-scope",
+      "description": "Compare people’s links, groups, details and places within the active profile",
+      "destination": "graph"
+    },
+    {
+      "id": "avatar-all-networks",
+      "description": "Suggest merges from matching profile photos across contact sources",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-guest-destination",
+      "description": "Choose each Calendar guest’s email address or chat account",
+      "destination": "calendar"
+    },
+    {
+      "id": "compare-photos-and-avatars",
+      "description": "Find Google Photos contacts and see their avatars in Compare",
+      "destination": "graph"
+    },
+    {
+      "id": "shared-search-selection",
+      "description": "Keep selected contacts visible as picker results change",
+      "destination": "qa"
+    },
+    {
+      "id": "compare-shared-photos-map",
+      "description": "Show shared groups, direct connections and photo locations in Compare",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-default-physics",
+      "description": "Tune the automatic Graph layout for clearer spacing and connections",
+      "destination": "graph"
+    },
+    {
+      "id": "separate-mux-import-export",
+      "description": "Give Mux import and export separate settings screens",
+      "destination": "accounts"
+    },
+    {
+      "id": "sidebar-larger-icons",
+      "description": "Enlarge sidebar icons and align nested account groups",
+      "destination": "qa"
+    },
+    {
+      "id": "telegram-setup-continues",
+      "description": "Continue Telegram setup from API credentials to Phone or QR sign-in",
+      "destination": "accounts"
+    },
+    {
+      "id": "snoozed-search-header",
+      "description": "Keep Snoozed search controls fully visible when shown",
+      "destination": "inbox"
+    },
+    {
+      "id": "fuzzy-people-search-and-suggestions",
+      "description": "Find people despite small name typos and review suggested matches",
+      "destination": "inbox"
+    },
+    {
+      "id": "developer-logs-and-release-notes",
+      "description": "Add Logs and the What’s new switch to Developer settings",
+      "destination": "settings"
+    },
+    {
+      "id": "perceptual-photo-gradient-matches",
+      "description": "Recognize resized or recompressed copies in photo-based merge suggestions",
+      "destination": "inbox"
+    },
+    {
+      "id": "chat-consecutive-message-bubbles",
+      "description": "Group consecutive messages while keeping individual bubbles",
+      "destination": "inbox"
+    },
+    {
+      "id": "group-seen-reader-positions",
+      "description": "Show which group members reached each message",
+      "destination": "inbox"
+    },
+    {
+      "id": "send-later-random-window",
+      "description": "Add an optional randomized five-minute window to Send later",
+      "destination": "inbox"
+    },
+    {
+      "id": "group-title-search-separators-and-typos",
+      "description": "Find group titles despite punctuation differences and small typos",
+      "destination": "inbox"
+    },
+    {
+      "id": "nested-mux-import-account",
+      "description": "Nest Import from Mux under the Mux account row",
+      "destination": "accounts"
+    },
+    {
+      "id": "calibrated-photo-match-limits",
+      "description": "Improve profile photo matching for near-identical copies",
+      "destination": "inbox"
+    },
+    {
+      "id": "notification-chat-avatar-collage",
+      "description": "Show member photo collages in group and multi-person email notifications",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-accounts-logo-in-both-themes",
+      "description": "Keep the Mux logo readable in Accounts in light and dark mode",
+      "destination": "accounts"
+    },
+    {
+      "id": "provider-ready-archive-history",
+      "description": "Import ready Facebook, Instagram and LinkedIn exports and show their status and import history",
+      "destination": "accounts"
+    },
+    {
+      "id": "linkedin-email-sender-logo",
+      "description": "Show the LinkedIn brand logo on eligible LinkedIn emails",
+      "destination": "inbox"
+    },
+    {
+      "id": "chat-sender-and-reader-avatars",
+      "description": "Align chat sender avatars and show where readers last read",
+      "destination": "inbox"
+    },
+    {
+      "id": "provider-import-visible-browser",
+      "description": "Open the provider browser from linked-account imports and return to the same import activity",
+      "destination": "accounts"
+    },
+    {
+      "id": "provider-continue-existing-archive",
+      "description": "Resume Meta file dialogs without stale verification or empty import history",
+      "destination": "accounts"
+    },
+    {
+      "id": "provider-direct-archive-download",
+      "description": "Direct provider downloads and import guidance below the browser",
+      "destination": "accounts"
+    },
+    {
+      "id": "chat-swipe-timestamps-only",
+      "description": "Chat swipe gutter shows message timestamps",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-shared-event-page",
+      "description": "Calendar events have the same details page in Calendar and Inbox",
+      "destination": "calendar"
+    },
+    {
+      "id": "incognito-conversation-controls",
+      "description": "Conversations can appear in Incognito with receipt and typing controls",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-provider-ready-shortcut",
+      "description": "Authenticated ready emails open the matching provider import settings",
+      "destination": "inbox"
+    },
+    {
+      "id": "suggested-reply-tap-to-send",
+      "description": "Tap sends a suggested reply, and long press opens it for editing",
+      "destination": "inbox"
+    },
+    {
+      "id": "ikea-delivery-window",
+      "description": "IKEA order cards show the expected delivery window",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-delivery-estimates",
+      "description": "Calendar shows delivery estimates and their source details",
+      "destination": "calendar"
+    },
+    {
+      "id": "email-notification-regular-subject",
+      "description": "Email notifications show the subject in regular text below the sender",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-participant-chat-action",
+      "description": "Calendar participant details open the available conversation actions",
+      "destination": "calendar"
+    },
+    {
+      "id": "ikea-delivery-not-pickup",
+      "description": "IKEA delivery confirmations keep their window when the email includes pickup instructions",
+      "destination": "inbox"
+    },
+    {
+      "id": "incognito-regular-inbox",
+      "description": "Incognito conversations stay in the Inbox and show a checked menu item",
+      "destination": "inbox"
+    },
+    {
+      "id": "linkedin-exact-phrase-people-search",
+      "description": "LinkedIn searches for the full name entered in the Inbox",
+      "destination": "inbox"
+    },
+    {
+      "id": "incognito-typing-requires-draft-edit",
+      "description": "Turning off Incognito leaves typing quiet until the draft is edited again",
+      "destination": "inbox"
+    },
+    {
+      "id": "meta-import-multipart-progress",
+      "description": "Facebook and Instagram import history shows progress for numbered archive files",
+      "destination": "accounts"
+    },
+    {
+      "id": "linkedin-import-server-error",
+      "description": "LinkedIn imports identify a provider server error and offer a retry",
+      "destination": "accounts"
+    },
+    {
+      "id": "meta-import-recover-exact-file",
+      "description": "Facebook and Instagram imports show the exact file to retry after a missed handoff",
+      "destination": "accounts"
+    },
+    {
+      "id": "provider-export-browser-list",
+      "description": "Facebook, Instagram, and LinkedIn show ready exports and import history in one browser view",
+      "destination": "accounts"
+    },
+    {
+      "id": "meta-import-bound-file-retry",
+      "description": "Meta archive imports identify rejected downloads and keep the selected file available to retry",
+      "destination": "accounts"
+    },
+    {
+      "id": "gallery-batch-photo-preview",
+      "description": "Chat Gallery previews multiple attachments and preserves JPEG orientation",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-address-shared-conversation",
+      "description": "Typed email addresses open the contact’s shared conversation",
+      "destination": "inbox"
+    },
+    {
+      "id": "incoming-reaction-unread-activity",
+      "description": "Incoming reactions appear as unread chat activity",
+      "destination": "inbox"
+    },
+    {
+      "id": "emoji-picker-search-and-recents",
+      "description": "The emoji picker supports offline search and remembers recent choices",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-recipient-website-icons",
+      "description": "Eligible email participants can show website icons in the mail header",
+      "destination": "inbox"
+    },
+    {
+      "id": "sender-logo-round-avatar-framing",
+      "description": "Transparent brand artwork fits inside round avatars",
+      "destination": "inbox"
+    },
+    {
+      "id": "one-time-code-alert-actions",
+      "description": "One-time code alerts open the source chat and offer code rules directly",
+      "destination": "inbox"
+    },
+    {
+      "id": "provider-archive-import-actions-and-progress",
+      "description": "Provider archives show distinct import, continue, and reimport actions with progress",
+      "destination": "accounts"
+    },
+    {
+      "id": "sender-logo-repeated-svg-arcs",
+      "description": "BIMI logos with repeated SVG arcs render with their intended shape",
+      "destination": "inbox"
+    },
+    {
+      "id": "accounts-status-and-settings-navigation",
+      "description": "Accounts rows show status and open account settings",
+      "destination": "accounts"
+    },
+    {
+      "id": "messenger-untitled-group-member-names",
+      "description": "Untitled Messenger groups show the names of joined members",
+      "destination": "inbox"
+    },
+    {
+      "id": "whatsapp-context-only-notice",
+      "description": "Unavailable WhatsApp messages keep their reactions and nearby albums",
+      "destination": "inbox"
+    },
+    {
+      "id": "scheduled-backup-empty-output-cleanup",
+      "description": "Scheduled backups clean up verified empty output files",
+      "destination": "settings"
     }
   ]
 }

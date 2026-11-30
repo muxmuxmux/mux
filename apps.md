@@ -1,5 +1,15 @@
 # Apps
 
+## App identity
+
+The displayed name is **mux**, always lowercase. The [mark](deliverable/brand/mux-mark.svg) is a
+rounded lowercase m with a short connection on its left. The [wordmark](deliverable/brand/mux-wordmark.svg)
+uses that same m.
+
+Android keeps application ID `io.most.app` and the existing signing identity. Upgrades keep app data,
+linked sessions and settings. Existing storage paths, notification routes and backup formats remain
+compatible.
+
 ## Shared UI
 
 The UI is **Kotlin Compose Multiplatform**: one codebase for Android and for Compose Desktop on
@@ -22,6 +32,132 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - A small Swift helper provides iMessage, Contacts.framework, the menu bar and the login item.
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
 - Notifications go through the Swift helper.
+- Finder, the Dock and the app switcher show the white mux launcher mark on a teal tile with transparent padding.
+
+### Desktop preview
+
+The Mac hosts the same Compose App, Hub, search, account setup, thread and composer used
+on Android. The desktop shell owns the resizable window, native menus and helper controls.
+The shared layout keeps the channel rail and Hub visible beside the selected destination when
+the window has room for both panes. The Mac opens its sidebar with labels and offers a button to
+switch to icon-only view. A thin line separates the inbox from the destination. On the Mac, the
+empty destination pane shows the mux mark and a prompt to select a conversation. The desktop
+breakpoint leaves room for the full sidebar, inbox and conversation in either sidebar mode.
+Wide Android windows, including phone landscape, keep the swipe drawer. Narrow windows keep
+the existing single-screen navigation.
+Platform adapters provide operating-system services. Android-only controls are hidden
+where their capability is unavailable. The Mac and Android link and sync independently.
+
+The Swift host is the single Core owner for the Mac store. It loads the existing C ABI in
+its own process and forwards typed JSON calls and events over a private per-user Unix
+socket. The host checks the peer user, keeps the socket in a private directory and holds
+an exclusive store lock. The Keychain holds the secret-wrapping key. A fresh Mac preview
+store uses an independent data directory. The user may enable launch at login from the app.
+
+The Mac offers the Core sign-in flows its host can complete. The shared Accounts screen
+and the Core's login gate use the same per-flow policy. Telegram, WhatsApp, Signal,
+Discord, LINE, Matrix, XMPP and IRC use their supported QR, phone or interactive fields.
+Gmail uses an app password, generic IMAP and POP3 support optional verified SMTP, and
+Outlook and Matrix SSO accept the exact return URL from the system browser. GitHub uses
+its token or device flow. Google Chat offers the existing explicit paste flow.
+Messenger, Instagram, X and Reddit can use an isolated web sign-in window for their cookie
+flows. Slack can link the workspace selected in its isolated browser window when sign-in
+stays on Slack's domains. LinkedIn offers its password and verification-code flow.
+A Mac sign-in creates its own session. Add Meta sessions individually.
+
+Steam needs a Mac transport, Google Messages still needs the separate pairing decision,
+and Slack external SSO, Slack email CAPTCHA and LinkedIn browser login need their
+provider-specific authentication adapters. Mac Contacts, Calendar and iMessage are separate opt-in sources under Accounts.
+Mux refreshes active Mac sources while the app is open. Android device source permissions are separate. A listed flow is not proof that a provider has accepted a live
+sign-in on this Mac.
+
+The shared composer uses the exact route selected in the App. Native notifications use a generic message and
+open the inbox. Additional native adapters follow in the macOS phase.
+
+Native notifications use the enclosing mux application's bundle identifier. Core stays available
+when the notification center cannot initialize. Contacts and Calendar usage descriptions belong in
+the application bundle's Info.plist.
+
+Adding Mac Contacts or Calendar shows setup status immediately in Accounts. The Mac app and its helper
+carry the hardened-runtime privacy entitlements. Accounts distinguishes a declined grant, a restricted grant,
+a failed request, and a local Core connection problem. After granting access in System Settings,
+select the source in Accounts to retry. The login item uses the application’s bundle identity.
+
+Mac system sources appear with the other accounts in the usual account order. While a source
+is being added, its account row shows setup progress and opens the account detail with retry and
+stop controls. When the system account is available it replaces the setup row. The Mux archive
+and settings exchange row sits directly below Global settings.
+
+Apple Photos is a Mac-only account. Add it from Accounts to opt in to PhotoKit access, then
+browse its indexed photos and videos from the account detail. Mux reads metadata and local
+thumbnails. A cloud-only item can appear without a preview. The source has its own index and
+leaves Google Photos and Android media alone. Limited access and interrupted scans preserve the
+existing index. Browsing requires full Photos access. Removing the account removes its Mux index.
+
+On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
+`deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
+Add `--window` to exercise the packaged shared UI in a logged-in graphical session.
+Separate source setup, wake recovery and signed distribution are verified before widening
+the preview.
+
+### Public Mac downloads
+
+The website links to the versioned macOS release in the [public downloads repository](https://github.com/smotanacom/mux/releases).
+The Apple Silicon download requires macOS 13 or later. Open the ZIP and move **mux** to
+Applications. Each release includes a SHA-256 checksum and identifies the exact source revision.
+
+Build from the clean, reviewed source revision with `MUX_MACOS_VERSION` set to the public
+version. The [release packaging script](deliverable/scripts/package-macos-release.sh) copies the
+finished app to a staging directory. It signs the app, bundled runtime and helpers with Developer
+ID, uses Apple notarization, staples the app, and rechecks the extracted public ZIP. Run the
+offline packaged-host smoke test and verify first launch in a clean graphical session before
+publishing. The local updater continues following its reviewed local source ref.
+
+The [macOS release workflow](.github/workflows/release-macos.yml) builds a reviewed signed
+commit on the private repository's default branch. For signing, place the Developer ID
+identity and the Apple notary credentials in that repository's `macos-release` GitHub Actions
+environment. It expects `APPLE_CERTIFICATE` (base64 PKCS#12), `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password), and
+`APPLE_TEAM_ID`. The runner imports the certificate and creates a notary profile in a
+temporary Keychain. A local release can use its existing Developer ID identity and an authorized
+notarytool profile. Publish the verified ZIP and checksum to the public repository alongside
+the approved matching source distribution and licensing information, then link that release
+from the website.
+
+### Local Mac updates
+
+The local updater follows the reviewed commit in `refs/mux/desktop-release`. Promotion is
+explicit. The updater does not fetch, build a working tree, or publish an artifact. A user
+LaunchAgent builds and verifies each promoted revision in a disposable detached checkout.
+It stages the verified bundle while mux is open and waits for both the app and its helper
+to exit before atomically swapping `/Applications/mux.app`. The previous verified bundle
+is kept in `/Applications/.mux-local-update/rollback.app`. App data and Keychain identifiers
+stay in place. Quit the app and pause the helper to apply a pending build.
+
+The local updater remembers the signing mode of a verified baseline. With Developer ID,
+each update must use the same team and satisfy the enrolled application and helper signing
+requirements. The updater looks up the signing identity in the Mac's Keychain and uses the same
+[signing script](deliverable/scripts/sign-macos-developer-id.sh) as the public package. Ad hoc
+baselines can continue using ad hoc builds.
+
+To switch a configured ad hoc installation, quit mux and pause the helper, then run
+`update-macos.py adopt-developer-id SIGNED_SHA /path/to/the/verified/mux.app` with the
+Developer ID–signed replacement. The updater checks the signed source and schema, swaps the
+verified bundle, updates its receipt, and keeps the previous bundle for rollback. The first
+launch under Developer ID may ask the user to allow **mux-host** to read the existing Keychain
+item. Select **Always Allow** for the verified app if macOS offers it. Later releases use the
+same signing requirement. The updater leaves the Keychain item, data, and login item settings
+to macOS and the user.
+
+A change to the Store or Graph migration definitions, the fresh offline schema, or the
+packaged SQLite dependency requires the manual release procedure. The operator takes a protected cold snapshot, rehearses the upgrade
+on a copy and verifies the resulting schema before adopting the new baseline.
+
+The installer verifies that the installed bundle matches a signed source release before
+enabling updates. See [the operator commands](deliverable/scripts/update-macos.py). The
+updater logs in `~/Library/Application Support/mux-desktop-updater/update.log`.
+An unchanged release skips the build. A failed revision stays paused until it is promoted
+again or replaced by a reviewed successor.
 
 ## Network marks
 
@@ -34,9 +170,9 @@ official file mirrored on Wikimedia Commons: Gmail (2020), Slack (2019), Google 
 Messenger (2020), Telegram and LinkedIn. Instagram's and Telegram's official gradients are taken
 from the same files. A brand that asked Simple Icons to remove its mark (LinkedIn, Slack) keeps the
 app's own glyph in the one-colour icons. Outlook's owner's marks are not in Simple Icons and its
-official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `most` is not
+official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `mux` is not
 affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
-icon is `most`'s own bridge logo. `deliverable/NOTICE` records the sources, licences and this
+icon is mux's own mark. `deliverable/NOTICE` records the sources, licences and this
 disclaimer.
 
 ## Android app
@@ -51,28 +187,35 @@ disclaimer.
   [login-and-health.md](login-and-health.md#background-checks-android)).
 - Notifications use MessagingStyle, one notification per conversation (see Android notifications
   below).
-- The app is sideloaded for personal use; Play Store policy does not apply.
+- Signed Android APKs can be installed directly. All release channels use the same displayed name
+  and launcher mark.
 - The C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`
   (see [chat-networks.md](chat-networks.md#building-connectors)).
-- The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
-  bridge deck over two arches above water, white on a teal-to-blue background. It shows no
-  third-party brand.
-  - The adaptive icon's foreground is `most-mark.svg` as a VectorDrawable, its background is the
-    teal-to-blue gradient of `most-icon.svg`, and its monochrome layer is the mark alone, for themed
-    icons.
-  - Legacy and round launcher PNGs come from the `most-icon` PNGs, for launchers without adaptive
-    icons.
+- The launcher icon shows the mux mark in white on a deep teal background.
+  - The adaptive icon has a vector foreground and a monochrome layer for themed icons.
+  - Legacy and round launcher assets and the notification icon use the same mark.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
   persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
   a `NotificationListenerService` that ignores every other app's notifications.
 
+### F-Droid Android build
+
+The F-Droid edition of **mux** uses the same on-device inbox and Android application ID.
+It uses ZXing for camera QR scanning and the app's own Bonjour glyph. Photo cropping remains
+manual, with no automatic face suggestions. Speech transcription uses Whisper, and on-device
+translation is limited to the included OPUS-MT language pairs. The LINE connector is omitted.
+
+The build recipe and publication gates are tracked in [F-Droid readiness](plan/fdroid-readiness.md).
+
 ### What's new on Android
 
-**What's new** appears in **More** on the hub and Calendar while there are new updates. More
-shows a dot and announces the number of new updates. Dismissing the last update clears both
-indicators and hides the entry. Calendar hides More when it has no entries. The newest updates
+**What's new** is off by default on every distribution. Enable it under **Settings → Developer**
+on the current installation to show it in **More** on the hub and Calendar while updates are
+pending. More shows a dot and announces the number of new updates. Turning the feature off hides
+the page and its indicators and keeps pending updates and dismissals. Experimental switches are
+stored in the local library. Dismissing the last update clears both indicators and hides the entry. Calendar hides More when it has no entries. The newest updates
 appear first, with a brief description of each change and a link to its relevant page. The dismiss
 button removes the update from this device's list. Updates and dismissals survive restarts and APK
 upgrades. The list works offline. Its links open pages and leave any further actions to the user.
@@ -89,14 +232,15 @@ this release stamp. The normal Android build packages this file:
   "items": [
     {
       "id": "calendar-period-controls",
-      "description": "Calendar has clearer controls for changing the period.",
+      "description": "Change Calendar periods with clearer controls",
       "destination": "calendar"
     }
   ]
 }
 ```
 
-Give each user-visible change a stable, unique item ID and a short factual description. Use
+Give each user-visible change a stable, unique item ID and a short, standalone description of
+what changed, like a git commit subject. Keep test steps in verification notes. Use
 `inbox`, `map`, `calendar`, `graph`, `accounts`, `settings`, `new-conversation` or `qa` for the
 destination. Keep personal data out of the entries. An absent, empty or unreadable manifest adds
 no updates.
@@ -133,8 +277,11 @@ no updates.
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
+- An eligible reaction to your message uses that same conversation notification and its delivery
+  settings. The line describes the reaction and item kind, with a generic count on a lock screen
+  that hides sensitive content. Tapping opens the original chat.
 - **Email** threads are MessagingStyle conversations with their senders, laid out like Gmail's (see
-  [email.md](email.md#notifications)): each email is a message from its sender, the subject in bold
+  [email.md](email.md#notifications)): each email is a message from its sender, with the subject at regular weight
   and, on the newest, the body. As conversations, they show the sender's picture in the icon slot,
   never the app's icon. Everything else stays as for a chat.
 - Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, Google Chat, each email source) has its own
@@ -159,11 +306,11 @@ no updates.
       either way. **System suggestions in notifications** turns the system's off (see
       [suggested-replies.md](suggested-replies.md#system-suggestions-android)). A choice is sent
       only when the user taps it, like typed text.
-    - In Incognito or Manual mode its label says what replying reveals: "Reply · sends a read
-      receipt" (Manual) or "Reply · marks read on WhatsApp" (Incognito, on WhatsApp, Signal and
-      Instagram).
-  - **Mark read** marks the conversation read on its network and dismisses the notification.
-- A notification is dismissed when the conversation is read, in `most` or on another device.
+    - In Incognito, the Reply action says **Reply · sends a read receipt** when the connector
+      supports receipts. The send has to succeed before this can release the earlier receipt.
+  - **Mark read** clears the local mark and dismisses the notification. Incognito receipt
+    suppression also applies to this action.
+- A notification is dismissed when the conversation is read, in `mux` or on another device.
 - **Multi-send failures** post one notification for each definite, retryable
   attempt, following the Chat or Email notification switch. A new failure after a retry can post
   again. The lock screen shows a generic failure without the person, account or message.
@@ -171,7 +318,7 @@ no updates.
   device and puts only that exact attempt back in the queue. When it queues or becomes unavailable,
   its notification goes away. No action is taken after a stale tap or an uncertain delivery.
 - **Tapping** a message, reminder or call notification opens its conversation on top of whatever
-  `most` shows, whether `most` was open, in the background or not running; tapping it again does
+  `mux` shows, whether `mux` was open, in the background or not running; tapping it again does
   not open a second copy. A summary opens the hub in the summary's profile. The conversation's
   launcher shortcut opens it the same way.
 - **Pictures:** an incoming photo, sticker or GIF shows inline in its message. A GIF or a video
@@ -192,6 +339,12 @@ no updates.
   [views.md](views.md#hub-list)) in bold on the theme's secondary container colour,
   as the in-app avatar draws it, in the phone's light or dark theme. In a one-to-one chat the chat's
   picture is the sender's. A one-time code's notification shows its sender's picture too.
+  For conversations with multiple member pictures in the app, the private notification and
+  conversation shortcut show the same arrangement of up to four members. A chosen conversation
+  photo takes precedence. Member photos come from local storage and a missing photo uses that
+  member's letter. Each message keeps its sender's own picture. The public lock-screen version
+  stays free of pictures. When the private stack summary shows a single eligible conversation,
+  it uses the same collage. Summaries of several conversations use a generic picture.
 - The sender's picture and a group's picture carry
   the network's icon as a badge at the lower right, like the hub's avatars, following the network
   icon setting (see [views.md](views.md#network-branding)). With colour icons on, the badge is the
@@ -232,18 +385,18 @@ no updates.
     instead of its conversation's notification. The title is the grouped code, the text is the
     issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at
     expiry.
-  - Its actions are **Copy 123 456**, **Why?** and **Not a code**. **Why?** and **Not a code**
-    open `most` at the code's source view; **Not a code** opens it with the rule choices shown.
+  - Its actions are **Copy 123 456** and **Not a code**. Tapping the notification opens the
+    source chat. **Not a code** opens a dialog in `mux` with the rule choices.
   - **Copy** starts `CopyCodeActivity`, a translucent
     activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws
     the notification and finishes. Starting an activity collapses the shade, so the user is back
     in the app they were signing in to; a broadcast would leave the shade open. **[unverified on
     One UI]** that the shade collapses.
-  - Android 13 and later confirm the copy themselves, so `most` adds no toast there. Android 10–12
+  - Android 13 and later confirm the copy themselves, so `mux` adds no toast there. Android 10–12
     get a short "Code copied" toast.
   - On a secure lock screen the public version reads "Verification code" and the issuer, with no
     code. Copy from the lock screen asks to unlock first.
-  - While `most` is in the foreground, no code notification is posted; the in-app banner shows the
+  - While `mux` is in the foreground, no code notification is posted; the in-app banner shows the
     code.
   - With **Copy codes automatically** on, the service copies a high-confidence code as it arrives
     if the keyguard is not locked. The core leaves out codes below the threshold and those a
@@ -295,9 +448,9 @@ no updates.
   - **Not installed:** a CallStyle incoming-call notification rings on the "Calls" channel, with
     the caller's name and picture. It opens full screen over the lock screen, on a screen that says
     the call cannot be answered here, with **Dismiss** and **Open chat** (the conversation in
-    `most`). The notification's own buttons are Android's fixed CallStyle **Decline**, which only
-    stops `most`'s ring, and **Answer**, which opens the chat.
-  - **Installed:** that app rings itself, because it is the network's real client. `most` posts a
+    `mux`). The notification's own buttons are Android's fixed CallStyle **Decline**, which only
+    stops `mux`'s ring, and **Answer**, which opens the chat.
+  - **Installed:** that app rings itself, because it is the network's real client. `mux` posts a
     silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp**
     (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.
 - The notification is withdrawn after 60 seconds, or when a missed-call or ended item arrives in
@@ -365,7 +518,7 @@ can do it is used:
 
 1. **Gemini Nano** through ML Kit GenAI's Prompt API (`com.google.mlkit:genai-prompt`), only when
    the phone reports the on-device model as available. It runs in Android's AICore on the device;
-   `most` never calls a cloud model. ML Kit GenAI lists Samsung phones from the Galaxy S25, so on
+   `mux` never calls a cloud model. ML Kit GenAI lists Samsung phones from the Galaxy S25, so on
    the Galaxy S23 it is expected to be unavailable and is skipped. The app checks it at run time.
 2. **ML Kit on-device Translation** (`com.google.mlkit:translate`), when it covers both languages.
 3. **OPUS-MT** (Helsinki-NLP, Apache-2.0) for Mongolian, which ML Kit lacks: `opus-mt-mul-en` for
@@ -396,7 +549,7 @@ receivers that send data.
   send the input or its output to Google. Language ID's model ships inside the app; each translation
   model, about 30 MB, is downloaded from Google on the user's tap.
 - ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the
-  Google data-transport library. `most` removes that library's upload service from the app's
+  Google data-transport library. `mux` removes that library's upload service from the app's
   manifest, so these metrics are not sent.
 
 #### OPUS-MT
@@ -409,14 +562,14 @@ receivers that send data.
 - They run on **ONNX Runtime** for Android (`com.microsoft.onnxruntime:onnxruntime-android`) with
   greedy decoding, one sentence at a time. The SentencePiece tokenization is done in Kotlin.
 - ONNX Runtime's Android library starts its own HTTP telemetry client at launch, through an
-  androidx-style content provider (`ai.onnxruntime.TelemetryInitializer`). `most` removes that
+  androidx-style content provider (`ai.onnxruntime.TelemetryInitializer`). `mux` removes that
   provider from the app's manifest and also turns telemetry off on the ONNX Runtime environment
   before any model is loaded, so ONNX Runtime sends nothing.
 - Why these models: per direction, the best Apache-2.0 or CC-BY model by Tatoeba BLEU that exists in
   a format a phone can run. For Mongolian → English, `opus-mt-mul-en` scores 13.5 against 4.2 for the
   dedicated `mon-eng` model. For English → Mongolian, the dedicated `eng-mon` model scores 10.2
   against 8.5, but it exists only in Marian's own format; converting and hosting it would need a
-  server, which `most` does not have. CTranslate2 conversions exist only for `mul-en` (and the
+  server, which `mux` does not have. CTranslate2 conversions exist only for `mul-en` (and the
   published `en-mul` one has no weights), so ONNX Runtime is the one runtime that serves both
   directions.
 - Mongolian written in Latin letters is transliterated to Cyrillic first by a rule-based

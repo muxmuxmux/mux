@@ -106,7 +106,7 @@ func (ml *matrixLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	return &bridgev2.LoginStep{
 		Type: bridgev2.LoginStepTypeUserInput, StepID: LoginStepIDPassword,
 		Instructions: "Sign in to your Matrix account. An email or phone number signs in on the homeserver above. " +
-			"most sends the password to your homeserver once and never stores it.",
+			"mux sends the password to your homeserver once and never stores it.",
 		UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{
 			serverField(),
 			{Type: bridgev2.LoginInputFieldTypeUsername, ID: FieldUsername, Name: "Username or email", Description: usernameHint},
@@ -242,7 +242,7 @@ func (ml *matrixLogin) startSSO(ctx context.Context, server string) (*bridgev2.L
 	ml.homeserver = hs
 	return &bridgev2.LoginStep{
 		Type: bridgev2.LoginStepTypeCookies, StepID: LoginStepIDSSO,
-		Instructions: "Sign in on your homeserver's page. most continues once the server sends you back.",
+		Instructions: "Sign in on your homeserver's page. mux continues once the server sends you back.",
 		CookiesParams: &bridgev2.LoginCookiesParams{
 			URL: SSORedirectURL(hs),
 			Fields: []bridgev2.LoginCookieField{{
@@ -465,7 +465,7 @@ func (mc *MatrixConnector) resolveHomeserver(ctx context.Context, server, userna
 // deviceDisplayName names this device in the account's session list.
 func (mc *MatrixConnector) deviceDisplayName() string {
 	if n := strings.TrimSpace(mc.DeviceName); n != "" {
-		return "most (" + n + ")"
+		return "mux (" + n + ")"
 	}
-	return "most"
+	return "mux"
 }

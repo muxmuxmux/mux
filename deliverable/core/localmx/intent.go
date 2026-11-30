@@ -75,7 +75,8 @@ func (i *Intent) SendMessage(ctx context.Context, roomID id.RoomID, evtType even
 		}
 	}
 	notify := i.kind == intentGhost && time.Since(time.UnixMilli(evt.Timestamp)) < notifyWindow
-	if _, err := i.c.saveEvent(ctx, evt, notify, true); err != nil {
+	freshReaction := notify && evtType == event.EventReaction && extra != nil && !extra.Timestamp.IsZero()
+	if _, err := i.c.saveEvent(ctx, evt, notify, true, freshReaction); err != nil {
 		return nil, err
 	}
 	return &mautrix.RespSendEvent{EventID: evt.ID}, nil
@@ -103,6 +104,11 @@ func (i *Intent) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.Even
 		return err
 	}
 	if i.kind == intentGhost {
+		if i.c.Network == "whatsapp" {
+			// Live WhatsApp ghost reads carry explicit message targets. Other bridges may
+			// call the same method for timestamp approximations.
+			i.c.ObserveGroupReadPosition(ctx, roomID, eventID, i.ghost)
+		}
 		upTo := ts.UnixMilli()
 		if it, err := i.c.Store.ItemByNativeID(ctx, string(eventID)); err == nil && it != nil && it.TS > upTo {
 			upTo = it.TS

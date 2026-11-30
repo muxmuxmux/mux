@@ -163,7 +163,12 @@ object EmailRenderCache {
 suspend fun prepareEmail(api: Api, itemId: Long, allowRemote: Boolean): PreparedEmail {
     val key = "$itemId/$allowRemote"
     EmailRenderCache.get(key)?.let { return it }
-    val resp = api.emailRender(itemId, allowRemote)
+    val response = api.emailRender(itemId, allowRemote && platformCapabilities.htmlMail)
+    val resp = if (platformCapabilities.htmlMail) response else response.copy(
+        rendered = response.rendered.copy(plain = true, remoteImages = false),
+        remoteAllowed = false,
+        alwaysRemote = false,
+    )
     val r = resp.rendered
     val prepared = withContext(Dispatchers.Default) {
         if (r.plain) {

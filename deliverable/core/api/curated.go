@@ -21,7 +21,7 @@ const draftDelay = 600 * time.Millisecond
 // once typing pauses. Reads see unwritten text.
 type drafts struct {
 	mu      sync.Mutex
-	pending map[string]string
+	pending map[string]store.ComposerDraft
 	timers  map[string]*time.Timer
 	// keys remembers the key each thread's draft was saved under this session.
 	keys map[string]string
@@ -55,17 +55,25 @@ func (c *Core) draftKey(p draftParams) (string, error) {
 }
 
 func (c *Core) getDraft(key string) (string, error) {
-	c.drafts.mu.Lock()
-	text, ok := c.drafts.pending[key]
-	c.drafts.mu.Unlock()
-	if ok {
-		return text, nil
-	}
-	return c.Store.Draft(c.ctx, key)
+	draft, err := c.getComposerDraft(key)
+	return draft.Text, err
 }
 
-// setDraft records a draft. Empty text deletes it at once; other text is written after draftDelay.
-func (c *Core) setDraft(key, text string) error {
+func (c *Core) getComposerDraft(key string) (store.ComposerDraft, error) {
+	c.drafts.mu.Lock()
+	draft, ok := c.drafts.pending[key]
+	c.drafts.mu.Unlock()
+	if ok {
+		return draft, nil
+	}
+	return c.Store.ComposerDraft(c.ctx, key)
+}
+
+// setComposerDraft records a draft. Empty text deletes it at once.
+func (c *Core) setComposerDraft(key string, draft store.ComposerDraft) error {
+	if err := draft.Validate(); err != nil {
+		return err
+	}
 	c.emailDraftTouched(key) // email thread drafts also go to Gmail (email.md, Drafts)
 	d := &c.drafts
 	d.mu.Lock()
@@ -73,19 +81,19 @@ func (c *Core) setDraft(key, text string) error {
 		t.Stop()
 		delete(d.timers, key)
 	}
-	if text == "" {
+	if draft.Text == "" {
 		delete(d.pending, key)
+		err := c.Store.SetComposerDraft(c.ctx, key, draft)
 		d.mu.Unlock()
-		if err := c.Store.SetDraft(c.ctx, key, ""); err != nil {
-			return err
+		if err == nil {
+			c.publishHubChanged()
 		}
-		c.publishHubChanged()
-		return nil
+		return err
 	}
 	if d.pending == nil {
-		d.pending, d.timers = map[string]string{}, map[string]*time.Timer{}
+		d.pending, d.timers = map[string]store.ComposerDraft{}, map[string]*time.Timer{}
 	}
-	d.pending[key] = text
+	d.pending[key] = draft
 	d.timers[key] = time.AfterFunc(draftDelay, func() { c.flushDraft(key) })
 	d.mu.Unlock()
 	return nil
@@ -94,15 +102,17 @@ func (c *Core) setDraft(key, text string) error {
 func (c *Core) flushDraft(key string) {
 	d := &c.drafts
 	d.mu.Lock()
-	text, ok := d.pending[key]
+	draft, ok := d.pending[key]
 	delete(d.pending, key)
 	delete(d.timers, key)
-	d.mu.Unlock()
 	if !ok {
+		d.mu.Unlock()
 		return
 	}
 	// Not c.ctx: a draft typed just before shutdown is still written.
-	if err := c.Store.SetDraft(context.Background(), key, text); err != nil {
+	err := c.Store.SetComposerDraft(context.Background(), key, draft)
+	d.mu.Unlock()
+	if err != nil {
 		c.log.Warn().Err(err).Msg("Failed to save draft")
 		return
 	}
@@ -128,7 +138,7 @@ func (c *Core) flushDrafts() {
 func (c *Core) clearConversationDraft(convID int64) {
 	key, err := c.Store.ConversationKey(c.ctx, convID)
 	if err == nil {
-		err = c.setDraft(key, "")
+		err = c.setComposerDraft(key, store.ComposerDraft{})
 	}
 	if err != nil {
 		c.log.Warn().Err(err).Msg("Failed to clear draft")
@@ -138,7 +148,7 @@ func (c *Core) clearConversationDraft(convID int64) {
 type draftParams struct {
 	ThreadID       string `json:"thread_id"`
 	ConversationID int64  `json:"conversation_id"`
-	Text           string `json:"text"`
+	store.ComposerDraft
 }
 
 // reminderParams snoozes a thread until DueTS (views.md "Reminders and snooze"). Older clients also
@@ -186,10 +196,10 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		if method == "draft.set" {
-			return nil, ok, c.setDraft(key, p.Text)
+			return nil, ok, c.setComposerDraft(key, p.ComposerDraft)
 		}
-		text, err := c.getDraft(key)
-		return map[string]string{"text": text}, ok, err
+		draft, err := c.getComposerDraft(key)
+		return draft, ok, err
 
 	case "thread.state":
 		p, err := parse[threadParams](params)
@@ -389,6 +399,7 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		// Polls: directory steps (directory.md "Scheduler"), GitHub's inbox (github.md "Sync") and
 		// message requests (requests.md).
 		{"directory", c.nextDirectoryDue(), false},
+		{"account_history", c.nextAccountHistoryDue(), false},
 		{"github", c.nextGitHubDue(), false},
 		{"requests", c.nextRequestsDue(), false},
 		// Sender-logo lookups (sender-logos.md "Lookups and caching").
@@ -548,6 +559,7 @@ func (c *Core) runDue(reason string) []string {
 			c.markPollPass()
 		}
 		c.runDirectory(reason)
+		c.runAccountHistory()
 		c.runGitHub(reason)
 		c.pollRequests()
 		c.runLogos()

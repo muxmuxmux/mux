@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,7 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
     /** Card keys skipped for now (people.md "Suggestions"). */
     internal val skipped = mutableStateListOf<String>()
     internal val personLeftovers = mutableStateListOf<SuggestionCard<PersonSummary>>()
+    internal val mergingPersonCards = mutableStateListOf<String>()
     internal var groupReview by mutableStateOf<GroupMergeReview?>(null)
         private set
     internal var mergingGroups by mutableStateOf(false)
@@ -131,10 +133,18 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
     }
 
     /** Merges the ticked members of a person card; the rest stay as a card while two or more remain. */
-    fun mergePersons(api: Api, card: SuggestionCard<PersonSummary>, sel: CardSelection) = act {
-        api.mergeCluster(sel.chosen, sel.rest)
-        personLeftovers.removeAll { it.key == card.key }
-        leftoverAfterMerge(card, sel.chosen, { it.id }, "p:")?.let { personLeftovers.add(it) }
+    fun mergePersons(api: Api, card: SuggestionCard<PersonSummary>, sel: CardSelection) {
+        if (card.key in mergingPersonCards) return
+        mergingPersonCards += card.key
+        act {
+            try {
+                api.mergeCluster(sel.chosen, sel.rest)
+                personLeftovers.removeAll { it.key == card.key }
+                leftoverAfterMerge(card, sel.chosen, { it.id }, "p:")?.let { personLeftovers.add(it) }
+            } finally {
+                mergingPersonCards -= card.key
+            }
+        }
     }
 
     /** Dismisses the rest of a person card: every member against every other. */
@@ -215,12 +225,17 @@ fun SuggestionsScreen(
     onOpenGroup: (Long) -> Unit = {},
 ) {
     val s = rememberSuggestions(api)
+    var showDismissed by rememberSaveable { mutableStateOf(false) }
+    if (showDismissed) {
+        DismissedSuggestionsScreen(api, onBack = { showDismissed = false }, onOpenPerson, onOpenGroup)
+        return
+    }
     GroupMergeReviewDialog(s, api)
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Merge suggestions") },
             navigationIcon = { BackIconButton(onBack) },
-            actions = { SuggestionActions(s, api) },
+            actions = { SuggestionActions(s, api, onShowDismissed = { showDismissed = true }) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -248,12 +263,17 @@ fun PeoplePage(
     onOpenGroup: (Long) -> Unit,
 ) {
     val s = rememberSuggestions(api)
+    var showDismissed by rememberSaveable { mutableStateOf(false) }
+    if (showDismissed) {
+        DismissedSuggestionsScreen(api, onBack = { showDismissed = false }, onOpenPerson, onOpenGroup)
+        return
+    }
     GroupMergeReviewDialog(s, api)
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Merge suggestions") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = { SuggestionActions(s, api) },
+            actions = { SuggestionActions(s, api, onShowDismissed = { showDismissed = true }) },
         )
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -333,6 +353,7 @@ fun LazyListScope.suggestionCards(
             memberId = { it.id },
             member = { p -> PersonCandidate(api, p, details[p.id], state.accountNames, onOpen = { onOpenPerson(p.id) }) },
             onMerge = { sel -> state.mergePersons(api, card, sel) },
+            merging = card.key in state.mergingPersonCards,
             onDismiss = { state.dismissPersons(api, card) },
             onSkip = { state.skipped += card.key },
         )
@@ -340,7 +361,7 @@ fun LazyListScope.suggestionCards(
 }
 
 @Composable
-private fun GroupCandidate(api: Api, conversation: Conversation, onOpen: (() -> Unit)? = null) {
+internal fun GroupCandidate(api: Api, conversation: Conversation, onOpen: (() -> Unit)? = null) {
     val accounts = LocalAccounts.current
     val account = accounts.firstOrNull { it.id == conversation.accountId }
     val label = account?.prefs?.label?.takeIf { it.isNotBlank() }
@@ -366,36 +387,50 @@ private fun GroupCandidate(api: Api, conversation: Conversation, onOpen: (() -> 
 @Composable
 private fun GroupMergeReviewDialog(state: SuggestionsState, api: Api) {
     val review = state.groupReview ?: return
+    GroupMergeReviewDialog(api, review.conversations, state.mergingGroups, state.groupReviewError,
+        onDismiss = state::closeGroupReview, onConfirm = { state.confirmGroupMerge(api) },
+        leavesUncheckedApart = review.dismissSuggestionIds.isNotEmpty())
+}
+
+@Composable
+internal fun GroupMergeReviewDialog(
+    api: Api,
+    conversations: List<Conversation>,
+    merging: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    leavesUncheckedApart: Boolean = false,
+) {
     AlertDialog(
-        onDismissRequest = state::closeGroupReview,
-        title = { Text("Merge ${review.conversations.size} groups?") },
+        onDismissRequest = { if (!merging) onDismiss() },
+        title = { Text("Merge ${conversations.size} groups?") },
         text = {
             Column(
                 Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("This changes how the conversations appear in most. Each original chat stays on its network.")
-                review.conversations.forEach { GroupCandidate(api, it) }
-                if (review.dismissSuggestionIds.isNotEmpty()) {
+                Text("This changes how the conversations appear in mux. Each original chat stays on its network.")
+                conversations.forEach { GroupCandidate(api, it) }
+                if (leavesUncheckedApart) {
                     Text("Unchecked chats will stay separate and won’t be suggested against this merged group again.")
                 }
-                state.groupReviewError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(enabled = !state.mergingGroups, onClick = { state.confirmGroupMerge(api) }) {
-                Text(if (state.mergingGroups) "Merging…" else "Merge groups")
+            TextButton(enabled = !merging, onClick = onConfirm) {
+                Text(if (merging) "Merging…" else "Merge groups")
             }
         },
         dismissButton = {
-            TextButton(enabled = !state.mergingGroups, onClick = state::closeGroupReview) { Text("Cancel") }
+            TextButton(enabled = !merging, onClick = onDismiss) { Text("Cancel") }
         },
     )
 }
 
 /**
- * One suggestion card: "<name> · N possible matches", the reasons, every member with a checkbox,
- * and Merge (two or more ticked), Dismiss and Skip.
+ * A card offers Merge, Dismiss and Skip. Larger cards let the user choose which members to merge.
  */
 @Composable
 fun <M> ClusterCard(
@@ -406,10 +441,12 @@ fun <M> ClusterCard(
     memberId: (M) -> Long,
     member: @Composable (M) -> Unit,
     onMerge: (CardSelection) -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: (() -> Unit)?,
     onSkip: () -> Unit,
     canMerge: (CardSelection) -> Boolean = { it.canMerge },
     review: Boolean = false,
+    merging: Boolean = false,
+    unavailableReason: String = "Choose groups supported by the same suggestion.",
 ) {
     val ids = members.map(memberId)
     var selection by remember(key) { mutableStateOf(CardSelection(ids)) }
@@ -423,27 +460,29 @@ fun <M> ClusterCard(
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
             for (m in members) {
                 val id = memberId(m)
-                Row(Modifier.fillMaxWidth().clickable { selection = sel.toggle(id) }.padding(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = id in sel.ticked, onCheckedChange = { selection = sel.toggle(id) })
+                val rowModifier = if (sel.showsCheckboxes) {
+                    Modifier.clickable(enabled = !merging) { selection = sel.toggle(id) }.padding(end = 8.dp)
+                } else Modifier.padding(horizontal = 12.dp)
+                Row(Modifier.fillMaxWidth().then(rowModifier), verticalAlignment = Alignment.CenterVertically) {
+                    if (sel.showsCheckboxes) {
+                        Checkbox(checked = id in sel.ticked, enabled = !merging, onCheckedChange = { selection = sel.toggle(id) })
+                    }
                     Column(Modifier.weight(1f)) { member(m) }
                 }
             }
-            if (sel.canMerge && !ready) Text("Choose groups supported by the same suggestion.",
+            if (sel.canMerge && !ready) Text(unavailableReason,
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Button(enabled = ready, onClick = {
-                    onMerge(sel)
-                    if (!review) selection = CardSelection(sel.rest)
-                }) {
+                Button(enabled = ready && !merging, onClick = { onMerge(sel) }) {
                     Text(when {
+                        merging -> "Merging…"
                         review -> "Review merge"
-                        sel.chosen.size > 1 -> "Merge ${sel.chosen.size}"
+                        sel.showsCheckboxes && sel.chosen.size > 1 -> "Merge ${sel.chosen.size}"
                         else -> "Merge"
                     })
                 }
-                TextButton(onClick = onDismiss) { Text("Dismiss") }
+                if (onDismiss != null) TextButton(onClick = onDismiss) { Text("Dismiss") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onSkip) { Text("Skip") }
             }

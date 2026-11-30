@@ -30,12 +30,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -177,6 +181,12 @@ suspend fun Api.replyGroups(all: Boolean): List<ReplyGroup> = client.request("re
 suspend fun Api.suggestReplies(conversationId: Long): ReplySuggestions =
     client.request("replies.suggest", buildJsonObject { put("conversation_id", conversationId) })
 
+private suspend fun Api.suggestPersonReplies(personId: Long, profileId: String): ReplySuggestions =
+    client.request("replies.suggest", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+    })
+
 suspend fun Api.tryReplies(text: String): ReplySuggestions = client.request("replies.suggest", buildJsonObject { put("text", text) })
 
 private suspend fun Api.replyEdit(method: String, groupId: Long = 0, text: String? = null) {
@@ -211,8 +221,7 @@ fun replyChipsShown(settings: ReplySettings?, conv: Conversation?, items: List<I
 }
 
 /**
- * The conversation the chip row is for in a view with a Send dropdown (the person view, a merged
- * group): the existing chat the dropdown targets, when the chips show for it. Only that chat's
+ * The conversation the chip row is for in a view with a Send dropdown (a merged group): the existing chat the dropdown targets, when the chips show for it. Only that chat's
  * messages count, so its last message decides, and the core ranks with its language and contact.
  * Null for a new chat, an email address, or when the chips don't show.
  */
@@ -223,18 +232,191 @@ fun replyChipsTarget(settings: ReplySettings?, target: ReplyTarget?, items: List
     return ch.id.takeIf { replyChipsShown(settings, conv, own, draft, replying, editing) }
 }
 
-/**
- * The chip row for the person and merged group views: ranked for the chat [target] names, asked for
- * when it changes or a new message arrives there. [onSend] sends to that chat.
- */
+/** The enclosing composer exposes live custom-mode state without exporting its controls. */
+internal val LocalReplyChipComposerIdle = staticCompositionLocalOf<() -> Boolean> { { true } }
+internal fun replyChipComposerIdle(later: Boolean, translating: Boolean, busy: Boolean,
+    pendingEdit: Boolean, mentions: Boolean, multi: Boolean): Boolean =
+    !later && !translating && !busy && !pendingEdit && !mentions && !multi
+
+
+/** Immutable routing and source-turn evidence for one explicit chip activation. */
+internal data class ReplyChipActivation(
+    val channel: PersonChannel,
+    val profileId: String?,
+    val turnId: Long,
+    val turnHash: Int,
+    val personId: Long? = null,
+    val groupId: Long? = null,
+)
+
+internal fun ReplyChipActivation.key(): List<Any?> = listOf(channel.id, channel.accountId, channel.network, profileId, turnId, turnHash, personId, groupId)
+
+internal fun Item.replyTurnHash(): Int = listOf(id, accountId, conversationId, nativeId, kind, eventType, summary, blobRef, edited, fromMe, redacted).hashCode()
+
+internal fun latestPersonReplyItem(items: List<Item>): Item? =
+    items.lastOrNull { it.kind == "message" }?.takeUnless { it.fromMe || it.redacted }
+
+private fun ReplyChipActivation.sameRoute(channel: PersonChannel): Boolean =
+    this.channel.id == channel.id && this.channel.accountId == channel.accountId && this.channel.network == channel.network
+
+/** No send is dispatched until fresh scoped metadata and the current incoming turn agree. */
+internal suspend fun Api.validateReplyChip(activation: ReplyChipActivation, current: () -> Boolean) {
+    check(current()) { "The selected chat or composer changed. Choose a current suggestion." }
+    val route = activation.channel
+    val accounts = accounts()
+    check(route.id > 0 && route.accountId.isNotBlank() &&
+        accounts.any { it.id == route.accountId && it.network == route.network } && route.canUseComposer(accounts)) {
+        "The selected account is unavailable. Choose an existing chat." }
+    val conversation = conversation(route.id, activation.profileId)
+    check(conversation != null && conversation.id == route.id && conversation.accountId == route.accountId &&
+        conversation.network == route.network && !noChips(conversation)) { "The selected chat is no longer available in this profile." }
+    val scopedItems = when {
+        activation.personId != null -> {
+            val person = person(activation.personId, activation.profileId.orEmpty())
+            check(person.channels.any { activation.sameRoute(it) && it.canUseComposer(accounts) }) {
+                "The selected chat is no longer available for this person and profile." }
+            val eligible = person.channels.filter { it.kind == "dm" && it.canUseComposer(accounts) && it.network !in setOf("github", ArrivalsNetwork) }.map { it.id }.toSet()
+            timeline(activation.personId, TimelineQuery(limit = 120), activation.profileId).mapNotNull { it.item }.filter { it.conversationId in eligible }
+        }
+        activation.groupId != null -> {
+            check(group(activation.groupId).conversations.any { activation.sameRoute(it) && it.canUseComposer(accounts) }) {
+                "The selected source is no longer part of this group." }
+            items(route.id, limit = 30)
+        }
+        else -> items(route.id, limit = 30)
+    }
+    val turn = latestPersonReplyItem(scopedItems)
+    check(turn != null && turn.id == activation.turnId && turn.replyTurnHash() == activation.turnHash) {
+        "The conversation changed. Choose a current suggestion." }
+    val capabilities = features(route.id)
+    check(capabilities.known && capabilities.chat && capabilities.unavailableReason.isBlank()) {
+        capabilities.unavailableReason.ifBlank { "The selected chat is unavailable for sending." } }
+    check(current()) { "The selected chat or composer changed. Choose a current suggestion." }
+}
+
+/** Claims synchronously before launching; a failed/uncertain post is never retried implicitly. */
+internal class ReplyChipSubmission {
+    var busy by mutableStateOf(false)
+        private set
+    var failureText by mutableStateOf<String?>(null)
+        private set
+    var failureMessage by mutableStateOf<String?>(null)
+        private set
+    private val consumed = mutableSetOf<List<Any?>>()
+    fun blocked(activation: ReplyChipActivation): Boolean = busy || activation.key() in consumed
+
+    fun submit(scope: CoroutineScope, api: Api, activation: ReplyChipActivation, text: String,
+        current: () -> Boolean, normalSend: suspend (Long, String) -> Item?,
+        accepted: suspend () -> Unit, onError: (String?) -> Unit) {
+        if (text.isBlank() || blocked(activation)) return
+        consumed += activation.key()
+        busy = true
+        failureText = null
+        failureMessage = null
+        scope.launch {
+            var posted = false
+            var dispatched = false
+            try {
+                api.validateReplyChip(activation, current)
+                dispatched = true
+                normalSend(activation.channel.id, text)
+                posted = true
+                onError(null)
+                accepted()
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                val message = when {
+                    posted -> "Reply sent, but the conversation could not refresh."
+                    !dispatched -> "Reply not sent. " + e.message.orEmpty()
+                    else -> "Couldn’t confirm sending. Check this chat before sending again. " + e.message.orEmpty()
+                }
+                if (!posted) failureText = text
+                failureMessage = message
+                onError(message)
+            } finally { busy = false }
+        }
+    }
+}
+
 @Composable
-fun TargetReplyChips(api: Api, target: ReplyTarget?, items: List<Item>, draft: String, replying: Boolean, editing: Boolean,
-                     onPick: (String) -> Unit, onSend: (conversationId: Long, text: String) -> Unit) {
+internal fun SendableReplyChips(api: Api, suggestions: List<ReplySuggestion>, activation: ReplyChipActivation?,
+    current: () -> Boolean, onEdit: (String) -> Unit, normalSend: suspend (Long, String) -> Item?,
+    accepted: suspend () -> Unit, onError: (String?) -> Unit, ownerKey: Any = Unit) {
+    val scope = rememberCoroutineScope()
+    val submission = remember(api, ownerKey) { ReplyChipSubmission() }
+    val ownerNow by rememberUpdatedState(ownerKey)
+    val currentNow by rememberUpdatedState(current)
+    val activationNow by rememberUpdatedState(activation)
+    val composerIdleNow by rememberUpdatedState(LocalReplyChipComposerIdle.current)
+    val editNow by rememberUpdatedState(onEdit)
+    val sendNow by rememberUpdatedState(normalSend)
+    val acceptedNow by rememberUpdatedState(accepted)
+    val errorNow by rememberUpdatedState(onError)
+    fun currentFor(captured: ReplyChipActivation): Boolean = composerIdleNow() && currentNow() && activationNow?.key() == captured.key()
+    if (activation != null && currentFor(activation) && !submission.blocked(activation)) {
+        SuggestedReplyChips(suggestions.filter { !it.hidden }, onPick = { text ->
+            if (currentFor(activation) && !submission.blocked(activation)) editNow(text)
+        }, onSend = { text ->
+            submission.submit(scope, api, activation, text, { currentFor(activation) },
+                { conversation, body -> sendNow(conversation, body) },
+                { if (ownerNow == ownerKey) acceptedNow() }, { if (ownerNow == ownerKey) errorNow(it) })
+        })
+    }
+    submission.failureText?.let { text ->
+        Column(Modifier.padding(horizontal = 8.dp)) {
+            Text(text, style = MaterialTheme.typography.bodySmall)
+            Text("Check the conversation before sending this reply again.", style = MaterialTheme.typography.bodySmall)
+            TextButton(enabled = activation != null && composerIdleNow() && currentNow() && !submission.busy, onClick = {
+                if (activation != null && composerIdleNow() && currentNow() && !submission.busy) editNow(text)
+            }) { Text("Edit reply") }
+        }
+    }
+}
+
+/** Merged groups use only the exact existing source selected in the Send dropdown. */
+@Composable
+internal fun TargetReplyChips(api: Api, target: ReplyTarget?, groupId: Long, profileId: String?, items: List<Item>,
+    draft: String, replying: Boolean, editing: Boolean, idle: Boolean, current: () -> Boolean,
+    onPick: (String) -> Unit, normalSend: suspend (Long, String) -> Item?, accepted: suspend () -> Unit,
+    onError: (String?) -> Unit) {
     val settings = rememberReplySettings(api)
-    val conv = replyChipsTarget(settings, target, items, draft, replying, editing)
-    val lastId = items.lastOrNull { it.conversationId == conv }?.id
-    val list = rememberReplySuggestions(api, conv ?: 0L, lastId, conv != null)
-    if (conv != null) SuggestedReplyChips(list.filter { !it.hidden }, onPick) { onSend(conv, it) }
+    val conv = replyChipsTarget(settings, target, items, draft, replying, editing).takeIf { idle }
+    val channel = (target as? ReplyTarget.Existing)?.channel
+    val turn = latestPersonReplyItem(items.filter { it.conversationId == conv })
+    val activation = if (conv != null && channel != null && turn != null)
+        ReplyChipActivation(channel, profileId, turn.id, turn.replyTurnHash(), groupId = groupId) else null
+    val list = rememberReplySuggestions(api, conv ?: 0L, turn?.id, activation != null, turn?.replyTurnHash())
+    val latestActivation by rememberUpdatedState(activation)
+    SendableReplyChips(api, list, activation, { current() && activation != null && latestActivation == activation },
+        onPick, normalSend, accepted, onError, ownerKey = listOf("group", groupId, profileId))
+}
+
+@Composable
+internal fun PersonReplyChips(api: Api, personId: Long, profileId: String, target: ReplyTarget?,
+    channels: List<PersonChannel>, items: List<Item>, draft: String, replying: Boolean, editing: Boolean,
+    idle: Boolean, current: () -> Boolean, onPick: (String) -> Unit,
+    normalSend: suspend (Long, String) -> Item?, accepted: suspend () -> Unit, onError: (String?) -> Unit) {
+    val settings = rememberReplySettings(api)
+    val accounts = LocalAccounts.current
+    val eligible = channels.filter { it.kind == "dm" && it.canUseComposer(accounts) && it.network !in setOf("github", ArrivalsNetwork) }.map { it.id }.toSet()
+    val latest = latestPersonReplyItem(items.filter { it.conversationId in eligible })
+    val route = (target as? ReplyTarget.Existing)?.channel
+    val enabled = settings?.let { it.learned && it.chats } == true && latest != null
+    var list by remember(personId, profileId, latest, settings) { mutableStateOf(emptyList<ReplySuggestion>()) }
+    LaunchedEffect(api, personId, profileId, latest, settings) {
+        if (!enabled) return@LaunchedEffect
+        suspend fun load() {
+            list = try { api.suggestPersonReplies(personId, profileId).suggestions.filter { !it.hidden } }
+            catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        }
+        load()
+        api.client.events.filter { it.type() in setOf("replies.changed", "people.changed", "profiles.changed") }.collect { load() }
+    }
+    val activation = if (enabled && route != null && route.id in eligible && draft.isBlank() && !replying && !editing && idle)
+        ReplyChipActivation(route, profileId, latest!!.id, latest.replyTurnHash(), personId = personId) else null
+    val latestActivation by rememberUpdatedState(activation)
+    SendableReplyChips(api, list, activation, { current() && activation != null && latestActivation == activation },
+        onPick, normalSend, accepted, onError, ownerKey = listOf("person", personId, profileId))
 }
 
 /** A state as the Settings page names it. */
@@ -280,8 +462,7 @@ fun notificationReplySpec(evt: JsonObject): NotificationReplySpec {
 }
 
 /**
- * The chip row above the composer: tapping a chip puts its text in the field ([onPick]); a
- * long-press sends it at once ([onSend]), the user's explicit action.
+ * Tap explicitly sends the exact chip text; long-press deliberately edits it in an idle composer.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -296,8 +477,13 @@ fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> 
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 color = MaterialTheme.colorScheme.background,
-                modifier = Modifier.combinedClickable(onClick = { onPick(s.text) }, onLongClick = { onSend(s.text) },
-                    onLongClickLabel = "Send"),
+                modifier = Modifier.combinedClickable(
+                    onClick = { onSend(s.text) },
+                    onClickLabel = "Send reply",
+                    role = Role.Button,
+                    onLongClick = { onPick(s.text) },
+                    onLongClickLabel = "Edit reply",
+                ),
             ) {
                 Text(s.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
@@ -311,9 +497,9 @@ fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> 
  * arrives (the last item changes), never in a loop.
  */
 @Composable
-fun rememberReplySuggestions(api: Api, conversationId: Long, lastItemId: Long?, shown: Boolean): List<ReplySuggestion> {
-    var list by remember(conversationId) { mutableStateOf<List<ReplySuggestion>>(emptyList()) }
-    LaunchedEffect(conversationId, lastItemId, shown) {
+fun rememberReplySuggestions(api: Api, conversationId: Long, lastItemId: Long?, shown: Boolean, lastItemHash: Int? = null): List<ReplySuggestion> {
+    var list by remember(conversationId, lastItemId, lastItemHash, shown) { mutableStateOf<List<ReplySuggestion>>(emptyList()) }
+    LaunchedEffect(conversationId, lastItemId, lastItemHash, shown) {
         list = if (!shown) emptyList() else try { api.suggestReplies(conversationId).suggestions.filter { !it.hidden } } catch (e: Exception) {
             e.rethrowCancellation(); emptyList()
         }
@@ -514,7 +700,7 @@ fun SuggestedRepliesPage(api: Api) {
             "Your phone's own smart replies and actions on message notifications, where the phone offers them", s.system) { set(system = it) }
         SwitchRow("Learned suggestions", "Short replies learned from what you send, in chats and notifications", s.learned) { set(learned = it) }
         if (s.learned) {
-            SwitchRow("Show in chats", "Chips above the composer. Tap to edit, long-press to send.", s.chats) { set(chats = it) }
+            SwitchRow("Show in chats", "Chips above the composer. Tap to send, long-press to edit.", s.chats) { set(chats = it) }
             SwitchRow("Show in notifications", "As choices on the Reply action. Tapping one sends it.", s.notifications) { set(notifications = it) }
             ChoiceRow("Candidates to consider", listOf(10, 20, 30), s.candidates, { "$it" }) { set(candidates = it) }
             // The slider moves the live examples below it at once; letting go saves it.

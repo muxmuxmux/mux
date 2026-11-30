@@ -19,6 +19,29 @@ import (
 	"most/core/directory"
 )
 
+func TestSlackDirectoryProfileOnlyUsesNamedFields(t *testing.T) {
+	user := slackgo.User{Name: "alex", RealName: "Alex Example", TZ: "America/Toronto", Profile: slackgo.UserProfile{
+		Email: "ALEX@example.com", Phone: " (613) 555-0101 ", Title: "Designer", Pronouns: "they/them",
+		StatusText: "Do not store this without its expiration", StatusExpiration: 1700000000,
+	}}
+	facts := slackProfileFacts(user, "Example Studio")
+	want := map[string][2]string{
+		"contact.name": {"text", "Alex Example"}, "contact.email": {"email", "alex@example.com"},
+		"contact.phone": {"phone", "(613) 555-0101"}, "contact.pronouns": {"text", "they/them"},
+		"profile.username": {"text", "alex"}, "profile.timezone": {"text", "America/Toronto"},
+		"profile.workspace": {"text", "Example Studio"}, "employment.title": {"text", "Designer"},
+	}
+	for _, fact := range facts {
+		if got := [2]string{fact.ValueType, fact.Value}; got != want[fact.Predicate] {
+			t.Fatalf("unexpected fact: %+v", fact)
+		}
+		delete(want, fact.Predicate)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing facts: %+v", want)
+	}
+}
+
 func TestSlackRegistered(t *testing.T) {
 	n, err := Get("slack")
 	if err != nil {
@@ -187,7 +210,7 @@ func TestSlackMembers(t *testing.T) {
 		}
 		_ = r.ParseForm()
 		w.Header().Set("Content-Type", "application/json")
-		if r.Form.Get("cursor") == "" {
+		if cursor := r.Form.Get("cursor"); cursor == "" || cursor == "safety-cap" {
 			_, _ = w.Write([]byte(`{"ok":true,"members":[
 				{"id":"U1","name":"eve","real_name":"Eve Ford","profile":{"email":"Eve@Acme.com","title":"CTO"}},
 				{"id":"U0","name":"me","real_name":"Me"},
@@ -201,20 +224,24 @@ func TestSlackMembers(t *testing.T) {
 	defer srv.Close()
 	sc := &slack.SlackClient{Client: slackgo.New("xoxc-test", slackgo.OptionAPIURL(srv.URL+"/")), TeamID: "T1", UserID: "U0"}
 	login := &bridgev2.UserLogin{Client: sc}
-	entries, next, done, err := slackMembers(context.Background(), login, "", 200)
-	if err != nil || done || len(entries) != 1 {
-		t.Fatalf("page 1: %+v %q %v %v", entries, next, done, err)
+	page, err := slackMembers(context.Background(), login, "", 200)
+	if err != nil || page.Completion != directory.PageContinues || len(page.Entries) != 1 {
+		t.Fatalf("page 1: %+v %v", page, err)
 	}
-	e := entries[0]
+	e := page.Entries[0]
 	if e.NativeID != "t1-u1" || e.Name != "Eve Ford" || len(e.Keys) != 1 || e.Keys[0][1] != "eve@acme.com" || e.Extra["title"] != "CTO" || e.Relation != "member" {
 		t.Errorf("entry: %+v", e)
 	}
-	entries, _, done, err = slackMembers(context.Background(), login, next, 200)
-	if err != nil || !done || len(entries) != 1 || entries[0].Name != "Nadja" {
-		t.Fatalf("page 2: %+v %v %v", entries, done, err)
+	page, err = slackMembers(context.Background(), login, page.Next, 200)
+	if err != nil || page.Completion != directory.PageComplete || len(page.Entries) != 1 || page.Entries[0].Name != "Nadja" {
+		t.Fatalf("page 2: %+v %v", page, err)
+	}
+	page, err = slackMembers(context.Background(), login, "1999|safety-cap", 200)
+	if err != nil || page.Completion != directory.PageCapped || len(page.Entries) != 1 {
+		t.Fatalf("safety cap must keep observations without claiming exhaustion: %+v %v", page, err)
 	}
 	limited = true
-	_, _, _, err = slackMembers(context.Background(), login, "", 200)
+	_, err = slackMembers(context.Background(), login, "", 200)
 	var rl *directory.RateLimitError
 	if !errors.As(err, &rl) || rl.Wait != 30*time.Second {
 		t.Errorf("rate limit: %v", err)

@@ -9,13 +9,20 @@ import (
 // DiscoveryHidden applies the shared automatic discovery rule. An unavailable source or an
 // unreadable decision leaves the people visible. It is separate from the user's Graph hide log.
 func (g *Graph) DiscoveryHidden(ctx context.Context) map[int64]bool {
+	hidden, _ := g.DiscoveryExclusions(ctx)
+	return hidden
+}
+
+// DiscoveryExclusions returns the discovery rule with its errors. A scoped
+// comparison fails closed when it cannot establish everyone's visibility.
+func (g *Graph) DiscoveryExclusions(ctx context.Context) (map[int64]bool, error) {
 	candidates, err := store.New(g.main).DiscoveryCandidates(ctx, g.now())
 	if err != nil || len(candidates) == 0 {
-		return nil
+		return nil, err
 	}
 	keeps, err := g.keeps(ctx)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	hidden := make(map[int64]bool, len(candidates))
 	for id, anchors := range candidates {
@@ -27,7 +34,7 @@ func (g *Graph) DiscoveryHidden(ctx context.Context) map[int64]bool {
 			hidden[id] = true
 		}
 	}
-	return hidden
+	return hidden, nil
 }
 
 // discoveryView leaves the source network available to explicit search and makes the filtered

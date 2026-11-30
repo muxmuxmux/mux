@@ -63,9 +63,19 @@ class SuggestedRepliesTest {
         assertFalse(replyChipsShown(on, dm.copy(network = "github"), theirs, "", false, false), "GitHub")
     }
 
-    /** The person view: the chips follow the chat the Send dropdown targets, and only its messages. */
     @Test
-    fun personViewChipsFollowTheTargetChat() {
+    fun mergedPersonUsesTheLatestMessageAcrossConversations() {
+        val inbound = Item(id = 2, conversationId = 20, summary = "Can you come?")
+        val old = Item(id = 1, conversationId = 10, fromMe = true)
+        assertEquals(inbound, latestPersonReplyItem(listOf(old, inbound)))
+        assertEquals(null, latestPersonReplyItem(listOf(inbound, old.copy(id = 3))))
+        assertEquals(null, latestPersonReplyItem(listOf(old, inbound.copy(redacted = true))))
+        assertEquals(inbound, latestPersonReplyItem(listOf(old, inbound, Item(id = 3, kind = "call"))))
+    }
+
+    /** A merged group: the chips follow the chat the Send dropdown targets, and only its messages. */
+    @Test
+    fun mergedGroupChipsFollowTheTargetChat() {
         val wa = PersonChannel(id = 10, network = "whatsapp", kind = "dm", title = "Alice")
         val tg = PersonChannel(id = 20, network = "telegram", kind = "dm", title = "Alice")
         // Alice asked on WhatsApp; the user's latest message is on Telegram, after it.

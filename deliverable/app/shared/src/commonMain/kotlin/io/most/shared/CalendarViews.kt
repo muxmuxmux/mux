@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +47,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,7 +92,7 @@ internal fun CalendarAgenda(
     bottomSpacing: Dp = CalendarBrowseBottomSpacing,
 ) {
     if (events.isEmpty()) {
-        CalendarMessage(if (searching) "No matching events" else "No events in this period")
+        CalendarMessage(if (searching) "No matching calendar items" else "No events or deliveries in this period")
         return
     }
     val grouped = remember(events, start, zone, searching) {
@@ -131,18 +133,22 @@ private fun ScheduleNow(now: Long, zone: String) {
 
 @Composable
 private fun AgendaRow(event: CalendarOccurrence, zone: String, calendar: WorkspaceCalendar?, onOpen: () -> Unit) {
-    val accent = calendarColor(calendar)
+    val accent = calendarItemColor(event.calendarId, calendar)
     Surface(modifier = Modifier.padding(vertical = 3.dp).fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(10.dp), onClick = onOpen) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(3.dp).height(32.dp).clip(RoundedCornerShape(2.dp)).background(accent))
             Column(Modifier.width(79.dp).padding(start = 8.dp)) {
-                Text(if (event.allDay) "All day" else calendarTimeLabel(event.start, zone),
+                Text(if (event.allDay) (if (event.isDelivery) "Date only" else "All day") else calendarTimeLabel(event.start, zone),
                     style = MaterialTheme.typography.labelMedium)
                 if (!event.allDay) Text(calendarTimeLabel(event.effectiveEnd, zone), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f)) {
+                if (event.isDelivery) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DeliveryGlyph()
+                    Text("Delivery estimate", style = MaterialTheme.typography.labelSmall, color = accent)
+                }
                 Text(event.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                     textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -296,7 +302,7 @@ internal fun CalendarDatePicker(
                                 } else CalendarDayLabel(date, today, selected = date == day)
                                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     for (calendarId in colors) Box(
-                                        Modifier.size(4.dp).clip(CircleShape).background(calendarColor(calendars[calendarId])),
+                                        Modifier.size(4.dp).clip(CircleShape).background(calendarItemColor(calendarId, calendars[calendarId])),
                                     )
                                 }
                             }
@@ -330,11 +336,13 @@ private fun CalendarYears(selectedYear: Int, years: IntRange, onSelect: (Int) ->
 private fun CalendarStrip(
     event: CalendarOccurrence, calendar: WorkspaceCalendar?, modifier: Modifier, onClick: () -> Unit,
 ) {
-    val accent = calendarColor(calendar)
+    val accent = calendarItemColor(event.calendarId, calendar)
     val shape = RoundedCornerShape(3.dp)
-    Row(modifier.clip(shape).background(accent.copy(alpha = .17f)).clickable(onClick = onClick),
+    Row(modifier.clip(shape).background(accent.copy(alpha = .17f)).clickable(onClick = onClick)
+        .then(if (event.isDelivery) Modifier.semantics { contentDescription = "Delivery estimate, ${event.label}" } else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(2.dp).height(13.dp).background(accent))
+        if (event.isDelivery) DeliveryGlyph(Modifier.padding(start = 2.dp))
         Text(event.label, modifier = Modifier.padding(horizontal = 2.dp),
             style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None)
@@ -346,9 +354,11 @@ internal fun CalendarTimeGrid(
     days: LongRange, today: Long, now: Long, zone: String, events: List<CalendarOccurrence>,
     calendars: Map<String, WorkspaceCalendar>, onOpen: (CalendarOccurrence) -> Unit,
     bottomSpacing: Dp = CalendarBrowseBottomSpacing, move: CalendarMoveState? = null,
+    draft: CalendarGridDraft? = null, onDraft: ((CalendarGridDraft) -> Unit)? = null,
+    onExpandDraft: (() -> Unit)? = null,
 ) {
     val baseHourHeight = 52.dp
-    var scale by remember { mutableFloatStateOf(1f) }
+    var scale by rememberSaveable { mutableFloatStateOf(1f) }
     val hourHeight = baseHourHeight * scale
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -368,12 +378,14 @@ internal fun CalendarTimeGrid(
     val dayCount = days.count()
     val nowParts = zoneParts(now, zone)
     val todayColumn = (today - days.first).toInt().takeIf { it in 0 until dayCount }
-    val spanning = remember(events, zone) { events.filter { it.allDay || calendarSpansDays(it, zone) } }
+    val spanning = remember(events, zone) { events.filter { it.allDay || !it.isDelivery && calendarSpansDays(it, zone) } }
     val bars = remember(spanning, days, zone) { calendarBars(spanning, days, zone) }
     val lanes = (bars.maxOfOrNull { it.lane } ?: -1) + 1
-    val timed = remember(events, spanning, zone, minimumDisplayMinutes) {
-        (events - spanning.toSet()).groupBy { calendarDay(it.start, zone) }
-            .mapValues { (_, list) -> calendarTimed(list, zone, minimumDisplayMinutes) }
+    val timed = remember(events, spanning, days, zone, minimumDisplayMinutes) {
+        val timedEvents = events - spanning.toSet()
+        days.associateWith { day ->
+            calendarTimed(timedEvents.mapNotNull { event -> calendarTimedDayPart(event, day, zone) }, zone, minimumDisplayMinutes)
+        }
     }
     val blocks = timed.values.flatten()
     val gridMinutes = maxOf(24 * 60, blocks.maxOfOrNull { it.displayEnd } ?: 0)
@@ -507,6 +519,47 @@ internal fun CalendarTimeGrid(
                         calendarMoveTarget(it, timedMoves.content?.size?.width?.toFloat() ?: 0f,
                             days, hourPixels * 24, 1, dayCount, hourPixels, rtl)
                     }
+                    if (onDraft != null) {
+                        val selectDraft by rememberUpdatedState(onDraft)
+                        val dayWidthPixels = with(density) { width.toPx() }
+                        Box(Modifier.matchParentSize().pointerInput(days, hourPixels, rtl, zone) {
+                            detectTapGestures { point ->
+                                calendarGridDraftAt(point, size.width.toFloat(), hourPixels, days, rtl, zone)?.let(selectDraft)
+                            }
+                        })
+                        if (draft != null && draft.day in days) {
+                            CompositionLocalProvider(LocalViewConfiguration provides eventTargets) {
+                                val left = width * (draft.day - days.first).toInt()
+                                val top = hourHeight * (draft.startMinute / 60f)
+                                val height = hourHeight * ((draft.endMinute - draft.startMinute) / 60f)
+                                val accent = MaterialTheme.colorScheme.primary
+                                val shape = RoundedCornerShape(5.dp)
+                                Box(
+                                    Modifier.offset(x = left, y = top).width(width).height(height)
+                                        .padding(horizontal = 1.dp).clip(shape)
+                                        .background(accent.copy(alpha = .12f))
+                                        .border(2.dp, accent, shape)
+                                        .calendarGridDraftDrag(draft, days, dayWidthPixels, hourPixels, zone, rtl,
+                                            resize = false, onChange = onDraft)
+                                        .then(if (onExpandDraft != null)
+                                            Modifier.clickable(onClickLabel = "Open event editor", onClick = onExpandDraft)
+                                        else Modifier)
+                                        .semantics { contentDescription = "Proposed event time" },
+                                )
+                                val handleWidth = minOf(width / 2, 28.dp)
+                                val handleHeight = minOf(height, 18.dp)
+                                Box(
+                                    Modifier.offset(x = left + (width - handleWidth) / 2, y = top + height - handleHeight)
+                                        .width(handleWidth).height(handleHeight)
+                                        .calendarGridDraftDrag(draft, days, dayWidthPixels, hourPixels, zone, rtl,
+                                            resize = true, onChange = onDraft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(Modifier.size(14.dp, 3.dp).background(accent, RoundedCornerShape(2.dp)))
+                                }
+                            }
+                        }
+                    }
                     repeat(24) { hour ->
                         HorizontalDivider(Modifier.offset(y = hourHeight * hour), color = verticalLine, thickness = 1.dp)
                     }
@@ -555,18 +608,33 @@ private fun TimedEvent(
     event: CalendarOccurrence, calendar: WorkspaceCalendar?, zone: String,
     width: Dp, showTime: Boolean, modifier: Modifier, onClick: () -> Unit,
 ) {
-    val accent = calendarColor(calendar)
+    val accent = calendarItemColor(event.calendarId, calendar)
     val timing = "${calendarTimeLabel(event.start, zone)}–${calendarTimeLabel(event.effectiveEnd, zone)}"
     Surface(
-        modifier = modifier.semantics { contentDescription = "${event.label}, $timing" },
+        modifier = modifier.semantics {
+            contentDescription = if (event.isDelivery) "Delivery estimate, ${event.label}, $timing" else "${event.label}, $timing"
+        },
         onClick = onClick, color = accent.copy(alpha = .20f), shape = RoundedCornerShape(4.dp),
     ) {
         Column(Modifier.padding(horizontal = if (width < 60.dp) 2.dp else 5.dp, vertical = 2.dp)) {
-            Text(event.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (event.isDelivery) DeliveryGlyph()
+                Text(event.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None)
+            }
             if (showTime) Text(timing, style = MaterialTheme.typography.labelSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+@Composable
+private fun calendarItemColor(id: String, calendar: WorkspaceCalendar?): Color =
+    if (id == CalendarDeliverySourceId) MaterialTheme.colorScheme.tertiary else calendarColor(calendar)
+
+@Composable
+private fun DeliveryGlyph(modifier: Modifier = Modifier) {
+    Icon(Glyphs.Parcel, contentDescription = null, modifier = modifier.size(12.dp),
+        tint = MaterialTheme.colorScheme.tertiary)
 }

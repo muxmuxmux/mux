@@ -241,7 +241,7 @@ internal fun Modifier.calendarMoveDrag(
     zone: String, bottomInset: Float = 0f, target: (Offset) -> CalendarMoveTarget?,
     timedGrab: Boolean = false,
 ): Modifier {
-    if (state == null || calendar == null || !calendar.shown || !calendar.writable || event.cancelled ||
+    if (state == null || calendar == null || !calendar.shown || !calendar.writable || event.cancelled || event.isDelivery ||
         event.providerEnd <= event.providerStart) return this
     return composed {
         val source = remember { CalendarMoveSource() }

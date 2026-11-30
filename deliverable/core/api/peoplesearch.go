@@ -34,6 +34,8 @@ type SearchResponse struct {
 	Live     []*LiveSearching `json:"live"`
 	// Results is hub search's one ranked list (views.md "Hub search"), for the hub scope only.
 	Results []*RankedResult `json:"results"`
+	// NextOffset is set while more local contacts are available for an empty rail search.
+	NextOffset int `json:"next_offset,omitempty"`
 }
 
 // LiveSearching names an account whose live results will follow as an event.
@@ -50,6 +52,8 @@ type searchQueryParams struct {
 	// Live asks the networks too (directory.md "Live search").
 	Live  bool `json:"live"`
 	Limit int  `json:"limit"`
+	// Offset pages an empty network or account search.
+	Offset int `json:"offset"`
 	// ProfileID scopes the search to a profile (views.md "Search and filters"): Chats, People and
 	// Messages to its conversations, and live network search to its accounts. Empty or Everything
 	// searches everywhere.
@@ -134,6 +138,11 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		}
 	}
 	hub := p.Scope == "hub"
+	browseContacts := hub && len(types) == 0 && railContactScope(p.Rail)
+	if q == "" && browseContacts {
+		res.Results, res.NextOffset, err = c.railContacts(*p.Rail, p.ProfileID, max(0, p.Offset), min(limit, 200))
+		return res, err
+	}
 	if q == "" && (!hub || len(types) == 0) {
 		return res, nil
 	}
@@ -158,19 +167,41 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 			liveAccounts = map[string]bool{} // a channel that is not a network asks no network
 		}
 	}
+	if browseContacts && p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+		// The profile's conversation scope omits friends who have no chat in that profile yet.
+		where, args, err := c.railContactWhere(*p.Rail, p.ProfileID)
+		if err != nil {
+			return nil, err
+		}
+		if err := c.collectPersons(inPersons, `SELECT p.id FROM most_person p WHERE `+where, args...); err != nil {
+			return nil, err
+		}
+	}
 	if q == "" || len(types) > 0 {
 		// The type chips: only messages of those types, in the ranked list.
 		res.Results, err = c.hubSearch(hubSearchIn{query: q, types: types, scoped: scoped, inConvs: inConvs, inPersons: inPersons})
 		return res, err
 	}
+	var exactEmail string
+	var exactPeople map[int64][]int64
+	if hub && (rail == nil || browseContacts) {
+		exactEmail = exactSearchAddress(q)
+		if exactEmail != "" {
+			exactPeople, err = c.exactEmailPeople(exactEmail, p.ProfileID, p.Rail)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	var threads []*store.Thread
+	var chatMatches []threadTitleHit
 	if p.Scope != "merge" && p.Scope != "directory" {
 		if rail != nil {
 			threads = rail.threads
 		} else {
 			filter := store.HubFilter{Limit: 2000, ProfileID: p.ProfileID}
-			if hub && !scoped {
-				// Match member titles on the canonical threads before capping the ranked results.
+			if hub {
+				// Match titles on the scoped threads before capping the ranked results.
 				filter.Limit = 0
 				filter.SearchTitles = true
 			}
@@ -178,13 +209,9 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 				return nil, err
 			}
 		}
-		for _, t := range threads {
-			if strings.Contains(people.Fold(t.Title), folded) {
-				res.Chats = append(res.Chats, t)
-				if len(res.Chats) >= 10 {
-					break
-				}
-			}
+		chatMatches = matchThreadTitles(threads, folded)
+		for _, hit := range chatMatches[:min(10, len(chatMatches))] {
+			res.Chats = append(res.Chats, hit.thread)
 		}
 	}
 	want := limit + 1
@@ -231,7 +258,8 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 			return nil, err
 		}
 		if res.Results, err = c.hubSearch(hubSearchIn{query: q, scoped: scoped, inConvs: inConvs, inPersons: inPersons,
-			threads: threads, found: persons, photoNames: photoNames, includeSelf: rail == nil}); err != nil {
+			threads: threads, chats: chatMatches, found: persons, photoNames: photoNames, includeSelf: rail == nil,
+			exactEmail: exactEmail, exactPeople: exactPeople}); err != nil {
 			return nil, err
 		}
 	}
@@ -269,7 +297,8 @@ func (c *Core) peopleRows(persons []*people.PersonSummary) ([]*PeopleRow, error)
 	for _, p := range persons {
 		r := &PeopleRow{PersonSummary: p, Reach: []string{}, Known: knownLine(p, accountNetwork)}
 		for _, ii := range p.Identities {
-			if isChatNetwork(ii.Network) && loggedIn[ii.Network] && !containsStr(r.Reach, ii.Network) {
+			if isChatNetwork(ii.Network) && loggedIn[ii.Network] && !containsStr(r.Reach, ii.Network) &&
+				!store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
 				r.Reach = append(r.Reach, ii.Network)
 			}
 		}
@@ -326,6 +355,8 @@ func SourceText(s *store.IdentitySource, network string) string {
 		name = "LinkedIn"
 	case store.FacebookExportNetwork:
 		name = "Facebook"
+	case store.InstagramExportNetwork:
+		name = "Instagram"
 	}
 	switch s.Origin {
 	case store.OriginChat:
@@ -347,6 +378,12 @@ func SourceText(s *store.IdentitySource, network string) string {
 			return "In your " + name + " connections"
 		case "friend":
 			return name + " friend"
+		case "follower":
+			return "Follows you on Instagram"
+		case "following":
+			return "You follow on Instagram"
+		case "mutual_follow":
+			return "You follow each other on Instagram"
 		case "member":
 			return "Member of your " + name + " workspace"
 		case "address_book":
@@ -355,6 +392,10 @@ func SourceText(s *store.IdentitySource, network string) string {
 			return "In your " + name + " contacts"
 		case "photo":
 			return "Named in your Google Photos"
+		case store.GitHubDiscussionRelation:
+			return "Shared an issue or pull request on GitHub"
+		case "observed":
+			return "Previously discovered on GitHub"
 		case "collaborator":
 			return "Co-contributor on GitHub"
 		case "team":

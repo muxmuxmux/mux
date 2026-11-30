@@ -77,7 +77,7 @@ type VerifyError struct {
 func (e *VerifyError) Error() string { return e.Message }
 
 const fineGrainedHelp = "This is a fine-grained token (github_pat_…). GitHub's notifications API refuses fine-grained tokens, " +
-	"so most cannot read your inbox with it. Create a classic token instead: Settings → Developer settings → " +
+	"so mux cannot read your inbox with it. Create a classic token instead: Settings → Developer settings → " +
 	"Personal access tokens → Tokens (classic) → Generate new token (classic), with the notifications, repo, read:org and read:user scopes."
 
 // Verify checks a token the way the source will use it: GET /user, then one page of the

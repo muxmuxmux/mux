@@ -2,6 +2,7 @@ package gphotos
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -84,6 +85,40 @@ func PlaceEvidencePhotos(ctx context.Context, st *store.Store, personID int64, c
 	photos, _, err := photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`) AND p.city = ? AND p.local_uri <> ''`,
 		[]any{personID, city}, 4)
 	return photos, err
+}
+
+// TaggedCity describes imported photo evidence at city precision.
+type TaggedCity struct {
+	Name  string
+	Count int
+	Last  int64
+}
+
+// TaggedCities reads a short list of named cities for exact authorized face keys.
+func TaggedCities(ctx context.Context, st *store.Store, faceKeys []string) ([]TaggedCity, error) {
+	keys, err := json.Marshal(faceKeys)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := st.DB.QueryContext(ctx, `WITH tagged AS (
+			SELECT DISTINCT t.photo_id FROM json_each(?) k JOIN most_gphotos_tag t ON t.name_key=k.value
+		)
+		SELECT p.city, COUNT(*), MAX(p.taken_ts)
+		FROM tagged JOIN most_gphotos_photo p ON p.id=tagged.photo_id WHERE p.city<>''
+		GROUP BY p.city ORDER BY COUNT(*) DESC, MAX(p.taken_ts) DESC, p.city LIMIT 8`, string(keys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TaggedCity
+	for rows.Next() {
+		var city TaggedCity
+		if err := rows.Scan(&city.Name, &city.Count, &city.Last); err != nil {
+			return nil, err
+		}
+		out = append(out, city)
+	}
+	return out, rows.Err()
 }
 
 // MapPhotoPoint is a real rounded point from the on-device photo index.

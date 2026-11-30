@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -25,9 +26,10 @@ type bridgeTarget struct {
 	bridgeID  string
 	login     *bridgev2.UserLogin
 	// listPage, when set, replaces GetContactList (a network-specific paged directory).
-	listPage func(ctx context.Context, cursor string, size int) ([]directory.Entry, string, bool, error)
+	listPage func(ctx context.Context, cursor string, size int) (directory.Page, error)
 	// noList turns the directory off for this account (Google Messages beside phone contacts).
-	noList bool
+	noList         bool
+	rememberAvatar func(*bridgeTarget, networkid.UserID, *bridgev2.Avatar)
 }
 
 func (t *bridgeTarget) Network() string   { return t.network }
@@ -60,7 +62,7 @@ func (t *bridgeTarget) CanSearch() bool {
 var resolvable = map[string][]string{
 	"whatsapp":  {"phone"},
 	"telegram":  {"phone", "username"},
-	"gmessages": {"phone", "email"},
+	"gmessages": {"phone"},
 	"slack":     {"email"},
 	"x":         {"username"}, // an @handle (chat-networks.md "X")
 	// A phone number: the device's Signal contacts first, else one contact discovery (CDSI)
@@ -81,19 +83,36 @@ func (t *bridgeTarget) CanResolve(identifier string) bool {
 	return false
 }
 
-func (t *bridgeTarget) ListPage(ctx context.Context, cursor string, size int) ([]directory.Entry, string, bool, error) {
+func (t *bridgeTarget) ListPage(ctx context.Context, cursor string, size int) (directory.Page, error) {
 	if t.listPage != nil {
 		return t.listPage(ctx, cursor, size)
 	}
 	api, ok := t.login.Client.(bridgev2.ContactListingNetworkAPI)
 	if !ok {
-		return nil, "", true, nil
+		return directory.Page{Completion: directory.PagePartial}, nil
 	}
 	resp, err := api.GetContactList(ctx)
 	if err != nil {
-		return nil, "", false, err
+		return directory.Page{}, err
 	}
-	return t.entries(resp, "directory"), "", true, nil
+	if err := ctx.Err(); err != nil {
+		return directory.Page{}, err
+	}
+	// These pinned list APIs read the entire local or provider address book, or return an error.
+	// Other optional lists can omit failed lookups or return an uninitialized or stale cache.
+	// Google Messages returns cached contacts without an error when the paired phone is offline.
+	completion := directory.PagePartial
+	switch t.network {
+	case "whatsapp", "telegram":
+		completion = directory.PageComplete
+	}
+	for _, contact := range resp {
+		if contact == nil || contact.UserID == "" {
+			completion = directory.PagePartial
+			break
+		}
+	}
+	return directory.Page{Entries: t.entries(resp, "directory"), Completion: completion}, nil
 }
 
 func (t *bridgeTarget) Search(ctx context.Context, query string) ([]directory.Entry, error) {
@@ -105,7 +124,10 @@ func (t *bridgeTarget) Search(ctx context.Context, query string) ([]directory.En
 	if err != nil {
 		return nil, err
 	}
-	return t.entries(resp, ""), nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return t.entries(resp, "search"), nil
 }
 
 func (t *bridgeTarget) Resolve(ctx context.Context, identifier string) (*directory.Entry, error) {
@@ -145,6 +167,7 @@ var relationOf = map[string]string{"whatsapp": "address_book", "telegram": "cont
 func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind string) []directory.Entry {
 	out := make([]directory.Entry, 0, len(resp))
 	seen := map[networkid.UserID]bool{}
+	photos := 0
 	for _, r := range resp {
 		if r == nil || r.UserID == "" || seen[r.UserID] || t.login.Client.IsThisUser(context.Background(), r.UserID) {
 			continue
@@ -165,6 +188,16 @@ func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind 
 				e.Name = *r.UserInfo.Name
 			}
 			identifiers = append(identifiers, r.UserInfo.Identifiers...)
+			if kind == "search" {
+				photo := r.UserInfo.Avatar
+				if t.rememberAvatar != nil {
+					t.rememberAvatar(t, r.UserID, photo)
+				}
+				if photos < 16 && photo != nil && !photo.Remove && photo.ID != "" && photo.Get != nil {
+					e.SearchAvatar = t.searchAvatar(photo.Get)
+					photos++
+				}
+			}
 		}
 		e.Keys = people.KeysFromIdentifiers(identifiers)
 		e.Keys = append(e.Keys, people.KeysFromNativeID(t.network, e.NativeID)...)
@@ -183,6 +216,20 @@ func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind 
 		out = append(out, e)
 	}
 	return out
+}
+
+func (t *bridgeTarget) searchAvatar(fetch func(context.Context) ([]byte, error)) func(context.Context) ([]byte, error) {
+	login, client := t.login, t.login.Client
+	return func(ctx context.Context) ([]byte, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if login.User == nil || !slices.Contains(login.User.GetUserLogins(), login) ||
+			login.Client != client || !client.IsLoggedIn() {
+			return nil, nil
+		}
+		return fetch(ctx)
+	}
 }
 
 // directoryTargets lists every logged-in chat account as a directory target, in account order.
@@ -210,6 +257,9 @@ func (c *Core) directoryTargets() []directory.Target {
 				continue
 			}
 			t := &bridgeTarget{network: network, accountID: localmx.AccountID(h.mx.BridgeID, l.ID), bridgeID: h.mx.BridgeID, login: l}
+			if network == "linkedin" {
+				t.rememberAvatar = c.rememberLinkedInAvatar
+			}
 			if network == "gmessages" && phoneContacts {
 				t.noList = true // the same address book is read directly
 			}
@@ -264,18 +314,18 @@ func (c *Core) noteConnected(accountID string, connected bool) {
 }
 
 // nativeDirectory returns a network's own paged directory where the connector lists none, or nil.
-func (c *Core) nativeDirectory(network string, login *bridgev2.UserLogin) func(ctx context.Context, cursor string, size int) ([]directory.Entry, string, bool, error) {
+func (c *Core) nativeDirectory(network string, login *bridgev2.UserLogin) func(ctx context.Context, cursor string, size int) (directory.Page, error) {
 	n, err := networks.Get(network)
 	if err != nil || n.Directory == nil {
 		return nil
 	}
-	return func(ctx context.Context, cursor string, size int) ([]directory.Entry, string, bool, error) {
-		entries, next, done, err := n.Directory(ctx, login, cursor, size)
-		for i := range entries {
-			if entries[i].MXID == "" {
-				entries[i].MXID = string(localmx.GhostMXID(network, networkid.UserID(entries[i].NativeID)))
+	return func(ctx context.Context, cursor string, size int) (directory.Page, error) {
+		page, err := n.Directory(ctx, login, cursor, size)
+		for i := range page.Entries {
+			if page.Entries[i].MXID == "" {
+				page.Entries[i].MXID = string(localmx.GhostMXID(network, networkid.UserID(page.Entries[i].NativeID)))
 			}
 		}
-		return entries, next, done, err
+		return page, err
 	}
 }

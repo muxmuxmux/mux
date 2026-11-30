@@ -189,7 +189,11 @@ type Details struct {
 	Parcels     []Parcel `json:"parcels,omitempty"`
 	ExpectedTS  int64    `json:"expected_ts,omitempty"`
 	ExpectedEnd int64    `json:"expected_end,omitempty"`
-	DeliveredTS int64    `json:"delivered_ts,omitempty"`
+	// Civil dates are recorded when the source supplies a date without a clock time.
+	ExpectedDate    string `json:"expected_date,omitempty"`
+	ExpectedEndDate string `json:"expected_end_date,omitempty"`
+	ExpectedWindow  bool   `json:"expected_window,omitempty"`
+	DeliveredTS     int64  `json:"delivered_ts,omitempty"`
 	// MarkedDelivered is set on a folded delivery that is Delivered only because the user marked it
 	// so (tracking.md "Delivery", Mark delivered).
 	MarkedDelivered bool `json:"marked_delivered,omitempty"`

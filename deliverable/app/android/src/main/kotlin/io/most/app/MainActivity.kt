@@ -20,13 +20,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import io.most.shared.AccountExportFolders
 import io.most.shared.App
 import io.most.shared.AppNavigation
 import io.most.shared.CallHistoryHook
 import io.most.shared.requestBatteryExemption
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var mainOpened = false
+    private val settingsExchange = SettingsExchangeActivity(this)
     private val backupFolder = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val intent = result.data
         BackupSchedulePanel.select(intent?.data, intent?.flags ?: 0)
@@ -123,13 +127,6 @@ class MainActivity : ComponentActivity() {
         result?.invoke(granted)
     }
 
-    private val historyImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
-        BackupHistory.read(applicationContext, it)
-    }
-    private val historyAttachment = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
-        BackupHistory.saveAttachment(applicationContext, it)
-    }
-
     private val contactsWritePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         PhoneContacts.refreshWriteAccess(this)
     }
@@ -138,7 +135,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         legacyPhotos = savedInstanceState?.getBoolean("backup.legacyPhotos") == true
-        BackupHistory.clearAbandoned(applicationContext)
         DataArchivePanel.initialize(applicationContext)
         if (!AndroidCore.hasStore(this)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -180,6 +176,7 @@ class MainActivity : ComponentActivity() {
         MostService.start(this)
         firstRunPrompts()
         if (startError == null) {
+            settingsExchange.bind()
             io.most.shared.StorageBackupHook.export = { DataArchivePanel.open(DataArchivePanel.Screen.Export) }
             io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
             BackupSchedulePanel.ensureRegistration(applicationContext)
@@ -191,9 +188,12 @@ class MainActivity : ComponentActivity() {
             io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
             io.most.shared.PhoneContactsHook.requestWrite = { contactsWritePermission.launch(Manifest.permission.WRITE_CONTACTS) }
             PhoneContacts.start(this)
-            io.most.shared.CallHistoryHook.request = {
-                callLogAskedAt = android.os.SystemClock.elapsedRealtime()
-                callLogPermission.launch(android.Manifest.permission.READ_CALL_LOG)
+            if (CallHistory.available(this)) {
+                io.most.shared.CallHistoryHook.request = {
+                    callLogAskedAt = android.os.SystemClock.elapsedRealtime()
+                    callLogPermission.launch(android.Manifest.permission.READ_CALL_LOG)
+                }
+                CallHistory.start(this)
             }
             io.most.shared.CallHistoryHook.openAppSettings = {
                 runCatching {
@@ -201,7 +201,6 @@ class MainActivity : ComponentActivity() {
                         android.net.Uri.parse("package:$packageName")))
                 }
             }
-            CallHistory.start(this)
             if (PhoneSms.available(this)) {
                 io.most.shared.PhoneSmsHook.request = {
                     if (PhoneSms.granted(this)) PhoneSms.refresh(this, enable = true)
@@ -259,6 +258,13 @@ class MainActivity : ComponentActivity() {
                     .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))
                     .putExtra(TakeoutBrowserActivity.EXTRA_SETUP, true))
             }
+            io.most.shared.AccountExportBrowserHook.open = { guide, accountId, accountName, mode ->
+                AccountExportBrowserActivity.open(this, guide, accountId, accountName, mode)
+            }
+            io.most.shared.AccountExportBrowserHook.forgetSetup = { guide, accountId ->
+                if (guide == io.most.shared.AccountExportGuide.LinkedIn) LinkedInDeferredExports.forget(applicationContext, accountId)
+                else MetaMonthlyExports.forget(applicationContext, accountId, guide)
+            }
             GooglePhotos.start(this)
             GooglePhotos.matchDaily(this)
             CalendarWorkspaceAndroid.connect(this)
@@ -294,7 +300,7 @@ class MainActivity : ComponentActivity() {
         val qaChecklist = if (startError == null) loadQaChecklist(this) else null
         setContent {
             if (startError != null) {
-                Text("most could not start: $startError")
+                Text("mux could not start: $startError")
             } else {
                 App(AndroidCore, qaChecklist = qaChecklist)
                 BackupRestoredDialog()
@@ -328,7 +334,7 @@ class MainActivity : ComponentActivity() {
             applicationContext,
             fresh,
             onExport = {
-                val filename = if (DataArchivePanel.encrypted) "most-data.age" else "most-data.most"
+                val filename = if (DataArchivePanel.encrypted) "mux-data.age" else "mux-data.most"
                 runCatching { dataExport.launch(filename) }.onFailure {
                     DataArchivePanel.message = "Android could not open a document picker."
                 }
@@ -342,21 +348,6 @@ class MainActivity : ComponentActivity() {
                 DataArchivePanel.close()
                 legacyPhotos = true
             },
-            onLegacyHistory = {
-                DataArchivePanel.close()
-                BackupHistory.openPrompt()
-            },
-        )
-        BackupHistoryScreen(
-            applicationContext,
-            onOpen = { runCatching { historyImport.launch(arrayOf("*/*")) }.onFailure { BackupHistory.pickerFailed() } },
-            onSaveAttachment = { digest ->
-                BackupHistory.attachmentToSave = digest
-                runCatching { historyAttachment.launch("most-attachment-${digest.take(8)}.bin") }.onFailure {
-                    BackupHistory.attachmentToSave = null
-                    BackupHistory.pickerFailed()
-                }
-            },
         )
     }
 
@@ -369,6 +360,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (mainOpened) PhoneContacts.refreshWriteAccess(this)
         if (!mainOpened) return
+        lifecycleScope.launch { AccountExportFolders.scan(applicationContext, AndroidCore) }
+        lifecycleScope.launch { LinkedInDeferredExports.scan(applicationContext) }
+        lifecycleScope.launch { MetaMonthlyExports.scan(applicationContext) }
         Notifications.appResumed = true
         tellAppVisible(true)
         // Back from Settings (restricted settings, Call logs permission): pick up a change of access.

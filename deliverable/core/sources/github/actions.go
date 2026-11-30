@@ -52,6 +52,10 @@ func (a *Account) ThreadAction(ctx context.Context, conv *store.Conversation, ac
 		if err != nil {
 			return err
 		}
+		if _, err = a.opts.Store.ReconcileGitHubDiscussions(ctx, a.opts.AccountID); err != nil {
+			return err
+		}
+		a.refreshContributorProfiles(ctx, conv.ID)
 		ts.Synced = ts.UpdatedAt
 	case "unsubscribe":
 		if ts.NotificationID == "" {
@@ -243,7 +247,7 @@ func (a *Account) React(ctx context.Context, it *store.Item, content string, on 
 		} else {
 			id := p.MyReactions[content]
 			if id == "" {
-				return errors.New("remove this reaction on GitHub; most did not add it")
+				return errors.New("remove this reaction on GitHub; mux did not add it")
 			}
 			if _, err = a.client.Do(ctx, Request{Method: http.MethodDelete, Path: path + "/" + id}); err != nil {
 				return err

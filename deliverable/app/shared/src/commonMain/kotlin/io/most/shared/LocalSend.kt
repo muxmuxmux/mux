@@ -213,7 +213,7 @@ fun byteSize(n: Long): String = when {
 private fun LocalSendNotes() {
     Text(
         "Receive files and text from phones and computers on the same Wi-Fi that run LocalSend, and send files " +
-            "back. No account: most creates a certificate just for LocalSend. Nothing is received until you tap Accept.",
+            "back. No account: mux creates a certificate just for LocalSend. Nothing is received until you tap Accept.",
         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
     )
     Text(

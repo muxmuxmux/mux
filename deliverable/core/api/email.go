@@ -276,9 +276,9 @@ func (c *Core) gmailNetworkInfo() *NetworkInfo {
 	}
 }
 
-const gmailAppPasswordInstructions = `To let most read and send your Gmail, create an app password:
+const gmailAppPasswordInstructions = `To let mux read and send your Gmail, create an app password:
 1. Open myaccount.google.com/security and make sure 2-Step Verification is on.
-2. Open myaccount.google.com/apppasswords, enter a name such as "most" and choose Create.
+2. Open myaccount.google.com/apppasswords, enter a name such as "mux" and choose Create.
 3. Copy the 16-letter password Google shows, and enter it below with your Gmail address.
 The password stays on this device. You can revoke it at the same page any time.`
 
@@ -470,7 +470,24 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		return nil, true, c.Store.SetItemPayload(c.ctx, it.ID, raw)
 
 	case "email.drafts":
-		list, err := c.emailDraftsList()
+		p, err := parse[struct {
+			ProfileID *string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		var allowed map[string]bool
+		if p.ProfileID != nil {
+			accounts, err := c.emailComposeAccounts(*p.ProfileID)
+			if err != nil {
+				return nil, true, err
+			}
+			allowed = make(map[string]bool, len(accounts))
+			for _, account := range accounts {
+				allowed[account.ID] = true
+			}
+		}
+		list, err := c.emailDraftsList(allowed)
 		return list, true, err
 
 	case "email.draft.set":
@@ -500,7 +517,8 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 
 	case "email.draft.delete":
 		p, err := parse[struct {
-			ID string `json:"id"`
+			ID        string  `json:"id"`
+			ProfileID *string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -508,6 +526,11 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		d, err := c.findStandalone(p.ID)
 		if err != nil {
 			return nil, true, err
+		}
+		if p.ProfileID != nil {
+			if err := c.checkEmailComposeAccount(*p.ProfileID, d.AccountID); err != nil {
+				return nil, true, err
+			}
 		}
 		return nil, true, c.deleteStandalone(d)
 
@@ -553,6 +576,11 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			} else if orig == nil || orig.Kind != "email" {
 				return nil, true, errors.New("no such email")
 			}
+			if p.ProfileID != nil {
+				if err := c.checkEmailComposeAccount(*p.ProfileID, orig.AccountID); err != nil {
+					return nil, true, err
+				}
+			}
 			acc := c.gmailByID(orig.AccountID)
 			if acc == nil {
 				return nil, true, errors.New("the account of that email is not connected")
@@ -586,10 +614,24 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		if err == nil && p.DraftID != "" {
 			// Sending removes the draft (email.md, Drafts).
 			if d, ferr := c.findStandalone(p.DraftID); ferr == nil {
-				_ = c.deleteStandalone(d)
+				if p.ProfileID == nil || c.checkEmailComposeAccount(*p.ProfileID, d.AccountID) == nil {
+					_ = c.deleteStandalone(d)
+				}
 			}
 		}
 		return it, true, err
+
+	case "email.address_details", "email.address_timeline":
+		p, err := parse[addressConversationParams](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if method == "email.address_details" {
+			out, err := c.emailAddressDetails(p.Address, p.ProfileID)
+			return out, true, err
+		}
+		out, err := c.emailAddressTimeline(p)
+		return out, true, err
 
 	case "email.compose_options":
 		p, err := parse[struct {
@@ -867,7 +909,7 @@ func (c *Core) defaultEmailAccountFrom(address string, connected []emailAccountI
 	if len(connected) == 0 {
 		return ""
 	}
-	args := []any{gmail.Network, outlook.Network, people.NormalizeEmail(address)}
+	args := []any{people.NormalizeEmail(address)}
 	for _, a := range connected {
 		args = append(args, a.ID)
 	}
@@ -875,8 +917,8 @@ func (c *Core) defaultEmailAccountFrom(address string, connected []emailAccountI
 	err := c.reads.DB.QueryRowContext(c.ctx, `
 		SELECT it.account_id FROM most_item it
 		JOIN most_item_identity ii ON ii.item_id = it.id AND ii.role IN ('to', 'cc')
-		JOIN most_identity i ON i.id = ii.identity_id
-		WHERE it.kind = 'email' AND it.from_me = 1 AND i.network IN (?, ?) AND i.native_id = ?
+		JOIN most_identity_key k ON k.identity_id = ii.identity_id AND k.type = 'email'
+		WHERE it.kind = 'email' AND it.from_me = 1 AND k.value = ?
 		AND it.account_id IN (?`+strings.Repeat(",?", len(connected)-1)+`)
 		ORDER BY it.ts DESC, it.id DESC LIMIT 1`, args...).Scan(&id)
 	if err == nil {

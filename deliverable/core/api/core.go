@@ -44,6 +44,7 @@ const Version = "0.1.0"
 
 // Config is the JSON passed to most_init.
 type Config struct {
+	MacHost      bool   `json:"mac_host,omitempty"`
 	SteamAndroid bool   `json:"steam_android,omitempty"`
 	DataDir      string `json:"data_dir"`
 	CacheDir     string `json:"cache_dir,omitempty"`
@@ -102,7 +103,11 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
-	steamMu sync.Mutex
+	historyMu        sync.Mutex
+	historyRunning   bool
+	steamMu          sync.Mutex
+	steamRosterDirty atomic.Bool
+	steamPresence    sync.Map // account ID -> immutable map of friend ID to session persona
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
@@ -151,6 +156,9 @@ type Core struct {
 	// explicitReceipt, when set (tests), stands in for the network in the user's explicit "Send read
 	// receipt": it gets the event the receipt is for.
 	explicitReceipt func(conv *store.Conversation, eventID string) error
+	receiptLocks    [32]sync.Mutex
+	receiptWorkMu   sync.Mutex
+	receiptWork     sync.WaitGroup
 
 	device    deviceTracker
 	keepalive keepaliveState
@@ -236,6 +244,7 @@ type Core struct {
 
 	// Broadcasts (broadcasts.go): the throttled sender of confirmed broadcasts.
 	broadcasts    *outbound.Runner
+	macMessagesMu sync.Mutex
 	smsMu         sync.Mutex // serializes device SMS imports, account removal and bridge overlap checks
 	broadcastWake chan struct{}
 	blastReviews  blastReviews
@@ -301,6 +310,9 @@ func New(cfg Config) (*Core, error) {
 		return nil, fmt.Errorf("open read pool: %w", err)
 	}
 	c.reads = c.Store.Reader(c.readDB)
+	if settings, err := c.Store.LogoSettings(c.ctx); err == nil {
+		c.logos.favicons = settings.Favicon
+	}
 	c.log.Info().Dur("took", time.Since(c.startedAt)).Msg("Store open; the hub can be answered")
 	if c.blobs, err = localmx.NewBlobs(filepath.Join(cfg.DataDir, "blobs")); err != nil {
 		c.closeDB()
@@ -320,7 +332,9 @@ func New(cfg Config) (*Core, error) {
 	c.startSources()
 
 	want := cfg.Networks
-	if len(want) == 0 {
+	if cfg.MacHost {
+		want = macBridgeNetworks()
+	} else if len(want) == 0 {
 		want = networks.IDs()
 	}
 	for _, id := range want {
@@ -591,12 +605,17 @@ func (c *Core) startBridge(networkID string) error {
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
 	mx.StartMuted = h.net.StartMuted
 	mx.RequestChanged = c.requestChanged
+	mx.PostConfirmed = c.postConfirmed
 	mx.InvitesAsRequests = h.net.InvitesAsRequests
 	mx.StoriesChanged = c.storiesChanged
 	mx.CanKeepRevokedContent = h.net.CanKeepRevokedContent
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {
 		h.net.AdjustBridge(bcfg)
+	}
+	if supportsOlderHistory(networkID) {
+		bcfg.Backfill.Queue.BatchSize = 25
+		bcfg.Backfill.Queue.MaxBatches = -1
 	}
 	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, bcfg, mx, connector, commands.NewProcessor)
 	if !bcfg.SplitPortals {
@@ -686,6 +705,11 @@ func (c *Core) bridge(networkID string) (*bridgeHandle, error) {
 // Shutdown stops every bridge and closes the database.
 func (c *Core) Shutdown() {
 	c.cancel()
+	c.receiptWorkMu.Lock()
+	c.receiptWorkMu.Unlock()
+	// Close admission to history workers before waiting for them below.
+	c.historyMu.Lock()
+	c.historyMu.Unlock()
 	c.keeper.stopAll()
 	c.startWG.Wait()
 	c.mu.Lock()
@@ -708,6 +732,7 @@ func (c *Core) Shutdown() {
 	if t := c.trk.kickTimer.Swap(nil); t != nil {
 		t.Stop()
 	}
+	c.receiptWork.Wait()
 	c.sourcesWG.Wait()
 	c.bitchat.mu.Lock()
 	c.bitchatStopLocked()

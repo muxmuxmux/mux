@@ -76,7 +76,7 @@ func TestImportedConnectionsLinkByEmailOnly(t *testing.T) {
 	}
 	var imported int64
 	_ = db.QueryRow(`SELECT pi.person_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
-		WHERE i.network = ? AND i.display_name = 'Alice Example'`, LinkedInNetwork).Scan(&imported)
+		WHERE i.network = ? AND i.native_id LIKE 'owner/%' AND i.display_name = 'Alice Example'`, LinkedInNetwork).Scan(&imported)
 	if imported != b {
 		t.Errorf("shared email did not link import %d and email %d", imported, b)
 	}
@@ -84,7 +84,7 @@ func TestImportedConnectionsLinkByEmailOnly(t *testing.T) {
 		t.Fatalf("forget: %+v %v", res, err)
 	}
 	var remaining int
-	if err = db.QueryRow(`SELECT COUNT(*) FROM most_identity WHERE network = ?`, LinkedInNetwork).Scan(&remaining); err != nil || remaining != 0 {
+	if err = db.QueryRow(`SELECT COUNT(*) FROM most_identity WHERE network = ? AND native_id LIKE 'owner/%'`, LinkedInNetwork).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("import rows after forgetting = %d: %v", remaining, err)
 	}
 }

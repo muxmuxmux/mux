@@ -17,31 +17,17 @@ import (
 // ErrNoReadReceipts is returned when the chat's network has no read receipts.
 var ErrNoReadReceipts = errors.New("this network does not support read receipts")
 
-// SendReadReceipt sends the owner's read receipt for eventID to the network now and returns the
-// connector's answer. It is the user's explicit "Send read receipt": unlike ReadReceiptEvent, which
-// goes through bridgev2's portal queue where a failure is only logged, the caller learns whether it
-// went out. ts is the message's time, used when bridgev2 does not know the event.
-//
-// It does what bridgev2's own Matrix receipt handling does, with one difference: when the network
-// already counts the chat read up to this message, the receipt is sent again for this message
-// rather than skipped, since the user asked for it.
-func SendReadReceipt(ctx context.Context, portal *bridgev2.Portal, eventID id.EventID, ts time.Time) error {
-	if portal == nil {
-		return errors.New("this chat is not bridged")
+// SendAccountReadReceipt sends a bounded receipt through the exact owning login. The native
+// receipt never falls back to a preferred login or an unspecified provider read position.
+func SendAccountReadReceipt(ctx context.Context, portal *bridgev2.Portal, login *bridgev2.UserLogin, eventID id.EventID) error {
+	if portal == nil || login == nil || login.Client == nil || login.Bridge != portal.Bridge ||
+		(portal.Receiver != "" && portal.Receiver != login.ID) || !login.Client.IsLoggedIn() {
+		return errors.New("the receipt account is not connected to this chat")
 	}
 	br := portal.Bridge
-	owner, err := br.GetUserByMXID(ctx, OwnerMXID)
+	up, err := br.DB.UserPortal.Get(ctx, login.UserLogin, portal.PortalKey)
 	if err != nil {
 		return err
-	}
-	login, up, err := portal.FindPreferredLogin(ctx, owner, false)
-	if err != nil {
-		if errors.Is(err, bridgev2.ErrNotLoggedIn) {
-			return errors.New("the account is not connected")
-		}
-		return err
-	} else if login == nil || login.Client == nil {
-		return errors.New("the account is not connected")
 	}
 	rr, ok := login.Client.(bridgev2.ReadReceiptHandlingNetworkAPI)
 	if !ok {
@@ -55,12 +41,14 @@ func SendReadReceipt(ctx context.Context, portal *bridgev2.Portal, eventID id.Ev
 	if evt.ExactMessage, err = br.DB.Message.GetPartByMXID(ctx, eventID); err != nil {
 		return fmt.Errorf("find the message: %w", err)
 	}
-	if evt.ExactMessage != nil {
-		evt.ReadUpTo = evt.ExactMessage.Timestamp
-	} else {
-		evt.ReadUpTo = ts
+	if evt.ExactMessage == nil || evt.ExactMessage.Room != portal.PortalKey {
+		return errors.New("no exact native receipt target in this conversation")
 	}
-	if up != nil && up.LastRead.Before(evt.ReadUpTo) {
+	evt.ReadUpTo = evt.ExactMessage.Timestamp
+	if up != nil {
+		if !up.LastRead.Before(evt.ReadUpTo) {
+			return nil
+		}
 		evt.LastRead = up.LastRead
 	}
 	if err = rr.HandleMatrixReadReceipt(ctx, evt); err != nil {
@@ -71,7 +59,9 @@ func SendReadReceipt(ctx context.Context, portal *bridgev2.Portal, eventID id.Ev
 	} else {
 		up = up.CopyWithoutValues()
 	}
-	up.LastRead = evt.ReadUpTo
+	if up.LastRead.Before(evt.ReadUpTo) {
+		up.LastRead = evt.ReadUpTo
+	}
 	if err = br.DB.UserPortal.Put(ctx, up); err != nil {
 		zerolog.Ctx(ctx).Err(err).Msg("Failed to save the read position after a read receipt")
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"most/core/graph/geo"
+	"most/core/store"
 )
 
 // Connections (graph.md "Connections"): edges between the user's people from shared group chats,
@@ -86,11 +87,12 @@ func pairOf(x, y int64) pair {
 
 // network is the computed edges, kept for an hour.
 type network struct {
-	at      time.Time
-	gen     int64
-	persons map[int64]*Person
-	edges   map[pair]*edge
-	adj     map[int64][]*edge
+	at           time.Time
+	gen          int64
+	persons      map[int64]*Person
+	steamFriends map[int64]bool
+	edges        map[pair]*edge
+	adj          map[int64][]*edge
 	// groups are the group chats that link people: their title and members.
 	groups []groupInfo
 	orgs   map[string][]int64 // org name → persons
@@ -145,11 +147,15 @@ type edgeCache struct {
 
 // networkOf computes (or returns the recent) edges.
 func (g *Graph) networkOf(ctx context.Context) (*network, error) {
+	return g.networkOfProfile(ctx, "")
+}
+
+func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*network, error) {
 	g.edges.mu.Lock()
 	defer g.edges.mu.Unlock()
 	now := g.now()
 	gen := g.gen.Load()
-	if n := g.edges.n; n != nil && n.gen == gen && now.Sub(n.at) < edgeTTL && !now.Before(n.at) {
+	if n := g.edges.n; profileID == "" && n != nil && n.gen == gen && now.Sub(n.at) < edgeTTL && !now.Before(n.at) {
 		return n, nil
 	}
 	hidden, err := g.hiddenAnchors(ctx)
@@ -157,28 +163,35 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		return nil, err
 	}
 	n := &network{at: now, gen: gen, persons: map[int64]*Person{}, edges: map[pair]*edge{}, adj: map[int64][]*edge{},
-		orgs: map[string][]int64{}, meEdges: map[int64]*edge{}, isSelf: map[int64]bool{}}
-	// People the user knows, every Google Photos name, merged or not (google-photos.md), and the
-	// people GitHub's people pass imported (github.md "Who becomes an identity").
-	ghNodes := ""
-	if g.SourceOn(ctx, SourceGitHub) {
-		ghNodes = githubNodesQuery
-	}
-	rows, err := g.main.QueryContext(ctx, `SELECT id FROM most_person WHERE is_self = 0 AND (tier IN ('engaged', 'card')
-		OR id IN (SELECT pi.person_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id WHERE i.network = 'gphotos')`+ghNodes+`)`)
+		orgs: map[string][]int64{}, steamFriends: map[int64]bool{}, meEdges: map[int64]*edge{}, isSelf: map[int64]bool{}}
+	main := store.New(g.main)
+	known, err := main.GraphKnownPeople(ctx, profileID, g.SourceOn(ctx, SourceGitHub))
 	if err != nil {
 		return nil, err
 	}
-	var ids []int64
+	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT pi.person_id FROM most_person_identity pi
+        JOIN most_identity i ON i.id=pi.identity_id AND i.network='steam'
+        JOIN most_identity_source src ON src.identity_id=i.id AND src.origin='directory' AND src.relation='friend'
+        JOIN most_account a ON a.id=src.account_id AND a.network='steam'`)
+	if err != nil {
+		return nil, err
+	}
 	for rows.Next() {
 		var id int64
-		if err = rows.Scan(&id); err != nil {
+		if err := rows.Scan(&id); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		ids = append(ids, id)
+		n.steamFriends[id] = known[id]
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(known))
+	for id := range known {
+		ids = append(ids, id)
+	}
 	ps, err := g.loadPeople(ctx, ids, nil)
 	if err != nil {
 		return nil, err
@@ -187,9 +200,8 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		return nil, err
 	}
 	for id, p := range ps.byID {
-		// The query above chose the tiers: engaged and card people, Google Photos names and the
-		// people GitHub's pass imported, who are directory tier.
-		if p != nil && !p.self && !p.hidden(hidden) {
+		// The query above admits engaged and card people and network-specific directory entries.
+		if known[id] && p != nil && !p.self && !p.hidden(hidden) {
 			n.persons[id] = p
 		}
 	}
@@ -291,8 +303,7 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	if err = g.linkPhotos(ctx, n, link); err != nil {
 		return nil, err
 	}
-	// GitHub: repositories, reviews, teams, organizations and threads shared.
-	if err = g.linkGitHub(ctx, n, link); err != nil {
+	if err = g.linkGitHub(ctx, n, profileID, link); err != nil {
 		return nil, err
 	}
 	// Employers: the same org entity.
@@ -341,7 +352,9 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		n.adj[e.a] = append(n.adj[e.a], e)
 		n.adj[e.b] = append(n.adj[e.b], e)
 	}
-	g.edges.n = n
+	if profileID == "" {
+		g.edges.n = n
+	}
 	return n, nil
 }
 
@@ -394,7 +407,7 @@ type Connection struct {
 	Manual []ManualRelationship `json:"manual,omitempty"`
 }
 
-var kindOrderEdge = []string{EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeGHReview, EdgeGHRepo, EdgeGHTeam, EdgeGHOrg, EdgeThread, EdgeGHThread}
+var kindOrderEdge = []string{EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread, EdgeGHThread}
 
 func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 	var parts []string
@@ -445,7 +458,7 @@ func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 			for _, ev := range k.Evidence {
 				why = append(why, Evidence{Source: SourceContacts, Label: "Both work at " + ev + " (their contact cards)"})
 			}
-		case EdgeGHReview, EdgeGHRepo, EdgeGHTeam, EdgeGHOrg, EdgeGHThread:
+		case EdgeGHThread:
 			line, ev := describeGitHub(k, plural)
 			parts = append(parts, line)
 			why = append(why, ev...)
@@ -761,7 +774,8 @@ type NetworkNode struct {
 	Circle   int64   `json:"circle"`
 	Strength float64 `json:"strength"`
 	// Networks are the chat networks and email the person can be reached on (no address books).
-	Networks []string `json:"networks"`
+	Networks    []string `json:"networks"`
+	SteamFriend bool     `json:"steam_friend,omitempty"`
 	// Tier is engaged (the user talks with them) or card (in the address book only).
 	Tier        string `json:"tier"`
 	Starred     bool   `json:"starred,omitempty"`
@@ -770,6 +784,10 @@ type NetworkNode struct {
 	Country     string `json:"country,omitempty"`
 	// Profiles are the profiles the person is in; the API fills them in.
 	Profiles []string `json:"profiles"`
+	// AccountIDs contains the node's exact source account memberships, added by the API.
+	AccountIDs []string `json:"account_ids,omitempty"`
+	// LinkedInImportOwners identifies the accounts whose imports include the person.
+	LinkedInImportOwners []string `json:"-"`
 }
 
 // NetworkLink is one link between two people on the whole-network graph.
@@ -802,13 +820,22 @@ type NetworkCircle struct {
 	GroupRoute *CircleGroupRoute `json:"group_route,omitempty"`
 }
 
-// NetworkResult is everyone with at least one link, their circle, and the links between them.
+// NetworkAccount identifies an account represented by people in this Graph result.
+type NetworkAccount struct {
+	ID      string `json:"id"`
+	Network string `json:"network"`
+	Name    string `json:"name,omitempty"`
+}
+
+// NetworkResult contains the people, their circles, and the links between them.
 type NetworkResult struct {
-	State   string          `json:"state"`
-	Nodes   []NetworkNode   `json:"nodes"`
-	Links   []NetworkLink   `json:"links"`
-	Circles []NetworkCircle `json:"circles"`
-	// Total is how many linked people there are; Nodes holds at most the limit, strongest first.
+	State    string           `json:"state"`
+	Nodes    []NetworkNode    `json:"nodes"`
+	Links    []NetworkLink    `json:"links"`
+	Circles  []NetworkCircle  `json:"circles"`
+	Accounts []NetworkAccount `json:"accounts,omitempty"`
+	// Total reports eligible people before the bound on linked nodes, along with the
+	// directory-only people included by this view.
 	Total int `json:"total"`
 	// Me is the user and their links to the people in Nodes, for the page's Show me; absent
 	// without a self person.
@@ -841,6 +868,14 @@ func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) 
 // linked ones, outside the limit), in the circle UnlinkedCircle, for Show people with no links
 // (graph.md "Graph page"). They come from the same people Network already loads.
 func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*NetworkResult, error) {
+	return g.NetworkWithProfile(ctx, limit, unlinked, "")
+}
+
+// NetworkWithProfile applies account evidence before node ranking and rendering.
+func (g *Graph) NetworkWithProfile(ctx context.Context, limit int, unlinked bool, profileID string) (*NetworkResult, error) {
+	if profileID == store.EverythingProfile {
+		profileID = ""
+	}
 	if limit < 0 {
 		limit = 0
 	}
@@ -856,14 +891,25 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 	if unlinked {
 		key = -1 - limit
 	}
-	if c := g.netU[key]; c != nil && c.gen == gen && c.limit == limit && c.unlinked == unlinked && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
+	if c := g.netU[key]; profileID == "" && c != nil && c.gen == gen && c.limit == limit && c.unlinked == unlinked && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
 		return c.res, nil
 	}
-	n, err := g.networkOf(ctx)
+	n, err := g.networkOfProfile(ctx, profileID)
 	if err != nil {
 		return nil, err
 	}
 	n = n.discoveryView(excluded)
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var linkedInOwners map[int64][]string
+	if unlinked {
+		n, linkedInOwners, err = g.withLinkedInImports(ctx, n, hidden, excluded, profileID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var ids []int64
 	strength := map[int64]float64{}
 	for id, es := range n.adj {
@@ -901,24 +947,22 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		}
 	}
 	label := communities(sorted, sub)
-	if unlinked {
-		var lone []int64
-		for id, p := range n.persons {
-			if p != nil && len(n.adj[id]) == 0 {
-				lone = append(lone, id)
+	var lone []int64
+	for id, p := range n.persons {
+		if p != nil && len(n.adj[id]) == 0 && (unlinked || n.steamFriends[id]) {
+			lone = append(lone, id)
+			if n.steamFriends[id] || len(linkedInOwners[id]) > 0 {
+				res.Total++
 			}
 		}
-		sort.Slice(lone, func(i, j int) bool { return lone[i] < lone[j] })
-		for _, id := range lone {
-			label[id] = UnlinkedCircle
-			ids = append(ids, id)
-		}
 	}
+	sort.Slice(lone, func(i, j int) bool { return lone[i] < lone[j] })
+	for _, id := range lone {
+		label[id] = UnlinkedCircle
+		ids = append(ids, id)
+	}
+
 	keeps, err := g.keeps(ctx)
-	if err != nil {
-		return nil, err
-	}
-	hidden, err := g.hiddenAnchors(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -936,6 +980,8 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 	for _, id := range ids {
 		p := n.persons[id]
 		node := networkNodeOf(p, label[id], math.Round(strength[id]*10)/10)
+		node.SteamFriend = n.steamFriends[id]
+		node.LinkedInImportOwners = linkedInOwners[id]
 		k := keepOf(p, keeps)
 		node.Starred, node.CadenceDays = k.Starred, k.CadenceDays
 		if h, ok := home[id]; ok {
@@ -951,12 +997,7 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		}
 		res.Circles = append(res.Circles, circle)
 	}
-	sort.Slice(res.Circles, func(i, j int) bool {
-		if res.Circles[i].Count != res.Circles[j].Count {
-			return res.Circles[i].Count > res.Circles[j].Count
-		}
-		return res.Circles[i].ID < res.Circles[j].ID
-	})
+	sortNetworkCircles(res.Circles)
 	for _, e := range sub {
 		res.Links = append(res.Links, NetworkLink{A: e.a, B: e.b, Weight: math.Round(e.weight*10) / 10})
 	}
@@ -971,11 +1012,22 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		drawn[id] = true
 	}
 	res.Me = networkMe(n, drawn)
-	if g.netU == nil {
-		g.netU = map[int]*networkCache{}
+	if profileID == "" {
+		if g.netU == nil {
+			g.netU = map[int]*networkCache{}
+		}
+		g.netU[key] = &networkCache{gen: gen, limit: limit, unlinked: unlinked, at: g.now(), excluded: excluded, res: res}
 	}
-	g.netU[key] = &networkCache{gen: gen, limit: limit, unlinked: unlinked, at: g.now(), excluded: excluded, res: res}
 	return res, nil
+}
+
+func sortNetworkCircles(circles []NetworkCircle) {
+	sort.Slice(circles, func(i, j int) bool {
+		if circles[i].Count != circles[j].Count {
+			return circles[i].Count > circles[j].Count
+		}
+		return circles[i].ID < circles[j].ID
+	})
 }
 
 func networkNodeOf(p *Person, circle int64, strength float64) NetworkNode {

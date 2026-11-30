@@ -85,12 +85,14 @@ The rules apply in this order:
    never counts. A Google Photos name (network `gphotos`) never links this way: it is a name and
    nothing else, so it is only ever suggested. Neither does a GitHub identity known only from the
    GitHub people pass (see [github.md](github.md#matching)): GitHub names are free text.
-   LinkedIn connection exports and Facebook friends exports also stay out of contact-card
-   full-name matching. A current Facebook friend may link to a Messenger identity when the
+   LinkedIn connection, Facebook friends and Instagram follower exports also stay out of contact-card
+   full-name matching. Linking a LinkedIn connection to a live LinkedIn account can use the verified
+   archived conversation evidence described in [data-exports.md](data-exports.md#file-imports). An Instagram export entry can link by username to a unique known Instagram
+   handle. A current Facebook friend may link to a Messenger identity when the
    exact full name occurs once among current imported Facebook friends and once among Messenger
    identities. This name link respects splits and dismissed suggestions like other name links.
 4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
-   shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
+   shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `mux`
    suggests merging them. Suggestions that share persons show as one card (see
    [Suggestions](#suggestions-1)), where the user ticks the members to merge.
 5. **Manual merges and splits always win** over automatic grouping. A pair the user split apart is
@@ -197,9 +199,8 @@ calls, messages, contacts, account readiness or linked identities change.
     Telegram contact, an address-book entry;
   - a face the user named in Google Photos (relation `photo`, see
     [google-photos.md](google-photos.md#people));
-  - a GitHub co-contributor or teammate (relations `collaborator` and `team`, see
-    [github.md](github.md#who-becomes-an-identity)). A member of a GitHub organization
-    (`org_member`) alone is not, like a workspace member.
+  - a GitHub participant who opened, commented on, or reviewed an issue or pull request where
+    the account owner also participated (see [github.md](github.md#who-becomes-an-identity)).
 
   Everyone else is a stranger and never takes part in a suggestion, so a stranger is never pulled
   into a card either: people known only from a live search, including a search result the user
@@ -219,6 +220,14 @@ Directories add thousands of identities, so persons have a **tier**:
 - `card`: the person has a contact card but no conversation;
 - `directory`: the person has only directory, search or lookup identities (see
   [directory.md](directory.md#provenance)).
+
+
+Search and the person's details can use account-scoped provider observations from all three tiers.
+The default Graph and Map use known people, contact cards and confirmed roster relationships.
+Search results, lookups and incidental provider observations stay discoverable in their account
+without making a person eligible for those views. Actual shared GitHub issue or pull request
+activity supplies known-person evidence for its exact account. Explicit user links and profile
+scope continue to govern where that person can be shown.
 
 Suggestions treat directory identities as networks, but not as chats:
 
@@ -252,8 +261,8 @@ the same with Graph off.
 Where a person lives is Graph's too (see [graph.md](graph.md#where-people-live)): it reads the
 person's keys (a phone number's country and area code), identities (a GitHub profile's location)
 and cards, and keeps the user's choice of place by identity, so it follows the person through
-merges and splits like a pin. Graph places the people with a conversation or a card, Google Photos
-names, and GitHub co-contributors and teammates; other `directory` people are never placed.
+merges and splits like a pin. Graph and Map use the same known-people rules, including conversations,
+contact cards, confirmed contacts, and verified GitHub discussion participation.
 
 ## Email signatures
 
@@ -304,7 +313,9 @@ and off (on by default).
 
 ## Person name and picture
 
-- A rename always wins.
+- A custom name or a chosen linked identity's current name wins. The source choice is tied to
+  the identity, so it follows changes to that name. If the identity leaves this person or has no
+  name, the person uses the automatic name. **Automatic** clears any saved choice.
 - Otherwise the person takes a contact card's full display name. With several cards, the most
   complete name wins (the most words, then the longest).
 - Otherwise the most complete identity name wins: the one with the most words, so a Messenger
@@ -315,10 +326,13 @@ and off (on by default).
 - Names are shown in full: a name with an apostrophe or a business name ("Dave's Auto Repair") is
   never cut at the first word or at the apostrophe. When names are compared for the full-name link,
   an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
+- Manual and automatic links recompute the person's automatic picture from the identities in the
+  resulting contact. A photo whose local file is unavailable is skipped so it cannot hide another
+  linked account's picture. A saved photo choice still takes priority when it is available.
 - The person's picture is the best available identity picture: a contact card photo first, then
-  WhatsApp, Telegram, Messenger, Google Messages, the rest of the chat networks, and a GitHub avatar
-  after them all (it is often a logo or a cartoon; default identicons are never used, see
-  [github.md](github.md#profiles-and-pictures)). With no identity picture, an email
+  WhatsApp, Telegram, Messenger, Google Messages, the rest of the chat networks except Steam, and a GitHub avatar
+  after those (it is often a logo or a cartoon; default identicons are never used, see
+  [github.md](github.md#profiles-and-pictures)). A Steam friend avatar follows existing identity pictures. With no identity picture, an email
   sender on a domain no other person uses, an automated sender such as `noreply@` on its brand's
   domain, or a sender on a domain where the user knows nobody can show a **sender logo**: its domain's BIMI logo, or,
   when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This
@@ -357,7 +371,7 @@ and off (on by default).
   - `merge` lists identities that belong together.
   - `split` lists the identities split off and the identities they were split from. The split-off
     identities stay together as one new person.
-  - `rename` lists the person's identities and the new name. It names the person holding most of
+  - `rename` lists the person's identities and the custom name or the chosen source identity. It names the person holding most of
     those identities.
   - `dismiss` lists the identities of the two persons of a dismissed suggestion. A dismissed
     suggestion stays dismissed. A suggestion card writes one `dismiss` op per pair it rejects (see
@@ -428,18 +442,23 @@ always manual: a card only proposes.
 group membership. It preserves manual decisions and makes no provider request. The device-wide
 settings govern suggestions only. **Standard** compares folded name words, including shorter
 names, ranks stronger name and contact evidence first, and can match a saved GitHub social
-handle. Standard can also suggest **Similar profile pictures** for two known people when
-their matching pictures come from different chat or email networks. Other linked identities on
-a shared network do not rule out a match. This compares only saved identity avatars in the
-app's local media store. Blank, transparent, tiny, and low-detail pictures are skipped. A matching
-picture family shared by three or more people is skipped, including resized or recompressed
-copies. Several identities already linked to one person count once. An existing name or handle
-suggestion shows matching picture evidence as an additional reason and keeps its rank. Picture-only
-matches rank lower, preserve earlier dismissals and splits, and never link identities on their own.
-This is picture comparison, without face identification. The bounded image index
-builds in the background and **Force recalculate** can advance it. The index accepts 48–768 px
-JPEG, PNG, and WebP pictures up to 1 MiB, and checks at most 4,096 eligible picture references.
-A cohort that exceeds the comparison budget contributes no picture suggestion.
+handle. It can suggest a spelling variant when two eligible people share an unchanged name
+word and every other word agrees except one name word with a single edit. These proposals rank
+below exact name or handle evidence and require the same manual review. Standard can also
+suggest **Similar profile pictures** from locally saved source identity
+avatars, including directory identities and identities on the same network. Contact-card photos
+saved with an identity are eligible. Search-only results, generated photo crops, chosen person
+photos and temporary display images are excluded. Blank, transparent, tiny, low-detail and mostly monochrome pictures are skipped. A matching picture family shared by three or more people is skipped, including resized
+or recompressed copies. Several identities already linked to one person count once. An existing
+name or handle suggestion shows matching picture evidence as an additional reason and keeps its rank.
+Picture-only matches rank lower, preserve earlier dismissals and splits, and never link identities
+on their own. This compares pictures without identifying faces. The local index fingerprints
+48–768 px JPEG, PNG and WebP pictures up to 1 MiB in background batches. Picture copies can
+match with up to 20 differing gradient bits, 16 differing luminance bits and an RGB
+root-mean-square colour difference of 20. The index groups identical fingerprints and compares
+the remaining fingerprint pairs in resumable background batches. It publishes photo matches
+after the current set finishes, once it can account for everyone who shares a photo family.
+**Force recalculate** advances the same index.
 
 **Stricter** keeps eligible pairs with the same full name of at least two words after
 normalization, or an exact GitHub social-handle match. **Include possible group matches** is on
@@ -451,8 +470,10 @@ by default. Turning it off leaves verified joined-roster suggestions in the acti
   higher [tier](#tiers-and-directory-identities) (`engaged`, then `card`, then `directory`); within
   a tier, the member in the most pairs; on a tie, the more recently active one. It is listed first,
   and the rest follow in the same order.
-- **Candidates.** Every member of the cluster is listed with a checkbox, the glyph of its network,
-  its display name and the detail that identifies it on that network:
+- **Candidates.** Every member of the cluster is listed with its network glyph, display name and
+  the detail that identifies it on that network. Cards with three or more candidates start with
+  every checkbox checked. The user can uncheck individual candidates. A two-candidate card shows
+  the pair without checkboxes.
   - the email address for Gmail and other email ("Tesla" and `noreply@tesla.example`);
   - the phone number for Messages (SMS), WhatsApp, Signal and the phone;
   - the @handle or username for Telegram, Instagram, X, Reddit, GitHub and Discord;
@@ -463,13 +484,16 @@ by default. Turning it off leaves verified joined-roster suggestions in the acti
   when it was last active ("Active 3 days ago"). A `directory` member says how it is known in plain
   words, for example "In your LinkedIn connections" (see [directory.md](directory.md#provenance)).
   Tapping the name opens the contact profile.
-- **Merge.** The user ticks two or more members and taps **Merge**. The ticked members become one
+- **Merge.** The user taps **Merge** for a pair or for two or more selected candidates. Those members become one
   person (one `merge` op), and that person leaves the card: each ticked member is dismissed against
   each unticked one, so the merged person is not suggested against them again. If two or more
   members remain, the card stays with them so the user can select again; otherwise it goes away.
 - **Dismiss** rejects the rest of the card: every remaining member is dismissed against every other
   (one `dismiss` op per pair), so none of them is suggested against another again, directly or
   through the cluster.
+- **Show dismissed** in the page's **More** menu shows saved dismissals as suggestion cards,
+  including pairs dismissed when the user merged part of a card. The user can merge the pair or skip
+  it. Groups must be reviewed before the merge.
 - **Skip** hides the card until the screen is opened again.
 - There is no edit step on a card. To link a person by hand, the user uses the People directory's
   **Merge** or the [Edit screen](views.md#edit-screen).
@@ -492,7 +516,7 @@ identities from the rest. The profile also renames the person.
 ## Group merging
 
 The user merges the same group on several networks into one merged group (see
-[views.md](views.md#merged-groups)). Group merges are always manual: `most` suggests, the user
+[views.md](views.md#merged-groups)). Group merges are always manual: `mux` suggests, the user
 decides.
 
 - Only group chats (`kind = 'group'` with thread kind `group`) take part. 1:1 chats, email threads,
@@ -509,12 +533,12 @@ decides.
 - A local group name belongs to the anchor conversation, like the group's pin. If the anchor
   changes when conversations are linked or unlinked, the preference stays with its original room.
 - **Complete member lists only.** A group is suggested only when both groups' member lists are
-  complete. A list is complete when the group's network hands `most` the full member list and
+  complete. A list is complete when the group's network hands `mux` the full member list and
   that list has arrived (at least two other members are known). Per network:
   - complete: WhatsApp, Signal, Google Messages, Messenger, Instagram, LinkedIn, X, Matrix and
     Reddit send every member of a group chat;
   - never complete: Telegram syncs only the first 20 members of a bigger group and none of a group
-    that hides its members, and `most` cannot tell which case it has; Slack caps channel member
+    that hides its members, and `mux` cannot tell which case it has; Slack caps channel member
     lists; Discord channels, IRC channels and XMPP rooms list who is present rather than who is a
     member; LINE does not say. Their groups are never suggested, and the user merges them by hand
     with **Merge** in the group profile.

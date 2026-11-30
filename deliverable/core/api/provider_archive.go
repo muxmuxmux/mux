@@ -1,0 +1,280 @@
+package api
+
+import (
+	"archive/zip"
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.mau.fi/mautrix-meta/pkg/metaid"
+	"most/core/sources/exports"
+	"most/core/sources/fileimport"
+	"most/core/store"
+)
+
+type providerArchiveRequest struct {
+	CollectionKey  string `json:"collection_key"`
+	ManifestDigest string `json:"manifest_digest"`
+	PartIndex      int    `json:"part_index"`
+	PartCount      int    `json:"part_count"`
+	AccountID      string `json:"account_id"`
+	ArchiveKey     string `json:"archive_key"`
+	KeepWaiting    bool   `json:"keep_waiting"`
+	Incremental    bool   `json:"incremental"`
+	URL            string `json:"url"`
+	Cookie         string `json:"cookie"`
+	UserAgent      string `json:"user_agent"`
+}
+
+func metaExportProfileDigest(network, providerID string) string {
+	if providerID == "" || strings.Trim(providerID, "0123456789") != "" {
+		return ""
+	}
+	hash := sha256.Sum256([]byte(network + "/profile\n" + providerID))
+	return hex.EncodeToString(hash[:])
+}
+
+func (c *Core) verifyMetaExportProfile(owner, evidence string) bool {
+	if len(evidence) != sha256.Size*2 {
+		return false
+	}
+	account, err := c.Store.GetAccount(c.ctx, owner)
+	if err != nil || account == nil {
+		return false
+	}
+	var identity string
+	switch account.Network {
+	case "messenger":
+		// The Meta bridge verifies c_user against this login ID at login.
+		identity = account.LoginID
+	case "instagram":
+		// The bridge login ID is Instagram's EIMU. The authenticated
+		// Instagram web cookie uses the corresponding original profile ID.
+		login, err := c.bridgeLogin(account)
+		if err != nil {
+			return false
+		}
+		meta, _ := login.Metadata.(*metaid.UserLoginMetadata)
+		if meta == nil {
+			return false
+		}
+		identity = meta.IGID
+	default:
+		return false
+	}
+	expected := metaExportProfileDigest(account.Network, identity)
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(evidence)) == 1
+}
+
+func archiveDownloadHosts(kind string) []string {
+	switch kind {
+	case fileimport.LinkedIn:
+		return []string{"www.linkedin.com"}
+	case fileimport.Facebook:
+		return []string{"accountscenter.facebook.com", "www.facebook.com", "m.facebook.com", "facebook.com"}
+	case fileimport.Instagram:
+		return []string{"accountscenter.instagram.com", "www.instagram.com", "m.instagram.com", "instagram.com"}
+	}
+	return nil
+}
+
+func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]string, error) {
+	kind, err := c.fileImportKind(p.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	status, err := c.Store.FileImportStatus(c.ctx, store.FileImportAccountID(p.AccountID))
+	if err != nil || status.ExportState == "" {
+		return nil, errors.New("Accept export setup for this account first")
+	}
+	u, ok := exports.HTTPS(p.URL)
+	hosts := archiveDownloadHosts(kind)
+	if !ok || len(p.URL) > 16384 || u.Fragment != "" || !slices.Contains(hosts, u.Hostname()) ||
+		!strings.HasPrefix(u.Path, "/") || len(p.Cookie) > 16384 || len(p.UserAgent) > 1024 {
+		return map[string]string{"issue": "link_origin"}, nil
+	}
+	endpoints := exports.Endpoints{Downloads: hosts}
+	client := endpoints.Client(nil, nil, 20*time.Second, exports.ErrSignIn)
+	redirect := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Hostname() != u.Hostname() {
+			req.Header.Del("Cookie")
+		}
+		return redirect(req, via)
+	}
+	header := http.Header{"User-Agent": {p.UserAgent}, "Accept": {"application/zip, application/octet-stream"}}
+	if p.Cookie != "" {
+		header.Set("Cookie", p.Cookie)
+	}
+	if kind == fileimport.LinkedIn && !c.verifyLinkedInExportProfile(p.AccountID, p.Cookie, p.UserAgent) {
+		return map[string]string{"issue": "account"}, nil
+	}
+	if kind == fileimport.Facebook || kind == fileimport.Instagram {
+		field, network := "c_user", "messenger"
+		if kind == fileimport.Instagram {
+			field, network = "ds_user_id", "instagram"
+		}
+		request := http.Request{Header: header}
+		cookies := request.CookiesNamed(field)
+		if len(cookies) != 1 || !c.verifyMetaExportProfile(p.AccountID, metaExportProfileDigest(network, cookies[0].Value)) {
+			return map[string]string{"issue": "account"}, nil
+		}
+	}
+	if p.CollectionKey != "" {
+		if kind != fileimport.Facebook && kind != fileimport.Instagram {
+			return map[string]string{"issue": "archive"}, nil
+		}
+		collection, err := c.Store.MetaArchiveCollection(c.ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount)
+		if err != nil || p.PartIndex < 1 || p.PartIndex > collection.PartCount {
+			return map[string]string{"issue": "collection"}, nil
+		}
+	} else if p.ManifestDigest != "" || p.PartIndex != 0 || p.PartCount != 0 {
+		return map[string]string{"issue": "collection"}, nil
+	}
+	partFailure := func(issue string) map[string]string {
+		if p.CollectionKey != "" {
+			_ = c.Store.SetMetaArchivePartIssue(c.ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount, p.PartIndex, issue)
+			c.fileExportStatusChanged(p.AccountID)
+		}
+		return map[string]string{"issue": issue}
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
+	defer cancel()
+	c.log.Info().Str("stage", "range_start").Msg("Provider archive")
+	archive, err := exports.OpenZipRanges(ctx, client, u.String(), header)
+	if err != nil {
+		issue := "download"
+		switch {
+		case errors.Is(err, exports.ErrNoRanges):
+			issue = "ranges"
+		case errors.Is(err, exports.ErrSignIn):
+			issue = "sign_in"
+		case errors.Is(err, exports.ErrArchiveUnavailable):
+			issue = "unavailable"
+		}
+		c.log.Info().Str("stage", "range_result").Str("result", issue).Msg("Provider archive")
+		return partFailure(issue), nil
+	}
+	c.log.Info().Str("stage", "range_ready").Msg("Provider archive")
+	switch kind {
+	case fileimport.LinkedIn:
+		// This helper owns parsing and storage; report its combined boundary only.
+		c.log.Info().Str("stage", "linkedin_import_start").Msg("Provider archive")
+		_, err = c.importLinkedInArchive(p.AccountID, archive, p.ArchiveKey, p.KeepWaiting)
+	case fileimport.Facebook, fileimport.Instagram:
+		c.log.Info().Str("stage", "parse_start").Msg("Provider archive")
+		var records []fileimport.Record
+		records, err = fileimport.Read(archive, kind)
+		if p.CollectionKey != "" && errors.Is(err, fileimport.ErrNoSupportedEntries) {
+			records, err = []fileimport.Record{}, nil
+		}
+		if err != nil {
+			c.log.Info().Str("stage", "parse_result").Str("result", "archive").Msg("Provider archive")
+		}
+		if err == nil {
+			c.log.Info().Str("stage", "parse_ready").Int("records", len(records)).Msg("Provider archive")
+			entries, convertErr := fileimport.DirectoryEntries(kind, p.AccountID, records)
+			err = convertErr
+			if err == nil {
+				content := sha256.New()
+				err = json.NewEncoder(content).Encode(records)
+				if err != nil {
+					return partFailure("archive"), nil
+				}
+				digest := hex.EncodeToString(content.Sum(nil))
+				if p.CollectionKey != "" {
+					digest, err = metaArchivePartDigest(archive, records)
+					if err != nil {
+						return partFailure("archive"), nil
+					}
+				}
+				key := p.ArchiveKey
+				if key == "" {
+					key = digest
+				}
+				_, changed, err := c.Store.ApplyReadyMetaArchive(ctx, p.AccountID, entries,
+					store.MetaArchiveReceipt{Key: key, ContentDigest: digest, CollectionKey: p.CollectionKey, ManifestDigest: p.ManifestDigest, PartIndex: p.PartIndex, PartCount: p.PartCount}, p.Incremental || p.CollectionKey != "")
+				if err != nil {
+					if errors.Is(err, store.ErrMetaArchiveCollection) {
+						return partFailure("collection"), nil
+					}
+					return partFailure("archive"), nil
+				}
+				if changed {
+					c.fileImportChanged(p.AccountID)
+				}
+				result := map[string]string{"status": "imported", "archive_key": key}
+				if p.CollectionKey != "" {
+					row, err := c.Store.MetaArchiveCollection(ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount)
+					if err != nil {
+						return map[string]string{"issue": "collection"}, nil
+					}
+					result["archive_key"] = p.CollectionKey
+					result["collection_state"] = row.State
+					result["completed_parts"] = strconv.Itoa(row.CompletedParts)
+					result["part_count"] = strconv.Itoa(row.PartCount)
+					result["part_state"] = row.Parts[p.PartIndex-1].State
+				}
+				return result, nil
+			}
+		}
+	default:
+		return nil, errors.New("Unsupported export account")
+	}
+	if err != nil {
+		stage := "parse_result"
+		if kind == fileimport.LinkedIn {
+			stage = "linkedin_import_result"
+		}
+		c.log.Info().Str("stage", stage).Str("result", "archive").Msg("Provider archive")
+		return partFailure("archive"), nil
+	}
+	if kind == fileimport.LinkedIn {
+		c.log.Info().Str("stage", "linkedin_import_result").Str("result", "imported").Msg("Provider archive")
+	}
+	return map[string]string{"status": "imported"}, nil
+}
+
+// Hash bounded central-directory metadata and parsed supported data without reading media bodies.
+func metaArchivePartDigest(file interface {
+	io.ReadSeeker
+	io.ReaderAt
+}, records []fileimport.Record) (string, error) {
+	size, err := file.Seek(0, io.SeekEnd)
+	if err != nil {
+		return "", err
+	}
+	z, err := zip.NewReader(file, size)
+	if err != nil {
+		return "", err
+	}
+	type entry struct {
+		Name                     string
+		CRC                      uint32
+		Compressed, Uncompressed uint64
+		Method                   uint16
+	}
+	rows := make([]entry, 0, len(z.File))
+	for _, f := range z.File {
+		rows = append(rows, entry{f.Name, f.CRC32, f.CompressedSize64, f.UncompressedSize64, f.Method})
+	}
+	slices.SortFunc(rows, func(a, b entry) int { return strings.Compare(a.Name, b.Name) })
+	h := sha256.New()
+	encoder := json.NewEncoder(h)
+	if err = encoder.Encode(rows); err != nil {
+		return "", err
+	}
+	if err = encoder.Encode(records); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}

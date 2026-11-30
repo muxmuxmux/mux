@@ -1,18 +1,18 @@
 # Sender logos
 
 An email sender that really is a company can show the company's logo as its picture, instead of
-initials. `most` never trusts a sender's own claim: a logo is only considered for mail that Gmail
-authenticated, and it comes either from the domain's published, certified brand logo (BIMI) or, only
-when the user allows it, from the domain's website icon. There is no built-in list of trusted brands,
-sites or mail providers: every decision comes from the mail itself, the domain's DNS and the user's
-own people. It is best effort; a sender without a logo keeps its initials.
+initials. `mux` requires Gmail authentication for From addresses. It can show the domain's
+published, certified brand logo (BIMI) or, when the user allows it, the domain's website icon. An
+email recipient can use a website icon based on its visible address in saved mail. The result
+depends on the saved mail, the domain and the user's own people. A contact without a photo or
+eligible logo keeps its initials.
 
 ## Authenticated senders
 
 A sender is **authenticated** when its latest message passed DMARC with alignment for its `From`
 domain, as judged by Gmail.
 
-- `most` reads only the **topmost** `Authentication-Results` header of a message, the one Gmail's
+- `mux` reads only the **topmost** `Authentication-Results` header of a message, the one Gmail's
   receiving server adds (authserv-id `mx.google.com`). Headers further down were added before the
   message reached Gmail, possibly by the sender, and are ignored. A message whose topmost header is
   not Gmail's has no result.
@@ -22,13 +22,13 @@ domain, as judged by Gmail.
   gives `header.from=bank.example`). Any other DMARC result (`fail`, `none`, `temperror`, …), or a
   `header.from` that is another domain, a subdomain of the `From` domain or a public suffix, is not a
   pass.
-- `most` keeps the **latest result per sender address and per domain**, by the message's date. A
+- `mux` keeps the **latest result per sender address and per domain**, by the message's date. A
   sender address is authenticated while its latest result is a pass.
 - A domain whose latest result is a DMARC **fail**, or that had a DMARC fail in the last 30 days,
   never gets a logo, for any of its senders.
 - Only Gmail accounts give results; Outlook mail carries no Gmail header, so it does not authenticate
   a sender (it does not count against one either).
-- With each verdict `most` also keeps whether that message was **bulk mail**, for the latest
+- With each verdict `mux` also keeps whether that message was **bulk mail**, for the latest
   message per sender address (see [Automated senders](#automated-senders)).
 - Messages already on the device are read once for their results and bulk markers from the cached
   raw MIME, so existing senders count without waiting for new mail.
@@ -47,7 +47,7 @@ global off switch (see [Settings](#settings)).
 
 For each authenticated sender's organisational domain:
 
-1. **Record.** `most` looks up the TXT record `default._bimi.<domain>`. Exactly one record starting
+1. **Record.** `mux` looks up the TXT record `default._bimi.<domain>`. Exactly one record starting
    `v=BIMI1` must exist; its `l=` (the SVG logo) and `a=` (the evidence, a mark certificate) must
    both be `https` URLs. A record without `a=` shows no logo, since nothing vouches for it.
 2. **DMARC policy.** The domain's `_dmarc.<domain>` TXT record must be at enforcement:
@@ -55,7 +55,7 @@ For each authenticated sender's organisational domain:
 3. **Fetch.** The SVG (at most 32 KB) and the PEM certificate chain (at most 64 KB) are fetched over
    HTTPS with a 10 second timeout, following at most three redirects, each to `https`.
 4. **Certificate.** The chain in the PEM must validate:
-   - it chains to a recognised mark-certificate root. `most` bundles the roots the Mark Verifying
+   - it chains to a recognised mark-certificate root. `mux` bundles the roots the Mark Verifying
      Authorities publish (DigiCert, Entrust, GlobalSign and SSL.com), as collected by the MVARCS
      store; they are pinned in `deliverable/deps.lock` and attributed in `deliverable/NOTICE`;
    - the leaf carries the BIMI extended key usage (`1.3.6.1.5.5.7.3.31`);
@@ -86,7 +86,10 @@ animation. The core checks and rasterises them itself, so the app only ever sees
   (`#id`).
 - An accepted SVG is rasterised to a 256 × 256 PNG in Go with `github.com/srwiley/oksvg` and
   `github.com/srwiley/rasterx` (BSD-3-Clause), pure Go libraries that never load anything from
-  outside the document. Elements they do not support are skipped.
+  outside the document. Rendering respects the view box origin, keeps transparent artwork
+  inside the round avatar, and reads compact SVG elliptical-arc flags as separate tokens.
+  Certificate verification uses the original SVG bytes. Elements the libraries do not support
+  are skipped.
 - The app has no SVG renderer on Android, and rendering in Go keeps the check and the drawing in one
   place, testable on the host.
 
@@ -97,7 +100,13 @@ another company's logo as its icon, and a lookalike domain could show a familiar
 icons are therefore **off by default** (see [Settings](#settings)), and even when on they apply only
 to a person for whom the domain heuristic makes the domain a candidate.
 
-- Only the authenticated sender's organisational domain is fetched, over HTTPS. `most` reads the
+- For a sender, the organisational domain comes from the authenticated From address. A recipient
+  can also use a website icon with website icons enabled. The exact address must appear in To or Cc
+  on a saved message, or in Bcc retained on the user's own sent copy. The receiving account must
+  have access to that message. Recipient icons are website images without mail authentication or a
+  verified mark. Reply-To, other technical fields, and body text supply no recipient evidence.
+- The website lookup starts at the eligible organisational domain and uses only public HTTPS hosts.
+  `mux` reads the
   home page `https://<domain>/`, or `https://www.<domain>/` when the first gives no icon links,
   and collects from its head:
   - `<link rel="apple-touch-icon">`, `<link rel="icon">` (and `shortcut icon`) and
@@ -111,7 +120,7 @@ to a person for whom the domain heuristic makes the domain a candidate.
   are added as candidates too.
 - Candidates are fetched largest declared size first (an SVG, `sizes="any"` or an
   apple-touch-icon without `sizes` counts as large), at most six per lookup. Of the icons that
-  decode, `most` keeps the **largest square icon of at least 96 px**; at equal size an
+  decode, `mux` keeps the **largest square icon of at least 96 px**; at equal size an
   apple-touch-icon comes first, then an SVG or PNG, then other formats. With no such icon it keeps
   the largest icon it could decode, so a site with only a small `favicon.ico` still gets it.
 - Every request has the same privacy rules: a neutral `User-Agent` (`most-logos/1`), no cookies
@@ -124,7 +133,9 @@ to a person for whom the domain heuristic makes the domain a candidate.
   ended on.
 - PNG, JPEG, GIF and ICO icons (PNG entries, and bitmap entries of 1, 4 or 8 bits per pixel with a
   palette or of 24 or 32 bits, with their transparency mask) are decoded and re-encoded as a
-  PNG, scaled down to at most 256 px. An SVG icon is used only when it passes the same safety
+  square PNG of at most 256 px. Non-square images and transparent artwork that would touch the
+  circular clip are fitted to keep their visible shapes. A fully opaque square fills the circle.
+  An SVG icon is used only when it passes the same safety
   check as a BIMI logo (see [Rendering the SVG](#rendering-the-svg)) and is rasterised the same
   way, at 256 px; any other SVG is skipped. A mask icon is drawn in the SVG's own colours. Anything
   else is ignored.
@@ -136,7 +147,7 @@ The heuristic applies to BIMI logos and website icons alike, whether website ico
 keeps a company's logo off a **person** who emails from the company's domain (a colleague at
 `example.com`), while the company's own automated mail (`noreply@example.com`) gets it.
 
-Per organisational domain, `most` counts how many distinct **people** have an email address on it:
+Per organisational domain, `mux` counts how many distinct **people** have an email address on it:
 any email of any of their identities, contact cards included. Several addresses on one person count
 once, so `notifications@bank.example` and `alerts@bank.example` merged into one "Bank" person count
 as one.
@@ -196,6 +207,9 @@ such cases are rare, and the user can pin initials on the person.
 An email bubble uses the sender's locally cached person or identity picture when one is available.
 Rendering the bubble only reads stored pictures. The existing authentication, logo settings and
 picture choice govern the logos that become sender pictures.
+A scoped profile can also show the selected cached logo in the email From row and its thread
+collage when the exact sender is authenticated for that logo's domain. The same profile checks
+continue to govern contact and identity pictures.
 
 A person's picture is the first of:
 
@@ -221,16 +235,24 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 
 ## Lookups and caching
 
-- Lookups run in the background, only for authenticated senders, never when a message is opened.
+- Automatic lookups run in the background for eligible senders and recipients. Opening a message
+  loads the existing cache.
 - Each domain is looked up **at most once a day**: a BIMI result and a website icon result are each
   cached for 24 hours per domain, failures and "no logo" included. A domain is looked up again only
-  after that, and only while it still has an authenticated sender.
+  after that, and only while it still has eligible sender or recipient evidence.
 - Website icons are fetched in the background only while the global switch is on, and only for
   domains that are a candidate for some person; the picker fetches one on demand for the person it
   is open for (see [views.md](views.md#choose-photo)), within the same daily cache.
-- When the way website icons are found changes in an update, every cached website icon is looked
-  up again once, over the following passes; a cached icon keeps showing until its new lookup is
-  done.
+- A newly stored message queues due website icons for its eligible participants within seconds
+  while the device is awake and polls are allowed. The app batches domains, checks the current
+  sender or recipient eligibility, and gives that work priority over the hourly logo poll. The
+  usual daily cache and website icon switch still apply. The first eligible lookup pass also
+  checks a bounded batch of recent saved messages for existing recipient addresses.
+- After a sender logo rendering update, existing BIMI and website icon lookups become due once.
+  The usual authentication and settings still govern which logos are fetched. The prior cached
+  picture stays available until the lookup completes.
+- A frame-only correction uses the cached PNG when available and preserves its lookup timestamp
+  and verification status.
 - Turning BIMI or website icons on starts a lookup pass within seconds, not at the next hourly
   poll; if a pass is running at that moment, another follows right after it.
 - Turning BIMI off stops every BIMI lookup and hides every BIMI logo, pinned ones included: a person
@@ -246,11 +268,12 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 Settings → Privacy & security has a **Sender logos** section (see [views.md](views.md#sections)):
 
 - **Brand logos (BIMI)**, on by default. Off stops every BIMI lookup and hides every BIMI logo.
-- **Use website icons for senders**, off by default, with the risk note: "Any website can use
+- **Use website icons for email contacts**, off by default, with the risk note: "Any website can use
   another company's logo as its icon; a lookalike domain could show a familiar logo. Only use this if
   you're comfortable with that."
-- A line: "Logos are looked up only for senders Gmail authenticated, at most once a day per domain,
-  through your phone's DNS resolver."
+- The settings explain that Gmail authentication is required for sender logos, that eligible
+  recipient website icons come from addresses visible in saved mail, and that domains are checked
+  at most once a day through the device's DNS resolver.
 
 ## Future work
 

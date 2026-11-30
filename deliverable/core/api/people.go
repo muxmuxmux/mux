@@ -23,6 +23,7 @@ func (c *Core) startPeople() {
 	c.people = people.NewEngine(c.Store)
 	if c.blobs != nil {
 		c.people.AvatarIndex = people.NewAvatarIndex(c.blobs.ReadBounded)
+		c.people.AvatarAvailable = c.blobs.HasLocalAvatar
 	}
 	c.peopleReads = people.NewEngine(c.reads)
 	c.peopleDirty = make(chan struct{}, 1)
@@ -102,14 +103,25 @@ func (c *Core) peopleLoop() {
 		if _, err := c.people.KeysFromLIDMap(c.ctx); err != nil && c.ctx.Err() == nil {
 			c.log.Warn().Err(err).Msg("Failed to read the WhatsApp LID map")
 		}
+		steamRosterChanged := c.steamRosterDirty.Swap(false)
 		change, err := c.people.Recompute(c.ctx)
 		if err != nil {
+			if steamRosterChanged {
+				c.steamRosterDirty.Store(true)
+			}
 			if c.ctx.Err() == nil {
 				c.log.Err(err).Msg("Failed to regroup people")
 			}
 			continue
 		}
 		c.publishPeopleChange(change)
+		if steamRosterChanged {
+			c.publish(map[string]any{"type": "directory.changed"})
+			if c.graph != nil {
+				c.graph.MainChanged()
+				c.graphChanged()
+			}
+		}
 	}
 }
 
@@ -118,11 +130,10 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 	if change.Empty() {
 		return
 	}
+	if c.graph != nil && (change.Persons || len(change.Avatars) > 0) {
+		c.graph.MainChanged()
+	}
 	if len(change.Avatars) > 0 {
-		// Graph's cached person projections contain the previous picture reference.
-		if c.graph != nil {
-			c.graph.MainChanged()
-		}
 		c.publish(map[string]any{"type": "person.avatars_changed", "person_ids": change.Avatars})
 	}
 	if change.Persons || len(change.Conversations) > 0 || change.Activities {
@@ -350,7 +361,28 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	ctx := c.ctx
 	ok = true
 	switch method {
-	case "person.details", "person.detail_save", "person.detail_remove", "person.detail_website_icon":
+	case "people.compare":
+		p, err := parse[comparePeopleParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		out, err := c.comparePeople(ctx, p)
+		return out, ok, err
+	case "people.compare_photos":
+		p, err := parse[comparePhotosParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		out, err := c.comparePhotos(ctx, p)
+		return out, ok, err
+	case "people.compare_candidates":
+		p, err := parse[compareCandidateParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		out, err := c.compareCandidates(ctx, p)
+		return out, ok, err
+	case "person.details", "person.detail_save", "person.detail_remove", "person.detail_website_icon", "person.detail_email":
 		details, err := c.handleContactDetails(method, params)
 		return details, ok, err
 	case "hub.threads":
@@ -717,57 +749,50 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		search := c.people.Search
-		if p.ForMerge {
-			search = c.people.SearchForMerge
-		}
-		res, err := search(ctx, p.Query, p.Limit)
-		if err == nil && p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
-			var persons map[int64]bool
-			if _, persons, err = c.Store.ProfileScope(ctx, p.ProfileID); err == nil {
-				var accounts map[string]bool
-				if p.NewChat {
-					accounts, _, err = c.reads.ProfileAccounts(ctx, p.ProfileID)
+		scoped := p.ProfileID != "" && p.ProfileID != store.EverythingProfile
+		var persons map[int64]bool
+		var accounts map[string]bool
+		if scoped {
+			_, persons, err = c.Store.ProfileScope(ctx, p.ProfileID)
+			if err != nil {
+				return nil, ok, err
+			}
+			if p.NewChat {
+				accounts, _, err = c.reads.ProfileAccounts(ctx, p.ProfileID)
+				if err != nil {
+					return nil, ok, err
+				}
+				if p.ProfileID != store.GlobalProfile {
+					profile, err := c.reads.GetProfile(ctx, p.ProfileID)
 					if err != nil {
 						return nil, ok, err
 					}
-					if p.ProfileID != store.GlobalProfile {
-						profile, err := c.reads.GetProfile(ctx, p.ProfileID)
-						if err != nil {
-							return nil, ok, err
-						}
-						if profile == nil {
-							return []*people.PersonSummary{}, ok, nil
-						}
+					if profile == nil {
+						return []*people.PersonSummary{}, ok, nil
 					}
 				}
-				kept := res[:0]
-				for _, ps := range res {
-					if persons[ps.ID] || p.NewChat && visibleDirectPerson(ps, persons, accounts) {
-						kept = append(kept, ps)
-					} else if p.NewChat {
-						phones, err := c.chatPhoneRecipients(ctx, p.ProfileID, ps)
-						if err != nil {
-							return nil, ok, err
-						}
-						if len(phones) != 0 {
-							kept = append(kept, ps)
-						}
-					}
-				}
-				res = kept
 			}
 		}
-		if p.Contacts && err == nil {
-			kept := res[:0]
-			for _, ps := range res {
-				// Nor the user's own persons (people.md "Marking yourself").
-				if !c.people.IsMarketplaceOnly(ps) && !ps.IsSelf {
-					kept = append(kept, ps)
+		var eligible func(*people.PersonSummary) (bool, error)
+		if scoped || p.Contacts {
+			eligible = func(ps *people.PersonSummary) (bool, error) {
+				if p.Contacts && (ps.IsSelf || c.people.IsMarketplaceOnly(ps)) {
+					return false, nil
 				}
+				if !scoped || persons[ps.ID] {
+					return true, nil
+				}
+				if !p.NewChat {
+					return false, nil
+				}
+				if visibleDirectPerson(ps, persons, accounts) {
+					return true, nil
+				}
+				phones, err := c.chatPhoneRecipients(ctx, p.ProfileID, ps)
+				return len(phones) != 0, err
 			}
-			res = kept
 		}
+		res, err := c.people.SearchFiltered(ctx, p.Query, p.Limit, p.ForMerge, eligible)
 		if res == nil && err == nil {
 			res = []*people.PersonSummary{}
 		}
@@ -814,9 +839,31 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		res, err := c.people.SuggestionViews(ctx, c.discoveryHidden(ctx))
 		return res, ok, err
 
+	case "people.dismissed_suggestions":
+		p, err := parse[struct {
+			ProfileID string `json:"profile_id"`
+			Offset    int    `json:"offset"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.dismissedSuggestions(ctx, p.ProfileID, p.Offset)
+		return res, ok, err
+
 	case "people.clusters":
 		res, err := c.people.ClusterViews(ctx, c.discoveryHidden(ctx))
 		return res, ok, err
+
+	case "people.merge_dismissed_groups":
+		p, err := parse[struct {
+			ID              string  `json:"id"`
+			ProfileID       string  `json:"profile_id"`
+			ConversationIDs []int64 `json:"conversation_ids"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		return nil, ok, c.mergeDismissedGroups(ctx, p.ID, p.ProfileID, p.ConversationIDs)
 
 	case "people.cluster_merge":
 		p, err := parse[mergeParams](params)
@@ -903,6 +950,21 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		c.publishPeopleChange(change)
 		return map[string]any{"person_id": person}, ok, nil
+
+	case "person.set_name":
+		p, err := parse[struct {
+			PersonID   int64  `json:"person_id"`
+			IdentityID int64  `json:"identity_id"`
+			Name       string `json:"name"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		change, err := c.people.SetPersonName(ctx, p.PersonID, p.Name, p.IdentityID)
+		if err == nil {
+			c.publishPeopleChange(change)
+		}
+		return nil, ok, err
 
 	case "people.rename", "people.dismiss":
 		p, err := parse[mergeParams](params)

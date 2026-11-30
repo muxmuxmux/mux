@@ -26,11 +26,11 @@ import kotlinx.coroutines.sync.withLock
 private object AvatarCache {
     private const val MAX = 300
     private val mutex = Mutex()
-    private val images = LinkedHashMap<String, ImageBitmap?>(64, 0.75f, true)
+    private val images = LinkedHashMap<String, ImageBitmap>(64, 0.75f, true)
 
     suspend fun get(api: Api, uri: String, px: Int): ImageBitmap? {
-        mutex.withLock { if (images.containsKey(uri)) return images[uri] }
-        val image = api.mediaPath(uri)?.let { loadImageFile(it, px) }
+        mutex.withLock { images[uri]?.let { return it } }
+        val image = api.mediaPath(uri)?.let { loadImageFile(it, px) } ?: return null
         mutex.withLock {
             images[uri] = image
             if (images.size > MAX) images.remove(images.keys.first())
@@ -79,7 +79,7 @@ fun avatarTextSize(size: Float, text: String): Float = if (text.length > 1) size
  */
 @Composable
 fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44,
-    networks: List<String> = emptyList()) {
+    networks: List<String> = emptyList(), preview: ImageBitmap? = null) {
     val image by key(api, avatarUri) {
         produceState<ImageBitmap?>(null) {
             value = if (api != null) avatarBitmap(api, avatarUri, size * 3) else null
@@ -91,7 +91,7 @@ fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = n
             Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            val img = image
+            val img = image ?: preview
             if (img != null) {
                 Image(img, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.size(size.dp))
             } else {

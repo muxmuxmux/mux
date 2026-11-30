@@ -14,16 +14,18 @@ const maxSettingsBytes = 64 << 10
 // the old device label, provider credentials, and network-specific values
 // require fresh setup on the target device.
 type portableSettings struct {
-	Incognito         bool   `json:"incognito,omitempty"`
-	ReceiptMode       string `json:"receipt_mode,omitempty"`
-	TypingOff         bool   `json:"typing_off,omitempty"`
-	HideReceiptBanner bool   `json:"hide_receipt_banner,omitempty"`
-	FetchLinkPreviews bool   `json:"fetch_link_previews,omitempty"`
-	OTPOff            bool   `json:"otp_off,omitempty"`
-	OTPAutoCopy       bool   `json:"otp_auto_copy,omitempty"`
-	LinkWarnOff       bool   `json:"link_warn_off,omitempty"`
-	LinkOpenBrowser   bool   `json:"link_open_browser,omitempty"`
-	LinkUnwrapOff     bool   `json:"link_unwrap_off,omitempty"`
+	Incognito                bool   `json:"incognito,omitempty"`
+	SuppressReadReceipts     *bool  `json:"suppress_read_receipts,omitempty"`
+	SuppressTypingIndicators *bool  `json:"suppress_typing_indicators,omitempty"`
+	ReceiptMode              string `json:"receipt_mode,omitempty"`
+	TypingOff                bool   `json:"typing_off,omitempty"`
+	HideReceiptBanner        bool   `json:"hide_receipt_banner,omitempty"`
+	FetchLinkPreviews        bool   `json:"fetch_link_previews,omitempty"`
+	OTPOff                   bool   `json:"otp_off,omitempty"`
+	OTPAutoCopy              bool   `json:"otp_auto_copy,omitempty"`
+	LinkWarnOff              bool   `json:"link_warn_off,omitempty"`
+	LinkOpenBrowser          bool   `json:"link_open_browser,omitempty"`
+	LinkUnwrapOff            bool   `json:"link_unwrap_off,omitempty"`
 }
 
 func readSettings(filename string) ([]byte, error) {

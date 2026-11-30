@@ -22,35 +22,39 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,39 +64,17 @@ import kotlinx.coroutines.launch
 // Hub search's look (views.md "Search and filters", "Hub search"): the search bar, the type chips,
 // and the results as their own kind of content: thumbnails, players, maps, files and link cards.
 
-/** The rounded, filled search bar: a search glyph (or a back arrow in search mode) and an ✕. */
+/** The rounded, filled search bar with an exit arrow in search mode and a clear action for text. */
 @Composable
 fun HubSearchBar(
     session: SearchSession, focus: FocusRequester, onExit: () -> Unit, modifier: Modifier = Modifier,
     hint: String = "Search people, chats and messages",
 ) {
-    TextField(
-        value = session.query,
-        onValueChange = { session.edit(it) },
-        singleLine = true,
-        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = {
-            if (session.searching) IconButton(onClick = onExit) {
-                Icon(Glyphs.Back, contentDescription = "Exit search", modifier = Modifier.size(22.dp))
-            } else Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-        },
-        trailingIcon = if (!session.searching) null else { {
-            IconButton(onClick = { if (session.query.isEmpty()) onExit() else session.clearOrExit() }) {
-                Icon(Glyphs.Close, contentDescription = if (session.query.isEmpty()) "Exit search" else "Clear search", modifier = Modifier.size(20.dp))
-            }
-        } },
-        shape = RoundedCornerShape(28.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-        ),
-        textStyle = MaterialTheme.typography.bodyLarge,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).focusRequester(focus)
-            .onFocusChanged { if (it.isFocused) session.focused() },
+    SharedSearchField(
+        query = session.query, onQueryChange = session::edit, hint = hint,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        focus = focus, onFocus = session::focused,
+        onExit = if (session.searching) onExit else null, onClear = session::clear,
     )
 }
 
@@ -142,7 +124,7 @@ internal fun SearchFilterRow(
  * Hub search results use source sections, or lay out a selected content type on its own.
  */
 @Composable
-fun UnifiedSearchResults(
+internal fun UnifiedSearchResults(
     api: Api,
     query: String,
     /** The active profile, or null to search everywhere (views.md "Search and filters"). */
@@ -150,6 +132,9 @@ fun UnifiedSearchResults(
     type: String? = null,
     /** The channel rail's filter, which search follows. */
     rail: HubFilter? = null,
+    railScopeRevision: Int,
+    destinations: List<HubSearchDestination>,
+    onOpenDestination: (SettingsTarget) -> Unit,
     onOpenThread: (Thread) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onOpenContactChat: (Long) -> Unit,
@@ -161,23 +146,33 @@ fun UnifiedSearchResults(
 ) {
     val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, listOfNotNull(type), rail)
     val scope = rememberCoroutineScope()
-    val openItem: (Item) -> Unit = { item -> scope.launch { api.conversation(item.conversationId)?.let(onOpenConversation) } }
-    if (res == null) {
+    val openItem: (Item) -> Unit = { item -> scope.launch {
+        api.conversation(item.conversationId)?.let(onOpenConversation)
+    } }
+    if (res == null && destinations.isEmpty()) {
         SearchNote("Searching…", modifier)
         return
     }
-    val liveHits = live.results.values.flatMap { it.results }
-    val rows = blendSearchRows(res.results, liveHits, type)
-    val networkStatuses = if (type == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
+    val liveHits = if (res != null) live.results.values.flatMap { it.results } else emptyList()
+    val browsingContacts = query.isBlank() && type == null && rail.canBrowseContacts()
+    var moreContacts by remember(res?.searchId) { mutableStateOf<List<RankedResult>>(emptyList()) }
+    var nextOffset by remember(res?.searchId) { mutableIntStateOf(res?.nextOffset ?: 0) }
+    var pageError by remember(res?.searchId) { mutableStateOf(false) }
+    var retryPage by remember(res?.searchId) { mutableIntStateOf(0) }
+    val results = if (moreContacts.isEmpty()) res?.results.orEmpty()
+        else (res?.results.orEmpty() + moreContacts).distinctBy { it.person?.id }
+    val rows = blendSearchRows(results, liveHits, type)
+    val networkStatuses = if (res != null && type == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
         else emptyList()
-    val networkPending = type == null && live.pending.isNotEmpty()
-    if (rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
-        SearchEmpty(query, type, modifier)
+    val networkPending = res != null && type == null && live.pending.isNotEmpty()
+    if (destinations.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
+        SearchEmpty(query, type, modifier, browsingContacts)
         return
     }
     if (isVisualSearchType(type)) {
-        val media = res.results.mapNotNull { it.message?.item }
-        LazyVerticalGrid(GridCells.Adaptive(108.dp), modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
+        val media = res?.results.orEmpty().mapNotNull { it.message?.item }
+        val gridState = key(railScopeRevision) { rememberLazyGridState() }
+        LazyVerticalGrid(GridCells.Adaptive(108.dp), modifier.fillMaxSize(), state = gridState, contentPadding = PaddingValues(8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(media, key = { _, it -> it.id }) { i, item ->
                 SearchThumb(api, item, Modifier.fillMaxWidth().aspectRatio(1f)) { openMediaList(media, i) }
@@ -186,7 +181,12 @@ fun UnifiedSearchResults(
         return
     }
     val sections = if (type == null) searchSections(rows) else mapOf(SearchSection.Local to rows)
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+    val listState = key(railScopeRevision) { rememberLazyListState() }
+    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
+        items(destinations, key = { "destination-${it.key}" }) { destination ->
+            HubSearchDestinationRow(destination) { onOpenDestination(destination.target) }
+        }
+        if (res == null) item(key = "search-loading") { SearchNote("Searching…") }
         for (section in SearchSection.entries) {
             val entries = sections[section].orEmpty()
             val hasNetworkStatus = section == SearchSection.Network && (networkPending || networkStatuses.isNotEmpty())
@@ -209,6 +209,43 @@ fun UnifiedSearchResults(
                 }
             }
         }
+        if (browsingContacts && nextOffset > 0) item(key = "search-contact-page") {
+            LaunchedEffect(res?.searchId, nextOffset, retryPage) {
+                try {
+                    val page = api.searchQuery("", "hub", live = false, limit = SearchContactPageSize,
+                        profileId = profileId, rail = rail, offset = nextOffset)
+                    moreContacts += page.results
+                    nextOffset = page.nextOffset
+                    pageError = false
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    pageError = true
+                }
+            }
+            if (pageError) TextButton(onClick = { pageError = false; retryPage++ }) { Text("Retry loading contacts") }
+            else SearchNote("Loading contacts…")
+        }
+    }
+}
+
+@Composable
+private fun HubSearchDestinationRow(destination: HubSearchDestination, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (destination.accountNetwork != null) {
+            NetworkIcon(destination.accountNetwork, 20)
+        } else {
+            Icon(destination.section?.let(::settingsIcon) ?: MenuGlyphs.Settings, contentDescription = null,
+                modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(destination.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (destination.subtitle.isNotBlank()) {
+                Text(destination.subtitle, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -226,12 +263,12 @@ private fun LocalRow(
     when {
         tracking != null -> TrackingResult(tracking, onOpen = { openItem(Item(id = 0, conversationId = tracking.conversationId)) })
         person != null -> {
-            val merged = r.mergedPersonChat
+            val thread = r.mergedPersonChat
             val saved = person.isSavedSearchContact
             val photosOnly = person.identities.isNotEmpty() && person.identities.all { it.network == GPhotosNetwork }
             val open = when {
                 person.isSelf || photosOnly -> onOpenProfile
-                merged != null -> { _: Long -> onOpenThread(merged) }
+                thread != null -> { _: Long -> onOpenThread(thread) }
                 else -> onOpenContactChat
             }
             val menu: (@Composable (() -> Unit) -> Unit)? = if (saved) {
@@ -414,13 +451,13 @@ fun SearchStart(modifier: Modifier = Modifier) {
 
 /** A search that found nothing. */
 @Composable
-private fun SearchEmpty(query: String, type: String?, modifier: Modifier = Modifier) {
+private fun SearchEmpty(query: String, type: String?, modifier: Modifier = Modifier, browsingContacts: Boolean = false) {
     Column(modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(32.dp))
-        Text(if (query.isBlank()) "Nothing here yet" else "No results for “${query.trim()}”",
+        Text(if (browsingContacts) "No contacts here yet" else if (query.isBlank()) "Nothing here yet" else "No results for “${query.trim()}”",
             style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text(if (type != null) "Try another type, or none." else "Check the spelling, or try another type.",
+        if (!browsingContacts) Text(if (type != null) "Try another type, or none." else "Check the spelling, or try another type.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }

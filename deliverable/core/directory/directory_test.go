@@ -25,7 +25,9 @@ type fakeTarget struct {
 	mu               sync.Mutex
 	calls            int
 	searches         []string
+	searchAnswers    map[string][]Entry
 	fail             error
+	finalPage        PageCompletion
 }
 
 func (f *fakeTarget) Network() string           { return f.network }
@@ -38,12 +40,12 @@ func (f *fakeTarget) entry(i int, name string) Entry {
 		Network: f.network, NativeID: fmt.Sprint("u", i), Name: name, Relation: "contact"}}
 }
 
-func (f *fakeTarget) ListPage(_ context.Context, cursor string, size int) ([]Entry, string, bool, error) {
+func (f *fakeTarget) ListPage(_ context.Context, cursor string, size int) (Page, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.fail != nil {
-		return nil, "", false, f.fail
+		return Page{}, f.fail
 	}
 	start := 0
 	fmt.Sscan(cursor, &start)
@@ -55,7 +57,14 @@ func (f *fakeTarget) ListPage(_ context.Context, cursor string, size int) ([]Ent
 	for i := start; i < end; i++ {
 		out = append(out, f.entry(i, f.people[i]))
 	}
-	return out, fmt.Sprint(end), end >= len(f.people), nil
+	if end < len(f.people) {
+		return Page{Entries: out, Next: fmt.Sprint(end)}, nil
+	}
+	completion := f.finalPage
+	if completion == PageContinues {
+		completion = PageComplete
+	}
+	return Page{Entries: out, Completion: completion}, nil
 }
 
 func (f *fakeTarget) Search(_ context.Context, q string) ([]Entry, error) {
@@ -65,6 +74,9 @@ func (f *fakeTarget) Search(_ context.Context, q string) ([]Entry, error) {
 	f.searches = append(f.searches, q)
 	if f.fail != nil {
 		return nil, f.fail
+	}
+	if f.searchAnswers != nil {
+		return f.searchAnswers[q], nil
 	}
 	var out []Entry
 	for i, n := range f.people {
@@ -104,8 +116,76 @@ func (c *clock) now() time.Time      { return c.t }
 func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
 func newClock() *clock               { return &clock{t: time.Date(2026, 11, 23, 10, 0, 0, 0, time.Local)} }
 func countSources(t *testing.T, s *store.Store, account string) (n int) {
+	t.Helper()
 	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM most_identity_source WHERE account_id = ? AND origin = 'directory'`, account).Scan(&n)
 	return n
+}
+
+func TestIncompleteDirectoryPassKeepsPreviousContacts(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		completion PageCompletion
+	}{{"partial", PagePartial}, {"capped", PageCapped}, {"failed", PageContinues}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			st, clk := openStore(t), newClock()
+			ft := &fakeTarget{network: "slack", account: "slack:fixtures", people: []string{"Alice", "Bob"}, list: true}
+			s := &Sync{Store: st, Targets: func() []Target { return []Target{ft} }, Now: clk.now}
+			s.RunDue(ctx)
+			initial, _ := LoadState(ctx, st, ft.account, ft.network)
+			if initial.LastFull == 0 || countSources(t, st, ft.account) != 2 {
+				t.Fatalf("expected a complete initial pass, got %+v", initial)
+			}
+			clk.add(Weekly + Jitter)
+			ft.people, ft.finalPage = []string{"Alice"}, tc.completion
+			if tc.name == "failed" {
+				ft.fail = errors.New("fixture connector interrupted")
+			}
+			s.RunDue(ctx)
+			got, _ := LoadState(ctx, st, ft.account, ft.network)
+			if got.LastFull != initial.LastFull || got.LastError == "" || countSources(t, st, ft.account) != 2 {
+				t.Fatalf("incomplete attempt changed the last full roster: %+v", got)
+			}
+			if due := s.NextDue(ctx); due <= clk.now().UnixMilli() {
+				t.Fatalf("incomplete pass is immediately due again: %v", time.UnixMilli(due))
+			}
+		})
+	}
+}
+
+func TestDirectoryFinalizationFailureRetriesWithoutFetching(t *testing.T) {
+	ctx := context.Background()
+	st, clk := openStore(t), newClock()
+	ft := &fakeTarget{network: "telegram", account: "telegram:fixtures", people: []string{"Alice", "Bob"}, list: true}
+	newSync := func() *Sync { return &Sync{Store: st, Targets: func() []Target { return []Target{ft} }, Now: clk.now} }
+	s := newSync()
+	s.RunDue(ctx)
+	initial, _ := LoadState(ctx, st, ft.account, ft.network)
+	if initial.LastFull == 0 || countSources(t, st, ft.account) != 2 {
+		t.Fatalf("expected a complete initial pass, got %+v", initial)
+	}
+	if _, err := st.DB.Exec(`CREATE TRIGGER test_directory_abort BEFORE DELETE ON most_identity
+		BEGIN SELECT RAISE(ABORT, 'fixture orphan cleanup failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(Weekly + Jitter)
+	ft.people = []string{"Alice"}
+	s.RunDue(ctx)
+	pending, _ := LoadState(ctx, st, ft.account, ft.network)
+	if !pending.FinishPending || pending.LastFull != initial.LastFull || countSources(t, st, ft.account) != 2 || ft.calls != 2 {
+		t.Fatalf("failed finalization did not preserve the last roster: %+v, %d requests", pending, ft.calls)
+	}
+	if _, err := st.DB.Exec(`DROP TRIGGER test_directory_abort`); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(10 * time.Minute)
+	s = newSync()
+	s.RunDue(ctx)
+	complete, _ := LoadState(ctx, st, ft.account, ft.network)
+	if complete.FinishPending || complete.PassOpen || complete.LastFull <= initial.LastFull ||
+		countSources(t, st, ft.account) != 1 || ft.calls != 2 {
+		t.Fatalf("restarted local finalization did not finish: %+v, %d requests", complete, ft.calls)
+	}
 }
 
 // TestSlackPassPagesAndResumes: a paged directory runs one page per step with the network's pause,
@@ -228,7 +308,7 @@ func TestTriggerInterval(t *testing.T) {
 	}
 }
 
-// TestLiveSearch: debounced, cancelled by a newer query, cached for extended queries, capped per
+// TestLiveSearch: debounced, cancelled by a newer query, cached for repeated queries, capped per
 // minute, stored as search identities, and filtered against local results.
 func TestLiveSearch(t *testing.T) {
 	ctx := context.Background()
@@ -257,17 +337,17 @@ func TestLiveSearch(t *testing.T) {
 	if origin != store.OriginSearch {
 		t.Fatalf("hit stored as %q", origin)
 	}
-	// "Nadja F" extends "Nadj": answered from the cache, filtered, without a request.
+	// "Nadja F" extends "Nadj" and still needs its own LinkedIn query.
 	res := l.RunNow(ctx, "s4", ft, "Nadja F", nil)
-	if len(res.Hits) != 1 || res.Hits[0].Name != "Nadja Ford" || len(ft.searches) != 1 {
-		t.Fatalf("cached: %+v, searches %v", res, ft.searches)
+	if len(res.Hits) != 1 || res.Hits[0].Name != "Nadja Ford" || len(ft.searches) != 2 {
+		t.Fatalf("extended search: %+v, searches %v", res, ft.searches)
 	}
-	// Local results are not repeated.
-	res = l.RunNow(ctx, "s5", ft, "Nadja", map[int64]bool{r.Hits[0].IdentityID: true})
-	if len(res.Hits) != 1 {
-		t.Fatalf("excluded: %+v", res.Hits)
+	// An identical query stays local, with any local result omitted.
+	res = l.RunNow(ctx, "s5", ft, "Nadj", map[int64]bool{r.Hits[0].IdentityID: true})
+	if len(res.Hits) != 1 || len(ft.searches) != 2 {
+		t.Fatalf("cached and excluded: %+v, searches %v", res.Hits, ft.searches)
 	}
-	// The per-minute cap (3 for LinkedIn): one search made so far (the rest came from the cache).
+	// The per-minute cap allows a third direct query.
 	for _, q := range []string{"Eve", "Roe", "Kim"} {
 		l.Start("s"+q, q, []Target{ft}, nil)
 		r = <-results
@@ -281,6 +361,58 @@ func TestLiveSearch(t *testing.T) {
 	// The explicit tap goes past the per-minute cap.
 	if res = l.RunNow(ctx, "s6", ft, "Ford", nil); res.State != "done" || len(res.Hits) != 1 {
 		t.Fatalf("explicit: %+v", res)
+	}
+}
+
+func TestLinkedInFullNameSearchDoesNotReusePartialResults(t *testing.T) {
+	ctx := context.Background()
+	l := &Live{Store: openStore(t), Now: newClock().now}
+	ft := &fakeTarget{network: "linkedin", account: "linkedin:fixture", search: true}
+	found := ft.entry(1, "Nora Reed")
+	ft.searchAnswers = map[string][]Entry{
+		"Nora":      {ft.entry(2, "Nora Moss")},
+		"Nora Reed": {found},
+		"Reed Nora": {found},
+		"Reed":      {found},
+	}
+	for _, test := range []struct {
+		query, expectedName string
+		calls               int
+	}{
+		{"Nora", "Nora Moss", 1},
+		{"Reed", "Nora Reed", 2},
+		{"Nora Re", "", 3},
+		{"Nora Reed", "Nora Reed", 4},
+		{"Reed Nora", "Nora Reed", 5},
+		{"Reed Nora", "Nora Reed", 5},
+		{"Nora Re", "", 5},
+	} {
+		r := l.RunNow(ctx, test.query, ft, test.query, nil)
+		if r.State != "done" || len(ft.searches) != test.calls {
+			t.Fatalf("%q state %q with %d calls, want done with %d calls", test.query, r.State, len(ft.searches), test.calls)
+		}
+		if test.expectedName == "" && len(r.Hits) != 0 || test.expectedName != "" && (len(r.Hits) != 1 || r.Hits[0].Name != test.expectedName) {
+			t.Fatalf("%q returned unexpected results: %+v", test.query, r.Hits)
+		}
+	}
+	ft.fail = context.DeadlineExceeded
+	if result := l.RunNow(ctx, "timeout", ft, "Nora Timed", nil); result.State != "error" || result.Error == "" || len(ft.searches) != 6 {
+		t.Fatalf("the full query error must reach the UI: %+v", result)
+	}
+	other := &fakeTarget{network: "linkedin", account: "linkedin:other", search: true}
+	if result := l.RunNow(ctx, "other", other, "Nora Reed", nil); len(result.Hits) != 0 || len(other.searches) != 1 {
+		t.Fatalf("reused another login's results: %+v", result)
+	}
+}
+
+func TestTelegramSearchStillRefinesAPrefixCache(t *testing.T) {
+	ctx := context.Background()
+	l := &Live{Store: openStore(t), Now: newClock().now}
+	ft := &fakeTarget{network: "telegram", account: "telegram:fixture", search: true, people: []string{"Nora Reed", "Nora Moss"}}
+	l.RunNow(ctx, "first", ft, "Nora", nil)
+	result := l.RunNow(ctx, "second", ft, "Nora Re", nil)
+	if len(result.Hits) != 1 || result.Hits[0].Name != "Nora Reed" || len(ft.searches) != 1 {
+		t.Fatalf("prefix cache: %+v", result)
 	}
 }
 
@@ -328,8 +460,8 @@ func TestLiveSearchProjectsOnlyExactLocalAvatars(t *testing.T) {
 		t.Fatal(err)
 	}
 	first.Hits[0].Score = 10
-	cached := l.RunNow(ctx, "cached", ft, "Alice N", nil)
-	if len(ft.searches) != 1 || len(cached.Hits) != 2 || cached.Hits[0].Avatar != "" || cached.Hits[0].Score != 0 {
+	cached := l.RunNow(ctx, "cached", ft, "Ali", nil)
+	if len(ft.searches) != 1 || len(cached.Hits) != 5 || cached.Hits[0].Avatar != "" || cached.Hits[0].Score != 0 {
 		t.Fatalf("cached hit retained ranking or avatar after losing source: %+v", cached)
 	}
 	convID, _, err := st.EnsureConversation(ctx, "!fixture:most.local", ft.account, "group")
@@ -340,8 +472,8 @@ func TestLiveSearchProjectsOnlyExactLocalAvatars(t *testing.T) {
 		convID, first.Hits[0].IdentityID); err != nil {
 		t.Fatal(err)
 	}
-	cached = l.RunNow(ctx, "attached", ft, "Alice No", nil)
-	if len(ft.searches) != 1 || len(cached.Hits) != 2 || cached.Hits[0].Avatar != known {
+	cached = l.RunNow(ctx, "attached", ft, "Ali", nil)
+	if len(ft.searches) != 1 || len(cached.Hits) != 5 || cached.Hits[0].Avatar != known {
 		t.Fatalf("cached hit omitted a newly known exact chat identity: %+v", cached)
 	}
 }
@@ -383,4 +515,27 @@ func TestClassify(t *testing.T) {
 			t.Errorf("%q: %q, want %q", q, got, want)
 		}
 	}
+}
+
+func TestGoogleMessagesLiveDispatchOnlyAcceptsPhoneNumbers(t *testing.T) {
+	ctx := context.Background()
+	l := &Live{Store: openStore(t), Emit: func(Result) {}}
+	target := &fakeTarget{network: "gmessages", account: "gmessages:fixture", search: true}
+	const email = "alice@example.com"
+	if pending := l.Start("email", email, []Target{target}, nil); len(pending) != 0 {
+		t.Fatalf("Messages accepted a live email search: %+v", pending)
+	}
+	if result := l.RunNow(ctx, "explicit-email", target, email, nil); result.State != "done" || len(result.Hits) != 0 {
+		t.Fatalf("Messages accepted an explicit email search: %+v", result)
+	}
+	if target.calls != 0 {
+		t.Fatalf("Messages connector called %d times for an email", target.calls)
+	}
+	if result := l.RunNow(ctx, "explicit-phone", target, "+16135550123", nil); result.State != "done" || len(result.Hits) != 1 {
+		t.Fatalf("Messages phone lookup failed: %+v", result)
+	}
+	if target.calls != 1 || len(target.searches) != 0 {
+		t.Fatalf("Messages phone did not use identifier resolution: %d calls, %d generic searches", target.calls, len(target.searches))
+	}
+	l.Cancel("email")
 }

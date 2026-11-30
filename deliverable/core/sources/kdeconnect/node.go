@@ -174,7 +174,7 @@ func NewNode(o Options) (*Node, error) {
 		n.timeout = defaultPairTimeout
 	}
 	if n.name == "" {
-		n.name = "most"
+		n.name = "mux"
 	}
 	for _, t := range o.Trusted {
 		if ValidDeviceID(t.ID) && len(t.Cert) > 0 {

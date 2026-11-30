@@ -160,4 +160,21 @@ func TestTypedEmailComposeUsesExactLocalContactsAndEligibleSendingAccounts(t *te
 	}`)); err == nil || err.Error() != "the draft belongs to another email account" {
 		t.Fatalf("saving into another account using an existing draft id: %v", err)
 	}
+
+	if err := c.putStandalone(&StandaloneDraft{ID: "work-draft", AccountID: work, To: []string{aliceAddress}, Subject: "Work example"}); err != nil {
+		t.Fatal(err)
+	}
+	var drafts []*StandaloneDraft
+	if err := json.Unmarshal(call(t, c, "email.drafts", map[string]any{"profile_id": profile.ID}), &drafts); err != nil {
+		t.Fatal(err)
+	}
+	if len(drafts) != 1 || drafts[0].ID != "work-draft" {
+		t.Fatalf("drafts across profile boundary: %+v", drafts)
+	}
+	if err := callErr(c, "email.draft.delete", map[string]any{"id": "example-draft", "profile_id": profile.ID}); err != "the selected email account is no longer available in this profile" {
+		t.Fatalf("out-of-scope draft delete: %q", err)
+	}
+	if err := callErr(c, "email.compose", map[string]any{"reply_to_item_id": item.ID, "profile_id": store.GlobalProfile, "body": "Example"}); err != "the selected email account is no longer available in this profile" {
+		t.Fatalf("out-of-scope reply: %q", err)
+	}
 }

@@ -316,6 +316,12 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 			row("Store", d.Store, false)
 			row("Order number", d.Order, true)
 			row("Ordered", DayLabel(d.Start.Local), false)
+			switch d.Status {
+			case StageOrdered, StageShipped, StageInTransit, StageOutForDelivery:
+				if d.ExpectedTS > 0 {
+					row("Expected delivery", orderEstimateLabel(d.ExpectedTS, d.ExpectedEnd, loc), false)
+				}
+			}
 			for _, it := range d.Items {
 				v := it.Name
 				if it.Qty > 1 {
@@ -422,6 +428,14 @@ func expectedLabel(from, until int64, loc *time.Location) string {
 		return a.Format("Mon 2 Jan")
 	}
 	return RangeLabel(a.Format("2006-01-02"), time.UnixMilli(until).In(loc).Format("2006-01-02"))
+}
+
+func orderEstimateLabel(from, until int64, loc *time.Location) string {
+	a, b := time.UnixMilli(from).In(loc), time.UnixMilli(until).In(loc)
+	if until > from && a.Year() == b.Year() && a.YearDay() == b.YearDay() {
+		return a.Format("Mon 2 Jan · 15:04") + "–" + b.Format("15:04")
+	}
+	return expectedLabel(from, until, loc)
 }
 
 // rentalEndLabel is "Sat 1 Aug 10:00 · Vienna Airport (VIE)", in the place's local time.

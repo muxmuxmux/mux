@@ -223,11 +223,12 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                     Text("Logged in.", style = MaterialTheme.typography.titleMedium)
                     Text("Your chats will appear in the hub as they sync. The first sync can take a few minutes.")
                     Spacer(Modifier.height(12.dp))
-                    val importNetwork = fileImportNetwork(network)
-                    if (importNetwork != null && resp.accountId.isNotBlank()) {
-                        FileImportPanel(api, resp.accountId, importNetwork, firstRun = true, onDone = onDone)
-                    } else {
-                        Button(onClick = onDone) { Text("Done") }
+                    Button(onClick = onDone) { Text("Done") }
+                    if (fileImportNetwork(network) != null && resp.accountId.isNotBlank()) {
+                        TextButton(onClick = {
+                            onDone()
+                            AppNavigation.request(NavRequest.Settings(SettingsSection.Accounts.key))
+                        }) { Text("Open Accounts for import") }
                     }
                 }
                 step == null -> {}
@@ -335,8 +336,8 @@ private fun SelectField(f: InputField, selected: String, onSelect: (String) -> U
  * Google Chat's warning (chat-networks.md "Google Chat"): the session is the whole Google account's.
  * The same text as the core's, which its paste step carries in its instructions.
  */
-const val GoogleChatAccountWarning = "Signing in gives most the session of your whole Google account, not just Chat: " +
-    "whoever holds these cookies can use your Gmail, Drive and everything else. most keeps them only on this " +
+const val GoogleChatAccountWarning = "Signing in gives mux the session of your whole Google account, not just Chat: " +
+    "whoever holds these cookies can use your Gmail, Drive and everything else. mux keeps them only on this " +
     "device, in its secret store. Google may sign this session out, ask you to verify it's you, or lock the " +
     "account. If you have a secondary Google account, use that one."
 

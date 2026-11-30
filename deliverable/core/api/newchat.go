@@ -113,7 +113,7 @@ func (c *Core) chatLogins(network string) (*bridgeHandle, []*bridgev2.UserLogin,
 		known := c.bridges[network] != nil
 		c.mu.Unlock()
 		if !known {
-			return nil, nil, fmt.Errorf("%s isn't available in most", name)
+			return nil, nil, fmt.Errorf("%s isn't available in mux", name)
 		}
 		return nil, nil, fmt.Errorf("%s isn't running right now", name)
 	}
@@ -176,7 +176,7 @@ func (c *Core) chatCaps(network string) *NetworkChatCaps {
 			caps.GroupNameMaxLen = group.Name.MaxLength
 		}
 	} else {
-		caps.GroupReason = fmt.Sprintf("%s can't create groups from most", caps.DisplayName)
+		caps.GroupReason = fmt.Sprintf("%s can't create groups from mux", caps.DisplayName)
 	}
 	return caps
 }
@@ -203,7 +203,7 @@ func mergeChatCaps(caps *NetworkChatCaps, accounts []AccountChatCaps) {
 		caps.AccountID = accounts[0].AccountID
 	}
 	if !caps.StartChat {
-		caps.StartReason = fmt.Sprintf("%s can't start new chats from most", caps.DisplayName)
+		caps.StartReason = fmt.Sprintf("%s can't start new chats from mux", caps.DisplayName)
 	}
 }
 
@@ -241,6 +241,9 @@ type NewChatOption struct {
 	IdentityID  int64  `json:"identity_id"`
 	Handle      string `json:"handle"`
 	Address     string `json:"address,omitempty"`
+	ProfileURL  string `json:"profile_url,omitempty"`
+	SteamStatus string `json:"steam_status,omitempty"`
+	SteamGame   string `json:"steam_game,omitempty"`
 	Available   bool   `json:"available"`
 	Reason      string `json:"reason,omitempty"`
 	// Known says how the identity is known when there is no conversation yet ("In your LinkedIn
@@ -279,7 +282,7 @@ func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
 	}
 	byNetwork := map[string]*people.IdentityInfo{}
 	for _, ii := range d.Identities {
-		if !isChatNetwork(ii.Network) || have[ii.Network] {
+		if !isChatNetwork(ii.Network) || have[ii.Network] || store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
 			continue
 		}
 		if d.IsSelf {
@@ -352,6 +355,9 @@ func (c *Core) startChat(identityID int64, accountID string) (*store.Conversatio
 		return nil, err
 	} else if ident == nil {
 		return nil, errors.New("no such identity")
+	}
+	if store.IsLinkedInArchiveIdentity(ident.Network, ident.NativeID) {
+		return nil, errors.New("This LinkedIn contact is only in the archive")
 	}
 	var self bool
 	if err = c.Store.DB.QueryRowContext(c.ctx, `SELECT EXISTS(

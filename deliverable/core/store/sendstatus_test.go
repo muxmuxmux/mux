@@ -37,7 +37,7 @@ func TestSendStatusRetriesOnlySQLiteWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err = s.writeSendStatus(ctx, it.NativeID, "sent", "", false); err == nil {
+	if _, err = s.writeSendStatus(ctx, it.NativeID, "sent", "", false, nil); err == nil {
 		t.Fatal("fixture did not hold the SQLite writer lock")
 	} else {
 		var busy sqlite3.Error
@@ -65,7 +65,7 @@ func TestSendStatusRetriesOnlySQLiteWrite(t *testing.T) {
 	if err != nil || got == nil || got.SendStatus != "sent" {
 		t.Fatalf("missing confirmed status: %+v, %v", got, err)
 	}
-	if id, err := s.writeSendStatus(ctx, it.NativeID, "failed", "older report", true); err != nil || id != 0 {
+	if id, err := s.writeSendStatus(ctx, it.NativeID, "failed", "older report", true, nil); err != nil || id != 0 {
 		t.Fatalf("delayed failure replaced a newer acknowledgement: %d, %v", id, err)
 	}
 }

@@ -255,15 +255,28 @@ func stageArchive(ctx context.Context, src io.Reader, parent, code string, space
 	if scope == unifiedScope {
 		encodedLimit = &io.LimitedReader{R: cancelReader{ctx, src}, N: maxUnifiedStream + 1}
 		input := bufio.NewReader(encodedLimit)
-		prefix, _ := input.Peek(len(unifiedPlainMagic))
-		if string(prefix) == unifiedPlainMagic {
+		const ageMagic = "age-encryption.org/v1\n"
+		prefix, readErr := input.Peek(max(len(unifiedPlainMagic), len(ageMagic)) + 1)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return "", m, readErr
+		}
+		switch {
+		case len(prefix) == 0:
+			return "", m, ErrUnifiedEmpty
+		case bytes.HasPrefix(prefix, []byte(unifiedPlainMagic)) && len(prefix) > len(unifiedPlainMagic):
 			if code != "" {
 				return "", m, errCode
 			}
 			_, _ = input.Discard(len(unifiedPlainMagic))
 			plain, encrypted = input, false
-		} else if header, _ := input.Peek(len("age-encryption.org/v1\n")); string(header) == "age-encryption.org/v1\n" && code == "" {
-			return "", m, ErrUnifiedCodeRequired
+		case bytes.HasPrefix(prefix, []byte(ageMagic)) && len(prefix) > len(ageMagic):
+			if code == "" {
+				return "", m, ErrUnifiedCodeRequired
+			}
+		case bytes.HasPrefix([]byte(unifiedPlainMagic), prefix) || bytes.HasPrefix([]byte(ageMagic), prefix):
+			return "", m, ErrUnifiedIncomplete
+		default:
+			return "", m, ErrUnifiedUnsupported
 		}
 		src = input
 	}
