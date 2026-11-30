@@ -9,15 +9,18 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.Settings
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.CookieManager
 import android.webkit.WebView
 import io.most.shared.AccountExportGuide
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -63,7 +66,8 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
     }
     private val modes = setOf("ready", "normal7", "spa-password", "empty", "pending", "unavailable",
         "unknown-labels", "moved-labels", "ambiguous", "unsupported-version", "old-ready", "fetch500",
-        "ingested", "dedup", "no_ranges", "changed_account", "changed_archive", "trusted-required", "disabled-first")
+        "ingested", "dedup", "no_ranges", "changed_account", "changed_archive", "trusted-required", "disabled-first",
+        "empty-canonical", "empty-orphan", "pending-control", "pending-status")
 
     override fun onCreate(arguments: Bundle?) {
         args = arguments ?: Bundle()
@@ -105,8 +109,15 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         val qemu = Runtime.getRuntime().exec(arrayOf("getprop", "ro.kernel.qemu"))
             .inputStream.bufferedReader().use { it.readText().trim() }
         require(qemu == "1")
-        require(Settings.Global.getInt(targetContext.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1)
-        require(Settings.Global.getInt(targetContext.contentResolver, "wifi_on", 0) == 0)
+        require(Runtime.getRuntime().exec(arrayOf("getprop", "ro.boot.qemu.avd_name"))
+            .inputStream.bufferedReader().use { it.readText().trim() } == "MuxProviderGesture684")
+        // The host separately verifies IPv4 and IPv6 kernel egress denial before launch.
+        // A virtual default network may remain present for Android's production resolver.
+        val host = origin.removePrefix("https://")
+        require(File("/system/etc/hosts").readLines().any { line ->
+            val fields = line.substringBefore('#').trim().split(Regex("\\s+"))
+            fields.firstOrNull() == "127.0.0.1" && host in fields.drop(1)
+        })
         val allowed = setOf("fixture-messenger", "fixture-instagram", "fixture-linkedin", "messenger:75310001",
             "instagram:96320002", "linkedin:fixture-member", "tracking:device", "androidcontacts:device")
         val db = targetContext.filesDir.resolve("most/most.db")
@@ -129,6 +140,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         require(initial.getString("fixture") == "synthetic-unified-export-v1")
         require(initial.getString("provider") == guide.provider && initial.getString("mode") == mode)
         require(createCount(initial) == 0)
+        require(requestAttemptCount(initial) == 0)
         onMain { AndroidCore.ensureStarted(targetContext) }
         require(importedHistory().isEmpty())
         onMain { WebView(targetContext).apply { clearCache(true); destroy() } }
@@ -162,6 +174,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
                 }
             }
             require(createCount(fixtureStats()) == 0)
+            require(requestAttemptCount(fixtureStats()) == 0)
             require(importedHistory().isEmpty())
             assertSameOpenWebView(web)
             checkpoint = "observed-without-create"
@@ -172,12 +185,15 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             tapTag("provider-export-request")
             until { findTag("provider-export-confirm-request") != null }
             require(createCount(fixtureStats()) == 0)
+            require(requestAttemptCount(fixtureStats()) == 0)
             checkpoint = "explicit-confirmed-synthetic-request"
             tapTag("provider-export-confirm-request")
             until { createCount(fixtureStats()) == 1 }
+            require(requestAttemptCount(fixtureStats()) == 1)
             onMain { web.reload() }
             until { evaluate(web, "window.__muxUnifiedFixture==='synthetic-unified-export-v1'") == "true" }
             require(createCount(fixtureStats()) == 1)
+            require(requestAttemptCount(fixtureStats()) == 1)
             require(importedHistory().isEmpty())
             assertSameOpenWebView(web)
             checkpoint = "request-created-once"
@@ -204,6 +220,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         until(100) { importedHistory().isNotEmpty() && nativeListText().contains("Ingested", ignoreCase = true) }
         assertSameOpenWebView(web)
         require(createCount(fixtureStats()) == 0)
+        require(requestAttemptCount(fixtureStats()) == 0)
         val before = importedHistory()
         val beforeReads = rangeCount(fixtureStats())
         if (action == "dedup") {
@@ -214,6 +231,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             require(importedHistory() == before)
             require(rangeCount(fixtureStats()) == beforeReads)
             require(createCount(fixtureStats()) == 0)
+            require(requestAttemptCount(fixtureStats()) == 0)
             assertSameOpenWebView(web)
         }
         checkpoint = "verified"
@@ -221,8 +239,9 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
 
     private suspend fun verifyObservedState() {
         val expected = when (mode) {
-            "empty" -> "No exports"
-            "pending" -> "Processing"
+            "empty", "empty-canonical" -> "No exports"
+            "empty-orphan" -> if (guide == AccountExportGuide.LinkedIn) null else "No exports"
+            "pending", "pending-control", "pending-status" -> "Processing"
             "unavailable" -> "Unavailable"
             "unknown-labels", "ambiguous", "unsupported-version" -> null
             else -> "Ready"
@@ -231,10 +250,11 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             val text = nativeListText()
             if (expected != null) text.contains(expected, ignoreCase = true)
             else text.isNotBlank() && !text.contains("No exports", ignoreCase = true) &&
-                listOf("recogn", "ambiguous", "unsupported", "review").any { text.contains(it, ignoreCase = true) }
+                listOf("recogn", "ambiguous", "unsupported", "review", "couldn’t be verified", "couldn't be verified")
+                    .any { text.contains(it, ignoreCase = true) }
         }
         if (expected == "Ready") require(ingestTags().size == 1)
-        if (mode in setOf("unknown-labels", "ambiguous", "unsupported-version")) require(ingestTags().isEmpty())
+        if (expected == null) require(ingestTags().isEmpty())
     }
 
     private suspend fun assertSameOpenWebView(original: WebView) {
@@ -250,20 +270,49 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             .map { it.jsonObject }.filter { (it["imported_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L) > 0L }
 
     private suspend fun fixtureStats(): JSONObject = withContext(Dispatchers.IO) {
-        val c = URL("$origin/fixture-stats").openConnection() as HttpURLConnection
-        c.connectTimeout = 5000
-        c.readTimeout = 5000
-        c.instanceFollowRedirects = false
-        c.setRequestProperty("X-Mux-Fixture-Operator", "local-controlled-probe")
-        try {
-            require(c.responseCode == 200)
-            val body = c.inputStream.bufferedReader().use { it.readText() }
-            require(body.length < 65536)
-            JSONObject(body).also { require(it.getString("fixture") == "synthetic-unified-export-v1") }
-        } finally { c.disconnect() }
+        // Admin counters bypass DNS only for this explicit loopback connection. Production
+        // WebView and Core networking stay unchanged. Default CA and HTTPS peer checks stay on.
+        val host = origin.removePrefix("https://")
+        Socket().use { plain ->
+            plain.connect(InetSocketAddress("127.0.0.1", 443), 5_000)
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            (factory.createSocket(plain, host, 443, true) as SSLSocket).use { socket ->
+                socket.soTimeout = 5_000
+                val parameters = socket.sslParameters
+                parameters.endpointIdentificationAlgorithm = "HTTPS"
+                socket.sslParameters = parameters
+                socket.startHandshake()
+                socket.outputStream.write(("GET /fixture-stats HTTP/1.1\r\n" +
+                    "Host: $host\r\n" +
+                    "X-Mux-Fixture-Operator: local-controlled-probe\r\n" +
+                    "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII))
+                socket.outputStream.flush()
+                val result = ByteArrayOutputStream()
+                val buffer = ByteArray(4_096)
+                while (true) {
+                    val read = socket.inputStream.read(buffer)
+                    if (read < 0) break
+                    require(result.size() + read <= 65_536)
+                    result.write(buffer, 0, read)
+                }
+                val response = result.toString("UTF-8")
+                require(response.startsWith("HTTP/1.1 200 ") || response.startsWith("HTTP/1.0 200 "))
+                require(response.contains("\r\n\r\n"))
+                JSONObject(response.substringAfter("\r\n\r\n")).also {
+                    require(it.getString("fixture") == "synthetic-unified-export-v1")
+                    require(it.getString("provider") == guide.provider)
+                }
+            }
+        }
     }
 
     private fun createCount(stats: JSONObject): Int = count(stats, "create")
+    private fun requestAttemptCount(stats: JSONObject): Int {
+        val rows = stats.getJSONArray("requests")
+        return (0 until rows.length()).sumOf { i -> rows.getJSONObject(i).let { row ->
+            if (row.getString("method") in setOf("POST", "PUT", "PATCH", "DELETE")) row.getInt("count") else 0
+        } }
+    }
     private fun rangeCount(stats: JSONObject): Int = count(stats, "range")
     private fun count(stats: JSONObject, kind: String): Int {
         val rows = stats.getJSONArray("requests")
