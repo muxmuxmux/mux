@@ -378,7 +378,6 @@ internal fun ProfileScreen(
                             onMessage = { onMessage(p.id) }, starred = keep?.starred, starEnabled = !changingKeep,
                             onStar = { on -> changeKeep { api.graphStar(p.id, on) } },
                         )
-                        if (ProfileSection.Connections !in sections) GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
                         Spacer(Modifier.height(8.dp))
                     }
@@ -437,13 +436,11 @@ internal fun ProfileScreen(
                                     ProfileCard(section) {
                                         mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(it) } }
                                     }
-                                    GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
                                 }
                                 ProfileSection.Connections -> Column {
                                     ProfileCard(section) {
                                         GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile) { onOpenPersonGraph(p.id) }
                                     }
-                                    if (ProfileSection.Map !in sections) GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
                                 }
                             }
                         }
@@ -524,6 +521,8 @@ private fun ProfileHeader(
         Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             modifier = Modifier.clickable(onClickLabel = "Choose name", onClick = onName))
+        if (!p.isSelf) ProfileAboutLine(api, personId = p.id, centered = true)
+        GraphStoriesStrip(api, stories, onStory)
         if (summary.isNotBlank()) {
             Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))

@@ -26,13 +26,17 @@ func (c *Core) onProfileAbout(e networks.ProfileAboutEvent) {
 	}
 }
 
-func (c *Core) profileAbout(ctx context.Context, personID, conversationID int64) (store.ProfileAboutValue, error) {
-	about, err := c.reads.ProfileAbout(ctx, personID, conversationID, time.Now().UnixMilli())
+func (c *Core) profileAbout(ctx context.Context, personID, conversationID int64, profileID string) (store.ProfileAboutValue, error) {
+	accounts, _, err := c.reads.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return store.ProfileAboutValue{}, err
+	}
+	about, err := c.reads.ProfileAboutInAccounts(ctx, personID, conversationID, c.now().UnixMilli(), accounts)
 	if err != nil || about.Text != "" || conversationID == 0 {
 		return about, err
 	}
-	network, login, _, portal, err := c.directProfilePeer(ctx, conversationID)
-	if err != nil || network == nil || network.CachedProfileAbout == nil {
+	network, login, account, portal, err := c.directProfilePeer(ctx, conversationID)
+	if err != nil || network == nil || network.CachedProfileAbout == nil || (accounts != nil && !accounts[account]) {
 		return about, err
 	}
 	about.Text, err = network.CachedProfileAbout(ctx, login, portal)

@@ -575,16 +575,31 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.stories":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		st, err := c.graph.PersonStories(ctx, p.PersonID)
+		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		st, err := c.graph.PersonStoriesInAccounts(ctx, p.PersonID, accounts)
 		return st, ok, err
 
 	case "graph.story_rings":
-		rings, err := c.graph.StoryPeople(ctx)
+		p, err := parse[struct {
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		rings, err := c.graph.StoryPeopleInAccounts(ctx, accounts)
 		if err != nil {
 			return nil, ok, err
 		}
@@ -598,13 +613,18 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.story.viewed":
 		p, err := parse[struct {
-			PersonID int64  `json:"person_id"`
-			Key      string `json:"key"`
+			PersonID  int64  `json:"person_id"`
+			Key       string `json:"key"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		changed, err := c.graph.ViewStory(ctx, p.PersonID, p.Key)
+		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		changed, err := c.graph.ViewStoryInAccounts(ctx, p.PersonID, p.Key, accounts)
 		if changed {
 			c.storiesChanged()
 		}
@@ -612,23 +632,33 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.story.load":
 		p, err := parse[struct {
-			PersonID int64  `json:"person_id"`
-			Key      string `json:"key"`
+			PersonID  int64  `json:"person_id"`
+			Key       string `json:"key"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		return nil, ok, c.loadTelegramStory(ctx, p.PersonID, p.Key)
+		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		return nil, ok, c.loadTelegramStory(ctx, p.PersonID, p.Key, accounts)
 
 	case "graph.story.seen":
 		// The only Graph request that tells a network anything, and only on the user's tap.
 		p, err := parse[struct {
-			Key string `json:"key"`
+			Key       string `json:"key"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		return nil, ok, c.markStorySeen(p.Key)
+		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		return nil, ok, c.markStorySeen(p.Key, accounts)
 
 	case "graph.life_events":
 		p, err := parse[struct {

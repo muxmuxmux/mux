@@ -197,7 +197,7 @@ val MapGlyph: ImageVector = ImageVector.Builder("graph_map", 24.dp, 24.dp, 24f, 
 }.build()
 
 /** The app's view of Graph: its state, today's moments and who has a story, for the hub and rail. */
-class GraphUiState(val api: Api) {
+class GraphUiState(val api: Api, val profileId: String? = null) {
     var state by mutableStateOf("off")
     /** The persons with a status or story now, for the rings (graph.md "Stories and statuses"). */
     var storyPeople by mutableStateOf<List<GraphStoryPerson>>(emptyList())
@@ -205,7 +205,7 @@ class GraphUiState(val api: Api) {
 
     suspend fun refreshStories() {
         storyPeople = if (state == "on") {
-            try { api.graphStoryPeople().people } catch (e: Exception) {
+            try { api.graphStoryPeople(profileId).people } catch (e: Exception) {
                 e.rethrowCancellation()
                 storyPeople
             }
@@ -228,9 +228,9 @@ class GraphUiState(val api: Api) {
  * the phone's contacts again when the core says so (graph.md "On and off").
  */
 @Composable
-fun rememberGraphState(api: Api): GraphUiState {
-    val g = remember(api) { GraphUiState(api) }
-    LaunchedEffect(api) {
+fun rememberGraphState(api: Api, profileId: String? = null): GraphUiState {
+    val g = remember(api, profileId) { GraphUiState(api, profileId) }
+    LaunchedEffect(g) {
         val stories = Channel<Unit>(Channel.CONFLATED)
         launch {
             for (ignored in stories) {
@@ -242,13 +242,13 @@ fun rememberGraphState(api: Api): GraphUiState {
         api.client.events.collect { evt ->
             when (evt.type()) {
                 "graph.changed" -> g.refresh()
-                "graph.stories.changed" -> stories.trySend(Unit)
+                "graph.stories.changed", "profiles.changed" -> stories.trySend(Unit)
                 "graph.reread_contacts" -> PhoneContactsHook.resync?.invoke()
             }
         }
     }
-    LaunchedEffect(MinuteClock.now / 60_000) { g.refreshStories() }
-    LaunchedEffect(MinuteClock.now / 900_000) { g.refresh() }
+    LaunchedEffect(g, MinuteClock.now / 60_000) { g.refreshStories() }
+    LaunchedEffect(g, MinuteClock.now / 900_000) { g.refresh() }
     return g
 }
 

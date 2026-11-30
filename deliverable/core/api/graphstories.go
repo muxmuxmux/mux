@@ -195,12 +195,12 @@ func (c *Core) fetchTelegramStories(ctx context.Context, g *graph.Graph, account
 	return changed, n, calls, err
 }
 
-func (c *Core) loadTelegramStory(ctx context.Context, personID int64, key string) error {
+func (c *Core) loadTelegramStory(ctx context.Context, personID int64, key string, accounts map[string]bool) error {
 	hooks := networks.Graph
 	if hooks.TelegramLoadStory == nil {
 		return errors.New("Telegram is unavailable")
 	}
-	stories, err := c.graph.PersonStories(ctx, personID)
+	stories, err := c.graph.PersonStoriesInAccounts(ctx, personID, accounts)
 	if err != nil {
 		return err
 	}
@@ -214,7 +214,7 @@ func (c *Core) loadTelegramStory(ctx context.Context, personID int64, key string
 	if !eligible {
 		return errors.New("this story is no longer available to load")
 	}
-	target, err := c.graph.SeenTargetOf(ctx, key)
+	target, err := c.graph.SeenTargetInAccounts(ctx, key, accounts)
 	if err != nil {
 		return err
 	}
@@ -282,8 +282,8 @@ func (c *Core) startTelegramProfileRead(ctx context.Context) (func(), error) {
 }
 
 // markStorySeen sends the network's seen receipt for one status or story, on the user's tap.
-func (c *Core) markStorySeen(key string) error {
-	t, err := c.graph.SeenTargetOf(c.ctx, key)
+func (c *Core) markStorySeen(key string, accounts map[string]bool) error {
+	t, err := c.graph.SeenTargetInAccounts(c.ctx, key, accounts)
 	if err != nil {
 		return err
 	}
@@ -293,11 +293,11 @@ func (c *Core) markStorySeen(key string) error {
 			return errors.New("WhatsApp is not part of this build")
 		}
 		it, err := c.Store.ItemByNativeID(c.ctx, t.ItemNativeID)
-		if err != nil || it == nil {
+		if err != nil || it == nil || it.AccountID != t.AccountID {
 			return errors.New("this status is gone")
 		}
-		acc, err := c.Store.GetAccount(c.ctx, it.AccountID)
-		if err != nil || acc == nil {
+		acc, err := c.Store.GetAccount(c.ctx, t.AccountID)
+		if err != nil || acc == nil || acc.Network != "whatsapp" {
 			return errors.New("the WhatsApp account is gone")
 		}
 		login, err := c.bridgeLogin(acc)

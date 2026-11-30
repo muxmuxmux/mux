@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,8 +28,11 @@ private data class ProfileAbout(
 )
 
 @Composable
-internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long = 0, refreshProvider: String? = null) {
-    key(api, personId, conversationId) {
+internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long = 0, refreshProvider: String? = null,
+    centered: Boolean = false,
+) {
+    val profileId = LocalProfiles.current?.scopeId
+    key(api, profileId, personId, conversationId) {
         val about by produceState("") {
             var expiry: Job? = null
             suspend fun refresh() {
@@ -36,6 +40,7 @@ internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long
                     val about = api.client.request<ProfileAbout>("person.profile_about", buildJsonObject {
                         if (personId != 0L) put("person_id", personId)
                         if (conversationId != 0L) put("conversation_id", conversationId)
+                        if (profileId != null) put("profile_id", profileId)
                     })
                     expiry?.cancel()
                     value = about.text
@@ -46,10 +51,12 @@ internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long
                 } catch (e: Exception) { e.rethrowCancellation() }
             }
             refresh()
-            api.client.events.collect { if (it.type() == "profile.about.changed") refresh() }
+            api.client.events.collect { if (it.type() in setOf("profile.about.changed", "profiles.changed")) refresh() }
         }
-        if (about.isNotBlank()) Text(about, style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (about.isNotBlank()) Text(about,
+            style = if (centered) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (centered) 2 else 1,
+            textAlign = if (centered) TextAlign.Center else TextAlign.Start, overflow = TextOverflow.Ellipsis)
         if (refreshProvider != null) {
             val scope = rememberCoroutineScope()
             var loading by remember { mutableStateOf(false) }

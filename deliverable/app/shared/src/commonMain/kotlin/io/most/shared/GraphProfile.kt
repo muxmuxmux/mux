@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -59,9 +60,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -90,25 +94,55 @@ data class GraphStory(
 )
 
 @Serializable
-data class GraphStoryPerson(val person: GraphPerson = GraphPerson(), val networks: List<String> = emptyList(), val unseenTs: Long = 0)
+data class GraphStoryPreview(val key: String = "", val kind: String = "", val text: String = "") {
+    fun label(): String = text.trim().ifBlank {
+        when (kind) {
+            "image" -> "Photo story"
+            "video" -> "Video story"
+            else -> "Story unavailable"
+        }
+    }
+}
+
+@Serializable
+data class GraphStoryPerson(
+    val person: GraphPerson = GraphPerson(), val networks: List<String> = emptyList(), val unseenTs: Long = 0,
+    val preview: GraphStoryPreview = GraphStoryPreview(),
+)
 
 @Serializable
 data class GraphStoryPeople(val people: List<GraphStoryPerson> = emptyList())
 
-suspend fun Api.graphStoryPeople(): GraphStoryPeople = client.request("graph.story_rings")
-suspend fun Api.graphStoryViewed(personId: Long, key: String) {
-    client.call("graph.story.viewed", buildJsonObject { put("person_id", personId); put("key", key) })
+suspend fun Api.graphStoryPeople(profileId: String?): GraphStoryPeople = client.request("graph.story_rings", buildJsonObject {
+    if (profileId != null) put("profile_id", profileId)
+})
+suspend fun Api.graphStoryViewed(personId: Long, key: String, profileId: String?) {
+    client.call("graph.story.viewed", buildJsonObject {
+        put("person_id", personId); put("key", key)
+        if (profileId != null) put("profile_id", profileId)
+    })
 }
 
 internal fun firstNewStory(stories: List<GraphStory>): Int = stories.indexOfFirst { !it.viewed }.coerceAtLeast(0)
 
 internal fun storyStripPeople(
     people: List<GraphStoryPerson>, unfiltered: Boolean, searching: Boolean, selecting: Boolean,
-): List<GraphStoryPerson> = if (unfiltered && !searching && !selecting) people.filter { it.unseenTs > 0 } else emptyList()
+): List<GraphStoryPerson> = if (unfiltered && !searching && !selecting) people else emptyList()
 
-suspend fun Api.graphStories(personId: Long): List<GraphStory> =
-    client.request("graph.stories", buildJsonObject { put("person_id", personId) })
-suspend fun Api.graphStorySeen(key: String) { client.call("graph.story.seen", buildJsonObject { put("key", key) }) }
+internal fun unpinnedStoryPeople(people: List<GraphStoryPerson>, pinnedPersonIds: Set<Long>): List<GraphStoryPerson> =
+    people.filter { it.unseenTs > 0 && it.person.id !in pinnedPersonIds }
+
+suspend fun Api.graphStories(personId: Long, profileId: String?): List<GraphStory> =
+    client.request("graph.stories", buildJsonObject {
+        put("person_id", personId)
+        if (profileId != null) put("profile_id", profileId)
+    })
+suspend fun Api.graphStorySeen(key: String, profileId: String?) {
+    client.call("graph.story.seen", buildJsonObject {
+        put("key", key)
+        if (profileId != null) put("profile_id", profileId)
+    })
+}
 suspend fun Api.graphLifeEvents(personId: Long): List<GraphMoment> =
     client.request("graph.life_events", buildJsonObject { put("person_id", personId) })
 suspend fun Api.graphAllConnections(personId: Long, limit: Int, profileId: String): List<GraphConnection> =
@@ -125,17 +159,21 @@ fun rememberPersonStories(api: Api, personId: Long): List<GraphStory> = remember
 @Composable
 private fun rememberPersonStoryFeed(api: Api, personId: Long): List<GraphStory>? {
     val on = LocalGraph.current?.state == "on"
-    var stories by remember(personId) { mutableStateOf<List<GraphStory>?>(null) }
-    LaunchedEffect(api, personId, on) {
+    val profileId = LocalProfiles.current?.scopeId
+    var stories by remember(api, personId, on, profileId) { mutableStateOf<List<GraphStory>?>(null) }
+    LaunchedEffect(api, personId, on, profileId) {
         if (!on) { stories = emptyList(); return@LaunchedEffect }
         val refreshes = Channel<Unit>(Channel.CONFLATED).apply { trySend(Unit) }
         launch {
             api.client.events.collect {
-                if (it.type() == "graph.changed" || it.type() == "graph.stories.changed") refreshes.trySend(Unit)
+                if (it.type() == "graph.changed" || it.type() == "graph.stories.changed" || it.type() == "profiles.changed") {
+                    if (it.type() == "profiles.changed") stories = null
+                    refreshes.trySend(Unit)
+                }
             }
         }
         for (ignored in refreshes) {
-            try { stories = api.graphStories(personId) } catch (e: Exception) {
+            try { stories = api.graphStories(personId, profileId) } catch (e: Exception) {
                 e.rethrowCancellation()
                 if (stories == null) stories = emptyList()
             }
@@ -201,20 +239,44 @@ private fun StoryThumb(api: Api, s: GraphStory) {
 
 /** Open stories from a chat ring or a pin-strip tile, without opening a chat. */
 @Composable
-fun PersonStoryViewer(api: Api, personId: Long, name: String, onDismiss: () -> Unit) {
+fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String? = null, onDismiss: () -> Unit) {
     val stories = rememberPersonStoryFeed(api, personId)
     val available = stories.orEmpty()
-    var startKey by remember(personId) { mutableStateOf<String?>(null) }
+    val profileId = LocalProfiles.current?.scopeId
+    var startKey by remember(personId, initialKey, profileId) { mutableStateOf<String?>(null) }
     LaunchedEffect(available) {
-        if (startKey == null && available.isNotEmpty()) startKey = available[firstNewStory(available)].key
+        if (startKey == null && available.isNotEmpty()) {
+            startKey = if (initialKey == null) available[firstNewStory(available)].key
+            else available.firstOrNull { it.key == initialKey }?.key
+        }
     }
     when {
-        stories == null || startKey == null && available.isEmpty() ->
+        stories == null || (startKey == null && (available.isEmpty() || initialKey != null && available.none { it.key == initialKey })) ->
             AlertDialog(onDismissRequest = onDismiss, title = { Text(name.ifBlank { "Stories" }) },
-                text = { Text(if (stories == null) "Opening stories…" else "No stories available") },
+                text = { Text(when {
+                    stories == null -> "Opening stories…"
+                    initialKey != null -> "This story expired or is unavailable"
+                    else -> "No stories available"
+                }) },
                 confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
         startKey != null -> StoryViewer(api, name, available, available.indexOfFirst { it.key == startKey }.coerceAtLeast(0), onDismiss)
     }
+}
+
+/** Shows the exact story, while the avatar opens the person's story feed. */
+@Composable
+internal fun ChatStoryLine(api: Api, personId: Long?, name: String) {
+    val profileId = LocalProfiles.current?.scopeId
+    val graph = LocalGraph.current
+    val story = graph?.storyPeople?.firstOrNull { it.person.id == personId }
+    var openKey by remember(personId, profileId) { mutableStateOf<String?>(null) }
+    if (graph?.state == "on" && personId != null && story != null && story.preview.key.isNotBlank()) {
+        Text(story.preview.label(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable(onClickLabel = "View story") {
+                openKey = story.preview.key
+            })
+    }
+    openKey?.let { key -> if (personId != null) PersonStoryViewer(api, personId, name, key, onDismiss = { openKey = null }) }
 }
 
 /** A ring opens stories. Without a story the photo opens the profile as usual. */
@@ -239,14 +301,16 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
         return
     }
     val pager = rememberPagerState(initialPage = start.coerceIn(0, stories.lastIndex)) { stories.size }
+    val profileId = LocalProfiles.current?.scopeId
+    val videoPlayback = remember { PhotoVideoPlayback() }
     val scope = rememberCoroutineScope()
     val settled = stories.getOrNull(pager.settledPage)
     var note by remember(settled?.key) { mutableStateOf<String?>(null) }
     var loadingStory by remember(settled?.key) { mutableStateOf(false) }
     val dismissDistance = with(LocalDensity.current) { 80.dp.toPx() }
-    LaunchedEffect(settled?.key, settled?.stub) {
+    LaunchedEffect(settled?.key, settled?.stub, profileId) {
         if (settled != null && !settled.viewed && !settled.stub) {
-            try { api.graphStoryViewed(settled.personId, settled.key) } catch (e: Exception) { e.rethrowCancellation() }
+            try { api.graphStoryViewed(settled.personId, settled.key, profileId) } catch (e: Exception) { e.rethrowCancellation() }
         }
     }
     fun go(next: Boolean) {
@@ -264,7 +328,7 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                 Box(Modifier.fillMaxSize().background(if (story.kind == "text") storyColor(story) else Color.Black)
                     .pointerInput(page, stories.size) { detectTapGestures { at -> go(at.x >= size.width * 0.3f) } },
                     contentAlignment = Alignment.Center) {
-                    StoryBody(api, story)
+                    StoryBody(api, story, page == pager.settledPage, videoPlayback)
                 }
             }
             val s = stories.getOrNull(pager.currentPage) ?: return@Box
@@ -300,6 +364,7 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                             api.client.request<Unit>("graph.story.load", buildJsonObject {
                                 put("person_id", s.personId)
                                 put("key", s.key)
+                                if (profileId != null) put("profile_id", profileId)
                             })
                             note = null
                         } catch (e: Exception) {
@@ -312,7 +377,7 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                 }) { Text(if (loadingStory) "Loading…" else "Load story", color = Color.White) }
                 if (s.canMarkSeen) TextButton(onClick = {
                     scope.launch {
-                        note = try { api.graphStorySeen(s.key); "Marked seen on " + networkLabel(s.network) } catch (e: Exception) {
+                        note = try { api.graphStorySeen(s.key, profileId); "Marked seen on " + networkLabel(s.network) } catch (e: Exception) {
                             e.rethrowCancellation()
                             "Couldn’t mark this story seen"
                         }
@@ -325,26 +390,50 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
 }
 
 @Composable
-private fun StoryBody(api: Api, story: GraphStory) {
+private fun StoryBody(api: Api, story: GraphStory, active: Boolean, videoPlayback: PhotoVideoPlayback) {
     if (story.kind == "text") {
-        Text(story.text, color = Color.White, fontSize = 26.sp, textAlign = TextAlign.Center,
+        Text(story.text.ifBlank { "Story text unavailable" }, color = Color.White, fontSize = 26.sp, textAlign = TextAlign.Center,
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(32.dp))
         return
     }
-    val media by produceState<Pair<String?, ImageBitmap?>?>(null, api, story.blobRef) {
-        val path = story.blobRef.takeIf { it.isNotBlank() }?.let { blob ->
-            try { api.mediaPath("mxc://most.local/$blob") } catch (e: Exception) { e.rethrowCancellation(); null }
-        }
-        value = path to if (story.kind == "image" && path != null) loadImageFile(path, 2048) else null
+    if (story.blobRef.isBlank()) {
+        Text(if (story.stub) "Story media hasn’t been loaded" else "Story media unavailable", color = Color.White)
+        return
     }
-    val resolved = media
-    val path = resolved?.first
-    val image = resolved?.second
-    when {
-        resolved == null -> Text("Loading…", color = Color.White)
-        story.kind == "video" && path != null -> VideoPlayer(path, Modifier.fillMaxSize())
-        image != null -> Image(image, contentDescription = story.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-        else -> Text("Media unavailable", color = Color.White)
+    key(api, story.blobRef, story.kind) {
+        val media by produceState<Pair<String?, ImageBitmap?>?>(null) {
+            val path = withTimeoutOrNull(8_000) {
+                try { api.mediaPath("mxc://most.local/${story.blobRef}") } catch (e: Exception) { e.rethrowCancellation(); null }
+            }?.takeIf { it.isNotBlank() }
+            val image = if (path != null && story.kind == "image") withContext(Dispatchers.Default) {
+                loadImageUpright(path, 2048) ?: loadImageFile(path, 2048)
+            } else null
+            value = path to image
+        }
+        val resolved = media
+        val path = resolved?.first
+        val image = resolved?.second
+        when {
+            resolved == null -> Text("Loading story…", color = Color.White)
+            story.kind == "video" && path != null -> if (active) StoryVideoBody(path, videoPlayback)
+            image != null -> Image(image, contentDescription = story.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            else -> Text("Story media unavailable", color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun StoryVideoBody(path: String, videoPlayback: PhotoVideoPlayback) {
+    var ready by remember(path) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(path) {
+        delay(10_000)
+        if (ready == null) ready = false
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (ready != false) VideoPlayer(path, Modifier.fillMaxSize(), onPlayback = { ready = it },
+            photoPlayback = videoPlayback, waitForFirstFrame = true)
+        if (ready == null) Text("Loading video…", color = Color.White)
+        if (ready == false) Text("Story video unavailable", color = Color.White)
     }
 }
 

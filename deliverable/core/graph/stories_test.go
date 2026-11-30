@@ -53,6 +53,26 @@ func TestStoriesAndStatuses(t *testing.T) {
 		strings.Join(rings[0].Networks, ",") != "telegram,whatsapp" {
 		t.Fatalf("rings %+v", rings)
 	}
+	if rings[0].Preview.Key != st[2].Key || rings[0].Preview.Text != "Lisbon!" {
+		t.Fatalf("latest story preview: %+v", rings[0].Preview)
+	}
+	waAccounts := map[string]bool{"whatsapp:1": true}
+	if scoped, err := f.g.StoryPeopleInAccounts(f.ctx, waAccounts); err != nil || len(scoped) != 1 ||
+		strings.Join(scoped[0].Networks, ",") != "whatsapp" || scoped[0].Preview.Text != "Off to the mountains" {
+		t.Fatalf("scoped preview %+v: %v", scoped, err)
+	}
+	if scoped, err := f.g.PersonStoriesInAccounts(f.ctx, ana, waAccounts); err != nil || len(scoped) != 2 || scoped[1].Key != st[1].Key {
+		t.Fatalf("scoped stories %+v: %v", scoped, err)
+	}
+	if scoped, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{}); err != nil || len(scoped) != 0 {
+		t.Fatalf("empty profile received stories %+v: %v", scoped, err)
+	}
+	if changed, err := f.g.ViewStoryInAccounts(f.ctx, ana, st[2].Key, waAccounts); err != nil || changed {
+		t.Fatal("a story from another account was marked viewed")
+	}
+	if _, err := f.g.SeenTargetInAccounts(f.ctx, st[2].Key, waAccounts); err == nil {
+		t.Fatal("a story from another account could send a seen receipt")
+	}
 	if changed, err := f.g.ViewStory(f.ctx, ana+99, st[2].Key); err != nil || changed {
 		t.Fatal("a different person could mark the story viewed")
 	}
@@ -75,7 +95,7 @@ func TestStoriesAndStatuses(t *testing.T) {
 	if err != nil || tg.UserID != 42 || tg.AccessHash != 7 || tg.StoryID != 5 || tg.AccountID != "telegram:1" {
 		t.Fatalf("seen target %+v %v", tg, err)
 	}
-	if wa, _ := f.g.SeenTargetOf(f.ctx, st[0].Key); wa.ItemNativeID != "$s1" {
+	if wa, err := f.g.SeenTargetOf(f.ctx, st[0].Key); err != nil || wa.ItemNativeID != "$s1" || wa.AccountID != "whatsapp:1" {
 		t.Fatalf("wa target %+v", wa)
 	}
 	// The next poll without the story drops it.

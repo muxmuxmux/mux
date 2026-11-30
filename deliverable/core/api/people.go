@@ -453,13 +453,14 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 
 	case "person.profile_about":
 		p, err := parse[struct {
-			PersonID       int64 `json:"person_id"`
-			ConversationID int64 `json:"conversation_id"`
+			PersonID       int64  `json:"person_id"`
+			ConversationID int64  `json:"conversation_id"`
+			ProfileID      string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		about, err := c.profileAbout(ctx, p.PersonID, p.ConversationID)
+		about, err := c.profileAbout(ctx, p.PersonID, p.ConversationID, p.ProfileID)
 		return about, ok, err
 
 	case "person.profile_about.refresh":

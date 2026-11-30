@@ -81,6 +81,17 @@ func TestProfileAboutMatchesKnownIdentityAndReceivingAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	person, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (display_name, tier) VALUES ('Carol', 'engaged')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	personID, err := person.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, personID, identity); err != nil {
+		t.Fatal(err)
+	}
 	conv, _, err := s.EnsureConversation(ctx, "dm-fixture", "whatsapp:alice", "dm")
 	if err != nil {
 		t.Fatal(err)
@@ -105,10 +116,22 @@ func TestProfileAboutMatchesKnownIdentityAndReceivingAccount(t *testing.T) {
 	read(331, "", 0)
 	record("whatsapp:alice", "carol", "Out riding", 310, true)
 	read(311, "Out riding", whatsappAboutFreshness.Milliseconds()-1)
+	if about, err := s.ProfileAboutInAccounts(ctx, 0, conv, 311, map[string]bool{"whatsapp:bob": true}); err != nil || about.Text != "" {
+		t.Fatalf("profile outside the direct channel got About: %v", err)
+	}
+	if about, err := s.ProfileAboutInAccounts(ctx, 0, conv, 311, map[string]bool{"whatsapp:alice": true}); err != nil || about.Text != "Out riding" {
+		t.Fatalf("active receiving account lost About: %v", err)
+	}
 	expiry := int64(310) + whatsappAboutFreshness.Milliseconds()
 	read(expiry-1, "Out riding", 1)
 	read(expiry, "", 0)
 	record("whatsapp:alice", "carol", "", 330, true)
 	record("whatsapp:alice", "carol", "Old", 320, false)
 	read(331, "", 0)
+	if about, err := s.ProfileAbout(ctx, personID, 0, 331); err != nil || about.Text != "" {
+		t.Fatalf("canonical person recovered older About after a clear: %v", err)
+	}
+	if about, err := s.ProfileAboutInAccounts(ctx, personID, 0, 331, map[string]bool{"whatsapp:bob": true}); err != nil || about.Text != "Shared with the other account" {
+		t.Fatalf("canonical profile did not use its exact receiving account: %v", err)
+	}
 }

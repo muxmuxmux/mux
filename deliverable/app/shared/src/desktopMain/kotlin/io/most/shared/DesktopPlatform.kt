@@ -146,7 +146,9 @@ actual fun loadPdfFirstPage(path: String, maxSize: Int): ImageBitmap? = null
 
 @Composable internal actual fun VideoPlayer(
     path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)?, photoPlayback: PhotoVideoPlayback?,
+    waitForFirstFrame: Boolean,
 ) {
+    if (waitForFirstFrame) androidx.compose.runtime.LaunchedEffect(path) { onPlayback?.invoke(true) }
     androidx.compose.material3.TextButton(onClick = { openFile(path) }, modifier = modifier) { Text("Open video") }
 }
 

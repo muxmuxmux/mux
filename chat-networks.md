@@ -343,12 +343,13 @@ The exact WhatsApp `status@broadcast` portal supplies [stories](graph.md#stories
 for the accounts that already receive them. It is kept out of chats and notifications. A status
 quoted or shared in an ordinary chat stays in that chat.
 
-When the connected account receives a WhatsApp About update for a known identity, the chat
-header can show that About under the person's name. A newer update replaces it and a cleared
+When the connected account receives a WhatsApp About update for a known identity, the contact
+profile and chat header show that About under the person's name. A newer update replaces it and a cleared
 value hides it. The linked-device update has no expiry field, so mux stops showing WhatsApp
 About 24 hours after its source timestamp, including in an open header. Expiry or a clear never
 reveals an older value. A one-to-one chat shows only About received by that chat's account.
-Opening a chat makes no About lookup.
+The merged contact uses About received by the active profile's accounts. Opening a chat or
+contact makes no WhatsApp About lookup. Story captions and About are separate provider fields.
 
 ## WhatsApp LIDs
 

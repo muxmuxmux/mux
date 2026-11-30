@@ -918,9 +918,12 @@ The user pins the chats and groups they care about to the top of the hub.
     tap selects it instead.
   - The strip shows the active profile's pinned chats that match the current filters. A sidebar
     network view shows those chats as ordinary rows and keeps their saved pins.
-  - The unfiltered hub appends separate story tiles after all the pins, even when no chats are
-    pinned. Each shows one person's avatar, story ring and the sources of their active stories.
-    Tapping it opens the viewer. Story tiles are absent during selection, searching or filtering.
+  - In the unfiltered hub, a pinned person with a current story has a ring on their existing pin
+    and a short story preview under their name. The ring and preview open the story; the name
+    opens the chat and the pin keeps its long-press menu. Viewed stories keep a dimmer ring until
+    they expire. People with unviewed stories and no visible pin have separate story tiles after
+    the pins. Stories use the active profile's accounts and are absent during selection, searching
+    or filtering.
   - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
     closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
     rows' avatars.
@@ -1278,8 +1281,9 @@ menu next to the [search icon](#search-in-conversation). The menu has Pin or Unp
 [Reminders and snooze](#reminders-and-snooze)). Tapping the name or picture opens the
 [contact profile](#contact-profile).
 
-- The header shows a known provider-supplied About line under the name when available. It is
-  separate from story captions. The person's networks stay reachable through **Open in <Network>**
+- The header shows a known provider-supplied About line and an active story preview under the
+  name when available. Story previews show the text or caption, or the kind of media if it has
+  no caption. The preview opens the story. The person's networks stay reachable through **Open in <Network>**
   in the "…" menu, the Send dropdown and the timeline's swipe-left reveal. A story ring on the
   avatar opens the viewer. Tapping the name opens the profile.
 - The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
@@ -1569,6 +1573,9 @@ and a short, fixed list of titled sections.
   [Choose photo](#choose-photo). A sender logo from a Verified Mark Certificate carries a small
   "verified" tick at the picture's foot (see [sender-logos.md](sender-logos.md#bimi)).
 - **Name**, at most two lines.
+- **Status and stories.** Under the name, show any known provider About and the current story
+  strip. A story carries its own text or caption, with the source shown once. Opening a contact
+  makes no automatic provider profile lookup.
 - **Summary**: one line of what is known, joined with " · ": when the user has known them ("Known
   since Mar 2015", from their first photo), how many photos they are in ("34 photos"), and the city
   they live in or probably live in ("Vienna"). Parts that are unknown are left out; with none of
@@ -1582,8 +1589,7 @@ and a short, fixed list of titled sections.
   - **Call** (see [Call](#call)), when there is a way to call them.
   - **Star** or **Starred**, when Graph offers Keep in touch for this person. Tapping toggles the
     same star used by Graph's Keep in touch.
-- The connections graph appears directly below the header actions when it has connections to show.
-  The stories strip follows it when there are stories.
+- The connections graph appears below the header actions when it has connections to show.
 
 ### Profile menu
 

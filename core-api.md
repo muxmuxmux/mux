@@ -485,7 +485,7 @@ It also offers the actions the hub, person view and merge screens need:
   source registry with each source's switch, turning it on, pausing it or turning it off with its
   data deleted, switching a source and forgetting what a source gave; a person's stories and
   statuses (with their media), local viewed state, and explicit marking seen on the network;
-  the people with active stories, their source glyphs and latest unseen activity; a person's facts with their
+  the people with active stories, their source glyphs, latest preview and latest unseen activity; a person's facts with their
   sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
   connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
   right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
@@ -497,7 +497,9 @@ It also offers the actions the hub, person view and merge screens need:
   announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
   and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph
   request answers "off" (or empty) while Graph is off. `graph.stories.changed` signals a
-  story-only refresh. `graph.story.load` accepts a person ID and an active Telegram story stub key.
+  story-only refresh. Story reads, views, loads and receipts accept an active `profile_id` and
+  scope provider content and actions to that profile's accounts. `graph.story.load` accepts a
+  person ID and an active Telegram story stub key.
   It fetches one known story on the viewer's explicit action and sends no view receipt.
   `graph.connections` with the active `profile_id` includes manual relationships separately from
   inferred evidence. `graph.connection.save` and `graph.connection.remove` verify both current
@@ -512,7 +514,7 @@ It also offers the actions the hub, person view and merge screens need:
   layout settings. Passing coordinates saves one of up to four snapshots in Graph's private
   preferences. A missing snapshot or paused Graph returns an empty value.
   `person.profile_about` reads the local, provider-supplied About for a
-  canonical person (WhatsApp About) or exact 1:1 channel. The reply includes `remaining_ms` when a
+  canonical person (WhatsApp About) or exact 1:1 channel in the supplied profile. The reply includes `remaining_ms` when a
   visible About has a freshness limit. `person.profile_about.refresh` refreshes profile text for an
   exact Telegram or Slack DM
   on the user's action. `profile.about.changed` signals a local update.

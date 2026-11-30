@@ -467,6 +467,7 @@ fun PersonScreen(
                             TimelineFilterMark(nets)
                         }
                         if (p != null && !p.isSelf && !typed) ProfileAboutLine(api, personId = p.id)
+                        if (p != null && !p.isSelf && !typed) ChatStoryLine(api, p.id, p.displayName)
                     }
                 }
             },
