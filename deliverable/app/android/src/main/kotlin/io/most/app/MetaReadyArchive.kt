@@ -93,6 +93,7 @@ internal object MetaReadyPickup {
         var selectedPart: Int? = null
         var manualPart: Int? = null
         var manualOnly = false
+        var trustedFilesOnly = false
         var observedFiles: MetaArchivePartsPage? = null
         var uncertainPart: Int? = null
         var invalidated = false
@@ -209,7 +210,7 @@ internal object MetaReadyPickup {
         entry.selectedPart = null
         entry.uncertainPart = null
         entry.fileSelection = null
-        entry.manualOnly = entry.gestureRecovery.retried
+        entry.manualOnly = entry.trustedFilesOnly || entry.gestureRecovery.retried
         entry.gestureRecovery.clear()
         // A manual-only provider needs its next trusted file tap, not an active read spinner.
         return if (entry.manualOnly) MetaReadyResult.Failure("link_timeout", fileGuidance(entry)) else null
@@ -234,6 +235,7 @@ internal object MetaReadyPickup {
         entry.fileSelection = null
         entry.deferredSignal = null
         entry.manualOnly = true
+        entry.trustedFilesOnly = true
         entry.gestureRecovery.clear()
         return true
     }
@@ -307,7 +309,8 @@ internal object MetaReadyPickup {
             entry.invalidated = true
             return false
         }
-        entry.gestureRecovery.trustedRetry()
+        if (selectedRetry) entry.trustedFilesOnly = true
+        if (entry.trustedFilesOnly) entry.gestureRecovery.trustedRetry()
         entry.observedFiles = gesture.page
         entry.manualPart = gesture.partIndex
         entry.selectedPart = gesture.partIndex
@@ -421,11 +424,6 @@ internal object MetaReadyPickup {
                 while (true) {
                     val location = entry.web.url.orEmpty()
                     if (entry.invalidated) return@withTimeoutOrNull MetaReadyResult.Failure("collection")
-                    claimNativeHandoff(entry)?.let { signal ->
-                        readSignal(entry, signal, onStatus)?.let { return@withTimeoutOrNull it }
-                        handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
-                    }
-                    if (takeDestinationRejection(entry)) return@withTimeoutOrNull destinationFailure(entry)
                     if (entry.destinationRejected() || !policy.allows(location)) {
                         return@withTimeoutOrNull MetaReadyResult.Failure("link_origin")
                     }
@@ -441,11 +439,15 @@ internal object MetaReadyPickup {
                         decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy)))
                             ?.let { metaReadyArchive(entry.guide, entry.name, it) }
                     } else null
-                    if (root != null && root.operationKey != entry.evidence.operationKey)
+                    if (root != null && root.operationKey != entry.evidence.operationKey) {
+                        entry.invalidated = true
                         return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                    }
                     val collection = entry.collection
-                    if (files != null && collection != null && !collection.matches(files, entry.profile))
+                    if (files != null && collection != null && !collection.matches(files, entry.profile)) {
+                        entry.invalidated = true
                         return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                    }
                     if (challenge == "checkpoint_route") {
                         challenge = if (root?.operationKey == entry.evidence.operationKey ||
                             files != null && collection != null && collection.matches(files, entry.profile)) "" else "checkpoint"
@@ -525,11 +527,9 @@ internal object MetaReadyPickup {
                                 else entry.selectedPart?.let { "${current.progress()} · Waiting for file $it…" }
                                     ?: fileGuidance(entry) ?: "${current.progress()} · Tap Download on the next file.")
                         }
-                        if (entry.rejectedSelection != null) {
-                            claimNativeHandoff(entry)?.let { signal ->
-                                readSignal(entry, signal, onStatus)?.let { return@withTimeoutOrNull it }
-                                handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
-                            }
+                        claimNativeHandoff(entry)?.let { signal ->
+                            readSignal(entry, signal, onStatus)?.let { return@withTimeoutOrNull it }
+                            handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
                         }
                         if (takeDestinationRejection(entry)) return@withTimeoutOrNull destinationFailure(entry)
                         val link = entry.deferredSignal?.also { entry.deferredSignal = null }
@@ -555,7 +555,8 @@ internal object MetaReadyPickup {
                 }
                 @Suppress("UNREACHABLE_CODE")
                 MetaReadyResult.Failure("link_timeout")
-            } ?: queuedTerminal(entry, onStatus) ?: if (takeDestinationRejection(entry)) destinationFailure(entry)
+            } ?: (if (!confirming) queuedTerminal(entry, onStatus) else null)
+                ?: if (!confirming && takeDestinationRejection(entry)) destinationFailure(entry)
             else MetaReadyResult.Failure(when {
                 confirming && verifyingReturn -> "page"
                 confirming -> "confirmation"
@@ -563,11 +564,14 @@ internal object MetaReadyPickup {
             }, fileGuidance(entry))
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
-            queuedTerminal(entry, onStatus) ?: if (takeDestinationRejection(entry)) destinationFailure(entry)
-            else if (failure is ReadyArchiveFailure && failure.issue == "link_timeout") {
-                entry.manualOnly = true
-                entry.gestureRecovery.offerIfDue(SystemClock.elapsedRealtime())
-                MetaReadyResult.Failure("link_timeout", failure.guidance ?: fileGuidance(entry))
+            if (failure is ReadyArchiveFailure && failure.issue == "link_timeout") {
+                (if (!confirming) queuedTerminal(entry, onStatus) else null)
+                    ?: if (!confirming && takeDestinationRejection(entry)) destinationFailure(entry)
+                    else {
+                        entry.manualOnly = true
+                        entry.gestureRecovery.offerIfDue(SystemClock.elapsedRealtime())
+                        MetaReadyResult.Failure("link_timeout", failure.guidance ?: fileGuidance(entry))
+                    }
             } else MetaReadyResult.Failure((failure as? ReadyArchiveFailure)?.issue ?: "download", (failure as? ReadyArchiveFailure)?.guidance)
         }
     }

@@ -49,3 +49,9 @@ fallback that must not override destination rejection. Native ZIP reads and
 receipts remain real. The seven-file runner's `early-native` action separately
 models a verified page before collection initialization and a duplicate callback
 during an active read; it must produce only a partial one-of-seven receipt.
+
+`queued-changed-archive` and `queued-challenge` combine a queued callback with
+actual fictional renderer changes. A changed file manifest invalidates the old
+pickup; a visible password challenge pauses it. Both must prevent native reads,
+even when URL/session metadata still matches. The unavailable-probe contrast
+separately permits a validated current callback after a bounded probe timeout.

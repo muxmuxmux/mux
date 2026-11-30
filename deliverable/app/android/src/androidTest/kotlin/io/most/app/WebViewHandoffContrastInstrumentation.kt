@@ -90,8 +90,10 @@ class WebViewHandoffContrastInstrumentation : Instrumentation() {
         val oldSelection=onMain{MetaReadyPickup.fileSelection(web)}
         require(oldSelection!=null)
         val action=args.getString("action").orEmpty()
-        if(action in setOf("queued-rejection","queued-probe-timeout","http-rejection")) {
+        if(action in setOf("queued-rejection","queued-probe-timeout","http-rejection","queued-changed-archive","queued-challenge")) {
             checkpoint="synthetic-callback-ordering"
+            if(action=="queued-changed-archive") require(evaluate(web,"document.querySelector('#single-file-download').previousElementSibling.textContent='3 MB',true")=="true")
+            if(action=="queued-challenge") require(evaluate(web,"(function(){var e=document.createElement('div');e.style='position:fixed;top:40px;left:10px;z-index:20;background:white';e.innerHTML='<h2>Security check required</h2><p>Password</p><input type=password style=width:100px;height:24px>';document.body.appendChild(e);return true})()")=="true")
             if(action=="queued-probe-timeout") {
                 onMain {web.evaluateJavascript("(function(){var until=Date.now()+4000;while(Date.now()<until){};return true})()",null);continueImport()}
                 delay(300)
@@ -107,7 +109,14 @@ class WebViewHandoffContrastInstrumentation : Instrumentation() {
                 }
                 if(action!="queued-probe-timeout")continueImport()
             }
-            if(action=="http-rejection") {
+            if(action=="queued-changed-archive") {
+                until(5){onMain{phase()!="Saving"&&MetaReadyPickup.isInvalidated(web)}}
+                require(count(stats(),"range",0)==0&&history().none{it.long("imported_at")>0})
+            } else if(action=="queued-challenge") {
+                until(5){nativeText().contains("password",true)}
+                delay(2_500)
+                require(count(stats(),"range",0)==0&&history().none{it.long("imported_at")>0})
+            } else if(action=="http-rejection") {
                 until(5){onMain{phase()=="ImportReady"}&&nativeText().contains("destination couldn’t be verified")}
                 require(count(stats(),"range",0)==0&&history().none{it.long("imported_at")>0})
             } else {
