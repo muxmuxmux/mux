@@ -55,10 +55,9 @@ verification. Release staging performs no uploads.
 
 ## Play internal testing
 
-The Play edition is selected explicitly with `-PmuxPlay=true`. It preserves
-`io.most.app`, targets Android API 36, and produces a release App Bundle with
-`:android:bundleRelease`. The sideload and F-Droid configurations keep their
-existing target and permissions.
+The Play edition uses `-PmuxPlay=true` and application ID `app.getmux`. It
+targets Android API 36 and produces a release App Bundle with
+`:android:bundleRelease`. The sideload and F-Droid editions use `io.most.app`.
 
 The Play edition omits Android call-log access and its setup prompt. It keeps
 existing imported history. Calls use an ordinary incoming-call notification.
@@ -74,3 +73,49 @@ features in the bundle. Use the mux upload certificate for the AAB and the
 mux app signing certificate for Play-delivered APKs. Keep the beta on Play's
 Internal testing track with the selected family tester list. Developer policy
 and export declarations require the account owner's review.
+
+
+## Coordinated release dispatch
+
+Run **Release Mux** from the private `smotanacom/most` main branch. Choose a full
+GitHub-verified signed source commit on main, one release version and Android
+version code, and user-facing release notes. The version is shared by the
+macOS and three Android outputs. The existing version defaults remain available
+for local Android development. The selected SHA is bound before packaging and
+each job uses it for the checkout, build and verification.
+
+The default dispatch stages artifacts privately and makes no store or public
+repository changes. It prints the SHA-256 of its deterministic Corresponding
+Source ZIP. To publish, review that exact ZIP and supply its digest. The
+repository's explicit release enable flag and protected GitHub Environments
+control access to release keys and publication. The same staging checks run on
+a publish dispatch. The workflow does not read private checkout history for
+the public release tag, release note, manifest or source archive.
+
+Direct downloads use the approved production Android signer for `io.most.app`
+and Developer ID signing, notarization and stapling for the Apple Silicon
+package. The public `smotanacom/mux` release at `v<version>` publishes
+`mux-android-arm64.apk`, `mux-macos-arm64.zip`, `mux-source.zip`,
+`SHA256SUMS`, and `release-manifest.json`. The manifest records the version,
+Android version code and artifact digests. An existing public release is
+reused only when its complete verified assets and notes match. Public tags
+point to the public downloads repository's own history.
+
+The Google Play job uses only `app.getmux` on its preconfigured Internal
+testing track. It checks the exact authenticated track and that the version
+code advances before shipping an upload-signed AAB. It does not change tester
+groups or policy declarations. Track edits and GitHub releases are separate
+transactions. Look at both job results if only one publishes. Play's tester
+opt-in page confirms the package link, while the authenticated track readback
+confirms the resulting version.
+
+The F-Droid job builds and checks the unsigned `io.most.app` edition and
+produces private packaging evidence. Official listing still requires a
+reviewed public source Git revision and accepted fdroiddata metadata, followed
+by F-Droid's own build, signing and index publication. Keep the example
+metadata disabled until those prerequisites and upstream signing choice are
+verified. The dispatch makes no claim that a new official listing is live.
+
+[Play Developer API edits](https://developers.google.com/android-publisher/edits) ·
+[Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) ·
+[F-Droid submission](https://f-droid.org/en/docs/Submitting_to_F-Droid_Quick_Start_Guide/)
