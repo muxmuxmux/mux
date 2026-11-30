@@ -134,7 +134,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         service.flags = service.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         uiAutomation.serviceInfo = service
         require(mode in modes)
-        require(action in setOf("observe", "ingest", "manual", "request", "retry", "dedup"))
+        require(action in setOf("observe", "ingest", "manual", "request", "retry", "dedup", "request-after-failure"))
         require(args.getString("egress") == "verified-denied")
         require(Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator"))
         val qemu = Runtime.getRuntime().exec(arrayOf("getprop", "ro.kernel.qemu"))
@@ -212,7 +212,20 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             checkpoint = "observed-without-create"
             return
         }
-        if (action == "request") {
+        if (action == "request-after-failure") {
+            require(guide == AccountExportGuide.LinkedIn && mode == "fetch500")
+            checkpoint = "failed-download-without-new-request"
+            until { ingestControls().singleOrNull()?.isEnabled == true }
+            tapNative(ingestControls().single())
+            until { fixtureStats().getJSONArray("requests").let { rows ->
+                (0 until rows.length()).map(rows::getJSONObject).any {
+                    it.getString("kind") == "provider-error" && it.getInt("status") == 500 && it.getInt("count") > 0
+                }
+            } }
+            until { nativeGuidanceText().contains("prepare the download", true) }
+            require(importedHistory().isEmpty() && requestAttemptCount(fixtureStats()) == 0)
+        }
+        if (action == "request" || action == "request-after-failure") {
             checkpoint = "request-row-is-not-submission"
             tapTag("provider-export-request")
             until { findTag("provider-export-confirm-request") != null }
