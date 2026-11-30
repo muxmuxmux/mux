@@ -8,7 +8,7 @@ internal enum class ProviderActionKind { Import, Continue, Reimport, RequestNewE
 internal enum class ProviderActionRecovery { LoginOnProviderPage, UseLinkedAccount, CompleteProviderPrompt, Wait, ContinueActiveExport, ScanOfficialExportPage, ReopenExportPage }
 internal enum class ProviderActionBlockerCode {
     SignedOut, WrongAccount, VerifyingAccount, Password, Security, Busy, PinnedExport,
-    Processing, Unavailable, UnknownExportList, NoExports, MissingImportControl, MissingRequestControl, ImportHistory, DownloadGesture, ArchiveContextChanged,
+    Processing, Unavailable, UnknownExportList, NoExports, MissingImportControl, MissingRequestControl, ImportHistory, DownloadGesture, ArchiveContextChanged, OperationFailure,
 }
 
 internal data class ProviderActionBlocker(
@@ -40,6 +40,8 @@ internal data class ProviderActionContext(
     val manualFileGuidance: String? = null,
     /** An invalidated pickup cannot be recovered by scanning the same authenticated WebView. */
     val requiresFreshBrowser: Boolean = false,
+    /** Owner-built typed failure with fixed product copy, never a raw provider/transport error. */
+    val operationBlocker: ProviderActionBlocker? = null,
 )
 
 internal data class ProviderPresentedAction(
@@ -88,6 +90,7 @@ private fun contextBlocker(context: ProviderActionContext, rowKey: String?, requ
     if (context.requiresFreshBrowser) return actionBlocker(ProviderActionBlockerCode.ArchiveContextChanged,
         "This export changed while it was open. Reopen the export list in Mux before choosing an action. Earlier imports are kept.",
         ProviderActionRecovery.ReopenExportPage, "Reopen export list")
+    context.operationBlocker?.let { return it }
     context.manualFileGuidance?.takeIf(String::isNotBlank)?.let { guidance ->
         return actionBlocker(ProviderActionBlockerCode.DownloadGesture, guidance,
             ProviderActionRecovery.CompleteProviderPrompt, "Download on provider page")

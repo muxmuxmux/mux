@@ -193,4 +193,31 @@ class ProviderExportActionsTest {
             row(context = context.copy(prompt = ProviderActionPrompt.Password)).blocker!!.code)
     }
 
+
+    @Test fun typedOperationFailureOutranksGestureGuidanceAndPreservesLocalStatus() {
+        val ranges = ProviderActionBlocker(ProviderActionBlockerCode.OperationFailure,
+            "The provider couldn’t supply the requested parts of this archive",
+            ProviderActionRecovery.ScanOfficialExportPage, "Open export page and scan")
+        val context = verified.copy(operationBlocker = ranges, manualFileGuidance = "Tap Download for file 2.",
+            busy = true, pinnedExportKey = "export-a")
+        val partial = row(receipt = ProviderActionReceipt(partial = true, completedFiles = 1, totalFiles = 7),
+            context = context, canResume = true)
+        assertEquals("Partial", partial.localLabel)
+        assertEquals("Continue", partial.action!!.label)
+        assertFalse(partial.action.enabled)
+        assertEquals(ranges, partial.blocker)
+        val imported = row(receipt = ProviderActionReceipt(imported = true), context = context)
+        assertEquals("Imported", imported.localLabel)
+        assertEquals("Re-import", imported.action!!.label)
+        assertFalse(imported.action.enabled)
+        assertEquals(ranges, imported.blocker)
+        assertEquals(ranges, providerRequestPresentation(context, true).blocker)
+        assertEquals(ProviderActionBlockerCode.ImportHistory,
+            row(context = context.copy(localHistoryIssue = "Unavailable")).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.ArchiveContextChanged,
+            row(context = context.copy(requiresFreshBrowser = true)).blocker!!.code)
+        assertEquals(ProviderActionBlockerCode.Password,
+            row(context = context.copy(prompt = ProviderActionPrompt.Password)).blocker!!.code)
+    }
+
 }
