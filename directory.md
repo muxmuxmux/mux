@@ -179,7 +179,7 @@ accounts; for Global, the accounts no custom profile claims; every account for E
 - `ResolveIdentifier` when the query is a complete identifier: an international phone number
   (WhatsApp, Telegram, Google Messages, Signal, see
   [Signal contact discovery](#signal-contact-discovery)), a Telegram `@username` or `t.me/` link, or
-  an email address (Slack, Google Messages).
+  an email address (Slack). Google Messages only resolves phone numbers.
 - Each request obeys its network's minimum length, debounce, per-minute cap and daily budget. A
   request whose query changed before it answered is cancelled. LinkedIn searches each settled query
   within its budget and reuses responses for an identical query for up to five minutes. Its typeahead

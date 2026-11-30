@@ -127,13 +127,11 @@ func (l *Live) Start(searchID, query string, targets []Target, exclude map[int64
 	previewSlots := l.previewSlots
 	l.mu.Unlock()
 
-	kind := LooksLikeIdentifier(query)
 	out := []Pending{}
 	for _, t := range targets {
 		p := PolicyOf(t.Network())
-		lookup := kind != "" && t.CanResolve(query)
-		search := !lookup && t.CanSearch() && len([]rune(query)) >= max(p.MinChars, 1)
-		if !lookup && !search {
+		lookup, allowed := liveRoute(t, query, max(p.MinChars, 1))
+		if !allowed {
 			continue
 		}
 		out = append(out, Pending{Network: t.Network(), AccountID: t.AccountID()})
@@ -163,8 +161,20 @@ func (l *Live) Start(searchID, query string, targets []Target, exclude map[int64
 // per-minute cap, within a hard daily ceiling of twice the budget.
 func (l *Live) RunNow(ctx context.Context, searchID string, t Target, query string, exclude map[int64]bool) Result {
 	query = strings.TrimSpace(query)
-	lookup := LooksLikeIdentifier(query) != "" && t.CanResolve(query)
+	lookup, allowed := liveRoute(t, query, 1)
+	if !allowed {
+		return Result{SearchID: searchID, Network: t.Network(), AccountID: t.AccountID(), Query: query, State: "done", Hits: []*Hit{}}
+	}
 	return l.run(ctx, searchID, t, query, lookup, true, exclude)
+}
+
+func liveRoute(t Target, query string, minChars int) (lookup, allowed bool) {
+	kind := LooksLikeIdentifier(query)
+	if t.Network() == "gmessages" && kind != "phone" {
+		return false, false
+	}
+	lookup = kind != "" && t.CanResolve(query)
+	return lookup, lookup || (t.CanSearch() && len([]rune(query)) >= minChars)
 }
 
 func (l *Live) run(ctx context.Context, searchID string, t Target, query string, lookup, forced bool, exclude map[int64]bool) Result {
