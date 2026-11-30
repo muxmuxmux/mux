@@ -264,7 +264,7 @@ class ImportUxInstrumentation : Instrumentation() {
         checkpoint = "ready-not-yet-imported"
         until { visibleAction("Import") != null && paneText().contains("Not yet imported", true) }
         tap(visibleAction("Import")!!)
-        until(75) { importReadTerminal() && enabledRowAction("Re-import") != null && paneText().contains("Imported", true) }
+        until(75) { importReadTerminal() && completedImportActionState() && paneText().contains("Imported", true) }
         // Listing observations (part_count zero) are valid public history alongside receipts.
         // Wait for a committed receipt, then preserve the entire history across Re-import.
         until(15) { val rows = history(); recordHistoryCounts(rows); rows.any { it.long("imported_at") > 0L } }
@@ -276,6 +276,7 @@ class ImportUxInstrumentation : Instrumentation() {
         val projectionBefore = listOf("people", "messages", "invitations").associateWith { statusBefore.int(it) }
         val before = stats()
         require(count(before, "attachment") == 1 && count(before, "range") > 0)
+        if(provider == "Facebook") closeCompletedFilesAndRescan(web, firstHistory)
         checkpoint = "one-use-reimport-during-busy-double-tap"
         val reimport = requireNotNull(enabledRowAction("Re-import"))
         val coordinates = bounds(reimport)
@@ -287,7 +288,7 @@ class ImportUxInstrumentation : Instrumentation() {
         pointer(coordinates.exactCenterX(), coordinates.exactCenterY())
         until(75) {
             val observed = stats()
-            importReadTerminal() && enabledRowAction("Re-import") != null &&
+            importReadTerminal() && completedImportActionState() &&
                 count(observed, "attachment") == 2 && completedRanges(observed) > completedRanges(before)
         }
         require(completedRanges(stats()) > completedRanges(before))
@@ -296,12 +297,40 @@ class ImportUxInstrumentation : Instrumentation() {
         require(afterHistory == firstHistory)
         val statusAfter = importStatus()
         require(listOf("people", "messages", "invitations").associateWith { statusAfter.int(it) } == projectionBefore)
+        if(provider == "Facebook") closeCompletedFilesAndRescan(web, firstHistory)
         val complete = stats()
         tapTag("provider-export-refresh")
         until { importReadTerminal() && enabledRowAction("Re-import") != null }
         delay(500)
         require(count(stats(), "attachment") == count(complete, "attachment"))
         require(requestAttempts(stats()) == 0)
+        assertSameWebView(web)
+    }
+
+    private fun completedImportActionState(): Boolean = if(provider == "Facebook")
+        enabledRowAction("Re-import") == null && paneText().contains("Close Download your files", true)
+        else enabledRowAction("Re-import") != null
+
+    private suspend fun closeCompletedFilesAndRescan(web: WebView, expectedHistory: List<JsonObject>) {
+        checkpoint = "facebook-completed-files-explicit-close-recovery"
+        require(enabledRowAction("Re-import") == null)
+        require(paneText().contains("Close Download your files", true) && paneText().contains("Scan again", true))
+        val before = stats()
+        tapTag("provider-export-refresh")
+        delay(700)
+        require(history() == expectedHistory)
+        require(enabledRowAction("Re-import") == null && paneText().contains("Close Download your files", true))
+        val early = stats()
+        require(listOf("attachment", "range", "range-start", "selection", "file-selection").all { count(early, it) == count(before, it) })
+        require(requestAttempts(early) == 0)
+        tapFixture(web, "#fixture-close")
+        until { evaluate(web, "document.querySelector('#files').style.display==='none'") == "true" }
+        tapTag("provider-export-refresh")
+        until { importReadTerminal() && enabledRowAction("Re-import") != null }
+        require(history() == expectedHistory)
+        val closed = stats()
+        require(listOf("attachment", "range", "range-start", "selection", "file-selection").all { count(closed, it) == count(before, it) })
+        require(requestAttempts(closed) == 0)
         assertSameWebView(web)
     }
 
@@ -558,7 +587,7 @@ class ImportUxInstrumentation : Instrumentation() {
         };waitForIdleSync()
     }
     private suspend fun tapFixture(web: WebView,selector: String) {
-        require(selector in setOf("#fixture-input","#fixture-login"))
+        require(selector in setOf("#fixture-input","#fixture-login","#fixture-close"))
         val point=JSONArray(kotlinx.serialization.json.Json.parseToJsonElement(evaluate(web,"""(function(){var e=document.querySelector(${JsonPrimitive(selector)});if(!e)return null;e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();return JSON.stringify([r.left+r.width/2,r.top+r.height/2]);})()""")).jsonPrimitive.content)
         val xy=onMain { val p=IntArray(2);web.getLocationOnScreen(p);@Suppress("DEPRECATION") val scale=web.scale;floatArrayOf(p[0]+point.getDouble(0).toFloat()*scale,p[1]+point.getDouble(1).toFloat()*scale) }
         pointer(xy[0],xy[1])
