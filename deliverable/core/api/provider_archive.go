@@ -231,10 +231,16 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		return nil, errors.New("Unsupported export account")
 	}
 	if err != nil {
-		c.log.Info().Str("stage", "linkedin_import_result").Str("result", "archive").Msg("Provider archive")
+		stage := "parse_result"
+		if kind == fileimport.LinkedIn {
+			stage = "linkedin_import_result"
+		}
+		c.log.Info().Str("stage", stage).Str("result", "archive").Msg("Provider archive")
 		return partFailure("archive"), nil
 	}
-	c.log.Info().Str("stage", "linkedin_import_result").Str("result", "imported").Msg("Provider archive")
+	if kind == fileimport.LinkedIn {
+		c.log.Info().Str("stage", "linkedin_import_result").Str("result", "imported").Msg("Provider archive")
+	}
 	return map[string]string{"status": "imported"}, nil
 }
 
