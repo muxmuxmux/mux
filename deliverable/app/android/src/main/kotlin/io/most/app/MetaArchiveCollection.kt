@@ -12,7 +12,7 @@ internal class MetaArchiveCollection(
     val manifest: String,
     val page: MetaArchivePartsPage,
     private val requested: String? = null,
-    reimport: Boolean = false,
+    private val reimport: Boolean = false,
 ) {
     private var recordedHandoff = false
     private val attempt = MetaArchiveAttemptProgress(reimport)
@@ -45,7 +45,7 @@ internal class MetaArchiveCollection(
     suspend fun import(owner: String, index: Int, url: String, cookies: String, agent: String): String {
         if (!recordedHandoff) {
             // Persist provider dates only after a real file handoff, never while inspecting a modal.
-            observeProviderArchive(owner, key, "ready", requested)
+            if (!reimport) observeProviderArchive(owner, key, "ready", requested)
             recordedHandoff = true
         }
         val result = AndroidCore.call("directory.import_ready_archive", buildJsonObject {
