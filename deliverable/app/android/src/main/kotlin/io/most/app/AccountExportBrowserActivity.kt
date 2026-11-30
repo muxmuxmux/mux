@@ -271,7 +271,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if (allowed) {
                             downloadSelected = true
                             exportRun?.continueImport()
-                        } else notice = "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
+                        } else notice = MetaReadyPickup.fileGuidance(view)
+                            ?: "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
                         result.confirm(if (allowed) "allow" else "deny")
                         return true
                     }
@@ -279,7 +280,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) &&
                         url == view.url && policy.acceptsSetup(url) && defaultValue != null && defaultValue.length <= 100_000)
                         decodeProviderExportGesture(defaultValue, guide, accountName) else null
-                    val pinnedSelection = exportRun?.uncertainHandoff == true || MetaReadyPickup.hasBoundCollection(web)
+                    val pinnedSelection = exportRun?.uncertainHandoff == true || MetaReadyPickup.hasBoundPickup(web)
                     val allowed = entry != null && (!pinnedSelection || selectedExportKey == entry.key) &&
                         exportRun?.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)
                     if (allowed) {
@@ -295,10 +296,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
             setDownloadListener { url, agent, _, _, _ ->
                 android.util.Log.i("MuxProviderExport", "${guide.network} browser reported download")
                 val pending = pendingConfirmation
-                if ((!downloadSelected && pending == null) || url.isNullOrBlank() || agent.isNullOrBlank()) {
+                val boundFile = MetaReadyPickup.hasPendingPart(web)
+                if ((!downloadSelected && pending == null && !boundFile) || url.isNullOrBlank() || agent.isNullOrBlank()) {
                     notice = "Mux couldn’t verify this download. Choose Download on the ready archive card."
                 } else {
                     (pending?.download ?: visibleDownloads).trySend(ArchiveDownloadSignal(url, agent))
+                    if (pending == null && boundFile && !downloadSelected) exportRun?.continueImport()
                 }
             }
         }
@@ -324,7 +327,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         }
                     } else {
                         if (MetaReadyPickup.isInvalidated(web)) throw ReadyArchiveFailure("collection")
-                        if (MetaReadyPickup.hasBoundCollection(web)) {
+                        if (MetaReadyPickup.hasBoundPickup(web)) {
                             MetaReadyPickup.resumeVisible(web) { showImportProgress(it) }
                             MetaReadyPickup.boundOperation(web)?.let {
                                 MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, it)
@@ -377,7 +380,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 MetaReadyPickup.release(web)
                 refreshHistory()
             },
-            canResumeImport = { guide != AccountExportGuide.LinkedIn && MetaReadyPickup.hasBoundCollection(web) },
+            canResumeImport = { guide != AccountExportGuide.LinkedIn && MetaReadyPickup.hasBoundPickup(web) },
             accountVerified = { accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) },
             verifyRequestAccount = {
                 if (!verifyProviderBrowserAccount(guide, accountId, web.settings.userAgentString)) false
@@ -422,7 +425,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             "confirmation" -> setProviderExportPhase(accountId, "reauth_required", key = pickup.evidence.operationKey)
                             else -> setProviderExportPhase(accountId, "error", detail = outcome.reason)
                         }
-                        notice = providerImportProblem(outcome.reason)
+                        notice = outcome.guidance ?: providerImportProblem(outcome.reason)
                         pendingConfirmation = null
                         pickup.download.tryReceive()
                         web.evaluateJavascript(installDownloadObserver()) { run.observe() }
@@ -456,7 +459,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             failedFingerprint = null
             verifyAfter = 0L
             retainedFilesView = false
-            if (run.uncertainHandoff || MetaReadyPickup.hasBoundCollection(web)) return
+            if (run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) return
             run.refreshListing()
             if (run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) openGuide()
             refreshHistory()
@@ -464,11 +467,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
         fun ingestEntry(entry: ProviderExportEntry) {
             if (!accountVerified || verifiedFingerprint != providerBrowserSessionFingerprint(guide) ||
                 exportList?.state in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) return
-            if ((run.uncertainHandoff || MetaReadyPickup.hasBoundCollection(web)) && selectedExportKey != entry.key) return
+            if ((run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) && selectedExportKey != entry.key) return
             selectedExportKey = entry.key
             retainedFilesView = true
             notice = null
-            if (MetaReadyPickup.hasBoundCollection(web)) run.continueImport()
+            if (MetaReadyPickup.hasBoundPickup(web)) run.continueImport()
             else run.ingestSelection(entry.scopedPage, ProviderExportList.selectScript(guide, accountName, entry))
         }
         lifecycleScope.launch {
@@ -509,7 +512,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             if (accountVerified) {
                                 if (routedFingerprint != fingerprint) {
                                     routedFingerprint = fingerprint
-                                    if (!policy.acceptsSetup(web.url.orEmpty()) && run.phase != ExportRunPhase.Saving && !run.uncertainHandoff && !MetaReadyPickup.hasBoundCollection(web) && pendingConfirmation == null) {
+                                    if (!policy.acceptsSetup(web.url.orEmpty()) && run.phase != ExportRunPhase.Saving && !run.uncertainHandoff && !MetaReadyPickup.hasBoundPickup(web) && pendingConfirmation == null) {
                                         openGuide()
                                         delay(400)
                                         continue
@@ -606,13 +609,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                     if (run.phase == ExportRunPhase.SignIn) accountInstruction else run.status
                         }
                         val busy = run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) || pendingExplicitRequest
-                        val pinned = selectedExportKey.takeIf { run.uncertainHandoff || MetaReadyPickup.hasBoundCollection(web) }
+                        val pinned = selectedExportKey.takeIf { run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web) }
                         ProviderExportRows(exportList, browserReceipts, receiptBindings, accountVerified, busy, typing, pinned,
                             onIngest = ::ingestEntry, onRequest = { includeAllInformation = false; confirmingOption = true })
                         ProviderBrowserBar(status) {
                             if (!typing) {
                                 TextButton(enabled = !busy && pinned == null, modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("provider-export-refresh"), onClick = ::scanAgain) { Text("Scan again") }
-                                if (run.phase == ExportRunPhase.AwaitDownload && MetaReadyPickup.hasBoundCollection(web))
+                                if (run.phase == ExportRunPhase.AwaitDownload && MetaReadyPickup.hasBoundPickup(web))
                                     TextButton(onClick = run::continueImport) { Text("Continue this export") }
                                 if (run.phase == ExportRunPhase.Running) TextButton(onClick = run::stop) { Text("Stop") }
                                 if (run.phase == ExportRunPhase.AcceptRequest) Button(onClick = run::acceptRequest) { Text("Save confirmed request") }
@@ -646,7 +649,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         confirmButton = {
                             TextButton(modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("provider-export-confirm-request"), onClick = {
                                 confirmingOption = false
-                                if (accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) && !run.uncertainHandoff && !MetaReadyPickup.hasBoundCollection(web)) {
+                                if (accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) && !run.uncertainHandoff && !MetaReadyPickup.hasBoundPickup(web)) {
                                     pendingExplicitRequest = true
                                     pendingRequestAllInformation = includeAllInformation
                                     requestRouteDeadline = android.os.SystemClock.elapsedRealtime() + 30_000L
@@ -701,6 +704,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        android.util.Log.i("MuxProviderExport", "provider browser resumed")
         main.post { if (canReadProviderPage()) onPageReady() }
     }
 
@@ -754,6 +758,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
         exportRun?.stop()
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(guide.url))) }
             .onFailure { notice = "Couldn’t open the provider in your browser." }
+    }
+
+    override fun onStop() {
+        android.util.Log.i("MuxProviderExport", "provider browser paused")
+        super.onStop()
     }
 
     override fun onDestroy() {
