@@ -3,14 +3,18 @@ package api
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/id"
 
 	"most/core/graph"
+	"most/core/localmx"
 	"most/core/networks"
+	"most/core/store"
 )
 
 // Graph's stories, statuses and Telegram birthdays (graph.md "Stories and statuses", "Telegram
@@ -282,61 +286,75 @@ func (c *Core) startTelegramProfileRead(ctx context.Context) (func(), error) {
 }
 
 // markStorySeen sends the network's seen receipt for one status or story, on the user's tap.
-func (c *Core) markStorySeen(key string, accounts map[string]bool) error {
+func (c *Core) markStorySeen(key string, accounts map[string]bool) (any, error) {
 	t, err := c.graph.SeenTargetInAccounts(c.ctx, key, accounts)
 	if err != nil {
-		return err
+		if strings.HasPrefix(key, "wa:") {
+			return map[string]networks.WhatsAppStoryReceipt{"outcome": networks.WhatsAppReceiptUnavailable}, nil
+		}
+		return nil, err
 	}
 	switch t.Network {
 	case "whatsapp":
-		if networks.Graph.WhatsAppMarkStatusSeen == nil {
-			return errors.New("WhatsApp is not part of this build")
-		}
-		it, err := c.Store.ItemByNativeID(c.ctx, t.ItemNativeID)
-		if err != nil || it == nil || it.AccountID != t.AccountID {
-			return errors.New("this status is gone")
-		}
-		acc, err := c.Store.GetAccount(c.ctx, t.AccountID)
-		if err != nil || acc == nil || acc.Network != "whatsapp" {
-			return errors.New("the WhatsApp account is gone")
-		}
-		login, err := c.bridgeLogin(acc)
-		if err != nil {
-			return err
-		}
-		h, err := c.bridge(acc.BridgeID)
-		if err != nil {
-			return err
-		}
-		msg, err := h.br.DB.Message.GetPartByMXID(c.ctx, id.EventID(t.ItemNativeID))
-		if err != nil || msg == nil {
-			return errors.New("WhatsApp does not know this status any more")
-		}
-		if err = networks.Graph.WhatsAppMarkStatusSeen(c.ctx, login, msg.ID); err != nil {
-			return err
-		}
-		c.log.Info().Msg("Marked a WhatsApp status seen at the user's request")
-		return nil
+		outcome := c.markWhatsAppStatusSeen(t)
+		c.log.Debug().Str("outcome", string(outcome)).Msg("WhatsApp status receipt request")
+		return map[string]networks.WhatsAppStoryReceipt{"outcome": outcome}, nil
 	case "telegram":
 		if t.Stub {
-			return errors.New("load this story before marking it seen")
+			return nil, errors.New("load this story before marking it seen")
 		}
 		if networks.Graph.TelegramMarkStorySeen == nil {
-			return errors.New("Telegram is not part of this build")
+			return nil, errors.New("Telegram is not part of this build")
 		}
 		acc, err := c.Store.GetAccount(c.ctx, t.AccountID)
 		if err != nil || acc == nil {
-			return errors.New("the Telegram account is gone")
+			return nil, errors.New("the Telegram account is gone")
 		}
 		login, err := c.bridgeLogin(acc)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err = networks.Graph.TelegramMarkStorySeen(c.ctx, login, t.UserID, t.AccessHash, t.StoryID); err != nil {
-			return err
+			return nil, err
 		}
 		c.log.Info().Msg("Marked a Telegram story seen at the user's request")
-		return nil
+		return nil, nil
 	}
-	return errors.New("this story cannot be marked seen")
+	return nil, errors.New("this story cannot be marked seen")
+}
+
+func (c *Core) markWhatsAppStatusSeen(target *graph.SeenTarget) networks.WhatsAppStoryReceipt {
+	send := networks.Graph.WhatsAppMarkStatusSeen
+	if send == nil {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	item, err := c.reads.ItemByNativeID(c.ctx, target.ItemNativeID)
+	if err != nil || item == nil || item.AccountID != target.AccountID || item.Kind != store.KindStory {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	account, err := c.reads.GetAccount(c.ctx, target.AccountID)
+	if err != nil || account == nil || account.Network != "whatsapp" || account.LoginID == "" {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	conversation, err := c.reads.GetConversation(c.ctx, item.ConversationID)
+	if err != nil || conversation == nil || conversation.Kind != store.KindStoryFeed || conversation.AccountID != account.ID {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	bridgeID, portal, ok := localmx.ParseRoomID(id.RoomID(conversation.NativeID))
+	if !ok || bridgeID != account.BridgeID || portal.ID != "status@broadcast" || portal.Receiver != networkid.UserLoginID(account.LoginID) {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	bridge, err := c.bridge(bridgeID)
+	if err != nil {
+		return networks.WhatsAppReceiptDisconnected
+	}
+	login := bridge.br.GetCachedUserLoginByID(portal.Receiver)
+	if login == nil || login.Client == nil {
+		return networks.WhatsAppReceiptDisconnected
+	}
+	message, err := bridge.br.DB.Message.GetPartByMXID(c.ctx, id.EventID(target.ItemNativeID))
+	if err != nil || message == nil || message.Room != portal {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	return send(c.ctx, login, message.ID)
 }

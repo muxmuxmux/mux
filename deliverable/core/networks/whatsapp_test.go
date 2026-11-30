@@ -3,18 +3,114 @@
 package networks
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	whatsapp "go.mau.fi/mautrix-whatsapp/pkg/connector"
+	"go.mau.fi/mautrix-whatsapp/pkg/waid"
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/localmx"
 	"most/core/store"
 )
+
+type statusReceiptClientFixture struct {
+	connected, loggedIn bool
+	privacy             types.PrivacySetting
+	privacyErr, sendErr error
+	privacyCalls, sends int
+	privacyFresh        bool
+	ids                 []types.MessageID
+	chat, sender        types.JID
+	kinds               []types.ReceiptType
+}
+
+func (c *statusReceiptClientFixture) IsConnected() bool { return c.connected }
+func (c *statusReceiptClientFixture) IsLoggedIn() bool  { return c.loggedIn }
+func (c *statusReceiptClientFixture) TryFetchPrivacySettings(_ context.Context, fresh bool) (*types.PrivacySettings, error) {
+	c.privacyCalls++
+	c.privacyFresh = fresh
+	return &types.PrivacySettings{ReadReceipts: c.privacy}, c.privacyErr
+}
+
+func (c *statusReceiptClientFixture) MarkRead(_ context.Context, ids []types.MessageID, _ time.Time, chat, sender types.JID,
+	kinds ...types.ReceiptType,
+) error {
+	c.sends++
+	c.ids, c.chat, c.sender, c.kinds = ids, chat, sender, kinds
+	return c.sendErr
+}
+
+func TestWhatsAppStatusReceiptUsesOneExactPostAndRespectsPrivacy(t *testing.T) {
+	sender := types.NewJID("9001", types.HiddenUserServer)
+	msgID := waid.MakeMessageID(types.StatusBroadcastJID, sender, "fixture-post")
+	for _, tc := range []struct {
+		name                string
+		receipt             WhatsAppStoryReceipt
+		privacy             types.PrivacySetting
+		kind                types.ReceiptType
+		privacyErr, sendErr error
+		connected, loggedIn bool
+	}{
+		{name: "standard", receipt: WhatsAppReceiptSubmitted, privacy: types.PrivacySettingAll, kind: types.ReceiptTypeRead, connected: true, loggedIn: true},
+		{name: "read receipts off", receipt: WhatsAppReceiptPrivate, privacy: types.PrivacySettingNone, kind: types.ReceiptTypeReadSelf, connected: true, loggedIn: true},
+		{name: "offline", receipt: WhatsAppReceiptDisconnected, loggedIn: true},
+		{name: "not authenticated", receipt: WhatsAppReceiptDisconnected, connected: true},
+		{name: "missing privacy", receipt: WhatsAppReceiptPrivacyUnknown, connected: true, loggedIn: true},
+		{name: "privacy request error", receipt: WhatsAppReceiptPrivacyUnknown, privacyErr: errors.New("fixture failure"), connected: true, loggedIn: true},
+		{name: "uncertain socket write", receipt: WhatsAppReceiptUnconfirmed, privacy: types.PrivacySettingAll, kind: types.ReceiptTypeRead, sendErr: errors.New("fixture failure"), connected: true, loggedIn: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &statusReceiptClientFixture{connected: tc.connected, loggedIn: tc.loggedIn,
+				privacy: tc.privacy, privacyErr: tc.privacyErr, sendErr: tc.sendErr}
+			got := sendWhatsAppStatusReceipt(context.Background(), client, func(types.JID) bool { return false }, msgID)
+			if got != tc.receipt {
+				t.Fatalf("got %q, want %q", got, tc.receipt)
+			}
+			if tc.kind == "" {
+				if client.sends != 0 || tc.receipt == WhatsAppReceiptDisconnected && client.privacyCalls != 0 {
+					t.Fatalf("an unavailable receipt was attempted: privacy=%d, writes=%d", client.privacyCalls, client.sends)
+				}
+			} else if client.sends != 1 || client.privacyCalls != 1 || !client.privacyFresh || client.chat != types.StatusBroadcastJID || client.sender != sender ||
+				!slices.Equal(client.ids, []types.MessageID{"fixture-post"}) || !slices.Equal(client.kinds, []types.ReceiptType{tc.kind}) {
+				t.Fatal("receipt did not select exactly this post, its original LID, status broadcast, and allowed visibility")
+			}
+		})
+	}
+}
+
+func TestWhatsAppStatusReceiptRejectsNonStatusAndOwnSender(t *testing.T) {
+	peer := types.NewJID("16135550101", types.DefaultUserServer)
+	own := types.NewJID("16135550102", types.DefaultUserServer)
+	client := &statusReceiptClientFixture{connected: true, loggedIn: true, privacy: types.PrivacySettingAll}
+	for _, msg := range []networkid.MessageID{
+		waid.MakeMessageID(peer, peer, "fixture-dm"),
+		waid.MakeMessageID(types.NewJID("other", types.BroadcastServer), peer, "fixture-broadcast"),
+		waid.MakeMessageID(types.StatusBroadcastJID, own, "fixture-own"),
+		waid.MakeMessageID(types.StatusBroadcastJID, peer, ""),
+		waid.MakeFakeMessageID(types.StatusBroadcastJID, peer, "fixture-fake"),
+	} {
+		if got := sendWhatsAppStatusReceipt(context.Background(), client, func(jid types.JID) bool { return jid == own }, msg); got != WhatsAppReceiptUnavailable {
+			t.Fatalf("wrong route admitted: %q", got)
+		}
+	}
+	if client.privacyCalls != 0 || client.sends != 0 {
+		t.Fatal("disallowed route contacted WhatsApp")
+	}
+	// Use the actual pinned provider type without any transport or account.
+	login := &bridgev2.UserLogin{Client: &whatsapp.WhatsAppClient{Client: &whatsmeow.Client{}}}
+	if got := Graph.WhatsAppMarkStatusSeen(context.Background(), login, waid.MakeMessageID(types.StatusBroadcastJID, peer, "fixture-post")); got != WhatsAppReceiptDisconnected {
+		t.Fatalf("production hook used a disconnected WhatsApp client: %q", got)
+	}
+}
 
 // TestWhatsAppPlaceholderNotice pins localmx's reading of the pinned connector's placeholder: its
 // notice text maps to a pending item (chat-networks.md "WhatsApp messages waiting for decryption").

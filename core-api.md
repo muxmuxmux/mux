@@ -502,6 +502,9 @@ It also offers the actions the hub, person view and merge screens need:
   scope provider content and actions to that profile's accounts. `graph.story.load` accepts a
   person ID and an active Telegram story stub key.
   It fetches one known story on the viewer's explicit action and sends no view receipt.
+  For a WhatsApp status, `graph.story.seen` reports whether the exact request was submitted,
+  submitted privately, unavailable, disconnected, blocked by unverified privacy, or unconfirmed.
+  Submission describes the client write. WhatsApp does not confirm the author's view state here.
   `graph.connections` with the active `profile_id` includes manual relationships separately from
   inferred evidence. `graph.connection.save` and `graph.connection.remove` verify both current
   people in that profile and record only a local decision. They never start a chat.
