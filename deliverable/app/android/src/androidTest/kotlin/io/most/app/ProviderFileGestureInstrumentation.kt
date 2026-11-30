@@ -112,7 +112,18 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
         val web = onMain { AccountExportBrowserActivity::class.java.getDeclaredField("web").run {
             isAccessible = true; get(activity) as WebView
         } }
-        until { evaluate(web, "window.__muxUnifiedFixture==='synthetic-unified-export-v1'&&typeof showFiles==='function'&&typeof window.__muxArchiveGestureToken==='string'") == "true" }
+        until { evaluate(web, "window.__muxUnifiedFixture==='synthetic-unified-export-v1'&&typeof showFiles==='function'&&(typeof window.__muxArchiveGestureToken==='string'||typeof window.__muxExportListGestureToken==='string')") == "true" }
+        if (evaluate(web, "typeof window.__muxExportListGestureToken==='string'") == "true") {
+            val info = uiAutomation.serviceInfo
+            info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+            uiAutomation.serviceInfo = info
+            until {
+                fun ready(node: android.view.accessibility.AccessibilityNodeInfo): Boolean =
+                    node.isEnabled && node.viewIdResourceName?.contains("provider-export-ingest-") == true ||
+                        (0 until node.childCount).any { node.getChild(it)?.let(::ready) == true }
+                uiAutomation.rootInActiveWindow?.let(::ready) == true
+            }
+        }
         val start = SystemClock.elapsedRealtime()
         tap(web, "#download-archive")
         checkpoint = "verified-seven-file-descendant"
