@@ -24,11 +24,15 @@ val steamLibrary by tasks.registering(Jar::class) {
 val fdroid = providers.gradleProperty("muxFdroid").map(String::toBooleanStrict).getOrElse(false)
 val play = providers.gradleProperty("muxPlay").map(String::toBooleanStrict).getOrElse(false)
 require(!play || !fdroid) { "muxPlay and muxFdroid are mutually exclusive" }
-val playVersionCode = if (play) {
-    val code = providers.gradleProperty("muxPlayVersionCode").orNull?.toIntOrNull()
-    require(code != null && code in 1..2_100_000_000) { "Set muxPlayVersionCode to the approved Play version code" }
-    code
-} else 1
+val coordinatedVersionCode = providers.gradleProperty("muxReleaseVersionCode").orNull
+val playVersionCode = if (play) providers.gradleProperty("muxPlayVersionCode").orNull else null
+require(coordinatedVersionCode == null || playVersionCode == null || coordinatedVersionCode == playVersionCode) {
+    "The Play and coordinated release version codes must agree"
+}
+val releaseVersionCode = (coordinatedVersionCode ?: playVersionCode ?: if (play) "" else "1")
+    .toIntOrNull()?.takeIf { it in 1..2_100_000_000 } ?: error("Set the approved Android version code")
+val releaseVersionName = providers.gradleProperty("muxReleaseVersionName").getOrElse("0.1.0")
+require(releaseVersionName.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+"))) { "Use an Android release version such as 1.0.0" }
 val coreDir = rootProject.file(if (fdroid) "../build/core-android-fdroid" else "../build/core-android")
 if (fdroid) layout.buildDirectory.set(layout.projectDirectory.dir("build/fdroid"))
 if (play) layout.buildDirectory.set(layout.projectDirectory.dir("build/play"))
@@ -38,13 +42,13 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.most.app"
+        applicationId = if (play) "app.getmux" else "io.most.app"
         testInstrumentationRunner = providers.gradleProperty("muxTestInstrumentationRunner")
             .getOrElse("io.most.app.ProviderArchiveInstrumentation")
         minSdk = 29
         targetSdk = if (play) 36 else 35
-        versionCode = playVersionCode
-        versionName = "0.1.0"
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
         ndk {
             abiFilters += "arm64-v8a"
         }

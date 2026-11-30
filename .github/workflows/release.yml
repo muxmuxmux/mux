@@ -1,0 +1,254 @@
+name: Release Mux
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_revision:
+        description: Full GitHub-verified signed commit SHA currently on private main
+        required: true
+        type: string
+      version:
+        description: Public release version in major.minor.patch form
+        required: true
+        type: string
+      version_code:
+        description: Android version code greater than every previous Play and direct release
+        required: true
+        type: string
+      release_notes:
+        description: User-facing release notes for GitHub and Play (up to 500 characters)
+        required: true
+        type: string
+      reviewed_source_sha256:
+        description: Approved Corresponding Source digest from a private staging run
+        required: false
+        type: string
+      publish:
+        description: Sign, notarize and publish after all release checks and environment approvals
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mux-coordinated-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'smotanacom/most' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.plan.outputs.digest }}
+    env:
+      REVISION: ${{ inputs.source_revision }}
+      VERSION: ${{ inputs.version }}
+      VERSION_CODE: ${{ inputs.version_code }}
+    steps:
+      - name: Validate the selected revision and publication configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+          PUBLICATION_ENABLED: ${{ vars.MUX_RELEASE_PUBLICATION_ENABLED }}
+          REVIEWED_DIGEST: ${{ inputs.reviewed_source_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]
+          test "$REVISION" = "$GITHUB_SHA"
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION" --jq '[.sha, .commit.verification.verified] | @tsv')" = "$(printf '%s\ttrue' "$REVISION")"
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$PUBLICATION_ENABLED" == true ]]
+            [[ "$REVIEWED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare the reviewed source and release notes
+        id: plan
+        env:
+          MUX_RELEASE_NOTES: ${{ inputs.release_notes }}
+          REVIEWED_DIGEST: ${{ inputs.reviewed_source_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse origin/main)" = "$REVISION"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deliverable/scripts/tests -p test_release_coordinator.py
+          release_dir="$RUNNER_TEMP/release-inputs"
+          digest=$(python3 deliverable/scripts/release-coordinator.py prepare \
+            --revision "$REVISION" --version "$VERSION" --version-code "$VERSION_CODE" \
+            --directory "$release_dir" --reviewed-source-sha256 "$REVIEWED_DIGEST")
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          printf '### Private release stage\n\nReviewed source SHA-256 %s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mux-release-inputs
+          path: ${{ runner.temp }}/release-inputs/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    needs: plan
+    uses: ./.github/workflows/release-macos.yml
+    with:
+      source_revision: ${{ inputs.source_revision }}
+      version: ${{ inputs.version }}
+      sign: ${{ inputs.publish }}
+
+  android:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 105
+    environment: ${{ inputs.publish && 'android-release-signing' || '' }}
+    env:
+      VERSION: ${{ inputs.version }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      REVISION: ${{ inputs.source_revision }}
+      SOURCE_DIGEST: ${{ needs.plan.outputs.digest }}
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mux-release-inputs
+          path: ${{ runner.temp }}/release-inputs
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: deliverable/core/go.mod
+          cache-dependency-path: deliverable/core/go.sum
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            deliverable/app/**/*.gradle.kts
+            deliverable/app/gradle/wrapper/gradle-wrapper.properties
+      - name: Prepare Android build tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler ninja-build
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+          curl --fail --location --retry 2 --output "$RUNNER_TEMP/bundletool.jar" \
+            https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar
+          printf '%s  %s\n' 378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584 \
+            "$RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+      - name: Build and verify all Android editions
+        shell: bash
+        run: |
+          set -euo pipefail
+          inputs="$RUNNER_TEMP/release-inputs"
+          stage="$RUNNER_TEMP/android-stage"
+          out="$RUNNER_TEMP/android-artifacts"
+          mkdir -p "$out"
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          python3 deliverable/scripts/mux-apk.py build --source "$inputs/mux-source.zip" \
+            --source-sha256 "$SOURCE_DIGEST" --version-code "$VERSION_CODE" --version-name "$VERSION" \
+            --build-tools "$sdk" --stage "$stage"
+          deliverable/scripts/build-core-android.sh
+          pushd deliverable/app >/dev/null
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+          ./gradlew --no-daemon --max-workers=2 -PmuxPlay=true \
+            -PmuxReleaseVersionName="$VERSION" -PmuxReleaseVersionCode="$VERSION_CODE" :android:bundleRelease
+          popd >/dev/null
+          cp deliverable/app/android/build/play/outputs/bundle/release/android-release.aab "$out/mux-play-unsigned.aab"
+          deliverable/scripts/build-fdroid.sh --max-workers=2 \
+            -PmuxReleaseVersionName="$VERSION" -PmuxReleaseVersionCode="$VERSION_CODE"
+          cp deliverable/app/android/build/fdroid/outputs/apk/release/android-release-unsigned.apk "$out/mux-fdroid-unsigned.apk"
+          deliverable/scripts/check-release-android.py fdroid "$out/mux-fdroid-unsigned.apk" "$VERSION" "$VERSION_CODE" "$sdk"
+          deliverable/scripts/check-release-android.py play "$out/mux-play-unsigned.aab" "$VERSION" "$VERSION_CODE" "$sdk" "$RUNNER_TEMP/bundletool.jar"
+          cp "$stage/mux-unsigned.apk" "$out/mux-direct-unsigned.apk"
+          sed -e "s/versionName: 0.1.0/versionName: $VERSION/" \
+            -e "s/versionCode: 1$/versionCode: $VERSION_CODE/" \
+            -e "s/-PmuxFdroid=true :android/-PmuxFdroid=true -PmuxReleaseVersionName=$VERSION -PmuxReleaseVersionCode=$VERSION_CODE :android/" \
+            deliverable/fdroid/io.most.app.yml.example > "$out/fdroid-candidate.yml"
+      - name: Sign and reverify release artifacts
+        if: inputs.publish
+        env:
+          MUX_DIRECT_KEYSTORE: ${{ secrets.MUX_DIRECT_KEYSTORE }}
+          MUX_DIRECT_KEYSTORE_PASSWORD: ${{ secrets.MUX_DIRECT_KEYSTORE_PASSWORD }}
+          MUX_DIRECT_KEY_ALIAS: ${{ vars.MUX_DIRECT_KEY_ALIAS }}
+          MUX_DIRECT_CERT_SHA256: ${{ vars.MUX_DIRECT_CERT_SHA256 }}
+          MUX_PLAY_UPLOAD_KEYSTORE: ${{ secrets.MUX_PLAY_UPLOAD_KEYSTORE }}
+          MUX_PLAY_UPLOAD_PASSWORD: ${{ secrets.MUX_PLAY_UPLOAD_PASSWORD }}
+          MUX_PLAY_UPLOAD_ALIAS: ${{ vars.MUX_PLAY_UPLOAD_ALIAS }}
+          MUX_PLAY_UPLOAD_CERT_SHA256: ${{ vars.MUX_PLAY_UPLOAD_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          deliverable/scripts/sign-release-android.sh "$RUNNER_TEMP/android-stage" \
+            "$RUNNER_TEMP/android-artifacts" "$RUNNER_TEMP/release-inputs/mux-source.zip" \
+            "$SOURCE_DIGEST" "$VERSION" "$VERSION_CODE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mux-android-stage
+          path: ${{ runner.temp }}/android-artifacts/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record the F-Droid handoff
+        run: |
+          printf '%s\n' '### F-Droid candidate' 'Private unsigned APK and disabled recipe built. Official listing still requires approved public Git source and F-Droid review, signing and publication.' >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: inputs.publish
+    needs: [plan, macos, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release-publish
+    env:
+      REVISION: ${{ inputs.source_revision }}
+      VERSION: ${{ inputs.version }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      SOURCE_DIGEST: ${{ needs.plan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          path: ${{ runner.temp }}/staged
+      - name: Bind the fully verified staged artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          stage="$RUNNER_TEMP/staged"
+          dest="$RUNNER_TEMP/publish"
+          mac="$stage/mux-$VERSION-macos-arm64"
+          file="mux-$VERSION-macos-arm64.zip"
+          test "$(cat "$mac/$file.source-revision")" = "$REVISION"
+          (cd "$mac" && sha256sum -c "$file.sha256")
+          mkdir -m 700 "$dest"
+          cp "$mac/$file" "$dest/mux-macos-arm64.zip"
+          cp "$stage/mux-android-stage/mux-android-arm64.apk" "$stage/mux-android-stage/mux-play.aab" "$dest"
+          cp "$stage/mux-release-inputs/mux-source.zip" "$stage/mux-release-inputs/release-notes.md" "$dest"
+          printf '%s  %s\n' "$SOURCE_DIGEST" "$dest/mux-source.zip" | sha256sum -c -
+          python3 deliverable/scripts/release-coordinator.py assemble --directory "$dest" --version "$VERSION" --version-code "$VERSION_CODE"
+      - name: Verify the GitHub draft, publish to Play and publish GitHub
+        env:
+          GH_TOKEN: ${{ secrets.MUX_PUBLIC_RELEASE_TOKEN }}
+          MUX_PLAY_SERVICE_ACCOUNT: ${{ secrets.MUX_PLAY_SERVICE_ACCOUNT }}
+          MUX_PLAY_INTERNAL_TRACK: ${{ vars.MUX_PLAY_INTERNAL_TRACK }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" && test -n "$MUX_PLAY_SERVICE_ACCOUNT" && test -n "$MUX_PLAY_INTERNAL_TRACK"
+          python3 -m venv "$RUNNER_TEMP/mux-release-python"
+          "$RUNNER_TEMP/mux-release-python/bin/python" -m pip install google-auth==2.43.0 requests==2.32.5
+          python_cmd="$RUNNER_TEMP/mux-release-python/bin/python"
+          args=(--directory "$RUNNER_TEMP/publish" --version "$VERSION" --version-code "$VERSION_CODE")
+          "$python_cmd" deliverable/scripts/release-coordinator.py publish "${args[@]}"
+          printf '### Published\n\n- GitHub stable release v%s\n- Google Play Internal version code %s\n' "$VERSION" "$VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"
