@@ -9,10 +9,9 @@ import (
 
 var arcNumber = regexp.MustCompile(`^[+-]?(?:[0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)(?:[eE][+-]?[0-9]+)?`)
 
-// spaceSVGArcFlags prepares checked XML for oksvg, which reads the flags and
-// coordinates as ordinary floats. Only path data attributes with compact flags
-// are rewritten. Certificate verification continues to use the original asset.
-func spaceSVGArcFlags(svg []byte) []byte {
+// normalizeSVGArcs prepares path data for oksvg. Certificate verification uses
+// the original asset.
+func normalizeSVGArcs(svg []byte) []byte {
 	decoder := xml.NewDecoder(bytes.NewReader(svg))
 	var out bytes.Buffer
 	written := 0
@@ -30,7 +29,7 @@ func spaceSVGArcFlags(svg []byte) []byte {
 			if attr.Name.Space != "" || attr.Name.Local != "d" {
 				continue
 			}
-			expanded := spacePathArcFlags(attr.Value)
+			expanded := normalizePathArcs(attr.Value)
 			if expanded == attr.Value {
 				continue
 			}
@@ -99,26 +98,34 @@ func svgSpace(ch byte) bool {
 	return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'
 }
 
-func spacePathArcFlags(path string) string {
+// normalizePathArcs separates compact flags and gives each repeated arc its
+// own command because oksvg reuses the first tuple's arguments when drawing.
+func normalizePathArcs(path string) string {
 	var out strings.Builder
 	written := 0
 	for i := 0; i < len(path); i++ {
-		if path[i] != 'A' && path[i] != 'a' {
+		command := path[i]
+		if command != 'A' && command != 'a' {
 			continue
 		}
 		end := i + 1
+		first := true
 		for {
 			args, next, compact := readArcArgs(path, end)
 			if next == end {
 				break
 			}
-			if compact {
+			if compact || !first {
 				out.WriteString(path[written:end])
+				if !first {
+					out.WriteByte(command)
+				}
 				out.WriteByte(' ')
 				out.WriteString(strings.Join(args[:], " "))
 				written = next
 			}
 			end = next
+			first = false
 		}
 		i = end - 1
 	}
