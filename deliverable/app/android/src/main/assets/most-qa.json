@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261129-tested-provider-imports-and-search",
+  "buildId": "android-20261129-meta-archive-handoff",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -505,6 +505,11 @@
     {
       "id": "linkedin-import-server-error",
       "description": "LinkedIn imports identify a provider server error and offer a retry",
+      "destination": "accounts"
+    },
+    {
+      "id": "meta-import-recover-exact-file",
+      "description": "Facebook and Instagram imports show the exact file to retry after a missed handoff",
       "destination": "accounts"
     }
   ]
