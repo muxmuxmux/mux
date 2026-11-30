@@ -84,6 +84,7 @@ class ImportUxInstrumentation : Instrumentation() {
                 report.putString("pane_changed_fields", paneDifferences)
                 report.putString("history_counts", historyCounts)
                 report.putString("entry_controls", entryControls)
+                if(scenario == "accounts-entry") captureSyntheticEntryFailure(report)
             }
             report.putString("failure_location", error.stackTrace.filter { it.className.startsWith("io.most.app.") }
                 .take(4).joinToString(";") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
@@ -211,6 +212,32 @@ class ImportUxInstrumentation : Instrumentation() {
         val matches = candidates()
         require(matches.size == 1)
         tap(matches.single())
+    }
+
+    private fun captureSyntheticEntryFailure(report: Bundle) {
+        // Synthetic DB, exact emulator and authenticated fixture guards already passed.
+        // Capture before finishing Main; do not accept/dismiss any system dialog here.
+        runCatching {
+            val tree = nodes().filter(::visible)
+            val labels = tree.mapNotNull { it.text?.toString() }
+            val systemPermission = tree.any {
+                it.packageName?.toString() in setOf("com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.android.packageinstaller") ||
+                    it.viewIdResourceName?.substringAfterLast('/') in setOf("permission_allow_button", "permission_deny_button", "permission_message")
+            }
+            val onboarding = labels.any { it in setOf("Set up mux", "Set up without restoring", "Restore and open mux") }
+            val loading = labels.any { it in setOf("Loading…", "Loading...", "Starting…", "Starting...", "Starting networks…") }
+            val mainError = labels.any { it.startsWith("mux could not start:") }
+            val systemPrompt = tree.any { it.packageName?.toString() == "com.android.settings" }
+            report.putString("entry_surface", "systempermission=$systemPermission,onboarding=$onboarding,mainloading=$loading,mainerror=$mainError,systemprompt=$systemPrompt")
+            val screenshot = uiAutomation.takeScreenshot()
+            if(screenshot != null) {
+                try {
+                    val destination = targetContext.filesDir.resolve("synthetic-import-ux-accounts-entry-failure.png")
+                    destination.outputStream().use { require(screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+                    report.putString("entry_screenshot", "synthetic-import-ux-accounts-entry-failure.png")
+                } finally { screenshot.recycle() }
+            } else report.putString("entry_screenshot", "unavailable")
+        }.onFailure { report.putString("entry_diagnostic_failure", it.javaClass.simpleName) }
     }
 
     private fun matchesEntryLabel(value: String?, label: String): Boolean = value == label ||
