@@ -155,6 +155,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var historyIssue by mutableStateOf<String?>(null)
     private var selectedExportKey: String? = null
     private var retainedFilesView = false
+    private var completedFilesDialogOpen by mutableStateOf(false)
     private var refreshHistory: () -> Unit = {}
     private var pendingExplicitRequest = false
     private var pendingRequestAllInformation = false
@@ -424,6 +425,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             saveReconnect = { check(MetaMonthlyExports.reconnect(applicationContext, accountId, guide)) },
             onAccepted = { pendingExplicitRequest = false; clearReceiptBindings(); refreshHistory() },
             onImported = {
+                completedFilesDialogOpen = MetaReadyPickup.hasBoundCollection(web)
                 activeReimport = null
                 selectedExportKey?.let { row ->
                     val key = if (guide == AccountExportGuide.LinkedIn) row else MetaReadyPickup.receiptKey(web)
@@ -542,6 +544,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 notice = MetaReadyPickup.fileGuidance(web) ?: "Continue the active export before scanning another list."
                 return
             }
+            if (completedFilesDialogOpen) {
+                notice = "Close Download your files on the provider page, then Scan again. Earlier imports are kept."
+                refreshHistory()
+                return
+            }
             notice = null
             activeReimport = null
             failedFingerprint = null
@@ -556,7 +563,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             refreshHistory()
         }
         fun ingestEntry(entry: ProviderExportEntry, kind: ProviderActionKind) {
-            if (!accountVerified || verifiedFingerprint != providerBrowserSessionFingerprint(guide) ||
+            if (!accountVerified || verifiedFingerprint != providerBrowserSessionFingerprint(guide) || completedFilesDialogOpen ||
                 rowActionPending || historyLoading || historyIssue != null || pendingExplicitRequest ||
                 run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) ||
                 exportList?.state in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) return
@@ -698,6 +705,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         val files = if (retainedFilesView && guide != AccountExportGuide.LinkedIn)
                                             decodeMetaArchiveParts(web.evaluateProviderPage(MetaArchiveParts.snapshotScript(policy, accountName)), guide, accountName) else null
                                         if (files == null) {
+                                            completedFilesDialogOpen = false
                                             if (guide != AccountExportGuide.LinkedIn && listing.entries.any { it.state == ProviderExportState.Processing })
                                                 clearReceiptBindings()
                                             receiptBindings = retainProviderReceiptBindings(receiptBindings, receiptBindingDocuments,
@@ -819,7 +827,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         val context = ProviderActionContext(accountState, prompt, busy, pinned,
                             if (pageLoad == PageLoad.Ready) exportList?.state ?: ProviderExportState.Unknown else ProviderExportState.Unknown,
                             localHistoryIssue = historyIssue, manualFileGuidance = manualGuidance,
-                            requiresFreshBrowser = MetaReadyPickup.isInvalidated(web), operationBlocker = operationBlocker)
+                            requiresFreshBrowser = MetaReadyPickup.isInvalidated(web), operationBlocker = operationBlocker,
+                            completedFilesDialogOpen = completedFilesDialogOpen)
                         val shownListing = exportList.takeIf { accountState == ProviderActionAccount.Verified }
                         // Keep this composition alive: IME visibility changes only its measured/drawn space.
                         val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
@@ -882,7 +891,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             TextButton(modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("provider-export-confirm-request"), onClick = {
                                 if (!confirmingOption) return@TextButton
                                 confirmingOption = false
-                                if (!rowActionPending && !pendingExplicitRequest && !historyLoading && historyIssue == null &&
+                                if (!rowActionPending && !pendingExplicitRequest && !historyLoading && historyIssue == null && !completedFilesDialogOpen &&
                                     run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) && exportList?.requestAllowed == true &&
                                     accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) && !run.uncertainHandoff && !MetaReadyPickup.hasBoundPickup(web)) {
                                     activeReimport = null
@@ -910,6 +919,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
     }
 
     private fun clearReceiptBindings() {
+        completedFilesDialogOpen = false
         receiptBindings = emptyMap()
         receiptBindingDocuments = emptyMap()
     }
