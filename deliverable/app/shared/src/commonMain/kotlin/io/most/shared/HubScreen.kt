@@ -347,7 +347,7 @@ fun HubScreen(
     LaunchedEffect(session.focusRequests) {
         if (session.focusRequests == 0) return@LaunchedEffect
         search.animateTo(scope, true)
-        if (!calendar) snapshotFlow { search.fraction * search.extent }.first { it >= 1f }
+        if (!calendar) snapshotFlow { search.fraction == 1f && search.extent > 0f }.first { it }
         withFrameNanos { }
         if (session.searching && focus.requestFocus()) keyboard?.show()
     }
