@@ -89,11 +89,21 @@ fun railSnap(position: Float, velocityPx: Float, flickPx: Float, icons: Float, l
     }
 }
 
+/** Positive release velocity reveals search. At exactly halfway, a slow release hides it. */
+internal fun shouldShowSearch(fraction: Float, velocityPx: Float, flickPx: Float): Boolean = when {
+    velocityPx > flickPx -> true
+    velocityPx < -flickPx -> false
+    else -> fraction > SnapFraction
+}
+
 /**
  * A panel that follows the finger between hidden (0) and shown (1) and springs to one of the two on
  * release (views.md "Channel rail", "Search and filters"). The search area and the rail each have one.
  */
-class SnapReveal(initiallyOpen: Boolean = false) {
+class SnapReveal(
+    initiallyOpen: Boolean = false,
+    private val stiffness: Float = Spring.StiffnessMediumLow,
+) {
     /** 0 hidden … 1 shown, following the finger or the settling spring. */
     var fraction by mutableFloatStateOf(if (initiallyOpen) 1f else 0f)
         private set
@@ -131,19 +141,29 @@ class SnapReveal(initiallyOpen: Boolean = false) {
         animateTo(scope, target, velocityPx)
     }
 
-    fun animateTo(scope: CoroutineScope, show: Boolean, velocityPx: Float = 0f) {
+    fun animateTo(
+        scope: CoroutineScope,
+        show: Boolean,
+        velocityPx: Float = 0f,
+        onFinished: () -> Unit = {},
+    ) {
         hasUnreleasedDrag = false
         job?.cancel(); job = null
         val changed = open != show
         open = show
         if (changed) onSettle?.invoke(show)
         val target = if (show) 1f else 0f
-        if (fraction == target) return
+        if (fraction == target) {
+            onFinished()
+            return
+        }
         val v = if (extent > 0f) velocityPx / extent else 0f
         job = scope.launch {
-            animate(fraction, target, v, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) { value, _ ->
+            animate(fraction, target, v, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = stiffness)) { value, _ ->
                 fraction = value.coerceIn(0f, 1f)
             }
+            fraction = target
+            onFinished()
         }
     }
 
@@ -165,7 +185,7 @@ class SnapReveal(initiallyOpen: Boolean = false) {
  */
 class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     val rail = SnapReveal()
-    val search = SnapReveal()
+    val search = SnapReveal(stiffness = Spring.StiffnessMedium)
     var filter by mutableStateOf(HubFilter())
     /** Search mode, the query and the type chip (views.md "Search and filters"). */
     val searchSession = SearchSession()
@@ -659,14 +679,19 @@ internal fun PullDownReveal(
     LaunchedEffect(state, pinned) { if (pinned) state.snapTo(true) }
     fun release(velocity: Float): Boolean {
         if (!state.hasUnreleasedDrag) return false
-        if (isPinned || !state.needsSettle) {
-            state.snapTo(isPinned || state.open)
+        if (isPinned) {
+            state.snapTo(true)
             return false
         }
-        val wasOpen = state.open
-        state.settle(scope, velocity, flickPx)
-        if (!state.open) hidden() else if (!wasOpen) shown()
-        return true
+        val show = shouldShowSearch(state.fraction, velocity, flickPx)
+        val moves = state.fraction != (if (show) 1f else 0f)
+        if (!show) hidden()
+        // Use release velocity for the decision; start the spring at rest so a slow
+        // release against the target changes direction immediately.
+        state.animateTo(scope, show) {
+            if (show && !isPinned) shown()
+        }
+        return moves
     }
 
     val releaseAfterIdle by rememberUpdatedState { release(0f) }
@@ -677,7 +702,7 @@ internal fun PullDownReveal(
             state.fraction.takeIf { state.hasUnreleasedDrag && !pointerDown && !isPinned }
         }.collectLatest { partial ->
             if (partial != null) {
-                delay(130L)
+                delay(80L)
                 releaseAfterIdle()
             }
         }
@@ -708,7 +733,7 @@ internal fun PullDownReveal(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                return if (release(available.y)) available else Velocity.Zero
+                return if (release(available.y)) Velocity(0f, available.y) else Velocity.Zero
             }
         }
     }

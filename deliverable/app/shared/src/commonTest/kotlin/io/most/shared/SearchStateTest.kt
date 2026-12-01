@@ -68,6 +68,21 @@ class SearchStateTest {
     }
 
     @Test
+    fun searchRevealNeedsMoreThanHalfOnSlowRelease() {
+        assertFalse(shouldShowSearch(0.49f, 0f, 400f))
+        assertFalse(shouldShowSearch(0.5f, 400f, 400f))
+        assertTrue(shouldShowSearch(0.51f, 0f, 400f))
+    }
+
+    @Test
+    fun searchRevealFastFlickOverridesPosition() {
+        assertTrue(shouldShowSearch(0.1f, 401f, 400f))
+        assertFalse(shouldShowSearch(0.9f, -401f, 400f))
+        assertFalse(shouldShowSearch(1f, -401f, 400f))
+        assertTrue(shouldShowSearch(0.9f, -400f, 400f))
+    }
+
+    @Test
     fun fullyRevealedSearchStillSettlesAfterTheDrag() {
         val reveal = SnapReveal()
         reveal.extent = 100f
