@@ -9,9 +9,6 @@ func TestInstagramStoryViewerUsesExactReceivingAccount(t *testing.T) {
 	f := newFixture(t)
 	person := f.person("Alice", "engaged", "instagram/4101")
 	f.on()
-	if err := f.g.SetSourceOn(f.ctx, SourceInstagramStories, true); err != nil {
-		t.Fatal(err)
-	}
 	const account = "instagram:3001"
 	story := InstagramStory{Author: "4101", Identity: "4101", Reel: "4101", Media: "5101", Story: Story{
 		Key: "ig:instagram:3001:4101:4101:5101", Network: "instagram", Kind: "image",
@@ -72,5 +69,33 @@ func TestInstagramRefreshWaitAndStop(t *testing.T) {
 	}
 	if f.g.InstagramReadAllowed(f.ctx, account) {
 		t.Fatal("lazy load ignored provider backoff")
+	}
+}
+
+func TestStorySourceDefaultsPreserveExplicitOff(t *testing.T) {
+	f := newFixture(t)
+	for _, id := range []string{SourceStatus, SourceTGStories, SourceSignalStories, SourceInstagramStories} {
+		if !f.g.SourceOn(f.ctx, id) {
+			t.Errorf("unset source %s should default on", id)
+		}
+		if err := f.g.SetSourceOn(f.ctx, id, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.g.Close()
+	reopened, err := New(f.dir, f.st.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	db, err := reopened.conn(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{SourceStatus, SourceTGStories, SourceSignalStories, SourceInstagramStories} {
+		value, err := metaGet(f.ctx, db, "source/"+id)
+		if err != nil || value != "off" || reopened.SourceOn(f.ctx, id) {
+			t.Errorf("source %s did not persist an explicit off: %q, %v", id, value, err)
+		}
 	}
 }

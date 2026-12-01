@@ -248,6 +248,7 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
   INSERT INTO most_item(id,account_id,conversation_id,kind,native_id,ts,summary,payload,send_status,blob_ref,sender_identity_id)
     VALUES(6,'a',5,'message','settled-message',10,'Hello','{"private":"synthetic-secret"}','sent',?,2),
           (7,'a',5,'message','queued-message',11,'Never export this','{}','queued','',NULL);
+  INSERT INTO most_item_identity(item_id,identity_id,role) VALUES(6,2,'from');
   INSERT INTO most_gphotos_photo(id,photo_key,title,taken_ts,local_uri,updated_ts)
     VALUES(8,'photo-key','Example',10,'content://private-device/grant',10);
   INSERT INTO most_blast_group(id,name,created_ts) VALUES(9,'Book Club',10);
@@ -321,12 +322,13 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 		expect := UnifiedInputReceipt{Digest: review.Digest, Bytes: review.Bytes, Encrypted: review.Manifest.Encrypted}
 		err = WithCurrentArchive(ctx, reviewParent, review.StageToken, expect,
 			UnifiedSelection{Categories: []string{"contacts", "history", "graph"}}, func(preview CurrentArchivePreview, archive store.CurrentArchiveImport) error {
-				want := map[string]int64{"account_records": 2, "directory_links": 1, "conversation_memberships": 1,
+				want := map[string]int64{"account_records": 2, "directory_links": 1,
 					"photos": 2, "preferences": 2, "blasts": 2}
 				if !reflect.DeepEqual(preview.Unsupported, want) {
 					t.Fatalf("archive-only coverage = %v, want %v", preview.Unsupported, want)
 				}
-				if preview.Contacts != 2 || preview.Conversations != 1 || preview.Items != 1 || preview.Attachments != 1 {
+				if preview.Contacts != 2 || preview.Conversations != 1 || preview.Items != 1 || preview.Attachments != 1 ||
+					preview.Members != 1 || preview.Participants != 1 {
 					t.Fatalf("importable coverage = %+v", preview)
 				}
 				return nil
@@ -505,7 +507,7 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	}
 	err = WithCurrentArchive(ctx, reviewDir, review.StageToken, inputReceipt(next.Bytes(), true),
 		UnifiedSelection{Categories: []string{"contacts", "history", "graph"}}, func(preview CurrentArchivePreview, archive store.CurrentArchiveImport) error {
-			if preview.Unsupported["carried_contacts"] != 2 || preview.Unsupported["carried_history"] != 3 || preview.Items != 0 {
+			if preview.Unsupported["carried_contacts"] != 2 || preview.Unsupported["carried_history"] != 4 || preview.Items != 0 {
 				t.Fatalf("prior restore coverage was mislabeled: %+v", preview)
 			}
 			if preview.GraphRows == 0 {
@@ -538,7 +540,7 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if selectedAgain.MaterializedRows != 0 || selectedAgain.RecoveryOnlyRows != 3 {
+	if selectedAgain.MaterializedRows != 0 || selectedAgain.RecoveryOnlyRows != 4 {
 		t.Fatalf("carried-only history activated live rows: %+v", selectedAgain)
 	}
 	if err = ActivateUnified(secondTarget, selectedAgain.Token); err != nil {

@@ -1083,7 +1083,13 @@ internal fun HubThreadRowContent(
                     Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(end = 4.dp).size(14.dp))
                 }
-                FriendlyTime(thread.lastActivityTs, style = MaterialTheme.typography.labelSmall)
+                val event = thread.previewEvent?.takeIf { thread.draft.isBlank() }
+                if (event == null) {
+                    FriendlyTime(thread.lastActivityTs, style = MaterialTheme.typography.labelSmall)
+                } else {
+                    Text(calendarInboxTimeLabel(event, localZoneId(), MinuteClock.now),
+                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
             }
             if (market != null) MarketplaceLabel(market.party)
             HubMomentLine(thread)

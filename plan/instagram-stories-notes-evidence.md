@@ -65,7 +65,7 @@ The [pinned Notes transport](https://github.com/subzeroid/instagrapi/blob/bef710
 documents the inbox tray query. Mux accepts only a successful Notes payload
 from its existing session.
 
-The Graph source starts off and exposes a manual refresh when enabled.
+The Graph source defaults to on and exposes a manual refresh when enabled.
 Periodic reads obey the poll policy and use a schedule persisted in the Graph
 database. Lazy photo and video loading downloads one bounded object to the
 local blob store without sending credentials to the media host. A 429
