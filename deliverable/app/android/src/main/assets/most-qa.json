@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-graph-circles-and-chat-dividers",
+  "buildId": "android-20261201-instagram-guide-and-stream",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -691,6 +691,16 @@
       "id": "hub-today-divider-hidden",
       "description": "Today’s chats appear without a day heading",
       "destination": "inbox"
+    },
+    {
+      "id": "instagram-archive-compact-guide",
+      "description": "Instagram’s setup guide shows the next step in the import",
+      "destination": "accounts"
+    },
+    {
+      "id": "instagram-unknown-length-archive",
+      "description": "Instagram can read supported export ZIP files with no declared size",
+      "destination": "accounts"
     }
   ]
 }
