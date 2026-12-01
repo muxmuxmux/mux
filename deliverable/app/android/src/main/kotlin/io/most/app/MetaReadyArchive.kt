@@ -158,8 +158,9 @@ internal object MetaReadyPickup {
         val entry = selection.entry
         val destination = runCatching { URI(url) }.getOrNull() ?: return false
         if (url.length > 16_384 || !isInstagramArchiveDelivery(destination) || entry.web !== web ||
-            entry.guide != AccountExportGuide.Instagram || entry.awaitingConfirmation ||
-            !currentSelection(entry, selection)) return false
+            entry.guide != AccountExportGuide.Instagram || !currentSelection(entry, selection)) return false
+        // A file tap can establish the returned modal before await's next probe. Keep the
+        // signal queued until await has checked the challenge, profile and same manifest.
         if (!queueVisibleDownload(web, entry.download, ArchiveDownloadSignal(url, agent, instagramDelivery = true)))
             return false
         entry.navigationWake.trySend(Unit)
