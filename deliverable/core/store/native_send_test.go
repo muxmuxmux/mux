@@ -54,6 +54,9 @@ func TestNativeSendUpgradeAndInterruptedRetry(t *testing.T) {
 	if ok, err := s.InsertHistoricalItem(sendCtx, item); err != nil || !ok {
 		t.Fatalf("insert with snapshot: %v, %v", ok, err)
 	}
+	if _, err = db.ExecContext(ctx, upgrades[52]); err != nil {
+		t.Fatalf("repeat v53 migration SQL: %v", err)
+	}
 	var wait sync.WaitGroup
 	claimed := make(chan bool, 8)
 	for range cap(claimed) {
