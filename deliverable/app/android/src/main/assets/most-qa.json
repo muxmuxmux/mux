@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-hub-and-archive",
+  "buildId": "android-20261201-hub-archive-and-email-icons",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -671,6 +671,11 @@
       "id": "instagram-complete-archive-response",
       "description": "Instagram can import supported archive files delivered in one response",
       "destination": "accounts"
+    },
+    {
+      "id": "email-sender-website-icon-fallback",
+      "description": "Email sender icons keep an existing picture or use a website fallback after a blocked lookup",
+      "destination": "inbox"
     }
   ]
 }
