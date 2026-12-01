@@ -366,6 +366,14 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
                             val unit = if (src.id == "geocode") "saved address lookups" else "stored Graph observations"
                             Text("$count $unit", style = MaterialTheme.typography.bodySmall)
                         }
+                        if (src.id == "ig.stories" && src.enabled && s.state == "on") {
+                            TextButton(onClick = {
+                                run {
+                                    api.client.request<Unit>("graph.instagram_stories.refresh")
+                                    null
+                                }
+                            }) { Text("Refresh Instagram stories and Notes") }
+                        }
                         if (src.id == "github.people") Text("Learned data is in the main database.",
                             style = MaterialTheme.typography.bodySmall)
                         if (src.stored && src.id != "nearby") TextButton(onClick = { forgetSource = src }) { Text("Forget what was learned from it") }

@@ -696,6 +696,10 @@ app and no workspace admin.
 
 ## Instagram (P1)
 
+The optional [Instagram stories and Notes](graph.md#instagram-stories-and-notes)
+source reads the linked account's active Stories and available inbox Notes for
+the person viewer.
+
 Instagram DMs run through `igconnector` (`go.mau.fi/mautrix-meta/pkg/igconnector`), the connector
 that mautrix-meta builds as `mautrix-instagram`, added at the user's request. Since v26.07 the
 module's Messenger connector is Messenger-only and Instagram is this separate connector on the

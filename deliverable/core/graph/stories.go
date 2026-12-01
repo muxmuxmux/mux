@@ -303,6 +303,17 @@ func (g *Graph) PersonStoriesInAccounts(ctx context.Context, personID int64, acc
 			out = append(out, s)
 		}
 	}
+	if err := g.instagramStories(ctx, accounts, func(_, anchor string, story InstagramStory) {
+		for _, a := range p.anchors {
+			if a == anchor {
+				story.PersonID = personID
+				out = append(out, story.Story)
+				break
+			}
+		}
+	}); err != nil {
+		return nil, err
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].TS == out[j].TS {
 			return out[i].Key < out[j].Key
@@ -314,7 +325,7 @@ func (g *Graph) PersonStoriesInAccounts(ctx context.Context, personID int64, acc
 		return nil, err
 	}
 	for i := range out {
-		out[i].Viewed = seen[out[i].Key]
+		out[i].Viewed = out[i].Viewed || seen[out[i].Key]
 		out[i].ReceiptRequested = seen[storyReceiptKeyPrefix+out[i].Key]
 	}
 	return out, nil
@@ -345,11 +356,15 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 			return nil, err
 		}
 	}
-	if len(storiesByPerson) == 0 && len(telegram) == 0 {
-		return out, nil
-	}
-	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram"})
+	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "instagram"})
 	if err != nil {
+		return nil, err
+	}
+	if err = g.instagramStories(ctx, accounts, func(_, anchor string, story InstagramStory) {
+		if p := ps.byAnchor[anchor]; p != nil {
+			storiesByPerson[p.ID] = append(storiesByPerson[p.ID], story.Story)
+		}
+	}); err != nil {
 		return nil, err
 	}
 	for _, s := range telegram {
@@ -375,7 +390,7 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		var preview Story
 		for _, s := range stories {
 			networks[s.Network] = true
-			if !seen[s.Key] && s.TS > row.UnseenTS {
+			if !s.Viewed && !seen[s.Key] && s.TS > row.UnseenTS {
 				row.UnseenTS = s.TS
 			}
 			if s.TS > preview.TS || s.TS == preview.TS && s.Key > preview.Key {

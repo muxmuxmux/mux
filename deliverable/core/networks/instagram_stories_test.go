@@ -39,3 +39,30 @@ func TestParseInstagramStoryTray(t *testing.T) {
 		})
 	}
 }
+
+func TestParseInstagramNotes(t *testing.T) {
+	const body = `{"data":{"xdt_get_inbox_tray_items":{"inbox_tray_items":[{"inbox_tray_item_id":"6101","note_dict":{"text":"Hello from Alice","author_id":"4101","audience":1,"1lcreated_at":1800000000}},{"inbox_tray_item_id":"6102"}]}}}`
+	notes, err := parseInstagramNotes([]byte(body))
+	if err != nil || len(notes) != 1 || notes[0].Author != "4101" || notes[0].ID != "6101" ||
+		notes[0].Audience == nil || *notes[0].Audience != 1 || notes[0].Expires != 1800086400 {
+		t.Fatalf("unexpected notes result %#v, %v", notes, err)
+	}
+	if _, err := parseInstagramNotes([]byte(`{"errors":[{"message":"Unsupported request"}],"data":{}}`)); !errors.Is(err, ErrInstagramStoryResponse) {
+		t.Fatalf("unexpected GraphQL failure %v", err)
+	}
+	if _, err := parseInstagramNotes([]byte(`{"status":"fail","message":"checkpoint_required"}`)); !errors.Is(err, ErrInstagramStorySession) {
+		t.Fatalf("unexpected checkpoint result %v", err)
+	}
+}
+
+func TestParseInstagramStoryReel(t *testing.T) {
+	const fixture = `{"status":"ok","reels":{"4101":{"user":{"pk":4101},"seen":1800000000,"items":[{"pk":"5101","taken_at":1800000000,"expiring_at":1800086400,"media_type":1,"image_versions2":{"candidates":[{"url":"https://image.cdninstagram.com/alice.jpg"}]}}]}}}`
+	reel, err := parseInstagramStoryReel("4101", http.StatusOK, []byte(fixture))
+	if err != nil || reel.ID != "4101" || len(reel.Items) != 1 ||
+		reel.Items[0].Pk.String() != "5101" || len(reel.Items[0].ImageVersions2.Candidates) != 1 {
+		t.Fatalf("unexpected reel result %#v, %v", reel, err)
+	}
+	if _, err := parseInstagramStoryReel("4102", http.StatusOK, []byte(fixture)); !errors.Is(err, ErrInstagramStoryResponse) {
+		t.Fatalf("unexpected unrelated reel result %v", err)
+	}
+}

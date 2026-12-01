@@ -631,6 +631,9 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		return nil, ok, err
 
+	case "graph.instagram_stories.refresh":
+		return nil, ok, c.refreshInstagramStories(ctx, true)
+
 	case "graph.story.load":
 		p, err := parse[struct {
 			PersonID  int64  `json:"person_id"`
@@ -643,6 +646,9 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
 		if err != nil {
 			return nil, ok, err
+		}
+		if strings.HasPrefix(p.Key, "ig:") {
+			return nil, ok, c.loadInstagramStory(ctx, p.PersonID, p.Key, accounts)
 		}
 		return nil, ok, c.loadTelegramStory(ctx, p.PersonID, p.Key, accounts)
 
@@ -938,6 +944,7 @@ func (c *Core) fireGraph() {
 	c.announceBirthdays()
 	c.fetchGraphFeeds()
 	c.pollGraphTelegram()
+	c.pollGraphInstagram()
 	// The scanning sources read the next batch of stored items (graph.md "Facts from text"); one
 	// pass at a time, off the timer's goroutine.
 	if c.graph.State() == graph.StateOn && c.graphScanning.CompareAndSwap(false, true) {

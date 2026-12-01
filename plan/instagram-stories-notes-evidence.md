@@ -50,3 +50,27 @@ evidence that the Notes request accepts the bridge's web cookies.
 Its [seen implementation](https://github.com/subzeroid/instagrapi/blob/bef710f30c23812c964c0f6786660881f00670b7/instagrapi/mixins/media.py#L1522)
 uses a mobile request profile. Keep provider receipts disabled until the web
 request can be verified.
+
+
+## Integrated reader
+
+The request contracts come from maintained open-source clients and have yet to
+be verified live with the linked mux login. The tray uses the web REST read
+described above. [Instagrapi's pinned tray implementation](https://github.com/subzeroid/instagrapi/blob/bef710f30c23812c964c0f6786660881f00670b7/instagrapi/mixins/auth.py#L393)
+also documents the same route with a mobile profile.
+[Instaloader's pinned story structures](https://github.com/instaloader/instaloader/blob/1edcfb49130506d222d53ea283ae94334f99252c/instaloader/structures.py#L1988)
+document the single reel GET and its response map. Mux uses its existing web
+cookies with the same Instagram host family and makes one bounded request.
+The [pinned Notes transport](https://github.com/subzeroid/instagrapi/blob/bef710f30c23812c964c0f6786660881f00670b7/instagrapi/mixins/graphql.py#L440)
+documents the inbox tray query. Mux accepts only a successful Notes payload
+from its existing session.
+
+The Graph source starts off and exposes a manual refresh when enabled.
+Periodic reads obey the poll policy and use a schedule persisted in the Graph
+database. Lazy photo and video loading downloads one bounded object to the
+local blob store without sending credentials to the media host. A 429
+defers all Instagram story reads for at least a day and honors a longer
+Retry-After. Challenge and checkpoint responses stop reads for that login.
+Provider seen writes are disabled. Preserve the provider's Story seen
+watermark and use local view markers for playback. No dependency or schema
+change is needed.

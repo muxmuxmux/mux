@@ -1,0 +1,18 @@
+//go:build no_instagram
+
+package api
+
+import (
+	"context"
+	"errors"
+)
+
+var errInstagramStoriesUnavailable = errors.New("Instagram Stories is unavailable")
+
+func (c *Core) pollGraphInstagram() {}
+func (c *Core) refreshInstagramStories(context.Context, bool) error {
+	return errInstagramStoriesUnavailable
+}
+func (c *Core) loadInstagramStory(context.Context, int64, string, map[string]bool) error {
+	return errInstagramStoriesUnavailable
+}
