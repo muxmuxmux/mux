@@ -305,6 +305,9 @@ fun HubScreen(
     val storyPeople = LocalGraph.current?.storyPeople.orEmpty()
     val unfilteredStrip = channel == null && filter == HubFilter()
     val stripStories = storyStripPeople(storyPeople, MinuteClock.now, unfilteredStrip, session.searching, selection.active)
+    val stripSteam = rememberSteamPlaying(api, profileId,
+        chrome.loaded && unfilteredStrip && !session.searching && !selection.active &&
+            profiles?.loaded != false && accounts.any { it.network == "steam" })
     val showNearby = chrome.loaded && unfilteredStrip && !session.searching && !selection.active &&
         profiles?.loaded != false && accounts.any { it.network in nearbyEndpointNetworks }
     val stripNearby = rememberNearbyEndpoints(api, profileId, showNearby)
@@ -760,12 +763,14 @@ fun HubScreen(
                     }
                     val now = MinuteClock.now
                     LazyColumn(pullable, state = listState) {
-                        if (pins.isNotEmpty() || stripStories.isNotEmpty() || stripNearby.isNotEmpty()) item(key = "pin-strip") {
+                        if (pins.isNotEmpty() || stripStories.isNotEmpty() || stripNearby.isNotEmpty() || stripSteam.isNotEmpty()) item(key = "pin-strip") {
                             PinStrip(pins, api,
                                 onOpen = ::openRow,
                                 stories = stripStories,
                                 onOpenStory = { entry, key -> storyViewer = entry to key },
                                 endpoints = stripNearby,
+                                steamPlaying = stripSteam,
+                                onOpenSteamContact = onOpenProfile,
                                 onOpenEndpoint = ::openNearby,
                                 selecting = selection.active,
                                 isSelected = { it.id in selection },

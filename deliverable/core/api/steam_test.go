@@ -326,9 +326,26 @@ func TestSteamFirstMessageTargetUsesExactAccountAndProfile(t *testing.T) {
 	if !target(left, "").OK || target(right, "").OK || target(left, work.ID).OK {
 		t.Fatal("resolve ignored the account's roster or active profile")
 	}
+	readPlaying := func(profileID string) []steamPlayingContact {
+		t.Helper()
+		var playing []steamPlayingContact
+		if err := json.Unmarshal(call(t, c, "steam.playing", map[string]any{"profile_id": profileID}), &playing); err != nil {
+			t.Fatal(err)
+		}
+		return playing
+	}
+	if playing := readPlaying(work.ID); len(playing) != 0 {
+		t.Fatalf("activity leaked from another profile: %+v", playing)
+	}
 	roster(right, friend)
 	if !target(right, work.ID).OK {
 		t.Fatal("confirmed friend unavailable on the selected account")
+	}
+	for _, profileID := range []string{"", work.ID} {
+		if playing := readPlaying(profileID); len(playing) != 1 || playing[0].PersonID != person ||
+			playing[0].Name != "Alice" || playing[0].Game != "Fixture Game" {
+			t.Fatalf("incorrect strip activity: %+v", playing)
+		}
 	}
 	readOption := func() *NewChatOption {
 		t.Helper()
@@ -353,6 +370,15 @@ func TestSteamFirstMessageTargetUsesExactAccountAndProfile(t *testing.T) {
 	if option := readOption(); option.SteamInGame || option.SteamGame != "" || option.SteamRichPresence != "" {
 		t.Fatalf("stopped game stayed visible: %+v", option)
 	}
+	if playing := readPlaying(work.ID); len(playing) != 0 {
+		t.Fatalf("stopped game stayed in the strip: %+v", playing)
+	}
+	roster(right, friend)
+	call(t, c, "steam.state", map[string]any{"id": right, "state": "TRANSIENT_DISCONNECT"})
+	if playing := readPlaying(work.ID); len(playing) != 0 {
+		t.Fatalf("disconnected game stayed in the strip: %+v", playing)
+	}
+	call(t, c, "steam.state", map[string]any{"id": right, "state": "CONNECTED"})
 	lastOnline := c.now().UnixMilli() - 60_000
 	roster(right, steamRosterFriend{ID: peer, Name: "Alice", Status: "Offline", LastOnline: lastOnline,
 		InGame: true, Game: "Stale game", RichPresence: "Stale presence"})
