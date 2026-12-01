@@ -3,15 +3,17 @@
 package networks
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
 )
 
 func TestParseInstagramStoryTray(t *testing.T) {
-	const fixture = `{"status":"ok","tray":[{"id":"4101","seen":1800000000,"expiring_at":1800086400,"items":[{"expiring_at":1800086400}]}]}`
-	tray, err := parseInstagramStoryTray(http.StatusOK, []byte(fixture))
-	if err != nil || len(tray) != 1 || tray[0].ID != "4101" || tray[0].Seen != 1800000000 ||
+	const fixture = `{"status":"ok","tray":[{"id":"4101","user":{"pk":"4101"},"seen":1800000000,"expiring_at":1800086400,"items":[{"expiring_at":1800086400}]}]}`
+	result, err := parseInstagramStoryTray(http.StatusOK, []byte(fixture))
+	tray := result.Reels
+	if err != nil || len(tray) != 1 || tray[0].ID != json.Number("4101") || tray[0].Seen != 1800000000 ||
 		len(tray[0].Items) != 1 || tray[0].Items[0].ExpiringAt != 1800086400 {
 		t.Fatalf("unexpected tray result: %#v, %v", tray, err)
 	}
@@ -47,7 +49,8 @@ func TestParseInstagramNotes(t *testing.T) {
 		notes[0].Audience == nil || *notes[0].Audience != 1 || notes[0].Expires != 1800086400 {
 		t.Fatalf("unexpected notes result %#v, %v", notes, err)
 	}
-	if _, err := parseInstagramNotes([]byte(`{"errors":[{"message":"Unsupported request"}],"data":{}}`)); !errors.Is(err, ErrInstagramStoryResponse) {
+	if _, err := parseInstagramNotes([]byte(`{"errors"
+	"encoding/json":[{"message":"Unsupported request"}],"data":{}}`)); !errors.Is(err, ErrInstagramStoryResponse) {
 		t.Fatalf("unexpected GraphQL failure %v", err)
 	}
 	if _, err := parseInstagramNotes([]byte(`{"status":"fail","message":"checkpoint_required"}`)); !errors.Is(err, ErrInstagramStorySession) {
@@ -64,5 +67,38 @@ func TestParseInstagramStoryReel(t *testing.T) {
 	}
 	if _, err := parseInstagramStoryReel("4102", http.StatusOK, []byte(fixture)); !errors.Is(err, ErrInstagramStoryResponse) {
 		t.Fatalf("unexpected unrelated reel result %v", err)
+	}
+}
+
+func TestInstagramTrayDecodesOnlyDiscoveryFields(t *testing.T) {
+	const fixture = `{"tray":[
+	  {"id":4101,"seen_at":1800000000.5,"expiring_at":"1800086400","latest_reel_media":"1800000000",
+	   "user":{"pk":4101,"id":4101,"fbid_v2":5101,"username":"alice","friendship_status":"ignored"},
+	   "items":[{"pk":"6101","taken_at":"1800000000","image_versions2":[1]},null]},
+	  {"id":{"invalid":true},"user":{"pk":4102},"items":[{}]},
+	  {"user":{"id":4103},"latest_reel_media":1800000000,"expiring_at":1800086400}
+	]}`
+	tray, err := parseInstagramStoryTray(http.StatusOK, []byte(fixture))
+	if err != nil || tray.Returned != 3 || tray.Items != 4 || tray.Malformed != 1 || len(tray.Reels) != 2 {
+		t.Fatalf("unexpected tray %+v: %v", tray, err)
+	}
+	reel := tray.Reels[0]
+	if reel.User.FbidV2 != "5101" || reel.Seen != 1800000000 || reel.Items[0].Pk.String() != "6101" || reel.Items[1] != nil ||
+		tray.Reels[1].ID != json.Number("4103") {
+		t.Fatalf("unexpected discovery projection: %+v", tray.Reels)
+	}
+}
+
+func TestInstagramTrayUnknownResponseHasSafeReason(t *testing.T) {
+	for body, want := range map[string]string{
+		"<html>":                      "invalid_json",
+		`{"status":"ok"}`:             "missing_tray",
+		`{"tray":{}}`:                 "invalid_tray",
+		`{"status":"fail","tray":[]}`: "provider_status",
+	} {
+		got, err := parseInstagramStoryTray(http.StatusOK, []byte(body))
+		if !errors.Is(err, ErrInstagramStoryResponse) || got.ParseReason != want {
+			t.Fatalf("reason %q, want %q, err %v", got.ParseReason, want, err)
+		}
 	}
 }
