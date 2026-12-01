@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-search-gallery-nearby-and-send-outcomes",
+  "buildId": "android-20261201-instagram-stories-and-typing-privacy",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -846,6 +846,16 @@
       "id": "calendar-reminder-visibility-and-bulk-enable",
       "description": "Calendar shows calendars with reminders off and offers Turn on for all",
       "destination": "calendar"
+    },
+    {
+      "id": "instagram-tray-only-story-authors",
+      "description": "Instagram stories appear even for authors found only in the stories tray",
+      "destination": "graph"
+    },
+    {
+      "id": "typing-privacy-reenable",
+      "description": "Re-enabling typing indicators waits for a new edit before sending an indicator",
+      "destination": "inbox"
     }
   ]
 }
