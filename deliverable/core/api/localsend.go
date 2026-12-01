@@ -11,6 +11,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"mime"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -30,7 +31,7 @@ import (
 )
 
 // LocalSend, opt-in file sharing with devices on the same Wi-Fi (localsend.md). The core runs the
-// whole protocol; the platform only holds Android's multicast lock while it runs. Nothing listens
+// whole protocol; Android supplies the current Wi-Fi link and holds its multicast lock. Nothing listens
 // until the user turns LocalSend on, nothing is received without the user's Accept, and nothing is
 // sent but what the user sent from a device's thread or the share sheet.
 
@@ -76,6 +77,7 @@ type LocalSendStatus struct {
 	AccountID   string `json:"account_id,omitempty"`
 	Port        int    `json:"port,omitempty"`
 	Nearby      int    `json:"nearby"`
+	Scanning    bool   `json:"scanning"`
 	Running     bool   `json:"running"`
 }
 
@@ -282,7 +284,7 @@ func (c *Core) localsendRunLocked() error {
 	inbox := l.inbox
 	model, kind := localsendDeviceType()
 	opt := localsend.Options{Identity: id, Alias: l.cfg.Alias, DeviceModel: model, DeviceType: kind,
-		Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: c.log.With().Str("network", localsend.Network).Logger()}
+		ManagedLink: runtime.GOOS == "android", Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: c.log.With().Str("network", localsend.Network).Logger()}
 	opt.RequireCertificate = func(ctx context.Context, peer string) (bool, error) {
 		alias, err := c.Store.LocalSendTrust(ctx, fp, peer)
 		return alias != "", err
@@ -348,7 +350,8 @@ func (c *Core) localsendStatus() *LocalSendStatus {
 	}
 	if l.peer != nil {
 		st.Port = l.peer.Port()
-		st.Nearby = len(l.peer.Devices())
+		discovery := l.peer.DiscoveryStatus()
+		st.Nearby, st.Scanning = discovery.Nearby, discovery.Scanning
 	}
 	return st
 }
@@ -909,6 +912,40 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 			}
 		}
 		return map[string]any{"devices": out}, ok, nil
+	case "localsend.discovery":
+		peer, _ := c.localsendPeer()
+		if peer == nil {
+			return localsend.DiscoveryStatus{}, ok, nil
+		}
+		return peer.DiscoveryStatus(), ok, nil
+	case "localsend.link":
+		link, err := parse[struct {
+			Interface string `json:"interface"`
+			Index     int    `json:"index"`
+			Network   uint64 `json:"network"`
+			IPv4      string `json:"ipv4"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		target := localsend.DiscoveryLink{}
+		if link.IPv4 != "" {
+			prefix, err := netip.ParsePrefix(link.IPv4)
+			if err != nil || !prefix.Addr().Is4() ||
+				(!prefix.Addr().IsGlobalUnicast() && !prefix.Addr().IsLinkLocalUnicast()) || link.Index < 0 || link.Interface == "" {
+				return nil, ok, errors.New("invalid LocalSend Wi-Fi link")
+			}
+			target = localsend.DiscoveryLink{Interface: link.Interface, Index: link.Index, Network: link.Network, IPv4: prefix}
+		}
+		if peer, _ := c.localsendPeer(); peer != nil {
+			peer.SetDiscoveryLink(target)
+		}
+		return map[string]bool{"ok": true}, ok, nil
+	case "localsend.resume":
+		if peer, _ := c.localsendPeer(); peer != nil {
+			peer.Resume()
+		}
+		return map[string]bool{"ok": true}, ok, nil
 	case "localsend.refresh":
 		peer, _ := c.localsendPeer()
 		if peer == nil {

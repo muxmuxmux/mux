@@ -79,6 +79,8 @@ type Options struct {
 	ListenAddr string
 	// Multicast carries announcements; nil joins the UDP group.
 	Multicast Multicast
+	// ManagedLink waits for the Android Wi-Fi link before joining multicast or scanning.
+	ManagedLink bool
 	// ScanHosts lists the addresses the HTTP fallback tries; nil is the device's own subnets.
 	ScanHosts func() []string
 	// ScanPort is the port the HTTP fallback tries; 0 is 53317.
@@ -122,15 +124,22 @@ type Peer struct {
 	in      *inSession
 	pins    map[string]int // wrong PIN tries per sender address
 
-	ln       net.Listener
-	srv      *http.Server
-	mc       Multicast
-	port     int
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	scanning bool
-	stopped  bool
+	ln               net.Listener
+	srv              *http.Server
+	mc               Multicast
+	port             int
+	ctx              context.Context
+	cancel           context.CancelFunc
+	wg               sync.WaitGroup
+	scanning         bool
+	link             DiscoveryLink
+	scan             discoveryScan
+	announceSent     time.Time
+	announceReceived time.Time
+	lastConfirmed    time.Time
+	linkEpoch        uint64
+	scanSlots        chan struct{}
+	stopped          bool
 }
 
 // NewPeer prepares a peer; Start runs it.
@@ -159,7 +168,7 @@ func NewPeer(opt Options) (*Peer, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Peer{opt: opt, fingerprint: opt.Identity.Fingerprint(), cert: cert, log: opt.Log, alias: cleanAlias(opt.Alias),
-		devices: map[string]*Device{}, pins: map[string]int{}, ctx: ctx, cancel: cancel}, nil
+		devices: map[string]*Device{}, scanSlots: make(chan struct{}, 32), pins: map[string]int{}, ctx: ctx, cancel: cancel}, nil
 }
 
 // Fingerprint is this device's fingerprint.
@@ -194,7 +203,7 @@ func (p *Peer) Start() error {
 		return err
 	}
 	mc := p.opt.Multicast
-	if mc == nil {
+	if mc == nil && !p.opt.ManagedLink {
 		// Without a network that takes multicast (no Wi-Fi yet), LocalSend still serves; Refresh
 		// joins the group again later.
 		if mc, err = ListenUDP(MulticastGroup, DefaultPort); err != nil {
@@ -237,30 +246,13 @@ func (p *Peer) startListening(mc Multicast) {
 	go func() {
 		defer p.wg.Done()
 		p.listen(mc)
-	}()
-}
-
-// rejoin joins the multicast group when Start could not (no network then).
-func (p *Peer) rejoin() {
-	p.mu.Lock()
-	missing := p.mc == nil && p.opt.Multicast == nil && !p.stopped
-	p.mu.Unlock()
-	if !missing {
-		return
-	}
-	mc, err := ListenUDP(MulticastGroup, DefaultPort)
-	if err != nil {
-		return
-	}
-	p.mu.Lock()
-	if p.mc != nil || p.stopped {
+		p.mu.Lock()
+		if p.mc == mc {
+			p.mc = nil
+		}
 		p.mu.Unlock()
 		_ = mc.Close()
-		return
-	}
-	p.mc = mc
-	p.mu.Unlock()
-	p.startListening(mc)
+	}()
 }
 
 // Stop ends every transfer, stops listening and leaves the group.
@@ -271,6 +263,9 @@ func (p *Peer) Stop() {
 		return
 	}
 	p.stopped = true
+	if p.scan.cancel != nil {
+		p.scan.cancel()
+	}
 	srv, mc, in := p.srv, p.mc, p.in
 	p.in = nil
 	p.mu.Unlock()
@@ -317,8 +312,12 @@ func (p *Peer) Announce() {
 	}
 	yes := true
 	data, _ := json.Marshal(p.info(&yes))
-	if err := mc.Send(data); err != nil {
-		p.log.Debug().Err(err).Msg("LocalSend announcement not sent")
+	if err := mc.Send(data); err == nil {
+		p.mu.Lock()
+		if mc == p.mc {
+			p.announceSent = time.Now()
+		}
+		p.mu.Unlock()
 	}
 }
 
@@ -332,6 +331,14 @@ func (p *Peer) listen(mc Multicast) {
 		if pkt.From == nil || pkt.From.To4() == nil {
 			continue
 		}
+		p.mu.Lock()
+		if p.stopped || p.mc != mc || p.opt.ManagedLink && !p.link.IPv4.IsValid() {
+			p.mu.Unlock()
+			continue
+		}
+		epoch := p.linkEpoch
+		p.announceReceived = time.Now()
+		p.mu.Unlock()
 		ip := pkt.From.String()
 		port := in.Port
 		if port <= 0 || port > 65535 {
@@ -341,30 +348,30 @@ func (p *Peer) listen(mc Multicast) {
 		if protocol != "http" {
 			protocol = "https"
 		}
-		p.saw(Device{Fingerprint: in.Fingerprint, Alias: cleanAlias(in.Alias), Model: in.model(), Type: in.deviceType(),
-			IP: ip, Port: port, Protocol: protocol})
+		p.sawOnLink(Device{Fingerprint: in.Fingerprint, Alias: cleanAlias(in.Alias), Model: in.model(), Type: in.deviceType(),
+			IP: ip, Port: port, Protocol: protocol}, &epoch, false)
 		if in.wantsAnswer() {
 			d := Device{Fingerprint: in.Fingerprint, IP: ip, Port: port, Protocol: protocol}
 			p.wg.Add(1)
 			go func() {
 				defer p.wg.Done()
-				p.answer(d)
+				p.answer(d, epoch)
 			}()
 		}
 	}
 }
 
 // answer replies to an announcement: by HTTP register first, else by a multicast reply.
-func (p *Peer) answer(d Device) {
+func (p *Peer) answer(d Device, epoch uint64) {
 	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
 	defer cancel()
-	if _, err := p.register(ctx, d.IP, d.Port, d.Protocol, d.Fingerprint); err == nil {
+	if _, err := p.register(ctx, d.IP, d.Port, d.Protocol, d.Fingerprint, epoch); err == nil {
 		return
 	}
 	p.mu.Lock()
-	mc := p.mc
+	mc, current := p.mc, p.linkEpoch == epoch
 	p.mu.Unlock()
-	if mc != nil && p.ctx.Err() == nil {
+	if mc != nil && current && p.ctx.Err() == nil {
 		no := false
 		data, _ := json.Marshal(p.info(&no))
 		_ = mc.Send(data)
@@ -372,13 +379,22 @@ func (p *Peer) answer(d Device) {
 }
 
 // saw records a device heard now.
-func (p *Peer) saw(d Device) {
+func (p *Peer) saw(d Device) { p.sawOnLink(d, nil, false) }
+
+func (p *Peer) sawOnLink(d Device, epoch *uint64, registered bool) {
 	if d.Fingerprint == "" || SameFingerprint(d.Fingerprint, p.fingerprint) {
 		return
 	}
 	d.LastSeen = time.Now()
 	key := normFP(d.Fingerprint)
 	p.mu.Lock()
+	if p.stopped || p.opt.ManagedLink && !p.link.IPv4.IsValid() || epoch != nil && *epoch != p.linkEpoch {
+		p.mu.Unlock()
+		return
+	}
+	if registered || d.Authenticated {
+		p.lastConfirmed = d.LastSeen
+	}
 	old := p.devices[key]
 	if old != nil && old.Authenticated && !d.Authenticated {
 		p.mu.Unlock()
@@ -436,105 +452,25 @@ func (p *Peer) Device(fingerprint string) (Device, bool) {
 	return *d, true
 }
 
-// Refresh announces again and, when no device answers in time, tries the HTTP fallback. It runs in
-// the background; DevicesChanged reports what it finds.
-func (p *Peer) Refresh() {
-	p.mu.Lock()
-	if p.scanning || p.stopped {
-		p.mu.Unlock()
-		return
-	}
-	p.scanning = true
-	p.mu.Unlock()
-	p.rejoin()
-	p.Announce()
-	p.wg.Add(1)
-	go func() {
-		defer p.wg.Done()
-		defer func() {
-			p.mu.Lock()
-			p.scanning = false
-			p.mu.Unlock()
-		}()
-		select {
-		case <-time.After(p.opt.FallbackDelay):
-		case <-p.ctx.Done():
-			return
-		}
-		if len(p.Devices()) == 0 {
-			p.scan()
-		}
-	}()
-}
-
-// scan is the HTTP fallback: a register request to every candidate address.
-func (p *Peer) scan() {
-	hosts := []string(nil)
-	if p.opt.ScanHosts != nil {
-		hosts = p.opt.ScanHosts()
-	} else {
-		hosts = localSubnetHosts()
-	}
-	sem := make(chan struct{}, 32)
-	var wg sync.WaitGroup
-	for _, h := range hosts {
-		if p.ctx.Err() != nil {
-			break
-		}
-		sem <- struct{}{}
-		wg.Add(1)
-		go func(host string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			ctx, cancel := context.WithTimeout(p.ctx, 2*time.Second)
-			defer cancel()
-			_, _ = p.register(ctx, host, p.opt.ScanPort, "https", "")
-		}(h)
-	}
-	wg.Wait()
-}
-
-// localSubnetHosts lists every address of the device's IPv4 subnets, at most a /24 each, without
-// its own addresses.
-func localSubnetHosts() []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, ifi := range multicastInterfaces() {
-		addrs, _ := ifi.Addrs()
-		for _, a := range addrs {
-			n, ok := a.(*net.IPNet)
-			if !ok || n.IP.To4() == nil {
-				continue
-			}
-			own := n.IP.To4()
-			seen[own.String()] = true
-			base := own.Mask(net.CIDRMask(24, 32))
-			ones, _ := n.Mask.Size()
-			if ones > 24 {
-				base = own.Mask(n.Mask)
-			}
-			size := 256
-			if ones > 24 {
-				size = 1 << (32 - ones)
-			}
-			for i := 1; i < size-1; i++ {
-				ip := net.IPv4(base[0], base[1], base[2], base[3]+byte(i)).String()
-				if !seen[ip] {
-					seen[ip] = true
-					out = append(out, ip)
-				}
-			}
-		}
-	}
-	return out
-}
-
 // register sends this device's info to ip:port and records the device that answers. expect, when
 // set, is the fingerprint the server's certificate must have.
-func (p *Peer) register(ctx context.Context, ip string, port int, protocol, expect string) (Device, error) {
+func (p *Peer) register(ctx context.Context, ip string, port int, protocol, expect string, epoch uint64) (Device, error) {
 	body, _ := json.Marshal(p.info(nil))
 	d := Device{IP: ip, Port: port, Protocol: protocol, Fingerprint: expect}
 	client, got := p.client(d)
+	// Discovery requests stay at the selected address and do not follow redirects.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	p.mu.Lock()
+	link := p.link
+	current := p.linkEpoch == epoch
+	p.mu.Unlock()
+	if !current {
+		return Device{}, context.Canceled
+	}
+	if p.opt.ManagedLink {
+		dialer := &net.Dialer{LocalAddr: &net.TCPAddr{IP: net.IP(link.IPv4.Addr().AsSlice())}}
+		client.Transport.(*http.Transport).DialContext = dialer.DialContext
+	}
 	defer client.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.baseURL()+"register", bytes.NewReader(body))
 	if err != nil {
@@ -550,7 +486,7 @@ func (p *Peer) register(ctx context.Context, ip string, port int, protocol, expe
 		return Device{}, fmt.Errorf("register: HTTP %d", resp.StatusCode)
 	}
 	var in Info
-	if err = json.NewDecoder(io.LimitReader(resp.Body, maxJSONBody)).Decode(&in); err != nil {
+	if err = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&in); err != nil {
 		return Device{}, err
 	}
 	fp := *got
@@ -561,7 +497,10 @@ func (p *Peer) register(ctx context.Context, ip string, port int, protocol, expe
 		return Device{}, errors.New("register: no fingerprint, or this device")
 	}
 	d = Device{Fingerprint: fp, Alias: cleanAlias(in.Alias), Model: in.model(), Type: in.deviceType(), IP: ip, Port: port, Protocol: protocol, Authenticated: protocol != "http"}
-	p.saw(d)
+	if err := ctx.Err(); err != nil {
+		return Device{}, err
+	}
+	p.sawOnLink(d, &epoch, true)
 	return d, nil
 }
 

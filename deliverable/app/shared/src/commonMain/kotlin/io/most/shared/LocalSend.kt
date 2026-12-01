@@ -59,6 +59,7 @@ data class LocalSendStatus(
     val port: Int = 0,
     val nearby: Int = 0,
     val running: Boolean = false,
+    val scanning: Boolean = false,
 )
 
 /** A device nearby. */
@@ -304,6 +305,9 @@ fun LocalSendSettingsSection(api: Api) {
                 run { api.localsendConfigure(enabled = on) }
             })
         }
+        if (s.running) TextButton(enabled = !busy && !s.scanning, onClick = {
+            run { api.localsendRefresh(); api.localsendStatus() }
+        }) { Text(if (s.scanning) "Scanning nearby Wi-Fi…" else "Scan again") }
         if (!LocalSendHook.available) Text("LocalSend is not available on this device yet.", style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 6.dp))
         Text("Run", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
@@ -411,7 +415,6 @@ private fun ShareToLocalSendSheet(api: Api, payload: SharedPayload, onDone: () -
     LaunchedEffect(api) {
         st = runCatching { api.localsendStatus() }.getOrNull()
         devices = runCatching { api.localsendDevices() }.getOrDefault(emptyList())
-        if (st?.running == true) runCatching { api.localsendRefresh() }
         api.client.events.collect { evt ->
             localsendStateOf(evt)?.let { st = it }
             if (evt.type() == "localsend.devices" || evt.type() == "localsend.state") devices = runCatching { api.localsendDevices() }.getOrDefault(devices)
@@ -423,7 +426,17 @@ private fun ShareToLocalSendSheet(api: Api, payload: SharedPayload, onDone: () -
                 NetworkIcon("localsend", 24)
                 Spacer(Modifier.width(10.dp))
                 Text("Send with LocalSend", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (st?.running == true) TextButton(onClick = { scope.launch { runCatching { api.localsendRefresh() } } }) { Text("Refresh") }
+                if (st?.running == true) TextButton(enabled = st?.scanning != true, onClick = {
+                    scope.launch {
+                        try {
+                            api.localsendRefresh()
+                            st = api.localsendStatus()
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            error = e.message
+                        }
+                    }
+                }) { Text(if (st?.scanning == true) "Scanning…" else "Scan again") }
             }
             val what = if (payload.files.isEmpty()) payload.text.take(120) else payload.files.joinToString(", ") { it.name }
             Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

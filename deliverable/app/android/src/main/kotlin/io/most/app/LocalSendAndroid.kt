@@ -37,7 +37,7 @@ object LocalSendAndroid {
      */
     fun onState(context: Context, evt: JsonObject) {
         val st = localsendStateOf(evt) ?: return
-        MulticastLocks.hold(context, "localsend", st.running)
+        LocalNetwork.setLocalSendRunning(context, st.running)
     }
 
     /** Reads LocalSend's state once, for a state event sent before the service listened. */

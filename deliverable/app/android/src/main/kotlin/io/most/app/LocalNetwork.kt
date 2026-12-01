@@ -37,12 +37,15 @@ object LocalNetwork {
 
     @Volatile private var status = LanStatus()
     @Volatile private var appVisible = false
-    @Volatile private var wifi: Network? = null
-    @Volatile private var wifiProps: LinkProperties? = null
+    private var wifi: Network? = null
+    private var wifiProps: LinkProperties? = null
     /** The link last handed to the core, or null when it has none. */
     private var sent: String? = null
+    private var localSendRunning = false
+    private var localSendLink: String? = null
 
     /** Starts watching Wi-Fi; called when the service starts. */
+    @Synchronized
     fun init(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext
@@ -51,29 +54,84 @@ object LocalNetwork {
         try {
             cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    wifi = network
-                    wifiProps = cm.getLinkProperties(network)
-                    h.post { update() }
+                    h.post {
+                        wifi = network
+                        wifiProps = null
+                        update()
+                    }
                 }
 
                 override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
-                    wifi = network
-                    wifiProps = lp
-                    h.post { update() }
+                    h.post {
+                        if (wifi == network) {
+                            wifiProps = lp
+                            update()
+                        }
+                    }
                 }
 
                 override fun onLost(network: Network) {
-                    if (wifi == network) {
-                        wifi = null
-                        wifiProps = null
+                    h.post {
+                        if (wifi == network) {
+                            wifi = null
+                            wifiProps = null
+                            update()
+                        }
                     }
-                    h.post { update() }
                 }
             })
         } catch (e: Exception) {
             Log.w(TAG, "Local network: can't watch Wi-Fi", e)
         }
         refresh()
+    }
+
+    /** Holds LocalSend's multicast share and supplies the link after the peer starts. */
+    fun setLocalSendRunning(context: Context, running: Boolean) {
+        init(context)
+        h.post {
+            if (localSendRunning == running) return@post
+            localSendRunning = running
+            MulticastLocks.hold(app, "localsend", running)
+            if (!running) localSendLink = null
+            updateLocalSend()
+        }
+    }
+
+    fun resumeLocalSend(context: Context) {
+        init(context)
+        h.post {
+            if (!localSendRunning) return@post
+            MulticastLocks.hold(app, "localsend", true)
+            updateLocalSend()
+            runCatching { AndroidCore.callBlocking("localsend.resume", JsonObject(emptyMap())) }
+        }
+    }
+
+    private fun updateLocalSend() {
+        if (!localSendRunning) return
+        val network = wifi
+        val props = wifiProps
+        val name = props?.interfaceName
+        val address = props?.linkAddresses?.firstOrNull { it.address is Inet4Address }
+        val index = if (name == null) 0 else runCatching { NetworkInterface.getByName(name)?.index ?: 0 }.getOrDefault(0)
+        val prefix = address?.let { "${it.address.hostAddress}/${it.prefixLength}" }
+        val key = if (network != null && name != null && prefix != null) "${network.networkHandle}/$name/$index/$prefix" else null
+        if (key == localSendLink) return
+        val params = buildJsonObject {
+            if (key != null && network != null && name != null && prefix != null) {
+                put("interface", name)
+                put("index", index)
+                put("network", network.networkHandle)
+                put("ipv4", prefix)
+            }
+        }
+        try {
+            AndroidCore.callBlocking("localsend.link", params)
+            localSendLink = key
+        } catch (_: Exception) {
+            Log.w(TAG, "LocalSend could not update its Wi-Fi link")
+        }
     }
 
     /** Asks the core again which networks want the link: at start and when accounts change. */
@@ -111,6 +169,7 @@ object LocalNetwork {
 
     private fun update() {
         if (!::app.isInitialized) return
+        updateLocalSend()
         val link = link()
         if (link != null && lanWanted(status, appVisible, onWifi = true)) {
             acquire()

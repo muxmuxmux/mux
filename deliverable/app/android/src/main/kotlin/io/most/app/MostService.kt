@@ -268,6 +268,7 @@ class MostService : Service() {
     }
 
     override fun onDestroy() {
+        LocalNetwork.setLocalSendRunning(this, false)
         watcher?.stop()
         PhoneSms.stop(this)
         watcher = null

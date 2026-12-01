@@ -30,15 +30,20 @@ type udpMulticast struct {
 	out    chan Packet
 	closed chan struct{}
 	once   sync.Once
+	sendMu sync.Mutex
 }
 
 // ListenUDP joins the multicast group on the device's interfaces and listens on its port.
 func ListenUDP(group string, port int) (Multicast, error) {
+	return listenUDP(group, port, multicastInterfaces())
+}
+
+// listenUDP uses the interfaces chosen by discovery, including an Android-supplied index.
+func listenUDP(group string, port int, ifis []net.Interface) (Multicast, error) {
 	g := &net.UDPAddr{IP: net.ParseIP(group), Port: port}
 	if g.IP == nil {
 		return nil, errors.New("not a multicast address")
 	}
-	ifis := multicastInterfaces()
 	var first *net.Interface
 	if len(ifis) > 0 {
 		first = &ifis[0]
@@ -115,6 +120,8 @@ func (m *udpMulticast) read() {
 }
 
 func (m *udpMulticast) Send(data []byte) error {
+	m.sendMu.Lock()
+	defer m.sendMu.Unlock()
 	if len(m.ifis) == 0 {
 		_, err := m.conn.WriteToUDP(data, m.group)
 		return err
