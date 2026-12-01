@@ -103,6 +103,7 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
+	rootLock         *os.File
 	historyMu        sync.Mutex
 	historyRunning   bool
 	steamMu          sync.Mutex
@@ -267,6 +268,16 @@ func New(cfg Config) (*Core, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data dir: %w", err)
 	}
+	rootLock, lockErr := lockCoreRoot(cfg.DataDir)
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	started := false
+	defer func() {
+		if !started {
+			_ = rootLock.Close()
+		}
+	}()
 	if cfg.CacheDir == "" {
 		cfg.CacheDir = filepath.Join(cfg.DataDir, "cache")
 	}
@@ -279,7 +290,7 @@ func New(cfg Config) (*Core, error) {
 		_ = os.Setenv("HOME", cfg.DataDir)
 	}
 
-	c := &Core{cfg: cfg, startedAt: time.Now(), bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
+	c := &Core{rootLock: rootLock, cfg: cfg, startedAt: time.Now(), bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
 		reminderWake:  make(chan struct{}, 1),
 		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
@@ -328,16 +339,16 @@ func New(cfg Config) (*Core, error) {
 		return nil, err
 	}
 
-	c.reportExpiredStatusMedia()
-	c.openGraph()
-	c.startPeople()
-	networks.SetCallHandler(c.onCallEvent)
-	networks.SetLiveHandler(c.onLiveEvent)
 	if err = c.openSecrets(); err != nil {
 		c.closeDB()
 		c.closeLog()
 		return nil, fmt.Errorf("open secret store: %w", err)
 	}
+	c.reclaimExpiredStatusMedia()
+	c.openGraph()
+	c.startPeople()
+	networks.SetCallHandler(c.onCallEvent)
+	networks.SetLiveHandler(c.onLiveEvent)
 	c.startSources()
 
 	want := cfg.Networks
@@ -362,6 +373,7 @@ func New(cfg Config) (*Core, error) {
 		defer c.startWG.Done()
 		c.startAll()
 	}()
+	started = true
 	return c, nil
 }
 
@@ -783,6 +795,7 @@ func (c *Core) Shutdown() {
 	c.closeDB()
 	c.log.Info().Msg("Core stopped")
 	c.closeLog()
+	_ = c.rootLock.Close()
 }
 
 // accountName is the name most shows for a login of the network, such as a Slack workspace's name

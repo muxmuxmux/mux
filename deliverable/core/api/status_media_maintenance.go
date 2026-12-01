@@ -16,6 +16,7 @@ import (
 const (
 	statusMediaGrace        = 48 * time.Hour
 	statusMediaDryRunMarker = "story-media-dry-run"
+	statusMediaStopMarker   = ".disable-story-media-reclaim"
 )
 
 var statusBlobHash = regexp.MustCompile(`(?i)[a-f0-9]{64}`)
@@ -25,60 +26,123 @@ type statusMediaReport struct {
 	UnreferencedBytes                                  int64
 }
 
-func (c *Core) reportExpiredStatusMedia() {
-	info, err := os.Lstat(filepath.Join(c.cfg.DataDir, statusMediaDryRunMarker))
-	if err != nil || !info.Mode().IsRegular() {
+func (c *Core) reclaimExpiredStatusMedia() {
+	if _, err := os.Lstat(filepath.Join(c.cfg.DataDir, statusMediaStopMarker)); !errors.Is(err, os.ErrNotExist) {
 		return
 	}
+	// A dry-run marker of any type disables deletion.
+	_, markerErr := os.Lstat(filepath.Join(c.cfg.DataDir, statusMediaDryRunMarker))
+	dryRun := !errors.Is(markerErr, os.ErrNotExist)
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 	defer cancel()
-	report, err := scanExpiredStatusMedia(ctx, c.readDB, c.cfg.DataDir, c.now())
+	report, candidates, err := scanExpiredStatusMedia(ctx, c.readDB, c.cfg.DataDir, c.now())
 	if err != nil {
 		// SQLite and filesystem errors can include private paths or identifiers.
-		c.log.Warn().Msg("WhatsApp Status media dry run incomplete")
+		c.log.Warn().Msg("WhatsApp Status media scan incomplete")
 		return
+	}
+	if report.Candidates == 0 && !dryRun {
+		return
+	}
+	var deleted int
+	var deletedBytes int64
+	if !dryRun && report.Unclassified == 0 && len(candidates) != 0 {
+		deleted, deletedBytes, err = removeExpiredStatusMedia(ctx, c.cfg.DataDir, candidates)
 	}
 	c.log.Info().Int("candidates", report.Candidates).Int("referenced", report.Referenced).
 		Int("no_visible_reference", report.Unreferenced).Int("unclassified", report.Unclassified).
-		Int64("no_visible_reference_bytes", report.UnreferencedBytes).Msg("WhatsApp Status media dry run")
+		Int64("no_visible_reference_bytes", report.UnreferencedBytes).
+		Int("deleted", deleted).Int64("deleted_bytes", deletedBytes).
+		Bool("dry_run", dryRun).Bool("removal_incomplete", err != nil).Msg("WhatsApp Status media maintenance")
 }
 
-func scanExpiredStatusMedia(ctx context.Context, main *sql.DB, dataDir string, now time.Time) (statusMediaReport, error) {
+func removeExpiredStatusMedia(ctx context.Context, dataDir string, candidates map[string]os.FileInfo) (int, int64, error) {
+	root, err := os.OpenRoot(filepath.Join(dataDir, "blobs"))
+	if err != nil {
+		return 0, 0, err
+	}
+	defer root.Close()
+	var deleted int
+	var bytes int64
+	for hash, scanned := range candidates {
+		if err := ctx.Err(); err != nil {
+			return deleted, bytes, err
+		}
+		path := filepath.Join(hash[:2], hash)
+		current, err := root.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return deleted, bytes, err
+		}
+		if !current.Mode().IsRegular() || !os.SameFile(current, scanned) ||
+			current.Size() != scanned.Size() || !current.ModTime().Equal(scanned.ModTime()) {
+			continue
+		}
+		if err = root.Remove(path); err != nil {
+			return deleted, bytes, err
+		}
+		deleted++
+		bytes += current.Size()
+	}
+	return deleted, bytes, nil
+}
+
+func scanExpiredStatusMedia(ctx context.Context, main *sql.DB, dataDir string, now time.Time) (statusMediaReport, map[string]os.FileInfo, error) {
 	var report statusMediaReport
 	tx, err := main.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return report, err
+		return report, nil, err
 	}
 	defer tx.Rollback()
 	expiredRows, blobs, err := expiredStatusBlobCandidates(ctx, tx, dataDir, now)
 	if err != nil || len(blobs) == 0 {
-		return report, err
+		return report, nil, err
 	}
 	report.Candidates = len(blobs)
 	mark := func(value string) {
-		for _, hash := range statusBlobHash.FindAllString(value, -1) {
-			delete(blobs, strings.ToLower(hash))
+		markHashes(value, blobs)
+		// JSON can escape a character in a canonical reference. Visit the original
+		// string tokens, including duplicate keys, without rewriting stored data.
+		if strings.Contains(value, `\`) && json.Valid([]byte(value)) {
+			decoder := json.NewDecoder(strings.NewReader(value))
+			for {
+				token, err := decoder.Token()
+				if err != nil {
+					break
+				}
+				if decoded, ok := token.(string); ok {
+					markHashes(decoded, blobs)
+				}
+			}
 		}
 	}
 	opaque, err := scanStatusMediaReferences(ctx, tx, expiredRows, mark)
 	if err != nil {
-		return report, err
+		return report, nil, err
 	}
 	report.Unclassified += opaque
 	opaque, err = scanOtherStatusMediaStores(ctx, dataDir, mark)
 	if err != nil {
-		return report, err
+		return report, nil, err
 	}
 	report.Unclassified += opaque
 	report.Referenced = report.Candidates - len(blobs)
 	report.Unreferenced = len(blobs)
 	for _, size := range blobs {
-		report.UnreferencedBytes += size
+		report.UnreferencedBytes += size.Size()
 	}
-	return report, nil
+	return report, blobs, nil
 }
 
-func expiredStatusBlobCandidates(ctx context.Context, tx *sql.Tx, dataDir string, now time.Time) (map[int64]string, map[string]int64, error) {
+func markHashes(value string, blobs map[string]os.FileInfo) {
+	for _, hash := range statusBlobHash.FindAllString(value, -1) {
+		delete(blobs, strings.ToLower(hash))
+	}
+}
+
+func expiredStatusBlobCandidates(ctx context.Context, tx *sql.Tx, dataDir string, now time.Time) (map[int64]string, map[string]os.FileInfo, error) {
 	root, err := os.OpenRoot(filepath.Join(dataDir, "blobs"))
 	if err != nil {
 		return nil, nil, err
@@ -102,7 +166,7 @@ func expiredStatusBlobCandidates(ctx context.Context, tx *sql.Tx, dataDir string
 	}
 	defer rows.Close()
 	expiredRows := make(map[int64]string)
-	blobs := make(map[string]int64)
+	blobs := make(map[string]os.FileInfo)
 	for rows.Next() {
 		var id int64
 		var hash string
@@ -121,7 +185,7 @@ func expiredStatusBlobCandidates(ctx context.Context, tx *sql.Tx, dataDir string
 		}
 		if info.Mode().IsRegular() && !info.ModTime().After(now.Add(-statusMediaGrace)) {
 			expiredRows[id] = hash
-			blobs[hash] = info.Size()
+			blobs[hash] = info
 		}
 	}
 	return expiredRows, blobs, rows.Err()
@@ -211,13 +275,47 @@ func scanStatusMediaTable(ctx context.Context, tx *sql.Tx, table string, expired
 				mark(v)
 			case []byte:
 				if len(v) != 0 {
-					opaque++
+					if !statusMediaCryptographicColumn(table, columns[i]) {
+						opaque++
+					}
 					mark(string(v))
 				}
 			}
 		}
 	}
 	return opaque, rows.Err()
+}
+
+// These pinned whatsmeow columns hold protocol keys, signatures or cryptographic state.
+// Message buffers and any new or unknown binary columns still block reclamation.
+func statusMediaCryptographicColumn(table, column string) bool {
+	switch table {
+	case "whatsmeow_device":
+		switch column {
+		case "noise_key", "identity_key", "signed_pre_key", "signed_pre_key_sig", "adv_key",
+			"adv_details", "adv_account_sig", "adv_account_sig_key", "adv_device_sig":
+			return true
+		}
+	case "whatsmeow_identity_keys":
+		return column == "identity"
+	case "whatsmeow_pre_keys", "whatsmeow_message_secrets":
+		return column == "key"
+	case "whatsmeow_sessions":
+		return column == "session"
+	case "whatsmeow_sender_keys":
+		return column == "sender_key"
+	case "whatsmeow_app_state_sync_keys":
+		return column == "key_id" || column == "key_data" || column == "fingerprint"
+	case "whatsmeow_app_state_version":
+		return column == "hash"
+	case "whatsmeow_app_state_mutation_macs":
+		return column == "index_mac" || column == "value_mac"
+	case "whatsmeow_privacy_tokens":
+		return column == "token"
+	case "whatsmeow_nct_salt":
+		return column == "salt"
+	}
+	return false
 }
 
 func stripExpiredStatusMediaURL(payload, hash string) string {
@@ -243,7 +341,7 @@ func stripExpiredStatusMediaURL(payload, hash string) string {
 		}
 	}
 	scrubbed, err := json.Marshal(content)
-	if err != nil || strings.Count(strings.ToLower(payload), hash)-strings.Count(strings.ToLower(string(scrubbed)), hash) > removed {
+	if err != nil || strings.Count(strings.ToLower(payload), hash)-strings.Count(strings.ToLower(string(scrubbed)), hash) != removed {
 		return payload
 	}
 	return string(scrubbed)
@@ -261,7 +359,8 @@ func scanOtherStatusMediaStores(ctx context.Context, dataDir string, mark func(s
 		}
 		switch entry.Name() {
 		case "most.db", "most.db-wal", "most.db-shm", "graph.db-wal", "graph.db-shm",
-			"blobs", "cache", "logs", "host.lock", "core.lock", statusMediaDryRunMarker:
+			"blobs", "cache", "logs", "host.lock", coreRootLockName, "graph.disabled",
+			statusMediaDryRunMarker, statusMediaStopMarker:
 			if entry.Type()&os.ModeSymlink != 0 {
 				opaque++
 			}
@@ -275,7 +374,12 @@ func scanOtherStatusMediaStores(ctx context.Context, dataDir string, mark func(s
 			} else {
 				opaque++
 			}
-		case "settings.json":
+		case "secrets.enc":
+			// This store contains credentials and keys, never local blob handles.
+			if !entry.Type().IsRegular() {
+				opaque++
+			}
+		case "settings.json", "secrets.json":
 			info, err := entry.Info()
 			if err != nil {
 				return 0, err

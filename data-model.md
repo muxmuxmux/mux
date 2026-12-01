@@ -679,11 +679,13 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
   The original raw MIME and unproved local copies are outside this cache.
   When a blob is saved again from its original bytes, a truncated file at the same content
   address is replaced atomically. WhatsApp Status media shares this store with other sources.
-  A private `story-media-dry-run` marker in the data root enables a startup dry run.
-  It counts expired WhatsApp Status blobs whose files are at least
-  48 hours old, after the Status has also been expired for 48 hours. It checks persisted local
-  references, reports aggregate counts, and flags opaque values or unclassified stores.
-  The dry run keeps the files and bridge event IDs.
+  At startup Core acquires an exclusive advisory `core.lock` in the data root and keeps
+  it until shutdown. Before starting workers, it removes a WhatsApp Status blob only if the
+  Status has been expired for at least 48 hours, the regular file is at least 48 hours old, a
+  complete reference scan finds no other owner, and all scanned stores can be classified.
+  The sweep preserves bridge event IDs and reports only aggregate counts and bytes.
+  A private `story-media-dry-run` marker reports candidates without removing files. A
+  `.disable-story-media-reclaim` marker skips the sweep entirely.
 
 Every view is a query over these tables. Nothing is stored twice.
 
