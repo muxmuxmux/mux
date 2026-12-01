@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-archive-guide-nearby-and-graph",
+  "buildId": "android-20261201-accounts-nearby-and-chat-retry",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -716,6 +716,36 @@
       "id": "graph-circle-size-in-place",
       "description": "Graph regroups circles in place across a wider size range",
       "destination": "graph"
+    },
+    {
+      "id": "accounts-grouped-connections-and-imports",
+      "description": "Accounts groups saved connections by purpose and keeps import shortcuts together",
+      "destination": "accounts"
+    },
+    {
+      "id": "kde-connect-device-chat-pairing",
+      "description": "KDE Connect device chats show pairing requests and the official KDE gear",
+      "destination": "inbox"
+    },
+    {
+      "id": "localsend-busy-queue-and-comparison",
+      "description": "LocalSend queues busy transfers and supports device fingerprint comparison",
+      "destination": "inbox"
+    },
+    {
+      "id": "nearby-contacts-require-exact-trust",
+      "description": "Verified nearby devices can appear in Contacts and contact suggestions",
+      "destination": "inbox"
+    },
+    {
+      "id": "localsend-device-chat-offers-and-pin",
+      "description": "LocalSend offers and transfer PIN prompts appear in the matching device chat",
+      "destination": "inbox"
+    },
+    {
+      "id": "chat-same-item-failed-send-retry",
+      "description": "Failed chat sends stay visible and eligible retries use the original message and route",
+      "destination": "inbox"
     }
   ]
 }
