@@ -46,7 +46,8 @@ into Matrix events.
   rejected the message. **Unconfirmed** means the final DATA reply was lost or unusable, leaving
   acceptance unknown. A positive final DATA reply means **Sent**, even if connection cleanup
   fails. A provider Sent copy from the same account and with the exact Message-ID can confirm the
-  same local email. A saved outcome does not queue another submission.
+  same local email. On startup, a pending email whose previous process recorded no outcome
+  becomes **Unconfirmed**. This recovery does not queue another submission.
 - **Replying to one message:** an email's **Reply** and **Reply all** answer that message, not the
   thread's latest: Reply goes to its `Reply-To` or sender, Reply all also to everyone else on it
   except the user. The reply carries that message's `In-Reply-To` and `References` and is sent from
