@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-native-retry-and-status-media",
+  "buildId": "android-20261201-nearby-profiles-and-network-marks",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -895,6 +895,21 @@
     {
       "id": "localsend-standard-verification-only",
       "description": "LocalSend compares the peer certificate using the standard Verify flow",
+      "destination": "inbox"
+    },
+    {
+      "id": "kde-device-canonical-self",
+      "description": "KDE Connect device profiles can mark a paired device as yours",
+      "destination": "inbox"
+    },
+    {
+      "id": "localsend-verify-in-app-sheet",
+      "description": "Verify device opens LocalSend fingerprint comparison in an in-app sheet",
+      "destination": "inbox"
+    },
+    {
+      "id": "network-logo-refresh",
+      "description": "Network badges and supported notification icons use updated marks",
       "destination": "inbox"
     }
   ]
