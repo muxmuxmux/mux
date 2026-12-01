@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 // below and pinned in deliverable/deps.lock. Do not edit by hand. The marks are trademarks of their
 // owners and identify the networks only (apps.md "Network marks", deliverable/NOTICE).
 
-/** The official multi-colour marks the colour network icons draw (views.md "Network branding"). */
+/** Official logo geometry for network icons (views.md "Network branding"). */
 object OfficialMarks {
     /** Gmail, from https://commons.wikimedia.org/wiki/File:Gmail_icon_(2020).svg. */
     val Gmail: ImageVector = ImageVector.Builder(name = "gmail", defaultWidth = 24.dp, defaultHeight = 24.dp,
@@ -65,6 +65,21 @@ object OfficialMarks {
         viewportWidth = 72f, viewportHeight = 72f)
         .addGroup(translationX = 0f, translationY = 0f)
         .addPath(addPathNodes("M 62 62 L 51.315625 62 L 51.315625 43.8021149 C 51.315625 38.8127542 49.4197917 36.0245323 45.4707031 36.0245323 C 41.1746094 36.0245323 38.9300781 38.9261103 38.9300781 43.8021149 L 38.9300781 62 L 28.6333333 62 L 28.6333333 27.3333333 L 38.9300781 27.3333333 L 38.9300781 32.0029283 C 38.9300781 32.0029283 42.0260417 26.2742151 49.3825521 26.2742151 C 56.7356771 26.2742151 62 30.7644705 62 40.051212 L 62 62 Z M 16.349349 22.7940133 C 12.8420573 22.7940133 10 19.9296567 10 16.3970067 C 10 12.8643566 12.8420573 10 16.349349 10 C 19.8566406 10 22.6970052 12.8643566 22.6970052 16.3970067 C 22.6970052 19.9296567 19.8566406 22.7940133 16.349349 22.7940133 Z M 11.0325521 62 L 21.769401 62 L 21.769401 27.3333333 L 11.0325521 27.3333333 L 11.0325521 62 Z"), fill = SolidColor(Color(0xFFFFFFFF)), pathFillType = PathFillType.EvenOdd)
+        .clearGroup()
+        .build()
+    /** LinkedInMonochrome, from https://commons.wikimedia.org/wiki/File:LinkedIn_icon.svg. */
+    val LinkedInMonochrome: ImageVector = ImageVector.Builder(name = "linkedin", defaultWidth = 24.dp, defaultHeight = 24.dp,
+        viewportWidth = 72f, viewportHeight = 72f)
+        .addGroup(translationX = 0f, translationY = 0f)
+        .addPath(addPathNodes("M 8 72 L 64 72 C 68.418278 72 72 68.418278 72 64 L 72 8 C 72 3.581722 68.418278 -8.11624501e-16 64 0 L 8 0 C 3.581722 8.11624501e-16 -5.41083001e-16 3.581722 0 8 L 0 64 C 5.41083001e-16 68.418278 3.581722 72 8 72 Z M 62 62 L 51.315625 62 L 51.315625 43.8021149 C 51.315625 38.8127542 49.4197917 36.0245323 45.4707031 36.0245323 C 41.1746094 36.0245323 38.9300781 38.9261103 38.9300781 43.8021149 L 38.9300781 62 L 28.6333333 62 L 28.6333333 27.3333333 L 38.9300781 27.3333333 L 38.9300781 32.0029283 C 38.9300781 32.0029283 42.0260417 26.2742151 49.3825521 26.2742151 C 56.7356771 26.2742151 62 30.7644705 62 40.051212 L 62 62 Z M 16.349349 22.7940133 C 12.8420573 22.7940133 10 19.9296567 10 16.3970067 C 10 12.8643566 12.8420573 10 16.349349 10 C 19.8566406 10 22.6970052 12.8643566 22.6970052 16.3970067 C 22.6970052 19.9296567 19.8566406 22.7940133 16.349349 22.7940133 Z M 11.0325521 62 L 21.769401 62 L 21.769401 27.3333333 L 11.0325521 27.3333333 L 11.0325521 62 Z"), fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd)
+        .clearGroup()
+        .build()
+    /** QuickShare, from https://commons.wikimedia.org/wiki/File:Quickshare.svg. */
+    val QuickShare: ImageVector = ImageVector.Builder(name = "quickshare", defaultWidth = 24.dp, defaultHeight = 24.dp,
+        viewportWidth = 222f, viewportHeight = 222f)
+        .addGroup(translationX = 0f, translationY = 0f)
+        .addPath(addPathNodes("M 183.827 110.596 c -3.629 0 -6.738 -2.738 -7.119 -6.405 -3.466 -33.6 -31.716 -58.936 -65.706 -58.936 -27.54 0 -51.718 16.758 -61.499 41.657 h 43.47 l -3.517 -3.502 a 6.312 6.312 0 0 1 0 -8.956 6.388 6.388 0 0 1 9.004 0 l 15.17 15.098 a 6.314 6.314 0 0 1 0 8.961 l -15.17 15.098 a 6.384 6.384 0 0 1 -8.999 0 6.315 6.315 0 0 1 0 -8.961 l 3.493 -3.475 H 40.305 c -2.195 0 -4.589 -1.168 -5.95 -2.885 -1.363 -1.725 -1.93 -4.34 -1.406 -6.467 C 41.801 56.011 73.9 31 111.002 31 c 41.361 0 75.736 30.843 79.96 71.737 .404 3.914 -2.46 7.418 -6.396 7.82 a 8.026 8.026 0 0 1 -.739 .039 Z"), fill = SolidColor(Color.Black))
+        .addPath(addPathNodes("M 37.437 111.354 c 3.983 -.356 7.45 2.46 7.854 6.374 .12 1.199 .276 2.39 .462 3.565 5.071 32.131 32.514 55.444 65.249 55.444 27.551 0 51.737 -16.761 61.51 -41.683 h -43.509 l 3.545 3.528 a 6.316 6.316 0 0 1 0 8.961 6.385 6.385 0 0 1 -8.999 0 l -15.174 -15.101 a 6.316 6.316 0 0 1 0 -8.961 l 15.171 -15.099 a 6.39 6.39 0 0 1 9.004 0 6.313 6.313 0 0 1 0 8.957 l -3.468 3.452 h 52.628 c 2.195 0 4.593 1.168 5.949 2.885 1.364 1.725 1.931 4.324 1.407 6.458 C 180.225 165.97 148.124 191 111.002 191 c -39.835 0 -73.226 -28.387 -79.401 -67.494 a 83.856 83.856 0 0 1 -.564 -4.34 c -.4 -3.913 2.468 -7.41 6.4 -7.812 Z"), fill = SolidColor(Color.Black))
         .clearGroup()
         .build()
 }

@@ -79,7 +79,7 @@ class NetworkColoursTest {
     @Test
     fun oneColourIconsKeepTheOneColourMarks() {
         assertSame(BrandMarks.Gmail, networkGlyph("gmail"))
-        assertSame(Glyphs.Slack, networkGlyph("slack"))
+        assertSame(OfficialMarks.Slack, networkGlyph("slack"))
     }
 
     @Test

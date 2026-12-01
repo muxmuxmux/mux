@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Generates BrandMarks.kt, the networks' real one-colour marks (apps.md "Network marks"), from Simple
-Icons SVG files, and OfficialMarks.kt, the official multi-colour marks the colour network icons use
+Icons SVG files, and OfficialMarks.kt, the official brand artwork the network icons use
 (views.md "Network branding"), from the brands' own files. The versions and sources are pinned in
 deliverable/deps.lock; download them into empty folders first:
 
     V=16.38.1; D=$(mktemp -d); O=$(mktemp -d)
-    for s in whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line matrix xmpp localsend googlechat steam; do
+    for s in whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line matrix xmpp localsend googlechat steam googlephotos googlecalendar; do
       curl -sf -o "$D/$s.svg" "https://cdn.jsdelivr.net/npm/simple-icons@$V/icons/$s.svg"
     done
     curl -sf -o "$D/simple-icons.json" "https://cdn.jsdelivr.net/npm/simple-icons@$V/data/simple-icons.json"
@@ -16,12 +16,13 @@ deliverable/deps.lock; download them into empty folders first:
     curl -sfL -o "$O/messenger.svg" "$W/Facebook_Messenger_logo_2020.svg"
     curl -sfL -o "$O/linkedin.svg" "$W/LinkedIn_icon.svg"
     curl -sf -o "$O/telegram.svg" "https://telegram.org/img/t_logo.svg"
+    curl -sfL -o "$O/quickshare.svg" "$W/Quickshare.svg"
     shasum -a 256 "$O"/*.svg   # compare with deps.lock
     python3 -I deliverable/scripts/gen-brand-marks.py "$D" "$V" "$O"
 
 simple-icons.json carries each brand's official colour ("hex"), which the colour network icons use.
 Then run gen-network-icons.py for the notification icons. Brands missing from Simple Icons (removed
-at their owners' request, or never added) keep the app's own glyph in the one-colour icons.
+at their owners' request, or never added) use official artwork where available and app glyphs otherwise.
 """
 import json
 import os
@@ -52,6 +53,8 @@ MARKS = {
     "localsend": "LocalSend",
     "googlechat": "GoogleChat",
     "steam": "Steam",
+    "googlephotos": "GooglePhotos",
+    "googlecalendar": "GoogleCalendar",
 }
 SVG = "{http://www.w3.org/2000/svg}"
 
@@ -146,6 +149,11 @@ OFFICIAL = {
     "messenger": ("Messenger", "https://commons.wikimedia.org/wiki/File:Facebook_Messenger_logo_2020.svg", "all"),
     "telegram": ("TelegramPlane", "https://telegram.org/img/t_logo.svg", "white"),
     "linkedin": ("LinkedInLetters", "https://commons.wikimedia.org/wiki/File:LinkedIn_icon.svg", "white"),
+}
+# The same source geometry is used for the tintable Compose and Android marks.
+MONOCHROME = {
+    "linkedin": ("LinkedInMonochrome", OFFICIAL["linkedin"][1], "cutout"),
+    "quickshare": ("QuickShare", "https://commons.wikimedia.org/wiki/File:Quickshare.svg", "symbol"),
 }
 HEX = re.compile(r"#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
 
@@ -250,14 +258,16 @@ def official(folder):
         "// below and pinned in deliverable/deps.lock. Do not edit by hand. The marks are trademarks of their",
         "// owners and identify the networks only (apps.md \"Network marks\", deliverable/NOTICE).",
         "",
-        "/** The official multi-colour marks the colour network icons draw (views.md \"Network branding\"). */",
+        "/** Official logo geometry for network icons (views.md \"Network branding\"). */",
         "object OfficialMarks {",
     ]
-    for slug, (name, source, keep) in OFFICIAL.items():
+    for slug, (name, source, keep) in [*OFFICIAL.items(), *MONOCHROME.items()]:
         path = os.path.join(folder, slug + ".svg")
         if not os.path.isfile(path):
             sys.exit("%s.svg is missing from %s" % (slug, folder))
         root = ET.parse(path).getroot()
+        if keep == "symbol":
+            root = next(root.iter(SVG + "symbol"))
         if root.get("viewBox"):
             x0, y0, w, h = [float(v) for v in re.split(r"[\s,]+", root.get("viewBox").strip())]
         else:
@@ -265,7 +275,11 @@ def official(folder):
         side = max(w, h)
         tx, ty = -x0 + (side - w) / 2, -y0 + (side - h) / 2
         gradients = {g.get("id"): g for g in root.iter(SVG + "radialGradient")}
-        got = [s for s in shapes(root, slug, gradients) if s[1] is not None and (keep == "all" or s[2])]
+        got = [s for s in shapes(root, slug, gradients) if s[1] is not None and (keep in ("all", "cutout") or s[2])]
+        if keep == "cutout":
+            got = [(" ".join(shape[0] for shape in got), "SolidColor(Color.Black)", False, True)]
+        elif keep == "symbol":
+            got = [(d, "SolidColor(Color.Black)", False, evenodd) for d, _, _, evenodd in got]
         if not got:
             sys.exit("%s: no shapes kept" % slug)
         lines.append("    /** %s, from %s. */" % (name, source))
@@ -280,7 +294,7 @@ def official(folder):
     lines.append("}")
     with open(OFFICIAL_OUT, "w") as f:
         f.write("\n".join(lines) + "\n")
-    print("wrote %d official marks to %s" % (len(OFFICIAL), OFFICIAL_OUT))
+    print("wrote %d official marks to %s" % (len(OFFICIAL) + len(MONOCHROME), OFFICIAL_OUT))
 
 
 def main():
@@ -340,7 +354,7 @@ def main():
         f.write("\n".join(lines) + "\n")
     print("wrote %d marks to %s" % (len(found), OUT))
     if missing:
-        print("missing (keep the app's glyph): " + ", ".join(missing))
+        print("missing (use another source): " + ", ".join(missing))
 
 
 main()

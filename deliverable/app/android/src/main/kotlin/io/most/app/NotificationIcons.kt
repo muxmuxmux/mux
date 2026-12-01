@@ -53,7 +53,8 @@ object NotificationIcons {
         "whatsapp" -> R.drawable.ic_net_whatsapp
         "messenger" -> R.drawable.ic_net_messenger
         "telegram" -> R.drawable.ic_net_telegram
-        "gmessages", "androidsms" -> R.drawable.ic_net_gmessages
+        "gmessages" -> R.drawable.ic_net_gmessages
+        "androidsms" -> R.drawable.ic_net_androidsms
         "linkedin" -> R.drawable.ic_net_linkedin
         "slack" -> R.drawable.ic_net_slack
         "github" -> R.drawable.ic_net_github
