@@ -319,6 +319,10 @@ internal object MetaReadyPickup {
         !it.invalidated && !it.readingPart && !it.awaitingConfirmation && it.collection != null &&
             it.manualOnly && (it.selectedPart == null || it.gestureRecovery.offered)
     }?.let(::fileGuidance)
+    fun mayRecheckFile(web: WebView): Boolean = bound[web]?.let {
+        !it.invalidated && !it.readingPart && !it.awaitingConfirmation && it.collection != null &&
+            it.selectedPart != null && it.gestureRecovery.retried
+    } == true
     fun isReimport(web: WebView): Boolean = bound[web]?.let { !it.invalidated && it.reimport } == true
     fun confirmationKind(web: WebView): String? = bound[web]?.takeUnless { it.invalidated }?.confirmationKind
     fun progress(web: WebView): ProviderActionProgress? = bound[web]?.takeUnless { it.invalidated }?.collection?.let {
