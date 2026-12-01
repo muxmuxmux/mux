@@ -299,7 +299,7 @@ func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
 		}
 		return rows
 	}
-	if got := list(store.EverythingProfile); len(got) != 1 || got[0].IdentityID != identity || !got[0].MarkedSelf || !got[0].Trusted {
+	if got := list(store.EverythingProfile); len(got) != 1 || got[0].IdentityID != identity || got[0].Name != "Alice Example" || !got[0].MarkedSelf || !got[0].Trusted {
 		t.Fatalf("device missing from canonical profile: %+v", got)
 	}
 	if got := list(outside.ID); len(got) != 0 {

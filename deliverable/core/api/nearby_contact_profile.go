@@ -86,7 +86,7 @@ func (c *Core) readNearbyContactProfile(ctx context.Context, conversationID int6
 				return nil, err
 			}
 			out.Trusted, out.Fingerprint = trusted, identity.NativeID
-			if out.Name == "" && trusted {
+			if trusted {
 				out.Name = name
 			}
 		}
