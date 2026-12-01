@@ -836,6 +836,11 @@
       "id": "google-photos-original-time-and-size",
       "description": "Google Photos prefers the original that matches both capture time and file size",
       "destination": "graph"
+    },
+    {
+      "id": "instagram-archive-webpage-explanation",
+      "description": "Instagram archive import explains when Instagram serves a webpage instead of an archive",
+      "destination": "accounts"
     }
   ]
 }
