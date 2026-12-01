@@ -10,6 +10,24 @@
   ],
   "components": [
     {
+      "group": "data",
+      "name": "Material Icons by Google",
+      "version": "Flutter 3.41.9 font archive",
+      "license": "CC-BY-4.0",
+      "url": "https://storage.googleapis.com/flutter_infra_release/flutter/fonts/3012db47f3130e62f7cc0beabff968a33cbec8d8/fonts.zip",
+      "note": "MaterialIcons-Regular.otf subset to the 260 exact glyphs used by LocalSend v1.19.0 verification. Original SHA-256 d9865b671a09d683d13a863089d8825e0f61a37696ce5d7d448bc8023aa62453. The subset preserves the original outlines, code points and advances.",
+      "texts": ["licenses/texts/CC-BY-4.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "LocalSend verification icon ordering",
+      "version": "1.19.0",
+      "license": "Apache-2.0",
+      "url": "https://github.com/localsend/localsend/blob/v1.19.0/app/lib/util/fingerprint_alphabet.dart",
+      "note": "The ordered icon alphabet from the LocalSend contributors, mapped to the exact Material Icons code points from Flutter 3.41.9.",
+      "texts": ["licenses/texts/Apache-2.0.txt"]
+    },
+    {
       "group": "android",
       "name": "JavaSteam",
       "version": "1.8.0",

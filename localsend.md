@@ -87,8 +87,16 @@ until the user turns it on in Accounts.
 ### Verification requests
 
 - In the device chat menu or conversation profile, choose **Verify device**. Mux opens a fresh
-  HTTPS connection and shows the local and peer certificate fingerprints separately. If the
-  device is offline, uses HTTP, or presents a different certificate, verification is unavailable.
+  HTTPS connection and shows a comparison with **Icons** and **Text**, also available from a
+  verification request card. **Icons** shows the same ordered 4 × 4 Material Icons as LocalSend
+  1.19.0. It hashes the two full uppercase fingerprints sorted and joined without a separator
+  as UTF-8 with SHA-256, then renders the first 128 bits as 16 digits of LocalSend's ordered
+  260-icon alphabet. **Text** shows the combined value for comparison with stock LocalSend and
+  labels the two individual fingerprints. If the device is offline, uses HTTP, or presents a
+  different certificate, verification is unavailable. The comparison explains whether discovery
+  has no current route, the advertised route is unreachable, encryption is off, the certificate
+  changed or is outside its validity period, or the verification probe timed out or failed.
+  **Try again** repeats the comparison against the current exact device route.
 - On stock LocalSend 1.19.0, **Settings → About → Debugging → Security** shows that device's
   **Certificate SHA-256 (fingerprint)**. Alternatively, LocalSend's **Device Details → Verify →
   Text** for the Mux device shows both fingerprints concatenated in sorted order. Check both

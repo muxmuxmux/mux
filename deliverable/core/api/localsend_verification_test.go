@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 
 	"most/core/sources/localsend"
@@ -288,5 +290,30 @@ func TestLocalSendDirectStockVerification(t *testing.T) {
 	})
 	if err := <-sent; err != nil {
 		t.Fatalf("standard send after verification: %v", err)
+	}
+}
+
+func TestLocalSendComparisonErrorCauses(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cause error
+		want  string
+	}{
+		{"server unreachable", syscall.ECONNREFUSED, "listed nearby, but its LocalSend server is unreachable"},
+		{"changed certificate", localsend.ErrFingerprint, "presented a different certificate"},
+		{"invalid certificate time", localsend.ErrVerificationCertificateTime, "expired or is not valid yet"},
+		{"timeout", context.DeadlineExceeded, "probe timed out"},
+		{"missing certificate fingerprint", localsend.ErrVerificationUnsupported, "does not have a SHA-256"},
+		{"malformed info", localsend.ErrVerificationResponse, "did not return valid LocalSend information"},
+		{"HTTP error", &localsend.StatusError{Step: "verification info", Code: 503}, "did not return valid LocalSend information"},
+		{"other transient failure", errors.New("connection reset"), "Could not check"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const privateRoute = "https://127.0.0.1:53317"
+			got := localSendComparisonError(&url.Error{Op: "Get", URL: privateRoute, Err: tc.cause}).Error()
+			if !strings.Contains(got, tc.want) || strings.Contains(got, privateRoute) {
+				t.Errorf("comparison error = %q, want %q without the private route", got, tc.want)
+			}
+		})
 	}
 }

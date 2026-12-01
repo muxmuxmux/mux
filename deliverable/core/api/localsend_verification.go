@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"strings"
+	"syscall"
 	"time"
 
 	"most/core/sources/localsend"
@@ -313,12 +315,18 @@ func (c *Core) localsendTrustAction(p localsendTrustParams, action string) (*loc
 		return nil, errors.New("LocalSend is off")
 	}
 	device, nearby := running.Device(peerFP)
-	if !nearby || device.Protocol != "https" {
-		return nil, errors.New("The exact device needs to be nearby over HTTPS")
+	if !nearby {
+		return nil, errors.New("No current route to this device. Keep LocalSend open on both devices and refresh Nearby")
+	}
+	if device.Protocol != "https" {
+		return nil, errors.New("This device uses HTTP. Turn on encryption on that device and refresh Nearby")
 	}
 	identity, err := running.VerificationIdentity(c.ctx, device)
-	if err != nil || !localsend.SameFingerprint(identity.Fingerprint, peerFP) {
-		return nil, errors.New("Could not confirm the device certificate and alias")
+	if err != nil {
+		return nil, localSendComparisonError(err)
+	}
+	if !localsend.SameFingerprint(identity.Fingerprint, peerFP) {
+		return nil, localSendComparisonError(localsend.ErrFingerprint)
 	}
 	alias := identity.Alias
 	if expires <= time.Now().Unix() {
@@ -352,6 +360,28 @@ func (c *Core) localsendTrustAction(p localsendTrustParams, action string) (*loc
 	}
 	c.localsendTrustChanged(conv.ID, true)
 	return &localsendTrustResult{Alias: alias, Saved: true}, nil
+}
+
+func localSendComparisonError(err error) error {
+	var networkErr net.Error
+	var responseErr *localsend.StatusError
+	switch {
+	case errors.Is(err, localsend.ErrFingerprint):
+		return errors.New("The device presented a different certificate. Refresh Nearby and open the device with its current fingerprint")
+	case errors.Is(err, localsend.ErrVerificationCertificateTime):
+		return errors.New("The device’s certificate has expired or is not valid yet")
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &networkErr) && networkErr.Timeout():
+		return errors.New("The verification probe timed out. Keep LocalSend open on both devices and try again")
+	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.EHOSTUNREACH),
+		errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTDOWN):
+		return errors.New("This device is listed nearby, but its LocalSend server is unreachable")
+	case errors.Is(err, localsend.ErrVerificationUnsupported):
+		return errors.New("The nearby entry does not have a SHA-256 certificate fingerprint")
+	case errors.Is(err, localsend.ErrVerificationResponse), errors.As(err, &responseErr):
+		return errors.New("The nearby device did not return valid LocalSend information")
+	default:
+		return errors.New("Could not check the nearby device’s identity. Try again")
+	}
 }
 
 func (c *Core) localsendTrustChanged(conversationID int64, saved bool) {

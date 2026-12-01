@@ -817,6 +817,9 @@ Data, models and artwork (10)
 - Bonjour network mark, supplied, Not licensed (trademark of Apple Inc.), https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
 - GeoNames gazetteer, cities15000, dump of 2026-11-23, CC-BY-4.0, https://www.geonames.org
 - libphonenumber offline geocoding data, 9.0.32, as bundled by github.com/nyaruka/phonenumbers v1.8.1, Apache-2.0, https://github.com/google/libphonenumber/tree/master/resources/geocoding
+- LocalSend verification icon ordering, 1.19.0, Apache-2.0, https://github.com/localsend/localsend/blob/v1.19.0/app/lib/util/fingerprint_alphabet.dart
+- Material Icons by Google, Flutter 3.41.9 font archive, CC-BY-4.0, https://storage.googleapis.com/flutter_infra_release/flutter/fonts/3012db47f3130e62f7cc0beabff968a33cbec8d8/fonts.zip
+  Subset to the 260 glyphs used by LocalSend verification. The subset preserves the original outlines, code points and advances.
 - ML Kit models and Gemini Nano, Google Play services, ML Kit Terms of Service, https://developers.google.com/ml-kit/terms
 - MVARCS mark-certificate roots, 482fffe, Unlicense, https://github.com/markcerts/mvarcs
 - OpenStreetMap map tiles, tile.openstreetmap.org, ODbL-1.0 (data), CC-BY-SA-2.0 (cartography), https://www.openstreetmap.org/copyright

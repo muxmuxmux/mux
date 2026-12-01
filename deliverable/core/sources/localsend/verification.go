@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -25,9 +26,11 @@ const (
 )
 
 var (
-	ErrVerificationUnsupported = errors.New("This device did not confirm support for Mux verification requests")
-	ErrVerificationProbe       = errors.New("Could not check whether this device accepts Mux verification requests")
-	ErrVerificationRateLimited = errors.New("Too many LocalSend verification requests")
+	ErrVerificationUnsupported     = errors.New("This device did not confirm support for Mux verification requests")
+	ErrVerificationProbe           = errors.New("Could not check whether this device accepts Mux verification requests")
+	ErrVerificationRateLimited     = errors.New("Too many LocalSend verification requests")
+	ErrVerificationCertificateTime = errors.New("LocalSend device certificate is outside its validity period")
+	ErrVerificationResponse        = errors.New("invalid LocalSend verification information")
 )
 
 // VerificationRequest binds a sender and exact receiver to a short-lived request.
@@ -115,19 +118,28 @@ func (p *Peer) VerificationIdentity(ctx context.Context, d Device) (Verification
 		return VerificationIdentity{}, err
 	}
 	defer resp.Body.Close()
-	var info Info
-	if resp.StatusCode != http.StatusOK ||
-		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&info) != nil ||
-		resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
-		return VerificationIdentity{}, ErrFingerprint
+	if resp.StatusCode != http.StatusOK {
+		return VerificationIdentity{}, &StatusError{Step: "verification info", Code: resp.StatusCode}
+	}
+	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
+		return VerificationIdentity{}, ErrVerificationResponse
 	}
 	cert := resp.TLS.PeerCertificates[0]
 	now := time.Now()
 	fp := CertFingerprint(cert.Raw)
-	alias := cleanAlias(info.Alias)
-	if now.Before(cert.NotBefore) || now.After(cert.NotAfter) ||
-		!SameFingerprint(d.Fingerprint, fp) || alias == "" {
+	if !SameFingerprint(d.Fingerprint, fp) {
 		return VerificationIdentity{}, ErrFingerprint
+	}
+	if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
+		return VerificationIdentity{}, ErrVerificationCertificateTime
+	}
+	var info Info
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&info); err != nil {
+		return VerificationIdentity{}, fmt.Errorf("%w: %w", ErrVerificationResponse, err)
+	}
+	alias := cleanAlias(info.Alias)
+	if alias == "" {
+		return VerificationIdentity{}, ErrVerificationResponse
 	}
 	return VerificationIdentity{Alias: alias, Fingerprint: fp}, nil
 }
