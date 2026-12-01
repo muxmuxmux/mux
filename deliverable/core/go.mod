@@ -138,7 +138,7 @@ replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-2026092513571
 
 replace github.com/slack-go/slack => github.com/muxmuxmux/slackgo v0.0.0-20261201170328-18ab758d3203
 
-replace github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-20261112155533-db8398b15663
+replace github.com/bwmarrin/discordgo => github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c
 
 replace github.com/beeper/line => github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881
 replace go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe

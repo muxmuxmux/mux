@@ -51,6 +51,7 @@ data class NetworkSpec(
     val receiptNote: String,
     val profileAboutRefreshLabel: String? = null,
     val realtimeCustomStatus: Feature = Feature.No("Automatic custom text and emoji are unavailable."),
+    val gatewayFriendStatus: Boolean = false,
 )
 
 private const val FollowsMode = "Follows the mode."
@@ -124,7 +125,8 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         liveLocation = Feature.Yes("MSC3489 beacons, read by mux's Matrix connector"), receiptNote = "Reads go only through receipts, so every mode covers it."),
     NetworkSpec("discord", "Discord", NetworkKind.Chat, Color(0xFF5865F2), RailGroup.Chats,
         connectCode = Feature.Yes("https://discord.com/users/<id>"), connectScan = Feature.Yes("discord.com/users/<id>, discord.gg invites"),
-        callApp = viaChat("the 1:1 chat's Open in app link, discord.com/channels/@me/<id>"), liveLocation = NoLive, receiptNote = FollowsMode),
+        callApp = viaChat("the 1:1 chat's Open in app link, discord.com/channels/@me/<id>"), liveLocation = NoLive, receiptNote = FollowsMode,
+        gatewayFriendStatus = true),
     NetworkSpec("x", "X", NetworkKind.Chat, Color(0xFF14171A), RailGroup.Social,
         connectCode = Feature.Yes("https://x.com/<username>, https://x.com/intent/user?user_id=<id>"),
         connectScan = Feature.Yes("x.com, twitter.com, x.com/intent/user"),

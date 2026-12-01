@@ -126,7 +126,7 @@ func newDiscord(s *Settings) (bridgev2.NetworkConnector, error) {
 	}
 	// Guilds are bridged only when the user picks them, per account (DiscordSetGuild).
 	cfg.Guilds.BridgingGuildIDs = nil
-	return connector, nil
+	return &discordPresenceConnector{DiscordConnector: connector, publish: s.ProfileAbout}, nil
 }
 
 // Discord's conservative history (safety.md): fewer messages per new conversation than the other

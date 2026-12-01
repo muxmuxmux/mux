@@ -247,7 +247,7 @@ fun rememberGraphState(api: Api, profileId: String? = null): GraphUiState {
             }
         }
     }
-    val nextExpiry = g.storyPeople.asSequence().map { it.preview.expire }.filter { it > 0 }.minOrNull()
+    val nextExpiry = g.storyPeople.asSequence().map { it.preview.expires }.filter { it > 0 }.minOrNull()
     LaunchedEffect(g, nextExpiry) {
         if (nextExpiry != null) {
             delay((nextExpiry - nowMillis()).coerceAtLeast(0))

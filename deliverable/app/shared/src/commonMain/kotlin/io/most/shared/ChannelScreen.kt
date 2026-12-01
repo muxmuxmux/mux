@@ -347,7 +347,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         Text(chatTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val profileNetwork = channel?.takeIf { it.kind == "dm" }?.network
                         val profileRefresh = profileNetwork?.let { networkSpec(it)?.profileAboutRefreshLabel }
-                        if (profileRefresh != null || profileNetwork in setOf("whatsapp", "telegram", "signal", "slack", "matrix")) {
+                        if (profileRefresh != null || profileNetwork in setOf("whatsapp", "telegram", "signal", "slack", "matrix") ||
+                            profileNetwork?.let { networkSpec(it)?.gatewayFriendStatus } == true) {
                             ProfileAboutLine(api, conversationId = conversationId, refreshProvider = when (profileNetwork) {
                                 "telegram" -> "Telegram bio"
                                 "slack" -> "Slack status"

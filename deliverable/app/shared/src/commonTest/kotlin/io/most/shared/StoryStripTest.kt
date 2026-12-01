@@ -51,6 +51,20 @@ class StoryStripTest {
     }
 
     @Test
+    fun discordCustomStatusExpiresWithoutHidingCurrentActivity() {
+        val status = bob.copy(networks = listOf("discord"), preview = GraphStoryPreview(
+            kind = "discord_status", text = "Reading · Playing Chess", ts = now - 10,
+            expires = now + 1, afterExpiry = "Playing Chess",
+        ))
+        assertTrue(status.preview.hasPreview)
+        assertEquals(listOf(status), storyStripPeople(listOf(status), now, true, false, false))
+        val current = storyStripPeople(listOf(status), now + 1, true, false, false).single()
+        assertEquals("Playing Chess", current.preview.label())
+        val customOnly = status.copy(preview = status.preview.copy(afterExpiry = ""))
+        assertTrue(storyStripPeople(listOf(customOnly), now + 1, true, false, false).isEmpty())
+    }
+
+    @Test
     fun storyPreviewPrefersOriginalTextOrCaption() {
         assertEquals("On the way", GraphStoryPreview(kind = "video", text = "On the way").label())
         assertEquals("Running late", GraphStoryPreview(kind = "text", text = "Running late").label())

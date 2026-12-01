@@ -14,6 +14,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
@@ -35,6 +36,7 @@ internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long
     key(api, profileId, personId, conversationId) {
         val about by produceState("") {
             var expiry: Job? = null
+            val refreshes = Channel<Unit>(Channel.CONFLATED)
             suspend fun refresh() {
                 try {
                     val about = api.client.request<ProfileAbout>("person.profile_about", buildJsonObject {
@@ -47,11 +49,17 @@ internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long
                     expiry = if (about.remainingMs > 0) launch {
                         delay(about.remainingMs)
                         value = ""
+                        refreshes.trySend(Unit)
                     } else null
                 } catch (e: Exception) { e.rethrowCancellation() }
             }
-            refresh()
-            api.client.events.collect { if (it.type() in setOf("profile.about.changed", "profiles.changed")) refresh() }
+            refreshes.trySend(Unit)
+            launch {
+                api.client.events.collect {
+                    if (it.type() in setOf("profile.about.changed", "profiles.changed")) refreshes.trySend(Unit)
+                }
+            }
+            for (signal in refreshes) refresh()
         }
         if (about.isNotBlank()) Text(about,
             style = if (centered) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,

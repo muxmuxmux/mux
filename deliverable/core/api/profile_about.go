@@ -27,6 +27,9 @@ func (c *Core) onProfileAbout(e networks.ProfileAboutEvent) {
 	changed, err := c.Store.RecordProfileAbout(c.ctx, accountID, e.Network, e.NativeIDs, e.Text, e.Updated.UnixMilli(), expiresMS)
 	if err == nil && changed {
 		c.publish(map[string]any{"type": "profile.about.changed"})
+		if e.Network == "discord" {
+			c.storiesChanged()
+		}
 	}
 }
 
