@@ -619,6 +619,7 @@ func (c *Core) startBridge(networkID string) error {
 	mx.PostConfirmed = c.postConfirmed
 	mx.InvitesAsRequests = h.net.InvitesAsRequests
 	mx.StoriesChanged = c.storiesChanged
+	configureSignalStories(c.ctx, connector, mx)
 	mx.CanKeepRevokedContent = h.net.CanKeepRevokedContent
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {

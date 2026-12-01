@@ -323,7 +323,7 @@ fun HubScreen(
     }
     var storyViewer by remember(profileId) { mutableStateOf<Pair<GraphStoryPerson, String?>?>(null) }
     storyViewer?.let { (entry, storyKey) ->
-        PersonStoryViewer(api, entry.person.id, entry.person.name, storyKey,
+        PersonStoryViewer(api, entry.person.id, entry.person.name, storyKey, groupId = entry.groupId,
             onOpenProfile = onOpenProfile, onDismiss = { storyViewer = null })
     }
     val focus = remember { FocusRequester() }

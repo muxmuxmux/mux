@@ -49,6 +49,7 @@ data class NetworkSpec(
     val liveLocation: Feature,
     /** What the network reports independently of the app’s Incognito settings (chat-networks.md "Incognito"). */
     val receiptNote: String,
+    val stories: Feature = Feature.No("No story viewer source in mux"),
 )
 
 private const val FollowsMode = "Follows the mode."
@@ -66,7 +67,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("whatsapp", "WhatsApp", NetworkKind.Chat, Color(0xFF25D366), RailGroup.Chats,
         connectCode = Feature.Yes("https://wa.me/<number>"), connectScan = Feature.Yes("wa.me, api.whatsapp.com/send?phone="),
         callApp = Feature.Yes("https://wa.me/<number>"),
-        liveLocation = startOnly("WhatsApp"), receiptNote = "Marks the chat read whenever you send anything in it."),
+        liveLocation = startOnly("WhatsApp"), receiptNote = "Marks the chat read whenever you send anything in it.", stories = Feature.Yes("Statuses delivered to the linked account")),
     NetworkSpec("messenger", "Messenger", NetworkKind.Chat, Color(0xFF8A5CF6), RailGroup.Chats,
         connectCode = Feature.Yes("https://m.me/<username or id>"), connectScan = Feature.Yes("m.me, messenger.com/t, facebook.com/profile.php?id="),
         callApp = Feature.Yes("https://m.me/<username or id>"),
@@ -78,7 +79,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("telegram", "Telegram", NetworkKind.Chat, Color(0xFF2AABEE), RailGroup.Chats,
         connectCode = Feature.Yes("https://t.me/<username>, https://t.me/+<number>"), connectScan = Feature.Yes("t.me, tg://resolve"),
         callApp = Feature.Yes("https://t.me/<username>, tg://openmessage?user_id="),
-        liveLocation = Feature.Yes("the core reads Telegram's live location edits"), receiptNote = "Shows you online and your last seen while mux is connected."),
+        liveLocation = Feature.Yes("the core reads Telegram's live location edits"), receiptNote = "Shows you online and your last seen while mux is connected.", stories = Feature.Yes("Stories from the linked account’s contacts")),
     NetworkSpec("gmessages", "Messages", NetworkKind.Chat, Color(0xFF1A73E8), RailGroup.Chats,
         connectCode = Feature.No("reached by phone number: the phone chip is its code"),
         connectScan = Feature.No("phone numbers (tel:, sms:) offer Message on Messages"),
@@ -103,7 +104,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.Yes("https://signal.me/#eu/… username link, else https://signal.me/#p/<number>"),
         connectScan = Feature.Yes("signal.me/#p/, signal.me/#eu/"),
         callApp = Feature.Yes("https://signal.me/#p/<number>"),
-        liveLocation = NoLive, receiptNote = "Marks the chat read whenever you send anything in it."),
+        liveLocation = NoLive, receiptNote = "Marks the chat read whenever you send anything in it.", stories = Feature.Yes("Linked-device personal and group stories")),
     NetworkSpec("linkedin", "LinkedIn", NetworkKind.Chat, Color(0xFF0A66C2), RailGroup.Social,
         connectCode = Feature.Yes("https://www.linkedin.com/in/<slug>?fromQR=1"), connectScan = Feature.Yes("linkedin.com/in/<slug>"),
         callApp = Feature.No("LinkedIn messaging has no calls"), liveLocation = NoLive, receiptNote = FollowsMode),

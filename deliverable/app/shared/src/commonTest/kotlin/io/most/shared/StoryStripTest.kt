@@ -31,6 +31,14 @@ class StoryStripTest {
     }
 
     @Test
+    fun groupStoryScopeIsDistinctFromAPersonWithTheSameId() {
+        val group = GraphStoryPerson(person = GraphPerson(name = "Group"), groupId = alice.person.id)
+        assertNotEquals(alice.stripId, group.stripId)
+        assertEquals(listOf(group), unpinnedStoryPeople(listOf(alice, group), setOf(alice.stripId)))
+        assertEquals(listOf(alice), unpinnedStoryPeople(listOf(alice, group), setOf(group.stripId)))
+    }
+
+    @Test
     fun viewedStoriesKeepTheirPositionAndCanFillAnOtherwiseEmptyStrip() {
         val stories = listOf(bob, alice, carol)
         assertEquals(listOf(bob, carol), unpinnedStoryPeople(stories, setOf(alice.person.id)))

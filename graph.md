@@ -294,6 +294,15 @@ through a connection it holds, and the profile plays them.
 - The connected Facebook, Messenger and Instagram sources supply no verified contact story feed.
   A story shared in a message remains part of its chat and a network email stays a pointer.
 
+### Signal stories
+
+The receiving Signal account supplies personal stories to their authors’ entries.
+Group stories appear under the group conversation’s own entry in the stories strip
+while the linked account is a member. The viewer identifies the author of each
+group story. Both scopes expire 24 hours after the original send and use the active
+profile’s accounts. Opening a story may send a viewed receipt only with Signal
+story view receipts enabled and Incognito off.
+
 ### Telegram stories and birthdays
 
 - **Telegram stories** asks Telegram, through the connection the Telegram account already holds,

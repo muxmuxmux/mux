@@ -13,6 +13,7 @@ import (
 	signal "go.mau.fi/mautrix-signal/pkg/connector"
 	"go.mau.fi/mautrix-signal/pkg/libsignalgo"
 	"go.mau.fi/mautrix-signal/pkg/signalid"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/events"
 	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -92,6 +93,11 @@ func newSignal(s *Settings) (bridgev2.NetworkConnector, error) {
 		return nil, err
 	}
 	return &signalConnector{SignalConnector: connector}, nil
+}
+
+// SetSignalStoryHandler installs the receiver before any linked account connects.
+func (c *signalConnector) SetSignalStoryHandler(handler func(*signal.SignalClient, *events.Story) bool) {
+	c.StoryHandler = handler
 }
 
 type signalConnector struct{ *signal.SignalConnector }

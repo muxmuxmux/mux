@@ -558,6 +558,10 @@ It also offers the actions the hub, person view and merge screens need:
   For a WhatsApp status, `graph.story.seen` reports whether the exact request was submitted,
   submitted privately, unavailable, disconnected, blocked by unverified privacy, or unconfirmed.
   Submission describes the client write. WhatsApp does not confirm the author's view state here.
+  Signal group entries include `group_id` in `graph.story_rings`. Pass that conversation ID to
+  `graph.stories` and `graph.story.viewed` for the group scope. The group story also carries its
+  author. For Signal, `graph.story.seen` checks Incognito on both automatic and explicit views,
+  and withholds the receipt unless the linked account has enabled Signal story view receipts.
   `graph.connections` with the active `profile_id` includes manual relationships separately from
   inferred evidence. `graph.connection.save` and `graph.connection.remove` verify both current
   people in that profile and record only a local decision. They never start a chat.

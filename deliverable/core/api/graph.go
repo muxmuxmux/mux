@@ -576,6 +576,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.stories":
 		p, err := parse[struct {
+			GroupID   int64  `json:"group_id"`
 			PersonID  int64  `json:"person_id"`
 			ProfileID string `json:"profile_id"`
 		}](params)
@@ -585,6 +586,10 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
 		if err != nil {
 			return nil, ok, err
+		}
+		if p.GroupID > 0 {
+			st, err := c.graph.SignalGroupStories(ctx, p.GroupID, accounts)
+			return st, ok, err
 		}
 		st, err := c.graph.PersonStoriesInAccounts(ctx, p.PersonID, accounts)
 		return st, ok, err
@@ -606,7 +611,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		ids := make([]int64, 0, len(rings))
 		for _, person := range rings {
-			if person.UnseenTS > 0 {
+			if person.GroupID == 0 && person.UnseenTS > 0 {
 				ids = append(ids, person.Person.ID)
 			}
 		}
@@ -614,6 +619,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.story.viewed":
 		p, err := parse[struct {
+			GroupID   int64  `json:"group_id"`
 			PersonID  int64  `json:"person_id"`
 			Key       string `json:"key"`
 			ProfileID string `json:"profile_id"`
@@ -625,7 +631,12 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if err != nil {
 			return nil, ok, err
 		}
-		changed, err := c.graph.ViewStoryInAccounts(ctx, p.PersonID, p.Key, accounts)
+		var changed bool
+		if p.GroupID > 0 {
+			changed, err = c.graph.ViewSignalGroupStory(ctx, p.GroupID, p.Key, accounts)
+		} else {
+			changed, err = c.graph.ViewStoryInAccounts(ctx, p.PersonID, p.Key, accounts)
+		}
 		if changed {
 			c.storiesChanged()
 		}
