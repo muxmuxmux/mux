@@ -19,6 +19,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/igconnector"
 	"go.mau.fi/mautrix-meta/pkg/instameow"
 	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
+	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/responses"
 	"maunium.net/go/mautrix/bridgev2"
@@ -108,6 +109,7 @@ func instagramReadOnce(ctx context.Context, client *instameow.Client, method, en
 		return 0, nil, ErrInstagramStorySession
 	}
 	request.Header = transport.BuildHeaders(true, false)
+	request.Header.Set("Accept", "application/json")
 	request.Header.Set("X-Requested-With", "XMLHttpRequest")
 	request.Header.Set("Referer", "https://www.instagram.com/")
 	if request.Header.Get("X-IG-App-ID") == "" {
@@ -154,12 +156,31 @@ type InstagramTray struct {
 	ParseReason                string
 }
 
+func instagramJSONBody(body []byte) []byte {
+	body = bytes.TrimSpace(body)
+	return bytes.TrimSpace(bytes.TrimPrefix(body, httpclient.AntiJSPrefix))
+}
+
+func instagramInvalidJSONReason(body []byte) string {
+	switch {
+	case len(body) == 0:
+		return "empty_body"
+	case body[0] == '<':
+		return "html_body"
+	case bytes.HasPrefix(body, []byte{0x1f, 0x8b}):
+		return "gzip_body"
+	default:
+		return "invalid_json"
+	}
+}
+
 func parseInstagramStoryTray(status int, body []byte) (InstagramTray, error) {
+	body = instagramJSONBody(body)
 	if err := instagramResponseError(status, body); err != nil {
 		if status == http.StatusOK && errors.Is(err, ErrInstagramStoryResponse) {
 			reason := "invalid_metadata"
 			if !json.Valid(body) {
-				reason = "invalid_json"
+				reason = instagramInvalidJSONReason(body)
 			}
 			return InstagramTray{ParseReason: reason}, err
 		}

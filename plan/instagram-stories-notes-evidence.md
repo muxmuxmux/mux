@@ -82,3 +82,10 @@ the fields it needs, tolerates string and numeric representations, and keeps
 valid siblings when an entry is malformed. An unknown envelope leaves the
 existing snapshot intact. [Pinned browser tray reader](https://github.com/Chocapikk/instagram-story-research/blob/ed065698a8f285f63f793d78e589ecd4df563f9d/extension/background.js#L454)
 supports tray payloads with optional status and alternate user and seen fields.
+
+
+A later handset attempt reported `parse/error/2xx/invalid_json`. The
+retained log does not distinguish HTML from an anti-XSSI prefix. The reader
+accepts the exact prefix used by the pinned Meta web connector and emits a
+fixed reason for an empty, HTML, compressed or otherwise invalid response.
+It never logs response bytes and does not retry or follow redirects.
