@@ -677,6 +677,8 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
   attachments in `blobs/files/` stay retained. Recoverable decoded email attachments use a
   separate Android cache, with a key bound to the account, message and exact MIME part.
   The original raw MIME and unproved local copies are outside this cache.
+  When a blob is saved again from its original bytes, a truncated file at the same content
+  address is replaced atomically. WhatsApp Status media shares this store with other sources.
 
 Every view is a query over these tables. Nothing is stored twice.
 

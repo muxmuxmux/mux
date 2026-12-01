@@ -387,7 +387,9 @@ sections are hidden.
 - The viewer plays cached photos and videos or shows text and captions. It distinguishes loading
   from unavailable media and keeps the original caption visible when playback fails. Returning
   to the foreground restores the current video's playback surface. A video counts as shown after
-  the active viewer renders a frame. Showing a story updates its local viewed state and sends the
+  the active viewer renders a frame. For active WhatsApp videos on Android, failure diagnostics
+  record only media classes, a file size bucket, cache and playback stages, and native player
+  error codes when available. Showing a story updates its local viewed state and sends the
   supported read receipt in normal viewing.
   Global Incognito and **Always view stories in Incognito** both keep the view local. In those
   modes the viewer offers **Mark seen on WhatsApp** or **Mark seen on Telegram** where supported.
