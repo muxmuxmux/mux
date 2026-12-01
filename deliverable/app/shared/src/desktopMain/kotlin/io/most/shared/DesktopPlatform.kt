@@ -149,6 +149,7 @@ actual fun loadPdfFirstPage(path: String, maxSize: Int): ImageBitmap? = null
     waitForFirstFrame: Boolean,
     onPresented: (() -> Unit)?,
     playing: Boolean,
+    onPlayerError: ((Int, Int) -> Unit)?,
 ) {
     if (waitForFirstFrame) androidx.compose.runtime.LaunchedEffect(path) { onPlayback?.invoke(true) }
     androidx.compose.material3.TextButton(onClick = {
@@ -194,3 +195,8 @@ actual fun sanitizeEmailHtml(html: String): String = ""
     onLink: (String) -> Unit, modifier: Modifier, zoom: Float, onZoom: (Float) -> Unit,
     onPinch: () -> Unit, onLinkLongPress: (String) -> Unit, onBodyLongPress: () -> Unit,
 ) { SelectionContainer { Text("HTML email rendering is unavailable.", modifier) } }
+
+
+internal actual suspend fun logStoryVideoFailure(
+    stage: StoryVideoFailure, path: String?, mime: String, what: Int?, extra: Int?,
+) = Unit

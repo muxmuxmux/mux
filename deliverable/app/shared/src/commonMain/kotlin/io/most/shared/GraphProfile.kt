@@ -518,15 +518,22 @@ internal fun StoryBody(
         if (active && story.text.isNotBlank() && !story.stub) LaunchedEffect(story.key) { onPresented() }
         return
     }
+    val diagnoseVideo = story.network == "whatsapp" && story.kind == "video"
     if (story.blobRef.isBlank()) {
+        if (diagnoseVideo && active) LaunchedEffect(story.key) {
+            logStoryVideoFailure(StoryVideoFailure.NoBlob, null, story.mime, null, null)
+        }
         Text(if (story.stub) "Story media hasn’t been loaded" else "Story media unavailable", color = Color.White)
         return
     }
     key(api, story.blobRef, story.kind) {
+        var lookupFailure by remember { mutableStateOf<StoryVideoFailure?>(null) }
         val media by produceState<Pair<String?, ImageBitmap?>?>(null) {
-            val path = withTimeoutOrNull(8_000) {
-                try { api.mediaPath("mxc://most.local/${story.blobRef}") } catch (e: Exception) { e.rethrowCancellation(); null }
-            }?.takeIf { it.isNotBlank() }
+            val lookup = withTimeoutOrNull(8_000) {
+                try { api.mediaPath("mxc://most.local/${story.blobRef}").orEmpty() } catch (e: Exception) { e.rethrowCancellation(); "" }
+            }
+            val path = lookup?.takeIf { it.isNotBlank() }
+            if (path == null) lookupFailure = if (lookup == null) StoryVideoFailure.CacheLookupTimeout else StoryVideoFailure.CacheLookup
             val image = if (path != null && story.kind == "image") withContext(Dispatchers.Default) {
                 loadImageUpright(path, 2048) ?: loadImageFile(path, 2048)
             } else null
@@ -535,9 +542,15 @@ internal fun StoryBody(
         val resolved = media
         val path = resolved?.first
         val image = resolved?.second
+        val failedLookup = lookupFailure
+        if (diagnoseVideo && active && failedLookup != null) LaunchedEffect(failedLookup) {
+            logStoryVideoFailure(failedLookup, null, story.mime, null, null)
+        }
         when {
             resolved == null -> Text("Loading story…", color = Color.White)
-            story.kind == "video" && path != null -> if (keepVideoMounted) StoryVideoBody(path, active, videoPlayback, onPresented)
+            story.kind == "video" && path != null -> if (keepVideoMounted) {
+                StoryVideoBody(path, active, videoPlayback, story.mime.takeIf { diagnoseVideo }, onPresented)
+            }
             image != null -> {
                 Image(image, contentDescription = story.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 if (active && !story.stub) LaunchedEffect(story.key, image) { onPresented() }
@@ -548,8 +561,22 @@ internal fun StoryBody(
 }
 
 @Composable
-private fun StoryVideoBody(path: String, active: Boolean, videoPlayback: PhotoVideoPlayback, onPresented: () -> Unit) {
+private fun StoryVideoBody(
+    path: String, active: Boolean, videoPlayback: PhotoVideoPlayback, diagnosticMime: String?, onPresented: () -> Unit,
+) {
     var ready by remember(path) { mutableStateOf<Boolean?>(null) }
+    var playerError by remember(path) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var diagnosed by remember(path) { mutableStateOf(false) }
+    if (active && ready == false && diagnosticMime != null && !diagnosed) {
+        LaunchedEffect(path) {
+            val error = playerError
+            logStoryVideoFailure(
+                if (error == null) StoryVideoFailure.FirstFrameTimeout else StoryVideoFailure.NativePlayer,
+                path, diagnosticMime, error?.first, error?.second,
+            )
+            diagnosed = true
+        }
+    }
     LaunchedEffect(path, active) {
         if (active && ready == null) {
             delay(10_000)
@@ -558,7 +585,8 @@ private fun StoryVideoBody(path: String, active: Boolean, videoPlayback: PhotoVi
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (ready != false) VideoPlayer(path, Modifier.fillMaxSize(), onPlayback = { ready = it },
-            photoPlayback = videoPlayback, waitForFirstFrame = true, onPresented = onPresented, playing = active)
+            photoPlayback = videoPlayback, waitForFirstFrame = true, onPresented = onPresented, playing = active,
+            onPlayerError = { what, extra -> playerError = what to extra })
         if (ready == null) Text("Loading video…", color = Color.White)
         if (ready == false) Text("Story video unavailable", color = Color.White)
     }

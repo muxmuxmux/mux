@@ -32,6 +32,7 @@ internal expect fun VideoPlayer(
     waitForFirstFrame: Boolean = false,
     onPresented: (() -> Unit)? = null,
     playing: Boolean = true,
+    onPlayerError: ((Int, Int) -> Unit)? = null,
 )
 
 /** The number of pages of a PDF, or 0 when it cannot be read. */
@@ -42,3 +43,12 @@ expect fun renderPdfPage(path: String, index: Int, width: Int): ImageBitmap?
 
 /** The size of a file in bytes, or 0. */
 expect fun fileSizeOf(path: String): Long
+
+
+internal enum class StoryVideoFailure {
+    NoBlob, CacheLookup, CacheLookupTimeout, NativePlayer, FirstFrameTimeout,
+}
+
+internal expect suspend fun logStoryVideoFailure(
+    stage: StoryVideoFailure, path: String?, mime: String, what: Int?, extra: Int?,
+)

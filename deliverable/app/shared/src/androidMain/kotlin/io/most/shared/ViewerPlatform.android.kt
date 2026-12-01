@@ -129,8 +129,10 @@ internal actual fun VideoPlayer(
     waitForFirstFrame: Boolean,
     onPresented: (() -> Unit)?,
     playing: Boolean,
+    onPlayerError: ((Int, Int) -> Unit)?,
 ) {
     val playback by androidx.compose.runtime.rememberUpdatedState(onPlayback)
+    val playerError by androidx.compose.runtime.rememberUpdatedState(onPlayerError)
     val presented by androidx.compose.runtime.rememberUpdatedState(onPresented)
     val playWhenReady by androidx.compose.runtime.rememberUpdatedState(playing)
     androidx.compose.runtime.key(path.takeIf { photoPlayback != null }, photoPlayback) {
@@ -165,9 +167,10 @@ internal actual fun VideoPlayer(
                         }
                         rendered
                     }
-                    setOnErrorListener { _, _, _ ->
+                    setOnErrorListener { _, what, extra ->
                         if (ownership?.active == false) true
                         else {
+                            playerError?.invoke(what, extra)
                             val callback = playback
                             callback?.invoke(false)
                             callback != null
