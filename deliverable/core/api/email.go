@@ -559,6 +559,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			AccountID     string   `json:"account_id"`
 			To            []string `json:"to"`
 			Cc            []string `json:"cc"`
+			Bcc           []string `json:"bcc"`
 			Subject       string   `json:"subject"`
 			Body          string   `json:"body"`
 			ReplyToItemID int64    `json:"reply_to_item_id"`
@@ -569,6 +570,11 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		if err != nil {
 			return nil, true, err
 		}
+		profileID := store.EverythingProfile
+		if p.ProfileID != nil {
+			profileID = chatSendProfile(*p.ProfileID)
+		}
+		sendCtx := store.WithNativeSendProfile(c.ctx, profileID)
 		if p.ReplyToItemID != 0 {
 			orig, err := c.Store.GetItem(c.ctx, p.ReplyToItemID)
 			if err != nil {
@@ -577,7 +583,14 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 				return nil, true, errors.New("no such email")
 			}
 			if p.ProfileID != nil {
-				if err := c.checkEmailComposeAccount(*p.ProfileID, orig.AccountID); err != nil {
+				conv, err := c.Store.GetConversation(c.ctx, orig.ConversationID)
+				if err != nil {
+					return nil, true, err
+				}
+				if err := c.chatSendAccess(conv, profileID); err != nil {
+					if accountErr := c.checkEmailComposeAccount(profileID, orig.AccountID); accountErr != nil {
+						return nil, true, accountErr
+					}
 					return nil, true, err
 				}
 			}
@@ -585,7 +598,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			if acc == nil {
 				return nil, true, errors.New("the account of that email is not connected")
 			}
-			it, err := acc.ReplyTo(c.ctx, p.ReplyToItemID, p.ReplyAll, p.Body)
+			it, err := acc.ReplyTo(sendCtx, p.ReplyToItemID, p.ReplyAll, p.Body)
 			return it, true, err
 		}
 		if len(p.To) == 0 {
@@ -610,7 +623,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			}
 			return out
 		}
-		it, err := acc.SendNew(c.ctx, addrs(p.To), addrs(p.Cc), p.Subject, p.Body)
+		it, err := acc.SendNewWithBCC(sendCtx, addrs(p.To), addrs(p.Cc), addrs(p.Bcc), p.Subject, p.Body)
 		if err == nil && p.DraftID != "" {
 			// Sending removes the draft (email.md, Drafts).
 			if d, ferr := c.findStandalone(p.DraftID); ferr == nil {

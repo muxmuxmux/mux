@@ -625,7 +625,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     scope.launch {
                         try {
                             when {
-                                mail != null -> api.emailReply(mail.itemId, mail.all, text)
+                                mail != null -> api.emailReply(mail.itemId, mail.all, text, profileId)
                                 edit != null -> api.editMessage(conversationId, edit.nativeId, text)
                                 else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions, profileId)
                             }

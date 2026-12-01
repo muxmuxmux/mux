@@ -124,6 +124,7 @@ fun EmailComposeDialog(
     /** The typed-address flow rechecks its sending and draft accounts against this profile. */
     profileId: String? = null,
 ) {
+    val sendProfileId = profileId ?: LocalProfiles.current?.scopeId
     var to by remember { mutableStateOf(draft?.to?.joinToString(", ") ?: initialTo) }
     var cc by remember { mutableStateOf(draft?.cc?.joinToString(", ") ?: "") }
     var subject by remember { mutableStateOf(draft?.subject ?: "") }
@@ -192,8 +193,8 @@ fun EmailComposeDialog(
                 sending = true
                 scope.launch {
                     try {
-                        if (reply != null) api.emailReply(reply.itemId, reply.all, body)
-                        else api.emailCompose(accountId, split(to), split(cc), subject, body, draftId, profileId)
+                        if (reply != null) api.emailReply(reply.itemId, reply.all, body, sendProfileId)
+                        else api.emailCompose(accountId, split(to), split(cc), subject, body, draftId, sendProfileId)
                         onDismiss()
                     } catch (e: Exception) {
                         e.rethrowCancellation()

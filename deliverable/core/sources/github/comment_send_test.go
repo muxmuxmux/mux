@@ -3,7 +3,7 @@ package github
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -41,7 +41,7 @@ func TestGitHubCommentRetentionBoundaries(t *testing.T) {
 		{name: "exact response", status: 201, reply: `{"id":123,"body":"Agreed","html_url":"https://example.com/comment/123"}`, want: "sent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := store.WithNativeSendProfile(context.Background(), store.EverythingProfile)
 			f := newFixture(t)
 			conv := commentThread(t, f, "Issue")
 			original, err := f.s.ConversationItems(ctx, conv.ID)
@@ -69,7 +69,7 @@ func TestGitHubCommentRetentionBoundaries(t *testing.T) {
 					t.Fatalf("request: %s %s %s %v", req.Method, req.URL.Path, data, err)
 				}
 				if tc.status == 0 {
-					return nil, errors.New("lost response")
+					return nil, context.DeadlineExceeded
 				}
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.reply)), Header: make(http.Header)}, nil
 			})
@@ -84,8 +84,15 @@ func TestGitHubCommentRetentionBoundaries(t *testing.T) {
 				t.Fatalf("unexpected request count or replaced row: requests=%d pending=%d item=%d", requests, pendingID, got.ID)
 			}
 			saved, err := f.s.GetItem(ctx, got.ID)
-			if err != nil || saved == nil || saved.SendStatus != tc.want || saved.NativeID != got.NativeID {
+			if err != nil || saved == nil || saved.SendStatus != tc.want || saved.NativeID != got.NativeID || saved.CanRetrySend != (tc.want == "failed") {
 				t.Fatalf("persisted comment: %+v, %v", saved, err)
+			}
+			if tc.want == "uncertain" {
+				before := requests
+				retry, err := f.acc.RetrySend(ctx, conv, saved, store.EverythingProfile)
+				if err != nil || retry.SendStatus != "uncertain" || requests != before {
+					t.Fatalf("retried ambiguous post: %v", err)
+				}
 			}
 			r, _ := store.ParseGitHubNativeID(conv.NativeID)
 			if err = f.acc.storeItem(ctx, conv.ID, r, "comment/123", ghUser{Login: "matus"}, "",
@@ -108,18 +115,19 @@ func TestGitHubCommentRetentionBoundaries(t *testing.T) {
 }
 
 func TestGitHubCommentRecoveryInReopenedStore(t *testing.T) {
-	ctx := context.Background()
+	ctx := store.WithNativeSendProfile(t.Context(), store.EverythingProfile)
 	f := newFixture(t)
 	conv := commentThread(t, f, "Issue")
 	offline, err := f.acc.RetainOfflineReply(ctx, conv, "Retain offline", nil)
 	if err != nil || offline == nil || offline.SendStatus != "failed" {
 		t.Fatalf("offline comment: %+v, %v", offline, err)
 	}
-	pending := *offline
-	pending.NativeID += "-interrupted"
-	pending.SendStatus, pending.SendError = "pending", ""
-	if ok, err := f.s.InsertHistoricalItem(ctx, &pending); err != nil || !ok {
-		t.Fatalf("interrupted row: %v, %v", ok, err)
+	pending, err := f.acc.RetainOfflineReply(ctx, conv, "Retain offline", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.s.ClaimNativeSendRetry(ctx, pending, store.EverythingProfile); err != nil || !ok {
+		t.Fatalf("interrupted retry claim: %v, %v", ok, err)
 	}
 	var seq int
 	var name, file string
@@ -137,7 +145,7 @@ func TestGitHubCommentRecoveryInReopenedStore(t *testing.T) {
 	}
 	for id, status := range map[int64]string{offline.ID: "failed", pending.ID: "uncertain"} {
 		item, err := reopened.GetItem(ctx, id)
-		if err != nil || item == nil || item.SendStatus != status || string(item.Payload) != string(offline.Payload) {
+		if err != nil || item == nil || item.SendStatus != status || item.CanRetrySend != (status == "failed") || string(item.Payload) != string(offline.Payload) {
 			t.Fatalf("recovered %d: %+v, %v", id, item, err)
 		}
 	}
@@ -243,5 +251,66 @@ func TestGitHubCommentConcurrentSyncKeepsSameRow(t *testing.T) {
 	items, err := f.s.ConversationItems(ctx, conv.ID)
 	if err != nil || len(items) != 2 || items[1].ID != sent.ID {
 		t.Fatalf("sync inserted a duplicate native comment: %+v, %v", items, err)
+	}
+}
+
+func TestGitHubCommentRetryUsesSamePendingRowAndFrozenBody(t *testing.T) {
+	ctx := store.WithNativeSendProfile(t.Context(), store.EverythingProfile)
+	f := newFixture(t)
+	conv := commentThread(t, f, "Issue")
+	items, err := f.s.ConversationItems(ctx, conv.ID)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("load opening post: %v", err)
+	}
+	item, err := f.acc.RetainOfflineReply(ctx, conv, "Retry this", items[0])
+	if err != nil || !item.CanRetrySend {
+		t.Fatalf("retain offline reply: %v", err)
+	}
+
+	entered := make(chan string, 1)
+	finish := make(chan struct{})
+	defer func() { close(finish) }()
+	f.acc.client.HTTP.Transport = commentRoundTrip(func(req *http.Request) (*http.Response, error) {
+		data, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		var body map[string]string
+		if err := json.Unmarshal(data, &body); err != nil {
+			return nil, err
+		}
+		entered <- req.URL.Path + " " + body["body"]
+		<-finish
+		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader(`{"id":456}`)), Header: make(http.Header)}, nil
+	})
+	type result struct {
+		item *store.Item
+		err  error
+	}
+	retry := make(chan result, 1)
+	first := *item
+	go func() {
+		got, err := f.acc.RetrySend(ctx, conv, &first, store.EverythingProfile)
+		retry <- result{got, err}
+	}()
+	select {
+	case request := <-entered:
+		if request != "/repos/example/project/issues/23/comments > @alice wrote:\n> Original post\n\nRetry this" {
+			t.Fatalf("unexpected frozen GitHub request: %s", request)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("retry did not reach the fake provider")
+	}
+	duplicate, err := f.acc.RetrySend(ctx, conv, item, store.EverythingProfile)
+	if err != nil || duplicate.ID != item.ID || duplicate.SendStatus != "pending" {
+		t.Fatalf("duplicate retry did not observe the original claim: %v", err)
+	}
+
+	// Let the provider acknowledge and verify the original row acquires the remote ID.
+	finish <- struct{}{}
+	got := <-retry
+	if got.err != nil || got.item.ID != item.ID || got.item.SendStatus != "sent" ||
+		!strings.HasSuffix(got.item.NativeID, "/comment/456") {
+		t.Fatalf("retry did not confirm the same item: %+v", got)
 	}
 }

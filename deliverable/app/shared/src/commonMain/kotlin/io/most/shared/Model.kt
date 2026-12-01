@@ -63,6 +63,7 @@ data class Item(
     val sendError: String = "",
     val canRetrySend: Boolean = false,
     val chatSendProfileId: String = "",
+    val nativeSendAttempt: Long = 0,
     val edited: Boolean = false,
     /** How many times the user edited the message, for networks that limit edits. */
     val editCount: Int = 0,

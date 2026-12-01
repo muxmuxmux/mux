@@ -23,86 +23,91 @@ type smtpOutcomeTrace struct {
 }
 
 // One transaction over loopback with distinguishable command and DATA reply boundaries.
-func newOutcomeSMTP(t *testing.T, outcome string) (string, <-chan smtpOutcomeTrace) {
+func newOutcomeSMTP(t *testing.T, outcomes ...string) (string, <-chan smtpOutcomeTrace) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	result := make(chan smtpOutcomeTrace, 1)
+	result := make(chan smtpOutcomeTrace, len(outcomes))
 	go func() {
-		trace := smtpOutcomeTrace{}
-		defer func() { result <- trace }()
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-		input := bufio.NewScanner(conn)
-		respond := func(line string) { _, _ = fmt.Fprint(conn, line+"\r\n") }
-		respond("220 fixture.example ESMTP")
-		for input.Scan() {
-			line := input.Text()
-			switch {
-			case strings.HasPrefix(line, "EHLO "):
-				respond("250-fixture.example\r\n250-AUTH PLAIN XOAUTH2\r\n250 SMTPUTF8")
-			case strings.HasPrefix(line, "AUTH "):
-				if outcome == "auth-refusal" {
-					respond("535 authentication refused")
-					return
-				}
-				respond("235 authenticated")
-			case strings.HasPrefix(line, "MAIL FROM:"):
-				trace.mail = line
-				if outcome == "drop-envelope" {
-					return
-				}
-				respond("250 sender accepted")
-			case strings.HasPrefix(line, "RCPT TO:"):
-				trace.recipients = append(trace.recipients, line)
-				if outcome == "second-recipient-refusal" && len(trace.recipients) == 2 {
-					respond("550 recipient refused")
-				} else {
-					respond("250 recipient accepted")
-				}
-			case line == "DATA":
-				if outcome == "drop-before-data" {
-					return
-				}
-				respond("354 enter mail")
-				var data strings.Builder
-				for input.Scan() && input.Text() != "." {
-					data.WriteString(input.Text() + "\r\n")
-				}
-				trace.data = data.String()
-				switch outcome {
-				case "drop-acceptance":
-					return
-				case "negative-acceptance":
-					respond("451 message not accepted")
-					return
-				case "unexpected-acceptance":
-					respond("354 unexpected final reply")
-					return
-				default:
-					respond("250 message accepted")
-				}
-			case line == "QUIT":
-				trace.quit = true
-				if outcome == "quit-refusal" {
-					respond("500 cleanup failed")
-				} else {
-					respond("221 goodbye")
-				}
-				return
-			default:
-				respond("500 unrecognized command")
-			}
+		for _, outcome := range outcomes {
+			result <- traceOutcomeSMTP(listener, outcome)
 		}
 	}()
 	return listener.Addr().String(), result
+}
+
+func traceOutcomeSMTP(listener net.Listener, outcome string) (trace smtpOutcomeTrace) {
+	conn, err := listener.Accept()
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	input := bufio.NewScanner(conn)
+	respond := func(line string) { _, _ = fmt.Fprint(conn, line+"\r\n") }
+	respond("220 fixture.example ESMTP")
+	for input.Scan() {
+		line := input.Text()
+		switch {
+		case strings.HasPrefix(line, "EHLO "):
+			respond("250-fixture.example\r\n250-AUTH PLAIN XOAUTH2\r\n250 SMTPUTF8")
+		case strings.HasPrefix(line, "AUTH "):
+			if outcome == "auth-refusal" {
+				respond("535 authentication refused")
+				return
+			}
+			respond("235 authenticated")
+		case strings.HasPrefix(line, "MAIL FROM:"):
+			trace.mail = line
+			if outcome == "drop-envelope" {
+				return
+			}
+			respond("250 sender accepted")
+		case strings.HasPrefix(line, "RCPT TO:"):
+			trace.recipients = append(trace.recipients, line)
+			if outcome == "second-recipient-refusal" && len(trace.recipients) == 2 {
+				respond("550 recipient refused")
+			} else {
+				respond("250 recipient accepted")
+			}
+		case line == "DATA":
+			if outcome == "drop-before-data" {
+				return
+			}
+			respond("354 enter mail")
+			var data strings.Builder
+			for input.Scan() && input.Text() != "." {
+				data.WriteString(input.Text() + "\r\n")
+			}
+			trace.data = data.String()
+			switch outcome {
+			case "drop-acceptance":
+				return
+			case "negative-acceptance":
+				respond("451 message not accepted")
+				return
+			case "unexpected-acceptance":
+				respond("354 unexpected final reply")
+				return
+			default:
+				respond("250 message accepted")
+			}
+		case line == "QUIT":
+			trace.quit = true
+			if outcome == "quit-refusal" {
+				respond("500 cleanup failed")
+			} else {
+				respond("221 goodbye")
+			}
+			return
+		default:
+			respond("500 unrecognized command")
+		}
+	}
+	return
 }
 
 func smtpTrace(t *testing.T, result <-chan smtpOutcomeTrace) smtpOutcomeTrace {
@@ -282,5 +287,53 @@ func TestExactSentCopyConfirmsUncertainEmailAndWinsOverLateFailure(t *testing.T)
 			}
 			check("sent")
 		})
+	}
+}
+
+func TestNativeEmailRetryPreservesEnvelopeAndMIMEAfterDATARejection(t *testing.T) {
+	addr, transcript := newOutcomeSMTP(t, "negative-acceptance", "drop-acceptance")
+	h := newHarness(t, addr)
+	ctx := t.Context()
+	profile := store.EverythingProfile
+	sendCtx := store.WithNativeSendProfile(ctx, profile)
+	to := []Address{{Addr: "alice@example.test"}}
+	cc := []Address{{Addr: "bob@example.test"}}
+	bcc := []Address{{Addr: "blind@example.test"}}
+	attachment := []byte("fixture attachment")
+	item, err := h.acc.sendNew(sendCtx, to, cc, bcc, "Exact retry", "Keep this payload", 0,
+		&store.PersonMultiSendAttachment{Mime: "text/plain", Name: "fixture.txt", Size: int64(len(attachment))}, attachment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemID := item.ID
+	first := smtpTrace(t, transcript)
+	waitFor(t, "failed email is retryable", func() bool {
+		item, _ = h.st.GetItem(ctx, itemID)
+		return item != nil && item.SendStatus == "failed" && item.CanRetrySend
+	})
+	if _, err := h.acc.RetrySend(ctx, item, "another-profile"); err == nil {
+		t.Fatal("retry was authorized in another profile")
+	}
+	h.acc.opts.SMTPAddr = "localhost:1"
+	if _, err := h.acc.RetrySend(ctx, item, profile); err == nil {
+		t.Fatal("retry accepted changed SMTP endpoint")
+	}
+	h.acc.opts.SMTPAddr = addr
+	if got, err := h.acc.RetrySend(ctx, item, profile); err != nil || got.ID != item.ID {
+		t.Fatalf("retry did not use the same item: %v", err)
+	}
+	second := smtpTrace(t, transcript)
+	if first.mail != second.mail || first.data != second.data || !slices.Equal(first.recipients, second.recipients) ||
+		!strings.Contains(second.data, "fixture.txt") || !strings.Contains(strings.ToLower(second.data), "\r\nmessage-id:") ||
+		len(second.recipients) != 3 || !strings.Contains(second.recipients[2], bcc[0].Addr) ||
+		strings.Contains(second.data, bcc[0].Addr) || strings.Contains(strings.ToLower(second.data), "\r\nbcc:") {
+		t.Fatal("retry changed the SMTP transaction or leaked the blind recipient")
+	}
+	waitFor(t, "ambiguous retry settles", func() bool {
+		item, _ = h.st.GetItem(ctx, itemID)
+		return item != nil && item.SendStatus == "uncertain"
+	})
+	if got, err := h.acc.RetrySend(ctx, item, profile); err != nil || got.SendStatus != "uncertain" || got.CanRetrySend {
+		t.Fatalf("an unconfirmed submission became retryable: %v", err)
 	}
 }

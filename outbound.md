@@ -16,6 +16,15 @@ and cannot dispatch twice while that message is in flight. The same timeline ite
 new attempt. An unconfirmed attempt and a failure without saved proof of non-delivery are
 ineligible. Portable backup and restore carry no pending dispatch or retry authorization.
 
+## Failed email and GitHub sends
+
+A definite failure with a saved original submission offers **Retry** on the same timeline item.
+Core validates the active profile and original account and claims the item before dispatching.
+Concurrent requests cannot claim the same attempt. An interrupted attempt with no recorded
+outcome becomes **Unconfirmed** after restart. Sync can confirm it using an exact provider
+identifier. Unconfirmed sends and failures without an original submission cannot be retried.
+The private submission records are excluded from portable backups.
+
 ## Broadcasts
 
 A broadcast composes one message once and sends it to a list of persons or groups. These rules are

@@ -229,6 +229,7 @@ fun EmailBubble(
                         }
                     }
                 }
+                NativeSendRetry(api, item)
             }
         }
     }

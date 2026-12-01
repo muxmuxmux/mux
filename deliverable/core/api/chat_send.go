@@ -62,7 +62,13 @@ func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string) (*s
 		}
 		item = items[0]
 	case conv.Network == github.Network:
-		item, err = c.sendGitHub(conv, text, replyTo)
+		item, err = c.sendGitHub(store.WithNativeSendProfile(c.ctx, profileID), conv, text, replyTo)
+	case conv.Kind == "email_thread":
+		acc := c.gmailAccount(conv)
+		if acc == nil {
+			return nil, errors.New("the original email account is unavailable")
+		}
+		item, err = acc.Reply(store.WithNativeSendProfile(c.ctx, profileID), conv.ID, text)
 	case localmx.LoginOfAccount(conv.Network, conv.AccountID) != "":
 		if _, _, valid := localmx.ParseRoomID(id.RoomID(conv.NativeID)); !valid {
 			return c.sendText(convID, text, replyTo)
@@ -173,12 +179,12 @@ func (c *Core) claimChatSendRetry(item *store.Item, nextNativeID string) (bool, 
 	return claimed, err
 }
 
-func (c *Core) retryChatSend(convID, itemID int64, profileID string) (*store.Item, error) {
+func (c *Core) retryChatSend(convID, itemID int64, profileID string, nativeAttempt int64) (*store.Item, error) {
 	item, err := c.Store.GetItem(c.ctx, itemID)
 	if err != nil {
 		return nil, err
 	}
-	if item == nil || item.ConversationID != convID || !item.FromMe || item.Kind != "message" {
+	if item == nil || item.ConversationID != convID || !item.FromMe {
 		return nil, errors.New("no such chat send")
 	}
 	conv, err := c.Store.GetConversation(c.ctx, convID)
@@ -188,6 +194,25 @@ func (c *Core) retryChatSend(convID, itemID int64, profileID string) (*store.Ite
 	profileID = chatSendProfile(profileID)
 	if err = c.chatSendAccess(conv, profileID); err != nil {
 		return nil, err
+	}
+	if item.Kind == "email" || item.Kind == "github" {
+		if item.ChatSendProfileID == "" || item.ChatSendProfileID != profileID || conv.AccountID != item.AccountID {
+			return nil, errors.New("the original submission is unavailable in this profile")
+		}
+		if !item.CanRetrySend || nativeAttempt != item.NativeSendAttempt {
+			return item, nil
+		}
+		if item.Kind == "email" {
+			if acc := c.gmailByID(item.AccountID); acc != nil && acc.CanSend() {
+				return acc.RetrySend(c.ctx, item, profileID)
+			}
+		} else if acc := c.githubAccount(conv); acc != nil {
+			return acc.RetrySend(c.ctx, conv, item, profileID)
+		}
+		return nil, errors.New("the original account is unavailable")
+	}
+	if item.Kind != "message" {
+		return nil, errors.New("no such chat send")
 	}
 	route, err := c.Store.ChatSendRoute(c.ctx, itemID)
 	if err != nil {

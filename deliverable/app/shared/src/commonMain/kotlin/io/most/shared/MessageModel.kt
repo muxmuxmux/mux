@@ -119,6 +119,7 @@ internal suspend fun Api.retryChatSend(item: Item, profileId: String?): Item =
     client.request("channel.retry_send", buildJsonObject {
         put("conversation_id", item.conversationId)
         put("item_id", item.id)
+        if (item.nativeSendAttempt > 0) put("native_send_attempt", item.nativeSendAttempt)
         profileId?.let { put("profile_id", it) }
     })
 

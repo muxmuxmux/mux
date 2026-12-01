@@ -655,7 +655,7 @@ fun PersonScreen(
             suspend fun sendOn(t: ReplyTarget, text: String, mentions: ChatMentionContext? = null): Item? {
                 // Email: a reply to the chosen email, or a new email to the chosen address (views.md).
                 emailReply?.let { r ->
-                    val sent = api.emailReply(r.itemId, r.all, text, profileId.takeIf { typed })
+                    val sent = api.emailReply(r.itemId, r.all, text, profileId)
                     emailReply = null
                     error = null
                     refresh.trySend(Unit)

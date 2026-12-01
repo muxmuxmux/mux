@@ -207,6 +207,14 @@ internal fun MessageRow(
 }
 
 @Composable
+internal fun NativeSendRetry(api: Api, item: Item) {
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    if (item.fromMe && item.sendStatus == "failed" && item.canRetrySend && item.chatSendProfileId == profileId) {
+        RetryChatSendButton(item) { api.retryChatSend(it, profileId) }
+    }
+}
+
+@Composable
 private fun RetryChatSendButton(item: Item, retry: suspend (Item) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember(item.id) { mutableStateOf(false) }
