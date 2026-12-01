@@ -1,8 +1,8 @@
 # most deps.lock: the pinned upstream mautrix release set (architecture.md).
 #
 # Every bridge connector in one build shares one mautrix-go version, so all connectors are pinned to
-# the same monthly release (tag v0.2611.0, released 2026-11-16). Connectors are used unmodified from
-# the Go module proxy; core/go.sum holds their content hashes.
+# the same monthly release (tag v0.2611.0, released 2026-11-16). The Go module proxy supplies upstream
+# connectors and the documented forks. core/go.sum holds their content hashes.
 #
 # release_set: v0.2611.0
 # format: <module> <version> <git commit> <repository>
@@ -12,7 +12,8 @@ go.mau.fi/mautrix-telegram   v0.2611.0  8d85e547208fcdeae47b08f57bca0a7c8cf910af
 go.mau.fi/mautrix-meta       v0.2611.0  16f0987cee69791c0da6ccb4387b34a1a954a540  https://github.com/mautrix/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 go.mau.fi/mautrix-linkedin   v0.2611.0  c79135a23c50358d3b4547c2ae4712099ea0158a  https://github.com/mautrix/linkedin
-go.mau.fi/mautrix-slack      v0.2611.0  2a84859bad1d4486069795b3e75b83f5859db6ae  https://github.com/mautrix/slack
+# Slack RTM status observer, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
+go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe  4347874199fe5e8b5e6ca75d8aea235b3a8e593c  https://github.com/muxmuxmux/slack
 go.mau.fi/mautrix-signal     v0.2611.0  77aef41f75c98fc67e8d0d65e5d11797944ed005  https://github.com/mautrix/signal
 
 # Shared libraries resolved by that release set:
@@ -24,8 +25,8 @@ github.com/mattn/go-sqlite3  v1.14.53                            93c7e0a2ec6762a
 # Replace directive required by mautrix-meta (replace directives in dependencies do not propagate):
 github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56  b49593750e568c42d33e2cec1de78f31efcca804  https://github.com/beeper/req
 
-# Replace directive required by mautrix-slack:
-github.com/slack-go/slack => github.com/beeper/slackgo v0.0.0-20261109170826-c51406334f5e  c51406334f5e94090af3c345d40730631060b8d1  https://github.com/beeper/slackgo
+# Slack RTM status field detection, forked from beeper/slackgo c51406334f5e94090af3c345d40730631060b8d1.
+github.com/slack-go/slack => github.com/muxmuxmux/slackgo v0.0.0-20261201170328-18ab758d3203  18ab758d320331ddba688b80bb0cad5d48a91e54  https://github.com/muxmuxmux/slackgo
 
 # Branch-commit pin, outside the monthly release set (chat-networks.md "Discord"): the bridgev2 port
 # of mautrix-discord has no release, so one commit of its branch is pinned. bump-release.sh keeps it

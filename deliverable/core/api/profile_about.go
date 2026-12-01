@@ -20,7 +20,11 @@ func (c *Core) onProfileAbout(e networks.ProfileAboutEvent) {
 		return
 	}
 	accountID := localmx.AccountID(e.Network, e.Login.ID)
-	changed, err := c.Store.RecordProfileAbout(c.ctx, accountID, e.Network, e.NativeIDs, e.Text, e.Updated.UnixMilli(), 0)
+	var expiresMS int64
+	if !e.Expires.IsZero() {
+		expiresMS = e.Expires.UnixMilli()
+	}
+	changed, err := c.Store.RecordProfileAbout(c.ctx, accountID, e.Network, e.NativeIDs, e.Text, e.Updated.UnixMilli(), expiresMS)
 	if err == nil && changed {
 		c.publish(map[string]any{"type": "profile.about.changed"})
 	}
@@ -94,6 +98,7 @@ func (c *Core) refreshProfileAbout(ctx context.Context, conversationID int64) (s
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	fetchStarted := c.now().UnixMilli()
 	snapshot, err := network.FetchProfileAbout(fetchCtx, login, portal)
 	if err != nil {
 		if network.ID == "telegram" {
@@ -109,7 +114,11 @@ func (c *Core) refreshProfileAbout(ctx context.Context, conversationID int64) (s
 	if !snapshot.Expires.IsZero() {
 		expiresMS = snapshot.Expires.UnixMilli()
 	}
-	changed, err := c.Store.RecordProfileAbout(ctx, account, network.ID, []string{snapshot.NativeID}, snapshot.Text, now, expiresMS)
+	updated := now
+	if network.ID == "slack" {
+		updated = fetchStarted
+	}
+	changed, err := c.Store.RecordProfileAbout(ctx, account, network.ID, []string{snapshot.NativeID}, snapshot.Text, updated, expiresMS)
 	if err != nil {
 		return store.ProfileAboutValue{}, err
 	}

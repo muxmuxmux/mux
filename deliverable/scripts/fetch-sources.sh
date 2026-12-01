@@ -6,12 +6,22 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TAG=${1:-$(sed -n 's/^# release_set: //p' "$ROOT/deps.lock")}
 mkdir -p "$ROOT/third_party"
-for r in whatsapp telegram meta gmessages linkedin slack signal; do
+for r in whatsapp telegram meta gmessages linkedin signal; do
   dir="$ROOT/third_party/mautrix-$r"
   [ -d "$dir" ] || git clone -q "https://github.com/mautrix/$r" "$dir"
   git -C "$dir" fetch -q --tags
   git -C "$dir" -c advice.detachedHead=false checkout -q "$TAG"
   echo "mautrix-$r $(git -C "$dir" rev-parse HEAD)"
+done
+# Slack's status delivery uses two commit-pinned forks.
+for repo in slack slackgo; do
+  url="https://github.com/muxmuxmux/$repo"
+  commit=$(awk -v url="$url" '$NF == url { print $(NF-1) }' "$ROOT/deps.lock")
+  dir="$ROOT/third_party/mux-$repo"
+  [ -d "$dir" ] || git clone -q "$url" "$dir"
+  git -C "$dir" fetch -q origin "$commit"
+  git -C "$dir" -c advice.detachedHead=false checkout -q "$commit"
+  echo "mux-$repo $(git -C "$dir" rev-parse HEAD)"
 done
 # Discord is a branch-commit pin (deps.lock "branch_pin"), not part of the release set.
 DISCORD=$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")

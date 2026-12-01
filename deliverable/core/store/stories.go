@@ -44,6 +44,12 @@ func (s *Store) RecordProfileAbout(ctx context.Context, accountID, network strin
 	}
 	guard := ""
 	update := `excluded.updated_ts > most_profile_about.updated_ts`
+	if network == "slack" {
+		guard = ` AND EXISTS (SELECT 1 FROM most_conversation c
+			JOIN most_conversation_identity ci ON ci.conversation_id = c.id
+			WHERE c.account_id = ? AND c.kind = 'dm' AND ci.identity_id = i.id)`
+		args = append(args, accountID)
+	}
 	if network == "matrix" {
 		// A presence stream can include group participants. Only keep text for an exact direct
 		// chat of the receiving account. Repeated presence notices do not update its timestamp.

@@ -626,8 +626,12 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
 A Slack direct chat can show the other person's custom status from that workspace under their
 name. **Load Slack status** reads it through the receiving account after verifying the direct
-conversation's peer. Opening a chat uses the last successful local read. **Refresh Slack status**
-updates or clears it. A status with an expiry disappears from an open chat when it expires.
+conversation's peer. **Refresh Slack status** updates or clears it on demand. The existing Slack
+connection also updates or clears custom status for peers of known one-to-one DMs on the
+receiving account and workspace. The chat header and contact details use the saved status until
+Slack clears it or its expiry passes. Recent statuses can appear in the stories and statuses
+strip, with the same 24-hour window as other entries and an earlier cutoff when Slack sets one.
+Workspace directory and channel membership alone do not qualify a person for the strip.
 
 Slack runs through mautrix-slack (`go.mau.fi/mautrix-slack`), a pure Go bridgev2 connector from the
 same monthly release set as the other connectors. It uses the Slack web client's own API and

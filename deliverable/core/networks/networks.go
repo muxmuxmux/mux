@@ -79,6 +79,7 @@ type ProfileAboutEvent struct {
 	NativeIDs []string
 	Text      string
 	Updated   time.Time
+	Expires   time.Time
 }
 
 // Explicit receipts follow confirmed posts in Mux instead of running before every bridge event.

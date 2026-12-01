@@ -242,9 +242,16 @@ fun rememberGraphState(api: Api, profileId: String? = null): GraphUiState {
         api.client.events.collect { evt ->
             when (evt.type()) {
                 "graph.changed" -> g.refresh()
-                "graph.stories.changed", "profiles.changed" -> stories.trySend(Unit)
+                "graph.stories.changed", "profile.about.changed", "profiles.changed" -> stories.trySend(Unit)
                 "graph.reread_contacts" -> PhoneContactsHook.resync?.invoke()
             }
+        }
+    }
+    val nextExpiry = g.storyPeople.asSequence().map { it.preview.expire }.filter { it > 0 }.minOrNull()
+    LaunchedEffect(g, nextExpiry) {
+        if (nextExpiry != null) {
+            delay((nextExpiry - nowMillis()).coerceAtLeast(0))
+            g.refreshStories()
         }
     }
     LaunchedEffect(g, MinuteClock.now / 60_000) { g.refreshStories() }
