@@ -6,6 +6,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class EmailRenderingTest {
@@ -41,13 +44,25 @@ class EmailRenderingTest {
     }
 
     @Test
-    fun preparedEmailsAreSanitizedAndCached() = kotlinx.coroutines.test.runTest {
+    fun preparedEmailsRespectPlatformRenderingAndAreCached() = kotlinx.coroutines.test.runTest {
         val fake = RenderFake()
         val api = Api(fake)
         val p = prepareEmail(api, 4242L, false)
-        assertTrue(p.body.contains("<p>Hi</p>") && !p.body.contains("script") && !p.body.contains("onclick"), p.body)
-        assertTrue(p.quoted!!.contains("Old"), p.quoted)
-        prepareEmail(api, 4242L, false)
+        if (platformCapabilities.htmlMail) {
+            assertFalse(p.response.rendered.plain)
+            assertTrue(p.body.contains("<p>Hi</p>") && !p.body.contains("script") && !p.body.contains("onclick"), p.body)
+            assertTrue(p.quoted!!.contains("Old"), p.quoted)
+        } else {
+            assertTrue(p.response.rendered.plain)
+            assertEquals("Hi", p.response.rendered.text)
+            assertEquals("Old", p.response.rendered.quotedText)
+            assertFalse(p.response.rendered.remoteImages)
+            assertFalse(p.response.remoteAllowed)
+            assertFalse(p.response.alwaysRemote)
+            assertEquals("", p.body)
+            assertNull(p.quoted)
+        }
+        assertSame(p, prepareEmail(api, 4242L, false))
         assertEquals(1, fake.calls)
     }
 }
@@ -91,7 +106,7 @@ private class RenderFake : CoreClient {
         check(method == "email.html") { method }
         calls++
         return MostJson.parseToJsonElement(
-            """{"rendered":{"html":"<p onclick=\"x()\">Hi</p><script>alert(1)</script>","quoted":"<blockquote>Old</blockquote>","csp":"default-src 'none'","remote_images":true},"remote_allowed":false}""",
+            """{"rendered":{"html":"<p onclick=\"x()\">Hi</p><script>alert(1)</script>","quoted":"<blockquote>Old</blockquote>","text":"Hi","quoted_text":"Old","csp":"default-src 'none'","remote_images":true},"remote_allowed":true,"always_remote":true}""",
         )
     }
 }
