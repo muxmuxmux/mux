@@ -75,3 +75,22 @@ func TestReadyZipRejectsFullResponseWithoutConsumingIt(t *testing.T) {
 		t.Fatalf("second path requires explicit range failure: %v", err)
 	}
 }
+
+func TestReadyZipKeepsFixedRedirectRejectionWithoutFollowingIt(t *testing.T) {
+	var followed atomic.Bool
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/archive" {
+			http.Redirect(w, req, "/blocked?synthetic=private", http.StatusFound)
+		} else {
+			followed.Store(true)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer service.Close()
+	client := service.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrUntrustedURL }
+	_, err := OpenZipRanges(t.Context(), client, service.URL+"/archive?synthetic=signed", make(http.Header))
+	if err != ErrUntrustedURL || followed.Load() {
+		t.Fatalf("expected only the fixed redirect rejection, got type %T, followed=%v", err, followed.Load())
+	}
+}
