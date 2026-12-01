@@ -67,7 +67,14 @@ official app shows up twice on the computer, and that pairing both is fine.
 - **Each device request and subsequent paired traffic share one conversation**, named for the
   device. The initial request does not change identities or existing trusted display names.
   After pairing, the DM has an identity on network `kdeconnect` keyed by the device ID, with the
-  SHA-256 of the verified device certificate.
+  SHA-256 of the verified device certificate. A replacement certificate gets a separate identity
+  while the conversation keeps its history. Saved pairings establish the device contact even
+  while the peer is offline.
+- Tap the chat header to open the device profile. For a current exact pairing it shows the
+  device name, type, certificate fingerprint and a link to its person. **This is me** and
+  **This isn't me** mark or unmark that device in [My addresses](people.md#marking-yourself).
+  These actions affect identity grouping only. Pairing and send eligibility still follow the
+  device's own trust and connection state.
   - Shared text and links from the computer are messages.
   - Shared files are file bubbles (photos, videos and audio as their kind), stored in the blob
     store like any received media.

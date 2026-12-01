@@ -117,7 +117,10 @@ old address, their own contact card. Until marked, each shows up as another pers
 - **Mark.** A person's profile ⋮ menu has **This is me**, which marks every identity of the person.
   An identity row on the profile has **This address is mine**, which marks that identity only; when
   the person has other identities, the marked one is split off it first (a split like any other),
-  so the rest of the person stays someone else. Marking is never automatic.
+  so the rest of the person stays someone else. Marking is never automatic. In the chat profile
+  for a paired KDE Connect or verified LocalSend device, **This is me** marks only that exact
+  device identity. While marked, it has its own self group. **This isn't me** removes the
+  mark and restores the device's usual grouping, including saved manual links.
 - **Unmark.** On the user's own person, the profile ⋮ menu has **This isn't me**, which removes the
   marks on that person's marked identities, as Remove does in My addresses. Identities that come
   from accounts cannot be unmarked: when the person holds any, the menu shows "From your accounts:

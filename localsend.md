@@ -112,6 +112,8 @@ until the user turns it on in Accounts.
   requester's existing LocalSend key. The receiver rejects expired or wrong-target requests,
   bounds how many it accepts, and keeps replay protection through restarts and chat deletion until
   the request expires. A card stores local display details only. Private keys stay in the secret store.
+- The conversation profile for a verified device offers **This is me** and **This isn't me**.
+  The existing [My addresses](people.md#marking-yourself) list shows the mark and can remove it.
 
 ## Protocol
 
