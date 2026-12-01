@@ -3,6 +3,19 @@
 Broadcasts and send later on the device are P1; incognito mode and network-native scheduling
 are P2. Their tables are listed in [data-model.md](data-model.md).
 
+## Failed chat sends
+
+A confirmed Send from a chat keeps the submitted message and attachments in its timeline, including
+when the selected route is offline. Definite failures show **Failed** on the message after later
+sends and restarts. A failure whose delivery cannot be ruled out shows **Unconfirmed**. Input
+validation and unsupported or unauthorized destinations stay in the composer.
+
+A definite failure offers **Retry** on that message when its original route can be used. Retry
+reuses the saved content and destination, checks the original account and current profile access,
+and cannot dispatch twice while that message is in flight. The same timeline item reflects the
+new attempt. An unconfirmed attempt and a failure without saved proof of non-delivery are
+ineligible. Portable backup and restore carry no pending dispatch or retry authorization.
+
 ## Broadcasts
 
 A broadcast composes one message once and sends it to a list of persons or groups. These rules are
