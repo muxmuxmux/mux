@@ -1,0 +1,76 @@
+package graph
+
+import (
+	"testing"
+	"time"
+)
+
+func TestInstagramStoryViewerUsesExactReceivingAccount(t *testing.T) {
+	f := newFixture(t)
+	person := f.person("Alice", "engaged", "instagram/4101")
+	f.on()
+	if err := f.g.SetSourceOn(f.ctx, SourceInstagramStories, true); err != nil {
+		t.Fatal(err)
+	}
+	const account = "instagram:3001"
+	story := InstagramStory{Author: "4101", Identity: "4101", Reel: "4101", Media: "5101", Story: Story{
+		Key: "ig:instagram:3001:4101:4101:5101", Network: "instagram", Kind: "image",
+		TS: f.now.Add(-time.Hour).UnixMilli(), Expire: f.now.Add(time.Hour).UnixMilli(),
+		Viewed: true, BlobRef: "fictional-blob", Mime: "image/jpeg",
+	}}
+	if err := f.g.SaveInstagramStories(f.ctx, account, []InstagramStory{story}, true); err != nil {
+		t.Fatal(err)
+	}
+	stub := story
+	stub.Stub, stub.BlobRef = true, ""
+	if err := f.g.SaveInstagramStories(f.ctx, account, []InstagramStory{stub}, true); err != nil {
+		t.Fatal(err)
+	}
+	scope := map[string]bool{account: true}
+	got, err := f.g.PersonStoriesInAccounts(f.ctx, person, scope)
+	if err != nil || len(got) != 1 || got[0].BlobRef != story.BlobRef || !got[0].Viewed || got[0].Stub || got[0].CanMarkSeen {
+		t.Fatalf("story result %+v, %v", got, err)
+	}
+	got, err = f.g.PersonStoriesInAccounts(f.ctx, person, map[string]bool{"instagram:3002": true})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("story leaked across profiles %+v, %v", got, err)
+	}
+	rings, err := f.g.StoryPeopleInAccounts(f.ctx, scope)
+	if err != nil || len(rings) != 1 || rings[0].UnseenTS != 0 {
+		t.Fatalf("provider seen state missing %+v, %v", rings, err)
+	}
+	if err := f.g.SaveInstagramStories(f.ctx, account, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err = f.g.PersonStoriesInAccounts(f.ctx, person, scope)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("removed story remained visible %+v, %v", got, err)
+	}
+}
+
+func TestInstagramRefreshWaitAndStop(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	const account = "instagram:3001"
+	if due, err := f.g.InstagramRefreshStart(f.ctx, account, false); err != nil || due {
+		t.Fatalf("periodic refresh started on first sight: %v %v", due, err)
+	}
+	if due, err := f.g.InstagramRefreshStart(f.ctx, "instagram:3002", true); err != nil || !due {
+		t.Fatalf("manual refresh should start: %v %v", due, err)
+	}
+	if due, err := f.g.InstagramRefreshStart(f.ctx, "instagram:3002", true); err != nil || due {
+		t.Fatalf("manual refresh was not spaced: %v %v", due, err)
+	}
+	if due, err := f.g.InstagramMediaReadStart(f.ctx, account); err != nil || !due {
+		t.Fatalf("first media read should start: %v %v", due, err)
+	}
+	if due, err := f.g.InstagramMediaReadStart(f.ctx, account); err != nil || due {
+		t.Fatalf("media reads were not spaced: %v %v", due, err)
+	}
+	if err := f.g.InstagramStop(f.ctx, account, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if f.g.InstagramReadAllowed(f.ctx, account) {
+		t.Fatal("lazy load ignored provider backoff")
+	}
+}

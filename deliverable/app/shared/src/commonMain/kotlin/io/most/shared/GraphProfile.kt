@@ -500,7 +500,7 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                             note = null
                         } catch (e: Exception) {
                             e.rethrowCancellation()
-                            note = "Couldn’t load this Telegram story"
+                            note = "Couldn’t load this story"
                         } finally {
                             loadingStory = false
                         }

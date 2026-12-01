@@ -77,7 +77,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("instagram", "Instagram", NetworkKind.Chat, Color(0xFFD62976), RailGroup.Social,
         connectCode = Feature.Yes("https://www.instagram.com/<username>"), connectScan = Feature.Yes("instagram.com/<username>"),
         callApp = viaChat("https://ig.me/m/<username>"),
-        liveLocation = startOnly("Instagram"), receiptNote = "Marks the chat read whenever you send anything in it."),
+        liveLocation = startOnly("Instagram"), receiptNote = "Marks the chat read whenever you send anything in it. Mux does not send Instagram story receipts."),
     NetworkSpec("telegram", "Telegram", NetworkKind.Chat, Color(0xFF2AABEE), RailGroup.Chats,
         connectCode = Feature.Yes("https://t.me/<username>, https://t.me/+<number>"), connectScan = Feature.Yes("t.me, tg://resolve"),
         callApp = Feature.Yes("https://t.me/<username>, tg://openmessage?user_id="),

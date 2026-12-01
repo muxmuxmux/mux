@@ -185,6 +185,7 @@ only while exact addresses are on, the phone's geocoder.
 | **Facts from your emails** (`text.email`) | Your messages and mail | The subject and text of emails people send you, read by the same rules | The same | Nothing | On |
 | **Network emails** (`mail.networks`) | Network emails and notifications | The emails LinkedIn, Facebook and Instagram send you, already in Gmail, read by their templates | Pointers: new positions, work anniversaries, birthdays, posts and stories | Nothing | On |
 | **WhatsApp statuses** (`wa.status`) | Stories and statuses | The statuses the WhatsApp connection already receives into its status chat: text, photos and videos | The person's current statuses on their profile | Nothing | On |
+| **Instagram stories and Notes** (`ig.stories`) | Stories and statuses | The active tray and available inbox Notes from the linked account | Stories and Notes in the person viewer | **Instagram**, through the logged-in account | Off |
 | **Telegram stories** (`tg.stories`) | Stories and statuses | The active stories of the user's Telegram contacts, through the Telegram connection (`stories.getAllStories`), at most every 45 minutes; their photos and videos are downloaded into the blob store | The person's current stories on their profile | **Telegram**, through the logged-in account | On |
 | **Telegram birthdays** (`tg.birthdays`) | Contacts and calendar | Contacts' birthdays as Telegram shares them (`contacts.getBirthdays`), at most every 7 hours | `born_on` claims | **Telegram**, through the logged-in account | On |
 | **Event emails** (`mail.events`) | Event feeds | Registration and ticket emails from Luma, Eventbrite, Meetup and Partiful already in Gmail, and the invitations of Facebook events | Events you are going to, and who else is | Nothing | On |
@@ -291,8 +292,25 @@ through a connection it holds, and the profile plays them.
   group chats keep their regular chat behavior.
 - WhatsApp's separate About profile field can show in the chat header (see
   [WhatsApp status and About](chat-networks.md#whatsapp-status-and-about)).
-- The connected Facebook, Messenger and Instagram sources supply no verified contact story feed.
-  A story shared in a message remains part of its chat and a network email stays a pointer.
+- A story shared in a message remains part of its chat and a network email stays a pointer.
+
+### Instagram stories and Notes
+
+The opt-in Instagram source uses the existing linked Instagram login. It reads
+the active tray at most once per hour in the background and supports a manual
+refresh spaced at least five minutes apart. A story can load its media on demand
+through the same login. Only active items from the provider tray and inbox
+appear on the corresponding person's story viewer when Instagram supplies an
+exact mapping to the linked connector's user identity. Mux keeps the provider's
+expiry and combines the provider seen state with local viewing. Instagram
+receipts are disabled, including while Incognito is on.
+
+The Notes inbox lookup reads the audience Instagram returned for that login.
+Mux skips unsupported or expired items and leaves cached Notes to expire if
+the session cannot read them. A challenge or checkpoint stops refreshes
+for that login. Rate-limit responses defer further requests. The request
+contracts are source-backed by maintained open-source clients and have yet to
+be verified live with the linked mux login.
 
 ### Telegram stories and birthdays
 

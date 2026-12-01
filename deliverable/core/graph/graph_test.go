@@ -133,8 +133,8 @@ func TestOnByDefault(t *testing.T) {
 		t.Fatalf("state %q, data %v", f.g.State(), f.g.HasData())
 	}
 	for _, s := range f.g.SourceList(f.ctx) {
-		// Exact addresses send contacts' addresses to a geocoder, so they wait for the user's yes.
-		if s.ID == SourceGeocode {
+		// Exact addresses and the linked Instagram story reader require opt-in.
+		if s.ID == SourceGeocode || s.ID == SourceInstagramStories {
 			if s.Enabled {
 				t.Errorf("source %s on by default", s.ID)
 			}
