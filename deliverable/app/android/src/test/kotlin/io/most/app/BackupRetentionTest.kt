@@ -58,6 +58,17 @@ class BackupRetentionTest {
     }
 
     @Test
+    fun retentionCountsVerifiedOwnedCopiesAcrossPlaintextSuffixes() = runBlocking {
+        val ledger = listOf("old.most", "middle.mux", "recent.most", "latest.mux").map {
+            VerifiedBackup("content://fixture/document/$it", "digest-$it", 10)
+        }
+        val deleted = mutableListOf<VerifiedBackup>()
+        val remaining = pruneVerifiedBackups(ledger, 2, verify = { true }, delete = { deleted.add(it) })
+        assertEquals(ledger.take(2), deleted)
+        assertEquals(ledger.takeLast(2), remaining)
+    }
+
+    @Test
     fun failureToVerifyTheLatestCopyPreventsAllDeletion() = runBlocking {
         val deleted = mutableListOf<VerifiedBackup>()
         val kept = pruneVerifiedBackups(copies, 1, verify = { it != copies.last() }, delete = { deleted.add(it) })

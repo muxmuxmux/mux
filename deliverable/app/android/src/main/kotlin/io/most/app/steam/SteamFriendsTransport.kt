@@ -382,7 +382,7 @@ internal class SteamFriendsTransport(
         const val APP_INFO_BATCH = 16
         const val APP_INFO_SESSION_LIMIT = 128
         const val TEXT_ENTRY = 1
-        const val DEVICE_LABEL = "Most"
+        const val DEVICE_LABEL = "mux"
         const val REQUEST_TIMEOUT_MS = 30_000L
         const val QR_TIMEOUT_MS = 300_000L
     }

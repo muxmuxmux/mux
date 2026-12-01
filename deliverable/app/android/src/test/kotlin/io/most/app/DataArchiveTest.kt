@@ -47,6 +47,23 @@ class DataArchiveTest {
     }
 
     @Test
+    fun stagesPlaintextRestoreFromEitherFilenameSuffix() {
+        val expected = "MOST-PORTABLE-PLAIN/1\nsynthetic archive bytes".encodeToByteArray()
+        val folder = java.nio.file.Files.createTempDirectory("mux-restore-test").toFile()
+        try {
+            for (suffix in listOf("most", "mux")) {
+                val file = folder.resolve("backup.$suffix").apply { writeBytes(expected) }
+                val snapshot = ByteArrayOutputStream()
+                val protection = file.inputStream().use { DataArchive.stageInput(it, snapshot) }
+                assertEquals(DataArchive.Protection.Plain, protection)
+                assertArrayEquals(expected, snapshot.toByteArray())
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun reopenedBytesMustMatchTheVerifiedDraftExactly() {
         val expected = DataArchive.Fingerprint(3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         assertTrue(DataArchive.matches("abc".byteInputStream(), expected))

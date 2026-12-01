@@ -304,6 +304,32 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	if _, err = VerifyUnified(ctx, bytes.NewReader(append(bytes.Clone(plaintext.Bytes()), 1)), scratch, ""); err == nil {
 		t.Fatal("accepted extra bytes")
 	}
+	for _, suffix := range []string{".most", ".mux"} {
+		t.Run("restore plaintext "+suffix, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "backup"+suffix)
+			if err := os.WriteFile(path, plaintext.Bytes(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			source, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer source.Close()
+			parent := t.TempDir()
+			prepared, err := PrepareUnified(t.Context(), source, parent, scratch, "",
+				UnifiedSelection{Categories: []string{"contacts"}, Networks: []string{"messenger"}},
+				inputReceipt(plaintext.Bytes(), false))
+			if err != nil || prepared.MaterializedRows == 0 {
+				t.Fatalf("prepare plaintext: materialized=%d, err=%v", prepared.MaterializedRows, err)
+			}
+			if err := ActivateUnified(parent, prepared.Token); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(parent, liveName, "most.db")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 	t.Run("provisional counts and private staged receipt", func(t *testing.T) {
 		reviewParent := t.TempDir()
 		reader := bytes.NewReader(plaintext.Bytes())
