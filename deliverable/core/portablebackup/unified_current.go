@@ -87,8 +87,12 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 		return err
 	}
 	if includes(selection.Categories, "contacts") {
-		if err = db.QueryRowContext(ctx, currentArchiveContactsCTE+`SELECT count(DISTINCT contact_id) FROM seats`).Scan(&preview.Contacts); err != nil {
+		var withoutIdentity int64
+		if err = db.QueryRowContext(ctx, currentArchiveContactCounts).Scan(&preview.Contacts, &withoutIdentity); err != nil {
 			return err
+		}
+		if withoutIdentity > 0 {
+			preview.Unsupported["people_without_identity"] = withoutIdentity
 		}
 		archive.Contacts = currentArchiveContacts(ctx, db, original.Unified.Version)
 	}
@@ -122,8 +126,6 @@ func countCurrentArchiveRemainders(ctx context.Context, db *sql.DB, selection Un
 	countsByTable := []struct{ category, label, query string }{
 		{"contacts", "account_records", "SELECT count(*) FROM accounts"},
 		{"contacts", "directory_links", "SELECT count(*) FROM directory_links"},
-		{"contacts", "people_without_identity", currentArchiveContactsCTE +
-			"SELECT count(*) FROM people p WHERE NOT EXISTS (SELECT 1 FROM seats s WHERE s.contact_id=p.id)"},
 		{"contacts", "identities_without_source_id", "SELECT count(*) FROM identities WHERE id<=0 OR native_id=''"},
 		{"history", "conversation_memberships", "SELECT count(*) FROM conversation_members"},
 		{"history", "message_participants", "SELECT count(*) FROM message_participants"},
@@ -190,11 +192,21 @@ const currentArchiveMessagesFrom = ` FROM messages m JOIN conversations c ON c.i
 
 // A saved merged person keeps its portable grouping. An identity without such a row remains
 // useful as its own contact. The signed-ID ranges cannot collide within one archive.
-const currentArchiveContactsCTE = `WITH seats AS (
-	SELECT i.*,coalesce((SELECT min(p.id) FROM person_identities l JOIN people p ON p.id=l.person_id
-		WHERE l.identity_id=i.id AND p.id>0), -i.id) AS contact_id
-	FROM identities i WHERE i.id>0 AND i.native_id<>''
+const currentArchiveContactsCTE = `WITH first_person AS MATERIALIZED (
+	SELECT l.identity_id,min(l.person_id) AS person_id
+	FROM person_identities l JOIN people p ON p.id=l.person_id
+	WHERE l.person_id>0 GROUP BY l.identity_id
+), seats AS (
+	SELECT i.*,coalesce(p.person_id, -i.id) AS contact_id
+	FROM identities i LEFT JOIN first_person p ON p.identity_id=i.id
+	WHERE i.id>0 AND i.native_id<>''
 ) `
+
+// Both counts use one set of contact IDs. Each seat has a non-null ID.
+const currentArchiveContactCounts = currentArchiveContactsCTE + `, contacts AS MATERIALIZED (
+	SELECT DISTINCT contact_id FROM seats
+) SELECT (SELECT count(*) FROM contacts),
+	(SELECT count(*) FROM people WHERE id NOT IN (SELECT contact_id FROM contacts))`
 
 func currentArchiveContacts(ctx context.Context, db *sql.DB, version int) iter.Seq2[store.CurrentArchiveContact, error] {
 	fields := `SELECT k.identity_id,k.kind,k.value FROM identity_keys k WHERE k.kind IN ('email','phone','username')`
