@@ -245,8 +245,9 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	if st = kdeconnectStatusOf(t, c); st.Running || !st.Enabled || len(st.Devices) != 1 || !st.Devices[0].Paired {
 		t.Fatalf("status off screen: %+v", st)
 	}
-	if msg := callErr(c, "channel.send", map[string]any{"conversation_id": convID, "text": "nope"}); msg == "" {
-		t.Fatal("sent while KDE Connect is stopped")
+	offline := chatSendItem(t, c, "channel.send", map[string]any{"conversation_id": convID, "text": "saved offline"})
+	if offline.SendStatus != "failed" || !offline.CanRetrySend || offline.Summary != "saved offline" {
+		t.Fatalf("offline send is not recoverable: %+v", offline)
 	}
 
 	// Always mode runs off screen; the laptop reconnects with the pinned certificate.
@@ -259,6 +260,30 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	waitUntil(t, func() bool {
 		st := kdeconnectStatusOf(t, c)
 		return len(st.Devices) == 1 && st.Devices[0].Reachable && st.Devices[0].Paired
+	})
+
+	// Sending another message must not replace a failed row. Retry uses that original row.
+	chatSendItem(t, c, "channel.send", map[string]any{"conversation_id": convID, "text": "later message"})
+	saved, err := c.Store.GetItem(c.ctx, offline.ID)
+	if err != nil || saved == nil || saved.SendStatus != "failed" || !saved.CanRetrySend {
+		t.Fatalf("failed row was lost after a later message: %+v, %v", saved, err)
+	}
+	retry := map[string]any{"conversation_id": convID, "item_id": offline.ID}
+	retried := chatSendItem(t, c, "channel.retry_send", retry)
+	chatSendItem(t, c, "channel.retry_send", retry)
+	if retried.ID != offline.ID || retried.SendStatus != "sent" || retried.NativeID == offline.NativeID {
+		t.Fatalf("retry did not update the original row: %+v", retried)
+	}
+	waitUntil(t, func() bool {
+		return lap.has(func() bool {
+			n := 0
+			for _, text := range lap.texts {
+				if text == "saved offline" {
+					n++
+				}
+			}
+			return n == 1
+		})
 	})
 
 	// Unpairing tells the laptop and forgets the certificate; the conversation stays.

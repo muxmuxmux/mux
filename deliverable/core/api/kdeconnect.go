@@ -425,52 +425,6 @@ func (c *Core) sendKDEConnect(conv *store.Conversation, text string) (*store.Ite
 	return in.Outgoing(c.ctx, conv.ID, kdeconnect.TextContent(text), "", "sent", "")
 }
 
-// sendKDEConnectMedia shares the picked file: stored as a blob first, then sent in the background,
-// marked sent or failed when the device has fetched it.
-func (c *Core) sendKDEConnectMedia(conv *store.Conversation, p *mediaParams) (*store.Item, error) {
-	node, in, d, err := c.kdeconnectTarget(conv)
-	if err != nil {
-		return nil, err
-	}
-	st, err := os.Stat(p.Path)
-	if err != nil {
-		return nil, fmt.Errorf("the file cannot be read: %w", err)
-	} else if !st.Mode().IsRegular() {
-		return nil, errors.New("not a file")
-	}
-	hash, err := c.copyIntoBlobs(p.Path)
-	if err != nil {
-		return nil, err
-	}
-	name := strings.TrimSpace(p.Name)
-	if name == "" {
-		name = filepath.Base(p.Path)
-	}
-	uri := string(c.blobs.URI(hash))
-	it, err := in.Outgoing(c.ctx, conv.ID, kdeconnect.FileContent(name, uri, st.Size()), hash, "pending", "")
-	if err != nil {
-		return nil, err
-	}
-	path, err := c.blobs.PathFor(c.blobs.URI(hash))
-	if err != nil {
-		return nil, err
-	}
-	go func() {
-		f, err := os.Open(path)
-		if err == nil {
-			err = node.SendFile(d.ID, name, st.Size(), st.ModTime(), f)
-			f.Close()
-		}
-		if err != nil {
-			c.log.Warn().Err(err).Msg("KDE Connect: a file was not sent")
-			in.SetStatus(c.ctx, it.NativeID, "failed", d.Name+" did not receive the file")
-			return
-		}
-		in.SetStatus(c.ctx, it.NativeID, "sent", "")
-	}()
-	return it, nil
-}
-
 func (c *Core) kdeconnectFeatures(conv *store.Conversation, f *Features) {
 	node, in := c.kdeconnectNode()
 	if node == nil || in == nil || conv.AccountID != in.AccountID {

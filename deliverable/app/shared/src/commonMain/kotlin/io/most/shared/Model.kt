@@ -61,6 +61,8 @@ data class Item(
     val blobRef: String = "",
     val sendStatus: String = "",
     val sendError: String = "",
+    val canRetrySend: Boolean = false,
+    val chatSendProfileId: String = "",
     val edited: Boolean = false,
     /** How many times the user edited the message, for networks that limit edits. */
     val editCount: Int = 0,

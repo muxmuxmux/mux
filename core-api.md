@@ -616,6 +616,10 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   in the exact sent text, with an inclusive start and exclusive end. The start points to
   `@`. The core accepts up to 32 spans and rechecks the active scope, room features,
   joined recipient and span boundaries before storing the outgoing message;
+- `channel.retry_send {conversation_id,item_id,profile_id}` retries a saved definite chat failure
+  on its original route. It returns the same timeline item. Chat send and media send accept
+  `profile_id` for the original profile scope. Visible outgoing items can carry `can_retry_send`
+  when non-delivery was established and the item has an original chat send record.
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;
 - delete the user's own message for everyone;

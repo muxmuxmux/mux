@@ -786,24 +786,26 @@ type ReplyPreview struct {
 }
 
 type Item struct {
-	ID               int64           `json:"id"`
-	AccountID        string          `json:"account_id"`
-	ConversationID   int64           `json:"conversation_id"`
-	Kind             string          `json:"kind"`
-	NativeID         string          `json:"native_id"`
-	EventType        string          `json:"event_type"`
-	SenderIdentityID *int64          `json:"sender_identity_id,omitempty"`
-	SenderName       string          `json:"sender_name,omitempty"`
-	SenderMXID       string          `json:"-"`
-	FromMe           bool            `json:"from_me"`
-	TS               int64           `json:"ts"`
-	Summary          string          `json:"summary"`
-	Payload          json.RawMessage `json:"payload"`
-	BlobRef          string          `json:"blob_ref,omitempty"`
-	RelatesTo        string          `json:"relates_to,omitempty"`
-	RelationType     string          `json:"relation_type,omitempty"`
-	SendStatus       string          `json:"send_status,omitempty"`
-	SendError        string          `json:"send_error,omitempty"`
+	ID                int64           `json:"id"`
+	AccountID         string          `json:"account_id"`
+	ConversationID    int64           `json:"conversation_id"`
+	Kind              string          `json:"kind"`
+	NativeID          string          `json:"native_id"`
+	EventType         string          `json:"event_type"`
+	SenderIdentityID  *int64          `json:"sender_identity_id,omitempty"`
+	SenderName        string          `json:"sender_name,omitempty"`
+	SenderMXID        string          `json:"-"`
+	FromMe            bool            `json:"from_me"`
+	TS                int64           `json:"ts"`
+	Summary           string          `json:"summary"`
+	Payload           json.RawMessage `json:"payload"`
+	BlobRef           string          `json:"blob_ref,omitempty"`
+	RelatesTo         string          `json:"relates_to,omitempty"`
+	RelationType      string          `json:"relation_type,omitempty"`
+	SendStatus        string          `json:"send_status,omitempty"`
+	SendError         string          `json:"send_error,omitempty"`
+	CanRetrySend      bool            `json:"can_retry_send,omitempty"`
+	ChatSendProfileID string          `json:"chat_send_profile_id,omitempty"`
 
 	// Aggregated from related items when listing a timeline.
 	Edited bool `json:"edited,omitempty"`
@@ -923,6 +925,11 @@ func (s *Store) insertItem(ctx context.Context, it *Item, bumpUnread, updateActi
 		return false, nil
 	}
 	it.ID, _ = res.LastInsertId()
+	if route, ok := ctx.Value(chatSendRouteKey{}).(ChatSendRoute); ok {
+		if err = bindChatSend(ctx, tx, it, route); err != nil {
+			return false, err
+		}
+	}
 	if err = applyMessageDeletion(ctx, tx, it); err != nil {
 		return false, err
 	}
@@ -1015,9 +1022,11 @@ func (s *Store) ResolvePending(ctx context.Context, nativeID, kind, eventType, s
 	return s.ItemByNativeID(ctx, nativeID)
 }
 
-const itemCols = `it.id, it.account_id, it.conversation_id, it.kind, it.native_id, it.event_type, it.sender_identity_id,
+const itemBaseCols = `it.id, it.account_id, it.conversation_id, it.kind, it.native_id, it.event_type, it.sender_identity_id,
 	COALESCE(si.display_name, ''), COALESCE(si.mxid, ''), it.from_me, it.ts, it.summary, it.payload, it.blob_ref,
 	it.relates_to, it.relation_type, it.send_status, it.send_error`
+
+const itemCols = itemBaseCols + `, COALESCE((SELECT cs.profile_id FROM most_chat_send cs WHERE cs.item_id = it.id), '')`
 
 const itemFrom = ` FROM most_item it LEFT JOIN most_identity si ON si.id = it.sender_identity_id`
 
@@ -1027,7 +1036,8 @@ func scanItem(row interface{ Scan(...any) error }) (*Item, error) {
 	var payload string
 	err := row.Scan(&it.ID, &it.AccountID, &it.ConversationID, &it.Kind, &it.NativeID, &it.EventType, &sender,
 		&it.SenderName, &it.SenderMXID, &it.FromMe, &it.TS, &it.Summary, &payload, &it.BlobRef,
-		&it.RelatesTo, &it.RelationType, &it.SendStatus, &it.SendError)
+		&it.RelatesTo, &it.RelationType, &it.SendStatus, &it.SendError, &it.ChatSendProfileID)
+	it.CanRetrySend = it.SendStatus == "failed" && it.ChatSendProfileID != ""
 	if sender.Valid {
 		it.SenderIdentityID = &sender.Int64
 	}

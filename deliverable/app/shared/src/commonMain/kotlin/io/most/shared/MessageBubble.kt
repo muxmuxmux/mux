@@ -134,6 +134,7 @@ class MessageActions(
     val onDeleteForMe: ((Item) -> Unit)? = null,
     /** Marks the conversation unread from a message; null hides Mark unread. */
     val onMarkUnread: ((Item) -> Unit)? = null,
+    val retry: (suspend (Item) -> Unit)? = null,
 )
 
 /** One chat message, with its source and receipt positioned around the bubble itself. */
@@ -165,6 +166,9 @@ internal fun MessageRow(
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
         .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
     val hasSourceBadge = if (mine) run.startsRun else run.endsRun
+    val ownFailure = item.requiresOwnDeliveryStatus()
+    val retry = actions.retry
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     RevealRow(reveal, item.ts) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
             if (!mine && isGroup && run.startsRun && item.kind == "message") {
@@ -177,8 +181,8 @@ internal fun MessageRow(
                 item, source.takeIf { mine && hasSourceBadge }.orEmpty(), account, onSelectSource,
                 reactions = { if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions) },
                 reactionOverlap = 8.dp,
-                showDelivery = deliveryItem != null && messageDeliveryLabel(deliveryItem) != DeliveryLabel.Seen,
-                deliveryItem = deliveryItem ?: item,
+                showDelivery = ownFailure || deliveryItem != null && messageDeliveryLabel(deliveryItem) != DeliveryLabel.Seen,
+                deliveryItem = if (ownFailure) item else deliveryItem ?: item,
                 sourceAtTop = mine,
                 readReceipts = { SeenAvatarRow(api, readers) },
                 senderAvatar = {
@@ -192,8 +196,31 @@ internal fun MessageRow(
                 if (verification != null) LocalSendVerificationBubble(api, verification)
                 else MessageBubble(api, shown, actions, album, canRevealDeleted)
             }
+            if (ownFailure && item.canRetrySend && item.chatSendProfileId == profileId && retry != null) {
+                RetryChatSendButton(item, retry)
+            }
         }
     }
+}
+
+@Composable
+private fun RetryChatSendButton(item: Item, retry: suspend (Item) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember(item.id) { mutableStateOf(false) }
+    var error by remember(item.id) { mutableStateOf<String?>(null) }
+    TextButton(enabled = !busy, onClick = {
+        if (!busy) {
+            busy = true
+            scope.launch {
+                try {
+                    error = runAction { retry(item) }
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }) { Text("Retry") }
+    error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
 }
 
 @Composable

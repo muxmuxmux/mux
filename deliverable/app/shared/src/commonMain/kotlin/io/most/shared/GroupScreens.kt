@@ -352,7 +352,7 @@ fun GroupScreen(
                                     selected.network == target.channel.network &&
                                     (initialAccountIds.isEmpty() || selected.accountId in initialAccountIds) &&
                                     (netsNow.isEmpty() || selected.network in netsNow)
-                            }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text) },
+                            }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text, profileId = profileId) },
                             accepted = { error = null; refresh.trySend(Unit); toNewest() }, onError = { error = it })
                         timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.filter {
                             (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)

@@ -64,6 +64,7 @@ class AlbumIndex(private val byItem: Map<Long, Album>) {
 
 /** Whether a message can be part of an album: a photo or video stored here (not a sticker or GIF). */
 fun Item.isAlbumMedia(): Boolean = kind == "message" && !redacted && blobRef.isNotBlank() && !isArrival() && eventType != "m.sticker" &&
+    !requiresOwnDeliveryStatus() &&
     !isGif() && (msgType() == "m.image" || msgType() == "m.video")
 
 /** WhatsApp's album notice, bridged before the album's photos and videos. */

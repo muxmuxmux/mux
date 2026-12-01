@@ -179,10 +179,12 @@ func (c *Core) bitchatStopLocked() {
 // outbox (bitchat.md "Outbox").
 func (c *Core) bitchatRestoreOutbox(in *bitchat.Inbox, node *bitchat.Node) {
 	rows, err := c.Store.DB.QueryContext(c.ctx, `
-		SELECT i.native_id, i.summary, i.ts, c.native_id FROM most_item i
+		SELECT i.native_id, i.summary, COALESCE(cs.attempt_ts, i.ts), c.native_id FROM most_item i
 		JOIN most_conversation c ON c.id = i.conversation_id
-		WHERE i.account_id = ? AND i.from_me = 1 AND i.send_status IN ('pending', 'sent') AND i.ts > ?
-		ORDER BY i.ts`, in.AccountID, time.Now().Add(-24*time.Hour).UnixMilli())
+		LEFT JOIN most_chat_send cs ON cs.item_id = i.id
+		WHERE i.account_id = ? AND i.from_me = 1 AND i.send_status IN ('pending', 'retrying', 'sent')
+			AND COALESCE(cs.attempt_ts, i.ts) > ?
+		ORDER BY COALESCE(cs.attempt_ts, i.ts), i.id`, in.AccountID, time.Now().Add(-24*time.Hour).UnixMilli())
 	if err != nil {
 		c.log.Err(err).Msg("Bitchat: could not read the outbox")
 		return
@@ -554,6 +556,10 @@ func (e *bitchatEvents) PrivateMessage(from bitchat.PeerInfo, id, text string, t
 func (e *bitchatEvents) MessageStatus(id, status, errMsg string) {
 	c := e.core()
 	if in := e.inbox(); in != nil {
+		if status == "failed" {
+			// The radio outbox can be exhausted after a copy has already reached the peer.
+			status, errMsg = "uncertain", "Delivery could not be confirmed"
+		}
 		if err := in.SetStatus(c.ctx, id, status, errMsg); err != nil {
 			c.log.Warn().Err(err).Msg("Bitchat: could not save a send status")
 		}

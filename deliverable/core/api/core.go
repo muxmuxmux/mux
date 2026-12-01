@@ -512,6 +512,13 @@ func (c *Core) startAll() {
 		}
 	}
 	c.mu.Unlock()
+	if changed, err := c.Store.RecoverInterruptedChatSends(c.ctx, c.startedAt); err != nil {
+		c.log.Err(err).Msg("Could not recover interrupted chat sends")
+	} else {
+		for _, item := range changed {
+			c.publish(map[string]any{"type": "item.changed", "conversation_id": item.ConversationID, "native_id": item.NativeID})
+		}
+	}
 	// Meta cards stored before localmx read their text show it now (chat-networks.md).
 	if n, err := c.Store.RefreshCardSummaries(c.ctx, func(evtType string, payload []byte) (string, bool) {
 		m, ok := localmx.MapEvent(evtType, payload, "")
