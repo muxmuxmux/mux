@@ -2056,9 +2056,9 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - Tapping the stack opens the album: a grid of its pictures and videos, two columns (three on wide
   screens), videos with their length, and the sender and time at the top. Tapping one opens the
   media viewer at it, swiping through the album only; videos play there.
-- Long-press the stack to open the message menu. The menu, reactions and replies apply to the
-  album's first item. The bubble shows the reactions of all its items together. A caption forms
-  part of the album bubble. Message status sits below the bubble.
+- Long-press the stack to open the message menu. Reactions and replies apply to the album's first
+  item. The bubble shows the reactions of all its items together. A caption forms part of the album
+  bubble. Message status sits below the bubble.
 - Long-press the album stack and choose **Save all to gallery** to export its available photos and
   videos. The result reports how many were saved, already saved, unavailable, or failed. You can
   retry without creating another copy of an unchanged export.
