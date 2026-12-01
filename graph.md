@@ -1048,7 +1048,13 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   edge, hinting there is more. Within a group, **one chip at most** is chosen: choosing another
   replaces it, and tapping the chosen chip again clears it, which means everyone (there is no
   "All" chip). Chips show how many people on the page they have, the largest first:
-  - **Circles**: one circle, with its colour, name and size;
+  - **Circles**: one circle, with its colour, name and size. **Circle size** ranges from smaller,
+    tighter circles to larger circles, with five positions and **Balanced** at the centre. It
+    recomputes memberships and their automatic names while the current graph stays visible. It uses
+    the active profile's inferred links before the display filters and leaves link weights,
+    manual relationships and pinned people intact. It changes the view, so a different profile
+    starts at Balanced. The picture keeps its camera and people keep their positions as it settles.
+    A circle filter or selection stays only while its members remain the same.
   - **Networks**: people reachable on that network (WhatsApp 182, Telegram 96, email, …);
   - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;
   - **City or country**: one of the places people on the page live in, with its count;
@@ -1057,7 +1063,7 @@ The **Graph** page draws people and their [connections](#connections) as one liv
     **Show people with no links** also keeps people without a qualifying link, subject to the other
     filters and the people cap. Higher whole steps hide weaker links and people left with none
     by the filters.
-  - **Reset** returns every filter to its default.
+  - **Reset** returns every filter and Circle size to its default.
 - The simulation is mux's own code (no library): no maintained Compose Multiplatform force-graph
   library exists.
 - **Opening quickly.** The first computation after the app starts is the slow one (on a copy of a

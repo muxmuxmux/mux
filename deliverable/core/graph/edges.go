@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -348,7 +349,7 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 			}
 		}
 	}
-	for _, e := range n.edges {
+	for _, e := range orderedEdges(n.edges) {
 		n.adj[e.a] = append(n.adj[e.a], e)
 		n.adj[e.b] = append(n.adj[e.b], e)
 	}
@@ -556,7 +557,7 @@ func (g *Graph) Circles(ctx context.Context) (*CirclesResult, error) {
 		nodes = append(nodes, id)
 	}
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i] < nodes[j] })
-	label := communities(nodes, n.edges)
+	label := communities(nodes, n.edges, 1)
 	byLabel := map[int64][]int64{}
 	for _, id := range nodes {
 		byLabel[label[id]] = append(byLabel[label[id]], id)
@@ -688,13 +689,26 @@ func (g *Graph) WhoAt(ctx context.Context, query string) ([]KnowAt, error) {
 	return out, nil
 }
 
+func orderedEdges(edges map[pair]*edge) []*edge {
+	ordered := make([]*edge, 0, len(edges))
+	for _, e := range edges {
+		ordered = append(ordered, e)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		return a.a < b.a || (a.a == b.a && a.b < b.b)
+	})
+	return ordered
+}
+
 // communities clusters nodes by greedy modularity merging (Clauset–Newman–Moore): every node starts
 // alone, and the two linked communities whose merge raises modularity most are merged until no
 // merge raises it. Ties go to the lowest IDs, so the result is the same for the same data. It
 // returns each node's community, named by its lowest member.
-func communities(nodes []int64, edges map[pair]*edge) map[int64]int64 {
+func communities(nodes []int64, edges map[pair]*edge, resolution float64) map[int64]int64 {
+	ordered := orderedEdges(edges)
 	total := 0.0
-	for _, e := range edges {
+	for _, e := range ordered {
 		total += e.weight
 	}
 	label := map[int64]int64{}
@@ -710,7 +724,7 @@ func communities(nodes []int64, edges map[pair]*edge) map[int64]int64 {
 	for _, id := range nodes {
 		ew[id] = map[int64]float64{}
 	}
-	for _, e := range edges {
+	for _, e := range ordered {
 		w := e.weight / (2 * total)
 		ew[e.a][e.b] += w
 		ew[e.b][e.a] += w
@@ -728,8 +742,8 @@ func communities(nodes []int64, edges map[pair]*edge) map[int64]int64 {
 				if j <= i {
 					continue
 				}
-				dq := 2 * (w - a[i]*a[j])
-				if dq > best+1e-12 || (dq > 1e-12 && dq >= best-1e-12 && (i < bi || (i == bi && j < bj))) {
+				dq := 2 * (w - resolution*a[i]*a[j])
+				if dq > best || (dq == best && (i < bi || (i == bi && j < bj))) {
 					bi, bj, best = i, j, dq
 				}
 			}
@@ -842,10 +856,14 @@ type NetworkResult struct {
 	Me *NetworkMe `json:"me,omitempty"`
 }
 
+type networkCacheKey struct {
+	limit      int
+	unlinked   bool
+	circleSize int
+}
+
 type networkCache struct {
 	gen      int64
-	limit    int
-	unlinked bool
 	at       time.Time
 	excluded map[int64]bool
 	res      *NetworkResult
@@ -873,6 +891,17 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 
 // NetworkWithProfile applies account evidence before node ranking and rendering.
 func (g *Graph) NetworkWithProfile(ctx context.Context, limit int, unlinked bool, profileID string) (*NetworkResult, error) {
+	return g.NetworkWithCircleSize(ctx, limit, unlinked, profileID, 0)
+}
+
+// NetworkWithCircleSize changes the resolution of inferred circles on this Graph page.
+func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked bool, profileID string, circleSize int) (*NetworkResult, error) {
+	const smallest = -2
+	const largest = 2
+	if circleSize < smallest || circleSize > largest {
+		return nil, errors.New("circle size must be between -2 and 2")
+	}
+	resolution := [...]float64{2.5, 1.55, 1, 0.65, 0.42}[circleSize-smallest]
 	if profileID == store.EverythingProfile {
 		profileID = ""
 	}
@@ -887,11 +916,9 @@ func (g *Graph) NetworkWithProfile(ctx context.Context, limit int, unlinked bool
 	excluded := g.DiscoveryHidden(ctx)
 	g.netMu.Lock()
 	defer g.netMu.Unlock()
-	key := limit
-	if unlinked {
-		key = -1 - limit
-	}
-	if c := g.netU[key]; profileID == "" && c != nil && c.gen == gen && c.limit == limit && c.unlinked == unlinked && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
+	key := networkCacheKey{limit: limit, unlinked: unlinked, circleSize: circleSize}
+	cacheable := profileID == "" && (circleSize == 0 || limit == 0)
+	if c := g.netU[key]; cacheable && c != nil && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
 		return c.res, nil
 	}
 	n, err := g.networkOfProfile(ctx, profileID)
@@ -946,7 +973,7 @@ func (g *Graph) NetworkWithProfile(ctx context.Context, limit int, unlinked bool
 			sub[k] = e
 		}
 	}
-	label := communities(sorted, sub)
+	label := communities(sorted, sub, resolution)
 	var lone []int64
 	for id, p := range n.persons {
 		if p != nil && len(n.adj[id]) == 0 && (unlinked || n.steamFriends[id]) {
@@ -1012,11 +1039,11 @@ func (g *Graph) NetworkWithProfile(ctx context.Context, limit int, unlinked bool
 		drawn[id] = true
 	}
 	res.Me = networkMe(n, drawn)
-	if profileID == "" {
+	if cacheable {
 		if g.netU == nil {
-			g.netU = map[int]*networkCache{}
+			g.netU = map[networkCacheKey]*networkCache{}
 		}
-		g.netU[key] = &networkCache{gen: gen, limit: limit, unlinked: unlinked, at: g.now(), excluded: excluded, res: res}
+		g.netU[key] = &networkCache{gen: gen, at: g.now(), excluded: excluded, res: res}
 	}
 	return res, nil
 }

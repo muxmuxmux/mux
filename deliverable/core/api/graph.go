@@ -416,13 +416,14 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		p, err := parse[struct {
 			Limit int `json:"limit"` // 0 for everyone with a link, else the most connected
 			// Also the people with no link, when the page asks to show them.
-			Unlinked  bool   `json:"unlinked"`
-			ProfileID string `json:"profile_id"`
+			Unlinked   bool   `json:"unlinked"`
+			ProfileID  string `json:"profile_id"`
+			CircleSize int    `json:"circle_size"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		r, err := c.graph.NetworkWithProfile(ctx, p.Limit, p.Unlinked, p.ProfileID)
+		r, err := c.graph.NetworkWithCircleSize(ctx, p.Limit, p.Unlinked, p.ProfileID, p.CircleSize)
 		if err != nil || r == nil || r.State != graph.StateOn {
 			return r, ok, err
 		}

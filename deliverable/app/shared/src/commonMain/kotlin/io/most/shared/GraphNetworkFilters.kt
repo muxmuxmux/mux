@@ -104,6 +104,13 @@ class FilterPanelState {
     private fun clearInsets() { insetBottomPx = 0f; insetEndPx = 0f }
 }
 
+/** A lowest-member circle ID can survive regrouping even when that circle's membership changes. */
+internal fun sameGraphCircle(before: GraphNetwork?, after: GraphNetwork, id: Long): Boolean {
+    val previous = before?.nodes?.filter { it.circle == id }?.mapTo(HashSet()) { it.person.id }.orEmpty()
+    val current = after.nodes.filter { it.circle == id }.mapTo(HashSet()) { it.person.id }
+    return previous.isNotEmpty() && previous == current
+}
+
 /** The choices the filter panel offers, each with how many people on the page it has, the largest first. */
 data class FilterChoices(val networks: List<Pair<String, Int>>, val places: List<Pair<String, String>>)
 
