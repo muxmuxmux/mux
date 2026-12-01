@@ -118,7 +118,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "settings.exchange.export":
 		return c.Store.ExportSettingsExchange(ctx)
-	case "archive.current.contacts", "archive.current.conversations", "archive.current.items",
+	case "archive.current.contacts", "archive.current.conversations", "archive.current.items", "archive.current.members",
 		"archive.current.graph", "archive.current.graph.facts":
 		return c.currentArchiveRead(method, params)
 	case "settings.exchange.import":

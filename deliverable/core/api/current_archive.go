@@ -126,13 +126,14 @@ func (c *Core) currentArchiveRead(method string, raw json.RawMessage) (any, erro
 		Query                 string `json:"query"`
 		ConversationID        int64  `json:"conversation_id"`
 		ArchiveConversationID int64  `json:"archive_conversation_id"`
+		ArchiveContactID      int64  `json:"archive_contact_id"`
 		GraphEntityID         int64  `json:"graph_entity_id"`
 	}](raw)
 	if err != nil {
 		return nil, err
 	}
 	if !c.cfg.MacHost || len(p.Query) > 256 || p.After < 0 || p.ConversationID < 0 ||
-		p.ArchiveConversationID < 0 || p.GraphEntityID < 0 {
+		p.ArchiveConversationID < 0 || p.GraphEntityID < 0 || p.ArchiveContactID < 0 {
 		return nil, store.ErrCurrentArchive
 	}
 	ctx := c.ctx
@@ -154,7 +155,9 @@ func (c *Core) currentArchiveRead(method string, raw json.RawMessage) (any, erro
 	}
 	switch method {
 	case "archive.current.contacts":
-		return c.reads.CurrentArchiveContacts(ctx, p.ProfileID, p.After, p.Limit, p.Query)
+		return c.reads.CurrentArchiveContacts(ctx, p.ProfileID, p.After, p.Limit, p.Query, p.ArchiveContactID)
+	case "archive.current.members":
+		return c.reads.CurrentArchiveMembers(ctx, p.ProfileID, p.ArchiveConversationID, p.After, p.Limit)
 	case "archive.current.conversations":
 		return c.reads.CurrentArchiveConversations(ctx, p.ProfileID, p.ConversationID, p.After, p.Limit, p.Query)
 	case "archive.current.items":
