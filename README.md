@@ -4,4 +4,4 @@
 
 One inbox for chats, email, calendars, and contacts.
 
-[Download from GitHub Releases](https://github.com/smotanacom/mux/releases)
+[Download from GitHub Releases](https://github.com/muxmuxmux/mux/releases)
