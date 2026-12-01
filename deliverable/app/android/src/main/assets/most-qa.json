@@ -871,6 +871,11 @@
       "id": "instagram-archive-settled-recovery-guide",
       "description": "Instagram archive recovery appears once the provider page settles",
       "destination": "accounts"
+    },
+    {
+      "id": "instagram-story-refresh-schedule",
+      "description": "Instagram stories begin refreshing one minute after startup",
+      "destination": "graph"
     }
   ]
 }
