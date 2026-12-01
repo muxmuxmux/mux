@@ -486,7 +486,11 @@ It also offers the actions the hub, person view and merge screens need:
   (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
   PIN a receiver asked for, and cancelling a send. Events carry the state, each incoming offer and
   its end, and each send's progress (waiting, PIN required, sending, sent, failed)
-- KDE Connect (see [kdeconnect.md](kdeconnect.md)): its state (on or off, mode, device name,
+- KDE Connect (see [kdeconnect.md](kdeconnect.md)): an incoming pairing request is stored as a
+  local conversation item. `kdeconnect.pair.respond` accepts a conversation and item ID, the
+  exact request ID, profile and an explicit answer. It verifies that the original request is
+  still live in that conversation before sending one response. The connector also reports its
+  state (on or off, mode, device name,
   device ID, the devices with their pairing state and verification key), turning it on or off, the
   mode, the device name and the addresses to announce to, forgetting the identity, and per device
   **Pair**, **Accept**, **Reject**, **Unpair** and **Ping**. The core publishes a state event when
