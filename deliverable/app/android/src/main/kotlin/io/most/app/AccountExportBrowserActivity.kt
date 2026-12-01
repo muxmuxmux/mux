@@ -239,6 +239,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         request.hasGesture(), request.isRedirect) as? MetaReadyPickup.FileSelection
                     val url = request.url.toString()
                     if (policy.allows(url)) return false
+                    if (guide == AccountExportGuide.Instagram && selection != null && request.method == "GET" &&
+                        canReadProviderPage() && hasWindowFocus() && policy.acceptsSetup(view.url.orEmpty()) &&
+                        MetaReadyPickup.queueInstagramFileDelivery(view, selection, url, view.settings.userAgentString)) {
+                        android.util.Log.i("MuxProviderExport", "instagram file destination queued for bounded delivery")
+                        return true
+                    }
                     val rejectedFile = selection != null && !isFinishing && !isDestroyed && hasWindowFocus() &&
                         MetaReadyPickup.rejectFileDestination(view, selection)
                     val destination = providerDestinationDiagnostic(url, policy)

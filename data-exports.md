@@ -262,6 +262,14 @@ Manual **Download** on a verified file row also imports that exact file. Passwor
 stays on the provider page; a return must match the original archive and file collection.
 A changed account, ambiguous file list or unrelated ready archive cannot reuse this authorization.
 
+An exact foreground Instagram file tap can hand its HTTPS request to the bounded ZIP reader
+when Instagram uses its archive delivery host, `bigzipfiles.instagram.com`. Mux keeps the
+verified linked Instagram profile and that exact numbered file bound to the request. The
+delivery host does not serve as an in-app setup, sign-in, or browsing destination. The ZIP
+reader sends no browser cookies or referrer to it and stops if it redirects. If the host
+requires a different transfer or does not support bounded reads, Mux keeps existing receipts
+and reports the import failure.
+
 Mux imports the supported data in each part through bounded authenticated ZIP reads when the
 provider supports them. It never downloads a large archive solely to find out whether it can
 be read. Unsupported range responses, unavailable files and expired links report a concrete

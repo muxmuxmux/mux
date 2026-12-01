@@ -57,6 +57,9 @@ func (r *ZipRangeReader) load(offset int64) error {
 	}
 	response, err := r.client.Do(req)
 	if err != nil {
+		if errors.Is(err, ErrUntrustedURL) {
+			return ErrUntrustedURL
+		}
 		return ErrArchiveTransport
 	}
 	defer response.Body.Close()
