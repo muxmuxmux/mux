@@ -133,8 +133,8 @@ func TestOnByDefault(t *testing.T) {
 		t.Fatalf("state %q, data %v", f.g.State(), f.g.HasData())
 	}
 	for _, s := range f.g.SourceList(f.ctx) {
-		// Exact addresses and the linked Instagram story reader require opt-in.
-		if s.ID == SourceGeocode || s.ID == SourceInstagramStories {
+		// Exact addresses require opt-in.
+		if s.ID == SourceGeocode {
 			if s.Enabled {
 				t.Errorf("source %s on by default", s.ID)
 			}
@@ -599,7 +599,7 @@ func TestNewSourceOnInExistingInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g2.Close()
-	for _, id := range []string{SourceTGStories, SourceTGBirthdays, SourceStatus, SourceICS, SourceNearby} {
+	for _, id := range []string{SourceTGStories, SourceTGBirthdays, SourceStatus, SourceICS, SourceNearby, SourceSignalStories, SourceInstagramStories} {
 		if !g2.SourceOn(f.ctx, id) {
 			t.Errorf("new source %s is off in an existing install", id)
 		}
