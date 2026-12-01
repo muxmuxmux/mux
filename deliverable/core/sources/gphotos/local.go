@@ -62,9 +62,9 @@ func (c *ScanCoverage) readable(id string) bool {
 	return c.complete(id) || c.outcome(id) == "selected"
 }
 
-// MatchLocal matches the phone's images to the index: the same name and a taken time within 2
-// seconds, or the same name and the same size. A name with several candidate photos, or a photo
-// with several candidate images, matches none. Only complete scans replace saved links.
+// MatchLocal matches phone media by normalized name and capture time within 2 seconds or exact
+// positive size. Candidates satisfying both checks take precedence. A match requires a unique
+// candidate and a unique Takeout claim. Only complete scans replace saved links.
 // Without coverage, the legacy input describes a complete snapshot.
 func MatchLocal(ctx context.Context, st *store.Store, images []LocalImage, scan ...*ScanCoverage) (int, error) {
 	var coverage *ScanCoverage
@@ -119,13 +119,21 @@ func MatchLocal(ctx context.Context, st *store.Store, images []LocalImage, scan 
 	match := map[int64]int{}     // photo → image
 	claimed := map[int][]int64{} // image → photos
 	for _, p := range ps {
-		var hits []int
+		var hits, strongHits []int
 		for _, i := range byName[localName(p.title)] {
 			im := images[i]
 			d := im.Taken - p.taken
-			if (im.Taken > 0 && d >= -2000 && d <= 2000) || (p.size > 0 && im.Size == p.size) {
+			sameTime := im.Taken > 0 && d >= -2000 && d <= 2000
+			sameSize := p.size > 0 && im.Size == p.size
+			switch {
+			case sameTime && sameSize:
+				strongHits = append(strongHits, i)
+			case sameTime || sameSize:
 				hits = append(hits, i)
 			}
+		}
+		if len(strongHits) > 0 {
+			hits = strongHits
 		}
 		if len(hits) == 1 {
 			match[p.id] = hits[0]

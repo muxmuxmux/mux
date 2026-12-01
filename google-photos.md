@@ -736,9 +736,10 @@ them and crop avatars from them.
   to be restored before it can open.
 - **Matching.** The app reads MediaStore's images **and videos** (ID, display name, size, date
   taken) and the core matches each to an index row: the same file name (case ignored, a `(1)`
-  counter ignored) and a taken time within 2 seconds, or the same name and the same size. A name
-  with several candidates matches none. The match keeps the MediaStore ID and content URI on the
-  index row.
+  counter ignored) plus a taken time within 2 seconds, an exact positive byte size, or both.
+  If any candidates meet both checks, only those candidates are considered. The remaining
+  candidate must be unique, and no other Takeout row may also select it. These are metadata
+  checks. The match keeps the MediaStore ID and content URI on the index row.
 - **When.** Matching runs on its own, in the background: right after every part is read, when the
   app starts (at most once a day), and when MediaStore reports new photos while the phone is
   charging (debounced by 10 minutes). It logs counts only.
