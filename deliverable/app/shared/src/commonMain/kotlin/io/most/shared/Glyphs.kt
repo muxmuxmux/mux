@@ -88,26 +88,7 @@ object Glyphs {
         }
     }
 
-    /**
-     * KDE Connect: most's own mark, a monitor on its stand beside a phone. It is not KDE's logo.
-     */
-    val KdeConnect: ImageVector = glyph("kdeconnect") {
-        stroked(1.8f) {
-            // The monitor and its stand.
-            moveTo(2.5f, 4.5f); lineTo(14.5f, 4.5f); lineTo(14.5f, 13.5f); lineTo(2.5f, 13.5f); close()
-            moveTo(8.5f, 13.5f); lineTo(8.5f, 17.5f)
-            moveTo(5.5f, 17.5f); lineTo(11.5f, 17.5f)
-            // The phone.
-            moveTo(16.5f, 8.5f); lineTo(21.5f, 8.5f); lineTo(21.5f, 19.5f); lineTo(16.5f, 19.5f); close()
-        }
-        filled {
-            moveTo(18.2f, 17.2f)
-            arcTo(0.8f, 0.8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 19.8f, 17.2f)
-            arcTo(0.8f, 0.8f, 0f, isMoreThanHalf = true, isPositiveArc = true, 18.2f, 17.2f)
-            close()
-        }
-    }
-
+    val KdeConnect: ImageVector = OfficialKdeGear
 
     /**
      * Bonjour chat: most's own mark for chat on the local network, a speech bubble with two radio

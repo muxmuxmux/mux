@@ -49,18 +49,25 @@ official app shows up twice on the computer, and that pairing both is fine.
 - **Devices** are the computers in reach and the paired ones:
   - a paired device shows "Connected" or "Not connected", with **Ping** and **Unpair**;
   - an unpaired device in reach shows **Pair**;
-  - a device that asked to pair shows **Accept** and **Reject**.
+  - a device that asked to pair shows that its request is in the conversation.
 - **Pairing** always shows the verification key, eight hex characters, which the computer shows
   too:
-  - when a computer asks, a dialog "Pair with <device>?" with the key, **Pair** and **Reject**.
-    While the app is not on screen a notification opens it. A request lapses after 30 seconds, as
-    KDE Connect's does;
-  - when the user taps **Pair**, "Waiting for <device>…" with the key until the computer accepts,
-    rejects or 30 seconds pass.
+  - an incoming request appears as a message in the device’s KDE Connect conversation. Compare
+    the key on both devices before choosing **Accept** or **Decline** in that message. The ordinary
+    chat notification opens the conversation, and Mux does not open a dialog over the current
+    screen. Stock KDE Connect presents its own prompts for requests addressed to its own device;
+  - a message can be answered once and only against its original live request and verified
+    connection in an eligible profile. The request expires after 30 seconds, if the original
+    connection is lost, or when the connector restarts. The accepted, declined or expired message
+    remains readable. An older message cannot act on a later request from the same device;
+  - when the user taps **Pair** for a discovered device, "Waiting for <device>…" shows the key
+    until the computer accepts, rejects or 30 seconds pass.
 - **Unpair** tells the computer and forgets its certificate. The device's conversation stays until
   the account is removed. A computer that unpairs is forgotten the same way.
-- **Each paired device is one conversation**, a DM titled with the device name, with an identity on
-  network `kdeconnect` keyed by the device ID. Its key is the SHA-256 of the device's certificate.
+- **Each device request and subsequent paired traffic share one conversation**, named for the
+  device. The initial request does not change identities or existing trusted display names.
+  After pairing, the DM has an identity on network `kdeconnect` keyed by the device ID, with the
+  SHA-256 of the verified device certificate.
   - Shared text and links from the computer are messages.
   - Shared files are file bubbles (photos, videos and audio as their kind), stored in the blob
     store like any received media.
@@ -174,4 +181,4 @@ The setup step and the account's settings state these before KDE Connect is turn
 - Two in-process `mux` devices over loopback check discovery, the TLS roles, the identity
   exchange, pairing with matching keys, rejection and timeout, unpairing, a pinned certificate
   that changed, text, ping, a file in both directions and a desktop notification.
-- Shared Kotlin tests check the device list's labels and actions and the pair dialog's text.
+- Shared Kotlin tests check device actions and the inline request’s pending and expired states.

@@ -141,7 +141,8 @@ func pairPeers(t *testing.T, phone, desk *peer) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the pair request", func() bool { return phone.rec.has(func() bool { return len(phone.rec.requests) > 0 }) })
-	if err := phone.AcceptPair(desk.ID()); err != nil {
+	request, _ := phone.Device(desk.ID())
+	if err := phone.RespondPair(desk.ID(), request.RequestID, true); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "both paired", func() bool {
@@ -303,7 +304,7 @@ func TestPairingKeysMatchAndRejection(t *testing.T) {
 	if req.VerificationKey == "" || req.VerificationKey != mine.VerificationKey || req.State != PairRequestedByPeer {
 		t.Fatalf("keys differ: phone %q, computer %q", req.VerificationKey, mine.VerificationKey)
 	}
-	if err := phone.RejectPair(desk.ID()); err != nil {
+	if err := phone.RespondPair(desk.ID(), req.RequestID, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the rejection", func() bool { return desk.rec.has(func() bool { return len(desk.rec.failed) == 1 }) })
@@ -313,6 +314,10 @@ func TestPairingKeysMatchAndRejection(t *testing.T) {
 	// A request nobody answers times out on both sides.
 	if err := desk.RequestPair(phone.ID()); err != nil {
 		t.Fatal(err)
+	}
+	waitFor(t, "the replacement request", func() bool { return phone.rec.has(func() bool { return len(phone.rec.requests) == 2 }) })
+	if err := phone.RespondPair(desk.ID(), req.RequestID, true); err == nil {
+		t.Fatal("a retired token accepted a later request")
 	}
 	waitFor(t, "the timeout", func() bool {
 		return desk.rec.has(func() bool { return len(desk.rec.failed) >= 2 && desk.rec.failed[1] == "Timed out" })

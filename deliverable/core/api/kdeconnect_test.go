@@ -13,6 +13,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"most/core/sources/kdeconnect"
+	"most/core/store"
 )
 
 // laptop is a KDE Connect node standing in for a computer, over loopback.
@@ -117,8 +118,10 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	}
 	waitUntil(t, func() bool {
 		for _, e := range events() {
-			if e["type"] == "kdeconnect.pair_request" {
-				return true
+			if e["type"] == "item.added" {
+				if item, ok := e["item"].(map[string]any); ok && item["event_type"] == kdeconnect.PairRequestEvent {
+					return true
+				}
 			}
 		}
 		return false
@@ -129,16 +132,41 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 		st.Devices[0].VerificationKey != lapView.VerificationKey || st.Devices[0].Name != "Laptop" {
 		t.Fatalf("devices %+v, laptop key %q", st.Devices, lapView.VerificationKey)
 	}
-	call(t, c, "kdeconnect.accept", map[string]any{"device_id": id.DeviceID})
+	// The unpaired device has a request item, but has not gained an identity or send route.
+	in := &kdeconnect.Inbox{AccountID: acc.ID, Store: c.Store}
+	convID, _, err := c.Store.ConversationIDByNativeID(c.ctx, in.ConversationID(id.DeviceID))
+	if err != nil || convID == 0 {
+		t.Fatalf("request conversation: %d, %v", convID, err)
+	}
+	pending, _ := c.Store.GetConversation(c.ctx, convID)
+	items, _ := c.Store.ListItems(c.ctx, convID, 0, 10)
+	if pending.ThreadPersonID != nil || len(items) != 1 || items[0].SenderIdentityID != nil || items[0].EventType != kdeconnect.PairRequestEvent {
+		t.Fatalf("request attached unverified identity or lost its item: %+v", pending)
+	}
+	request, ok := in.RequestForItem(items[0], pending, st.Devices[0].RequestID)
+	if !ok || request.Key != lapView.VerificationKey || request.ExpiresAt <= c.now().UnixMilli() {
+		t.Fatal("missing exact live request")
+	}
+	var unrelated store.Profile
+	_ = json.Unmarshal(call(t, c, "profiles.create", map[string]any{"name": "Unrelated"}), &unrelated)
+	args := map[string]any{"item_id": items[0].ID, "conversation_id": convID, "profile_id": unrelated.ID, "request_id": request.RequestID, "answer": "accept"}
+	if callErr(c, "kdeconnect.pair.respond", args) == "" {
+		t.Fatal("accepted in an unrelated profile")
+	}
+	args["profile_id"] = ""
+	if result := call(t, c, "kdeconnect.pair.respond", args); string(result) != `"accepted"` {
+		t.Fatalf("response %s", result)
+	}
+	if callErr(c, "kdeconnect.pair.respond", args) == "" {
+		t.Fatal("accepted the same recorded request twice")
+	}
+	settled, _ := c.Store.GetItem(c.ctx, items[0].ID)
+	if err := json.Unmarshal(settled.Payload, &request); err != nil || request.State != "accepted" {
+		t.Fatalf("request state %q, %v", request.State, err)
+	}
 	waitUntil(t, func() bool { d, _ := lap.Device(st.DeviceID); return d.Paired })
 
-	// The pairing is kept, and the device has a DM titled with its name, linked to a person.
-	in := &kdeconnect.Inbox{AccountID: acc.ID, Store: c.Store}
-	var convID int64
-	waitUntil(t, func() bool {
-		convID, _, _ = c.Store.ConversationIDByNativeID(c.ctx, in.ConversationID(id.DeviceID))
-		return convID != 0
-	})
+	// The pairing is kept, and the original conversation links to the verified person.
 	conv, _ := c.Store.GetConversation(c.ctx, convID)
 	if conv.Kind != "dm" || conv.Title != "Laptop" || conv.ThreadPersonID == nil {
 		t.Fatalf("conversation %+v", conv)
@@ -163,11 +191,14 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	}
 	waitUntil(t, func() bool {
 		items, _ := c.Store.ListItems(c.ctx, convID, 0, 10)
-		return len(items) == 3
+		return len(items) == 4
 	})
-	items, _ := c.Store.ListItems(c.ctx, convID, 0, 10)
+	items, _ = c.Store.ListItems(c.ctx, convID, 0, 10)
 	got := map[string]bool{}
 	for _, it := range items {
+		if it.EventType == kdeconnect.PairRequestEvent {
+			continue
+		}
 		got[it.Summary] = true
 		if it.Summary == "Photo" {
 			var content kdeconnect.Content
@@ -241,6 +272,43 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	}
 	if id2, _, _ := c.Store.ConversationIDByNativeID(c.ctx, in.ConversationID(id.DeviceID)); id2 != convID {
 		t.Fatal("the conversation went with the pairing")
+	}
+	newRequest := func() map[string]any {
+		t.Helper()
+		if err := lap.RequestPair(st.DeviceID); err != nil {
+			t.Fatal(err)
+		}
+		var item *store.Item
+		var response kdeconnect.PairMessage
+		waitUntil(t, func() bool {
+			items, _ := c.Store.ListItems(c.ctx, convID, 0, 10)
+			for _, found := range items {
+				if found.EventType == kdeconnect.PairRequestEvent && json.Unmarshal(found.Payload, &response) == nil && response.State == "pending" {
+					item = found
+					return true
+				}
+			}
+			return false
+		})
+		return map[string]any{"item_id": item.ID, "conversation_id": convID, "request_id": response.RequestID, "answer": "decline"}
+	}
+	decline := newRequest()
+	if result := call(t, c, "kdeconnect.pair.respond", decline); string(result) != `"declined"` {
+		t.Fatalf("response %s", result)
+	}
+	waitUntil(t, func() bool { d, _ := lap.Device(st.DeviceID); return d.State == kdeconnect.PairNone })
+	item, _ := c.Store.GetItem(c.ctx, decline["item_id"].(int64))
+	var declined kdeconnect.PairMessage
+	if err := json.Unmarshal(item.Payload, &declined); err != nil || declined.State != "declined" {
+		t.Fatalf("declined request did not settle: %v, %q", err, declined.State)
+	}
+	retired := newRequest()
+	call(t, c, "kdeconnect.configure", map[string]any{"enabled": false})
+	call(t, c, "kdeconnect.configure", map[string]any{"enabled": true})
+	item, _ = c.Store.GetItem(c.ctx, retired["item_id"].(int64))
+	var expired kdeconnect.PairMessage
+	if err := json.Unmarshal(item.Payload, &expired); err != nil || expired.State != "expired" || callErr(c, "kdeconnect.pair.respond", retired) == "" {
+		t.Fatalf("old request survived connector restart: %v, %q", err, expired.State)
 	}
 
 	// Forget identity: off, and the next start has a new device ID.

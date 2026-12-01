@@ -164,7 +164,6 @@ class MostService : Service() {
                         "localsend.offer" -> LocalSendAndroid.onOffer(this@MostService, evt)
                         "localsend.offer_ended" -> LocalSendAndroid.onOfferEnded(this@MostService, evt)
                         "kdeconnect.state" -> KdeConnectLock.onState(this@MostService, evt)
-                        "kdeconnect.pair_request" -> Notifications.onKdeConnectPairRequest(this@MostService, evt)
                     }
                 }
             }

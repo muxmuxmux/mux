@@ -233,6 +233,10 @@ internal fun regularTextBubbleMinWidth(item: Item): Dp {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: Album?, canRevealDeleted: Boolean) {
+    item.kdePairRequest()?.let { request ->
+        KdePairRequestCard(api, item, request)
+        return
+    }
     val mine = item.fromMe
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }

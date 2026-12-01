@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 )
 
@@ -57,6 +58,8 @@ type Device struct {
 	Paired          bool      `json:"paired"`
 	State           PairState `json:"state"`
 	VerificationKey string    `json:"verification_key,omitempty"`
+	RequestID       string    `json:"request_id,omitempty"`
+	RequestExpires  int64     `json:"request_expires,omitempty"`
 	Address         string    `json:"address,omitempty"`
 	Fingerprint     string    `json:"fingerprint,omitempty"`
 	incoming        map[string]bool
@@ -115,6 +118,9 @@ type device struct {
 	trusted       bool
 	state         PairState
 	pairTS        int64
+	pairID        string
+	pairDeadline  time.Time
+	pairAnswering bool
 	pairTimer     *time.Timer
 	link          *link
 	incoming      map[string]bool
@@ -294,7 +300,11 @@ func (n *Node) Stop() {
 		n.udp.Close()
 	}
 	var links []*link
+	var expired []Device
 	for _, d := range n.devices {
+		if d.state == PairRequestedByPeer {
+			expired = append(expired, n.snapshotLocked(d))
+		}
 		if d.link != nil {
 			links = append(links, d.link)
 			d.link = nil
@@ -306,6 +316,9 @@ func (n *Node) Stop() {
 		l.close()
 	}
 	n.wg.Wait()
+	for _, d := range expired {
+		n.opts.Events.PairFailed(d, "Device disconnected")
+	}
 	n.opts.Events.DevicesChanged()
 	n.log.Info().Msg("KDE Connect stopped")
 }
@@ -758,13 +771,23 @@ func (n *Node) addLink(l *link, b IdentityBody) bool {
 	for _, c := range b.IncomingCapabilities {
 		d.incoming[c] = true
 	}
+	var expired Device
 	if !d.trusted {
+		if old != nil {
+			if d.state == PairRequestedByPeer {
+				expired = n.snapshotLocked(d)
+			}
+			n.clearPairLocked(d)
+		}
 		d.cert = l.cert
 	}
 	d.link = l
 	n.mu.Unlock()
 	if old != nil {
 		old.close()
+	}
+	if expired.RequestID != "" {
+		n.opts.Events.PairFailed(expired, "Device disconnected")
 	}
 	n.log.Info().Str("device", l.devID).Bool("paired", d.trusted).Msg("KDE Connect: device connected")
 	return true
@@ -793,7 +816,11 @@ func (l *link) readLoop() {
 	n.mu.Lock()
 	d := n.devices[l.devID]
 	current := d != nil && d.link == l
+	var expired Device
 	if current {
+		if d.state == PairRequestedByPeer {
+			expired = n.snapshotLocked(d)
+		}
 		d.link = nil
 		// A pairing in progress cannot finish without a link.
 		if d.state == PairRequested || d.state == PairRequestedByPeer {
@@ -805,6 +832,9 @@ func (l *link) readLoop() {
 	}
 	n.mu.Unlock()
 	if current {
+		if expired.RequestID != "" {
+			n.opts.Events.PairFailed(expired, "Device disconnected")
+		}
 		n.log.Info().Str("device", l.devID).Msg("KDE Connect: device disconnected")
 		n.opts.Events.DevicesChanged()
 	}
@@ -836,6 +866,9 @@ func (n *Node) snapshotLocked(d *device) Device {
 	}
 	if (d.state == PairRequested || d.state == PairRequestedByPeer) && len(d.cert) > 0 {
 		out.VerificationKey, _ = VerificationKey(n.cert.Certificate[0], d.cert, d.pairTS)
+	}
+	if d.state == PairRequestedByPeer && !d.pairAnswering && n.now().Before(d.pairDeadline) {
+		out.RequestID, out.RequestExpires = d.pairID, d.pairDeadline.UnixMilli()
 	}
 	return out
 }
@@ -932,27 +965,34 @@ func (n *Node) clearPairLocked(d *device) {
 	if d.state != PairPaired {
 		d.state = PairNone
 	}
+	d.pairID = ""
+	d.pairDeadline = time.Time{}
+	d.pairAnswering = false
 }
 
 func (n *Node) startPairTimerLocked(d *device) {
 	if d.pairTimer != nil {
 		d.pairTimer.Stop()
 	}
-	id := d.id
-	d.pairTimer = time.AfterFunc(n.timeout, func() { n.pairTimedOut(id) })
+	d.pairID = uuid.NewString()
+	d.pairDeadline = n.now().Add(n.timeout)
+	id, request := d.id, d.pairID
+	d.pairTimer = time.AfterFunc(n.timeout, func() { n.pairTimedOut(id, request) })
 }
 
-func (n *Node) pairTimedOut(id string) {
+func (n *Node) pairTimedOut(id, request string) {
 	n.mu.Lock()
 	d := n.devices[id]
-	if d == nil || (d.state != PairRequested && d.state != PairRequestedByPeer) {
+	if d == nil || d.pairID != request || d.pairAnswering {
 		n.mu.Unlock()
 		return
 	}
-	d.pairTimer = nil
-	d.state = PairNone
 	l := d.link
 	snap := n.snapshotLocked(d)
+	if d.state == PairRequestedByPeer {
+		snap.RequestID = request
+	}
+	n.clearPairLocked(d)
 	n.mu.Unlock()
 	if l != nil {
 		_ = l.send(NewPacket(TypePair, PairBody{Pair: false}))
@@ -1018,8 +1058,8 @@ func (n *Node) handlePair(l *link, b PairBody) {
 	}
 	switch d.state {
 	case PairRequested, PairRequestedByPeer:
-		n.clearPairLocked(d)
 		snap := n.snapshotLocked(d)
+		n.clearPairLocked(d)
 		n.mu.Unlock()
 		ev.PairFailed(snap, "Cancelled by the other device")
 		ev.DevicesChanged()
@@ -1035,19 +1075,13 @@ func (n *Node) handlePair(l *link, b PairBody) {
 }
 
 func (n *Node) pairedLocked(d *device) {
-	if d.pairTimer != nil {
-		d.pairTimer.Stop()
-		d.pairTimer = nil
-	}
+	n.clearPairLocked(d)
 	d.state, d.trusted = PairPaired, true
 	n.log.Info().Str("device", d.id).Msg("KDE Connect: paired")
 }
 
 func (n *Node) unpairedLocked(d *device) {
-	if d.pairTimer != nil {
-		d.pairTimer.Stop()
-		d.pairTimer = nil
-	}
+	n.clearPairLocked(d)
 	d.state, d.trusted = PairNone, false
 	if d.link != nil {
 		d.cert = d.link.cert
@@ -1058,7 +1092,7 @@ func (n *Node) unpairedLocked(d *device) {
 // ErrNotConnected is returned for a device without a link.
 var ErrNotConnected = errors.New("not connected")
 
-// RequestPair asks a connected device to pair; it accepts the device's own request if one waits.
+// RequestPair asks a connected device to pair.
 func (n *Node) RequestPair(id string) error {
 	n.mu.Lock()
 	d := n.devices[id]
@@ -1072,7 +1106,7 @@ func (n *Node) RequestPair(id string) error {
 		return nil
 	case PairRequestedByPeer:
 		n.mu.Unlock()
-		return n.AcceptPair(id)
+		return errors.New("answer the device’s pairing request in its conversation")
 	}
 	d.state, d.pairTS = PairRequested, n.now().Unix()
 	n.startPairTimerLocked(d)
@@ -1089,41 +1123,47 @@ func (n *Node) RequestPair(id string) error {
 	return nil
 }
 
-// AcceptPair accepts the device's pending request.
-func (n *Node) AcceptPair(id string) error {
+// RespondPair answers exactly one still-live request on the link that received it.
+func (n *Node) RespondPair(id, request string, accept bool) error {
 	n.mu.Lock()
 	d := n.devices[id]
-	if d == nil || d.link == nil {
+	if d == nil || d.link == nil || !n.running || d.state != PairRequestedByPeer || request == "" ||
+		d.pairID != request || d.pairAnswering || !n.now().Before(d.pairDeadline) {
 		n.mu.Unlock()
-		return ErrNotConnected
-	}
-	if d.state == PairPaired {
-		n.mu.Unlock()
-		return nil
-	}
-	if d.state != PairRequestedByPeer {
-		n.mu.Unlock()
-		return errors.New("the device has not asked to pair")
+		return errors.New("the pairing request has expired")
 	}
 	l := d.link
+	snap := n.snapshotLocked(d)
+	d.pairAnswering = true
+	d.pairTimer.Stop()
 	n.mu.Unlock()
-	if err := l.send(NewPacket(TypePair, PairBody{Pair: true})); err != nil {
-		return err
-	}
+	err := l.send(NewPacket(TypePair, PairBody{Pair: accept}))
 	n.mu.Lock()
-	n.pairedLocked(d)
+	if n.devices[id] != d || d.link != l || d.pairID != request || !n.running {
+		n.mu.Unlock()
+		return errors.New("the device connection changed")
+	}
+	if err == nil && accept {
+		n.pairedLocked(d)
+	} else {
+		n.clearPairLocked(d)
+	}
 	t := TrustedDevice{ID: d.id, Name: d.name, Type: d.typ, Cert: d.cert, ProtocolVersion: d.version}
 	n.mu.Unlock()
-	n.opts.Events.Paired(t)
+	if err != nil {
+		n.opts.Events.PairFailed(snap, "Device disconnected")
+	} else if accept {
+		n.opts.Events.Paired(t)
+	}
 	n.opts.Events.DevicesChanged()
-	return nil
+	return err
 }
 
-// RejectPair rejects the device's request, or cancels most's own.
+// RejectPair cancels our outgoing request.
 func (n *Node) RejectPair(id string) error {
 	n.mu.Lock()
 	d := n.devices[id]
-	if d == nil || (d.state != PairRequested && d.state != PairRequestedByPeer) {
+	if d == nil || d.state != PairRequested {
 		n.mu.Unlock()
 		return nil
 	}
