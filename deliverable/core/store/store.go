@@ -1025,7 +1025,6 @@ func (s *Store) ResolvePending(ctx context.Context, nativeID, kind, eventType, s
 const itemCols = `it.id, it.account_id, it.conversation_id, it.kind, it.native_id, it.event_type, it.sender_identity_id,
 	COALESCE(si.display_name, ''), COALESCE(si.mxid, ''), it.from_me, it.ts, it.summary, it.payload, it.blob_ref,
 	it.relates_to, it.relation_type, it.send_status, it.send_error,
-	it.send_status = 'failed' AND EXISTS (SELECT 1 FROM most_chat_send cs WHERE cs.item_id = it.id),
 	COALESCE((SELECT cs.profile_id FROM most_chat_send cs WHERE cs.item_id = it.id), '')`
 
 const itemFrom = ` FROM most_item it LEFT JOIN most_identity si ON si.id = it.sender_identity_id`
@@ -1036,7 +1035,8 @@ func scanItem(row interface{ Scan(...any) error }) (*Item, error) {
 	var payload string
 	err := row.Scan(&it.ID, &it.AccountID, &it.ConversationID, &it.Kind, &it.NativeID, &it.EventType, &sender,
 		&it.SenderName, &it.SenderMXID, &it.FromMe, &it.TS, &it.Summary, &payload, &it.BlobRef,
-		&it.RelatesTo, &it.RelationType, &it.SendStatus, &it.SendError, &it.CanRetrySend, &it.ChatSendProfileID)
+		&it.RelatesTo, &it.RelationType, &it.SendStatus, &it.SendError, &it.ChatSendProfileID)
+	it.CanRetrySend = it.SendStatus == "failed" && it.ChatSendProfileID != ""
 	if sender.Valid {
 		it.SenderIdentityID = &sender.Int64
 	}

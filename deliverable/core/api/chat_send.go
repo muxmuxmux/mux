@@ -52,6 +52,14 @@ func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string) (*s
 	switch {
 	case kdeconnectConversation(conv):
 		item, err = c.sendDirectKDEText(conv, profileID, text)
+	case bitchatConversation(conv):
+		item, err = c.sendDirectBitchat(conv, profileID, text)
+	case localsendConversation(conv):
+		_, items, sendErr := c.localsendSendToChat(conv.ID, "", nil, text, profileID)
+		if sendErr != nil {
+			return nil, sendErr
+		}
+		item = items[0]
 	case localmx.LoginOfAccount(conv.Network, conv.AccountID) != "":
 		if _, _, valid := localmx.ParseRoomID(id.RoomID(conv.NativeID)); !valid {
 			return c.sendText(convID, text, replyTo)
@@ -189,9 +197,14 @@ func (c *Core) retryChatSend(convID, itemID int64, profileID string) (*store.Ite
 	if !item.CanRetrySend {
 		return item, nil
 	}
-	if kdeconnectConversation(conv) {
+	switch {
+	case kdeconnectConversation(conv):
 		err = c.retryDirectKDESend(conv, item, route.TargetKey)
-	} else {
+	case bitchatConversation(conv):
+		err = c.retryBitchat(conv, item)
+	case localsendConversation(conv):
+		err = c.retryLocalSend(conv, item, route.TargetKey)
+	default:
 		err = c.retryDirectBridgeSend(conv, item)
 	}
 	if err != nil {

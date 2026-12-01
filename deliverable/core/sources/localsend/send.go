@@ -34,10 +34,13 @@ type SendResult struct {
 	Accepted []string
 	// Skipped lists the files the receiver did not take.
 	Skipped []string
+	// UploadStarted contains files whose bytes may have reached the receiver.
+	UploadStarted map[string]bool
 }
 
 // Send errors, from the receiver's answers.
 var (
+	ErrOfferNotSent    = errors.New("the offer was not sent")
 	ErrPINRequired     = errors.New("the device asks for a PIN")
 	ErrDeclined        = errors.New("declined on the device")
 	ErrBusy            = errors.New("the device is busy with another transfer")
@@ -76,7 +79,7 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 		} else {
 			size, sum, err := hashFile(f.Path)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("%w: %w", ErrOfferNotSent, err)
 			}
 			m.Size, m.SHA256 = size, strp(sum)
 			if st, err := os.Stat(f.Path); err == nil {
@@ -86,7 +89,7 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 		metas[f.ID] = m
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrOfferNotSent, err)
 	}
 	info := p.info(nil)
 	body, _ := json.Marshal(prepareUploadRequest{Info: info, Files: metas})
@@ -103,7 +106,7 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrOfferNotSent, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
@@ -148,7 +151,7 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 	if err = json.Unmarshal(raw, &pr); err != nil || pr.SessionID == "" {
 		return nil, errors.New("the device's answer was not understood")
 	}
-	res := &SendResult{}
+	res := &SendResult{UploadStarted: make(map[string]bool)}
 	for _, f := range files {
 		token, ok := pr.Files[f.ID]
 		if !ok {
@@ -157,10 +160,12 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 		}
 		if f.Text != nil {
 			// A text message the device wants uploaded after all.
+			res.UploadStarted[f.ID] = true
 			err = p.upload(ctx, client, d, pr.SessionID, f.ID, token, bytes.NewReader([]byte(*f.Text)), int64(len(*f.Text)))
 		} else {
 			var fh *os.File
 			if fh, err = os.Open(f.Path); err == nil {
+				res.UploadStarted[f.ID] = true
 				err = p.upload(ctx, client, d, pr.SessionID, f.ID, token, fh, metas[f.ID].Size)
 				fh.Close()
 			}

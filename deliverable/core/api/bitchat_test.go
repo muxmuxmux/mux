@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"most/core/sources/bitchat"
+	"most/core/store"
 )
 
 // phonePeer is a second Bitchat node standing in for a phone running Bitchat. It is linked to the
@@ -133,7 +134,9 @@ func TestBitchatThroughTheCore(t *testing.T) {
 
 	// The user's reply goes out encrypted and comes back delivered; opening the DM sends a read receipt.
 	call(t, c, "channel.send", map[string]any{"conversation_id": dmID, "text": "hi phone"})
-	waitUntil(t, func() bool { return phone.has(func() bool { return len(phone.private) == 1 && phone.private[0] == "hi phone" }) })
+	waitUntil(t, func() bool {
+		return phone.has(func() bool { return len(phone.private) == 1 && phone.private[0] == "hi phone" })
+	})
 	waitUntil(t, func() bool {
 		items, _ := c.Store.ListItems(c.ctx, dmID, 0, 10)
 		for _, it := range items {
@@ -148,7 +151,9 @@ func TestBitchatThroughTheCore(t *testing.T) {
 
 	// The public mesh chat broadcasts the user's message.
 	call(t, c, "channel.send", map[string]any{"conversation_id": meshID, "text": "hello from most"})
-	waitUntil(t, func() bool { return phone.has(func() bool { return len(phone.public) == 1 && phone.public[0] == "hello from most" }) })
+	waitUntil(t, func() bool {
+		return phone.has(func() bool { return len(phone.public) == 1 && phone.public[0] == "hello from most" })
+	})
 
 	// A new nickname is announced and kept on the account.
 	call(t, c, "bitchat.configure", map[string]any{"nickname": "Matus F"})
@@ -164,9 +169,25 @@ func TestBitchatThroughTheCore(t *testing.T) {
 	if st.Enabled || st.Running || st.PeerID != me.String() {
 		t.Fatalf("status after turning off: %+v", st)
 	}
-	if msg := callErr(c, "channel.send", map[string]any{"conversation_id": dmID, "text": "nope"}); msg == "" {
-		t.Fatal("sent while Bitchat is off")
+	dm := chatSendItem(t, c, "channel.send", map[string]any{"conversation_id": dmID, "text": "Saved direct note"})
+	mesh := chatSendItem(t, c, "channel.send", map[string]any{"conversation_id": meshID, "text": "Saved public note"})
+	for _, item := range []store.Item{dm, mesh} {
+		if item.SendStatus != "failed" || !item.CanRetrySend {
+			t.Fatalf("offline Bitchat attempt could not be recovered: %+v", item)
+		}
 	}
+	call(t, c, "bitchat.configure", map[string]any{"enabled": true})
+	call(t, c, "bitchat.link_up", map[string]any{"link": "phone", "max_frame": 512})
+	phone.LinkUp("most", 512)
+	got := chatSendItem(t, c, "channel.retry_send", map[string]any{"conversation_id": meshID, "item_id": mesh.ID})
+	if got.ID != mesh.ID || got.SendStatus != "sent" || got.NativeID == mesh.NativeID {
+		t.Fatalf("public retry did not update exact original row: %+v", got)
+	}
+	chatSendItem(t, c, "channel.retry_send", map[string]any{"conversation_id": dmID, "item_id": dm.ID})
+	waitUntil(t, func() bool {
+		got, err := c.Store.GetItem(c.ctx, dm.ID)
+		return err == nil && got != nil && got.SendStatus == "delivered" && got.NativeID != dm.NativeID
+	})
 
 	// Forgetting deletes the identity; the next start has a new peer ID.
 	call(t, c, "bitchat.forget", nil)

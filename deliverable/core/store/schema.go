@@ -1093,7 +1093,8 @@ CREATE TABLE most_chat_send (
 	profile_id   TEXT NOT NULL,
 	route_native TEXT NOT NULL,
 	target_key   TEXT NOT NULL,
-	network      TEXT NOT NULL
+	network      TEXT NOT NULL,
+	attempt_ts   INTEGER NOT NULL
 );
 `,
 }

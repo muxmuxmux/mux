@@ -166,6 +166,7 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 		return
 	}
 	var statusText, errText string
+	chatSend := c.Store.IsChatSend(ctx, string(evt.SourceEventID))
 	switch st.Status {
 	case event.MessageStatusSuccess:
 		statusText = "sent"
@@ -176,9 +177,17 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 		statusText = "pending"
 	case event.MessageStatusRetriable:
 		statusText = "retrying"
+		if chatSend {
+			// Bridge v2 uses this status for completed calls that returned a retryable error.
+			// It describes a retry opportunity, not a retry already scheduled.
+			statusText = "uncertain"
+			if st.IsCertain {
+				statusText = "failed"
+			}
+		}
 	default:
 		statusText = "failed"
-		if !st.IsCertain && (c.Store.IsBlastAttempt(ctx, string(evt.SourceEventID)) || c.Store.IsChatSend(ctx, string(evt.SourceEventID))) {
+		if !st.IsCertain && (c.Store.IsBlastAttempt(ctx, string(evt.SourceEventID)) || chatSend) {
 			statusText = "uncertain"
 		}
 	}

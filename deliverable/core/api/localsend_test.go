@@ -362,9 +362,34 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 	if st = localsendStatusOf(t, c); st.Running || !st.Enabled {
 		t.Fatalf("app in the background: %+v", st)
 	}
-	if msg := callErr(c, "channel.send", map[string]any{"conversation_id": convID, "text": "hello"}); msg == "" {
-		t.Fatal("a send went out while LocalSend was not running")
+	offline := chatSendItem(t, c, "channel.send", map[string]any{"conversation_id": convID, "text": "Saved while offline"})
+	if offline.SendStatus != "failed" || !offline.CanRetrySend || offline.Summary != "Saved while offline" {
+		t.Fatalf("offline send was not saved: %+v", offline)
 	}
+	chatSendItem(t, c, "channel.send", map[string]any{"conversation_id": convID, "text": "Next offline message"})
+	item, err := c.Store.GetItem(c.ctx, offline.ID)
+	if err != nil || item == nil || item.Summary != offline.Summary || !item.CanRetrySend {
+		t.Fatalf("a later send replaced the failure: %+v, %v", item, err)
+	}
+	phone.mu.Lock()
+	phone.accept = true
+	phone.mu.Unlock()
+	call(t, c, "app.visible", map[string]any{"visible": true})
+	until(t, "the local peer after reconnect", func() bool {
+		peer, _ := c.localsendPeer()
+		if peer == nil {
+			return false
+		}
+		_, ok := peer.Device(phone.Fingerprint())
+		return ok
+	})
+	retry := map[string]any{"conversation_id": convID, "item_id": offline.ID}
+	chatSendItem(t, c, "channel.retry_send", retry)
+	chatSendItem(t, c, "channel.retry_send", retry)
+	until(t, "the same LocalSend row succeeds", func() bool {
+		got, err := c.Store.GetItem(c.ctx, offline.ID)
+		return err == nil && got != nil && got.SendStatus == "sent" && got.NativeID != offline.NativeID
+	})
 
 	// A persisted pending item from an interrupted Core is failed on startup, never replayed.
 	_, inbox := c.localsendPeer()

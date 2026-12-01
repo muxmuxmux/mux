@@ -451,7 +451,7 @@ func (c *BonjourClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.M
 	peer := peerOf(msg.Portal)
 	r, s, err := c.streamTo(ctx, peer)
 	if err != nil {
-		return nil, err
+		return nil, bridgev2.WrapErrorInStatus(err).WithIsCertain(true)
 	}
 	id := newStanzaID()
 	out := &xmppx.Message{

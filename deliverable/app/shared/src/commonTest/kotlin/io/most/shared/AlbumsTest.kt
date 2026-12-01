@@ -47,6 +47,21 @@ class AlbumsTest {
     }
 
     @Test
+    fun failedAndUnconfirmedOutgoingPhotosKeepTheirOwnTimelineRows() {
+        val failed = photo(1_000).copy(fromMe = true, sendStatus = "failed")
+        val sent = photo(2_000).copy(fromMe = true, sendStatus = "sent")
+        val uncertain = photo(3_000).copy(fromMe = true, sendStatus = "uncertain")
+        val next = photo(4_000).copy(fromMe = true, sendStatus = "sent")
+        val index = groupAlbums(listOf(failed, sent, uncertain, next))
+        assertTrue(failed.requiresOwnDeliveryStatus())
+        assertTrue(uncertain.requiresOwnDeliveryStatus())
+        assertFalse(sent.requiresOwnDeliveryStatus())
+        assertTrue(index.albums.isEmpty())
+        assertFalse(index.hides(failed))
+        assertFalse(index.hides(uncertain))
+    }
+
+    @Test
     fun captionsOnlyFirstOrLast() {
         val a = photo(1_000, caption = "trip"); val b = photo(2_000); val c = photo(3_000, caption = "end")
         assertEquals(3, groupAlbums(listOf(a, b, c)).albumOf(a)?.items?.size)

@@ -92,8 +92,9 @@ test vectors are only used as data.
   sent as several messages.
 - **Outbox:** a private message to a peer without a session waits in the outbox (100 per peer,
   24 hours) and is re-sent when the peer is heard again, until a delivery or read receipt arrives.
-  After 8 attempts or 24 hours it is marked failed. The outbox is the store's pending messages, so
-  it survives a restart.
+  After eight attempts or 24 hours with no receipt, it is marked **Unconfirmed**. The outbox survives
+  a restart. A message submitted while this device's Bitchat account is off stays in its chat as a
+  definite failure and can be retried on that same account and destination once it is back on.
 
 ## Permissions
 

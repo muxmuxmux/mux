@@ -166,9 +166,9 @@ internal fun MessageRow(
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
         .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
     val hasSourceBadge = if (mine) run.startsRun else run.endsRun
-    val ownFailure = item.fromMe && !item.redacted && item.sendStatus in setOf("failed", "uncertain", "retrying")
+    val ownFailure = item.requiresOwnDeliveryStatus()
     val retry = actions.retry
-    val profileId = LocalProfiles.current?.scopeId ?: "everything"
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     RevealRow(reveal, item.ts) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
             if (!mine && isGroup && run.startsRun && item.kind == "message") {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 type ChatSendRoute struct {
@@ -21,11 +22,11 @@ func WithChatSend(ctx context.Context, route ChatSendRoute) context.Context {
 }
 
 func bindChatSend(ctx context.Context, tx *sql.Tx, it *Item, route ChatSendRoute) error {
-	if !it.FromMe || it.Kind != "message" || it.RelationType != "" || route.NativeID == "" || route.Network == "" {
+	if !it.FromMe || it.Kind != "message" || it.RelationType != "" || route.NativeID == "" || route.Network == "" || route.ProfileID == "" {
 		return errors.New("invalid chat send")
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO most_chat_send (item_id, profile_id, route_native, network, target_key)
-		VALUES (?, ?, ?, ?, ?)`, it.ID, route.ProfileID, route.NativeID, route.Network, route.TargetKey)
+	_, err := tx.ExecContext(ctx, `INSERT INTO most_chat_send (item_id, profile_id, route_native, network, target_key, attempt_ts)
+		VALUES (?, ?, ?, ?, ?, ?)`, it.ID, route.ProfileID, route.NativeID, route.Network, route.TargetKey, it.TS)
 	if err == nil {
 		it.CanRetrySend = it.SendStatus == "failed"
 		it.ChatSendProfileID = route.ProfileID
@@ -53,7 +54,12 @@ func (s *Store) IsChatSend(ctx context.Context, nativeID string) bool {
 // ClaimChatSendRetry keeps the visible row and replaces its attempt ID. A late result for the
 // previous attempt cannot update the new attempt.
 func (s *Store) ClaimChatSendRetry(ctx context.Context, it *Item, nextNativeID string) (bool, error) {
-	res, err := s.DB.ExecContext(ctx, `UPDATE most_item SET native_id = ?, send_status = 'retrying', send_error = ''
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE most_item SET native_id = ?, send_status = 'retrying', send_error = ''
 		WHERE id = ? AND native_id = ? AND conversation_id = ? AND account_id = ? AND send_status = 'failed'
 		AND EXISTS (SELECT 1 FROM most_chat_send WHERE item_id = most_item.id)`,
 		nextNativeID, it.ID, it.NativeID, it.ConversationID, it.AccountID)
@@ -61,12 +67,29 @@ func (s *Store) ClaimChatSendRetry(ctx context.Context, it *Item, nextNativeID s
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n == 1, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE most_chat_send SET attempt_ts = ? WHERE item_id = ?`, now(), it.ID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// CompleteChatSendRetryWithEchoID binds the returned native identifier for a synchronous network
+// that generates its own message ID when it dispatches.
+func (s *Store) CompleteChatSendRetryWithEchoID(ctx context.Context, attemptID, echoID string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_item SET native_id = ?, send_status = 'sent', send_error = ''
+		WHERE native_id = ? AND send_status = 'retrying' AND from_me = 1
+		AND EXISTS (SELECT 1 FROM most_chat_send WHERE item_id = most_item.id)`, echoID, attemptID)
+	return err
 }
 
 // RecoverInterruptedChatSends marks only local attempts that lost their in-process outcome.
 func (s *Store) RecoverInterruptedChatSends(ctx context.Context) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE most_item SET send_status = 'uncertain', send_error = ''
-		WHERE send_status IN ('pending', 'retrying') AND id IN (SELECT item_id FROM most_chat_send)`)
+		WHERE send_status IN ('pending', 'retrying') AND id IN (SELECT item_id FROM most_chat_send
+			WHERE network <> 'bitchat' OR route_native LIKE '%/mesh' OR attempt_ts <= ?)`,
+		time.Now().Add(-24*time.Hour).UnixMilli())
 	return err
 }

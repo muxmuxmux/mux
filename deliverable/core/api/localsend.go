@@ -525,40 +525,75 @@ type localsendOutFile struct {
 // localsendSendTo starts a send of files or text to a device, from the user's Send in its thread
 // (convID) or from the share sheet after the user picked the device and confirmed (fingerprint).
 func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localsendOutFile, text string) (*LocalSendTransfer, []*store.Item, error) {
+	return c.localsendSendToChat(convID, fingerprint, files, text, "")
+}
+
+func (c *Core) localsendSendToChat(convID int64, fingerprint string, files []localsendOutFile, text, profileID string) (*LocalSendTransfer, []*store.Item, error) {
+	chatSend := profileID != ""
 	peer, in := c.localsendPeer()
-	if peer == nil || in == nil {
+	if !chatSend && (peer == nil || in == nil) {
 		return nil, nil, errors.New("LocalSend is off; turn it on in Accounts")
 	}
 	if len(files) == 0 && strings.TrimSpace(text) == "" {
 		return nil, nil, errors.New("nothing to send")
 	}
+	ctx := c.ctx
+	cid := convID
+	var conv *store.Conversation
 	if convID != 0 {
-		conv, err := c.Store.GetConversation(c.ctx, convID)
+		var err error
+		conv, err = c.Store.GetConversation(c.ctx, convID)
 		if err != nil {
 			return nil, nil, err
 		}
-		if !localsendConversation(conv) || conv.AccountID != in.AccountID {
+		if !localsendConversation(conv) {
 			return nil, nil, errors.New("this conversation is not a LocalSend device")
 		}
-		fp, ok := in.DeviceOf(conv.NativeID)
+		if chatSend {
+			if err = c.chatSendAccess(conv, profileID); err != nil {
+				return nil, nil, err
+			}
+			if in == nil || in.AccountID != conv.AccountID {
+				in = &localsend.Inbox{AccountID: conv.AccountID, Store: c.Store, Sink: (*sink)(c)}
+				peer = nil
+			}
+		} else if conv.AccountID != in.AccountID {
+			return nil, nil, errors.New("this conversation is not a LocalSend device")
+		}
+		var ok bool
+		fingerprint, ok = in.DeviceOf(conv.NativeID)
 		if !ok {
 			return nil, nil, errors.New("this conversation is not a LocalSend device")
 		}
-		fingerprint = fp
-	}
-	dev, ok := peer.Device(fingerprint)
-	if !ok {
-		name := "The device"
-		if convID != 0 {
-			if conv, err := c.Store.GetConversation(c.ctx, convID); err == nil && conv != nil && conv.Title != "" {
-				name = conv.Title
-			}
+		if chatSend {
+			ctx = store.WithChatSend(ctx, store.ChatSendRoute{
+				ProfileID: profileID, NativeID: conv.NativeID, Network: conv.Network, TargetKey: fingerprint,
+			})
 		}
-		return nil, nil, fmt.Errorf("%s is not nearby right now", name)
 	}
-	cid, _, err := in.Conversation(c.ctx, dev)
-	if err != nil {
-		return nil, nil, err
+	var dev localsend.Device
+	var routeIssue string
+	if peer != nil {
+		dev, _ = peer.Device(fingerprint)
+	}
+	if dev.Fingerprint == "" {
+		name := "The device"
+		if conv != nil && conv.Title != "" {
+			name = conv.Title
+		}
+		routeIssue = name + " is not nearby right now"
+		if peer == nil {
+			routeIssue = "LocalSend is off"
+		}
+		if !chatSend {
+			return nil, nil, errors.New(routeIssue)
+		}
+	} else if !chatSend {
+		var err error
+		cid, _, err = in.Conversation(c.ctx, dev)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	sendID := randomHex(8)
 	s := &localsendSend{device: dev, items: map[string]string{}, pin: make(chan string, 1),
@@ -597,7 +632,7 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 		fileID := strconv.Itoa(i + 1)
 		content := c.localsendFileContent(name, f.Mime, st.Size(), hash, blob)
 		native := in.ItemID(sendID, fileID)
-		it, err := in.Outgoing(c.ctx, cid, native, content, now.Add(time.Duration(i)*time.Millisecond), "pending")
+		it, err := in.Outgoing(ctx, cid, native, content, now.Add(time.Duration(i)*time.Millisecond), "pending")
 		if err != nil {
 			return abandon(err)
 		}
@@ -608,7 +643,7 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 	if t := strings.TrimSpace(text); t != "" {
 		fileID := "text"
 		native := in.ItemID(sendID, fileID)
-		it, err := in.Outgoing(c.ctx, cid, native, localsendTextContent(t), now.Add(time.Duration(len(files))*time.Millisecond), "pending")
+		it, err := in.Outgoing(ctx, cid, native, localsendTextContent(t), now.Add(time.Duration(len(files))*time.Millisecond), "pending")
 		if err != nil {
 			return abandon(err)
 		}
@@ -616,28 +651,49 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 		s.items[fileID] = native
 		s.files = append(s.files, localsend.OutFile{ID: fileID, Name: "message.txt", Mime: "text/plain", Text: &t})
 	}
+	if routeIssue == "" {
+		info, err := c.localsendEnqueue(peer, in, s)
+		if err == nil {
+			return info, items, nil
+		}
+		routeIssue = err.Error()
+	}
+	for i, item := range items {
+		if err := in.SetStatus(c.ctx, item.NativeID, "failed", routeIssue); err != nil {
+			return nil, nil, err
+		}
+		var err error
+		items[i], err = c.Store.GetItem(c.ctx, item.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if !chatSend {
+		return nil, nil, errors.New(routeIssue)
+	}
+	return nil, items, nil
+}
+
+func (c *Core) localsendEnqueue(peer *localsend.Peer, in *localsend.Inbox, s *localsendSend) (*LocalSendTransfer, error) {
 	s.info.Files = len(s.files)
 	ctx, cancel := context.WithCancel(c.ctx)
 	s.cancel = cancel
 	l := &c.localsend
 	l.mu.Lock()
-	if l.peer != peer {
+	if l.peer != peer || peer == nil {
 		l.mu.Unlock()
 		cancel()
-		for _, native := range s.items {
-			_ = in.SetStatus(c.ctx, native, "failed", "LocalSend is off")
-		}
-		return nil, nil, errors.New("LocalSend is off")
+		return nil, errors.New("LocalSend is off")
 	}
 	previous := l.lastSendDone
 	done := make(chan struct{})
 	l.lastSendDone = done
-	l.sends[sendID] = s
+	l.sends[s.info.ID] = s
 	info := s.info
 	l.mu.Unlock()
 	c.publishLocalSendTransfer(s)
 	go c.localsendRun(ctx, peer, in, s, previous, done)
-	return &info, items, nil
+	return &info, nil
 }
 
 func randomHex(n int) string {
@@ -674,10 +730,14 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 		c.localsend.mu.Unlock()
 		c.localsendSetState(s, "sending", "", false)
 	}
-	failRest := func(state, msg string) {
+	failRest := func(state, msg, status string, result *localsend.SendResult) {
 		for id, native := range s.items {
 			if !sent[id] {
-				_ = in.SetStatus(c.ctx, native, "failed", msg)
+				itemStatus := status
+				if status == "uncertain" && result != nil && id != "text" && !result.UploadStarted[id] {
+					itemStatus = "failed"
+				}
+				_ = in.SetStatus(c.ctx, native, itemStatus, msg)
 			}
 		}
 		c.localsendSetState(s, state, msg, false)
@@ -686,7 +746,7 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 		select {
 		case <-previous:
 		case <-ctx.Done():
-			failRest("cancelled", "Cancelled")
+			failRest("cancelled", "Cancelled", "failed", nil)
 			// Keep the next send behind the predecessor even when this one is cancelled.
 			<-previous
 			return
@@ -695,11 +755,16 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 	var busyUntil time.Time
 	for {
 		if ctx.Err() != nil {
-			failRest("cancelled", "Cancelled")
+			failRest("cancelled", "Cancelled", "failed", nil)
+			return
+		}
+		device, nearby := peer.Device(s.device.Fingerprint)
+		if !nearby {
+			failRest("failed", s.device.Alias+" is not nearby right now", "failed", nil)
 			return
 		}
 		c.localsendSetState(s, "waiting", "", false)
-		res, err := peer.Send(ctx, s.device, s.files, pin, progress)
+		res, err := peer.Send(ctx, device, s.files, pin, progress)
 		switch {
 		case err == nil:
 			for _, id := range res.Accepted {
@@ -708,7 +773,7 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 				}
 			}
 			if len(res.Skipped) > 0 {
-				failRest("sent", "Not accepted by "+s.device.Alias)
+				failRest("sent", "Not accepted by "+s.device.Alias, "failed", nil)
 			} else {
 				c.localsendSetState(s, "sent", "", false)
 			}
@@ -720,17 +785,20 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 			case pin = <-s.pin:
 				continue
 			case <-ctx.Done():
-				failRest("cancelled", "Cancelled")
+				failRest("cancelled", "Cancelled", "failed", nil)
 				return
 			case <-time.After(localsendPINWait):
-				failRest("failed", "No PIN was given")
+				failRest("failed", "No PIN was given", "failed", nil)
 				return
 			}
+		case errors.Is(err, localsend.ErrOfferNotSent):
+			failRest("failed", "The message could not be sent", "failed", nil)
+			return
 		case errors.Is(err, context.Canceled) || ctx.Err() != nil:
-			failRest("cancelled", "Cancelled")
+			failRest("cancelled", "Delivery could not be confirmed", "uncertain", res)
 			return
 		case errors.Is(err, localsend.ErrDeclined):
-			failRest("failed", "Declined on "+s.device.Alias)
+			failRest("failed", "Declined on "+s.device.Alias, "failed", nil)
 			return
 		case errors.Is(err, localsend.ErrBusy):
 			// ErrBusy only represents explicit rejection of preparation, before any upload.
@@ -742,22 +810,22 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				failRest("cancelled", "Cancelled")
+				failRest("cancelled", "Cancelled", "failed", nil)
 				return
 			case <-timer.C:
 			}
 			if !time.Now().Before(busyUntil) {
-				failRest("failed", s.device.Alias+" is busy with another transfer")
+				failRest("failed", s.device.Alias+" is busy with another transfer", "failed", nil)
 				return
 			}
 		case errors.Is(err, localsend.ErrTooManyAttempts):
-			failRest("failed", "Too many wrong PINs")
+			failRest("failed", "Too many wrong PINs", "failed", nil)
 			return
 		case errors.Is(err, localsend.ErrFingerprint):
-			failRest("failed", "This device's certificate changed; it was not sent")
+			failRest("failed", "This device's certificate changed; it was not sent", "failed", nil)
 			return
 		default:
-			failRest("failed", err.Error())
+			failRest("failed", "Delivery could not be confirmed", "uncertain", res)
 			return
 		}
 	}

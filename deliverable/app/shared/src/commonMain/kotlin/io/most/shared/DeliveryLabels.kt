@@ -44,6 +44,9 @@ internal enum class DeliveryLabel(val text: String, val tone: DeliveryTone) {
     Stopped("Stopped", DeliveryTone.Quiet),
 }
 
+internal fun Item.requiresOwnDeliveryStatus(): Boolean =
+    fromMe && !redacted && (sendStatus == "failed" || sendStatus == "uncertain" || sendStatus == "retrying")
+
 internal fun messageDeliveryLabel(item: Item): DeliveryLabel? {
     if (!item.fromMe) return null
     return when (item.sendStatus) {

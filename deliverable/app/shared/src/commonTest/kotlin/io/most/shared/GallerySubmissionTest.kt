@@ -60,6 +60,18 @@ class GallerySubmissionTest {
     }
 
     @Test
+    fun keepsDeliveryFailureInChatWhenTheOriginalAttachmentIsRecorded() = runTest {
+        val core = RecordingCore { ordinal ->
+            Item(ordinal.toLong(), fromMe = true, sendStatus = if (ordinal == 1) "failed" else "uncertain",
+                chatSendProfileId = "work")
+        }
+        val result = Api(core).sendGallerySelection(42, listOf(photo("a"), photo("b")), "", null, "work")
+        assertEquals(2, result.submitted)
+        assertNull(result.error)
+        assertEquals(listOf("work", "work").map(::JsonPrimitive), core.requests.map { it["profile_id"] })
+    }
+
+    @Test
     fun cancellationDoesNotSubmitAnyLaterFiles() = runTest {
         val core = RecordingCore {
             if (it == 2) throw CancellationException("Composer closed")
