@@ -92,7 +92,7 @@ data class ViewerMedia(
 fun Item.opensInViewer(): Boolean = !redacted && blobRef.isNotBlank() && !isArrival() && (isPicture() || isGif())
 
 fun Item.toViewerMedia(): ViewerMedia = ViewerMedia(
-    key = "i$id", blobRef = blobRef, mime = mime().ifBlank { if (isGif()) "video/mp4" else "image/jpeg" },
+    key = "i$id", blobRef = blobRef, mime = mime().ifBlank { if (isVideo() || isGif()) "video/mp4" else "image/jpeg" },
     name = fileName().ifBlank { "picture" }, sender = if (fromMe) "You" else senderName, ts = ts, item = this,
 )
 
@@ -216,7 +216,14 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvaila
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                     DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Download), text = { Text("Save to gallery") }, enabled = p != null, onClick = {
                         more = false
-                        p?.let { scope.launch { note = save(it, media.mime, fileName) ?: "Saved to Pictures" } }
+                        p?.let { source -> scope.launch {
+                            note = when (save(media.galleryExport(source))) {
+                                GallerySave.Saved -> "Saved to gallery"
+                                GallerySave.AlreadySaved -> "Already saved to gallery"
+                                GallerySave.Unavailable -> "Media is unavailable"
+                                GallerySave.Failed -> "Could not save to gallery"
+                            }
+                        } }
                     })
                     DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text(if (media.photo != null) "Open in…" else "Open with") },
                         enabled = p != null, onClick = {

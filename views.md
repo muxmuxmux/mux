@@ -2059,6 +2059,9 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - Long-press the stack to open the message menu. The menu, reactions and replies apply to the
   album's first item. The bubble shows the reactions of all its items together. A caption forms
   part of the album bubble. Message status sits below the bubble.
+- Long-press the album stack and choose **Save all to gallery** to export its available photos and
+  videos. The result reports how many were saved, already saved, unavailable, or failed. You can
+  retry without creating another copy of an unchanged export.
 
 ### Media viewer
 
@@ -2075,9 +2078,15 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - Swiping left and right goes through the conversation's pictures, oldest first, newest last; from
   an album, through the album's photos and videos.
 - Swiping down (when not zoomed) or Back closes it.
-- The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery** (into the
-  phone's Pictures, with no storage permission), **Open with** and **Forward…** (the message's
-  forward picker; an email attachment has no Forward).
+- The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery**,
+  **Open with** and **Forward…** (the message's forward picker; an email attachment has no Forward).
+- Android publishes images to MediaStore in **Pictures/Mux** and videos in **Movies/Mux**, with no
+  storage permission. Android indexes the original capture metadata where available. Without it,
+  mux supplies the message date or save date, and Android may display the file's date instead.
+  Find the Mux folder in Google Photos under **Collections → On this device**, or in
+  Samsung Gallery under **Albums**. Google Photos controls whether other apps' media appears in its
+  main Photos view and whether device folders are backed up. On macOS both actions export to
+  **Pictures/Mux**.
 - **Photos with a person** open in the full-screen viewer from a profile, a **Photos with <name>**
   timeline, or a shared-photo strip. The viewer opens at the tapped tile and swipes through the
   gallery in its order. The tagged people appear at the top and open their contact profiles. The
