@@ -27,6 +27,7 @@ kotlin {
             api(compose.foundation)
             api(compose.material3)
             api(compose.ui)
+            implementation(compose.components.resources)
             api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
         }
@@ -65,6 +66,10 @@ kotlin {
             implementation("com.google.zxing:core:3.5.3")
         }
     }
+}
+
+compose.resources {
+    packageOfResClass = "io.most.shared.resources"
 }
 
 if (!fdroid) apply(from = "android-standard-dependencies.gradle.kts")

@@ -4,7 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -125,13 +125,10 @@ internal fun LocalSendDirectVerificationDialog(api: Api, conversationId: Long, p
         onDismissRequest = { if (!marking) onDismiss() },
         title = { Text(if (marked) "Device verified" else "Verify device") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (reviewed != null) {
                     Text(reviewed.alias, style = MaterialTheme.typography.titleSmall)
-                    FingerprintValue("Your device", reviewed.localFingerprint)
-                    FingerprintValue("Their device", reviewed.peerFingerprint)
-                    Text("Compare the fingerprints in person or through a channel you already trust.")
-                    Text("In LocalSend, open the Mux device’s details, choose Verify, then Text. Both fingerprints appear together in sorted order.")
+                    LocalSendFingerprintComparison(reviewed.localFingerprint, reviewed.peerFingerprint)
                 } else if (result == null) {
                     Text("Checking the nearby device…")
                 }
@@ -289,27 +286,14 @@ internal fun LocalSendVerificationBubble(api: Api, card: LocalSendVerificationCa
             onDismissRequest = { if (!busy) comparison = null },
             title = { Text("Compare fingerprints") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Compare these values face to face or through a channel you already trust.")
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(reviewed.alias, style = MaterialTheme.typography.titleSmall)
-                    FingerprintValue("Your device", card.ownFingerprint)
-                    FingerprintValue("Their device", card.peerFingerprint)
+                    LocalSendFingerprintComparison(card.ownFingerprint, card.peerFingerprint)
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = { TextButton(enabled = !busy, onClick = { markVerified(reviewed) }) { Text("Mark verified") } },
             dismissButton = { TextButton(enabled = !busy, onClick = { comparison = null }) { Text("Cancel") } },
         )
-    }
-}
-
-@Composable
-private fun FingerprintValue(label: String, fingerprint: String) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        SelectionContainer {
-            Text(fingerprint.chunked(4).chunked(4).joinToString("\n") { it.joinToString(" ") },
-                fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        }
     }
 }
