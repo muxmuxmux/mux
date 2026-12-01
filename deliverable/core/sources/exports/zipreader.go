@@ -186,6 +186,7 @@ type zipRangeFailure struct {
 	reason                          string
 	cause                           error
 	zipStage, prefix, stream, media string
+	html                            HTMLDeliveryClasses
 }
 
 func (e *zipRangeFailure) Error() string { return e.cause.Error() }
@@ -196,6 +197,7 @@ func rangeFailure(reason string, cause error) error {
 
 func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) (failure error) {
 	stage, prefix := "not_checked", "not_checked"
+	var htmlClasses HTMLDeliveryClasses
 	defer func() {
 		var detail *zipRangeFailure
 		if errors.As(failure, &detail) {
@@ -203,6 +205,7 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) (failu
 			detail.prefix = prefix
 			detail.stream = zipStreamClass(response)
 			detail.media = zipMediaClass(response.Header.Get("Content-Type"))
+			detail.html = htmlClasses
 		}
 	}()
 
@@ -254,7 +257,11 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) (failu
 	if magic := binary.LittleEndian.Uint32(signature[:]); magic != sigLocal && magic != sigEnd {
 		// Only this bounded prefix exists transiently in memory; never return or persist it.
 		rest, _ := io.ReadAll(io.LimitReader(response.Body, 508))
-		prefix = zipPrefixClass(append(signature[:], rest...))
+		sample := append(signature[:], rest...)
+		prefix = zipPrefixClass(sample)
+		if prefix == "html_like" {
+			htmlClasses = classifyHTMLDelivery(response, sample)
+		}
 		return rangeFailure("zip", ErrNoRanges)
 	}
 	prefix = "zip_signature"
@@ -337,10 +344,7 @@ func zipPrefixClass(data []byte) string {
 	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
 		return "json_like"
 	}
-	if strings.HasPrefix(text, "<!doctype html") || strings.HasPrefix(text, "<html") || strings.HasPrefix(text, "<head") || strings.HasPrefix(text, "<body") || strings.HasPrefix(text, "<form") {
-		if strings.Contains(text, "password") || strings.Contains(text, "log in") || strings.Contains(text, "login") || strings.Contains(text, "sign in") {
-			return "html_login_like"
-		}
+	if hasHTMLPrefix(text) {
 		return "html_like"
 	}
 	return "other"

@@ -1,5 +1,6 @@
 package io.most.app
 
+import io.most.shared.providerImportProblem
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -30,6 +31,20 @@ class ProviderImportGuideTest {
         assertEquals(ProviderImportGuide.Instruction(failure, ProviderGuideAction.BackToExports),
             providerImportGuide(context, ExportRunPhase.ImportReady, failure, "Sign in on the provider page.",
                 issue = "ranges", exportListObserved = true))
+    }
+
+    @Test
+    fun instagramHtmlFailureOffersOnlyBackToExports() {
+        val issue = "instagram_archive_html"
+        val context = ready.copy(pinnedExportKey = "row", manualFileGuidance = "Download file 1")
+        assertEquals(
+            ProviderImportGuide.Instruction(
+                "Instagram returned a webpage instead of the archive",
+                ProviderGuideAction.BackToExports,
+            ),
+            providerImportGuide(context, ExportRunPhase.ImportReady, providerImportProblem(issue),
+                "Sign in on the provider page.", issue = issue, exportListObserved = true, mayRecheckFile = true),
+        )
     }
 
     @Test
