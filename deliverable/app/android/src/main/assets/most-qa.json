@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-instagram-stories-and-typing-privacy",
+  "buildId": "android-20261201-localsend-discovery-and-archive-recovery",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -856,6 +856,21 @@
       "id": "typing-privacy-reenable",
       "description": "Re-enabling typing indicators waits for a new edit before sending an indicator",
       "destination": "inbox"
+    },
+    {
+      "id": "localsend-android-wifi-discovery-refresh",
+      "description": "LocalSend refreshes nearby discovery when Android changes Wi-Fi networks",
+      "destination": "inbox"
+    },
+    {
+      "id": "localsend-fingerprint-icons-and-retry",
+      "description": "LocalSend shows fingerprint icons, clearer verification errors, and a retry action",
+      "destination": "inbox"
+    },
+    {
+      "id": "instagram-archive-settled-recovery-guide",
+      "description": "Instagram archive recovery appears once the provider page settles",
+      "destination": "accounts"
     }
   ]
 }
