@@ -206,7 +206,7 @@ Telegram accounts.
 - People grouping sees one identity per network user, whichever account saw it, so the same
   contact writing to both accounts is one person with two conversations. Each account's own user is
   the user, like a single account's: both count as self.
-- Accounts lists every account under its network (see [Accounts page](#accounts-page)). Each
+- Accounts groups saved accounts by type (see [Accounts page](#accounts-page)). Each
   network's **Add account** opens its sign-in methods. Logging in a different account adds it beside
   the existing ones and never logs them out (see [safety.md](safety.md)). Logging in the same account
   again replaces this device's link to it, which the sheet says. The Meta pacing rule still
@@ -222,17 +222,18 @@ Telegram accounts.
 ## Accounts page
 
 The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
-shows a flat list of saved accounts, sorted by network name and then account name. Disconnected
-accounts stay in the list with their status. Each account row opens its settings, where recovery
+groups saved accounts by type, with headings such as **Chats**, **Email**, **Calendar** and
+**Photos**. It shows only populated groups. Within each group, accounts are sorted by network
+name and then account name. Disconnected accounts stay in the list with their status. Each account row opens its settings, where recovery
 actions are available. Networks with no saved accounts appear in the add picker. **Global settings**
 opens the default chat history and GitHub inbox sync controls.
 
-Supported exports appear as indented **Import** rows under their saved accounts. An import row
-opens the importer, which offers guided browser setup, file selection and recovery. The row displays
-its current status, such as **Not set up** or **Watching export folder**. Earlier standalone imports
-have their own rows.
-The Google Photos account has a Takeout import row. **Settings → Import** also opens initial
-Takeout setup and mux archive restore.
+The **Imports** section holds supported provider imports, earlier standalone file imports, Google
+Photos Takeout and **Import from Mux**. Each provider import opens the importer for its owning
+account and identifies that account when several rows share a provider. The importer offers guided
+browser setup, file selection and recovery. The row displays its current status, such as **Not set
+up** or **Watching export folder**. **Settings → Import** also opens initial Takeout setup and Mux
+archive restore.
 
 - The floating **Add account** button puts networks with no configured accounts first. Both
   groups are sorted by network name and show their configured account counts. Choosing a network

@@ -122,7 +122,7 @@ internal fun accountImportLabels(
 }
 
 @Composable
-internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: () -> Unit) {
+internal fun FileImportRow(api: Api, owner: Account, network: String, ownerLabel: String? = null, onOpen: () -> Unit) {
     val legacy = isLegacyFileImport(owner.network)
     val watching = if (legacy) false else exportFolderConfigured(owner.id)
     var status by remember(owner.id) { mutableStateOf<FileImportStatus?>(null) }
@@ -137,7 +137,8 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: ()
     val importAttention = owner.attention?.takeIf { it.fix == "account_export" }
     val (title, summary) = accountImportLabels(provider, status, watching, legacy, importAttention?.text.orEmpty())
     val needsAttention = status?.needsAttention == true || importAttention != null
-    AccountImportEntry(title, summary, needsAttention,
+    val detail = listOfNotNull(ownerLabel, summary).joinToString(" · ").ifBlank { null }
+    AccountImportEntry(title, detail, needsAttention,
         modifier = Modifier.testTag("account-provider-import-${owner.id}"), icon = { NetworkIcon(network, 20) }, onOpen = onOpen)
 }
 

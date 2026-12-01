@@ -33,8 +33,8 @@ account opens its existing import page. The email's links remain in the original
 **Check status** verifies availability directly with the provider.
 
 **Accounts → Mux**, directly below **Global settings**, opens export. From there the user
-can save or schedule one portable Mux archive where supported. The indented
-**Import from Mux** row below **Mux** opens archive review and restore.
+can save or schedule one portable Mux archive where supported. The **Import from Mux**
+row in **Imports** opens archive review and restore.
 On Mac, **Import Mux archive** adds selected contacts, message history, and recorded Graph data into
 the current library. After verification, review shows the destination profile and counts for supported
 data. It names the record types that stay in the archive, including any history and contacts retained
