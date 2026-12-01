@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-graph-circle-size",
+  "buildId": "android-20261201-graph-circles-and-chat-dividers",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -686,6 +686,11 @@
       "id": "graph-circle-size-live-grouping",
       "description": "Graph circle size changes how people are grouped as you adjust it",
       "destination": "graph"
+    },
+    {
+      "id": "hub-today-divider-hidden",
+      "description": "Today’s chats appear without a day heading",
+      "destination": "inbox"
     }
   ]
 }
