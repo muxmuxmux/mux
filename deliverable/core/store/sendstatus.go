@@ -75,6 +75,7 @@ func (s *Store) writeSendStatus(ctx context.Context, nativeID, status, errMsg st
 			AND NOT (?1 = 'uncertain' AND send_status = 'sent' AND account_id IN
 				(SELECT id FROM most_account WHERE network = 'bitchat')))
 		AND NOT (?1 = 'uncertain' AND send_status = 'failed')
+		AND NOT (?1 = 'failed' AND kind = 'email' AND send_status IN ('sent', 'delivered', 'read'))
 		AND NOT (?1 = 'failed' AND send_status IN ('sent', 'delivered', 'read') AND
 			(?4 OR relation_type = 'redaction' OR EXISTS (SELECT 1 FROM most_blast_attempt WHERE item_native_id = most_item.native_id)
 				OR EXISTS (SELECT 1 FROM most_chat_send WHERE item_id = most_item.id)))

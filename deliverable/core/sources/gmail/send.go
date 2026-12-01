@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"time"
@@ -31,7 +32,6 @@ type Outgoing struct {
 	References  []string
 	Raw         []byte
 	Attachments []Attachment
-	personMulti bool
 }
 
 // replyRecipients picks a reply-all's recipients from the message replied to (email.md, Sending):
@@ -359,7 +359,6 @@ func (a *Account) sendNew(ctx context.Context, to, cc []Address, subject, text s
 	if err != nil {
 		return nil, err
 	}
-	out.personMulti = personID != 0
 	st := a.opts.Store
 	convID, _, err := st.EnsureConversation(ctx, a.opts.AccountID+"/out/"+out.MessageID, a.opts.AccountID, "email_thread")
 	if err != nil {
@@ -436,33 +435,23 @@ func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string,
 }
 
 func (a *Account) deliver(ctx context.Context, it *store.Item, out *Outgoing) {
-	st := a.opts.Store
-	reviewed := store.BlastRecipientInContext(ctx) != 0
-	err := a.sendSMTP(out, reviewed)
-	status, msg := "sent", ""
-	if err != nil {
-		status, msg = "failed", err.Error()
-		var rejection *smtp.SMTPError
-		var before *beforeSMTPMessage
-		if reviewed && !errors.As(err, &rejection) && !(out.personMulti && errors.As(err, &before)) {
-			status = "uncertain"
+	status, message := "sent", ""
+	if err := a.sendSMTP(out); err != nil {
+		status, message = "uncertain", err.Error()
+		if smtpDefinitelyFailed(err) {
+			status = "failed"
 		}
-		a.log.Warn().Err(err).Msg("Failed to send an email")
+		a.log.Warn().Str("status", status).Msg("Email submission ended without confirmation")
 	} else {
 		a.log.Info().Msg("Sent an email")
 	}
-	// The IMAP copy may already have marked it sent.
-	if cur, gerr := st.ItemByNativeID(ctx, it.NativeID); gerr == nil && cur != nil && cur.SendStatus == "sent" {
-		return
-	}
-	if _, err = st.SetItemSendStatus(ctx, it.NativeID, status, msg); err != nil {
+	convID, err := a.opts.Store.SetItemSendStatus(ctx, it.NativeID, status, message)
+	if err != nil {
 		a.log.Err(err).Msg("Failed to save send status")
-		return
+	} else if convID != 0 && a.opts.Sink != nil {
+		a.opts.Sink.ItemChanged(ctx, convID, it.NativeID)
 	}
-	if a.opts.Sink != nil {
-		a.opts.Sink.ItemChanged(ctx, it.ConversationID, it.NativeID)
-	}
-	a.Kick() // pick the sent copy up from All Mail soon
+	a.Kick() // A later Sent copy can confirm a submission whose reply was lost.
 }
 
 // SMTPSettings holds the explicit submission endpoint and credentials for a generic mail account.
@@ -534,43 +523,87 @@ func openSMTP(addr string, startTLS, plain bool, credentials Auth, roots *x509.C
 	return c, nil
 }
 
-func (a *Account) sendSMTP(out *Outgoing, reviewed bool) error {
+func (a *Account) sendSMTP(out *Outgoing) error {
 	addr, startTLS, plain, auth := a.opts.SMTPAddr, a.opts.Provider.SMTPStartTLS, a.opts.Plain, a.opts.Auth
-	generic := IsGenericMailNetwork(a.opts.Provider.Network)
-	if generic {
+	if IsGenericMailNetwork(a.opts.Provider.Network) {
 		settings := a.outgoingSMTP.Load()
 		if settings == nil {
-			return &beforeSMTPMessage{ErrUnsupported}
+			return &smtpNotAccepted{ErrUnsupported}
 		}
 		addr, startTLS, plain, auth = settings.Addr, settings.StartTLS, false, settings.Auth
 	}
 	c, err := openSMTP(addr, startTLS, plain, auth, nil)
 	if err != nil {
-		if generic {
-			err = errors.New("Could not connect and authenticate to the outgoing SMTP server.")
-		}
-		return &beforeSMTPMessage{err}
+		return &smtpNotAccepted{errors.New("Could not connect and authenticate to the outgoing SMTP server.")}
 	}
 	defer c.Close()
+
 	rcpts := make([]string, 0, len(out.To)+len(out.Cc))
-	for _, x := range append(append([]Address(nil), out.To...), out.Cc...) {
-		rcpts = append(rcpts, x.Addr)
+	for _, recipient := range out.To {
+		rcpts = append(rcpts, recipient.Addr)
 	}
-	if err = c.SendMail(a.opts.Address, rcpts, bytes.NewReader(out.Raw)); err != nil {
-		if generic {
-			// The server controls response text and could echo credentials.
-			var rejection *smtp.SMTPError
-			if errors.As(err, &rejection) {
-				return &smtp.SMTPError{Code: rejection.Code, Message: "The outgoing SMTP server rejected the message."}
-			}
-			return errors.New("The outgoing SMTP submission did not complete.")
+	for _, recipient := range out.Cc {
+		rcpts = append(rcpts, recipient.Addr)
+	}
+	if err = submitSMTP(c, a.opts.Address, rcpts, out.Raw); err != nil {
+		// Server diagnostics can contain addresses, credentials or the message body.
+		if smtpDefinitelyFailed(err) {
+			return &smtpNotAccepted{errors.New("The outgoing SMTP server did not accept the message.")}
 		}
-		return err
+		return errors.New("The outgoing SMTP server did not confirm acceptance.")
 	}
-	if reviewed || generic {
-		// DATA succeeded. A later QUIT error cannot make the submission safe to retry.
-		_ = c.Quit()
-		return nil
+
+	// The server has accepted the message. QUIT is bounded, best-effort cleanup.
+	c.CommandTimeout = 2 * time.Second
+	_ = c.Quit()
+	return nil
+}
+
+type smtpNotAccepted struct{ error }
+
+func (e *smtpNotAccepted) Unwrap() error { return e.error }
+
+func smtpDefinitelyFailed(err error) bool {
+	var before *smtpNotAccepted
+	var rejected *smtp.SMTPError
+	return errors.As(err, &before) ||
+		(errors.As(err, &rejected) && rejected.Code >= 400 && rejected.Code < 600)
+}
+
+// submitSMTP keeps the envelope separate from the MIME content. Only closing the DATA writer
+// sends the final terminator, after which an absent or invalid reply leaves acceptance unknown.
+func submitSMTP(c *smtp.Client, from string, recipients []string, raw []byte) error {
+	var opts *smtp.MailOptions
+	needsUTF8 := func(address string) bool {
+		return strings.IndexFunc(address, func(r rune) bool { return r > 127 }) >= 0
 	}
-	return c.Quit()
+	if needsUTF8(from) {
+		opts = &smtp.MailOptions{UTF8: true}
+	}
+	for _, recipient := range recipients {
+		if needsUTF8(recipient) {
+			opts = &smtp.MailOptions{UTF8: true}
+			break
+		}
+	}
+	if err := c.Mail(from, opts); err != nil {
+		return &smtpNotAccepted{err}
+	}
+	for _, recipient := range recipients {
+		if err := c.Rcpt(recipient, nil); err != nil {
+			return &smtpNotAccepted{err}
+		}
+	}
+	writer, err := c.Data()
+	if err != nil {
+		return &smtpNotAccepted{err}
+	}
+	n, err := writer.Write(raw)
+	if err != nil {
+		return &smtpNotAccepted{err}
+	}
+	if n != len(raw) {
+		return &smtpNotAccepted{io.ErrShortWrite}
+	}
+	return writer.Close()
 }
