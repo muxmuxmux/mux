@@ -64,6 +64,7 @@ fun providerImportProblem(detail: String): String = when (detail) {
     "download" -> "The download didn’t finish"
     "provider_error" -> "The provider couldn’t prepare the download. Try the same archive again later."
     "collection" -> "The archive files no longer match this import. Earlier imported data is kept."
+    "instagram_archive_html" -> "Instagram returned a webpage instead of the archive"
     "ranges" -> "The provider couldn’t supply the requested parts of this archive"
     "archive" -> "Couldn’t read the downloaded archive"
     "storage" -> "Couldn’t save the import. Check available storage."

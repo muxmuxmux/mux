@@ -282,7 +282,14 @@ within that same budget; one extra byte detects overflow and rejects the import.
 temporary storage when finished, cancelled or failed; storage failure stops the import. Oversized,
 encoded and malformed partial responses cannot trigger this fallback. A later
 full response cannot replace an archive already accepted through ranges. Range failures
-record fixed HTTP/range reason classes without destinations, headers or provider content.
+record fixed HTTP/range reason classes. If the bounded delivery response fails ZIP signature
+validation and its prefix looks like HTML, Mux says **Instagram returned a webpage instead of
+the archive** and offers **Back to exports**. It keeps prior receipts and records no completed
+part for that response. The message describes the response without attributing it to sign-in.
+The diagnostic reads at most 512 response body bytes for a rejected signature. It records only
+the final host category, redirect count category, Set-Cookie presence, and any login,
+checkpoint, consent or error marker found in a complete HTML title or meta refresh target.
+No URL, header value, cookie, HTML or extracted text is recorded.
 
 Mux imports the supported data in each part through bounded authenticated ZIP reads when the
 provider supports them. It never downloads a large archive solely to find out whether it can

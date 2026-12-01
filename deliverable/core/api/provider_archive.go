@@ -185,7 +185,16 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 			issue = "link_origin"
 		}
 		zipStage, prefix, stream, media := exports.ZipFailureClasses(err)
-		c.log.Info().Str("stage", "range_result").Str("result", issue).Str("range_reason", exports.RangeFailureReason(err)).Str("zip_stage", zipStage).Str("prefix_class", prefix).Str("stream_class", stream).Str("media_class", media).Msg("Provider archive")
+		html := exports.ZIPHTMLDeliveryClasses(err)
+		if delivery && zipStage == "signature" && prefix == "html_like" {
+			issue = "instagram_archive_html"
+		}
+		c.log.Info().Str("stage", "range_result").Str("result", issue).
+			Str("range_reason", exports.RangeFailureReason(err)).Str("zip_stage", zipStage).
+			Str("prefix_class", prefix).Str("stream_class", stream).Str("media_class", media).
+			Str("final_host_class", html.Host).Str("redirect_count", html.Redirects).
+			Str("set_cookie", html.SetCookie).Str("title_marker", html.Title).
+			Str("refresh_marker", html.Refresh).Msg("Provider archive")
 		return partFailure(issue), nil
 	}
 	defer archive.Close()

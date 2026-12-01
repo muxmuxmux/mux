@@ -83,6 +83,9 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 			if r.URL.Path == "/nonzip" {
 				body = bytes.Repeat([]byte{'x'}, 32)
 			}
+			if r.URL.Path == "/html" {
+				body = []byte("<html><head><title>Login</title></head></html>")
+			}
 			if r.URL.Path == "/truncated" {
 				body = body[:len(body)/2]
 			}
@@ -130,6 +133,9 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 		if mode == "nonzip" {
 			body = bytes.Repeat([]byte{'x'}, 32)
 		}
+		if mode == "html" {
+			body = []byte("<html><head><title>Login</title></head></html>")
+		}
 		if mode == "truncated" {
 			body = body[:len(body)/2]
 		}
@@ -145,15 +151,19 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 		t.Fatal(e)
 	}
 	p := providerArchiveRequest{AccountID: owner, CollectionKey: key, ManifestDigest: manifest, PartCount: 1, PartIndex: 1, URL: "https://bigzipfiles.instagram.com/fixture", InstagramDeliveryProfile: metaExportProfileDigest("instagram", "75310002")}
-	for _, bad := range []string{"invalid206", "nonzip", "truncated", "gzip"} {
+	for _, bad := range []string{"invalid206", "nonzip", "html", "truncated", "gzip"} {
 		mode = bad
 		before := requests
 		result, e := c.importProviderArchive(p)
-		if e != nil || result["issue"] != "ranges" || requests != before+1 {
+		wantIssue := "ranges"
+		if bad == "html" {
+			wantIssue = "instagram_archive_html"
+		}
+		if e != nil || result["issue"] != wantIssue || requests != before+1 {
 			t.Fatal("invalid delivery accepted or retried")
 		}
 		collection, e := c.Store.MetaArchiveCollection(c.ctx, owner, key, manifest, 1)
-		if e != nil || collection.CompletedParts != 0 {
+		if e != nil || collection.CompletedParts != 0 || collection.Parts[0].State != wantIssue {
 			t.Fatal("invalid delivery created receipt")
 		}
 	}

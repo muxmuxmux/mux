@@ -11,7 +11,7 @@ import (
 
 func TestWholeZIPFailureFixedClassesAndBoundedPrefix(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
-		{"login", "<!doctype html><html><form><input type=password value=fictional-secret></form>", "html_login_like"},
+		{"login", "<!doctype html><html><form><input type=password value=fictional-secret></form>", "html_like"},
 		{"html", "<html><head><title>temporarily unavailable</title></head>", "html_like"},
 		{"json", " {\"fictional_private_token\":\"example\"}", "json_like"},
 		{"guarded-json", "for (;;); {\"error\":true}", "json_like"},
@@ -63,5 +63,36 @@ func TestZIPDiagnosticUnknownErrorsAndHeadersNeverEscape(t *testing.T) {
 		if zipMediaClass(v) != "other" {
 			t.Fatal("unreviewed header exposed")
 		}
+	}
+}
+
+func TestZIPHTMLDeliveryClasses(t *testing.T) {
+	for _, tc := range []struct {
+		name, host, sample string
+		want               HTMLDeliveryClasses
+	}{
+		{"direct", "bigzipfiles.instagram.com", `<title>Log in · fictional</title><meta content="0; URL=/checkpoint/?private=fictional" http-equiv="Refresh">`, HTMLDeliveryClasses{"bigzipfiles", "zero", "present", "login", "checkpoint"}},
+		{"consent", "accountscenter.instagram.com", `<title>Consent</title><meta http-equiv=refresh content="0; url=/continue?next=/login">`, HTMLDeliveryClasses{"instagram", "zero", "present", "consent", "none"}},
+		{"error", "archive.fbcdn.net", `<title>Temporarily unavailable</title>`, HTMLDeliveryClasses{"fbcdn", "zero", "present", "error", "none"}},
+		{"incomplete", "instagram.com.example", `<!-- <meta http-equiv=refresh content="0; url=/checkpoint"> --><title>Login`, HTMLDeliveryClasses{"other", "zero", "present", "none", "none"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request, err := http.NewRequest("GET", "https://"+tc.host+"/private?token=fictional", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := &http.Response{Request: request, Header: http.Header{"Set-Cookie": {"private=fictional"}}}
+			if got := classifyHTMLDelivery(response, []byte(tc.sample)); got != tc.want {
+				t.Fatalf("classes=%+v", got)
+			}
+			request.Response = &http.Response{Request: &http.Request{}}
+			if got := classifyHTMLDelivery(response, nil).Redirects; got != "one" {
+				t.Fatalf("redirects=%s", got)
+			}
+			request.Response.Request.Response = &http.Response{}
+			if got := classifyHTMLDelivery(response, nil).Redirects; got != "multiple" {
+				t.Fatalf("redirects=%s", got)
+			}
+		})
 	}
 }
