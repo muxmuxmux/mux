@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -308,5 +309,16 @@ fun CalendarAccountSection(api: Api, accountId: String) {
                 "with Join. A calendar's Remind switch overrides this.", style = MaterialTheme.typography.bodySmall)
         }
         Switch(checked = s.reminders, onCheckedChange = { on -> act { api.setEventReminders(on) } })
+    }
+    val offCount = s.calendars.count { it.on && !it.notify }
+    if (offCount > 0) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val label = if (offCount == 1) "calendar" else "calendars"
+            Text("Off for $offCount $label", modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { act { api.client.request<CalendarSettings>("calendar.enable_all_reminders") } }) {
+                Text("Turn on for all")
+            }
+        }
     }
 }

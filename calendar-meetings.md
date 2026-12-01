@@ -297,6 +297,8 @@ profile determines edit permissions and recurrence options from either entry poi
 - **Event reminders** are on by default for new and existing installs with no saved choice.
   A saved global choice takes precedence over the default. In a calendar account's settings,
   the **Remind** switch for each shown calendar overrides the global **Event reminders** switch.
+  The global setting shows how many shown calendars have reminders off. **Turn on for all**
+  enables global reminders and returns those calendars’ saved Off overrides to the global setting.
 - When a calendar reminds, `mux` posts a reminder at each of the event's alert times ("Team sync ·
   In 10 min"), with **Join** when the event has a link; tapping the notification opens the event's
   conversation.

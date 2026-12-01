@@ -197,6 +197,30 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		res, err := c.calendarSettings()
 		return res, true, err
 
+	case "calendar.enable_all_reminders":
+		settings, err := c.calendarSettings()
+		if err != nil {
+			return nil, true, err
+		}
+		var off []string
+		for _, calendar := range settings.Calendars {
+			if calendar.On && !calendar.Notify {
+				off = append(off, calendar.ID)
+			}
+		}
+		if len(off) == 0 {
+			return settings, true, nil
+		}
+		calendarFireMu.Lock()
+		err = c.Store.EnableCalendarReminders(ctx, devicecalendar.PrefScope, off, strconv.FormatInt(time.Now().UnixMilli(), 10))
+		calendarFireMu.Unlock()
+		if err != nil {
+			return nil, true, err
+		}
+		c.calendarTimerChanged()
+		res, err := c.calendarSettings()
+		return res, true, err
+
 	case "calendar.set_calendar":
 		// The platform syncs again after this, so the calendar's events come or go.
 		p, err := parse[struct {
