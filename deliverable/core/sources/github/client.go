@@ -149,11 +149,21 @@ func (c *Client) Remaining() (int, time.Time) {
 
 // Do runs one request. Writes (anything but GET) are spaced writeGap apart.
 func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
+	return c.do(ctx, r, false)
+}
+
+func (c *Client) do(ctx context.Context, r Request, comment bool) (*Response, error) {
+	before := func(err error) error {
+		if comment {
+			return &commentNotPosted{reason: err.Error()}
+		}
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
 	if now.Before(c.blockedUntil) {
-		return nil, &RateLimitError{Until: c.blockedUntil}
+		return nil, before(&RateLimitError{Until: c.blockedUntil})
 	}
 	if r.Method == "" {
 		r.Method = http.MethodGet
@@ -164,7 +174,7 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 			select {
 			case <-ctx.Done():
 				t.Stop()
-				return nil, ctx.Err()
+				return nil, before(ctx.Err())
 			case <-t.C:
 			}
 		}
@@ -175,19 +185,19 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 		url = c.Base + r.Path
 	} else if !strings.HasPrefix(url, c.Base+"/") {
 		// Only GitHub's own API ever gets the token.
-		return nil, fmt.Errorf("refusing a request outside the GitHub API: %s", url)
+		return nil, before(fmt.Errorf("refusing a request outside the GitHub API: %s", url))
 	}
 	var body io.Reader
 	if r.Body != nil {
 		raw, err := json.Marshal(r.Body)
 		if err != nil {
-			return nil, err
+			return nil, before(err)
 		}
 		body = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, r.Method, url, body)
 	if err != nil {
-		return nil, err
+		return nil, before(err)
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -204,7 +214,17 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 	if r.IfModifiedSince != "" {
 		req.Header.Set("If-Modified-Since", r.IfModifiedSince)
 	}
-	resp, err := c.HTTP.Do(req)
+	if comment && ctx.Err() != nil {
+		return nil, before(ctx.Err())
+	}
+	client := c.HTTP
+	if comment {
+		// One explicit comment attempt stays on its resolved endpoint.
+		local := *client
+		local.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &local
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -228,11 +248,15 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 		c.backoff = 0
 		return out, nil
 	case resp.StatusCode == http.StatusUnauthorized:
-		return nil, ErrBadCredentials
+		return nil, before(ErrBadCredentials)
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden && c.isRateLimit(resp.Header, data):
 		until := c.rateLimitUntil(resp.Header)
 		c.blockedUntil = until
-		return nil, &RateLimitError{Until: until}
+		return nil, before(&RateLimitError{Until: until})
+	case comment && r.Path != "/graphql" &&
+		(resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusForbidden ||
+			resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity):
+		return nil, &commentNotPosted{reason: "GitHub rejected the comment."}
 	}
 	return nil, &APIError{Status: resp.StatusCode, Message: apiMessage(data)}
 }
@@ -325,8 +349,12 @@ func (c *Client) GetJSON(ctx context.Context, path, etag string, v any) (*Respon
 
 // GraphQL runs one GraphQL query.
 func (c *Client) GraphQL(ctx context.Context, query string, vars map[string]any, v any) error {
-	resp, err := c.Do(ctx, Request{Method: http.MethodPost, Path: "/graphql", Query: !strings.HasPrefix(strings.TrimSpace(query), "mutation"),
-		Body: map[string]any{"query": query, "variables": vars}})
+	return c.graphQL(ctx, query, vars, v, false)
+}
+
+func (c *Client) graphQL(ctx context.Context, query string, vars map[string]any, v any, comment bool) error {
+	resp, err := c.do(ctx, Request{Method: http.MethodPost, Path: "/graphql", Query: !strings.HasPrefix(strings.TrimSpace(query), "mutation"),
+		Body: map[string]any{"query": query, "variables": vars}}, comment)
 	if err != nil {
 		return err
 	}
@@ -340,6 +368,12 @@ func (c *Client) GraphQL(ctx context.Context, query string, vars map[string]any,
 	if err = json.Unmarshal(resp.Body, &out); err != nil {
 		return err
 	}
+	// A discussion mutation can include a confirmed identity and an error in the same response.
+	if comment && len(out.Data) != 0 {
+		if err = json.Unmarshal(out.Data, v); err != nil {
+			return err
+		}
+	}
 	if len(out.Errors) > 0 {
 		if out.Errors[0].Type == "RATE_LIMITED" {
 			c.mu.Lock()
@@ -350,7 +384,7 @@ func (c *Client) GraphQL(ctx context.Context, query string, vars map[string]any,
 		}
 		return &APIError{Status: 200, Message: out.Errors[0].Message}
 	}
-	if v != nil {
+	if v != nil && !comment {
 		return json.Unmarshal(out.Data, v)
 	}
 	return nil

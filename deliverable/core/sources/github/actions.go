@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"most/core/store"
 )
@@ -112,71 +111,6 @@ func stripQuotes(body string) string {
 		}
 	}
 	return strings.Join(out, "\n")
-}
-
-// Reply posts a comment to a thread, quoting replyTo when set, and stores it as the user's item.
-func (a *Account) Reply(ctx context.Context, conv *store.Conversation, text string, replyTo *store.Item) (*store.Item, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return nil, errors.New("empty comment")
-	}
-	ts, r, err := a.Thread(ctx, conv)
-	if err != nil {
-		return nil, err
-	}
-	body := text
-	if replyTo != nil {
-		body = Quote(replyTo) + text
-	}
-	me := ghUser{Login: a.opts.Login}
-	if r.Type == "discussion" {
-		if ts.NodeID == "" {
-			return nil, errors.New("this discussion has not synced yet")
-		}
-		var out struct {
-			AddDiscussionComment struct {
-				Comment gqlComment `json:"comment"`
-			} `json:"addDiscussionComment"`
-		}
-		if err = a.client.GraphQL(ctx, `mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { `+gqlFields+` } } }`,
-			map[string]any{"id": ts.NodeID, "body": body}, &out); err != nil {
-			return nil, err
-		}
-		c := out.AddDiscussionComment.Comment
-		p := &Payload{Type: "comment", ID: c.DatabaseID, NodeID: c.ID, Body: c.Body, URL: c.URL, UpdatedAt: c.UpdatedAt}
-		if err = a.storeItem(ctx, conv.ID, r, "comment/"+c.ID, me, c.CreatedAt, p, false, map[string]bool{}); err != nil {
-			return nil, err
-		}
-		ts.DirectInvolvement = true
-		if err = a.saveThread(ctx, r, ts); err != nil {
-			a.log.Warn().Err(err).Msg("Could not save GitHub participation evidence")
-		}
-		return a.opts.Store.ItemByNativeID(ctx, a.itemNativeID(r, "comment/"+c.ID))
-	}
-	resp, err := a.client.Do(ctx, Request{Method: http.MethodPost, Path: repoPath(r) + "/issues/" + strconv.Itoa(r.Number) + "/comments",
-		Body: map[string]string{"body": body}})
-	if err != nil {
-		return nil, err
-	}
-	var cm ghComment
-	if err = json.Unmarshal(resp.Body, &cm); err != nil {
-		return nil, err
-	}
-	if cm.CreatedAt == "" {
-		cm.CreatedAt = a.opts.Now().UTC().Format(time.RFC3339)
-	}
-	p := &Payload{Type: "comment", ID: cm.ID, NodeID: cm.NodeID, Body: cm.Body, URL: cm.HTMLURL, UpdatedAt: cm.UpdatedAt}
-	suffix := "comment/" + itoa(cm.ID)
-	if err = a.storeItem(ctx, conv.ID, r, suffix, me, cm.CreatedAt, p, false, map[string]bool{}); err != nil {
-		return nil, err
-	}
-	// The comment is the newest: later syncs need not fetch it again.
-	ts.Since = maxTime(ts.Since, cm.UpdatedAt)
-	ts.DirectInvolvement = true
-	if err = a.saveThread(ctx, r, ts); err != nil {
-		return nil, err
-	}
-	return a.opts.Store.ItemByNativeID(ctx, a.itemNativeID(r, suffix))
 }
 
 var commentSuffix = regexp.MustCompile(`/(opening|comment|review_comment|review)/([^/]+)$`)

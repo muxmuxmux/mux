@@ -48,6 +48,9 @@ func githubTokenKey(login string) string { return "github/" + strings.ToLower(lo
 
 // startGitHubAccounts starts every GitHub account found in the store.
 func (c *Core) startGitHubAccounts() {
+	if err := c.Store.RecoverInterruptedGitHubComments(c.ctx); err != nil {
+		c.log.Err(err).Msg("Failed to recover interrupted GitHub comments")
+	}
 	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, github.Network)
 	if err != nil {
 		c.log.Err(err).Msg("Failed to list GitHub accounts")
@@ -425,18 +428,33 @@ func (c *Core) githubReason(conv *store.Conversation) string {
 }
 
 // sendGitHub posts a reply comment; replyTo is the native ID of the item it quotes.
-func (c *Core) sendGitHub(acc *github.Account, conv *store.Conversation, text, replyTo string) (*store.Item, error) {
+func (c *Core) sendGitHub(conv *store.Conversation, text, replyTo string) (*store.Item, error) {
 	var quoted *store.Item
 	if replyTo != "" {
-		it, err := c.Store.ItemByNativeID(c.ctx, replyTo)
+		var err error
+		quoted, err = c.Store.ItemByNativeID(c.ctx, replyTo)
 		if err != nil {
 			return nil, err
 		}
-		if it != nil && it.ConversationID == conv.ID && it.Kind == "github" {
-			quoted = it
+		if quoted == nil || quoted.ConversationID != conv.ID || quoted.Kind != "github" {
+			return nil, errors.New("the GitHub reply target is unavailable")
 		}
 	}
-	it, err := acc.Reply(c.ctx, conv, text, quoted)
+	var it *store.Item
+	var err error
+	if acc := c.githubAccount(conv); acc != nil {
+		it, err = acc.Reply(c.ctx, conv, text, quoted)
+	} else {
+		account, lookupErr := c.Store.GetAccount(c.ctx, conv.AccountID)
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
+		if account == nil || account.Network != github.Network || account.LoginID == "" {
+			return nil, errors.New("the GitHub account of this thread is unavailable")
+		}
+		acc := github.New(github.Options{AccountID: account.ID, Login: account.LoginID, Store: c.Store, Sink: (*sink)(c), Log: c.log})
+		it, err = acc.RetainOfflineReply(c.ctx, conv, text, quoted)
+	}
 	if err == nil {
 		c.publishHubChanged()
 	}

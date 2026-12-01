@@ -283,6 +283,7 @@ internal fun GitHubBubble(
 ) {
     val p = remember(item.id, item.payload) { item.githubPayload() } ?: GitHubPayload(body = item.summary)
     val mine = item.fromMe
+    val localPost = mine && "/local-comment/" in item.nativeId
     var menu by remember(item.id) { mutableStateOf(false) }
     var picking by remember(item.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -294,7 +295,7 @@ internal fun GitHubBubble(
     val bubble: @Composable () -> Unit = {
         Column(
             Modifier.sizeIn(maxWidth = 380.dp).clip(RoundedCornerShape(14.dp))
-                .combinedClickable(onClick = {}, onLongClick = { menu = true })
+                .combinedClickable(enabled = !localPost, onClick = {}, onLongClick = { menu = true })
                 .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -315,6 +316,12 @@ internal fun GitHubBubble(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (p.body.isNotBlank()) MarkdownView(p.body, p.repo)
+            if (localPost) {
+                messageDeliveryLabel(item)?.let { MessageDeliveryText(it.text, it.tone) }
+                if (item.sendStatus == "failed" && item.sendError.isNotBlank()) {
+                    MessageDeliveryText(item.sendError, DeliveryTone.Error)
+                }
+            }
             if (p.reactions.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((key, emoji) in GitHubReactions) {
@@ -338,8 +345,8 @@ internal fun GitHubBubble(
                         onClick = { menu = false; picking = false; react(key, !own) })
                 }
             } else {
-                DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { menu = false; onReply(item) })
-                if (p.type != "review") DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Smiley), text = { Text("React…") }, onClick = { picking = true })
+                if (!localPost) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { menu = false; onReply(item) })
+                if (!localPost && p.type != "review") DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Smiley), text = { Text("React…") }, onClick = { picking = true })
                 if (p.htmlUrl.isNotBlank()) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { menu = false; Links.tap(p.htmlUrl) })
             }
         }

@@ -1006,6 +1006,27 @@ func (a *Account) storeItem(ctx context.Context, convID int64, r store.GitHubThr
 	if !fromMe && author.Login != "" && !people.IsGitHubBot(author.Login, author.Type) {
 		users[lower(author.Login)] = true
 	}
+	if fromMe && p.Type == "comment" {
+		unlock := st.LockGitHubComments(a.opts.AccountID)
+		defer unlock()
+		local, err := st.GitHubCommentReceipt(ctx, a.opts.AccountID, nativeID)
+		if err != nil {
+			return err
+		}
+		if local != nil && local.ConversationID == convID && local.AccountID == a.opts.AccountID {
+			if t, err := time.Parse(time.RFC3339, created); err == nil {
+				local.TS = t.UnixMilli()
+			}
+			raw, _ := json.Marshal(p)
+			if err = st.ConfirmGitHubComment(ctx, local, nativeID, summary, raw); err != nil {
+				return err
+			}
+			if a.opts.Sink != nil {
+				a.opts.Sink.ItemChanged(ctx, convID, nativeID)
+			}
+			return nil
+		}
+	}
 	if old, err := st.ItemByNativeID(ctx, nativeID); err != nil {
 		return err
 	} else if old != nil {

@@ -520,7 +520,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             // The conversation's "always translate and send" setting applies here too (views.md).
             val translateSend = rememberTranslateSend(api, conversationId, draft, { draft = it }) { text ->
                 val replyTo = replyingTo
-                api.sendMessage(conversationId, text, replyTo?.nativeId).also {
+                api.sendMessage(conversationId, text, replyTo?.nativeId, profileId = profileId).also {
                     replyingTo = null
                     reloadLatest()
                     toNewest()
@@ -571,7 +571,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             activeNow && profileNow == profileId && conv?.id == conversationId &&
                                 conv?.accountId == channel.accountId && conv?.network == channel.network &&
                                 draft.isBlank() && replyingTo == null && editing == null && emailReply == null && pendingSends.editing == null
-                        }, onEdit = { draft = it }, normalSend = { convId, text -> api.sendMessage(convId, text, null) },
+                        }, onEdit = { draft = it }, normalSend = { convId, text -> api.sendMessage(convId, text, profileId = profileId) },
                         accepted = { error = null; reloadLatest(); toNewest() }, onError = { error = it },
                         ownerKey = listOf("channel", conversationId, profileId))
                     replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
@@ -603,7 +603,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             when {
                                 mail != null -> api.emailReply(mail.itemId, mail.all, text)
                                 edit != null -> api.editMessage(conversationId, edit.nativeId, text)
-                                else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions)
+                                else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions, profileId)
                             }
                             error = null
                             reloadLatest()

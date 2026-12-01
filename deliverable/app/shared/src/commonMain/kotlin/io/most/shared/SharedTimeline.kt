@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 class TimelineActions internal constructor(
     private val api: Api, private val scope: CoroutineScope, private val onError: (String?) -> Unit,
     private val reading: ReadOpening,
+    private val profileId: String?,
 ) {
     private val features = mutableStateMapOf<Long, ChatFeatures>()
     private val loading = HashSet<Long>()
@@ -96,7 +97,7 @@ class TimelineActions internal constructor(
         val sent = if (edit != null) {
             api.editMessage(edit.conversationId, edit.nativeId, text)
             null
-        } else api.sendMessage(conversationId, text, reply?.nativeId, mentions)
+        } else api.sendMessage(conversationId, text, reply?.nativeId, mentions, profileId)
         editing = null
         replyingTo = null
         return sent
@@ -116,7 +117,8 @@ class TimelineActions internal constructor(
 fun rememberTimelineActions(api: Api, onError: (String?) -> Unit): TimelineActions {
     val scope = rememberCoroutineScope()
     val reading = rememberReadOpening()
-    val actions = remember(api, reading) { TimelineActions(api, scope, onError, reading) }
+    val profileId = LocalProfiles.current?.scopeId
+    val actions = remember(api, reading, profileId) { TimelineActions(api, scope, onError, reading, profileId) }
     LaunchedEffect(IncognitoState.revision) { actions.refresh() }
     LaunchedEffect(actions) {
         api.client.events.collect { event ->

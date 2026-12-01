@@ -601,7 +601,10 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   mentions add `profile_id` and `mentions: [{id,start,end}]`. Offsets count UTF-16 code units
   in the exact sent text, with an inclusive start and exclusive end. The start points to
   `@`. The core accepts up to 32 spans and rechecks the active scope, room features,
-  joined recipient and span boundaries before storing the outgoing message;
+  joined recipient and span boundaries before storing the outgoing message. In an existing
+  GitHub thread the response includes the saved native comment item. Its `send_status` is
+  `failed` for a definite failure and `uncertain` if the post could have landed without
+  an exact comment ID. A confirmed ID updates the same local item;
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;
 - delete the user's own message for everyone;

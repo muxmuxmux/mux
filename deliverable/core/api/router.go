@@ -12,6 +12,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/sources/github"
 	"most/core/store"
 )
 
@@ -395,7 +396,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if len(p.Mentions) > 0 {
 			return c.sendMentionText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo, p.Mentions)
 		}
-		return c.sendText(p.ConversationID, p.Text, p.ReplyTo)
+		return c.sendTextInProfile(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo)
 
 	case "channel.mark_read":
 		p, err := parse[struct {
@@ -702,6 +703,25 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	}
 }
 
+func (c *Core) sendTextInProfile(convID int64, profileID, text, replyTo string) (*store.Item, error) {
+	if profileID != "" && profileID != store.EverythingProfile {
+		conv, err := c.Store.GetConversation(c.ctx, convID)
+		if err != nil {
+			return nil, err
+		}
+		if conv != nil && conv.Network == github.Network {
+			membership, err := c.reads.LoadMembership(c.ctx)
+			if err != nil {
+				return nil, err
+			}
+			if !membership.In(conv, profileID) {
+				return nil, errors.New("this GitHub conversation is outside the active profile")
+			}
+		}
+	}
+	return c.sendText(convID, text, replyTo)
+}
+
 // sendText sends a text message the user typed, through the conversation's connector.
 func (c *Core) sendText(convID int64, text, replyTo string) (*store.Item, error) {
 	return c.sendMessage(convID, text, replyTo, true)
@@ -729,9 +749,9 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		}
 		return it, err
 	}
-	if acc := c.githubAccount(conv); acc != nil {
+	if conv.Network == github.Network {
 		// A GitHub comment, only ever on the user's Send (github.md "Actions").
-		it, err := c.sendGitHub(acc, conv, text, replyTo)
+		it, err := c.sendGitHub(conv, text, replyTo)
 		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}

@@ -104,13 +104,13 @@ suspend fun Api.features(conversationId: Long): ChatFeatures =
 
 /** Sends a text message, as a reply to [replyTo] (an item's native ID) when it is set. */
 internal suspend fun Api.sendMessage(conversationId: Long, text: String, replyTo: String? = null,
-    mentions: ChatMentionContext? = null): Item =
+    mentions: ChatMentionContext? = null, profileId: String? = null): Item =
     client.request("channel.send", buildJsonObject {
         put("conversation_id", conversationId); put("text", text)
         if (!replyTo.isNullOrBlank()) put("reply_to", replyTo)
+        (mentions?.profileId ?: profileId)?.let { put("profile_id", it) }
         if (mentions != null) {
             check(mentions.conversationId == conversationId)
-            put("profile_id", mentions.profileId)
             put("mentions", Json.encodeToJsonElement(mentions.mentions))
         }
     })
