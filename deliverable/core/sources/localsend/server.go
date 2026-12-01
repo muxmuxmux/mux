@@ -53,10 +53,6 @@ func (p *Peer) handler() http.Handler {
 	mux.HandleFunc("POST "+apiPrefix+"prepare-upload", p.handlePrepareUpload)
 	mux.HandleFunc("POST "+apiPrefix+"upload", p.handleUpload)
 	mux.HandleFunc("POST "+apiPrefix+"cancel", p.handleCancel)
-	if p.opt.VerificationRequest != nil {
-		mux.HandleFunc("GET "+verificationPath, p.handleVerificationCapability)
-		mux.HandleFunc("POST "+verificationPath, p.handleVerificationRequest)
-	}
 	return mux
 }
 

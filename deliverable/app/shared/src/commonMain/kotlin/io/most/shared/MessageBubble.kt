@@ -195,8 +195,7 @@ internal fun MessageRow(
                     }
                 },
             ) {
-                val verification = remember(shown) { shown.localSendVerificationCard() }
-                if (verification != null) LocalSendVerificationBubble(api, verification)
+                if (shown.isHistoricalLocalSendVerification()) HistoricalLocalSendVerification()
                 else MessageBubble(api, shown, actions, album, canRevealDeleted)
             }
             if (ownFailure && item.canRetrySend && item.chatSendProfileId == profileId && retry != null) {

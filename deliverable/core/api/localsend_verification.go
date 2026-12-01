@@ -2,9 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net"
 	"strings"
@@ -15,11 +12,7 @@ import (
 	"most/core/store"
 )
 
-const (
-	localsendVerificationMsgType = "io.mux.localsend.verification-request"
-	localsendVerificationLabel   = "LocalSend verification request"
-	localsendVerificationLimit   = 64
-)
+const localsendVerificationLimit = 64
 
 type localsendVerificationParams struct {
 	ConversationID int64  `json:"conversation_id"`
@@ -44,164 +37,10 @@ func (c *Core) localsendVerificationConversation(p localsendVerificationParams) 
 	return conv, nil
 }
 
-func (c *Core) localsendVerification(p localsendVerificationParams, send bool) (map[string]bool, error) {
-	unavailable := map[string]bool{"supported": false}
-	conv, err := c.localsendVerificationConversation(p)
-	if err != nil {
-		return nil, err
-	}
-	peer, inbox := c.localsendPeer()
-	if peer == nil || inbox == nil || conv.AccountID != inbox.AccountID {
-		if send {
-			return nil, errors.New("LocalSend is off")
-		}
-		return unavailable, nil
-	}
-	fp, ok := inbox.DeviceOf(conv.NativeID)
-	if !ok {
-		return nil, errors.New("LocalSend conversation unavailable")
-	}
-	device, nearby := peer.Device(fp)
-	if !nearby {
-		if send {
-			return nil, errors.New("This device is not nearby right now")
-		}
-		return unavailable, nil
-	}
-	if !send {
-		supported, _ := peer.VerificationSupported(c.ctx, device)
-		return map[string]bool{"supported": supported}, nil
-	}
-	request, err := peer.RequestVerification(c.ctx, device)
-	if err != nil {
-		if errors.Is(err, localsend.ErrVerificationUnsupported) ||
-			errors.Is(err, localsend.ErrVerificationRateLimited) ||
-			errors.Is(err, localsend.ErrVerificationProbe) {
-			return nil, err
-		}
-		if errors.Is(err, localsend.ErrFingerprint) {
-			return nil, localsend.ErrFingerprint
-		}
-		return nil, errors.New("Could not confirm delivery of the LocalSend verification request")
-	}
-	if err := c.localsendSaveOutgoingProof(request); err != nil {
-		return nil, errors.New("The verification request was delivered, but its proof could not be saved")
-	}
-	native := inbox.ItemID("verification", localsendVerificationID(request))
-	if _, err := inbox.Outgoing(c.ctx, conv.ID, native, localsendVerificationCard(request), time.Now(), "sent"); err != nil {
-		return nil, errors.New("The verification request was delivered, but its chat card could not be saved")
-	}
-	return map[string]bool{"supported": true}, nil
-}
-
-type localsendVerificationReplay struct {
-	Sender   string `json:"sender"`
-	Receiver string `json:"receiver,omitempty"`
-	Expires  int64  `json:"expires"`
-}
-
-func (c *Core) localsendReceiveVerification(ctx context.Context, inbox *localsend.Inbox, request localsend.VerificationRequest) error {
-	c.localsend.verificationMu.Lock()
-	defer c.localsend.verificationMu.Unlock()
-
-	now := time.Now()
-	if request.Expires <= now.Unix() {
-		return errors.New("verification request expired")
-	}
-	seen, err := c.localsendVerificationProofs(ctx, request.Receiver)
-	if err != nil {
-		return err
-	}
-	id := localsendVerificationID(request)
-	native := inbox.ItemID("verification", id)
-	incoming := 0
-	for k, entry := range seen {
-		if entry.Expires <= now.Unix() {
-			delete(seen, k)
-			continue
-		}
-		if k == id {
-			if prior, err := c.Store.ItemByNativeID(ctx, native); err != nil || prior != nil {
-				return err
-			}
-			return localsend.ErrVerificationRateLimited
-		}
-		if entry.Sender == request.Sender {
-			return localsend.ErrVerificationRateLimited
-		}
-		if entry.Sender != request.Receiver {
-			incoming++
-		}
-	}
-	if incoming >= localsendVerificationLimit {
-		return localsend.ErrVerificationRateLimited
-	}
-	// Save admission before displaying the card so even an interrupted write or local
-	// deletion cannot allow the same signed request to create another chat item.
-	seen[id] = verificationReplay(request)
-	if err = c.saveLocalSendVerificationProofs(ctx, request.Receiver, seen); err != nil {
-		return err
-	}
-	device := localsend.Device{Fingerprint: request.Sender}
-	conversationID, _, err := c.Store.ConversationIDByNativeID(ctx, inbox.ConversationID(request.Sender))
-	if err != nil {
-		return err
-	}
-	if conversationID == 0 {
-		device.Alias = request.Alias
-	}
-	_, err = inbox.Incoming(ctx, device, native, localsendVerificationCard(request), now)
-	return err
-}
-
-func verificationReplay(request localsend.VerificationRequest) localsendVerificationReplay {
-	return localsendVerificationReplay{Sender: request.Sender, Receiver: request.Receiver, Expires: request.Expires}
-}
-
-func (c *Core) localsendVerificationProofs(ctx context.Context, local string) (map[string]localsendVerificationReplay, error) {
-	raw, err := c.Store.Meta(ctx, "localsend.verification.replay."+local)
-	seen := make(map[string]localsendVerificationReplay)
-	if err == nil && raw != "" {
-		err = json.Unmarshal([]byte(raw), &seen)
-	}
-	return seen, err
-}
-
-func (c *Core) saveLocalSendVerificationProofs(ctx context.Context, local string, seen map[string]localsendVerificationReplay) error {
-	raw, err := json.Marshal(seen)
-	if err != nil {
-		return err
-	}
-	return c.Store.SetMeta(ctx, "localsend.verification.replay."+local, string(raw))
-}
-
-func (c *Core) localsendSaveOutgoingProof(request localsend.VerificationRequest) error {
-	c.localsend.verificationMu.Lock()
-	defer c.localsend.verificationMu.Unlock()
-	seen, err := c.localsendVerificationProofs(c.ctx, request.Sender)
-	if err != nil {
-		return err
-	}
-	now, outgoing := time.Now().Unix(), 0
-	for k, entry := range seen {
-		if entry.Expires <= now {
-			delete(seen, k)
-		} else if entry.Sender == request.Sender {
-			outgoing++
-		}
-	}
-	if outgoing >= localsendVerificationLimit {
-		return localsend.ErrVerificationRateLimited
-	}
-	seen[localsendVerificationID(request)] = verificationReplay(request)
-	return c.saveLocalSendVerificationProofs(c.ctx, request.Sender, seen)
-}
-
 type localsendTrustParams struct {
 	localsendVerificationParams
-	ItemID int64  `json:"item_id"`
-	Alias  string `json:"alias"`
-	Token  string `json:"comparison_token"`
+	Alias string `json:"alias"`
+	Token string `json:"comparison_token"`
 }
 
 type localsendTrustResult struct {
@@ -214,14 +53,13 @@ type localsendTrustResult struct {
 
 type localSendComparison struct {
 	scope            localsendVerificationParams
-	itemID           int64
 	alias            string
 	localFingerprint string
 	peerFingerprint  string
 	expires          int64
 }
 
-func (l *localsendRuntime) rememberComparison(p localsendTrustParams, alias, local, peer string, expires int64) (string, error) {
+func (l *localsendRuntime) rememberComparison(p localsendTrustParams, alias, local, peer string) (string, error) {
 	l.verificationMu.Lock()
 	defer l.verificationMu.Unlock()
 	now := time.Now().Unix()
@@ -229,17 +67,17 @@ func (l *localsendRuntime) rememberComparison(p localsendTrustParams, alias, loc
 		l.comparisons = make(map[string]localSendComparison)
 	}
 	for key, comparison := range l.comparisons {
-		if comparison.expires <= now || (comparison.scope == p.localsendVerificationParams && comparison.itemID == p.ItemID) {
+		if comparison.expires <= now || comparison.scope == p.localsendVerificationParams {
 			delete(l.comparisons, key)
 		}
 	}
 	if len(l.comparisons) >= localsendVerificationLimit {
-		return "", localsend.ErrVerificationRateLimited
+		return "", errors.New("Too many pending LocalSend comparisons. Try again shortly")
 	}
 	token := randomHex(16)
 	l.comparisons[token] = localSendComparison{
-		scope: p.localsendVerificationParams, itemID: p.ItemID, alias: alias,
-		localFingerprint: local, peerFingerprint: peer, expires: min(expires, now+60),
+		scope: p.localsendVerificationParams, alias: alias,
+		localFingerprint: local, peerFingerprint: peer, expires: now + 60,
 	}
 	return token, nil
 }
@@ -249,7 +87,7 @@ func (l *localsendRuntime) takeComparison(p localsendTrustParams, local, peer st
 	defer l.verificationMu.Unlock()
 	comparison, ok := l.comparisons[p.Token]
 	if !ok || comparison.expires <= time.Now().Unix() ||
-		comparison.scope != p.localsendVerificationParams || comparison.itemID != p.ItemID ||
+		comparison.scope != p.localsendVerificationParams ||
 		comparison.alias != p.Alias || comparison.localFingerprint != local || comparison.peerFingerprint != peer {
 		return false
 	}
@@ -299,18 +137,6 @@ func (c *Core) localsendTrustAction(p localsendTrustParams, action string) (*loc
 		c.localsendTrustChanged(conv.ID, false)
 		return &localsendTrustResult{}, nil
 	}
-	direct := action == "localsend.compare_device" || action == "localsend.mark_verified" && p.ItemID == 0
-	expires := time.Now().Add(time.Minute).Unix()
-	if direct {
-		if p.ItemID != 0 {
-			return nil, errors.New("Use the verification card to compare a request")
-		}
-	} else {
-		expires, err = c.localsendComparisonProof(p.ItemID, conv, local, peerFP)
-		if err != nil {
-			return nil, err
-		}
-	}
 	if running == nil {
 		return nil, errors.New("LocalSend is off")
 	}
@@ -329,11 +155,8 @@ func (c *Core) localsendTrustAction(p localsendTrustParams, action string) (*loc
 		return nil, localSendComparisonError(localsend.ErrFingerprint)
 	}
 	alias := identity.Alias
-	if expires <= time.Now().Unix() {
-		return nil, errors.New("This verification request expired")
-	}
-	if action == "localsend.compare_verification" || action == "localsend.compare_device" {
-		token, err := l.rememberComparison(p, alias, local, identity.Fingerprint, expires)
+	if action == "localsend.compare_device" {
+		token, err := l.rememberComparison(p, alias, local, identity.Fingerprint)
 		if err != nil {
 			return nil, err
 		}
@@ -375,7 +198,7 @@ func localSendComparisonError(err error) error {
 	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.EHOSTUNREACH),
 		errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTDOWN):
 		return errors.New("This device is listed nearby, but its LocalSend server is unreachable")
-	case errors.Is(err, localsend.ErrVerificationUnsupported):
+	case errors.Is(err, localsend.ErrVerificationFingerprintFormat):
 		return errors.New("The nearby entry does not have a SHA-256 certificate fingerprint")
 	case errors.Is(err, localsend.ErrVerificationResponse), errors.As(err, &responseErr):
 		return errors.New("The nearby device did not return valid LocalSend information")
@@ -387,56 +210,4 @@ func localSendComparisonError(err error) error {
 func (c *Core) localsendTrustChanged(conversationID int64, saved bool) {
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "localsend.verification_changed", "conversation_id": conversationID, "saved": saved})
-}
-
-func (c *Core) localsendComparisonProof(itemID int64, conv *store.Conversation, local, peer string) (int64, error) {
-	unavailable := errors.New("A current authenticated verification request is required")
-	item, err := c.Store.GetItem(c.ctx, itemID)
-	if err != nil {
-		return 0, err
-	}
-	if item == nil || item.Redacted || item.ConversationID != conv.ID || item.AccountID != conv.AccountID {
-		return 0, unavailable
-	}
-	proofID, ok := strings.CutPrefix(item.NativeID, conv.AccountID+"/verification/")
-	var card struct {
-		Type     string `json:"msgtype"`
-		Sender   string `json:"sender_fingerprint"`
-		Receiver string `json:"receiver_fingerprint"`
-		Expires  int64  `json:"expires"`
-	}
-	if !ok || json.Unmarshal(item.Payload, &card) != nil || card.Type != localsendVerificationMsgType {
-		return 0, unavailable
-	}
-	sender, receiver := peer, local
-	if item.FromMe {
-		sender, receiver = local, peer
-	}
-	if card.Sender != sender || card.Receiver != receiver || card.Expires <= time.Now().Unix() {
-		return 0, unavailable
-	}
-	proofs, err := c.localsendVerificationProofs(c.ctx, local)
-	if err != nil {
-		return 0, err
-	}
-	proof, ok := proofs[proofID]
-	if !ok || proof.Sender != sender || proof.Expires != card.Expires ||
-		(proof.Receiver != receiver && (item.FromMe || proof.Receiver != "")) {
-		return 0, unavailable
-	}
-	return proof.Expires, nil
-}
-
-func localsendVerificationID(request localsend.VerificationRequest) string {
-	sum := sha256.Sum256([]byte(request.Receiver + "/" + request.Sender + "/" + request.Nonce))
-	return hex.EncodeToString(sum[:])
-}
-
-func localsendVerificationCard(request localsend.VerificationRequest) localsend.Content {
-	payload, _ := json.Marshal(map[string]any{
-		"msgtype": localsendVerificationMsgType, "body": localsendVerificationLabel,
-		"sender_fingerprint": request.Sender, "receiver_fingerprint": request.Receiver,
-		"expires": request.Expires,
-	})
-	return localsend.Content{Payload: payload, Summary: localsendVerificationLabel}
 }

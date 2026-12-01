@@ -281,16 +281,12 @@ func (c *Core) localsendRunLocked() error {
 		return err
 	}
 	l.inbox = &localsend.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
-	inbox := l.inbox
 	model, kind := localsendDeviceType()
 	opt := localsend.Options{Identity: id, Alias: l.cfg.Alias, DeviceModel: model, DeviceType: kind,
 		ManagedLink: runtime.GOOS == "android", Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: c.log.With().Str("network", localsend.Network).Logger()}
 	opt.RequireCertificate = func(ctx context.Context, peer string) (bool, error) {
 		alias, err := c.Store.LocalSendTrust(ctx, fp, peer)
 		return alias != "", err
-	}
-	opt.VerificationRequest = func(ctx context.Context, request localsend.VerificationRequest) error {
-		return c.localsendReceiveVerification(ctx, inbox, request)
 	}
 	if l.options != nil {
 		l.options(&opt)
@@ -878,19 +874,12 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 	switch method {
 	case "localsend.status":
 		return c.localsendStatus(), ok, nil
-	case "localsend.compare_device", "localsend.compare_verification", "localsend.mark_verified", "localsend.revoke_verification", "localsend.verification_trust":
+	case "localsend.compare_device", "localsend.mark_verified", "localsend.revoke_verification", "localsend.verification_trust":
 		p, err := parse[localsendTrustParams](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		out, err := c.localsendTrustAction(p, method)
-		return out, ok, err
-	case "localsend.verification_status", "localsend.request_verification":
-		p, err := parse[localsendVerificationParams](params)
-		if err != nil {
-			return nil, ok, err
-		}
-		out, err := c.localsendVerification(p, method == "localsend.request_verification")
 		return out, ok, err
 	case "localsend.configure":
 		p, err := parse[struct {
