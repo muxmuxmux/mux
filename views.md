@@ -1877,7 +1877,10 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - A chat shows **Sending**, **Retrying**, **Sent**, **Delivered**, **Failed** or **Unconfirmed**
   as text on its newest outgoing message. Older failed or unconfirmed sends keep their own label
   attached to the attempted text or attachment. **Retry** appears on an eligible definite failure
-  and dispatches from that message. See [Failed chat sends](outbound.md#failed-chat-sends).
+  and dispatches from that message. A synced outgoing message without a receipt shows **Sent**.
+  **Delivered** requires a network receipt. Reader avatars replace the inline **Seen** text.
+  Email shows the sending result. A scheduled bubble keeps its existing time and actions, with
+  the schedule or sending label below its text. See [Failed chat sends](outbound.md#failed-chat-sends).
 - Swiping the message list left slides every bubble over together. The gutter shows each
   message's clock time ("14:05") and the date when it isn't today. The source stays in the
   message's badge and **Info** view.

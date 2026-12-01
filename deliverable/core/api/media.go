@@ -160,6 +160,7 @@ func roomCaps(ctx context.Context, client bridgev2.NetworkAPI, p *bridgev2.Porta
 // mediaParams is one file the user picked or recorded.
 type mediaParams struct {
 	ConversationID int64  `json:"conversation_id"`
+	ProfileID      string `json:"profile_id"`
 	Kind           string `json:"kind"`
 	Path           string `json:"path"`
 	Mime           string `json:"mime"`
@@ -276,7 +277,7 @@ func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
 	}
 	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && kdeconnectConversation(conv) {
 		// A file share, only on the user's Send (kdeconnect.md).
-		return c.sendKDEConnectMedia(conv, p)
+		return c.sendDirectKDEMedia(conv, p)
 	}
 	conv, err := c.chatConversation(p.ConversationID)
 	if err != nil {
@@ -295,11 +296,11 @@ func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
 	f, err := c.features(p.ConversationID)
 	if err != nil {
 		return nil, err
-	} else if f.UnavailableReason != "" {
-		return nil, errors.New(f.UnavailableReason)
 	}
-	if err = checkMedia(f, p, st.Size(), content.FileName != "" && content.Body != content.FileName); err != nil {
-		return nil, err
+	if f.Media != nil || f.UnavailableReason == "" {
+		if err = checkMedia(f, p, st.Size(), content.FileName != "" && content.Body != content.FileName); err != nil {
+			return nil, err
+		}
 	}
 	hash, err := c.copyIntoBlobs(p.Path)
 	if err != nil {
@@ -309,7 +310,7 @@ func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
 	if p.ReplyTo != "" && f.Reply {
 		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(p.ReplyTo))
 	}
-	return c.sendChatEvent(conv, localmx.MessageEvent(id.RoomID(conv.NativeID), content, sticker))
+	return c.sendDirectBridgeEvent(conv, p.ProfileID, localmx.MessageEvent(id.RoomID(conv.NativeID), content, sticker))
 }
 
 // copyIntoBlobs copies the app's file into the blob store; the app keeps (and deletes) its own copy.

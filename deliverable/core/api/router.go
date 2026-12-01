@@ -395,7 +395,18 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if len(p.Mentions) > 0 {
 			return c.sendMentionText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo, p.Mentions)
 		}
-		return c.sendText(p.ConversationID, p.Text, p.ReplyTo)
+		return c.sendDirectText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo)
+
+	case "channel.retry_send":
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			ItemID         int64  `json:"item_id"`
+			ProfileID      string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.retryChatSend(p.ConversationID, p.ItemID, p.ProfileID)
 
 	case "channel.mark_read":
 		p, err := parse[struct {

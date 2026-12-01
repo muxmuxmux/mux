@@ -185,7 +185,7 @@ func (c *Core) sendMentionText(conversationID int64, profileID, text, replyTo st
 	if err != nil {
 		return nil, err
 	}
-	it, err := c.sendChatEvent(room.conv, evt)
+	it, err := c.sendDirectBridgeEvent(room.conv, profileID, evt)
 	if err == nil {
 		c.clearConversationDraft(conversationID)
 	}

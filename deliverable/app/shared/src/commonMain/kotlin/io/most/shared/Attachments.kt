@@ -57,10 +57,12 @@ import kotlinx.serialization.json.put
 // The composer's attachment, emoji and voice buttons and their sheets (views.md "Attachments and
 // emoji"). Screens add them with one call to ComposerMediaButtons.
 
-suspend fun Api.sendMedia(conversationId: Long, kind: String, file: PickedFile, caption: String = "", replyTo: String? = null): Item =
+suspend fun Api.sendMedia(conversationId: Long, kind: String, file: PickedFile, caption: String = "",
+    replyTo: String? = null, profileId: String? = null): Item =
     client.request("channel.send_media", buildJsonObject {
         put("conversation_id", conversationId); put("kind", kind); put("path", file.path); put("mime", file.mime)
         put("name", file.name); put("caption", caption)
+        profileId?.let { put("profile_id", it) }
         if (!replyTo.isNullOrBlank()) put("reply_to", replyTo)
         if (file.width > 0) put("width", file.width)
         if (file.height > 0) put("height", file.height)
@@ -121,6 +123,7 @@ internal suspend fun Api.sendGallerySelection(
     files: List<GalleryAttachment>,
     caption: String,
     replyTo: String?,
+    profileId: String? = null,
 ): GallerySubmission {
     val captionIndex = files.indexOfFirst { it.captions }
     var submitted = 0
@@ -129,8 +132,8 @@ internal suspend fun Api.sendGallerySelection(
         val error = runAction {
             val item = sendMedia(conversationId, attachment.kind, attachment.file,
                 caption = caption.takeIf { index == captionIndex }.orEmpty(),
-                replyTo = replyTo.takeIf { index == 0 })
-            if (item.sendStatus in setOf("failed", "uncertain")) {
+                replyTo = replyTo.takeIf { index == 0 }, profileId = profileId)
+            if (item.chatSendProfileId.isBlank() && item.sendStatus in setOf("failed", "uncertain")) {
                 throw CoreError(item.sendError.ifBlank { "Couldn’t confirm a file submission" })
             }
         }
@@ -187,6 +190,7 @@ fun ComposerMediaButtons(
     startConversation: (suspend () -> Long)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val profileId = LocalProfiles.current?.scopeId
     var sheet by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Pending?>(null) }
     var sending by remember { mutableStateOf(false) }
@@ -315,7 +319,7 @@ fun ComposerMediaButtons(
 
     when (val p = pending) {
         is Pending.File -> FilePreviewDialog(p, media.kinds[p.kind]?.caption == true, sending,
-            onSend = { caption -> send { api.sendMedia(it, p.kind, p.file, caption, replyTo()) } },
+            onSend = { caption -> send { api.sendMedia(it, p.kind, p.file, caption, replyTo(), profileId) } },
             onDismiss = { pending = null })
         is Pending.Gallery -> if (p.conversationId == conversationId) GalleryPreviewDialog(p.files, sending, onSend = { caption ->
             if (!sending && p.conversationId == currentDestination) {
@@ -323,7 +327,7 @@ fun ComposerMediaButtons(
                 val reply = replyTo()
                 scope.launch {
                     try {
-                        val result = api.sendGallerySelection(p.conversationId, p.files, caption, reply)
+                        val result = api.sendGallerySelection(p.conversationId, p.files, caption, reply, profileId)
                         if (pending === p) pending = null
                         if (result.submitted > 0 && p.conversationId == currentDestination) onSent()
                         onError(result.error)
@@ -349,7 +353,7 @@ fun ComposerMediaButtons(
             pending = Pending.File(PickSource.Event, PickedFile(path, "text/calendar", name), "file")
         }, onError = { onError(it) }, onDismiss = { pending = null })
         Pending.Recording -> RecordingDialog(recorder, media.kinds["voice"]?.maxDurationS ?: 0, sending,
-            onSend = { file -> if (file == null) { pending = null; onError("The recording was too short") } else send { api.sendMedia(it, "voice", file, replyTo = replyTo()) } },
+            onSend = { file -> if (file == null) { pending = null; onError("The recording was too short") } else send { api.sendMedia(it, "voice", file, replyTo = replyTo(), profileId = profileId) } },
             onCancel = { recorder.cancel(); pending = null })
         Pending.Emoji -> EmojiPickerDialog(api = api, allowed = emptyList(), onPick = { onInsertText(it) }, onDismiss = { pending = null },
             stickers = if (!canSend) null else StickerSource(api, media,
@@ -357,7 +361,7 @@ fun ComposerMediaButtons(
                 onSendGif = { g ->
                     send { conv ->
                         val path = services.download(g.mp4Url, "giphy-${g.id}.mp4") ?: throw IllegalStateException("The GIF did not download")
-                        api.sendMedia(conv, "gif", PickedFile(path, "video/mp4", "giphy-${g.id}.mp4", g.width, g.height), replyTo = replyTo())
+                        api.sendMedia(conv, "gif", PickedFile(path, "video/mp4", "giphy-${g.id}.mp4", g.width, g.height), replyTo = replyTo(), profileId = profileId)
                     }
                 }))
         null -> {}

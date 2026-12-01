@@ -771,7 +771,7 @@ fun PersonScreen(
                                         emailReply == null && pendingSends.editing == null && multiAttachment == null &&
                                         selected != null && captured != null && selected.id == captured.id &&
                                         selected.accountId == captured.accountId && selected.network == captured.network
-                                }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text) },
+                                }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text, profileId = profileId) },
                                 accepted = { error = null; refresh.trySend(Unit); toNewest() }, onError = { error = it })
                             timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = shownChannels
                                 .filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map { it.id })

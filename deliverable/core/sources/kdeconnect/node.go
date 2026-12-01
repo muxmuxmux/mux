@@ -649,6 +649,10 @@ func (n *Node) pinned(id string) []byte {
 // tlsConfig checks the peer's certificate: it must name the device ID, and must be the pinned one
 // for a paired device. Each side asks for the other's certificate.
 func (n *Node) tlsConfig(deviceID string, server bool) *tls.Config {
+	return n.tlsConfigFor(deviceID, "", server)
+}
+
+func (n *Node) tlsConfigFor(deviceID, fingerprint string, server bool) *tls.Config {
 	cfg := &tls.Config{
 		Certificates:       []tls.Certificate{*n.cert},
 		MinVersion:         tls.VersionTLS12,
@@ -664,7 +668,8 @@ func (n *Node) tlsConfig(deviceID string, server bool) *tls.Config {
 			if c.Subject.CommonName != deviceID {
 				return errors.New("kdeconnect: the certificate does not name the device")
 			}
-			if pin := n.pinned(deviceID); pin != nil && !bytes.Equal(pin, raw[0]) {
+			if pin := n.pinned(deviceID); (pin != nil && !bytes.Equal(pin, raw[0])) ||
+				(fingerprint != "" && CertFingerprint(raw[0]) != fingerprint) {
 				n.log.Warn().Str("device", deviceID).Msg("KDE Connect: a paired device presented another certificate")
 				return errors.New("kdeconnect: the certificate changed")
 			}
@@ -1166,11 +1171,15 @@ func (n *Node) Unpair(id string) error {
 // ---- sending ----
 
 func (n *Node) pairedLink(id, typ string) (*link, Device, error) {
+	return n.pairedLinkFor(id, typ, "")
+}
+
+func (n *Node) pairedLinkFor(id, typ, fingerprint string) (*link, Device, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	d := n.devices[id]
-	if d == nil || !d.trusted {
-		return nil, Device{}, errors.New("the device is not paired")
+	if d == nil || !d.trusted || (fingerprint != "" && CertFingerprint(d.cert) != fingerprint) {
+		return nil, Device{}, errors.New("the original device is not paired")
 	}
 	if d.link == nil {
 		return nil, n.snapshotLocked(d), ErrNotConnected
@@ -1192,22 +1201,35 @@ func (n *Node) Ping(id, message string) error {
 
 // SendText shares text; the computer copies it to its clipboard and shows it.
 func (n *Node) SendText(id, text string) error {
-	l, _, err := n.pairedLink(id, TypeShare)
+	return n.SendTextTo(id, "", text)
+}
+
+// ErrShareNotSent identifies a share rejected before any payload or notification was written.
+var ErrShareNotSent = errors.New("share not sent")
+
+// SendTextTo shares only with the original paired certificate when fingerprint is set.
+func (n *Node) SendTextTo(id, fingerprint, text string) error {
+	l, _, err := n.pairedLinkFor(id, TypeShare, fingerprint)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrShareNotSent, err)
 	}
 	return l.send(NewPacket(TypeShare, ShareBody{Text: text}))
 }
 
 // SendFile shares one file of size bytes read from r. It returns once the device has read it all.
 func (n *Node) SendFile(id, name string, size int64, modified time.Time, r io.Reader) error {
-	l, _, err := n.pairedLink(id, TypeShare)
+	return n.SendFileTo(id, "", name, size, modified, r)
+}
+
+// SendFileTo shares only with the original paired certificate when fingerprint is set.
+func (n *Node) SendFileTo(id, fingerprint, name string, size int64, modified time.Time, r io.Reader) error {
+	l, _, err := n.pairedLinkFor(id, TypeShare, fingerprint)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrShareNotSent, err)
 	}
 	ln, err := n.listenPayload()
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrShareNotSent, err)
 	}
 	defer ln.Close()
 	ms := modified.UnixMilli()
@@ -1226,7 +1248,7 @@ func (n *Node) SendFile(id, name string, size int64, modified time.Time, r io.Re
 	}
 	defer conn.Close()
 	keepAlive(conn)
-	tc := tls.Server(conn, n.tlsConfig(id, true))
+	tc := tls.Server(conn, n.tlsConfigFor(id, fingerprint, true))
 	_ = tc.SetDeadline(time.Now().Add(handshakeTimeout))
 	if err = tc.Handshake(); err != nil {
 		return err

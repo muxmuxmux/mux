@@ -308,6 +308,11 @@ func New(cfg Config) (*Core, error) {
 		c.closeLog()
 		return nil, fmt.Errorf("upgrade store: %w", err)
 	}
+	if err = c.Store.RecoverInterruptedChatSends(c.ctx); err != nil {
+		_ = c.db.Close()
+		c.closeLog()
+		return nil, fmt.Errorf("recover chat sends: %w", err)
+	}
 	if c.readDB, err = openReadPool(filepath.Join(cfg.DataDir, "most.db")); err != nil {
 		_ = c.db.Close()
 		c.closeLog()

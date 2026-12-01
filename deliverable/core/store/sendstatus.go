@@ -74,7 +74,10 @@ func (s *Store) writeSendStatus(ctx context.Context, nativeID, status, errMsg st
 		AND NOT (?1 <> 'failed' AND `+statusRank("send_status")+` > `+statusRank("?1")+`)
 		AND NOT (?1 = 'uncertain' AND send_status = 'failed')
 		AND NOT (?1 = 'failed' AND send_status IN ('sent', 'delivered', 'read') AND
-			(?4 OR relation_type = 'redaction' OR EXISTS (SELECT 1 FROM most_blast_attempt WHERE item_native_id = most_item.native_id)))
+			(?4 OR relation_type = 'redaction' OR EXISTS (SELECT 1 FROM most_blast_attempt WHERE item_native_id = most_item.native_id)
+				OR EXISTS (SELECT 1 FROM most_chat_send WHERE item_id = most_item.id)))
+		AND NOT (?1 IN ('pending', 'retrying') AND send_status IN ('failed', 'uncertain')
+			AND EXISTS (SELECT 1 FROM most_chat_send WHERE item_id = most_item.id))
 		RETURNING conversation_id, relation_type, event_type, relates_to`, status, errMsg, nativeID, retry).
 		Scan(&rel.ConversationID, &rel.RelationType, &rel.EventType, &rel.RelatesTo)
 	if errors.Is(err, sql.ErrNoRows) {

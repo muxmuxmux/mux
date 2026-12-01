@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 50
+const schemaVersion = 51
 
 const providerFactRevisionVersion = 47
 
@@ -1086,6 +1086,16 @@ CREATE INDEX IF NOT EXISTS most_group_read_position_identity_idx ON most_group_r
 	currentArchiveSchema,
 	// v50: reviewed Graph evidence scoped to its verified archive.
 	currentArchiveGraphSchema,
+	// v51: local retry authorization for definitely failed chat sends.
+	`
+CREATE TABLE most_chat_send (
+	item_id      INTEGER PRIMARY KEY REFERENCES most_item(id) ON DELETE CASCADE,
+	profile_id   TEXT NOT NULL,
+	route_native TEXT NOT NULL,
+	target_key   TEXT NOT NULL,
+	network      TEXT NOT NULL
+);
+`,
 }
 
 // curatedSchema holds user-curated state (views.md "Drafts", "Archive", "Reminders and snooze",
