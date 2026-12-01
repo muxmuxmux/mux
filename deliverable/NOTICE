@@ -108,9 +108,10 @@ is not affiliated with, sponsored or endorsed by any of them. The marks are used
 network a message or chat is on.
 
 In the one-colour icons, brands whose owners had their marks removed from Simple Icons (LinkedIn,
-Slack), and networks that have no mark there (Bitchat, KDE Connect, IRC, Bonjour chat), are shown with most's own
-neutral glyphs. KDE Connect's is a monitor beside a phone, not KDE's logo; "KDE" and "KDE Connect"
-are trademarks of KDE e.V., used only to name the protocol most speaks.
+Slack), and some networks with no mark there (Bitchat, IRC, Bonjour chat), use most's own glyphs.
+KDE Connect uses the official KDE K gear, from the KDE press kit (https://kde.org/stuff/clipart/).
+The LGPL artwork source is retained as brand/kde-k-gear.svg. KDE and the KDE logo are trademarks
+of KDE e.V. and identify the supported KDE software and protocol.
 Outlook is shown with most's own glyph in both the one-colour and the colour icons; Microsoft's
 Outlook logo is not included. Outlook and Microsoft are trademarks of Microsoft Corporation, which
 does not affiliate with, sponsor or endorse most.

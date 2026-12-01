@@ -171,11 +171,15 @@ func (c *Core) kdeconnectStart() error {
 	}
 	cfg := k.cfg
 	accountID := kdeconnect.AccountID(id.DeviceID)
-	k.inbox = &kdeconnect.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
+	in := &kdeconnect.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
+	k.inbox = in
 	k.mu.Unlock()
 	acc := &store.Account{ID: accountID, Kind: "chat", Network: kdeconnect.Network, LoginID: id.DeviceID,
 		RemoteName: cfg.Name, State: sources.StateConnected}
 	if err = c.Store.UpsertAccount(c.ctx, acc); err != nil {
+		return err
+	}
+	if err = in.ExpirePendingPairRequests(c.ctx); err != nil {
 		return err
 	}
 	node, err := kdeconnect.NewNode(kdeconnect.Options{Identity: id, Name: cfg.Name, DeviceType: "phone",
@@ -472,6 +476,11 @@ func (c *Core) kdeconnectFeatures(conv *store.Conversation, f *Features) {
 		f.UnavailableReason = "KDE Connect is off"
 		return
 	}
+	id, ok := in.DeviceOfConversation(conv.NativeID)
+	if d, found := node.Device(id); !ok || !found || !d.Paired {
+		f.UnavailableReason = "Pair with this device before sending"
+		return
+	}
 	any := &MediaKind{MimeTypes: map[string]int{}}
 	f.Media = &MediaFeatures{Kinds: map[string]*MediaKind{"image": any, "video": any, "file": any, "audio": any}}
 }
@@ -515,7 +524,9 @@ func (c *Core) handleKDEConnect(method string, params json.RawMessage) (result a
 			node.Announce()
 		}
 		return c.kdeconnectStatus(), ok, nil
-	case "kdeconnect.pair", "kdeconnect.accept", "kdeconnect.reject", "kdeconnect.unpair", "kdeconnect.ping":
+	case "kdeconnect.pair.respond":
+		return c.kdeconnectRespond(params)
+	case "kdeconnect.pair", "kdeconnect.reject", "kdeconnect.unpair", "kdeconnect.ping":
 		id, node, err := device()
 		if err != nil {
 			return nil, ok, err
@@ -523,8 +534,6 @@ func (c *Core) handleKDEConnect(method string, params json.RawMessage) (result a
 		switch method {
 		case "kdeconnect.pair":
 			err = node.RequestPair(id)
-		case "kdeconnect.accept":
-			err = node.AcceptPair(id)
 		case "kdeconnect.reject":
 			err = node.RejectPair(id)
 		case "kdeconnect.unpair":
@@ -541,6 +550,60 @@ func (c *Core) handleKDEConnect(method string, params json.RawMessage) (result a
 		return c.kdeconnectStatus(), ok, nil
 	}
 	return nil, false, nil
+}
+
+func (c *Core) kdeconnectRespond(params json.RawMessage) (any, bool, error) {
+	p, err := parse[struct {
+		ItemID         int64  `json:"item_id"`
+		ConversationID int64  `json:"conversation_id"`
+		ProfileID      string `json:"profile_id"`
+		RequestID      string `json:"request_id"`
+		Answer         string `json:"answer"`
+	}](params)
+	if err != nil {
+		return nil, true, err
+	}
+	if p.Answer != "accept" && p.Answer != "decline" {
+		return nil, true, errors.New("choose Accept or Decline")
+	}
+	node, in := c.kdeconnectNode()
+	if node == nil || in == nil {
+		return nil, true, errors.New("KDE Connect is off")
+	}
+	item, err := c.reads.GetItem(c.ctx, p.ItemID)
+	if err != nil {
+		return nil, true, err
+	}
+	conv, err := c.reads.GetConversation(c.ctx, p.ConversationID)
+	if err != nil {
+		return nil, true, err
+	}
+	request, ok := in.RequestForItem(item, conv, p.RequestID)
+	if !ok {
+		return nil, true, errors.New("the pairing request is unavailable in this conversation")
+	}
+	accounts, all, err := c.reads.ProfileAccounts(c.ctx, p.ProfileID)
+	if err != nil {
+		return nil, true, err
+	}
+	membership, err := c.reads.LoadMembership(c.ctx)
+	if err != nil {
+		return nil, true, err
+	}
+	if (!all && !accounts[in.AccountID]) || !membership.In(conv, p.ProfileID) {
+		return nil, true, errors.New("the pairing request is unavailable in this profile")
+	}
+	if err := node.RespondPair(request.DeviceID, request.RequestID, p.Answer == "accept"); err != nil {
+		return nil, true, err
+	}
+	state := "declined"
+	if p.Answer == "accept" {
+		state = "accepted"
+	}
+	if err := in.FinishPairRequest(c.ctx, p.RequestID, state); err != nil {
+		return nil, true, err
+	}
+	return state, true, nil
 }
 
 // kdeconnectEvents writes what paired devices send into the store. It runs on the node's
@@ -586,8 +649,11 @@ func (e *kdeconnectEvents) DevicesChanged() {
 
 func (e *kdeconnectEvents) PairRequested(d kdeconnect.Device) {
 	c := e.core()
-	c.log.Info().Str("device", d.ID).Msg("KDE Connect: a device asks to pair")
-	c.publish(map[string]any{"type": "kdeconnect.pair_request", "device": d})
+	if in := e.inbox(); in != nil {
+		if err := in.PairRequest(c.ctx, d, c.now()); err != nil {
+			c.log.Warn().Err(err).Msg("KDE Connect: could not store pairing request")
+		}
+	}
 }
 
 func (e *kdeconnectEvents) Paired(t kdeconnect.TrustedDevice) {
@@ -609,8 +675,10 @@ func (e *kdeconnectEvents) Paired(t kdeconnect.TrustedDevice) {
 	}
 	if in != nil {
 		d := kdeconnect.Device{ID: t.ID, Name: t.Name, Type: t.Type, Paired: true, Fingerprint: kdeconnect.CertFingerprint(t.Cert)}
-		if _, err = in.Conversation(c.ctx, d); err != nil {
+		if conv, err := in.Conversation(c.ctx, d); err != nil {
 			c.log.Warn().Err(err).Msg("KDE Connect: could not create a device's conversation")
+		} else {
+			in.Sink.ConversationChanged(c.ctx, conv)
 		}
 		c.markPeopleDirty()
 	}
@@ -635,6 +703,11 @@ func (e *kdeconnectEvents) Unpaired(d kdeconnect.Device) {
 }
 
 func (e *kdeconnectEvents) PairFailed(d kdeconnect.Device, reason string) {
+	if in := e.inbox(); in != nil && d.RequestID != "" {
+		if err := in.FinishPairRequest(e.core().ctx, d.RequestID, "expired"); err != nil {
+			e.core().log.Warn().Err(err).Msg("KDE Connect: could not expire pairing request")
+		}
+	}
 	e.core().publish(map[string]any{"type": "kdeconnect.pair_failed", "device": d, "reason": reason})
 }
 

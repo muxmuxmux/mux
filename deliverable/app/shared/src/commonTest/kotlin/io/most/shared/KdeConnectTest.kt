@@ -6,7 +6,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /** KDE Connect in the app (kdeconnect.md): branding, the state the core pushes, devices and pairing. */
 class KdeConnectTest {
@@ -16,6 +15,7 @@ class KdeConnectTest {
     fun branding() {
         assertEquals("KDE Connect", networkLabel("kdeconnect"))
         assertEquals(Glyphs.KdeConnect, networkGlyph("kdeconnect"))
+        assertEquals(48f, Glyphs.KdeConnect.viewportWidth)
         assertNotNull(networkColours("kdeconnect"))
     }
 
@@ -40,9 +40,8 @@ class KdeConnectTest {
         assertEquals(listOf("pair"), kdeDeviceActions(nearby))
 
         val asking = nearby.copy(state = "requested_by_peer", verification_key = "1A2B3C4D")
-        assertEquals("Wants to pair", kdeDeviceLabel(asking))
-        assertEquals(listOf("accept", "reject"), kdeDeviceActions(asking))
-        assertEquals(listOf("Pair", "Reject"), kdeDeviceActions(asking).map(::kdeActionLabel))
+        assertEquals("Pairing request in the conversation", kdeDeviceLabel(asking))
+        assertEquals(emptyList(), kdeDeviceActions(asking))
 
         val waiting = nearby.copy(state = "requested", verification_key = "1A2B3C4D")
         assertEquals("Waiting for Laptop…", kdeDeviceLabel(waiting))
@@ -58,16 +57,17 @@ class KdeConnectTest {
     }
 
     @Test
-    fun pairPrompt() {
-        val asking = laptop.copy(reachable = true, state = "requested_by_peer", verification_key = "1A2B3C4D")
-        val (title, text) = kdePairPrompt(asking)
-        assertEquals("Pair with Laptop?", title)
-        assertTrue("1A2B3C4D" in text)
-
-        val st = KdeConnectStatus(devices = listOf(laptop.copy(paired = true, state = "paired"), asking))
-        assertEquals(asking, pendingPairRequest(st, emptySet()))
-        assertNull(pendingPairRequest(st, setOf(asking.id)), "a dismissed request stays closed")
-        assertNull(pendingPairRequest(st.copy(devices = listOf(asking.copy(verification_key = ""))), emptySet()))
-        assertNull(pendingPairRequest(null, emptySet()))
+    fun onlyTheLiveRequestInItsOwnDeviceChatCanBeAnswered() {
+        val account = "kdeconnect:fixture"
+        val request = KdePairRequest("first", laptop.id, "Laptop", "1A2B3C4D", 100, "pending")
+        val asking = laptop.copy(reachable = true, state = "requested_by_peer", request_id = "first")
+        val st = KdeConnectStatus(account_id = account, running = true, devices = listOf(asking))
+        assertEquals("pending", kdePairMessageState(request, account, st, 99))
+        assertEquals("expired", kdePairMessageState(request, account, st, 100))
+        assertEquals("expired", kdePairMessageState(request, account, st.copy(devices = listOf(asking.copy(request_id = "second"))), 99))
+        assertEquals("expired", kdePairMessageState(request, account, st.copy(running = false), 99))
+        assertEquals("expired", kdePairMessageState(request, "kdeconnect:other", st, 99))
+        assertEquals("accepted", kdePairMessageState(request.copy(state = "accepted"), account, st, 200))
+        assertEquals("declined", kdePairMessageState(request.copy(state = "declined"), account, null, 200))
     }
 }

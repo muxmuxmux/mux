@@ -122,9 +122,12 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #   simple-icons  16.38.1  https://github.com/simple-icons/simple-icons  (npm simple-icons@16.38.1)
 #   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line matrix xmpp localsend googlechat
 #   not in this release, own glyph kept in the one-colour icons: linkedin and slack (removed at their
-#   owners' request), bitchat, kdeconnect, bonjour (most's own local-network chat glyph, not Apple's
+#   owners' request), bitchat, bonjour (most's own local-network chat glyph, not Apple's
 #   logo); outlook (no Microsoft marks in Simple Icons) keeps its own glyph in the
 #   colour icons too, and Microsoft's logo is not bundled
+# KDE Connect uses the standalone official KDE press-kit gear in brand/kde-k-gear.svg (LGPL artwork).
+#   https://kde.org/stuff/clipart/logo/kde-logo-blue-transparent-source.svg
+#   SHA-256 0277740a5aee636eeb719c57d743bb8249fc863115f9b52d11cfee4331345ced
 # Outlook (email.md "Outlook") adds no dependency: XOAUTH2 and the OAuth 2.0 PKCE flow are written in
 #   core/sources/gmail/auth.go and core/sources/outlook on go-imap, go-smtp and net/http.
 # Official multi-colour marks (NOTICE) for the colour network icons, turned into OfficialMarks.kt by

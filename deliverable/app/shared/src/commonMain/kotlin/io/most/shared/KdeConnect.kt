@@ -53,6 +53,7 @@ data class KdeDevice(
     val paired: Boolean = false,
     val state: String = "none",
     val verification_key: String = "",
+    val request_id: String = "",
     val address: String = "",
 )
 
@@ -87,7 +88,7 @@ suspend fun Api.kdeconnectConfigure(
 
 suspend fun Api.kdeconnectForget(): KdeConnectStatus = client.request("kdeconnect.forget")
 
-/** One device action: pair, accept, reject, unpair or ping. */
+/** One device action: pair, cancel, unpair or ping. */
 suspend fun Api.kdeconnectDevice(action: String, deviceId: String): KdeConnectStatus =
     client.request("kdeconnect.$action", buildJsonObject { put("device_id", deviceId) })
 
@@ -100,7 +101,7 @@ fun kdeconnectStateOf(evt: JsonObject): KdeConnectStatus? {
 
 /** A device's line under its name (kdeconnect.md "What the user sees"). */
 fun kdeDeviceLabel(d: KdeDevice): String = when {
-    d.state == "requested_by_peer" -> "Wants to pair"
+    d.state == "requested_by_peer" -> "Pairing request in the conversation"
     d.state == "requested" -> "Waiting for ${d.name}…"
     d.paired && d.reachable -> "Connected"
     d.paired -> "Not connected"
@@ -109,7 +110,7 @@ fun kdeDeviceLabel(d: KdeDevice): String = when {
 
 /** The buttons a device's row offers, in order. */
 fun kdeDeviceActions(d: KdeDevice): List<String> = when {
-    d.state == "requested_by_peer" -> listOf("accept", "reject")
+    d.state == "requested_by_peer" -> emptyList()
     d.state == "requested" -> listOf("cancel")
     d.paired && d.reachable -> listOf("ping", "unpair")
     d.paired -> listOf("unpair")
@@ -119,24 +120,12 @@ fun kdeDeviceActions(d: KdeDevice): List<String> = when {
 
 /** A device action's button label. */
 fun kdeActionLabel(action: String): String = when (action) {
-    "accept" -> "Pair"
-    "reject" -> "Reject"
     "cancel" -> "Cancel"
     "ping" -> "Ping"
     "unpair" -> "Unpair"
     "pair" -> "Pair"
     else -> action
 }
-
-/** The pair dialog's title and text, with the verification key both screens show. */
-fun kdePairPrompt(d: KdeDevice): Pair<String, String> =
-    "Pair with ${d.name}?" to
-        "Check that ${d.name} shows the same key: ${d.verification_key}. Once paired, it can send files, links, " +
-        "text and its notifications to this phone, and mux can send it yours."
-
-/** The first device waiting for the user to answer its pair request, skipping the ones dismissed. */
-fun pendingPairRequest(st: KdeConnectStatus?, dismissed: Set<String>): KdeDevice? =
-    st?.devices?.firstOrNull { it.state == "requested_by_peer" && it.verification_key.isNotBlank() && it.id !in dismissed }
 
 /** What is shared and who sees what, said before KDE Connect is turned on (kdeconnect.md "Privacy"). */
 @Composable
@@ -222,7 +211,7 @@ private fun KdeDeviceRow(d: KdeDevice, busy: Boolean, onAction: (String) -> Unit
         Column(Modifier.weight(1f)) {
             Text(d.name, fontWeight = FontWeight.Medium)
             Text(kdeDeviceLabel(d), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (d.verification_key.isNotBlank()) Text("Key ${d.verification_key}", style = MaterialTheme.typography.bodySmall,
+            if (d.state == "requested" && d.verification_key.isNotBlank()) Text("Key ${d.verification_key}", style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace)
         }
         for (a in kdeDeviceActions(d)) TextButton(enabled = !busy, onClick = { onAction(a) }) { Text(kdeActionLabel(a)) }
@@ -336,46 +325,5 @@ fun KdeConnectSettingsSection(api: Api) {
             "Turning it on again creates a new device. Conversations stay until you remove the account.") },
         confirmButton = { TextButton(onClick = { confirmForget = false; run { api.kdeconnectForget() } }) { Text("Forget") } },
         dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
-    )
-}
-
-/**
- * The "Pair with <device>?" dialog, wherever the user is (kdeconnect.md "Pairing"). It follows the
- * core's state, so a request that lapses or is answered elsewhere closes it.
- */
-@Composable
-fun KdeConnectPairHost(api: Api) {
-    var st by remember { mutableStateOf<KdeConnectStatus?>(null) }
-    var dismissed by remember { mutableStateOf(setOf<String>()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(api) {
-        st = runCatching { api.kdeconnectStatus() }.getOrNull()
-        api.client.events.collect { evt -> kdeconnectStateOf(evt)?.let { st = it } }
-    }
-    val d = pendingPairRequest(st, dismissed) ?: return
-    val (title, text) = kdePairPrompt(d)
-    fun answer(action: String) {
-        dismissed = dismissed + d.id
-        scope.launch {
-            try {
-                st = api.kdeconnectDevice(action, d.id); error = null
-            } catch (e: Exception) {
-                e.rethrowCancellation(); error = e.message
-            }
-        }
-    }
-    AlertDialog(
-        onDismissRequest = { answer("reject") },
-        title = { Text(title) },
-        text = {
-            Column {
-                Text(d.verification_key, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Monospace)
-                Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = { TextButton(onClick = { answer("accept") }) { Text("Pair") } },
-        dismissButton = { TextButton(onClick = { answer("reject") }) { Text("Reject") } },
     )
 }

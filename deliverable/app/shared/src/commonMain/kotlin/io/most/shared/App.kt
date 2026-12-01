@@ -153,7 +153,6 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     MediaViewerHost(api) // the full-screen media viewer (views.md "Media viewer")
     DocumentViewerHost() // the PDF and text viewers
     AlbumGridHost(api) // the album grid (views.md "Albums")
-    KdeConnectPairHost(api) // "Pair with <device>?" (kdeconnect.md "Pairing")
     // Nothing here reads the stack while composing, so a push or pop does not recompose the app.
     val stack = rememberBackStack(*listOfNotNull(Screen.Hub, startScreen?.takeIf { it != Screen.Hub }).toTypedArray())
     fun push(s: Screen) { stack.push(s) }

@@ -147,6 +147,15 @@
     },
     {
       "group": "data",
+      "name": "KDE K gear",
+      "version": "official press kit",
+      "license": "LGPL",
+      "url": "https://kde.org/stuff/clipart/",
+      "note": "The standalone KDE gear identifies KDE Connect. KDE and the KDE logo are trademarks of KDE e.V. The original vector artwork is retained in brand/kde-k-gear.svg.",
+      "texts": ["licenses/texts/KDE-mark.txt"]
+    },
+    {
+      "group": "data",
       "name": "Bonjour network mark",
       "standard_only": true,
       "version": "supplied",
