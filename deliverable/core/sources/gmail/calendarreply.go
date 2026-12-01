@@ -2,13 +2,11 @@ package gmail
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/emersion/go-message/mail"
-	"github.com/emersion/go-smtp"
 
 	"most/core/calendarinvite"
 )
@@ -26,10 +24,8 @@ func (a *Account) SubmitCalendarReply(event calendarinvite.Event, choice, id str
 	if err != nil {
 		return "failed", err
 	}
-	if err = a.sendSMTP(out, true); err != nil {
-		var rejection *smtp.SMTPError
-		var before *beforeSMTPMessage
-		if errors.As(err, &rejection) || errors.As(err, &before) {
+	if err = a.sendSMTP(out); err != nil {
+		if smtpDefinitelyFailed(err) {
 			return "failed", err
 		}
 		return "uncertain", err
@@ -96,7 +92,3 @@ func CalendarReplyMessage(from string, event calendarinvite.Event, choice, id st
 	out.Raw = buf.Bytes()
 	return out, nil
 }
-
-type beforeSMTPMessage struct{ error }
-
-func (e *beforeSMTPMessage) Unwrap() error { return e.error }

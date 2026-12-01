@@ -515,6 +515,13 @@ func (a *Account) applyFlags(ctx context.Context, ms []*meta, validity uint32, t
 		if err != nil {
 			continue
 		}
+		confirmed, err := a.confirmSentCopy(ctx, it, p, m)
+		if err != nil {
+			return err
+		}
+		if confirmed {
+			touched[it.ConversationID] = true
+		}
 		seen := local.seen(it, validity, m.uid, hasFlag(m.flags, imap.SeenFlag))
 		starred := hasFlag(m.flags, imap.FlaggedFlag)
 		if p.Seen == seen && p.Starred == starred && equalStrings(p.Labels, m.labels) && p.UID == m.uid && p.UIDValidity == validity {
@@ -705,15 +712,34 @@ func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, t
 				return err
 			}
 		}
-		if it.SendStatus == "pending" || it.SendStatus == "failed" {
-			// The server has the message we sent: it went out.
-			if _, err = st.SetItemSendStatus(ctx, it.NativeID, "sent", ""); err == nil && a.opts.Sink != nil {
-				a.opts.Sink.ItemChanged(ctx, it.ConversationID, it.NativeID)
-			}
+		if _, err := a.confirmSentCopy(ctx, it, p, m); err != nil {
+			return err
 		}
 		touched[it.ConversationID] = true
 	}
 	return nil
+}
+
+// confirmSentCopy uses only provider Sent evidence for the exact local outgoing item.
+func (a *Account) confirmSentCopy(ctx context.Context, it *store.Item, p *Payload, m *meta) (bool, error) {
+	if !it.FromMe || it.Kind != "email" || it.AccountID != a.opts.AccountID || p.MessageID == "" ||
+		m.messageID != p.MessageID || hasFlag(m.flags, imap.DraftFlag) || hasFlag(m.labels, `\Draft`) ||
+		!(m.sentCopy || a.opts.Provider.GmailExtensions && hasFlag(m.labels, `\Sent`)) {
+		return false, nil
+	}
+	switch it.SendStatus {
+	case "pending", "failed", "uncertain":
+	default:
+		return false, nil
+	}
+	convID, err := a.opts.Store.SetItemSendStatus(ctx, it.NativeID, "sent", "")
+	if err != nil {
+		return false, err
+	}
+	if convID != 0 && a.opts.Sink != nil {
+		a.opts.Sink.ItemChanged(ctx, convID, it.NativeID)
+	}
+	return convID != 0, nil
 }
 
 func (a *Account) moveToThread(ctx context.Context, it *store.Item, thrid string, touched map[int64]bool) error {

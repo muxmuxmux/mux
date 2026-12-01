@@ -3,7 +3,6 @@ package gmail
 import (
 	"crypto/tls"
 	"net"
-	"strings"
 	"testing"
 
 	"github.com/emersion/go-smtp"
@@ -43,7 +42,7 @@ func TestGenericMailSMTPVerifiedTLS(t *testing.T) {
 				t.Fatal("SMTP authentication submitted a message")
 			}
 			recipient := "alice@example.com"
-			if err := client.SendMail(me, []string{recipient}, strings.NewReader("Subject: Test\r\n\r\nFixture")); err != nil {
+			if err := submitSMTP(client, me, []string{recipient}, []byte("Subject: Test\r\n\r\nFixture\r\n")); err != nil {
 				t.Fatal(err)
 			}
 			if got := lastSMTP(fake, 1); got.from != me || len(got.to) != 1 || got.to[0] != recipient {

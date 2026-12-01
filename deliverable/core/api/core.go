@@ -531,6 +531,13 @@ func (c *Core) startAll() {
 	} else if n > 0 {
 		c.log.Info().Int("items", n).Msg("Refreshed WhatsApp placeholders")
 	}
+	if changed, err := c.Store.RecoverInterruptedEmailSends(c.ctx, c.startedAt.UnixMilli()); err != nil {
+		c.log.Err(err).Msg("Could not recover interrupted email sends")
+	} else {
+		for _, item := range changed {
+			c.publish(map[string]any{"type": "item.changed", "conversation_id": item.ConversationID, "native_id": item.NativeID})
+		}
+	}
 	for _, id := range ids {
 		if c.ctx.Err() != nil {
 			return

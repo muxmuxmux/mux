@@ -73,6 +73,7 @@ func (s *Store) writeSendStatus(ctx context.Context, nativeID, status, errMsg st
 	err = tx.QueryRowContext(ctx, `UPDATE most_item SET send_status = ?1, send_error = ?2 WHERE native_id = ?3
 		AND NOT (?1 <> 'failed' AND `+statusRank("send_status")+` > `+statusRank("?1")+`)
 		AND NOT (?1 = 'uncertain' AND send_status = 'failed')
+		AND NOT (?1 = 'failed' AND kind = 'email' AND send_status IN ('sent', 'delivered', 'read'))
 		AND NOT (?1 = 'failed' AND send_status IN ('sent', 'delivered', 'read') AND
 			(?4 OR relation_type = 'redaction' OR EXISTS (SELECT 1 FROM most_blast_attempt WHERE item_native_id = most_item.native_id)))
 		RETURNING conversation_id, relation_type, event_type, relates_to`, status, errMsg, nativeID, retry).
