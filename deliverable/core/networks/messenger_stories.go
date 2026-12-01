@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	meta "go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/graphql"
+	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 	"maunium.net/go/mautrix/bridgev2"
 )
 
@@ -50,31 +53,31 @@ type MessengerStoryBucket struct {
 
 var (
 	ErrMessengerStorySession   = errors.New("session unavailable")
+	ErrMessengerStoryChallenge = errors.New("session challenged")
 	ErrMessengerStoryRateLimit = errors.New("rate limited")
 	ErrMessengerStoryResponse  = errors.New("response unavailable")
 )
 
 type messengerStoryTrayData struct {
-	Me struct {
+	Me *struct {
 		Buckets *messengerStoryConnection[MessengerStoryBucket] `json:"unified_stories_buckets"`
 	} `json:"me"`
 }
 
+const messengerTrayBucketLimit = 9
+
 func MessengerStoryTray(ctx context.Context, login *bridgev2.UserLogin) ([]MessengerStoryBucket, int, error) {
 	vars := map[string]any{
-		"bucketsCount": 25, "extendedViewerInitialBucketID": nil, "includeInitialBucket": false,
-		"isFbNotesIncluded": true, "pinnedIDs": []string{}, "scale": 1, "storiesTrayType": "ALL",
+		"bucketsCount": messengerTrayBucketLimit, "extendedViewerInitialBucketID": "", "includeInitialBucket": false,
+		"isFbNotesIncluded": true, "pinnedIDs": []string{}, "scale": 2.0, "storiesTrayType": "TOP_OF_FEED_TRAY",
 	}
 	var data messengerStoryTrayData
 	code, err := messengerStoryRead(ctx, login, graphql.StoryTrayQuery, vars, &data)
 	if err != nil {
 		return nil, code, err
 	}
-	if data.Me.Buckets == nil || data.Me.Buckets.Edges == nil {
-		return nil, code, ErrMessengerStoryResponse
-	}
-	buckets := make([]MessengerStoryBucket, 0, min(25, len(data.Me.Buckets.Edges)))
-	for _, edge := range data.Me.Buckets.Edges[:min(25, len(data.Me.Buckets.Edges))] {
+	buckets := make([]MessengerStoryBucket, 0, min(messengerTrayBucketLimit, len(data.Me.Buckets.Edges)))
+	for _, edge := range data.Me.Buckets.Edges[:min(messengerTrayBucketLimit, len(data.Me.Buckets.Edges))] {
 		buckets = append(buckets, edge.Node)
 	}
 	return buckets, code, nil
@@ -122,7 +125,7 @@ func MessengerStoryMedia(ctx context.Context, login *bridgev2.UserLogin, bucketI
 	}
 	mediaURL, kind := data.find(bucketID, itemID)
 	if mediaURL == "" {
-		return "", "", code, ErrMessengerStoryResponse
+		return "", "", code, MessengerStoryDiagnostic{Reason: "missing_path_at_media"}
 	}
 	return mediaURL, kind, code, nil
 }
@@ -170,42 +173,146 @@ func messengerStoryRead(ctx context.Context, login *bridgev2.UserLogin, operatio
 	if response != nil {
 		status = response.StatusCode
 	}
+	if errors.Is(err, httpclient.ErrGraphQLReadBodyTooLarge) {
+		return status, MessengerStoryDiagnostic{Reason: "body_too_large"}
+	}
 	if err != nil {
-		return status, ErrMessengerStoryResponse
+		return status, MessengerStoryDiagnostic{Reason: "transport_error"}
+	}
+	if response == nil {
+		return status, MessengerStoryDiagnostic{Reason: "transport_error"}
+	}
+	if status/100 == 3 && messengerStoryVerificationPath(response.Header.Get("Location")) {
+		return status, MessengerStoryDiagnostic{Reason: "challenge_redirect", cause: ErrMessengerStoryChallenge}
 	}
 	return status, decodeMessengerStoryResponse(status, body, data)
+}
+
+// MessengerStoryDiagnostic exposes only fixed reasons, classes and recognized envelope keys.
+type MessengerStoryDiagnostic struct {
+	Reason string
+	Class  string
+	Code   int
+	Keys   []string
+	cause  error
+}
+
+func (d MessengerStoryDiagnostic) Error() string { return d.Reason }
+func (d MessengerStoryDiagnostic) Unwrap() error {
+	if d.cause != nil {
+		return d.cause
+	}
+	return ErrMessengerStoryResponse
+}
+
+func messengerStoryVerificationPath(location string) bool {
+	u, err := url.Parse(location)
+	if err != nil {
+		return false
+	}
+	path := strings.TrimSuffix(u.Path, "/")
+	return path == "/checkpoint" || strings.HasPrefix(path, "/checkpoint/") ||
+		path == "/challenge" || strings.HasPrefix(path, "/challenge/")
 }
 
 func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden || status/100 == 3:
-		return ErrMessengerStorySession
+		return MessengerStoryDiagnostic{Reason: "http_error", Class: "auth_or_permission", cause: ErrMessengerStorySession}
 	case status == http.StatusTooManyRequests:
-		return ErrMessengerStoryRateLimit
+		return MessengerStoryDiagnostic{Reason: "http_error", Class: "rate_limit", cause: ErrMessengerStoryRateLimit}
 	case status != http.StatusOK:
-		return ErrMessengerStoryResponse
+		return MessengerStoryDiagnostic{Reason: "http_error"}
 	}
-	var envelope struct {
-		Data   json.RawMessage `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
+
+	var fields map[string]json.RawMessage
+	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimSpace(body)))
+	var first json.RawMessage
+	if err := decoder.Decode(&first); err != nil {
+		reason := "not_json"
+		if len(body) == 0 {
+			reason = "empty_data"
+		} else if firstByte := bytes.TrimSpace(body); len(firstByte) != 0 && firstByte[0] == '{' {
+			reason = "parse_error"
+		}
+		return MessengerStoryDiagnostic{Reason: reason}
 	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	if decoder.Decode(&envelope) != nil {
-		return ErrMessengerStoryResponse
+	if json.Unmarshal(first, &fields) != nil || fields == nil {
+		return MessengerStoryDiagnostic{Reason: "parse_error"}
 	}
-	for _, issue := range envelope.Errors {
-		msg := strings.ToLower(issue.Message)
-		switch {
-		case strings.Contains(msg, "challenge") || strings.Contains(msg, "checkpoint") || strings.Contains(msg, "log in"):
-			return ErrMessengerStorySession
-		case strings.Contains(msg, "rate limit") || strings.Contains(msg, "too many requests"):
-			return ErrMessengerStoryRateLimit
+	var diag MessengerStoryDiagnostic
+	for _, key := range []string{"data", "errors", "error", "__ar", "errorSummary", "errorDescription", "extensions", "incremental", "label", "path", "payload", "redirectTo", "hasNext"} {
+		if _, ok := fields[key]; ok {
+			diag.Keys = append(diag.Keys, key)
 		}
 	}
-	if len(envelope.Errors) != 0 || len(envelope.Data) == 0 || bytes.Equal(envelope.Data, []byte("null")) || json.Unmarshal(envelope.Data, data) != nil {
-		return ErrMessengerStoryResponse
+	var provider types.ErrorResponse
+	if json.Unmarshal(first, &provider) != nil {
+		diag.Reason = "parse_error"
+		return diag
+	}
+	if provider.ErrorCode != 0 || len(provider.Errors) != 0 || messengerStoryVerificationPath(provider.RedirectTo) {
+		diag.Reason, diag.Code = "graphql_errors", provider.ErrorCode
+		if messengerStoryVerificationPath(provider.RedirectTo) {
+			diag.Class, diag.cause = "challenge", ErrMessengerStoryChallenge
+			return diag
+		}
+		if provider.ErrorCode == types.ErrPleaseLogIn.ErrorCode {
+			diag.Class, diag.cause = "auth_or_permission", ErrMessengerStorySession
+		}
+		for _, issue := range provider.Errors {
+			if issue == nil {
+				continue
+			}
+			if diag.Code == 0 {
+				diag.Code = issue.Code
+			}
+			message := strings.ToLower(issue.Message + " " + issue.Summary + " " + issue.Description)
+			switch {
+			case strings.Contains(message, "checkpoint required"), strings.Contains(message, "challenge required"),
+				strings.Contains(message, "checkpoint_required"), strings.Contains(message, "challenge_required"):
+				diag.Class, diag.cause = "challenge", ErrMessengerStoryChallenge
+				return diag
+			case strings.Contains(message, "rate limit"), strings.Contains(message, "too many requests"), strings.Contains(message, "rate_limit"):
+				diag.Class, diag.cause = "rate_limit", ErrMessengerStoryRateLimit
+			case diag.Class != "":
+				continue
+			case strings.Contains(message, "variable"):
+				diag.Class = "variable"
+			case strings.Contains(message, "doc_id"), strings.Contains(message, "document id"), strings.Contains(message, "persisted query"):
+				diag.Class = "document"
+			case issue.RequiresReauth, strings.Contains(message, "log in"), strings.Contains(message, "permission"):
+				diag.Class, diag.cause = "auth_or_permission", ErrMessengerStorySession
+			}
+		}
+		return diag
+	}
+	raw := fields["data"]
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		diag.Reason = "empty_data"
+		return diag
+	}
+	if json.Unmarshal(raw, data) != nil {
+		diag.Reason = "parse_error"
+		return diag
+	}
+	switch result := data.(type) {
+	case *messengerStoryTrayData:
+		switch {
+		case result.Me == nil:
+			diag.Reason = "missing_path_at_me"
+		case result.Me.Buckets == nil:
+			diag.Reason = "missing_path_at_unified_stories_buckets"
+		case result.Me.Buckets.Edges == nil:
+			diag.Reason = "missing_path_at_edges"
+		}
+	case *messengerStoryMediaData:
+		if result.Nodes == nil {
+			diag.Reason = "missing_path_at_nodes"
+		}
+	}
+	if diag.Reason != "" {
+		return diag
 	}
 	return nil
 }
