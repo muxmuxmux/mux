@@ -225,9 +225,12 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
                     result != null -> {
                         val libraryAdded = listOf("contacts_added", "identities_added", "conversations_added", "items_added").sumOf(result::count)
                         val graphAdded = result.count("graph_rows_added")
-                        if (libraryAdded + graphAdded == 0L) Text("The selected data is already in this library.")
+                        val members = result.count("members_added")
+                        val participants = result.count("participants_added")
+                        if (libraryAdded + graphAdded + members + participants == 0L) Text("The selected data is already in this library.")
                         if (libraryAdded > 0) Text("${result.count("contacts_added")} contacts, ${result.count("conversations_added")} conversations, " +
                             "and ${result.count("items_added")} messages added.")
+                        if (members + participants > 0) Text("$members memberships and $participants participant records added.")
                         if (graphAdded > 0) Text("$graphAdded Graph records added.")
                     }
                     review != null -> {
@@ -250,6 +253,13 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
                             Text(listOfNotNull("$attached saved attachments".takeIf { attached > 0 },
                                 "$missing unavailable originally".takeIf { missing > 0 }).joinToString(" · "))
                         }
+                        if ("history" in categories) {
+                            listOf("conversation_memberships" to "Conversation memberships",
+                                "message_participants" to "Message participants").forEach { (key, label) ->
+                                val count = review.count(key)
+                                if (count > 0) Text("$label · $count records")
+                            }
+                        }
                         val excluded = review["unsupported"]?.jsonObject.orEmpty().toSortedMap()
                         if (excluded.isNotEmpty()) {
                             Text("Stays in the archive", style = MaterialTheme.typography.labelLarge)
@@ -259,6 +269,8 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
                                     "carried_contacts" -> "Contacts retained by a prior restore"
                                     "carried_history" -> "History retained by a prior restore"
                                     "directory_links" -> "Contact directory memberships"
+                                    "conversation_memberships" -> "Conversation memberships without usable references"
+                                    "message_participants" -> "Message participants without supported roles or references"
                                     "people_without_identity" -> "People without a source identity"
                                     "identities_without_source_id" -> "Contact identities without a source ID"
                                     "conversations_without_source_id" -> "Conversations without a source ID"

@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 51
+const schemaVersion = 52
 
 const providerFactRevisionVersion = 47
 
@@ -1097,6 +1097,8 @@ CREATE TABLE IF NOT EXISTS most_chat_send (
 	attempt_ts   INTEGER NOT NULL
 );
 `,
+	// v52: roster and participant links for read-only imported archives.
+	currentArchiveParticipantsSchema,
 }
 
 // curatedSchema holds user-curated state (views.md "Drafts", "Archive", "Reminders and snooze",

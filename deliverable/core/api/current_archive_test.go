@@ -207,3 +207,88 @@ func TestCurrentArchivePreservesLiveRoutesAndImportsHistory(t *testing.T) {
 		t.Fatalf("failed archive partially committed: %d %v", receipts, err)
 	}
 }
+
+func TestCurrentArchiveRosterAndEmailRecipients(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.cfg.MacHost = true
+	profile, err := c.Store.CreateProfile(c.ctx, "Archive fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := store.CurrentArchiveImport{
+		ID:            strings.Repeat("b", 64),
+		Conversations: archiveRows(store.CurrentArchiveConversation{SourceID: 1, NativeID: "fixture-thread", Kind: "group"}),
+		Items: archiveRows(
+			store.CurrentArchiveItem{SourceID: 2, ConversationSourceID: 1, NativeID: "received", Kind: "email", Timestamp: 1},
+			store.CurrentArchiveItem{SourceID: 3, ConversationSourceID: 1, NativeID: "sent", Kind: "email", Outgoing: true, Timestamp: 2}),
+	}
+	apply := func(data store.CurrentArchiveImport) store.CurrentArchiveReceipt {
+		t.Helper()
+		receipt, err := c.ApplyCurrentArchive(c.ctx, profile.ID, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return receipt
+	}
+	apply(archive)
+	params := map[string]any{"profile_id": profile.ID}
+	threads := archivePage[store.CurrentArchiveConversationView](t, c, "archive.current.conversations", params)
+	if len(threads.Rows) != 1 {
+		t.Fatalf("threads = %+v", threads)
+	}
+	params["archive_conversation_id"] = threads.Rows[0].ID
+	members := func() []store.CurrentArchiveParticipantView {
+		t.Helper()
+		return archivePage[store.CurrentArchiveParticipantView](t, c, "archive.current.members", params).Rows
+	}
+	if rows := members(); len(rows) != 0 {
+		t.Fatalf("archive without memberships = %+v", rows)
+	}
+
+	archive.Members = archiveRows(
+		store.CurrentArchiveParticipant{ParentSourceID: 1, IdentitySourceID: 7},
+		store.CurrentArchiveParticipant{ParentSourceID: 1, IdentitySourceID: 9})
+	archive.Participants = archiveRows(
+		store.CurrentArchiveParticipant{ParentSourceID: 2, IdentitySourceID: 7, Role: "from"},
+		store.CurrentArchiveParticipant{ParentSourceID: 2, IdentitySourceID: 9, Role: "to"},
+		store.CurrentArchiveParticipant{ParentSourceID: 2, IdentitySourceID: 7, Role: "cc"},
+		store.CurrentArchiveParticipant{ParentSourceID: 2, IdentitySourceID: 9, Role: "bcc"},
+		store.CurrentArchiveParticipant{ParentSourceID: 3, IdentitySourceID: 9, Role: "bcc"})
+	if receipt := apply(archive); receipt.ItemsAdded != 0 || receipt.MembersAdded != 2 || receipt.ParticipantsAdded != 5 {
+		t.Fatalf("history backfill = %+v", receipt)
+	}
+	if receipt := apply(archive); receipt.MembersAdded != 0 || receipt.ParticipantsAdded != 0 {
+		t.Fatalf("repeated backfill = %+v", receipt)
+	}
+	if rows := members(); len(rows) != 2 || rows[0].ContactID != 0 || rows[0].Name != "" {
+		t.Fatalf("history without contacts = %+v", rows)
+	}
+
+	apply(store.CurrentArchiveImport{ID: archive.ID,
+		Contacts: archiveRows(store.CurrentArchiveContact{SourceID: 5, Name: "Alice Example", Identities: []store.CurrentArchiveIdentity{
+			{SourceID: 7, Network: "email", NativeID: "alice@example.com", Name: "Alice"},
+		}})})
+	roster := members()
+	if len(roster) != 2 || roster[0].Name != "Alice" || roster[0].ContactID == 0 || roster[1].ContactID != 0 {
+		t.Fatalf("roster after contacts import = %+v", roster)
+	}
+	contacts := archivePage[store.CurrentArchiveContactView](t, c, "archive.current.contacts",
+		map[string]any{"profile_id": profile.ID, "archive_contact_id": roster[0].ContactID})
+	if len(contacts.Rows) != 1 || contacts.Rows[0].Name != "Alice Example" {
+		t.Fatalf("linked archived contact = %+v", contacts)
+	}
+	rows := archivePage[store.CurrentArchiveItemView](t, c, "archive.current.items", params).Rows
+	if len(rows) != 2 {
+		t.Fatalf("email rows = %+v", rows)
+	}
+	incoming, sent := rows[0].Participants, rows[1].Participants
+	if len(incoming) != 3 || incoming[0].Role != "cc" || incoming[0].ContactID != roster[0].ContactID ||
+		incoming[1].Role != "from" || incoming[2].Role != "to" || incoming[2].ContactID != 0 ||
+		len(sent) != 1 || sent[0].Role != "bcc" {
+		t.Fatalf("recipient visibility = %+v / %+v", incoming, sent)
+	}
+	params["profile_id"] = store.GlobalProfile
+	if rows := members(); len(rows) != 0 {
+		t.Fatalf("roster escaped profile = %+v", rows)
+	}
+}
