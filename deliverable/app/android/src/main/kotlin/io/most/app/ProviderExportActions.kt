@@ -228,6 +228,19 @@ internal sealed interface ProviderImportGuide {
 }
 
 /** Render exactly one guide state. Provider buttons remain in the WebView. */
+internal data class ProviderListingObservation(
+    val navigation: Int,
+    val session: String,
+    val state: ProviderExportState,
+    val settled: Boolean = false,
+) {
+    fun observe(navigation: Int, session: String, state: ProviderExportState) =
+        ProviderListingObservation(
+            navigation, session, state,
+            settled = this.navigation == navigation && this.session == session && this.state == state,
+        )
+}
+
 internal fun providerImportGuide(
     context: ProviderActionContext,
     phase: ExportRunPhase,
@@ -241,16 +254,19 @@ internal fun providerImportGuide(
     mayRecheckFile: Boolean = false,
     requestInProgress: Boolean = false,
     activeProgress: String? = null,
+    currentPageObserved: Boolean = true,
+    listingFailureSettled: Boolean = false,
 ): ProviderImportGuide {
     fun instruction(text: String, action: ProviderGuideAction? = null) = ProviderImportGuide.Instruction(text, action)
-    if (pageMessage != null) return instruction(pageMessage,
-        ProviderGuideAction.BackToExports.takeIf { pageFailed && !context.busy })
+    if (!pageFailed && pageMessage != null) return instruction(pageMessage)
     resumedConfirmation?.let { return instruction(it) }
     when (context.prompt) {
         ProviderActionPrompt.Password -> return instruction(activeProgress ?: "Enter your password on the provider page.")
         ProviderActionPrompt.Security -> return instruction(activeProgress ?: "Complete the security check on the provider page.")
         ProviderActionPrompt.None -> Unit
     }
+    if (pageFailed && pageMessage != null) return instruction(pageMessage,
+        ProviderGuideAction.BackToExports.takeIf { !context.busy && !requestInProgress })
     if (context.account != ProviderActionAccount.Verified) return instruction(accountInstruction)
     when (phase) {
         ExportRunPhase.Running -> return instruction(status, ProviderGuideAction.StopRequest)
@@ -258,7 +274,11 @@ internal fun providerImportGuide(
         else -> Unit
     }
     if (context.busy) return instruction(status)
-    if (requestInProgress) return instruction(status)
+    if (requestInProgress || activeProgress != null) return instruction(activeProgress ?: status)
+    if (issue == "confirmation") return instruction(status)
+    if (!currentPageObserved && (issue != null || context.requiresFreshBrowser)) {
+        return instruction("Checking existing exports…")
+    }
     if (context.requiresFreshBrowser) return instruction(
         "The export changed while it was open.", ProviderGuideAction.BackToExports)
     if (issue == "link_timeout") {
@@ -272,7 +292,9 @@ internal fun providerImportGuide(
     if (context.localHistoryIssue != null) return instruction("Import history couldn’t be checked.", ProviderGuideAction.RetryHistory)
     if (!exportListObserved) return instruction("Checking existing exports…")
     if (context.listingState in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) {
-        return instruction("The export list couldn’t be verified.", ProviderGuideAction.BackToExports)
+        return if (listingFailureSettled) {
+            instruction("The export list couldn’t be verified.", ProviderGuideAction.BackToExports)
+        } else instruction("Checking existing exports…")
     }
     return ProviderImportGuide.Exports
 }

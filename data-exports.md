@@ -203,7 +203,9 @@ to request. During account verification, sign-in, a password or security prompt,
 download, a single instruction or progress line takes the place of the list. Ready rows show
 an action only when it can run. Processing and unavailable exports remain visible without an
 import action. A terminal import failure shows one explanation and one **Back to exports**
-action. It leaves verified receipts and imported data intact, discards the stale browser pickup,
+action. During page loading, sign-in, and return from provider confirmation, the guide shows
+only instruction or progress. A listing that has not yet settled shows checking guidance.
+It leaves verified receipts and imported data intact, discards the stale browser pickup,
 and opens the official list again in Mux using the existing provider sign-in.
 
 Provider adapters recognize anchored semantic controls and corroborated structured state,

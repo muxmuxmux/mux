@@ -48,6 +48,43 @@ class ProviderImportGuideTest {
     }
 
     @Test
+    fun backToExportsWaitsForASettledFailure() {
+        val unknown = ready.copy(listingState = ProviderExportState.Unknown)
+        val firstScan = ProviderListingObservation(1, "session", ProviderExportState.Unknown)
+        val settledScan = firstScan.observe(1, "session", ProviderExportState.Unknown)
+        fun guide(settled: Boolean) = providerImportGuide(
+            unknown, ExportRunPhase.ImportReady, "Checking", "Sign in", exportListObserved = true,
+            listingFailureSettled = settled,
+        )
+        assertEquals(ProviderImportGuide.Instruction("Checking existing exports…"), guide(firstScan.settled))
+        assertEquals(
+            ProviderImportGuide.Instruction("The export list couldn’t be verified.", ProviderGuideAction.BackToExports),
+            guide(settledScan.settled),
+        )
+        assertEquals(guide(false), guide(settledScan.observe(2, "session", ProviderExportState.Unknown).settled))
+        assertEquals(guide(false), guide(settledScan.observe(1, "other", ProviderExportState.Unknown).settled))
+        assertEquals(guide(false), guide(settledScan.observe(1, "session", ProviderExportState.Ambiguous).settled))
+
+        val issue = "instagram_archive_html"
+        val failure = providerImportProblem(issue)
+        assertEquals(ProviderImportGuide.Instruction("Opening Instagram…"), providerImportGuide(
+            ready, ExportRunPhase.ImportReady, failure, "Sign in", pageMessage = "Opening Instagram…", issue = issue,
+        ))
+        assertEquals(ProviderImportGuide.Instruction("Checking existing exports…"), providerImportGuide(
+            ready, ExportRunPhase.ImportReady, failure, "Sign in", issue = issue, currentPageObserved = false,
+        ))
+        val password = ready.copy(prompt = ProviderActionPrompt.Password)
+        assertEquals(ProviderImportGuide.Instruction("Enter your password on the provider page."), providerImportGuide(
+            password, ExportRunPhase.ImportReady, failure, "Sign in", pageMessage = "Couldn’t load", pageFailed = true,
+            issue = issue,
+        ))
+        val verifying = "Verifying the provider account and ready archive…"
+        assertEquals(ProviderImportGuide.Instruction(verifying), providerImportGuide(
+            ready, ExportRunPhase.ImportReady, failure, "Sign in", issue = issue, activeProgress = verifying,
+        ))
+    }
+
+    @Test
     fun completedDialogAndHistoryAreSeparateFromVerifiedList() {
         fun guide(context: ProviderActionContext) = providerImportGuide(
             context, ExportRunPhase.Waiting, "Imported", "Sign in", exportListObserved = true)
