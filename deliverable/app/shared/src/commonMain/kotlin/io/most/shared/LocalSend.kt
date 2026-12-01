@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -340,12 +341,13 @@ fun LocalSendSettingsSection(api: Api) {
 
 /**
  * The header line of a LocalSend thread: visible as <alias> or off, whether the device is nearby,
- * and a send in progress with Cancel (localsend.md "What the user sees").
+ * and the transfer count, with progress and Cancel in the transfer list.
  */
 @Composable
 fun LocalSendHeaderChip(api: Api, conversationId: Long, nativeId: String) {
     var st by remember { mutableStateOf<LocalSendStatus?>(null) }
     var transfers by remember(api, conversationId) { mutableStateOf(emptyMap<String, LocalSendTransfer>()) }
+    var showTransfers by remember(api, conversationId) { mutableStateOf(false) }
     var nearby by remember { mutableStateOf(false) }
     val fingerprint = localsendDeviceOf(nativeId)
     val scope = rememberCoroutineScope()
@@ -361,24 +363,44 @@ fun LocalSendHeaderChip(api: Api, conversationId: Long, nativeId: String) {
             localsendStateOf(evt)?.let { st = it; loadNearby() }
             if (evt.type() == "localsend.devices") loadNearby()
             localsendTransferOf(evt)?.let {
+                if (it.state == "pin_required") showTransfers = false
                 if (it.conversation_id == conversationId) {
                     transfers = if (it.active) transfers + (it.id to it) else transfers - it.id
+                    if (transfers.isEmpty()) showTransfers = false
                 }
             }
         }
     }
     val s = st ?: return
-    Column {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (s.running) "· " + localsendVisibility(s) + (if (nearby) " · nearby now" else " · not nearby") else "· LocalSend is off",
+            modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelSmall,
             color = if (s.running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        for (transfer in transfers.values.sortedBy { it.state == "queued" }) {
-            val line = transferLine(transfer) ?: continue
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { scope.launch { runCatching { api.localsendCancel(transfer.id) } } }) { Text("Cancel") }
-            }
+        if (transfers.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            Text(if (transfers.size == 1) "1 transfer" else "${transfers.size} transfers",
+                modifier = Modifier.clickable(onClickLabel = "View LocalSend transfers") { showTransfers = true },
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
+    }
+    if (showTransfers && transfers.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { showTransfers = false },
+            title = { Text("LocalSend transfers") },
+            text = {
+                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                    for (transfer in transfers.values.sortedBy { it.state == "queued" }) {
+                        val line = transferLine(transfer) ?: continue
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(line, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { scope.launch { runCatching { api.localsendCancel(transfer.id) } } }) { Text("Cancel") }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTransfers = false }) { Text("Done") } },
+        )
     }
 }
 

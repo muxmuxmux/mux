@@ -66,9 +66,9 @@ until the user turns it on in Accounts.
 - **PIN:** when the receiving device requires a PIN, `mux` asks for it (**Enter the PIN shown on
   <alias>**) and sends again with it. A wrong PIN asks again; after the receiver's limit of wrong
   tries the send fails.
-- The thread's header shows each queued or active send with **Cancel**. Cancelling a queued send
-  removes it before any offer is made. Cancelling an active transfer tells the receiver when an
-  offer or upload is in progress.
+- The thread's header shows the transfer count. Tap it to see each queued or active send and
+  **Cancel** it. Cancelling a queued send removes it before any offer is made. Cancelling an
+  active transfer tells the receiver when an offer or upload is in progress.
 - Sends queue in submission order and run one at a time. If the receiver explicitly rejects the
   offer as busy, the send stays pending and tries the same device again once per second for up to
   30 seconds. It fails as busy if the wait runs out. An upload error or an offer whose outcome is
