@@ -756,7 +756,9 @@ private fun replyLabel(p: PersonDetail, t: ReplyTarget): String {
             val several = p.channels.count { it.network == c.network && it.accountId == c.accountId } > 1
             val recipient = p.defaultRoutes.firstOrNull { it.conversationId == c.id }?.recipient.orEmpty()
             networkWithAccount(accounts, c.network, c.accountId) +
-                if (recipient.isNotBlank()) " · $recipient" else if (several && c.title.isNotBlank()) " · ${c.title}" else ""
+                if (recipient.isNotBlank()) " · $recipient"
+                else if ((several || c.network == "kdeconnect" || c.network == "localsend") && c.title.isNotBlank()) " · ${c.title}"
+                else ""
         }
     }
 }

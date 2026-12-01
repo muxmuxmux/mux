@@ -2,6 +2,7 @@ package people
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"most/core/store"
@@ -308,4 +309,102 @@ func TestCanonicalSelfUpgradeConsolidatesLegacyNearbyMarks(t *testing.T) {
 	if f.personOf(localSend) == canonical || f.personOf(kde) != canonical || f.personOf(login) != canonical {
 		t.Fatal("unmark should remove only the selected device from the canonical self")
 	}
+}
+
+func TestMarkedNearbyDevicesJoinAndLeaveTheMeThread(t *testing.T) {
+	f := newFixture(t)
+	type deviceChat struct {
+		identity, conversation int64
+		account, native        string
+	}
+	add := func(network, login, identity, target string) deviceChat {
+		t.Helper()
+		account := network + ":" + login
+		if err := f.s.UpsertAccount(f.ctx, &store.Account{ID: account, Network: network, LoginID: login, Kind: "chat"}); err != nil {
+			t.Fatal(err)
+		}
+		id := f.ident(network, identity, "Example "+network)
+		native := account + "/dev/" + target
+		conversation, _, err := f.s.EnsureConversation(f.ctx, native, account, "dm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.s.AddConversationIdentity(f.ctx, conversation, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.InsertItem(f.ctx, &store.Item{
+			AccountID: account, ConversationID: conversation, NativeID: native + "/item", Kind: "message",
+			TS: conversation, Summary: "A sample item",
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+		return deviceChat{id, conversation, account, native}
+	}
+	kde := add("kdeconnect", "phone", "example-laptop/fingerprint", "example-laptop")
+	localSend := add("localsend", "phone", "EXAMPLE-DESKTOP", "EXAMPLE-DESKTOP")
+	wrong := add("localsend", "phone", "EXAMPLE-OTHER", "WRONG-PEER")
+	f.recompute()
+
+	check := func(selfID int64, devices ...deviceChat) {
+		t.Helper()
+		hub, err := f.s.ListThreads(f.ctx, store.HubFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var me *store.Thread
+		for _, row := range hub {
+			if row.Title == "Me" {
+				if me != nil {
+					t.Fatal("more than one Me row")
+				}
+				me = row
+			}
+		}
+		if len(devices) == 0 {
+			if me != nil {
+				t.Fatalf("unexpected Me row: %+v", me)
+			}
+			return
+		}
+		if me == nil || me.PersonID == nil || *me.PersonID != selfID || len(me.ConversationIDs) != len(devices) {
+			t.Fatalf("incorrect Me row: %+v", me)
+		}
+		channels, _, err := f.s.PersonConversations(f.ctx, selfID)
+		if err != nil || len(channels) != len(devices) {
+			t.Fatalf("incorrect send channels: %+v, %v", channels, err)
+		}
+		timeline, err := f.s.PersonTimeline(f.ctx, selfID, store.TimelineQuery{})
+		if err != nil || len(timeline) != len(devices) {
+			t.Fatalf("incorrect Me timeline: %+v, %v", timeline, err)
+		}
+		for _, device := range devices {
+			if !slices.Contains(me.ConversationIDs, device.conversation) ||
+				!slices.ContainsFunc(channels, func(c *store.Conversation) bool {
+					return c.ID == device.conversation && c.AccountID == device.account && c.NativeID == device.native
+				}) || !slices.ContainsFunc(timeline, func(entry *store.TimelineEntry) bool {
+				return entry.Item != nil && entry.Item.ConversationID == device.conversation && entry.Item.AccountID == device.account
+			}) {
+				t.Fatalf("Me lost a device's original conversation, route, or history: %+v", device)
+			}
+		}
+	}
+	check(0)
+	if _, err := f.e.MarkSelf(f.ctx, nil, []int64{kde.identity, localSend.identity, wrong.identity}); err != nil {
+		t.Fatal(err)
+	}
+	selfID := f.personOf(kde.identity)
+	check(selfID, kde, localSend)
+	if _, err := f.e.UnmarkSelf(f.ctx, []int64{kde.identity}); err != nil {
+		t.Fatal(err)
+	}
+	check(selfID, localSend)
+	restored, err := f.s.GetConversation(f.ctx, kde.conversation)
+	if err != nil || restored == nil || restored.ThreadPersonID == nil ||
+		*restored.ThreadPersonID != f.personOf(kde.identity) || *restored.ThreadPersonID == selfID {
+		t.Fatalf("unmarked device did not return to its own thread: %+v, %v", restored, err)
+	}
+	if _, err := f.e.UnmarkSelf(f.ctx, []int64{localSend.identity}); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
 }

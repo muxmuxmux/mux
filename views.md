@@ -173,8 +173,9 @@ The hub list is the first screen.
   raised by due reminders keep their existing positions and do not create dividers. This applies to the main
   list, filtered chat lists and the Muted rail view. Search, Drafts, Snoozed, Archived, Requests and
   the separately expandable Muted and Past blocks keep their own layouts.
-- **Me** is one row when there are verified self-to-self chats. It opens the canonical self
-  person's merged timeline, where Send can use each available chat's original account and route.
+- **Me** combines verified self-to-self chats and the chats of nearby devices marked as yours.
+  It opens the canonical self person's merged timeline. Send uses the selected chat's original
+  account and route, with device names in the channel picker.
   A network filter narrows the row. Opening the person shows the full timeline within the active profile.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its

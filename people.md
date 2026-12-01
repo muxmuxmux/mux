@@ -104,8 +104,10 @@ Auto-merge uses exact normalized keys and exact unique full names only, never fu
 The user's own identities belong to one canonical self person, shared by **My profile**,
 [hub search](views.md#hub-search), and the Graph You node. Existing self groups converge on the
 earliest existing self profile when People recomputes. Saved identity links and histories stay
-with their original identities. The hub's **Me** thread gathers verified self-to-self chats,
-each with its exact account and recipient. Ordinary groups and other chats keep their own threads.
+with their original identities. The hub's **Me** thread gathers verified self-to-self chats and
+the exact chats of paired KDE Connect or verified LocalSend devices marked as yours. Each chat
+keeps its account and recipient. Removing the device mark returns its chat to the device's
+ordinary person thread. Groups and other chats keep their own threads.
 
 ### Marking yourself
 

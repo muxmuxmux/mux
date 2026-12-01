@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"sort"
+	"strings"
 )
 
 // Email networks: an email identity alone does not make its person "known" for thread purposes.
@@ -40,11 +41,12 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 		id               int64
 		kind, nativeID   string
 		network, loginID string
+		accountID        string
 		cur              threadState
 	}
 	var convs []*conv
 	rows, err := db.QueryContext(ctx, `
-		SELECT c.id, c.kind, c.native_id, COALESCE(a.network, ''), COALESCE(a.login_id, ''), c.thread_kind, COALESCE(c.thread_person_id, 0)
+		SELECT c.id, c.kind, c.native_id, COALESCE(a.network, ''), COALESCE(a.login_id, ''), c.account_id, c.thread_kind, COALESCE(c.thread_person_id, 0)
 		FROM most_conversation c LEFT JOIN most_account a ON a.id = c.account_id
 		WHERE c.kind <> 'story_feed' ORDER BY c.id`)
 	if err != nil {
@@ -52,7 +54,7 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 	}
 	for rows.Next() {
 		var c conv
-		if err = rows.Scan(&c.id, &c.kind, &c.nativeID, &c.network, &c.loginID, &c.cur.kind, &c.cur.person); err != nil {
+		if err = rows.Scan(&c.id, &c.kind, &c.nativeID, &c.network, &c.loginID, &c.accountID, &c.cur.kind, &c.cur.person); err != nil {
 			rows.Close()
 			return nil, false, err
 		}
@@ -132,6 +134,28 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 		return out
 	}
 
+	// Native nearby DMs have no bridge portal. Ownership of their exact attached device
+	// determines thread placement only. Sending still checks the original connector route.
+	isOwnDeviceChat := func(c *conv) bool {
+		ids := members[c.id]
+		if primarySelf == 0 || len(ids) != 1 || (c.network != "kdeconnect" && c.network != "localsend") {
+			return false
+		}
+		index, ok := snap.byID[ids[0]]
+		if !ok || personOf[ids[0]] != primarySelf {
+			return false
+		}
+		ref := snap.idents[index].Ref
+		if ref.Network != c.network || !snap.markedRefs[selfKey(ref.Network, ref.NativeID)] {
+			return false
+		}
+		device := ref.NativeID
+		if c.network == "kdeconnect" {
+			device, _, _ = strings.Cut(device, "/")
+		}
+		return c.nativeID == c.accountID+"/dev/"+device
+	}
+
 	var changedConvs []int64
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -158,7 +182,7 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 			switch {
 			case len(others) > 0:
 				next = threadState{ThreadPerson, others[0]}
-			case selfChats[c.id]:
+			case selfChats[c.id] || isOwnDeviceChat(c):
 				next = threadState{ThreadPerson, primarySelf}
 			default:
 				next = threadState{ThreadStandalone, 0}
