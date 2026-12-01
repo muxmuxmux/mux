@@ -135,6 +135,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         failLoad("The provider page did not appear.")
     }
     private var notice by mutableStateOf<String?>(null)
+    private var listingObservation by mutableStateOf<ProviderListingObservation?>(null)
     internal var exportList by mutableStateOf<ProviderExportListing?>(null)
         private set
     internal var accountVerified by mutableStateOf(false)
@@ -674,6 +675,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if (fingerprint == null || providerBrowserRequiresLogin(guide, web.url.orEmpty()) &&
                             run.phase != ExportRunPhase.Saving && pendingConfirmation == null) {
                             accountVerified = false
+                            listingObservation = null
                             logAccountState(guide, "signed_out")
                             if (!MetaReadyPickup.hasBoundPickup(web)) activeReimport = null
                             clearReceiptBindings()
@@ -684,6 +686,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         } else {
                             if (verifiedFingerprint != fingerprint) {
                                 accountVerified = false
+                                listingObservation = null
                                 clearReceiptBindings()
                                 if (failedFingerprint != fingerprint || android.os.SystemClock.elapsedRealtime() >= verifyAfter) {
                                     logAccountState(guide, "verifying")
@@ -713,6 +716,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                     }
                                 }
                                 if (run.phase != ExportRunPhase.Saving && pendingConfirmation == null && !rowActionPending) {
+                                    val scannedNavigation = navigation
                                     val page = decodeAccountExportPage(web.evaluateProviderPage(ExportBrowser.snapshotScript(policy)))
                                     val navigationEntry = page?.let { metaExportEntry(guide, it) }
                                     if (navigationEntry != null) openMetaEntry(guide, policy)
@@ -721,6 +725,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         logExportListing(guide, listing)
                                         val files = if (retainedFilesView && guide != AccountExportGuide.LinkedIn)
                                             decodeMetaArchiveParts(web.evaluateProviderPage(MetaArchiveParts.snapshotScript(policy, accountName)), guide, accountName) else null
+                                        if (!canReadProviderPage() || scannedNavigation != navigation ||
+                                            providerBrowserSessionFingerprint(guide) != fingerprint) {
+                                            delay(400)
+                                            continue
+                                        }
+                                        listingObservation = listingObservation?.observe(scannedNavigation, fingerprint, listing.state)
+                                            ?: ProviderListingObservation(scannedNavigation, fingerprint, listing.state)
                                         if (files == null) {
                                             if (completedFilesDialogOpen) {
                                                 val visibleDialog = when (web.evaluateProviderPage(MetaArchiveParts.visibleDialogScript())) {
@@ -763,6 +774,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     }
                 } catch (error: CancellationException) { throw error }
                 catch (_: Exception) {
+                    val fingerprint = verifiedFingerprint
+                    if (canReadProviderPage() && accountVerified && fingerprint != null &&
+                        fingerprint == providerBrowserSessionFingerprint(guide)) {
+                        listingObservation = listingObservation?.observe(navigation, fingerprint, ProviderExportState.Unknown)
+                            ?: ProviderListingObservation(navigation, fingerprint, ProviderExportState.Unknown)
+                    }
                     notice = "The provider’s export list couldn’t be verified."
                     exportList = (exportList ?: ProviderExportListing(ProviderExportState.Unknown))
                         .copy(state = ProviderExportState.Unknown, requestAllowed = false, issue = "page")
@@ -853,6 +870,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             localHistoryIssue = historyIssue, manualFileGuidance = manualGuidance,
                             requiresFreshBrowser = MetaReadyPickup.isInvalidated(web) || completedFilesContextChanged,
                             completedFilesDialogOpen = completedFilesDialogOpen)
+                        val currentObservation = listingObservation?.takeIf {
+                            it.navigation == navigation && it.session == fingerprint
+                        }
                         val guidance = providerImportGuide(context, run.phase, status,
                             accountInstruction = when (accountState) {
                                 ProviderActionAccount.Verifying -> "Checking the linked ${guide.provider} account…"
@@ -867,7 +887,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             pageFailed = pageLoad == PageLoad.Failed,
                             resumedConfirmation = resumeStatus.takeIf { pendingConfirmation != null },
                             issue = issue, exportListObserved = listing != null, mayRecheckFile = mayRecheckFile,
-                            requestInProgress = run.requestInProgress, activeProgress = foregroundProgress)
+                            requestInProgress = run.requestInProgress, activeProgress = foregroundProgress,
+                            currentPageObserved = currentObservation != null,
+                            listingFailureSettled = currentObservation?.let { it.settled && it.state == listing?.state } == true)
                         // IME visibility changes only the guide's measured space, preserving the same WebView and list scroll.
                         val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
                             .clearAndSetSemantics { invisibleToUser() }
@@ -996,6 +1018,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
 
     private fun beginLoad(restart: Boolean = false) {
         navigation++
+        listingObservation = null
         main.removeCallbacks(checkPage)
         if (pageLoad != PageLoad.Loading || restart) {
             main.removeCallbacks(loadDeadline)
