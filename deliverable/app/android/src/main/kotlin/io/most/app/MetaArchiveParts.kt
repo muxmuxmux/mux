@@ -31,7 +31,7 @@ internal data class MetaArchivePartsPage(
 }
 
 @Serializable
-internal data class MetaArchivePartGesture(val page: MetaArchivePartsPage, val partIndex: Int)
+internal data class MetaArchivePartGesture(val page: MetaArchivePartsPage, val partIndex: Int, val href: String? = null)
 
 private fun String.partLine() = replace(Regex("[\\s\\u00a0]+"), " ").trim()
 private val partSize = Regex("(?:0|[1-9][0-9]*)(?:[.,][0-9]+)? (?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)")
@@ -120,10 +120,16 @@ return Array.from(document.querySelectorAll('[role=dialog],[aria-modal=true],dia
     fun snapshotScript(policy: ExportBrowserPolicy, name: String): String =
         """(function(){try{$observe return JSON.stringify(snapshot(${JsonPrimitive(name.partLine())},${JsonPrimitive(policy.accountLabelPrefix)}));}catch(e){return 'null';}})()"""
 
-    fun clickScript(policy: ExportBrowserPolicy, page: MetaArchivePartsPage, partIndex: Int): String {
+    fun clickScript(policy: ExportBrowserPolicy, page: MetaArchivePartsPage, partIndex: Int, token: String? = null): String {
         if (!policy.acceptsSetup(page.url)) return "false"
         val part = page.parts.singleOrNull { it.index == partIndex && !it.control.disabled } ?: return "false"
         val expected = MostJson.encodeToString(MetaArchivePartsPage.serializer(), page)
+        val authorize = token?.let { """
+var href=e instanceof HTMLAnchorElement&&e.href.length<=16384?e.href:null;
+var approved=window.prompt(${JsonPrimitive(it)},JSON.stringify({page:actual,part_index:file.index,href:href}));
+if(approved==='queued')return true;
+if(approved!=='allow')return false;
+""" }.orEmpty()
         return """(function(){try{$observe
 var want=$expected,actual=snapshot(want.owner_name,${JsonPrimitive(policy.accountLabelPrefix)});
 if(!actual||actual.url!==want.url||actual.account!==(want.account||'')||actual.owner_name!==want.owner_name||actual.parts.length!==want.parts.length)return false;
@@ -131,7 +137,9 @@ if(actual.parts.some(function(p,i){var w=want.parts[i];return p.index!==w.index|
 var file=actual.parts.find(function(p){return p.index===$partIndex;}),e=buttons[${part.control.i}];
 if(!file||file.control.disabled||!e||disabled(e)||file.control.i!==${part.control.i})return false;
 if(e.form&&(e.type==='submit'||e.type==='image'))return false;
-e.scrollIntoView({block:'center'});e.click();return true;
+e.scrollIntoView({block:'center'});
+$authorize
+e.click();return true;
 }catch(e){return false;}})()"""
     }
 

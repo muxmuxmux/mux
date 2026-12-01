@@ -261,9 +261,9 @@ internal fun providerImportGuide(
     if (requestInProgress) return instruction(status)
     if (context.requiresFreshBrowser) return instruction(
         "The export changed while it was open.", ProviderGuideAction.BackToExports)
-    if (issue == "link_timeout" || issue == "link_origin" && context.manualFileGuidance != null) {
-        val message = if (issue == "link_origin") status else context.manualFileGuidance ?: status
-        return instruction(message, ProviderGuideAction.ContinueFile.takeIf { mayRecheckFile })
+    if (issue == "link_timeout") {
+        return instruction(context.manualFileGuidance ?: status,
+            if (mayRecheckFile) ProviderGuideAction.ContinueFile else ProviderGuideAction.BackToExports)
     }
     if (issue != null) return instruction(status, ProviderGuideAction.BackToExports)
     if (context.completedFilesDialogOpen) return instruction("Imported. Close Download your files on the provider page.")

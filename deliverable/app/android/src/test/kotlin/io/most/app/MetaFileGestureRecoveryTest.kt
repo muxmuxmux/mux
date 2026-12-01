@@ -32,9 +32,9 @@ class MetaFileGestureRecoveryTest {
     }
 
     @Test fun guidanceKeepsExactFileAndReceiptCountAfterTimeout() {
-        assertEquals("0 of 7 archive files verified. Tap Download for file 1 of 7 on the provider page to continue.",
+        assertEquals("0 of 7 files imported. The provider hasn’t delivered file 1.",
             metaFileGestureGuidance(1, 7, 0))
-        assertEquals("2 of 7 archive files verified. Tap Download for file 3 of 7 on the provider page to continue.",
+        assertEquals("2 of 7 files imported. The provider hasn’t delivered file 3.",
             metaFileGestureGuidance(3, 7, 2))
     }
 }

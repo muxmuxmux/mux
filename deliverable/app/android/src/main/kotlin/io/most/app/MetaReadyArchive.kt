@@ -106,6 +106,7 @@ internal object MetaReadyPickup {
         var importedReceiptKey: String? = null
         var awaitingConfirmation = false
         var confirmationKind: String? = null
+        var appFileToken: String? = null
         val gestureRecovery = MetaFileGestureRecovery()
         var fileSelection: FileSelection? = null
         var rejectedSelection: FileSelection? = null
@@ -115,9 +116,21 @@ internal object MetaReadyPickup {
     }
 
     class FileSelection internal constructor(internal val entry: Pending, internal val index: Int,
-        internal val page: MetaArchivePartsPage, internal var collection: MetaArchiveCollection? = entry.collection)
+        internal val page: MetaArchivePartsPage, internal var collection: MetaArchiveCollection? = entry.collection,
+        internal var awaitingAppClick: Boolean = false)
 
     fun fileSelection(web: WebView): FileSelection? = bound[web]?.fileSelection
+
+    fun authorizeAppFile(web: WebView, raw: String): Pair<FileSelection, String?>? {
+        val entry = bound[web] ?: return null
+        val selected = entry.fileSelection ?: return null
+        if (entry.guide != AccountExportGuide.Instagram || entry.awaitingConfirmation ||
+            !selected.awaitingAppClick || !currentSelection(entry, selected)) return null
+        val file = decodeMetaArchivePartGesture(raw, entry.guide, entry.name) ?: return null
+        if (file.partIndex != selected.index || file.page != selected.page || file.page.url != web.url) return null
+        selected.awaitingAppClick = false
+        return selected to file.href
+    }
 
     private enum class NativeCallbackQueueReason {
         UNBOUND, UNSCOPED, CHANNEL_MISMATCH, MISSING_SELECTION, INVALIDATED, READ_BUSY, STALE_SCOPE,
@@ -294,8 +307,7 @@ internal object MetaReadyPickup {
             ?: MetaReadyResult.Failure("link_timeout", fileGuidance(entry))
     }
 
-    private fun destinationFailure(entry: Pending) = MetaReadyResult.Failure("link_origin",
-        providerImportProblem("link_origin") + ". " + fileGuidance(entry).orEmpty())
+    private fun destinationFailure() = MetaReadyResult.Failure("link_origin")
 
     private fun takeDestinationRejection(entry: Pending): Boolean {
         val selection = entry.rejectedSelection ?: return false
@@ -348,13 +360,14 @@ internal object MetaReadyPickup {
     fun fileGuidance(web: WebView): String? = bound[web]?.let(::fileGuidance)
 
     private fun fileGuidance(entry: Pending): String? {
-        if (entry.awaitingConfirmation) return "Complete the provider confirmation, then continue this import."
+        if (entry.awaitingConfirmation) return "Complete the provider confirmation."
         val page = entry.collection?.page ?: entry.observedFiles ?: return null
         val completed = entry.collection?.completed.orEmpty()
         val next = entry.uncertainPart ?: entry.selectedPart ?: page.parts.firstOrNull {
             it.index !in completed
         }?.index ?: return null
-        if (entry.selectedPart != null && entry.gestureRecovery.retried) return "${completed.size} of ${page.parts.size} archive files verified. Waiting for file $next of ${page.parts.size}. Continue import to check this file again."
+        if (entry.selectedPart != null && entry.gestureRecovery.retried)
+            return "${completed.size} of ${page.parts.size} files imported. File $next has not arrived yet."
         return metaFileGestureGuidance(next, page.parts.size, completed.size)
     }
 
@@ -468,8 +481,10 @@ internal object MetaReadyPickup {
         web: WebView, owner: String, guide: AccountExportGuide, name: String, profile: String,
         page: PageSnapshot, ready: MetaReadyEvidence, downloads: Channel<ArchiveDownloadSignal>,
         manual: Boolean, onStatus: (String) -> Unit, reimport: Boolean = false, reimportCollectionKey: String? = null,
+        appFileToken: String? = null,
     ) {
         val entry = Pending(owner, guide, name, profile, ready, page, web, downloads, { false }, reimport, reimportCollectionKey)
+        entry.appFileToken = appFileToken
         ready.key?.let { key ->
             observeProviderArchive(owner, key, "ready", ready.requested)
         }
@@ -520,10 +535,9 @@ internal object MetaReadyPickup {
                     val files = if (challenge != "password" && challenge != "checkpoint")
                         decodeMetaArchiveParts(entry.web.readyEvaluate(MetaArchiveParts.snapshotScript(policy, entry.name)),
                             entry.guide, entry.name) else null
-                    val root = if (files == null && challenge != "password" && challenge != "checkpoint") {
-                        decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy)))
-                            ?.let { metaReadyArchive(entry.guide, entry.name, it) }
-                    } else null
+                    val rootPage = if (files == null && challenge != "password" && challenge != "checkpoint")
+                        decodeAccountExportPage(entry.web.readyEvaluate(ExportBrowser.snapshotScript(policy))) else null
+                    val root = rootPage?.let { metaReadyArchive(entry.guide, entry.name, it) }
                     if (root != null && root.operationKey != entry.evidence.operationKey) {
                         entry.invalidated = true
                         return@withTimeoutOrNull MetaReadyResult.Failure("page")
@@ -576,15 +590,20 @@ internal object MetaReadyPickup {
                             (collection == null || entry.evidence.key != null)
                         if (session?.profile == entry.profile && (sameFiles || sameRoot)) {
                             setProviderExportPhase(entry.owner, "waiting")
-                            onStatus(if (sameFiles) "${collection!!.progress()}. Tap Download on file ${entry.uncertainPart ?: 1}."
-                                else "The same archive is ready. Tap Download to import it.")
+                            onStatus("Continuing the verified archive…")
                             confirming = false
                             entry.awaitingConfirmation = false
                             entry.confirmationKind = null
                             providerChallenge = ""
                             verifyingReturn = false
+                            entry.manualOnly = entry.trustedFilesOnly
                             // A trusted file tap can report the verified return before this poll.
                             if (entry.manualPart == null) entry.selectedPart = null
+                            if (!sameFiles && sameRoot && !entry.manualOnly && rootPage != null && root != null) {
+                                val reopen = ExportBrowser.clickScript(policy, rootPage, root.control, allowSubmit = false, exactPage = true)
+                                if (entry.web.readyEvaluate(reopen) != "true")
+                                    return@withTimeoutOrNull MetaReadyResult.Failure("page")
+                            }
                             handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
                         }
                     }
@@ -597,28 +616,30 @@ internal object MetaReadyPickup {
                                 entry.manualPart = null
                                 handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
                             } else if (entry.selectedPart == null && !entry.manualOnly) {
-                                val next = files.parts.first { it.index !in current.completed }.index
+                                val next = entry.uncertainPart?.takeUnless { it in current.completed }
+                                    ?: files.parts.first { it.index !in current.completed }.index
                                 // Associate the callback before the provider's synchronous click handler can run.
                                 entry.selectedPart = next
                                 entry.uncertainPart = next
-                                entry.fileSelection = FileSelection(entry, next, files)
+                                val token = entry.appFileToken.takeIf { visible && entry.guide == AccountExportGuide.Instagram }
+                                entry.fileSelection = FileSelection(entry, next, files, awaitingAppClick = token != null)
                                 entry.gestureRecovery.started(SystemClock.elapsedRealtime())
-                                if (entry.web.readyEvaluate(MetaArchiveParts.clickScript(policy, files, next)) != "true") {
+                                if (entry.web.readyEvaluate(MetaArchiveParts.clickScript(policy, files, next, token)) != "true") {
                                     entry.selectedPart = null
                                     return@withTimeoutOrNull MetaReadyResult.Failure("page")
                                 }
                                 handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
                             }
                             onStatus(if (entry.gestureRecovery.offered) fileGuidance(entry)
-                                ?: "${current.progress()} · Continue on the provider page."
+                                ?: "${current.progress()} · Waiting for the provider…"
                                 else entry.selectedPart?.let { "${current.progress()} · Waiting for file $it…" }
-                                    ?: fileGuidance(entry) ?: "${current.progress()} · Tap Download on the next file.")
+                                    ?: fileGuidance(entry) ?: "${current.progress()} · Checking the next file…")
                         }
                         claimNativeHandoff(entry)?.let { signal ->
                             readSignal(entry, signal, onStatus)?.let { return@withTimeoutOrNull it }
                             handoffDeadline = SystemClock.elapsedRealtime() + 120_000L
                         }
-                        if (takeDestinationRejection(entry)) return@withTimeoutOrNull destinationFailure(entry)
+                        if (takeDestinationRejection(entry)) return@withTimeoutOrNull destinationFailure()
                         val link = entry.deferredSignal?.also { entry.deferredSignal = null }
                             ?: entry.download.tryReceive().getOrNull()
                         if (link != null) {
@@ -643,7 +664,7 @@ internal object MetaReadyPickup {
                 @Suppress("UNREACHABLE_CODE")
                 MetaReadyResult.Failure("link_timeout")
             } ?: (if (!confirming) queuedTerminal(entry, onStatus) else null)
-                ?: if (!confirming && takeDestinationRejection(entry)) destinationFailure(entry)
+                ?: if (!confirming && takeDestinationRejection(entry)) destinationFailure()
             else MetaReadyResult.Failure(when {
                 confirming && verifyingReturn -> "page"
                 confirming -> "confirmation"
@@ -653,7 +674,7 @@ internal object MetaReadyPickup {
             if (failure is CancellationException) throw failure
             if (failure is ReadyArchiveFailure && failure.issue == "link_timeout") {
                 (if (!confirming) queuedTerminal(entry, onStatus) else null)
-                    ?: if (!confirming && takeDestinationRejection(entry)) destinationFailure(entry)
+                    ?: if (!confirming && takeDestinationRejection(entry)) destinationFailure()
                     else {
                         entry.manualOnly = true
                         entry.gestureRecovery.offerIfDue(SystemClock.elapsedRealtime())

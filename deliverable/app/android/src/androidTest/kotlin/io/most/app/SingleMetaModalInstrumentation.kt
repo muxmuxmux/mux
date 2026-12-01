@@ -54,7 +54,8 @@ class SingleMetaModalInstrumentation : Instrumentation() {
     private val action get() = args.getString("action") ?: "recover"
     private val modes = setOf("ig-single-modal-overlay", "ig-single-modal-delayed-root",
         "ig-single-modal-changed-account", "ig-single-modal-changed-archive", "ig-delivery-one",
-        "ig-delivery-two", "ig-delivery-wrong-host", "ig-delivery-redirect")
+        "ig-delivery-two", "ig-delivery-wrong-host", "ig-delivery-redirect",
+        "ig-auto-two", "ig-auto-anchor", "ig-auto-blocked")
     private val delivery get() = mode.startsWith("ig-delivery-")
     private val partCount get() = if (mode == "ig-delivery-two") 2 else 1
 
@@ -92,7 +93,8 @@ class SingleMetaModalInstrumentation : Instrumentation() {
     private suspend fun verify() {
         require(args.getString("fixture") == "synthetic-single-meta-modal")
         require(args.getString("egress") == "verified-denied")
-        require(mode in modes && action in setOf("recover", "missing-reply", "changed-account", "changed-archive", "wrong-host", "redirect"))
+        require(mode in modes && action in setOf("recover", "missing-reply", "changed-account", "changed-archive", "wrong-host", "redirect", "automatic"))
+        require((action == "automatic") == mode.startsWith("ig-auto-"))
         require(Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator"))
         require(property("ro.kernel.qemu") == "1" && property("ro.boot.qemu.avd_name") == "MuxProviderGesture684")
         require(java.io.File("/system/etc/hosts").readText().contains(host))
@@ -123,6 +125,10 @@ class SingleMetaModalInstrumentation : Instrumentation() {
         until { evaluate(web, "window.__muxUnifiedFixture==='synthetic-unified-export-v1'&&typeof showSingleFiles==='function'&&(typeof window.__muxArchiveGestureToken==='string'||typeof window.__muxExportListGestureToken==='string')") == "true" }
         if (evaluate(web, "typeof window.__muxExportListGestureToken==='string'") == "true") until {
             onMain { verifiedAccount() } && nodes().any(::enabledIngest)
+        }
+        if (action == "automatic") {
+            verifyAutomatic(web)
+            return
         }
         tap(web, "#download-archive")
         checkpoint = "single-modal-native-file-selection"
@@ -297,6 +303,52 @@ var deadline=Date.now()+4000;while(Date.now()<deadline){};return true;})()""", n
         fun visit(node: AccessibilityNodeInfo) { result+=node;repeat(node.childCount){node.getChild(it)?.let(::visit)} }
         uiAutomation.rootInActiveWindow?.let(::visit);return result
     }
+    private suspend fun verifyAutomatic(web: WebView) {
+        checkpoint = "mux-import-action"
+        val start = boundsHeight("provider-export-pane")
+        val importAction = nodes().single { node -> enabledIngest(node) &&
+            node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK } }
+        require(importAction.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        val minimum = (64 * targetContext.resources.displayMetrics.density).toInt() - 1
+        require(start >= minimum)
+        if (mode == "ig-auto-blocked") {
+            checkpoint = "one-app-attempt-no-provider-tap"
+            until(15) { onMain { phase() == "AwaitDownload" } && nativeText().contains("hasn’t delivered file 1") }
+            require(boundsHeight("provider-export-pane") >= minimum)
+            require(nativeText().contains("Back to exports") && !nativeText().contains("Tap Download"))
+            val final = stats()
+            require(count(final, "programmatic-ignored", 1) == 1 && count(final, "range-start", 1) == 0 && mutationAttempts(final) == 0)
+            require(history().none { it.long("imported_at") > 0L })
+            return
+        }
+        val expected = if (mode == "ig-auto-two") 2 else 1
+        checkpoint = "automatic-active-pane"
+        until(25) { nativeText().contains("Reading file 1") }
+        require(boundsHeight("provider-export-pane") >= minimum)
+        checkpoint = "automatic-durable-receipt"
+        lateinit var receipt: JsonObject
+        until(45) {
+            val row = history().singleOrNull { it.int("completed_parts") == expected && it.int("part_count") == expected && it.long("imported_at") > 0L }
+            if (row != null) receipt = row
+            row != null
+        }
+        require((receipt["parts"] as JsonArray).size == expected)
+        require(onMain { field(requireNotNull(activity), "web") === web })
+        val final = stats()
+        for (part in 1..expected) {
+            require(count(final, "range-start", part) == 1 && count(final, "full-stream", part) == 1)
+            require(count(final, "unexpected-delivery", part) == 0 && count(final, "programmatic-ignored", part) == 0)
+            require(count(final, "selection", part) == if (mode == "ig-auto-anchor") 0 else 1)
+        }
+        require(count(final, "selection", 0) == 1 && mutationAttempts(final) == 0)
+        requireNoPendingGhosts(history())
+    }
+
+    private fun boundsHeight(tag: String): Int {
+        val pane = nodes().singleOrNull { it.viewIdResourceName == tag && it.isVisibleToUser } ?: return -1
+        return Rect().also(pane::getBoundsInScreen).height()
+    }
+
     private fun enabledIngest(node: AccessibilityNodeInfo): Boolean {
         val bounds=Rect();node.getBoundsInScreen(bounds)
         return node.isEnabled&&node.isVisibleToUser&&!bounds.isEmpty&&(node.text?.toString() in setOf("Ingest", "Import")||node.contentDescription?.toString()=="Ingest"||node.viewIdResourceName?.contains("provider-export-ingest-")==true)
