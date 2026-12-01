@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-search-swipe-limit",
+  "buildId": "android-20261130-story-contact",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -650,6 +650,11 @@
     {
       "id": "hub-search-swipe-travel-limit",
       "description": "Hub search stops swiping at the normal list position",
+      "destination": "inbox"
+    },
+    {
+      "id": "story-author-opens-contact",
+      "description": "Open a contact by tapping their name in a story",
       "destination": "inbox"
     }
   ]
