@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-nearby-profiles-and-network-marks",
+  "buildId": "android-20261201-instagram-and-nearby-profiles",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -910,6 +910,26 @@
     {
       "id": "network-logo-refresh",
       "description": "Network badges and supported notification icons use updated marks",
+      "destination": "inbox"
+    },
+    {
+      "id": "instagram-story-tray-decode",
+      "description": "Instagram reads story trays independently of media details",
+      "destination": "graph"
+    },
+    {
+      "id": "instagram-archive-verified-download-session",
+      "description": "Instagram archive downloads keep the signed-in session across verified download hops",
+      "destination": "accounts"
+    },
+    {
+      "id": "kde-failed-send-inline",
+      "description": "Failed KDE Connect sends stay in their conversation for retry",
+      "destination": "inbox"
+    },
+    {
+      "id": "nearby-single-profile-and-me",
+      "description": "Nearby device chats open one profile and devices marked as yours appear in Me",
       "destination": "inbox"
     }
   ]
