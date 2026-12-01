@@ -108,6 +108,7 @@ public final class MacEmailNative {
         Robot robot = new Robot();
         SwingUtilities.invokeAndWait(() -> new MacEmailNative().verify(robot));
         Thread.sleep(12_000);
-        throw new AssertionError("Timed out waiting for WebKit or display");
+        System.err.println("Timed out waiting for WebKit or display");
+        System.exit(7);
     }
 }
