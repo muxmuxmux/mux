@@ -460,7 +460,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
                 OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) })
                 correctionItemId?.let { OneTimeCodeCorrectionDialog(api, it, onDismiss = { correctionItemId = null }) }
-                // LocalSend's Accept prompt, PIN prompt and share sheet, above every screen (localsend.md).
+                // LocalSend's explicit share-sheet entry point (localsend.md).
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
             }
         }

@@ -484,9 +484,12 @@ It also offers the actions the hub, person view and merge screens need:
   port, devices nearby, running), turning it on or off and setting the mode and alias, the devices
   nearby and a refresh that announces again (with the HTTP fallback), answering an incoming offer
   (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
-  PIN a receiver asked for, and cancelling a send. Events carry the state, each incoming offer and
-  its end, and each send's progress (queued, waiting, receiver busy, PIN required, sending, sent,
-  failed, cancelled). `localsend.verification_status` checks the exact device's support and
+  PIN a receiver asked for, and cancelling a send. `localsend.chat_state` reads the pending offer
+  and active transfers by exact conversation and active profile. Responding, entering a PIN and
+  cancelling take that scope and the exact offer or transfer ID. Offer events identify the chat
+  for navigation and refresh, and the chat fetches the preview only after checking its scope.
+  Transfer events report queued, waiting, receiver busy, PIN required, sending, sent, failed and
+  cancelled states. `localsend.verification_status` checks the exact device's support and
   `localsend.request_verification` sends on the user's tap. Both take the conversation and active
   profile. A delivered request appears in the LocalSend conversation as a comparison card.
   `localsend.compare_verification` takes that card's item ID to return the alias proved by the

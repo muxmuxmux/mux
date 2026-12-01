@@ -30,6 +30,8 @@ type inSession struct {
 	offer    Offer
 	ip       string
 	decide   chan bool
+	answered bool
+	expires  time.Time
 	stop     chan struct{}
 	stopOnce sync.Once
 
@@ -232,7 +234,7 @@ func (p *Peer) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 	})
 	dev := p.deviceFrom(r, &req.Info, fp)
 	s := &inSession{offer: Offer{ID: randomID(), Device: dev, Files: files, Verified: verified, Text: text, Size: total},
-		ip: remoteIP(r), decide: make(chan bool, 1), stop: make(chan struct{})}
+		ip: remoteIP(r), decide: make(chan bool, 1), expires: time.Now().Add(p.opt.OfferTimeout), stop: make(chan struct{})}
 	p.mu.Lock()
 	if p.stopped {
 		p.mu.Unlock()
@@ -250,7 +252,7 @@ func (p *Peer) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 	p.log.Info().Str("device", short(fp)).Int("files", len(files)).Bool("verified", verified).Msg("LocalSend offer")
 	p.opt.Events.Offer(s.offer)
 
-	timer := time.NewTimer(p.opt.OfferTimeout)
+	timer := time.NewTimer(time.Until(s.expires))
 	defer timer.Stop()
 	var accept bool
 	reason := ""
@@ -327,25 +329,24 @@ func (p *Peer) clearSession(s *inSession, reason string) {
 // Respond answers a waiting offer with the user's Accept or Decline.
 func (p *Peer) Respond(offerID string, accept bool) error {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	s := p.in
-	waiting := s != nil && s.offer.ID == offerID && s.id == ""
-	p.mu.Unlock()
-	if !waiting {
+	if s == nil || s.offer.ID != offerID || !time.Now().Before(s.expires) {
 		return errors.New("this transfer is no longer waiting")
 	}
-	select {
-	case s.decide <- accept:
-		return nil
-	default:
+	if s.answered {
 		return errors.New("this transfer was already answered")
 	}
+	s.answered = true
+	s.decide <- accept
+	return nil
 }
 
 // Pending is the offer waiting for the user, if any.
 func (p *Peer) Pending() (Offer, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.in == nil || p.in.id != "" {
+	if p.in == nil || p.in.answered || !time.Now().Before(p.in.expires) {
 		return Offer{}, false
 	}
 	return p.in.offer, true

@@ -52,6 +52,18 @@ class LocalSendTest {
     }
 
     @Test
+    fun offerNotificationsCarryOnlyTheExactChatRoute() {
+        val offered = localsendOfferOf(evt("""{"type":"localsend.offer","offer":{"id":"offer-1","conversation_id":7,"device":{"alias":"Bob"}}}"""))!!
+        assertEquals(7L, offered.conversation_id)
+        assertTrue(offered.files.isEmpty())
+        assertEquals("offer-1", localsendOfferEndedOf(evt("""{"type":"localsend.offer_answered","conversation_id":7,"offer_id":"offer-1"}""")))
+        val pin = localsendTransferOf(evt("""{"type":"localsend.transfer","transfer":{"id":"t1","conversation_id":7,"state":"pin_required","pin_generation":2,"wrong_pin":true}}"""))!!
+        assertEquals(7L, pin.conversation_id)
+        assertEquals(2, pin.pin_generation)
+        assertTrue(pin.wrong_pin)
+    }
+
+    @Test
     fun transferProgress() {
         val t = localsendTransferOf(evt("""{"type":"localsend.transfer","transfer":{"id":"t1","conversation_id":7,"alias":"Bob","files":3,"sent":1,"state":"sending"}}"""))!!
         assertTrue(t.active)

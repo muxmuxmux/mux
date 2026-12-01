@@ -32,9 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -74,6 +72,7 @@ data class LocalSendOfferFile(val name: String = "", val size: Long = 0, val mim
 @Serializable
 data class LocalSendOffer(
     val id: String = "",
+    val conversation_id: Long = 0,
     val device: LocalSendDevice = LocalSendDevice(),
     val verified: Boolean = false,
     val text: Boolean = false,
@@ -92,6 +91,7 @@ data class LocalSendTransfer(
     val sent: Int = 0,
     val state: String = "",
     val wrong_pin: Boolean = false,
+    val pin_generation: Int = 0,
     val error: String = "",
 ) {
     val active: Boolean get() = state == "queued" || state == "waiting" || state == "receiver_busy" || state == "pin_required" || state == "sending"
@@ -109,8 +109,6 @@ object LocalSendHook {
 }
 
 @Serializable private data class DevicesResult(val devices: List<LocalSendDevice> = emptyList())
-@Serializable private data class OffersResult(val offers: List<LocalSendOffer> = emptyList())
-@Serializable private data class TransfersResult(val transfers: List<LocalSendTransfer> = emptyList())
 
 suspend fun Api.localsendStatus(): LocalSendStatus = client.request("localsend.status")
 
@@ -123,13 +121,6 @@ suspend fun Api.localsendConfigure(enabled: Boolean? = null, mode: String? = nul
 
 suspend fun Api.localsendDevices(): List<LocalSendDevice> = client.request<DevicesResult>("localsend.devices").devices
 suspend fun Api.localsendRefresh() { client.call("localsend.refresh") }
-suspend fun Api.localsendOffers(): List<LocalSendOffer> = client.request<OffersResult>("localsend.offers").offers
-suspend fun Api.localsendTransfers(): List<LocalSendTransfer> = client.request<TransfersResult>("localsend.transfers").transfers
-
-suspend fun Api.localsendRespond(offerId: String, accept: Boolean) {
-    client.call("localsend.respond", buildJsonObject { put("offer_id", offerId); put("accept", accept) })
-}
-
 /** Sends to the device the user picked and confirmed (the share sheet). */
 suspend fun Api.localsendSend(fingerprint: String, payload: SharedPayload): LocalSendTransfer =
     client.request("localsend.send", buildJsonObject {
@@ -139,14 +130,6 @@ suspend fun Api.localsendSend(fingerprint: String, payload: SharedPayload): Loca
         })
         if (payload.text.isNotBlank()) put("text", payload.text)
     })
-
-suspend fun Api.localsendPin(transferId: String, pin: String) {
-    client.call("localsend.pin", buildJsonObject { put("transfer_id", transferId); put("pin", pin) })
-}
-
-suspend fun Api.localsendCancel(transferId: String) {
-    client.call("localsend.cancel", buildJsonObject { put("transfer_id", transferId) })
-}
 
 fun localsendStateOf(evt: JsonObject): LocalSendStatus? {
     if (evt.type() != "localsend.state") return null
@@ -160,7 +143,7 @@ fun localsendOfferOf(evt: JsonObject): LocalSendOffer? {
 
 /** The offer an offer_ended event closes, or null for any other event. */
 fun localsendOfferEndedOf(evt: JsonObject): String? =
-    if (evt.type() == "localsend.offer_ended") runCatching { evt["offer_id"]?.jsonPrimitive?.content }.getOrNull() else null
+    if (evt.type() in setOf("localsend.offer_ended", "localsend.offer_answered")) runCatching { evt["offer_id"]?.jsonPrimitive?.content }.getOrNull() else null
 
 fun localsendTransferOf(evt: JsonObject): LocalSendTransfer? {
     if (evt.type() != "localsend.transfer") return null
@@ -344,31 +327,28 @@ fun LocalSendSettingsSection(api: Api) {
  * and the transfer count, with progress and Cancel in the transfer list.
  */
 @Composable
-fun LocalSendHeaderChip(api: Api, conversationId: Long, nativeId: String) {
+internal fun LocalSendHeaderChip(
+    api: Api, conversationId: Long, nativeId: String, profileId: String, transfers: List<LocalSendTransfer>,
+    onError: (String) -> Unit,
+) {
     var st by remember { mutableStateOf<LocalSendStatus?>(null) }
-    var transfers by remember(api, conversationId) { mutableStateOf(emptyMap<String, LocalSendTransfer>()) }
     var showTransfers by remember(api, conversationId) { mutableStateOf(false) }
     var nearby by remember { mutableStateOf(false) }
     val fingerprint = localsendDeviceOf(nativeId)
     val scope = rememberCoroutineScope()
+    val pinRequired = transfers.any { it.state == "pin_required" }
+    LaunchedEffect(pinRequired, transfers.isEmpty()) {
+        if (pinRequired || transfers.isEmpty()) showTransfers = false
+    }
     LaunchedEffect(api, conversationId) {
         suspend fun loadNearby() {
             nearby = runCatching { api.localsendDevices() }.getOrDefault(emptyList()).any { it.fingerprint.equals(fingerprint, ignoreCase = true) }
         }
         st = runCatching { api.localsendStatus() }.getOrNull()
-        transfers = runCatching { api.localsendTransfers() }.getOrDefault(emptyList())
-            .filter { it.conversation_id == conversationId && it.active }.associateBy { it.id }
         loadNearby()
         api.client.events.collect { evt ->
             localsendStateOf(evt)?.let { st = it; loadNearby() }
             if (evt.type() == "localsend.devices") loadNearby()
-            localsendTransferOf(evt)?.let {
-                if (it.state == "pin_required") showTransfers = false
-                if (it.conversation_id == conversationId) {
-                    transfers = if (it.active) transfers + (it.id to it) else transfers - it.id
-                    if (transfers.isEmpty()) showTransfers = false
-                }
-            }
         }
     }
     val s = st ?: return
@@ -390,11 +370,18 @@ fun LocalSendHeaderChip(api: Api, conversationId: Long, nativeId: String) {
             title = { Text("LocalSend transfers") },
             text = {
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                    for (transfer in transfers.values.sortedBy { it.state == "queued" }) {
+                    for (transfer in transfers.sortedBy { it.state == "queued" }) {
                         val line = transferLine(transfer) ?: continue
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(line, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { scope.launch { runCatching { api.localsendCancel(transfer.id) } } }) { Text("Cancel") }
+                            TextButton(onClick = { scope.launch {
+                                try {
+                                    api.localsendCancel(conversationId, profileId, transfer.id)
+                                } catch (e: Exception) {
+                                    e.rethrowCancellation()
+                                    onError(e.message ?: "Could not cancel the transfer")
+                                }
+                            } }) { Text("Cancel") }
                         }
                     }
                 }
@@ -404,59 +391,9 @@ fun LocalSendHeaderChip(api: Api, conversationId: Long, nativeId: String) {
     }
 }
 
-/**
- * LocalSend's prompts over every screen (localsend.md): Accept files from <device>?, the PIN a
- * receiving device asks for, and Send with LocalSend for what the share sheet handed over.
- */
+/** LocalSend's explicit share-sheet entry point. */
 @Composable
 fun LocalSendHost(api: Api, onOpenConversation: (Long, String) -> Unit) {
-    var offer by remember { mutableStateOf<LocalSendOffer?>(null) }
-    var pinFor by remember { mutableStateOf<LocalSendTransfer?>(null) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(api) {
-        offer = runCatching { api.localsendOffers() }.getOrNull()?.firstOrNull()
-        api.client.events.collect { evt ->
-            localsendOfferOf(evt)?.let { offer = it }
-            localsendOfferEndedOf(evt)?.let { id -> if (offer?.id == id) offer = null }
-            localsendTransferOf(evt)?.let { t ->
-                if (t.state == "pin_required") pinFor = t else if (pinFor?.id == t.id) pinFor = null
-            }
-            if (evt.type() == "core.ready") offer = runCatching { api.localsendOffers() }.getOrNull()?.firstOrNull()
-        }
-    }
-    offer?.let { o ->
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(offerTitle(o)) },
-            text = {
-                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                    if (!o.text) Text("${o.files.size} ${if (o.files.size == 1) "file" else "files"} · ${byteSize(o.size)}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    for (line in offerLines(o)) Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-                    if (!o.verified) Text("This device did not prove its identity.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-                }
-            },
-            confirmButton = { TextButton(onClick = { offer = null; scope.launch { runCatching { api.localsendRespond(o.id, true) } } }) { Text("Accept") } },
-            dismissButton = { TextButton(onClick = { offer = null; scope.launch { runCatching { api.localsendRespond(o.id, false) } } }) { Text("Decline") } },
-        )
-    }
-    pinFor?.let { t ->
-        var pin by remember(t.id, t.wrong_pin) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Enter the PIN shown on ${t.alias}") },
-            text = {
-                Column {
-                    if (t.wrong_pin) Text("That PIN was wrong.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(pin, { pin = it.take(32) }, singleLine = true, label = { Text("PIN") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                }
-            },
-            confirmButton = { TextButton(enabled = pin.isNotBlank(), onClick = { pinFor = null; scope.launch { runCatching { api.localsendPin(t.id, pin) } } }) { Text("Send") } },
-            dismissButton = { TextButton(onClick = { pinFor = null; scope.launch { runCatching { api.localsendCancel(t.id) } } }) { Text("Cancel") } },
-        )
-    }
     val shared by LocalSendHook.shared.collectAsState()
     shared?.let { payload -> ShareToLocalSendSheet(api, payload, onDone = { LocalSendHook.shared.value = null }, onOpenConversation = onOpenConversation) }
 }
