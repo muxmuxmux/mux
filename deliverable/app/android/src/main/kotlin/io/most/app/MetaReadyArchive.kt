@@ -73,9 +73,13 @@ internal fun metaReadyPage(
     else -> MetaReadyPage.Continue
 }
 
-internal fun isInstagramArchiveDelivery(url: URI): Boolean = url.scheme == "https" &&
-    url.rawAuthority.equals("bigzipfiles.instagram.com", ignoreCase = true) &&
-    url.rawFragment == null && url.rawPath?.startsWith('/') == true
+internal fun isInstagramArchiveDelivery(url: URI): Boolean {
+    val host = url.host?.lowercase() ?: return false
+    return url.scheme == "https" && url.userInfo == null && url.port in setOf(-1, 443) &&
+        url.rawFragment == null && url.rawPath?.startsWith('/') == true &&
+        (host == "instagram.com" || host.endsWith(".instagram.com") ||
+            host.endsWith(".fbcdn.net") || host.endsWith(".cdninstagram.com"))
+}
 
 internal data class ArchiveDownloadSignal(val url: String, val userAgent: String, val issue: String? = null,
     val selection: MetaReadyPickup.FileSelection? = null, val nativeHandoff: Boolean = false,
@@ -172,6 +176,7 @@ internal object MetaReadyPickup {
         val destination = runCatching { URI(url) }.getOrNull() ?: return false
         if (url.length > 16_384 || !isInstagramArchiveDelivery(destination) || entry.web !== web ||
             entry.guide != AccountExportGuide.Instagram || !currentSelection(entry, selection)) return false
+        if (providerBrowserRequiresLogin(entry.guide, url) || exportPolicy(entry.guide).acceptsSetup(url)) return false
         // A file tap can establish the returned modal before await's next probe. Keep the
         // signal queued until await has checked the challenge, profile and same manifest.
         if (!queueVisibleDownload(web, entry.download, ArchiveDownloadSignal(url, agent, instagramDelivery = true)))
@@ -195,8 +200,10 @@ internal object MetaReadyPickup {
     private fun verifiedFileSignal(entry: Pending, signal: ArchiveDownloadSignal): Boolean {
         val url = runCatching { URI(signal.url) }.getOrNull() ?: return false
         if (signal.userAgent.isBlank() || signal.issue != null || url.rawFragment != null) return false
-        if (signal.instagramDelivery)
-            return entry.guide == AccountExportGuide.Instagram && isInstagramArchiveDelivery(url)
+        if (entry.guide == AccountExportGuide.Instagram) {
+            return isInstagramArchiveDelivery(url) && !providerBrowserRequiresLogin(entry.guide, signal.url) &&
+                !exportPolicy(entry.guide).acceptsSetup(signal.url) && currentMetaSession(entry.guide)?.profile == entry.profile
+        }
         val policy = exportPolicy(entry.guide)
         return policy.allows(signal.url) && !policy.acceptsSetup(signal.url) &&
             metaSession(entry.guide, CookieManager.getInstance().getCookie(signal.url).orEmpty())?.profile == entry.profile
@@ -688,10 +695,12 @@ internal object MetaReadyPickup {
         if (entry.invalidated) return MetaReadyResult.Failure("collection")
         val url = runCatching { URI(signal.url) }.getOrNull() ?: return MetaReadyResult.Failure("link_origin")
         val collection = entry.collection
-        val cookies = if (signal.instagramDelivery) {
-            if (entry.guide != AccountExportGuide.Instagram || !isInstagramArchiveDelivery(url))
+        val instagram = entry.guide == AccountExportGuide.Instagram
+        val cookies = if (instagram) {
+            if (!isInstagramArchiveDelivery(url) || exportPolicy(entry.guide).acceptsSetup(signal.url))
                 return MetaReadyResult.Failure("link_origin")
-            if (collection == null || signal.selection == null) return MetaReadyResult.Failure("collection")
+            if (signal.instagramDelivery && (collection == null || signal.selection == null))
+                return MetaReadyResult.Failure("collection")
             ""
         } else {
             val policy = exportPolicy(entry.guide)
@@ -706,7 +715,7 @@ internal object MetaReadyPickup {
             val index = entry.selectedPart ?: return MetaReadyResult.Failure("page")
             setProviderExportPhase(entry.owner, "reading", detail = "reading", key = collection.key)
             val issue = collection.import(entry.owner, index, signal.url, cookies, signal.userAgent,
-                instagramDeliveryProfile = entry.profile.takeIf { signal.instagramDelivery })
+                instagramDeliveryProfile = entry.profile.takeIf { instagram })
             if (issue.isNotEmpty()) {
                 entry.manualOnly = true
                 entry.selectedPart = null
@@ -718,7 +727,7 @@ internal object MetaReadyPickup {
         // A ready card can omit the date range. An additive import preserves
         // earlier relationships until a full snapshot is explicitly verified.
         val failure = importReadyArchive(entry.owner, "", url, cookies, signal.userAgent,
-            incremental = true, onReceipt = {
+            incremental = true, instagramDeliveryProfile = entry.profile.takeIf { instagram }, onReceipt = {
                 entry.importedReceiptKey = it
                 observeProviderArchive(entry.owner, it, "ready", entry.evidence.requested)
             })

@@ -23,6 +23,7 @@ internal class ReadyArchiveFailure(val issue: String, val guidance: String? = nu
 internal suspend fun importReadyArchive(
     accountId: String, archiveKey: String, url: URI, cookies: String, userAgent: String,
     keepWaiting: Boolean = false, incremental: Boolean = false,
+    instagramDeliveryProfile: String? = null,
     onReceipt: suspend (String) -> Unit = {},
 ): String {
     val result = AndroidCore.call("directory.import_ready_archive", buildJsonObject {
@@ -30,6 +31,7 @@ internal suspend fun importReadyArchive(
         put("archive_key", archiveKey)
         put("url", url.toString())
         put("cookie", cookies)
+        instagramDeliveryProfile?.let { put("instagram_delivery_profile", it) }
         put("user_agent", userAgent)
         put("keep_waiting", keepWaiting)
         put("incremental", incremental)

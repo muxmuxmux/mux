@@ -33,17 +33,18 @@ class MetaReadyArchiveTest {
         """.trimIndent(),
     )
 
-    @Test fun archiveDeliveryOriginIsExactAndOutsideGeneralBrowsing() {
+    @Test fun archiveDeliveryAllowsScopedHostsOutsideGeneralBrowsing() {
         val policy = exportPolicy(instagram)
         val delivery = "https://bigzipfiles.instagram.com/fixture-part?synthetic=yes"
         assertTrue(isInstagramArchiveDelivery(URI(delivery)))
         assertFalse(policy.allows(delivery))
+        listOf("https://instagram.com/fixture", "https://files.fbcdn.net/fixture",
+            "https://files.cdninstagram.com/fixture", "https://bigzipfiles.instagram.com:443/fixture")
+            .forEach { assertTrue(isInstagramArchiveDelivery(URI(it))) }
         assertFalse(policy.acceptsSetup("https://bigzipfiles.instagram.com/info_and_permissions/"))
         listOf(
             "https://bigzipfiles.instagram.com.evil.test/fixture",
-            "https://sub.bigzipfiles.instagram.com/fixture",
             "https://bigzipfiles.instagram.com./fixture",
-            "https://bigzipfiles.instagram.com:443/fixture",
             "https://user@bigzipfiles.instagram.com/fixture",
             "https://bigzipfiles.instagram.com/fixture#",
             "https://bigzipfiles.instagram.com",

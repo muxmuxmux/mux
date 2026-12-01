@@ -268,14 +268,16 @@ Manual **Download** on a verified file row also imports that exact file. Passwor
 stays on the provider page; a return must match the original archive and file collection.
 A changed account, ambiguous file list or unrelated ready archive cannot reuse this authorization.
 
-An exact foreground Instagram file selection can hand its HTTPS request to the bounded ZIP reader
-when Instagram uses its archive delivery host, `bigzipfiles.instagram.com`. Mux keeps the
-verified linked Instagram profile and that exact numbered file bound to the request. An
-app-driven selection can authorize one direct HTTPS GET to that host only while the same verified
-file selection, document and foreground session remain current. The delivery host does not serve as an in-app setup, sign-in, or browsing destination. The ZIP
-reader sends no browser cookies or referrer to it and stops if it redirects. If the host
-requires a different transfer or does not support bounded reads, Mux keeps existing receipts
-and reports the import failure. For this verified Instagram file delivery only, an initial
+A foreground Instagram file selection can hand its HTTPS request to the bounded ZIP reader.
+The linked profile, ready archive and file stay bound throughout the import. This applies to
+every verified file in a ready archive, including all numbered parts. Each GET and redirect hop
+uses only cookies the current Instagram WebView jar returns for that exact request URL. The
+download may use HTTPS on instagram.com and its subdomains, including bigzipfiles.instagram.com,
+or subdomains of fbcdn.net and cdninstagram.com. Mux validates every hop before consulting the
+jar, caps redirects, and sends no referrer. Cookie values stay in memory and out of logs and
+import receipts. A login or checkpoint response stops the import and asks the user to sign in
+again on the provider page. Download hosts do not expand where the WebView can browse or sign in.
+For verified Instagram delivery, an initial
 HTTP 200 response can use the existing 256 MiB ZIP transfer budget. Mux consumes that
 same response once into a private temporary file, checks its ZIP signature before streaming
 the remaining bytes, and verifies ZIP structure before reading supported entries locally.
@@ -287,7 +289,7 @@ full response cannot replace an archive already accepted through ranges. Range f
 record fixed HTTP/range reason classes. If the bounded delivery response fails ZIP signature
 validation and its prefix looks like HTML, Mux says **Instagram returned a webpage instead of
 the archive** and offers **Back to exports**. It keeps prior receipts and records no completed
-part for that response. The message describes the response without attributing it to sign-in.
+part for that response. This generic message applies when the response has no recognized login or checkpoint marker.
 The diagnostic reads at most 512 response body bytes for a rejected signature. It records only
 the final host category, redirect count category, Set-Cookie presence, and any login,
 checkpoint, consent or error marker found in a complete HTML title or meta refresh target.

@@ -24,19 +24,20 @@ var ErrArchiveUnavailable = errors.New("The provider archive is no longer availa
 // ZipRangeReader is an io.ReaderAt and io.ReadSeeker over a single provider ZIP.
 // It caches one small range; verified delivery may use a bounded, unlinked private spool.
 type ZipRangeReader struct {
-	ctx          context.Context
-	client       *http.Client
-	location     string
-	headers      http.Header
-	start, size  int64
-	position     int64
-	bytes        int64
-	etag         string
-	modified     string
-	buffer       []byte
-	wholeDir     string
-	whole        *os.File
-	wholeUnknown bool
+	ctx            context.Context
+	client         *http.Client
+	location       string
+	headers        http.Header
+	start, size    int64
+	position       int64
+	bytes          int64
+	etag           string
+	modified       string
+	buffer         []byte
+	wholeDir       string
+	whole          *os.File
+	wholeUnknown   bool
+	signInRequired bool
 }
 
 func OpenZipRanges(ctx context.Context, client *http.Client, location string, headers http.Header) (*ZipRangeReader, error) {
@@ -57,7 +58,12 @@ func openZipRanges(ctx context.Context, client *http.Client, location string, he
 	return reader, nil
 }
 
-func (r *ZipRangeReader) load(offset int64) error {
+func (r *ZipRangeReader) load(offset int64) (failure error) {
+	defer func() {
+		if errors.Is(failure, ErrSignIn) {
+			r.signInRequired = true
+		}
+	}()
 	end := offset + zipReadBlock - 1
 	if r.size > 0 {
 		end = min(end, r.size-1)
@@ -76,8 +82,10 @@ func (r *ZipRangeReader) load(offset int64) error {
 	}
 	response, err := r.client.Do(req)
 	if err != nil {
-		if errors.Is(err, ErrUntrustedURL) {
-			return ErrUntrustedURL
+		for _, issue := range []error{ErrUntrustedURL, ErrSignIn} {
+			if errors.Is(err, issue) {
+				return issue
+			}
 		}
 		return ErrArchiveTransport
 	}
@@ -210,6 +218,16 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) (failu
 	}()
 
 	if r.wholeDir == "" || offset != 0 || r.size != 0 {
+		if r.wholeDir != "" && zipMediaClass(response.Header.Get("Content-Type")) == "html" {
+			sample, _ := io.ReadAll(io.LimitReader(response.Body, 512))
+			if zipPrefixClass(sample) == "html_like" {
+				stage, prefix = "signature", "html_like"
+				htmlClasses = classifyHTMLDelivery(response, sample)
+				if htmlClasses.RequiresSignIn() {
+					return rangeFailure("zip", ErrSignIn)
+				}
+			}
+		}
 		return rangeFailure("full_response", ErrNoRanges)
 	}
 	length := response.ContentLength
@@ -218,9 +236,6 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) (failu
 		if encoding != "chunked" || !unknown {
 			return rangeFailure("encoding", ErrNoRanges)
 		}
-	}
-	if !unknown && length < 22 {
-		return rangeFailure("full_too_short", ErrNoRanges)
 	}
 	if length > zipReadBudget {
 		return rangeFailure("full_oversize", ErrNoRanges)
@@ -265,6 +280,9 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) (failu
 		return rangeFailure("zip", ErrNoRanges)
 	}
 	prefix = "zip_signature"
+	if !unknown && length < 22 {
+		return rangeFailure("full_too_short", ErrNoRanges)
+	}
 	if _, err = f.Write(signature[:]); err != nil {
 		return rangeFailure("storage", ErrArchiveTransport)
 	}
@@ -307,6 +325,9 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) (failu
 	accepted = true
 	return nil
 }
+
+// SignInRequired reports whether a later range hit a sign-in gate, even when ZIP parsing wraps the error.
+func (r *ZipRangeReader) SignInRequired() bool { return r.signInRequired }
 
 // Close releases a private whole-response spool, if one was required.
 func (r *ZipRangeReader) Close() error {

@@ -16,6 +16,11 @@ type HTMLDeliveryClasses struct {
 	Host, Redirects, SetCookie, Title, Refresh string
 }
 
+func (c HTMLDeliveryClasses) RequiresSignIn() bool {
+	return c.Title == "login" || c.Title == "checkpoint" ||
+		c.Refresh == "login" || c.Refresh == "checkpoint"
+}
+
 func ZIPHTMLDeliveryClasses(err error) HTMLDeliveryClasses {
 	var detail *zipRangeFailure
 	if errors.As(err, &detail) && detail.html.Host != "" {
@@ -62,6 +67,8 @@ func classifyHTMLDelivery(response *http.Response, sample []byte) HTMLDeliveryCl
 				result.Host = "instagram"
 			case host == "fbcdn.net" || strings.HasSuffix(host, ".fbcdn.net"):
 				result.Host = "fbcdn"
+			case strings.HasSuffix(host, ".cdninstagram.com"):
+				result.Host = "cdninstagram"
 			}
 		}
 		if previous := request.Response; previous != nil {
