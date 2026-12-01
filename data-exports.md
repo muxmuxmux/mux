@@ -268,7 +268,14 @@ verified linked Instagram profile and that exact numbered file bound to the requ
 delivery host does not serve as an in-app setup, sign-in, or browsing destination. The ZIP
 reader sends no browser cookies or referrer to it and stops if it redirects. If the host
 requires a different transfer or does not support bounded reads, Mux keeps existing receipts
-and reports the import failure.
+and reports the import failure. For this verified Instagram file delivery only, an initial
+HTTP 200 response with an exact known length can use the existing 256 MiB ZIP transfer
+budget. Mux consumes that same response once into a private temporary file, verifies its
+ZIP signature, exact length and ZIP structure, and reads supported entries locally. It removes temporary
+storage when finished, cancelled or failed; storage failure stops the import. Unknown-length,
+oversized, encoded and malformed partial responses cannot trigger this fallback. A later
+full response cannot replace an archive already accepted through ranges. Range failures
+record fixed HTTP/range reason classes without destinations, headers or provider content.
 
 Mux imports the supported data in each part through bounded authenticated ZIP reads when the
 provider supports them. It never downloads a large archive solely to find out whether it can
