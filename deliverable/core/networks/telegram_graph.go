@@ -30,18 +30,26 @@ func init() {
 	Graph.FloodWait = func(err error) (time.Duration, bool) { return tgerr.AsFloodWait(err) }
 }
 
+// telegramStoryAuthor applies the friends-only peer scope to push and polling.
+func telegramStoryAuthor(loginID networkid.UserLoginID, peer tg.PeerClass) (*tg.PeerUser, bool) {
+	user, ok := peer.(*tg.PeerUser)
+	if !ok || user == nil || user.UserID <= 0 || ids.MakeUserID(user.UserID) == ids.UserLoginIDToUserID(loginID) {
+		return nil, false
+	}
+	return user, true
+}
+
 // SetTelegramStoryUpdates installs the consumer before this bridge starts.
 func (c *tgConnector) SetTelegramStoryUpdates(consume func(context.Context, networkid.UserLoginID, TelegramStoryUpdate)) {
 	c.StoryUpdates = func(ctx context.Context, login *bridgev2.UserLogin, entities tg.Entities, update tg.UpdateClass) {
 		switch u := update.(type) {
 		case *tg.UpdateReadStories:
-			if peer, ok := u.Peer.(*tg.PeerUser); ok && peer.UserID > 0 && u.MaxID > 0 &&
-				ids.MakeUserID(peer.UserID) != ids.UserLoginIDToUserID(login.ID) {
+			if peer, ok := telegramStoryAuthor(login.ID, u.Peer); ok && u.MaxID > 0 {
 				consume(ctx, login.ID, TelegramStoryUpdate{Story: TelegramStory{UserID: peer.UserID}, MaxReadID: u.MaxID})
 			}
 		case *tg.UpdateStory:
-			peer, ok := u.Peer.(*tg.PeerUser)
-			if !ok || peer.UserID <= 0 || ids.MakeUserID(peer.UserID) == ids.UserLoginIDToUserID(login.ID) {
+			peer, ok := telegramStoryAuthor(login.ID, u.Peer)
+			if !ok {
 				return
 			}
 			s := TelegramStory{UserID: peer.UserID, KnownOnly: true}
@@ -133,9 +141,9 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 	}
 	var out []TelegramStory
 	for _, ps := range peers {
-		pu, ok := ps.Peer.(*tg.PeerUser)
+		pu, ok := telegramStoryAuthor(login.ID, ps.Peer)
 		if !ok {
-			continue // channels and groups are not people
+			continue
 		}
 		// Stories the list only stubs ("skipped") are left for a later poll: no per-contact calls.
 		for _, it := range ps.Stories {
