@@ -8,6 +8,7 @@ import (
 	"mime"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"most/core/localmx"
@@ -25,9 +26,10 @@ func AccountID(deviceID string) string { return Network + ":" + deviceID }
 // Inbox writes what paired devices send into the store (kdeconnect.md "What the user sees"): each
 // paired device is one DM.
 type Inbox struct {
-	AccountID string
-	Store     *store.Store
-	Sink      sources.Sink
+	identityMu sync.Mutex
+	AccountID  string
+	Store      *store.Store
+	Sink       sources.Sink
 }
 
 // ConversationID is the native ID of a device's conversation.
@@ -49,8 +51,10 @@ func (in *Inbox) NewItemID() string {
 // Identity returns a device's identity, keyed by its device ID, named after the device, with its
 // certificate's fingerprint as a key.
 func (in *Inbox) Identity(ctx context.Context, d Device) (int64, error) {
+	in.identityMu.Lock()
+	defer in.identityMu.Unlock()
 	st := in.Store
-	id, created, err := st.EnsureIdentity(ctx, Network, d.ID, "")
+	id, err := in.pinnedIdentity(ctx, d)
 	if err != nil {
 		return 0, err
 	}
@@ -64,30 +68,33 @@ func (in *Inbox) Identity(ctx context.Context, d Device) (int64, error) {
 		}
 		_ = people.RefreshName(ctx, st, id, d.Name)
 	}
-	if d.Fingerprint != "" && !in.hasKey(ctx, id, d.Fingerprint) {
-		if err = st.AddIdentityKey(ctx, id, Network, d.Fingerprint); err != nil {
-			return 0, err
-		}
-	}
-	if created {
-		if _, err = people.Resolve(ctx, st, id); err != nil {
-			return 0, err
-		}
-	}
-	return id, nil
+	_, err = people.Resolve(ctx, st, id)
+	return id, err
 }
 
-func (in *Inbox) hasKey(ctx context.Context, identityID int64, fingerprint string) bool {
-	keys, err := in.Store.IdentityKeys(ctx, identityID)
-	if err != nil {
-		return false
+// pinnedIdentity preserves an existing exact identity and keeps a replacement pin separate.
+func (in *Inbox) pinnedIdentity(ctx context.Context, d Device) (int64, error) {
+	id, _, err := in.Store.EnsureIdentity(ctx, Network, d.ID, "")
+	if err != nil || d.Fingerprint == "" {
+		return id, err
 	}
-	for _, k := range keys {
-		if k[0] == Network && k[1] == fingerprint {
-			return true
+	keys, err := in.Store.IdentityKeys(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	for _, key := range keys {
+		if key[0] == Network && key[1] != d.Fingerprint {
+			id, _, err = in.Store.EnsureIdentity(ctx, Network, d.ID+"/"+d.Fingerprint, "")
+			break
 		}
 	}
-	return false
+	if err != nil {
+		return 0, err
+	}
+	if err := in.Store.AddIdentityKey(ctx, id, Network, d.Fingerprint); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 // Conversation returns a device's DM, linked to its person and titled with its name.
@@ -104,7 +111,18 @@ func (in *Inbox) Conversation(ctx context.Context, d Device) (int64, error) {
 	if err = st.AddConversationIdentity(ctx, convID, identID); err != nil {
 		return 0, err
 	}
-	personID, err := people.Resolve(ctx, st, identID)
+	participants, err := st.ConversationIdentities(ctx, convID)
+	if err != nil {
+		return 0, err
+	}
+	for _, previous := range participants {
+		if previous != identID {
+			if err := st.RemoveConversationIdentity(ctx, convID, previous); err != nil {
+				return 0, err
+			}
+		}
+	}
+	personID, _, _, err := st.PersonOfIdentity(ctx, identID)
 	if err != nil {
 		return 0, err
 	}

@@ -278,10 +278,6 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	if err = addLinkedInArchiveKeys(ctx, db, snap); err != nil {
 		return nil, err
 	}
-	snap.members = make([]member, len(snap.idents))
-	for i := range snap.idents {
-		snap.members[i] = snap.idents[i].member
-	}
 	if snap.ops, err = loadOps(ctx, db); err != nil {
 		return nil, err
 	}
@@ -306,6 +302,13 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	}
 	for r := range snap.markedRefs {
 		snap.selfRefs[r] = true
+	}
+	snap.members = make([]member, len(snap.idents))
+	for i, identity := range snap.idents {
+		snap.members[i] = identity.member
+		ref := identity.Ref
+		snap.members[i].OwnDevice = (ref.Network == "kdeconnect" || ref.Network == "localsend") &&
+			snap.markedRefs[selfKey(ref.Network, ref.NativeID)]
 	}
 	return snap, nil
 }

@@ -115,8 +115,24 @@ func (c *Core) kdeconnectIdentityLocked(create bool) (*kdeconnect.Identity, erro
 	return id, nil
 }
 
-// startKDEConnect runs KDE Connect at start when the user left it on in Always mode.
+// startKDEConnect restores offline contacts and starts the node when enabled in Always mode.
 func (c *Core) startKDEConnect() {
+	k := &c.kdeconnect
+	k.mu.Lock()
+	c.kdeconnectLoadLocked()
+	cfg := k.cfg
+	var id *kdeconnect.Identity
+	if len(cfg.Trusted) != 0 && !(cfg.Enabled && (cfg.Mode == kdeconnectModeAlways || k.visible)) {
+		id, _ = c.kdeconnectIdentityLocked(false)
+	}
+	k.mu.Unlock()
+	if id != nil {
+		accountID := kdeconnect.AccountID(id.DeviceID)
+		if account, err := c.Store.GetAccount(c.ctx, accountID); err == nil && account != nil {
+			in := &kdeconnect.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
+			c.restoreKDEConnectContacts(in, cfg.Trusted)
+		}
+	}
 	if err := c.kdeconnectApply(); err != nil {
 		c.log.Err(err).Msg("KDE Connect did not start")
 	}
@@ -179,6 +195,7 @@ func (c *Core) kdeconnectStart() error {
 	if err = c.Store.UpsertAccount(c.ctx, acc); err != nil {
 		return err
 	}
+	c.restoreKDEConnectContacts(in, cfg.Trusted)
 	if err = in.ExpirePendingPairRequests(c.ctx); err != nil {
 		return err
 	}
@@ -199,6 +216,25 @@ func (c *Core) kdeconnectStart() error {
 	c.publishAccount(accountID)
 	c.log.Info().Msg("KDE Connect on")
 	return nil
+}
+
+func (c *Core) restoreKDEConnectContacts(in *kdeconnect.Inbox, trusted []kdeconnect.TrustedDevice) {
+	changed := false
+	for _, peer := range trusted {
+		if !kdeconnect.ValidDeviceID(peer.ID) || len(peer.Cert) == 0 {
+			continue
+		}
+		device := kdeconnect.Device{ID: peer.ID, Name: peer.Name, Type: peer.Type, Paired: true,
+			Fingerprint: kdeconnect.CertFingerprint(peer.Cert)}
+		if _, err := in.Conversation(c.ctx, device); err != nil {
+			c.log.Warn().Err(err).Msg("KDE Connect: could not restore paired contact")
+		} else {
+			changed = true
+		}
+	}
+	if changed {
+		c.markPeopleDirty()
+	}
 }
 
 func (c *Core) kdeconnectStop() {
@@ -583,8 +619,14 @@ func (e *kdeconnectEvents) DevicesChanged() {
 		k.mu.Lock()
 		for _, d := range node.Devices() {
 			for i := range k.cfg.Trusted {
-				if t := &k.cfg.Trusted[i]; t.ID == d.ID && d.Paired && d.Name != "" && d.Name != t.Name {
-					t.Name = d.Name
+				if t := &k.cfg.Trusted[i]; t.ID == d.ID && d.Paired && d.Fingerprint == kdeconnect.CertFingerprint(t.Cert) &&
+					((d.Name != "" && d.Name != t.Name) || (d.Type != "" && d.Type != t.Type)) {
+					if d.Name != "" {
+						t.Name = d.Name
+					}
+					if d.Type != "" {
+						t.Type = d.Type
+					}
 					renamed = append(renamed, d)
 				}
 			}
@@ -629,6 +671,7 @@ func (e *kdeconnectEvents) Paired(t kdeconnect.TrustedDevice) {
 	k.mu.Unlock()
 	if err != nil {
 		c.log.Err(err).Msg("KDE Connect: could not save a pairing")
+		return
 	}
 	if in != nil {
 		d := kdeconnect.Device{ID: t.ID, Name: t.Name, Type: t.Type, Paired: true, Fingerprint: kdeconnect.CertFingerprint(t.Cert)}

@@ -58,9 +58,10 @@ type OpArgs struct {
 
 // member is one identity as the grouping sees it.
 type member struct {
-	ID   int64
-	Ref  Ref
-	Keys []string // match keys, see matchKey
+	ID        int64
+	Ref       Ref
+	Keys      []string // match keys, see matchKey
+	OwnDevice bool     // keep a marked nearby device separate without changing its saved links
 }
 
 type pair [2]int
@@ -188,6 +189,9 @@ func group(members []member, ops []Op) *grouping {
 		return i
 	}
 	union := func(a, b int) bool {
+		if members[a].OwnDevice || members[b].OwnDevice {
+			return false
+		}
 		ra, rb := find(a), find(b)
 		if ra == rb {
 			return true

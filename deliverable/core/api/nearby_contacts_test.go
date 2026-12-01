@@ -212,7 +212,7 @@ func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	inbox := &localsend.Inbox{AccountID: accountID, Store: c.Store}
-	_, identity, err := inbox.Conversation(ctx, localsend.Device{Fingerprint: remote, Alias: "Discovery Nickname"})
+	conversation, identity, err := inbox.Conversation(ctx, localsend.Device{Fingerprint: remote, Alias: "Discovery Nickname"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,14 +270,143 @@ func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
 	if find("Alice Example", outside.ID) != nil {
 		t.Fatal("LocalSend peer leaked into a profile outside the exact chat")
 	}
+	args := map[string]any{"conversation_id": conversation, "profile_id": store.EverythingProfile, "identity_id": identity}
+	for _, mine := range []bool{true, false} {
+		args["mine"] = mine
+		var got nearbyContactProfile
+		if err := json.Unmarshal(call(t, c, "nearby.contact_self", args), &got); err != nil ||
+			got.IdentityID != identity || got.Fingerprint != remote || got.MarkedSelf != mine {
+			t.Fatalf("unexpected LocalSend self=%v profile: %+v, %v", mine, got, err)
+		}
+	}
 	if err := trust.SetLocalSendTrust(ctx, local, remote, ""); err != nil {
 		t.Fatal(err)
 	}
 	if find("Alice Example", "") != nil {
 		t.Fatal("revoked LocalSend identity remains a contact")
 	}
+	args["mine"] = true
+	if msg := callErr(c, "nearby.contact_self", args); msg == "" {
+		t.Fatal("revoked LocalSend device was markable")
+	}
 	chosen := []int64{clusters[0].Persons[0].ID, clusters[0].Persons[1].ID}
 	if msg := callErr(c, "people.cluster_merge", map[string]any{"person_ids": chosen}); msg == "" {
 		t.Fatal("stale LocalSend suggestion accepted after revocation")
+	}
+}
+
+func TestKDEContactProfileRestoresOfflinePairAndScopesSelfMark(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	local, err := kdeconnect.NewIdentity(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := kdeconnect.NewIdentity(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := kdeconnect.AccountID(local.DeviceID)
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: kdeconnect.Network, LoginID: local.DeviceID}); err != nil {
+		t.Fatal(err)
+	}
+	c.kdeconnect.mu.Lock()
+	c.kdeconnect.id = local
+	c.kdeconnect.mu.Unlock()
+	savePair := func(peer kdeconnect.TrustedDevice) {
+		t.Helper()
+		c.kdeconnect.mu.Lock()
+		c.kdeconnect.cfg.Trusted = []kdeconnect.TrustedDevice{peer}
+		err := c.kdeconnectSaveLocked()
+		c.kdeconnect.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	peer := kdeconnect.TrustedDevice{ID: remote.DeviceID, Name: "Example laptop", Type: "laptop", Cert: remote.CertDER()}
+	inbox := &kdeconnect.Inbox{AccountID: account, Store: c.Store}
+	conversation, _, err := c.Store.EnsureConversation(ctx, inbox.ConversationID(peer.ID), account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"conversation_id": conversation, "profile_id": store.EverythingProfile}
+	if got := call(t, c, "nearby.contact_profile", args); string(got) != "null" {
+		t.Fatalf("unpaired chat exposed a trusted profile: %s", got)
+	}
+	savePair(peer)
+	c.startKDEConnect()
+	read := func() *nearbyContactProfile {
+		t.Helper()
+		var got *nearbyContactProfile
+		if err := json.Unmarshal(call(t, c, "nearby.contact_profile", args), &got); err != nil || got == nil {
+			t.Fatalf("missing device profile: %+v, %v", got, err)
+		}
+		return got
+	}
+	before := read()
+	if before.Name != peer.Name || before.DeviceType != peer.Type || before.Fingerprint != kdeconnect.CertFingerprint(peer.Cert) ||
+		before.PersonID == 0 || before.MarkedSelf {
+		t.Fatalf("unexpected restored profile: %+v", before)
+	}
+	outside, err := c.Store.CreateProfile(ctx, "Outside", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args["identity_id"], args["mine"], args["profile_id"] = before.IdentityID, true, outside.ID
+	if msg := callErr(c, "nearby.contact_self", args); msg == "" {
+		t.Fatal("device was markable outside its profile")
+	}
+	args["profile_id"] = store.EverythingProfile
+	setMine := func(mine bool) {
+		t.Helper()
+		args["mine"] = mine
+		call(t, c, "nearby.contact_self", args)
+		got := read()
+		var summary *people.PersonSummary
+		if err := json.Unmarshal(call(t, c, "person.get", map[string]any{"person_id": got.PersonID}), &summary); err != nil {
+			t.Fatal(err)
+		}
+		if got.MarkedSelf != mine || summary == nil || summary.IsSelf != mine || got.Fingerprint != before.Fingerprint {
+			t.Fatalf("self=%v, got profile %+v and person %+v", mine, got, summary)
+		}
+	}
+	other, _, err := c.Store.EnsureIdentity(ctx, "qrcontacts", "example-contact", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.people.Merge(ctx, nil, []int64{before.IdentityID, other}); err != nil {
+		t.Fatal(err)
+	}
+	otherPerson := func() int64 {
+		t.Helper()
+		id, _, _, err := c.Store.PersonOfIdentity(ctx, other)
+		if err != nil || id == 0 {
+			t.Fatalf("missing other contact: %d, %v", id, err)
+		}
+		return id
+	}
+	if read().PersonID != otherPerson() {
+		t.Fatal("expected the device to start with a saved manual link")
+	}
+	setMine(true)
+	if read().PersonID == otherPerson() {
+		t.Fatal("device's manual contact was marked along with the device")
+	}
+	setMine(false)
+	if read().PersonID != otherPerson() {
+		t.Fatal("removing the self mark did not restore the saved contact link")
+	}
+	setMine(true)
+
+	peer.Cert = local.CertDER()
+	peer.Name = "Replacement laptop"
+	savePair(peer)
+	c.startKDEConnect()
+	after := read()
+	if after.IdentityID == before.IdentityID || after.PersonID == before.PersonID || after.MarkedSelf || after.Name != peer.Name {
+		t.Fatalf("replacement certificate inherited the old identity: %+v", after)
+	}
+	if msg := callErr(c, "nearby.contact_self", args); msg == "" {
+		t.Fatal("action from the stale profile accepted")
 	}
 }

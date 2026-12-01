@@ -23,4 +23,14 @@ class ChannelHeaderTest {
         assertFalse(channelUsesChatHeader(email))
         assertEquals("Gmail", channelHeaderSourceLabel(email, emptyList()))
     }
+
+    @Test
+    fun nearbyDeviceChatsOpenAThreadProfileBeforeAPersonIsLinked() {
+        for (network in listOf("kdeconnect", "localsend")) {
+            val chat = Conversation(4, network = network, kind = "dm")
+            assertTrue(chat.hasThreadProfile())
+            assertFalse(chat.copy(kind = "group").hasThreadProfile())
+        }
+        assertFalse(Conversation(5, network = "telegram", kind = "dm").hasThreadProfile())
+    }
 }

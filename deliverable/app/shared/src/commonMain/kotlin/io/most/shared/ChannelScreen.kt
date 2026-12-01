@@ -328,7 +328,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 GroupPicture(chatTitle, group?.avatar ?: channel.avatar, members, api,
                                     size = 34, networks = listOf(channel.network))
                             }
-                            channel.isLocalSendThread() -> Avatar(chatTitle, channel.network, channel.avatar, api, size = 34)
+                            channel.isNearbyDeviceThread() -> Avatar(chatTitle, channel.network, channel.avatar, api, size = 34)
                             dmPerson != null -> ChatStoryAvatar(api, dmPerson, chatTitle, channel.avatar, channel.network, onOpenProfile)
                             else -> Avatar(chatTitle, channel.network, channel.avatar, api, size = 34)
                         }
@@ -341,7 +341,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                     }
                     Column(when {
-                        channel?.isLocalSendThread() == true -> Modifier
+                        channel?.isNearbyDeviceThread() == true -> Modifier
                         dmPerson != null -> Modifier.clickable(onClickLabel = "Open contact profile") { onOpenProfile(dmPerson) }
                         isGroup -> Modifier.clickable(onClickLabel = "Open group profile") { onOpenGroup(conversationId) }
                         else -> Modifier
@@ -656,7 +656,11 @@ internal fun Conversation.isGitHubThread(): Boolean = kind == "thread" && networ
 
 internal fun Conversation.isLocalSendThread(): Boolean = kind == "dm" && network == "localsend"
 
-internal fun Conversation.hasThreadProfile(): Boolean = kind == "email_thread" || isGitHubThread() || isLocalSendThread()
+internal fun Conversation.isKdeConnectThread(): Boolean = kind == "dm" && network == "kdeconnect"
+
+internal fun Conversation.isNearbyDeviceThread(): Boolean = isKdeConnectThread() || isLocalSendThread()
+
+internal fun Conversation.hasThreadProfile(): Boolean = kind == "email_thread" || isGitHubThread() || isNearbyDeviceThread()
 
 internal fun channelUsesChatHeader(c: Conversation): Boolean =
     (c.kind == "dm" || c.kind == "group") && c.threadKind != "marketplace" && c.network != TrackingNetwork

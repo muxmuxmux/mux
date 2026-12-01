@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"most/core/people"
 	"most/core/sources/kdeconnect"
@@ -24,77 +25,86 @@ func (c *Core) nearbyContactAlias(ctx context.Context, identityID int64, ref peo
 			return proofs.LocalSendReviewedAlias(ctx, identityID, profileID)
 		}
 	case kdeconnect.Network:
-		return c.kdeConnectContactAlias(ctx, identityID, ref.NativeID, profileID)
+		device, err := c.kdeConnectContact(ctx, identityID, ref.NativeID, profileID)
+		if device != nil {
+			return device.Name, true, err
+		}
+		return "", false, err
 	}
 	return "", false, nil
 }
 
-func (c *Core) kdeConnectContactAlias(ctx context.Context, identityID int64, deviceID, profileID string) (string, bool, error) {
+func (c *Core) kdeConnectContact(ctx context.Context, identityID int64, nativeID, profileID string) (*kdeconnect.Device, error) {
+	deviceID, identityPin, _ := strings.Cut(nativeID, "/")
 	raw, err := c.reads.Meta(ctx, kdeconnectConfigKey)
 	if err != nil || raw == "" || !kdeconnect.ValidDeviceID(deviceID) {
-		return "", false, err
+		return nil, err
 	}
 	var cfg kdeconnectConfig
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		return "", false, err
+		return nil, err
 	}
-	var name, fingerprint string
+	var device *kdeconnect.Device
 	for _, peer := range cfg.Trusted {
 		if peer.ID == deviceID && len(peer.Cert) != 0 {
-			name, fingerprint = peer.Name, kdeconnect.CertFingerprint(peer.Cert)
+			device = &kdeconnect.Device{ID: deviceID, Name: peer.Name, Type: peer.Type,
+				Paired: true, Fingerprint: kdeconnect.CertFingerprint(peer.Cert)}
 			break
 		}
 	}
-	if fingerprint == "" {
-		return "", false, nil
+	if device == nil || (identityPin != "" && identityPin != device.Fingerprint) {
+		return nil, nil
 	}
 	keys, err := c.reads.IdentityKeys(ctx, identityID)
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
 	matched := false
 	for _, key := range keys {
 		if key[0] == kdeconnect.Network {
-			if key[1] != fingerprint {
+			if key[1] != device.Fingerprint {
 				// Earlier conversations used device ID alone. Do not inherit a different pin's
 				// identity or manual links if a different certificate now uses that device ID.
-				return "", false, nil
+				return nil, nil
 			}
 			matched = true
 		}
 	}
 	if !matched {
-		return "", false, nil
+		return nil, nil
 	}
 	k := &c.kdeconnect
 	k.mu.Lock()
 	localID, err := c.kdeconnectIdentityLocked(false)
 	k.mu.Unlock()
 	if err != nil || localID == nil {
-		return "", false, nil
+		return nil, nil
 	}
 	accountID := kdeconnect.AccountID(localID.DeviceID)
 	in := kdeconnect.Inbox{AccountID: accountID}
 	id, _, err := c.reads.ConversationIDByNativeID(ctx, in.ConversationID(deviceID))
 	if id == 0 || err != nil {
-		return "", false, err
+		return nil, err
 	}
 	conversation, err := c.reads.GetConversation(ctx, id)
 	if err != nil || conversation == nil || conversation.AccountID != accountID ||
 		conversation.Network != kdeconnect.Network || conversation.Kind != "dm" {
-		return "", false, err
+		return nil, err
 	}
 	if profileID != "" && profileID != store.EverythingProfile {
 		membership, err := c.reads.LoadMembership(ctx)
 		if err != nil || !membership.In(conversation, profileID) {
-			return "", false, err
+			return nil, err
 		}
 	}
 	var attached bool
 	err = c.reads.DB.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM most_conversation_identity WHERE conversation_id = ? AND identity_id = ?
 	)`, id, identityID).Scan(&attached)
-	return name, attached, err
+	if !attached || err != nil {
+		return nil, err
+	}
+	return device, nil
 }
 
 func nearbyProfile(ctx context.Context, profileID string) context.Context {
