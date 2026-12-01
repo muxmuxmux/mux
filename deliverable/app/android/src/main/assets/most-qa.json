@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-instagram-archive-download",
+  "buildId": "android-20261201-hub-and-archive",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -660,6 +660,16 @@
     {
       "id": "instagram-archive-file-download",
       "description": "Download a selected archive file from Instagram",
+      "destination": "accounts"
+    },
+    {
+      "id": "hub-chat-day-dividers",
+      "description": "The Hub shows day dividers between dated chat groups",
+      "destination": "inbox"
+    },
+    {
+      "id": "instagram-complete-archive-response",
+      "description": "Instagram can import supported archive files delivered in one response",
       "destination": "accounts"
     }
   ]
