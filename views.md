@@ -936,16 +936,24 @@ The user pins the chats and groups they care about to the top of the hub.
     ring on their existing pin and a short preview under their name. The ring and preview open the
     story, and the name opens the chat. The pin keeps its long-press menu. Viewed stories have a
     dimmer ring. Every other person with a story or WhatsApp Status in this window has one tile to
-    the right of the pins, newest update first. With no pins, the row appears when at least one
-    story or Status qualifies. Stories use the active profile's accounts and are absent during
+    the right of the pins, newest update first. Stories use the active profile's accounts and are absent during
     selection, searching or filtering.
+  - Available local peers and devices follow the stories in that same row. With no pins, the
+    row appears when a story or local endpoint qualifies. The app uses the live rosters of
+    enabled Bitchat, LocalSend, Bonjour chat, and paired, connected KDE Connect devices in the
+    active profile. The endpoint's name and network identify its tile. The exact conversation
+    already represented by a pin has no second tile. Tapping a tile rechecks availability and
+    opens that exact conversation. Pairing, sending and discovery settings stay in their
+    existing flows. Endpoints leave the row when the connector stops or no longer reports
+    them. The row adds no network scans, and past Quick Share arrivals and Graph location
+    estimates supply no live endpoints.
   - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
     closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
     rows' avatars.
   - With more pins than fit, the strip scrolls sideways, with a subtle fade at its end while more
     pins are hidden there; it never wraps to a second row, so its height never changes and the pins
     read in one order left to right. A small arrow and unread dot at either edge indicate unread
-    pins hidden in that direction. The hint still shows when only story tiles are in view. It
+    pins hidden in that direction. The hint still shows when only story or nearby tiles are in view. It
     disappears once the unread badges on its side come into view.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
