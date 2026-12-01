@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-messenger-facebook-stories",
+  "buildId": "android-20261201-messenger-tray-request",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -935,6 +935,11 @@
     {
       "id": "messenger-facebook-linked-stories",
       "description": "Messenger and Facebook stories from the linked account appear in the story viewer",
+      "destination": "graph"
+    },
+    {
+      "id": "messenger-facebook-tray-request-defaults",
+      "description": "Messenger and Facebook stories use the linked account’s supported tray request",
       "destination": "graph"
     }
   ]
