@@ -26,9 +26,13 @@ func TestCurrentArchiveParticipantsUpgradeFromV51(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Exercise the SQL body again even when Upgrade has no pending migrations.
+	if _, err = db.ExecContext(ctx, currentArchiveParticipantsSchema); err != nil {
+		t.Fatalf("repeat migration SQL: %v", err)
+	}
 	var version int
 	var integrity string
-	if err = db.QueryRowContext(ctx, "SELECT version FROM most_version").Scan(&version); err != nil || version != 52 {
+	if err = db.QueryRowContext(ctx, "SELECT version FROM most_version").Scan(&version); err != nil || version != CurrentSchemaVersion() {
 		t.Fatalf("version = %d, %v", version, err)
 	}
 	if err = db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
