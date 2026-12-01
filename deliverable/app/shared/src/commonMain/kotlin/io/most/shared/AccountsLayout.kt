@@ -13,6 +13,66 @@ internal fun accountsInDisplayOrder(accounts: List<Account>): List<Account> =
         { it.id },
     ))
 
+internal enum class AccountGroup(val title: String) {
+    Chats("Chats"), Email("Email"), Contacts("Contacts"), Calendar("Calendar"), Photos("Photos"),
+    Code("Code"), Nearby("Nearby"), Local("Local"), Other("Other"),
+}
+
+private fun accountGroup(account: Account): AccountGroup {
+    val network = networkSpec(account.network)?.kind
+    if (network == NetworkKind.Nearby) return AccountGroup.Nearby
+    return when (account.kind) {
+        "email" -> AccountGroup.Email
+        "contacts" -> AccountGroup.Contacts
+        "calendar" -> AccountGroup.Calendar
+        "photos" -> AccountGroup.Photos
+        "code" -> AccountGroup.Code
+        "phone", "calls", "tracking", "files" -> AccountGroup.Local
+        "sms" -> AccountGroup.Chats
+        else -> when (account.network) {
+            "maccontacts", "androidcontacts" -> AccountGroup.Contacts
+            "maccalendar", "androidcalendar" -> AccountGroup.Calendar
+            else -> when (network) {
+                NetworkKind.Chat -> AccountGroup.Chats
+                NetworkKind.Email -> AccountGroup.Email
+                NetworkKind.Photos -> AccountGroup.Photos
+                NetworkKind.Code -> AccountGroup.Code
+                NetworkKind.Phone -> AccountGroup.Local
+                else -> if (account.kind == "chat") AccountGroup.Chats else AccountGroup.Other
+            }
+        }
+    }
+}
+
+internal data class AccountImportRow(val owner: Account, val provider: String, val ownerLabel: String?)
+internal data class AccountsLayout(val groups: Map<AccountGroup, List<Account>>, val imports: List<AccountImportRow>)
+
+internal fun accountsLayout(accounts: List<Account>): AccountsLayout {
+    val ordered = accountsInDisplayOrder(accounts)
+    val groups = ordered.filterNot { isLegacyFileImport(it.network) }.groupBy(::accountGroup)
+    val byProvider = ordered.mapNotNull { owner ->
+        val provider = fileImportNetwork(owner.network) ?: owner.network.takeIf { it == GPhotosNetwork }
+        provider?.let { it to owner }
+    }.groupBy({ it.first }, { it.second })
+    val imports = byProvider.flatMap { (provider, owners) ->
+        val names = owners.groupBy { accountDisplayName(it).lowercase() }
+        owners.map { owner ->
+            val name = accountDisplayName(owner)
+            val sameName = names.getValue(name.lowercase())
+            val label = when {
+                owners.size == 1 -> null
+                sameName.size == 1 -> name
+                owner.remoteName.isNotBlank() && !owner.remoteName.equals(name, ignoreCase = true) &&
+                    sameName.count { it.remoteName.equals(owner.remoteName, ignoreCase = true) } == 1 ->
+                    "$name · ${owner.remoteName}"
+                else -> "$name · Account ${sameName.indexOf(owner) + 1}"
+            }
+            AccountImportRow(owner, provider, label)
+        }
+    }
+    return AccountsLayout(groups, imports)
+}
+
 internal data class AccountSetupChoice(val network: String, val accountCount: Int)
 
 internal fun accountSetupChoices(

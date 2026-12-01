@@ -21,7 +21,7 @@ class AccountsLayoutTest {
     }
 
     @Test
-    fun flatListSortsByNetworkAndKeepsSavedDisconnectedAccounts() {
+    fun displayOrderSortsByNetworkAndKeepsSavedDisconnectedAccounts() {
         val accounts = listOf(
             account("wa", "whatsapp", name = "Alice"),
             account("tg2", "telegram", name = "Carol"),
@@ -37,7 +37,7 @@ class AccountsLayoutTest {
     }
 
     @Test
-    fun earlierImportsKeepTheirPlaceInTheListAndDoNotCountAsConnectedAccounts() {
+    fun earlierImportsKeepTheirOwnersAndDoNotCountAsConnectedAccounts() {
         val accounts = listOf(
             account("one", "messenger"),
             account("two", "messenger", "LOGGED_OUT"),
@@ -61,6 +61,53 @@ class AccountsLayoutTest {
             AccountSetupChoice("messenger", 2),
             AccountSetupChoice(ArrivalsNetwork, 1),
         ), choices)
+    }
+
+    @Test
+    fun configuredAccountsUseNonemptyGroupsInDisplayOrder() {
+        val accounts = listOf(
+            account("tg2", "telegram", "LOGGED_OUT", "Carol"),
+            account("gmail", "gmail").copy(kind = "email"),
+            account("quick", ArrivalsNetwork).copy(kind = "files"),
+            account("tracking", TrackingNetwork).copy(kind = "tracking"),
+            account("sms", PhoneSmsNetwork).copy(kind = "sms"),
+            account("tg1", "telegram", name = "Alice"),
+            account("photos", GPhotosNetwork).copy(kind = "photos"),
+            account("calls", PhoneNetwork).copy(kind = "calls"),
+            account("code", "github").copy(kind = "code"),
+            account("phone-calendar", "androidcalendar").copy(kind = "calendar"),
+            account("phone-contacts", "androidcontacts").copy(kind = "contacts"),
+            account("placeholder", "irc", "UNCONFIGURED"),
+        )
+        val layout = accountsLayout(accountsWithNativeSetup(accounts, mapOf("maccontacts" to "waiting", "maccalendar" to "denied")))
+        val groups = AccountGroup.entries.mapNotNull { group -> layout.groups[group]?.let { group to it.map(Account::id) } }
+        assertEquals(listOf(
+            AccountGroup.Chats to listOf("sms", "tg1", "tg2"),
+            AccountGroup.Email to listOf("gmail"),
+            AccountGroup.Contacts to listOf("mac-source:maccontacts", "phone-contacts"),
+            AccountGroup.Calendar to listOf("mac-source:maccalendar", "phone-calendar"),
+            AccountGroup.Photos to listOf("photos"),
+            AccountGroup.Code to listOf("code"),
+            AccountGroup.Nearby to listOf("quick"),
+            AccountGroup.Local to listOf("calls", "tracking"),
+        ), groups)
+    }
+
+    @Test
+    fun importRowsRetainExactOwnersAndDistinguishSameProviderAccounts() {
+        val accounts = listOf(
+            account("messenger:2", "messenger", "LOGGED_OUT", "Carol").copy(prefs = AccountPrefs(label = "Work")),
+            account("messenger:1", "messenger", name = "Alice").copy(prefs = AccountPrefs(label = "Work")),
+            account("earlier", "fbexport", name = "Earlier archive"),
+            account("instagram", "instagram", "UNCONFIGURED"),
+            account("googlephotos", GPhotosNetwork),
+        )
+        val layout = accountsLayout(accounts)
+        assertEquals(listOf("googlephotos", "earlier", "messenger:1", "messenger:2"), layout.imports.map { it.owner.id })
+        assertEquals(listOf(null, "Earlier archive", "Work · Alice", "Work · Carol"), layout.imports.map { it.ownerLabel })
+        assertEquals(listOf(GPhotosNetwork, "messenger", "messenger", "messenger"), layout.imports.map { it.provider })
+        assertFalse(layout.groups.values.flatten().any { it.id == "earlier" })
+        assertEquals(layout, accountsLayout(accounts.reversed()))
     }
 
     @Test

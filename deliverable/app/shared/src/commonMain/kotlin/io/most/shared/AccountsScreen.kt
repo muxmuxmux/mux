@@ -49,8 +49,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextOverflow
-
-private val AccountImportIndent = 24.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,7 +141,7 @@ fun AccountsScreen(
         if (systemSetup != null) for (source in nativeNetworks) put(source) { systemSetup(source) }
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
-    val visibleAccounts = accountsInDisplayOrder(accountsWithNativeSetup(accounts, nativeStates))
+    val layout = remember(accounts, nativeStates) { accountsLayout(accountsWithNativeSetup(accounts, nativeStates)) }
     val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup + (nativeNetworks - nativeStates.keys))
         .filterNot { it.network == GPhotosNetwork || it.network in nativeStates }
     Scaffold(
@@ -162,37 +162,35 @@ fun AccountsScreen(
                 SettingsRow("Mux", "Backup and settings outbox", icon = MuxLogo, iconTint = Color.Unspecified,
                     onClick = onMuxAccount)
             }
-            item(key = "mux-import") {
-                Box(Modifier.padding(start = AccountImportIndent)) {
-                    AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
-                        icon = { Icon(MuxLogo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(20.dp)) },
-                        onOpen = onMuxImport)
-                }
-            }
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
             if (nets.isEmpty()) item(key = "starting") { Text("Starting networks…", modifier = Modifier.padding(16.dp)) }
             for (net in nets.filter { it.startError.isNotBlank() }) item(key = "start:${net.id}") {
                 IssueRow("${net.displayName.ifBlank { accountNetworkLabel(net.id) }} failed to start")
             }
-            for (acc in visibleAccounts) {
-                val legacyImport = isLegacyFileImport(acc.network)
-                val importNetwork = fileImportNetwork(acc.network)
-                if (!legacyImport) item(key = "acct:${acc.id}") {
+            for (group in AccountGroup.entries) {
+                val members = layout.groups[group] ?: continue
+                item(key = "group:${group.name}") { AccountsGroupHeading(group.title) }
+                items(members, key = { "acct:${it.id}" }) { acc ->
                     AccountListRow(acc, nativeState = nativeStates[acc.network], onClick = { open(acc) })
                 }
-                if (importNetwork != null) item(key = "import:${acc.id}") {
-                    Box(Modifier.padding(start = if (legacyImport) 0.dp else AccountImportIndent)) {
-                        FileImportRow(api, acc, importNetwork) { importAccountId = acc.id }
-                    }
-                } else if (acc.network == GPhotosNetwork) item(key = "import:${acc.id}") {
-                    Box(Modifier.padding(start = AccountImportIndent)) {
-                        SettingsRow("Takeout import", onClick = { open(acc) })
-                    }
-                }
             }
-            if (visibleAccounts.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
+            if (layout.groups.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
                 Text("No saved accounts",
                     modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item(key = "group:imports") { AccountsGroupHeading("Imports") }
+            items(layout.imports, key = { "import:${it.owner.id}" }) { entry ->
+                val owner = entry.owner
+                if (entry.provider == GPhotosNetwork) {
+                    SettingsRow("Takeout import", entry.ownerLabel.orEmpty(), onClick = { open(owner) })
+                } else {
+                    FileImportRow(api, owner, entry.provider, entry.ownerLabel) { importAccountId = owner.id }
+                }
+            }
+            item(key = "mux-import") {
+                AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
+                    icon = { Icon(MuxLogo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(20.dp)) },
+                    onOpen = onMuxImport)
             }
         }
     }
@@ -242,7 +240,7 @@ fun AccountsScreen(
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
-    val importOwner = visibleAccounts.firstOrNull { it.id == importAccountId }
+    val importOwner = layout.imports.firstOrNull { it.owner.id == importAccountId }?.owner
     LaunchedEffect(importAccountId, importOwner, accountsLoaded) {
         if (accountsLoaded && importOwner == null) importAccountId = null
     }
@@ -253,6 +251,12 @@ fun AccountsScreen(
                 accountName = importOwner.remoteName, onDone = { importAccountId = null })
         }
     }
+}
+
+@Composable
+private fun AccountsGroupHeading(title: String) {
+    Text(title, style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
 }
 
 /** An indicator's colour: red or amber. */
