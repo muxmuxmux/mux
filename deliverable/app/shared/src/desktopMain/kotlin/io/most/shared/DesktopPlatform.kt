@@ -188,7 +188,6 @@ actual fun encodeQr(text: String): QrMatrix? = runCatching {
     onUnavailable: (reason: String?, canAsk: Boolean) -> Unit,
 ) { LaunchedEffect(askAgain) { onUnavailable(Unavailable, false) } }
 
-actual fun sanitizeEmailHtml(html: String): String = ""
 @Composable actual fun EmailWebView(
     document: String, allowRemote: Boolean, inline: Boolean, heightPx: Int, onHeight: (Int) -> Unit,
     onLink: (String) -> Unit, modifier: Modifier, zoom: Float, onZoom: (Float) -> Unit,

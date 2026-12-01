@@ -7,6 +7,7 @@ plugins {
 }
 
 val fdroid = providers.gradleProperty("muxFdroid").map(String::toBooleanStrict).getOrElse(false)
+val emailSanitizer = "com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer:20261110.1"
 val edition = if (fdroid) "androidFdroid" else "androidStandard"
 if (fdroid) layout.buildDirectory.set(layout.projectDirectory.dir("build/fdroid"))
 
@@ -41,7 +42,10 @@ kotlin {
         if (!fdroid) named("desktopMain") {
             kotlin.srcDir("src/jvmShared/kotlin")
             resources.srcDir("src/androidStandard/resources")
-            dependencies { implementation("com.google.zxing:core:3.5.3") }
+            dependencies {
+                implementation("com.google.zxing:core:3.5.3")
+                implementation(emailSanitizer)
+            }
         }
         if (!fdroid) named("desktopTest") {
             dependencies { runtimeOnly(compose.desktop.currentOs) }
@@ -55,7 +59,7 @@ kotlin {
             // Links open in Chrome Custom Tabs (links.md "Tap and long-press").
             implementation("androidx.browser:browser:1.10.0")
             // Email HTML sanitizer (email.md, Rendering).
-            implementation("com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer:20261110.1")
+            implementation(emailSanitizer)
             // OPUS-MT (Mongolian) on ONNX Runtime.
             implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
             implementation("androidx.camera:camera-camera2:1.4.2")
