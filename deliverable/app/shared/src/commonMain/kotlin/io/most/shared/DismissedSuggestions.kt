@@ -99,7 +99,7 @@ internal fun DismissedSuggestionsScreen(api: Api, onBack: () -> Unit, onOpenPers
                         put("conversation_ids", longs(ids))
                     })
                 } else {
-                    api.mergeCluster(ids, emptyList())
+                    api.mergeCluster(ids, emptyList(), profileId)
                 }
                 hidden += row.id
                 review = null

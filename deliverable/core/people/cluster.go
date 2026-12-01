@@ -134,7 +134,11 @@ type IdentityAccount struct {
 // the higher tier, then the one in the most pairs, then the more recently active one; the rest
 // follow in the same order (people.md "Suggestions").
 func (e *Engine) ClusterViews(ctx context.Context, excluded ...map[int64]bool) ([]*ClusterView, error) {
-	clusters := clusterSuggestions(e.Suggestions(excluded...))
+	suggestions, err := e.viewSuggestions(ctx, excluded...)
+	if err != nil {
+		return nil, err
+	}
+	clusters := clusterSuggestions(suggestions)
 	out := []*ClusterView{}
 	if len(clusters) == 0 {
 		return out, nil
@@ -147,11 +151,17 @@ func (e *Engine) ClusterViews(ctx context.Context, excluded ...map[int64]bool) (
 	if err != nil {
 		return nil, err
 	}
+	projected := map[int64]*PersonSummary{}
 	for _, c := range clusters {
 		v := &ClusterView{ID: c.ID, Reasons: c.Reasons, Persons: []*PersonSummary{}}
 		for _, id := range c.PersonIDs {
-			if p := ps[id]; p != nil {
+			p, err := e.NearbyContact(ctx, ps[id])
+			if err != nil {
+				return nil, err
+			}
+			if p != nil {
 				v.Persons = append(v.Persons, p)
+				projected[id] = p
 			}
 		}
 		if len(v.Persons) < 2 {
@@ -161,7 +171,7 @@ func (e *Engine) ClusterViews(ctx context.Context, excluded ...map[int64]bool) (
 		v.Title = v.Persons[0].DisplayName
 		out = append(out, v)
 	}
-	details, err := e.MemberDetails(ctx, ps)
+	details, err := e.MemberDetails(ctx, projected)
 	if err != nil {
 		return nil, err
 	}

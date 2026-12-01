@@ -1,0 +1,283 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"most/core/people"
+	"most/core/sources/kdeconnect"
+	"most/core/sources/localsend"
+	"most/core/store"
+)
+
+func TestNearbyContactsRequireExactTrustInProfile(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	makeIdentity := func() *kdeconnect.Identity {
+		t.Helper()
+		id, err := kdeconnect.NewIdentity(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	local := makeIdentity()
+	c.kdeconnect.mu.Lock()
+	c.kdeconnect.id = local
+	c.kdeconnect.mu.Unlock()
+	account := kdeconnect.AccountID(local.DeviceID)
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: kdeconnect.Network, LoginID: local.DeviceID}); err != nil {
+		t.Fatal(err)
+	}
+	inbox := &kdeconnect.Inbox{AccountID: account, Store: c.Store}
+	type candidate struct {
+		id     int64
+		conv   int64
+		device kdeconnect.TrustedDevice
+	}
+	addPeer := func() candidate {
+		t.Helper()
+		remote := makeIdentity()
+		cert, err := remote.Certificate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		device := kdeconnect.Device{ID: remote.DeviceID, Name: "Alice Example", Fingerprint: kdeconnect.CertFingerprint(cert.Certificate[0])}
+		conv, err := inbox.Conversation(ctx, device)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := inbox.Identity(ctx, device)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return candidate{id, conv, kdeconnect.TrustedDevice{ID: device.ID, Name: device.Name, Cert: cert.Certificate[0]}}
+	}
+	paired, discoveryOnly := addPeer(), addPeer()
+	card, _, err := c.Store.EnsureIdentity(ctx, "qrcontacts", "alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetIdentityName(ctx, card, "Alice Example"); err != nil {
+		t.Fatal(err)
+	}
+	localSend, _, err := c.Store.EnsureIdentity(ctx, "localsend", "discovered-fingerprint", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetIdentityName(ctx, localSend, "Alice Example"); err != nil {
+		t.Fatal(err)
+	}
+	saveTrust := func(peers ...kdeconnect.TrustedDevice) {
+		t.Helper()
+		raw, err := json.Marshal(kdeconnectConfig{Trusted: peers})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.Store.SetMeta(ctx, kdeconnectConfigKey, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(profile string) map[int64]int64 {
+		t.Helper()
+		var rows []*people.PersonSummary
+		reply := call(t, c, "people.search", map[string]any{"query": "Alice Example", "contacts": true, "profile_id": profile})
+		if err := json.Unmarshal(reply, &rows); err != nil {
+			t.Fatal(err)
+		}
+		out := map[int64]int64{}
+		for _, row := range rows {
+			for _, ident := range row.Identities {
+				out[ident.ID] = row.ID
+			}
+		}
+		return out
+	}
+	clusters := func(profile string) []*people.ClusterView {
+		t.Helper()
+		var out []*people.ClusterView
+		reply := call(t, c, "people.clusters", map[string]any{"profile_id": profile})
+		if err := json.Unmarshal(reply, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(""); len(got) != 1 || got[card] == 0 || len(clusters("")) != 0 {
+		t.Fatalf("untrusted same-name identities are visible: %v", got)
+	}
+	saveTrust(paired.device)
+	got := ids("")
+	if got[paired.id] == 0 || got[paired.id] == got[card] || got[discoveryOnly.id] != 0 || got[localSend] != 0 {
+		t.Fatalf("expected separate exact paired identity and card: %v", got)
+	}
+	review := clusters("")
+	if len(review) != 1 || len(review[0].Persons) != 2 {
+		t.Fatalf("expected the normal manual suggestion for the paired peer: %+v", review)
+	}
+	saveTrust(paired.device, discoveryOnly.device)
+	if got := ids(""); got[paired.id] == 0 || got[discoveryOnly.id] == 0 || got[paired.id] == got[discoveryOnly.id] || len(clusters("")) != 0 {
+		t.Fatalf("ambiguous same-name devices should remain distinct without a guessed cluster: %v", got)
+	}
+	saveTrust(paired.device)
+	directoryPage := func(profile string, offset int) []DirectoryRow {
+		t.Helper()
+		var rows []DirectoryRow
+		reply := call(t, c, "people.directory", map[string]any{
+			"query": "Alice Example", "everyone": true, "limit": 1, "offset": offset, "profile_id": profile,
+		})
+		if err := json.Unmarshal(reply, &rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	first, second := directoryPage("", 0), directoryPage("", 1)
+	if len(first) != 1 || len(second) != 1 || first[0].ID == second[0].ID || len(directoryPage("", 2)) != 0 {
+		t.Fatalf("directory pages must skip untrusted peers: %+v %+v", first, second)
+	}
+	outside, err := c.Store.CreateProfile(ctx, "Outside", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids(outside.ID)[paired.id] != 0 || len(clusters(outside.ID)) != 0 || len(directoryPage(outside.ID, 1)) != 0 {
+		t.Fatal("paired peer leaked into a profile without its account")
+	}
+	if err := c.Store.SetAccountMember(ctx, outside.ID, account, true); err != nil {
+		t.Fatal(err)
+	}
+	if ids(outside.ID)[paired.id] == 0 || len(clusters(outside.ID)) != 1 {
+		t.Fatal("paired peer unavailable in a profile that includes its account")
+	}
+	wrong := paired.device
+	wrong.Cert = discoveryOnly.device.Cert
+	saveTrust(wrong)
+	if ids("")[paired.id] != 0 || len(clusters("")) != 0 {
+		t.Fatal("another certificate conferred contact eligibility")
+	}
+	saveTrust()
+	if msg := callErr(c, "people.cluster_merge", map[string]any{"person_ids": []int64{got[paired.id], got[card]}}); msg == "" {
+		t.Fatal("stale cluster accepted after unpairing")
+	}
+	other, _, err := c.Store.EnsureIdentity(ctx, "telegram", "distinct-person", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetIdentityName(ctx, other, "Bob Example"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	manual, _, err := c.people.Merge(ctx, nil, []int64{paired.id, other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveTrust(paired.device)
+	if len(clusters("")) != 1 {
+		t.Fatal("expected a new reviewed-alias suggestion on the manually grouped person")
+	}
+	saveTrust()
+	if msg := callErr(c, "people.cluster_merge", map[string]any{"person_ids": []int64{manual, got[card]}}); msg == "" {
+		t.Fatal("a mixed person's stale suggestion still used its revoked nearby alias")
+	}
+	summaries, err := c.people.Summaries(ctx, []int64{manual})
+	if err != nil || summaries[manual] == nil || len(summaries[manual].Identities) != 2 {
+		t.Fatalf("revocation removed a manual identity relationship: %v", err)
+	}
+	if conv, err := c.Store.GetConversation(ctx, paired.conv); err != nil || conv == nil {
+		t.Fatalf("chat history was lost: %v", err)
+	}
+}
+
+func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	trust, ok := any(c.Store).(interface {
+		SetLocalSendActiveIdentity(context.Context, string) error
+		SetLocalSendTrust(context.Context, string, string, string) error
+	})
+	if !ok {
+		t.Skip("durable LocalSend verification is a separate connector change")
+	}
+	local, remote := strings.Repeat("A", 64), strings.Repeat("B", 64)
+	accountID := localsend.AccountID(local)
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: accountID, Kind: "chat", Network: localsend.Network, LoginID: local}); err != nil {
+		t.Fatal(err)
+	}
+	if err := trust.SetLocalSendActiveIdentity(ctx, local); err != nil {
+		t.Fatal(err)
+	}
+	inbox := &localsend.Inbox{AccountID: accountID, Store: c.Store}
+	_, identity, err := inbox.Conversation(ctx, localsend.Device{Fingerprint: remote, Alias: "Discovery Nickname"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, _, err := c.Store.EnsureIdentity(ctx, "qrcontacts", "alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.SetIdentityName(ctx, card, "Alice Example"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	find := func(query, profileID string) *people.IdentityInfo {
+		t.Helper()
+		var rows []*people.PersonSummary
+		reply := call(t, c, "people.search", map[string]any{"query": query, "contacts": true, "profile_id": profileID})
+		if err := json.Unmarshal(reply, &rows); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			for _, id := range row.Identities {
+				if id.ID == identity {
+					return id
+				}
+			}
+		}
+		return nil
+	}
+	if find("Discovery Nickname", "") != nil {
+		t.Fatal("unreviewed LocalSend identity is a contact")
+	}
+	if err := trust.SetLocalSendTrust(ctx, local, remote, "Alice Example"); err != nil {
+		t.Fatal(err)
+	}
+	for _, profileID := range []string{"", store.EverythingProfile} {
+		if id := find("Alice Example", profileID); id == nil || id.DisplayName != "Alice Example" {
+			t.Fatalf("reviewed alias unavailable in %q: %+v", profileID, id)
+		}
+	}
+	if find("Discovery Nickname", "") != nil {
+		t.Fatal("discovery nickname still supplies contact search evidence")
+	}
+	var clusters []*people.ClusterView
+	if err := json.Unmarshal(call(t, c, "people.clusters", map[string]any{"profile_id": store.EverythingProfile}), &clusters); err != nil {
+		t.Fatal(err)
+	}
+	if len(clusters) != 1 || len(clusters[0].Persons) != 2 {
+		t.Fatalf("expected a manual suggestion for the reviewed alias: %+v", clusters)
+	}
+	outside, err := c.Store.CreateProfile(ctx, "Outside", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if find("Alice Example", outside.ID) != nil {
+		t.Fatal("LocalSend peer leaked into a profile outside the exact chat")
+	}
+	if err := trust.SetLocalSendTrust(ctx, local, remote, ""); err != nil {
+		t.Fatal(err)
+	}
+	if find("Alice Example", "") != nil {
+		t.Fatal("revoked LocalSend identity remains a contact")
+	}
+	chosen := []int64{clusters[0].Persons[0].ID, clusters[0].Persons[1].ID}
+	if msg := callErr(c, "people.cluster_merge", map[string]any{"person_ids": chosen}); msg == "" {
+		t.Fatal("stale LocalSend suggestion accepted after revocation")
+	}
+}

@@ -357,6 +357,7 @@ func (c *Core) kdeconnectForget() (*KDEConnectStatus, error) {
 		err = derr
 	}
 	go c.publishKDEConnectState()
+	c.markPeopleDirty()
 	if err != nil {
 		return nil, err
 	}
@@ -632,6 +633,7 @@ func (e *kdeconnectEvents) Unpaired(d kdeconnect.Device) {
 		c.log.Err(err).Msg("KDE Connect: could not save an unpairing")
 	}
 	k.mu.Unlock()
+	c.markPeopleDirty()
 }
 
 func (e *kdeconnectEvents) PairFailed(d kdeconnect.Device, reason string) {

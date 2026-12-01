@@ -132,6 +132,20 @@ Contacts.
 Contact names that networks provide, such as WhatsApp push names and Telegram contacts, are used
 only for merge suggestions, never for auto-merge.
 
+## Nearby peers
+
+A nearby endpoint is eligible as a contact only when its connector has durable, authenticated
+trust for that exact peer in an account visible in the active profile. KDE Connect uses the
+paired device ID and pinned certificate. LocalSend requires a reviewed and authenticated
+fingerprint. Discovery, reachability, an alias, and past chat activity are insufficient to establish
+contact eligibility. Bitchat and Bonjour have no durable peer trust in the current implementation.
+
+An eligible peer can enter the existing manual merge suggestions while it is separate from the
+matching person. The usual matching rules and confidence apply. If distinct eligible nearby peers
+share the same alias, their aliases do not identify which peer to suggest. Pairing and verification alone
+never merge people. Unpairing or revoking verification removes the endpoint from contact and
+suggestion eligibility while retaining chat history and existing manual identity links.
+
 ## Network directories and file imports
 
 Each chat account's own contact list (WhatsApp's synced address book, Telegram contacts, Google

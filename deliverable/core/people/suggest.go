@@ -1,6 +1,7 @@
 package people
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
@@ -72,7 +73,7 @@ func nameWordsAll(name string) []string {
 
 // suggest finds pairs of persons on different networks, with no shared key, whose names are similar:
 // every word of one name appears in the other. Self, split-apart and dismissed pairs are skipped.
-func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, excluded map[int64]bool, strict bool) []*Suggestion {
+func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans []*personPlan, excluded map[int64]bool, strict bool) []*Suggestion {
 	type cand struct {
 		plan      *personPlan
 		networks  map[string]bool
@@ -93,6 +94,30 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 		// known is true when the user has a real relationship with one of its identities
 		// (people.md "Suggestions"); only known persons are suggested.
 		known bool
+	}
+	nearbyNames := map[int64]string{}
+	nearbyNameOwners := map[string]int64{}
+	ambiguousNearbyNames := map[string]bool{}
+	for _, p := range plans {
+		if p.self || excluded[p.id] {
+			continue
+		}
+		for _, i := range p.members {
+			id := snap.idents[i]
+			if !IsNearbyNetwork(id.Ref.Network) {
+				continue
+			}
+			alias, trusted, err := e.nearbyAlias(ctx, id.ID, id.Ref)
+			if err != nil || !trusted {
+				continue
+			}
+			nearbyNames[id.ID] = alias
+			key := strings.Join(nameWords(alias), " ")
+			if owner, exists := nearbyNameOwners[key]; exists && owner != p.id {
+				ambiguousNearbyNames[key] = true
+			}
+			nearbyNameOwners[key] = p.id
+		}
 	}
 	cands := make([]*cand, len(plans))
 	index := map[string][]int{}  // word → candidate indexes, ascending
@@ -135,7 +160,11 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 			seenName[key] = true
 			c.names = append(c.names, words)
 		}
-		if p.tier != TierDirectory || !onlySearch(snap, p.members) {
+		hasNearby := false
+		for _, i := range p.members {
+			hasNearby = hasNearby || IsNearbyNetwork(snap.idents[i].Ref.Network)
+		}
+		if !hasNearby && (p.tier != TierDirectory || !onlySearch(snap, p.members)) {
 			addName(p.name, false)
 		}
 		for _, i := range p.members {
@@ -144,6 +173,13 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 			// unnamed Google Photos face group: it has no name to compare (google-photos.md).
 			if id.searchOnly || (id.Ref.Network == "gphotos" && strings.HasPrefix(id.Ref.NativeID, "unnamed/")) {
 				continue
+			}
+			if IsNearbyNetwork(id.Ref.Network) {
+				alias, trusted := nearbyNames[id.ID]
+				if !trusted || ambiguousNearbyNames[strings.Join(nameWords(alias), " ")] {
+					continue
+				}
+				id.Name, id.known = alias, true
 			}
 			if id.known {
 				c.known = true
@@ -271,7 +307,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 			continue
 		}
 		for _, i := range c.plan.members {
-			if h := snap.idents[i].handle; h != "" {
+			if h := snap.idents[i].handle; h != "" && !IsNearbyNetwork(snap.idents[i].Ref.Network) {
 				byHandle[h] = append(byHandle[h], ci)
 			}
 		}
@@ -281,6 +317,9 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 			continue
 		}
 		for _, i := range a.plan.members {
+			if IsNearbyNetwork(snap.idents[i].Ref.Network) {
+				continue
+			}
 			for _, key := range snap.idents[i].social {
 				for _, bi := range byHandle[key] {
 					b := cands[bi]

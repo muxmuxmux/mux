@@ -55,6 +55,8 @@ type Engine struct {
 	// automatic person suggestions without changing grouping or deliberate searches.
 	DiscoveryExcluded func(context.Context) map[int64]bool
 	AvatarIndex       *AvatarIndex
+	// NearbyAlias returns the authenticated, reviewed alias for an exact nearby identity.
+	NearbyAlias func(context.Context, int64, Ref, string) (string, bool, error)
 	// AvatarAvailable checks whether the app can open a saved photo from its local blob store.
 	AvatarAvailable func(string) bool
 	s               *store.Store
@@ -427,7 +429,7 @@ func addNameKeys(idents []identRow) {
 		// (github.md "Matching").
 		ref := idents[i].Ref
 		if nameOnlyNetworks[ref.Network] || store.IsLinkedInArchiveIdentity(ref.Network, ref.NativeID) ||
-			ref.Network == store.GitHubNetwork {
+			ref.Network == store.GitHubNetwork || IsNearbyNetwork(ref.Network) {
 			continue
 		}
 		if others[n] == nil {
@@ -663,7 +665,7 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	if e.DiscoveryExcluded != nil {
 		excluded = e.DiscoveryExcluded(ctx)
 	}
-	sugg := e.suggest(snap, g, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	sugg := e.suggest(ctx, snap, g, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
 	change.Suggest = time.Since(t1)
 	change.Load = tLoad
 	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg) || !sameGroupSuggestions(e.groupSuggestions, groupSugg)

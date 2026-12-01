@@ -179,7 +179,12 @@ func (c *Core) compareCandidates(ctx context.Context, p compareCandidateParams) 
 		var sharedIDs []int64
 		scoped := map[int64][]*people.IdentityInfo{}
 		for _, id := range ids {
-			scoped[id] = scope.identities(summaries[id])
+			projected, err := c.peopleReads.NearbyContact(nearbyProfile(ctx, p.ProfileID), summaries[id])
+			if err != nil {
+				return nil, err
+			}
+			summaries[id] = projected
+			scoped[id] = scope.identities(projected)
 			for _, identity := range scoped[id] {
 				if scope.sharedIdentity(identity) {
 					sharedIDs = append(sharedIDs, identity.ID)

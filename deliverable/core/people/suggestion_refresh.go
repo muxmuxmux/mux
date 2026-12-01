@@ -56,7 +56,7 @@ func (e *Engine) RefreshSuggestions(ctx context.Context) error {
 		excluded = e.DiscoveryExcluded(ctx)
 	}
 	decisions := group(snap.members, snap.ops)
-	e.suggestions = e.suggest(snap, decisions, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	e.suggestions = e.suggest(ctx, snap, decisions, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
 	e.groupSuggestions = possibleGroupSuggestions(all, eligible, membership, personOf, selfPeople, anchors, apart, dismissed)
 	return nil
 }
@@ -99,4 +99,33 @@ func (e *Engine) committedSuggestionPeople(ctx context.Context, snap *snapshot) 
 	}
 	sort.Slice(plans, func(i, j int) bool { return plans[i].members[0] < plans[j].members[0] })
 	return plans, nil
+}
+
+// viewSuggestions applies the requesting profile to nearby evidence without changing the global
+// cache used to notify listeners. Recheck current trust even before the dirty pass runs.
+func (e *Engine) viewSuggestions(ctx context.Context, excluded ...map[int64]bool) ([]*Suggestion, error) {
+	if !hasNearbyProfile(ctx) {
+		return e.Suggestions(excluded...), nil
+	}
+	settings, err := e.s.SuggestionSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	snap, err := e.loadSuggestionInputs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	snap.marketplaceOnly, err = e.loadMarketplaceOnly(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plans, err := e.committedSuggestionPeople(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	var hidden map[int64]bool
+	if len(excluded) > 0 {
+		hidden = excluded[0]
+	}
+	return e.suggest(ctx, snap, group(snap.members, snap.ops), plans, hidden, settings.PeopleMode == store.PeopleSuggestionsStrict), nil
 }

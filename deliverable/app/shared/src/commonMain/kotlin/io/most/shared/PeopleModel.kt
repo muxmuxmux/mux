@@ -617,7 +617,8 @@ suspend fun Api.dismissSuggestion(id: String) {
 }
 
 /** The open suggestions as clusters, one suggestion card each (people.md "Suggestions"). */
-suspend fun Api.suggestionClusters(): List<ClusterView> = client.request("people.clusters")
+suspend fun Api.suggestionClusters(profileId: String): List<ClusterView> =
+    client.request("people.clusters", buildJsonObject { put("profile_id", profileId) })
 
 @Serializable
 private data class RecalculateSuggestionsResult(val ok: Boolean)
@@ -650,8 +651,10 @@ internal suspend fun Api.setSuggestionSettings(settings: SuggestionSettings): Su
     })
 
 /** Merges the ticked members of a card and dismisses each of them against the unticked [rest]. */
-suspend fun Api.mergeCluster(chosen: List<Long>, rest: List<Long>): MergeResult =
-    client.request("people.cluster_merge", buildJsonObject { put("person_ids", longs(chosen)); put("rest_ids", longs(rest)) })
+suspend fun Api.mergeCluster(chosen: List<Long>, rest: List<Long>, profileId: String): MergeResult =
+    client.request("people.cluster_merge", buildJsonObject {
+        put("person_ids", longs(chosen)); put("rest_ids", longs(rest)); put("profile_id", profileId)
+    })
 
 /** Dismisses every given person against every other (a card's Dismiss). */
 suspend fun Api.dismissCluster(personIds: List<Long>) {
