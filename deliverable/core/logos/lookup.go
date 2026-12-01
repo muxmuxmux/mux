@@ -27,6 +27,8 @@ type Result struct {
 	PNG      []byte
 	Verified bool
 	Detail   string
+	// Unavailable is an inconclusive website-icon lookup due to blocked or failed transport.
+	Unavailable bool
 }
 
 const (
@@ -106,7 +108,21 @@ func get(ctx context.Context, c *http.Client, u string, limit int64) ([]byte, st
 	return b, ctype, err
 }
 
-// fetch is get that also returns the URL the body came from, after redirects. With truncate, a
+type fetchStatusError int
+
+func (e fetchStatusError) Error() string { return fmt.Sprintf("HTTP %d", int(e)) }
+
+func unavailableIconResponse(err error) bool {
+	var status fetchStatusError
+	if errors.As(err, &status) {
+		return status == http.StatusUnauthorized || status == http.StatusForbidden ||
+			status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500
+	}
+	var transport *url.Error
+	return errors.As(err, &transport)
+}
+
+// fetch is get that also returns the final response URL after redirects. With truncate, a
 // longer body is cut at limit instead (a home page, whose head comes first).
 func fetch(ctx context.Context, c *http.Client, u string, limit int64, truncate bool) ([]byte, string, *url.URL, error) {
 	pu, err := url.Parse(u)
@@ -125,7 +141,7 @@ func fetch(ctx context.Context, c *http.Client, u string, limit int64, truncate 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, "", resp.Request.URL, fetchStatusError(resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
@@ -207,7 +223,8 @@ func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
 		return Result{Status: statusInvalid, Detail: err.Error()}
 	}
 	var cands []IconCandidate
-	// The well-known icon paths are tried on the domain and on the site its home page ended on.
+	unavailable := false
+	// Keep the reached site's conventional paths even if that home page was blocked.
 	roots := []*url.URL{first}
 	for i, site := range []string{first.String(), f.siteURL("www." + domain)} {
 		if i > 0 && (len(cands) > 0 || site == first.String()) {
@@ -218,20 +235,14 @@ func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
 			continue
 		}
 		page, ctype, final, err := fetch(ctx, f.client(iconTimeout), base.String(), maxPageBytes, true)
+		unavailable = unavailable || unavailableIconResponse(err)
+		if final != nil {
+			roots = append([]*url.URL{final}, roots...)
+		}
 		if err == nil && (ctype == "" || strings.Contains(strings.ToLower(ctype), "html")) {
 			cands = IconCandidates(page, final)
-			roots = append(roots, final)
 		}
 	}
-	for _, root := range roots {
-		for _, fb := range []IconCandidate{{URL: "/apple-touch-icon.png", Kind: IconApple, Size: 180}, {URL: "/favicon.ico", Kind: IconLink}} {
-			if u, err := root.Parse(fb.URL); err == nil {
-				fb.URL = u.String()
-				cands = append(cands, fb)
-			}
-		}
-	}
-	sort.SliceStable(cands, func(i, j int) bool { return cands[i].Size > cands[j].Size })
 
 	type found struct {
 		DecodedIcon
@@ -239,15 +250,11 @@ func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
 		rank int
 	}
 	var sharp, fallback *found
-	seen := map[string]bool{}
-	for _, cand := range cands {
-		if seen[cand.URL] || len(seen) >= maxIconTries {
-			continue
-		}
-		seen[cand.URL] = true
+	for _, cand := range boundedIconCandidates(cands, roots) {
 		// An icon may come from, or redirect to, another https host: the site's CDN.
 		data, _, err := get(ctx, f.client(iconTimeout), cand.URL, maxIconBytes)
 		if err != nil {
+			unavailable = unavailable || unavailableIconResponse(err)
 			continue
 		}
 		d, err := DecodeAnyIcon(data)
@@ -276,5 +283,44 @@ func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
 	if fallback != nil {
 		return Result{Status: statusOK, PNG: fallback.PNG, Detail: fallback.url}
 	}
+	if unavailable {
+		return Result{Status: statusInvalid, Detail: "website icon lookup unavailable", Unavailable: true}
+	}
 	return Result{Status: statusNone, Detail: ErrNoIcon.Error()}
+}
+
+func boundedIconCandidates(linked []IconCandidate, roots []*url.URL) []IconCandidate {
+	defaultPaths := func(root *url.URL) []IconCandidate {
+		return []IconCandidate{
+			{URL: root.ResolveReference(&url.URL{Path: "/apple-touch-icon.png"}).String(), Kind: IconApple, Size: 180},
+			{URL: root.ResolveReference(&url.URL{Path: "/favicon.ico"}).String(), Kind: IconLink},
+		}
+	}
+	selected := make([]IconCandidate, 0, maxIconTries)
+	seen := make(map[string]bool, maxIconTries)
+	add := func(candidates []IconCandidate) {
+		for _, candidate := range candidates {
+			if len(selected) == maxIconTries {
+				break
+			}
+			if !seen[candidate.URL] {
+				selected = append(selected, candidate)
+				seen[candidate.URL] = true
+			}
+		}
+	}
+	// Reserve the two conventional paths on the reached site before considering declared art.
+	add(defaultPaths(roots[0]))
+	add(linked)
+	for _, root := range roots[1:] {
+		add(defaultPaths(root))
+	}
+	sort.SliceStable(selected, func(i, j int) bool {
+		a, b := selected[i], selected[j]
+		if a.Size != b.Size {
+			return a.Size > b.Size
+		}
+		return iconRank(a.Kind, a.SVG) < iconRank(b.Kind, b.SVG)
+	})
+	return selected
 }

@@ -117,9 +117,11 @@ to a person for whom the domain heuristic makes the domain a candidate.
   Links may point to any `https` host, since sites often serve icons from their own CDN: the
   domain's own home page chose them, so they carry the same trust as an icon on the domain. A link
   whose declared `sizes` are all non-square is dropped. `https://<domain>/apple-touch-icon.png` and `https://<domain>/favicon.ico`
-  are added as candidates too.
-- Candidates are fetched largest declared size first (an SVG, `sizes="any"` or an
-  apple-touch-icon without `sizes` counts as large), at most six per lookup. Of the icons that
+  are added as candidates too. The standard icon paths on the site reached after a redirect
+  remain eligible even if that site's home page cannot be read.
+- Within the six-icon limit, the app reserves room for the reached site's standard icon paths.
+  It fetches the selected candidates largest declared size first (an SVG, `sizes="any"` or an
+  apple-touch-icon without `sizes` counts as large). Of the icons that
   decode, `mux` keeps the **largest square icon of at least 96 px**; at equal size an
   apple-touch-icon comes first, then an SVG or PNG, then other formats. With no such icon it keeps
   the largest icon it could decode, so a site with only a small `favicon.ico` still gets it.
@@ -240,6 +242,10 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 - Each domain is looked up **at most once a day**: a BIMI result and a website icon result are each
   cached for 24 hours per domain, failures and "no logo" included. A domain is looked up again only
   after that, and only while it still has eligible sender or recipient evidence.
+- A blocked or temporarily unavailable website lookup preserves an existing readable website icon
+  and records the attempt against the same daily limit. A successful lookup can replace it, and a
+  finished lookup that finds no usable icon clears it. Settings and sender authentication still
+  determine when the cached picture can appear. A person without one keeps the normal initials.
 - Website icons are fetched in the background only while the global switch is on, and only for
   domains that are a candidate for some person; the picker fetches one on demand for the person it
   is open for (see [views.md](views.md#choose-photo)), within the same daily cache.

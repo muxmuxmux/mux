@@ -1,15 +1,19 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"most/core/localmx"
 	"most/core/logos"
 	"most/core/sources/gmail"
 	"most/core/store"
@@ -397,8 +401,15 @@ func (c *Core) lookUpLogo(ctx context.Context, domain, kind string) bool {
 	if ctx.Err() != nil {
 		return false
 	}
+	checkedTS := time.Now().UnixMilli()
+	if kind == store.LogoFavicon && res.Unavailable && c.readableCachedWebsiteIcon(ctx, prev) {
+		if err := c.Store.TouchSenderLogoLookup(ctx, prev, checkedTS); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to record a blocked website icon refresh")
+		}
+		return false
+	}
 	l := &store.SenderLogo{OrgDomain: domain, Kind: kind, Status: res.Status, Verified: res.Verified,
-		Detail: res.Detail, CheckedTS: time.Now().UnixMilli()}
+		Detail: res.Detail, CheckedTS: checkedTS}
 	if res.Status == store.LogoOK {
 		hash, err := c.blobs.Put(res.PNG)
 		if err != nil {
@@ -414,6 +425,26 @@ func (c *Core) lookUpLogo(ctx context.Context, domain, kind string) bool {
 	// Domains are never logged: a log line names the kind and outcome only.
 	c.log.Debug().Str("kind", kind).Str("status", res.Status).Msg("Sender logo looked up")
 	return prev == nil || prev.Status != l.Status || prev.Blob != l.Blob || prev.Verified != l.Verified
+}
+
+func (c *Core) readableCachedWebsiteIcon(ctx context.Context, logo *store.SenderLogo) bool {
+	if c.blobs == nil || !logo.Usable() {
+		return false
+	}
+	hash, local := strings.CutPrefix(logo.Blob, "mxc://"+localmx.ServerName+"/")
+	if !local {
+		return false
+	}
+	raw, err := c.blobs.ReadBounded(ctx, hash, 512<<10)
+	if err != nil {
+		return false
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || config.Width > logos.LogoPixels || config.Height > logos.LogoPixels {
+		return false
+	}
+	_, err = png.Decode(bytes.NewReader(raw))
+	return err == nil
 }
 
 func (c *Core) recomputeForLogos(ctx context.Context) {

@@ -310,3 +310,65 @@ func TestLogosTurnedOnSoon(t *testing.T) {
 		t.Fatal("no pass asked for after the running one")
 	}
 }
+
+func TestWebsiteIconRefreshPreservesOnlyReadableArtWhenLookupIsBlocked(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 96, 96))); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := c.blobs.Put(pngData.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := string(c.blobs.URI(hash))
+	corruptHash, err := c.blobs.Put([]byte("fixture unreadable artwork"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status atomic.Int32
+	var requests atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(int(status.Load()))
+	}))
+	defer srv.Close()
+	c.logos.mu.Lock()
+	c.logos.fetcher = &logos.Fetcher{HTTP: srv.Client(), SiteURL: func(string) string { return srv.URL + "/" }}
+	c.logos.mu.Unlock()
+	for _, tc := range []struct {
+		name         string
+		httpStatus   int32
+		previous     string
+		resultStatus string
+		retained     bool
+	}{
+		{"blocked valid art", http.StatusForbidden, valid, store.LogoOK, true},
+		{"blocked corrupt art", http.StatusForbidden, string(c.blobs.URI(corruptHash)), store.LogoInvalid, false},
+		{"blocked missing art", http.StatusForbidden, string(c.blobs.URI(strings.Repeat("a", 64))), store.LogoInvalid, false},
+		{"no published icon", http.StatusNotFound, valid, store.LogoNone, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const domain = "brand.example"
+			status.Store(tc.httpStatus)
+			stale := &store.SenderLogo{OrgDomain: domain, Kind: store.LogoFavicon, Status: store.LogoOK,
+				Blob: tc.previous, CheckedTS: 1}
+			if err := c.Store.SetSenderLogo(ctx, stale); err != nil {
+				t.Fatal(err)
+			}
+			if changed := c.lookUpLogo(ctx, domain, store.LogoFavicon); changed == tc.retained {
+				t.Fatal("incorrect picture-change evidence")
+			}
+			got, err := c.Store.SenderLogo(ctx, domain, store.LogoFavicon)
+			if err != nil || got == nil || got.Status != tc.resultStatus || got.CheckedTS <= stale.CheckedTS ||
+				(tc.retained && got.Blob != valid) || (!tc.retained && got.Blob != "") {
+				t.Fatalf("incorrect cached result: %v, %v", got, err)
+			}
+			before := requests.Load()
+			if changed := c.lookUpLogo(ctx, domain, store.LogoFavicon); changed || requests.Load() != before {
+				t.Fatal("the refresh did not count against the daily lookup limit")
+			}
+		})
+	}
+}
