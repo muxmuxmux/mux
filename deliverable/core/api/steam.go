@@ -22,11 +22,14 @@ type steamCredentials struct {
 }
 
 type steamRosterFriend struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	AvatarHash string `json:"avatar_hash"`
-	Status     string `json:"status"`
-	Game       string `json:"game"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	AvatarHash   string `json:"avatar_hash"`
+	Status       string `json:"status"`
+	Game         string `json:"game"`
+	InGame       bool   `json:"in_game"`
+	RichPresence string `json:"rich_presence"`
+	LastOnline   int64  `json:"last_online"`
 }
 
 type steamMessage struct {

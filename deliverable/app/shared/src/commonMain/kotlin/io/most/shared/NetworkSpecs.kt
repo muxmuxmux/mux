@@ -98,7 +98,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.No("Steam supplies a Friends directory without publishing profile codes"),
         connectScan = Feature.No("Steam sign-in uses a separate Steam Guard QR code"),
         callApp = Feature.No("this connector supports text only"),
-        liveLocation = NoLive, receiptNote = "Steam can show account activity while connected."),
+        liveLocation = NoLive, receiptNote = "Steam can show your account activity while connected. Friends’ supplied activity appears on their profiles."),
     NetworkSpec("signal", "Signal", NetworkKind.Chat, Color(0xFF3A76F0), RailGroup.Chats,
         connectCode = Feature.Yes("https://signal.me/#eu/… username link, else https://signal.me/#p/<number>"),
         connectScan = Feature.Yes("signal.me/#p/, signal.me/#eu/"),

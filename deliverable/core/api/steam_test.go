@@ -296,7 +296,7 @@ func TestSteamFirstMessageTargetUsesExactAccountAndProfile(t *testing.T) {
 		}
 		call(t, c, "steam.roster", map[string]any{"id": account, "friends": friends})
 	}
-	friend := steamRosterFriend{ID: peer, Name: "Alice", Status: "Online", Game: "Fixture Game"}
+	friend := steamRosterFriend{ID: peer, Name: "Alice", Status: "Online", Game: "Fixture Game", RichPresence: "In the lobby"}
 	roster(left, friend)
 	if _, err := c.people.Recompute(c.ctx); err != nil {
 		t.Fatal(err)
@@ -330,14 +330,42 @@ func TestSteamFirstMessageTargetUsesExactAccountAndProfile(t *testing.T) {
 	if !target(right, work.ID).OK {
 		t.Fatal("confirmed friend unavailable on the selected account")
 	}
-	var options personView
-	if err := json.Unmarshal(call(t, c, "person.get", map[string]any{"person_id": person, "profile_id": work.ID}), &options); err != nil {
-		t.Fatal(err)
+	readOption := func() *NewChatOption {
+		t.Helper()
+		var options personView
+		if err := json.Unmarshal(call(t, c, "person.get", map[string]any{"person_id": person, "profile_id": work.ID}), &options); err != nil {
+			t.Fatal(err)
+		}
+		if len(options.NewChats) != 1 || options.NewChats[0].AccountID != right {
+			t.Fatalf("incorrect scoped channels: %+v", options.NewChats)
+		}
+		return options.NewChats[0]
 	}
-	if len(options.NewChats) != 1 || options.NewChats[0].AccountID != right || !options.NewChats[0].Available ||
-		options.NewChats[0].SteamStatus != "Online" || options.NewChats[0].SteamGame != "Fixture Game" {
-		t.Fatalf("incorrect scoped channels: %+v", options.NewChats)
+	if option := readOption(); !option.Available || option.SteamStatus != "Online" ||
+		option.SteamGame != "Fixture Game" || !option.SteamInGame || option.SteamRichPresence != "In the lobby" {
+		t.Fatalf("incorrect scoped presence: %+v", option)
 	}
+	roster(right, steamRosterFriend{ID: peer, Name: "Alice", Status: "Away", InGame: true})
+	if option := readOption(); option.SteamStatus != "Away" || !option.SteamInGame || option.SteamGame != "" {
+		t.Fatalf("unnamed game status: %+v", option)
+	}
+	roster(right, steamRosterFriend{ID: peer, Name: "Alice", Status: "Online"})
+	if option := readOption(); option.SteamInGame || option.SteamGame != "" || option.SteamRichPresence != "" {
+		t.Fatalf("stopped game stayed visible: %+v", option)
+	}
+	lastOnline := c.now().UnixMilli() - 60_000
+	roster(right, steamRosterFriend{ID: peer, Name: "Alice", Status: "Offline", LastOnline: lastOnline,
+		InGame: true, Game: "Stale game", RichPresence: "Stale presence"})
+	if option := readOption(); option.SteamStatus != "Offline" || option.SteamLastOnline != lastOnline ||
+		option.SteamInGame || option.SteamGame != "" || option.SteamRichPresence != "" {
+		t.Fatalf("incorrect offline presence: %+v", option)
+	}
+	call(t, c, "steam.state", map[string]any{"id": right, "state": "TRANSIENT_DISCONNECT"})
+	if option := readOption(); option.SteamStatus != "" || option.SteamLastOnline != 0 {
+		t.Fatalf("disconnected presence stayed visible: %+v", option)
+	}
+	call(t, c, "steam.state", map[string]any{"id": right, "state": "CONNECTED"})
+	roster(right, friend)
 	var count int
 	if err = c.Store.DB.QueryRowContext(c.ctx, "SELECT COUNT(*) FROM most_conversation WHERE account_id LIKE 'steam/%'").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("target lookup created %d chats: %v", count, err)

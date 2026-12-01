@@ -14,6 +14,8 @@ import `in`.dragonbra.javasteam.rpc.service.FriendMessages
 import `in`.dragonbra.javasteam.rpc.service.FriendMessagesClient
 import `in`.dragonbra.javasteam.steam.authentication.AuthSessionDetails
 import `in`.dragonbra.javasteam.steam.discovery.ServerRecord
+import `in`.dragonbra.javasteam.steam.handlers.steamapps.PICSRequest
+import `in`.dragonbra.javasteam.steam.handlers.steamapps.SteamApps
 import `in`.dragonbra.javasteam.steam.handlers.steamunifiedmessages.SteamUnifiedMessages
 import `in`.dragonbra.javasteam.steam.handlers.steamfriends.SteamFriends
 import `in`.dragonbra.javasteam.steam.handlers.steamfriends.callback.FriendsListCallback
@@ -42,6 +44,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.util.EnumSet
 
 internal class SteamCredentials(val accountName: String, val refreshToken: String)
 
@@ -55,12 +58,14 @@ internal data class SteamFriendMessage(
 )
 
 internal data class SteamRosterFriend(val id: Long, val name: String?, val avatarHash: String? = null,
-    val status: String? = null, val game: String? = null,
+    val status: String? = null, val game: String? = null, val inGame: Boolean = false,
+    val richPresence: String? = null, val lastOnline: Long? = null,
 )
 internal data class SteamRosterSnapshot(val friends: List<SteamRosterFriend>, val incoming: List<SteamRosterFriend>)
 private data class SteamRosterEntry(
     val relationship: EFriendRelationship, val name: String?, val avatarHash: String?,
-    val status: EPersonaState? = null, val gameId: Int = 0, val game: String? = null,
+    val status: EPersonaState? = null, val gameId: Long = 0, val appId: Int = 0, val game: String? = null,
+    val richPresence: String? = null, val lastOnline: Long? = null,
 )
 
 internal class SteamRequestException(operation: String, val result: EResult) :
@@ -77,6 +82,12 @@ internal class SteamFriendsTransport(
     private val client = SteamClient(SteamConfiguration.create { config ->
         config.withProtocolTypes(ProtocolTypes.WEB_SOCKET)
             .withDirectoryFetch(endpoint == null)
+            .withDefaultPersonaStateFlags(EnumSet.of(
+                EClientPersonaStateFlag.Status, EClientPersonaStateFlag.PlayerName,
+                EClientPersonaStateFlag.Presence, EClientPersonaStateFlag.GameExtraInfo,
+                EClientPersonaStateFlag.GameDataBlob, EClientPersonaStateFlag.LastSeen,
+                EClientPersonaStateFlag.RichPresence,
+            ))
             .withConnectionFactory { configuration, protocols ->
                 if (ProtocolTypes.WEB_SOCKET in protocols) OkHttpCmConnection(configuration.httpClient) else null
             }
@@ -86,12 +97,15 @@ internal class SteamFriendsTransport(
     val disconnected = CompletableDeferred<Boolean>()
     private val loggedOn = CompletableDeferred<LoggedOnCallback>()
     private val personas = requireNotNull(client.getHandler(SteamFriends::class.java))
+    private val apps = requireNotNull(client.getHandler(SteamApps::class.java))
     private val user = requireNotNull(client.getHandler(SteamUser::class.java))
     private val friends = requireNotNull(client.getHandler(SteamUnifiedMessages::class.java))
         .createService(FriendMessages::class.java)
 
     private val rosterLock = Any()
     private var roster: MutableMap<Long, SteamRosterEntry>? = null
+    private val appNames = mutableMapOf<Int, String>()
+    private val attemptedAppIds = mutableSetOf<Int>()
     private val rosterRevision = MutableStateFlow(0L)
     val rosterChanges = rosterRevision.asStateFlow()
 
@@ -240,7 +254,11 @@ internal class SteamFriendsTransport(
         val incoming = mutableListOf<SteamRosterFriend>()
         for ((id, entry) in current) {
             if (id == ownId) continue
-            val person = SteamRosterFriend(id, entry.name, entry.avatarHash, entry.status?.name, entry.game)
+            val person = SteamRosterFriend(
+                id, entry.name, entry.avatarHash, entry.status?.name,
+                entry.game ?: appNames[entry.appId], entry.gameId != 0L,
+                entry.richPresence, entry.lastOnline,
+            )
             when (entry.relationship) {
                 EFriendRelationship.Friend -> friends.add(person)
                 EFriendRelationship.RequestRecipient -> incoming.add(person)
@@ -282,28 +300,87 @@ internal class SteamFriendsTransport(
         val avatar = if (entry.relationship == EFriendRelationship.Friend &&
             EClientPersonaStateFlag.Presence in event.statusFlags && bytes.size == 20
         ) bytes.toHexString() else entry.avatarHash
-        val presence = entry.relationship == EFriendRelationship.Friend && EClientPersonaStateFlag.Presence in event.statusFlags
-        val status = if (presence) event.personaState else entry.status
-        val gameId = if (presence) event.gamePlayedAppId else entry.gameId
-        val game = when {
-            status == null || status == EPersonaState.Offline || status == EPersonaState.Invisible || gameId <= 0 -> null
-            EClientPersonaStateFlag.GameExtraInfo in event.statusFlags ->
-                event.gameName.trim().take(120).takeIf(String::isNotBlank)
-            gameId == entry.gameId -> entry.game
-            else -> null
+        val flags = event.statusFlags
+        var updated = entry.copy(name = name, avatarHash = avatar)
+        if (entry.relationship == EFriendRelationship.Friend) {
+            val status = if (EClientPersonaStateFlag.Presence in flags ||
+                EClientPersonaStateFlag.Status in flags
+            ) event.personaState else entry.status
+            val gameUpdate = EClientPersonaStateFlag.Presence in flags ||
+                EClientPersonaStateFlag.GameDataBlob in flags
+            val titleUpdate = gameUpdate || EClientPersonaStateFlag.GameExtraInfo in flags
+            val reportedGameId = event.gameId.convertToUInt64().takeIf { it != 0L }
+                ?: event.gamePlayedAppId.toUInt().toLong()
+            val gameId = when {
+                status == EPersonaState.Offline || status == EPersonaState.Invisible -> 0L
+                gameUpdate -> reportedGameId
+                else -> entry.gameId
+            }
+            val sameGame = gameId == entry.gameId
+            val title = if (titleUpdate) event.gameName.personaText() else null
+            updated = updated.copy(
+                status = status, gameId = gameId,
+                appId = when {
+                    gameId == 0L -> 0
+                    gameUpdate -> event.gameId.takeIf { it.isSteamApp }?.appID
+                        ?.takeIf { it > 0 } ?: event.gamePlayedAppId.takeIf { reportedGameId == it.toLong() } ?: 0
+                    else -> entry.appId
+                },
+                game = if (gameId == 0L) null else title ?: entry.game.takeIf { sameGame },
+                richPresence = when {
+                    gameId == 0L -> null
+                    EClientPersonaStateFlag.RichPresence in flags -> event.richPresence
+                        .firstOrNull { it.key == "status" }?.value?.personaText()
+                    sameGame -> entry.richPresence
+                    else -> null
+                },
+                lastOnline = if (EClientPersonaStateFlag.LastSeen in flags) {
+                    maxOf(event.lastSeenOnline.time, event.lastLogoff.time).takeIf { it > 0 }
+                } else entry.lastOnline,
+            )
         }
-        val updated = entry.copy(name = name, avatarHash = avatar, status = status, gameId = gameId, game = game)
         if (updated != entry) {
             current[id] = updated
             rosterRevision.value++
         }
     }
 
+    suspend fun resolveGameNames(): Boolean {
+        val ids = synchronized(rosterLock) {
+            roster.orEmpty().values.asSequence()
+                .filter { it.appId > 0 && it.game == null && it.appId !in attemptedAppIds }
+                .map { it.appId }.distinct()
+                .take(minOf(APP_INFO_BATCH, APP_INFO_SESSION_LIMIT - attemptedAppIds.size)).toList()
+                .also { attemptedAppIds.addAll(it) }
+        }
+        if (ids.isEmpty()) return false
+        val result = withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
+            apps.picsGetProductInfo(ids.map { PICSRequest(it) }, emptyList()).await()
+        } ?: return true
+        synchronized(rosterLock) {
+            var changed = false
+            for (response in result.results.orEmpty()) {
+                for (id in ids) {
+                    val name = response.apps[id]?.keyValues?.get("common")?.get("name")
+                        ?.asString()?.personaText() ?: continue
+                    if (appNames.put(id, name) != name) changed = true
+                }
+            }
+            if (changed) rosterRevision.value++
+        }
+        return true
+    }
+
+    private fun String.personaText(): String? =
+        trim().take(120).takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
+
     private fun peerName(peerId: Long): String? = personas.getFriendPersonaName(SteamID(peerId))
 
     private fun publicUserId(accountId: Int): Long = 76561197960265728L or accountId.toUInt().toLong()
 
     private companion object {
+        const val APP_INFO_BATCH = 16
+        const val APP_INFO_SESSION_LIMIT = 128
         const val TEXT_ENTRY = 1
         const val DEVICE_LABEL = "Most"
         const val REQUEST_TIMEOUT_MS = 30_000L

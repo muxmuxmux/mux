@@ -6,7 +6,17 @@ Steam appears in Chats. Mux brings in existing one-to-one Friends conversations 
 
 The Android transport uses JavaSteam 1.8.0 and its OkHttp CM WebSocket connection with normal TLS validation. Most checks both the disconnect callback and detached state before reconnecting. The client runs on the device and talks directly to Steam. macOS, group chat, attachments, reactions, calls, live location, broadcasts and Steam read receipts are outside this version. Steam can show account activity while the connection is open.
 
-A confirmed friend’s profile can open the official Steam Community profile and show the availability and current game name Steam reports to the connected account. This information is kept only during the session. Mux does not look up private activity or a game library.
+A confirmed friend’s profile can open the official Steam Community profile. Beside the stories
+and statuses strip it shows the Steam availability reported to the connected account, including
+**Playing <game>** while the friend is in a game. A readable rich presence status appears when
+Steam supplies one. An offline friend can show when they were last online, if Steam supplies
+that time. This follows the active profile and its enabled Steam Friends accounts.
+
+Mux uses persona updates on the existing Steam connection. It uses the supplied game name
+when present. For a Steam app ID without a name, it asks for public app metadata in bounded
+batches through the same connection. Until a title is available it shows **In game**. Activity
+clears on a stop, offline update, friend removal, or disconnect. Mux keeps this data in memory
+for the session and uses no Steam Web API key or game library lookup.
 
 ## Friends in Graph
 

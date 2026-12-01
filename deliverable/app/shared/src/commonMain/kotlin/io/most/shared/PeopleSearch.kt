@@ -617,7 +617,7 @@ fun ProfileReachableChannels(
                     Text(networkWithAccount(LocalAccounts.current, o.network, o.accountId))
                     Text(if (o.available) o.known.ifBlank { o.handle } else o.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (o.steamStatus.isNotBlank()) {
-                        Text(listOf(o.steamStatus, o.steamGame).filter(String::isNotBlank).joinToString(" · "),
+                        Text(o.steamActivityLabel(),
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
