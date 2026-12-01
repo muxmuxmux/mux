@@ -303,8 +303,24 @@ fun HubScreen(
     val keepSearchHeader = filter != HubFilter()
     val searchPinned = session.searching || keepSearchHeader
     val storyPeople = LocalGraph.current?.storyPeople.orEmpty()
-    val stripStories = storyStripPeople(storyPeople, MinuteClock.now, channel == null && filter == HubFilter(),
-        session.searching, selection.active)
+    val unfilteredStrip = channel == null && filter == HubFilter()
+    val stripStories = storyStripPeople(storyPeople, MinuteClock.now, unfilteredStrip, session.searching, selection.active)
+    val showNearby = chrome.loaded && unfilteredStrip && !session.searching && !selection.active &&
+        profiles?.loaded != false && accounts.any { it.network in nearbyEndpointNetworks }
+    val stripNearby = rememberNearbyEndpoints(api, profileId, showNearby)
+    val nearbyScope by rememberUpdatedState(profileId to showNearby)
+    fun openNearby(endpoint: NearbyEndpoint) {
+        scope.launch {
+            try {
+                val conversation = api.openNearbyEndpoint(profileId, endpoint)
+                if (nearbyScope == (profileId to true)) onOpenConversation(conversation)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (nearbyScope == (profileId to true))
+                    snackbar.showSnackbar("This endpoint is no longer available.", duration = SnackbarDuration.Short)
+            }
+        }
+    }
     var storyViewer by remember(profileId) { mutableStateOf<Pair<GraphStoryPerson, String?>?>(null) }
     storyViewer?.let { (entry, storyKey) ->
         PersonStoryViewer(api, entry.person.id, entry.person.name, storyKey,
@@ -715,7 +731,8 @@ fun HubScreen(
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
-                list.isEmpty() && pastTrips.isEmpty() && visibleBlasts.isEmpty() && stripStories.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
+                list.isEmpty() && pastTrips.isEmpty() && visibleBlasts.isEmpty() && stripStories.isEmpty() &&
+                    stripNearby.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
                     else Text(text, modifier = Modifier.padding(16.dp))
@@ -743,11 +760,13 @@ fun HubScreen(
                     }
                     val now = MinuteClock.now
                     LazyColumn(pullable, state = listState) {
-                        if (pins.isNotEmpty() || stripStories.isNotEmpty()) item(key = "pin-strip") {
+                        if (pins.isNotEmpty() || stripStories.isNotEmpty() || stripNearby.isNotEmpty()) item(key = "pin-strip") {
                             PinStrip(pins, api,
                                 onOpen = ::openRow,
                                 stories = stripStories,
                                 onOpenStory = { entry, key -> storyViewer = entry to key },
+                                endpoints = stripNearby,
+                                onOpenEndpoint = ::openNearby,
                                 selecting = selection.active,
                                 isSelected = { it.id in selection },
                                 onToggle = { selection = selection.toggle(it.id) },

@@ -79,9 +79,10 @@ internal data class PinUnreadEdges(val start: Boolean = false, val end: Boolean 
 
 private fun storyPinKey(id: Long): String = "story:$id"
 
-internal fun pinStripPositions(pins: List<String>, stories: List<Long>): Map<String, Int> = buildMap {
+internal fun pinStripPositions(pins: List<String>, stories: List<Long>, endpoints: List<String> = emptyList()): Map<String, Int> = buildMap {
     pins.forEachIndexed { index, id -> put(id, index) }
     stories.forEachIndexed { index, id -> put(storyPinKey(id), pins.size + index) }
+    endpoints.forEachIndexed { index, key -> put(key, pins.size + stories.size + index) }
 }
 
 /** Unread pins outside the list, or unread pills clipped on a partially visible tile. */
@@ -131,6 +132,8 @@ fun PinStrip(
     onToggle: (Thread) -> Unit,
     stories: List<GraphStoryPerson> = emptyList(),
     onOpenStory: (GraphStoryPerson, String?) -> Unit = { _, _ -> },
+    endpoints: List<NearbyEndpoint> = emptyList(),
+    onOpenEndpoint: (NearbyEndpoint) -> Unit = {},
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
     val state = rememberLazyListState()
@@ -138,9 +141,12 @@ fun PinStrip(
     val density = LocalDensity.current
     val storyByPerson = remember(stories) { stories.associateBy { it.person.id } }
     val storyTiles = remember(pins, stories) { unpinnedStoryPeople(stories, pins.mapNotNull { it.personId }.toSet()) }
+    val endpointTiles = remember(pins, endpoints) { nearbyEndpointTiles(endpoints, pins) }
     val showStoryLine = storyTiles.any { it.preview.key.isNotBlank() } ||
         pins.any { pin -> pin.personId?.let { storyByPerson[it]?.preview?.key?.isNotBlank() } == true }
-    val positions = remember(pins, storyTiles) { pinStripPositions(pins.map { it.id }, storyTiles.map { it.person.id }) }
+    val positions = remember(pins, storyTiles, endpointTiles) {
+        pinStripPositions(pins.map { it.id }, storyTiles.map { it.person.id }, endpointTiles.map { it.key })
+    }
     val unread = remember(pins) { pins.filter { it.unreadCount > 0 }.map { it.id }.toSet() }
     val badgeWidths = remember { mutableStateMapOf<String, Int>() }
     val edges by remember(positions, unread, density) {
@@ -166,11 +172,34 @@ fun PinStrip(
                     { key -> story?.let { onOpenStory(it, key) } }, { badgeWidths[t.id] = it }, menu)
             }
             items(storyTiles, key = { storyPinKey(it.person.id) }) { story -> StoryPin(api, story, showStoryLine) { onOpenStory(story, null) } }
+            items(endpointTiles, key = { it.key }) { endpoint ->
+                NearbyEndpointPin(endpoint, api, showStoryLine) { onOpenEndpoint(endpoint) }
+            }
         }
         if (more) Box(Modifier.align(Alignment.CenterEnd).width(24.dp).fillMaxHeight()
             .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))))
         if (edges.start) PinUnreadHint(towardStart = true, Modifier.align(Alignment.CenterStart))
         if (edges.end) PinUnreadHint(towardStart = false, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+@Composable
+private fun NearbyEndpointPin(endpoint: NearbyEndpoint, api: Api, showStoryLine: Boolean, onOpen: () -> Unit) {
+    val network = networkLabel(endpoint.network)
+    val label = endpoint.label.ifBlank { network }
+    Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
+        .clickable(onClickLabel = "Open $label on $network", onClick = onOpen)
+        .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            Avatar(label, "", "", api, size = PinAvatar)
+            Box(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surface).padding(2.dp)) {
+                NetworkIcon(endpoint.network, 13)
+            }
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+        if (showStoryLine) PinStoryLabel(null, Modifier)
     }
 }
 

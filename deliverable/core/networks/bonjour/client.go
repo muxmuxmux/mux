@@ -669,6 +669,42 @@ func (c *BonjourClient) GetContactList(ctx context.Context) ([]*bridgev2.Resolve
 	return out, nil
 }
 
+// NearbyEndpoints reads the live, addressable instances without creating directory ghosts.
+func (c *BonjourClient) NearbyEndpoints() map[string]string {
+	r := c.runtime()
+	if r == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, peer := range r.node.Peers() {
+		out[string(GhostID(peer.Instance))] = peer.Name()
+	}
+	return out
+}
+
+// OpenNearbyChat uses the exact instance, even if another peer claims it as a nickname.
+func (c *BonjourClient) OpenNearbyChat(ctx context.Context, instance string) (string, error) {
+	r := c.runtime()
+	if r == nil {
+		return "", ErrNotNearby
+	}
+	peer := r.node.Peer(instance)
+	if peer == nil || !peer.Ready() {
+		return "", ErrNotNearby
+	}
+	portal, err := c.login.Bridge.GetPortalByKey(ctx, c.portalKey(peer.Instance))
+	if err != nil {
+		return "", err
+	}
+	portal.CleanupOrphanedDM(ctx, c.login.UserMXID)
+	if portal.MXID == "" {
+		if err := portal.CreateMatrixRoom(ctx, c.login, c.chatInfo(peer.Instance)); err != nil {
+			return "", err
+		}
+	}
+	return string(portal.MXID), nil
+}
+
 // Nearby is how many peers are in range now.
 func (c *BonjourClient) Nearby() int {
 	if r := c.runtime(); r != nil {

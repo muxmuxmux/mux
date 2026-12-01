@@ -50,4 +50,12 @@ class PinStripUnreadTest {
         assertEquals(PinUnreadEdges(), pinUnreadEdges(positions, emptySet(), visible,
             0, 160, 52, 2, emptyMap(), 19, canScrollBack = true, canScrollForward = false))
     }
+
+    @Test
+    fun unreadPinHintStaysVisibleWhenOnlyNearbyEndpointsAreOnScreen() {
+        val positions = pinStripPositions(listOf("person:1"), listOf(2), listOf("nearby:peer"))
+        assertEquals(PinUnreadEdges(start = true), pinUnreadEdges(positions, setOf("person:1"),
+            listOf(VisiblePin("nearby:peer", 0, 72)), 0, 160, 52, 2, emptyMap(), 19,
+            canScrollBack = true, canScrollForward = false))
+    }
 }

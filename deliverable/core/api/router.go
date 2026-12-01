@@ -685,6 +685,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if method == "nearby.endpoints" || method == "nearby.endpoint.open" {
+			return c.handleNearbyEndpoints(method, params)
+		}
 		if strings.HasPrefix(method, "connect.") {
 			if result, ok, err := c.handleConnect(method, params); ok {
 				return result, err

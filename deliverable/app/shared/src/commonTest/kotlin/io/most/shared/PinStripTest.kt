@@ -20,4 +20,17 @@ class PinStripTest {
         assertEquals("Unknown", pinName(Thread("p", kind = "person")))
         assertEquals("Unnamed chat", pinName(Thread("s")))
     }
+
+    @Test
+    fun nearbyDestinationsFollowStoriesAndDeduplicateOnlyTheExactPinnedChat() {
+        val mesh = NearbyEndpoint("bitchat", "mesh-owner", "peer-a", "Alice", conversationId = 7)
+        val different = NearbyEndpoint("bitchat", "mesh-owner", "peer-b", "Alice", conversationId = 8)
+        val device = NearbyEndpoint("localsend", "wifi-owner", "device-a", "Alice")
+        val pins = listOf(Thread("person:11", conversationId = 2, conversationIds = listOf(2, 7)))
+        val endpoints = nearbyEndpointTiles(listOf(mesh, different, different, device), pins)
+        assertEquals(listOf(different, device), endpoints)
+        assertEquals(listOf("person:11", "story:12", different.key, device.key),
+            pinStripPositions(pins.map { it.id }, listOf(12), endpoints.map { it.key }).keys.toList())
+        assertEquals(listOf(mesh, different, device), nearbyEndpointTiles(listOf(mesh, different, device), emptyList()))
+    }
 }

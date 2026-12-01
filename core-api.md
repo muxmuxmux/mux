@@ -495,6 +495,12 @@ It also offers the actions the hub, person view and merge screens need:
 - The local network (see [xmpp.md](xmpp.md#bonjour-chat)): whether a network wants the Wi-Fi link
   and whether one runs Always (`lan.status`), and the platform handing over the Wi-Fi interface, its
   index and IPv4 addresses while it holds the multicast lock, or taking them away (`lan.link`)
+- `nearby.endpoints` lists the current Bitchat, LocalSend, Bonjour chat and paired reachable KDE
+  Connect destinations for `profile_id`. Each row has its network, receiving account, endpoint
+  ID, label and existing conversation ID when known. The list reads current connector state.
+  `nearby.endpoint.open` rechecks the exact network, account and endpoint in that profile before
+  opening or preparing its local conversation. It sends no message and starts no pairing or
+  discovery operation.
 - Battery (see [battery.md](battery.md#core-api)): the wake policy's inputs, decision with reasons,
   schedules and background features (`battery.status`), the in-memory wake history
   (`battery.history`) and the Wake-ups settings (`battery.set`). `device.state` carries the phone's
