@@ -407,8 +407,9 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   To and Cc participants across the thread. See [views.md](views.md#bubbles).
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
   email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
-- **HTML emails** render in the same bubble as the subject, through the platform's web engine.
-  The view is mounted when its bubble comes on screen. The list reuses views as it scrolls.
+- **HTML emails** render in the same bubble as the subject on Android and macOS, through the
+  platform's web engine. The view is mounted when its bubble comes on screen. The list reuses views
+  as it scrolls.
 - **Stable preview height:** an inline HTML body reserves 60% of the screen height, capped at
   480 dp, from the moment the bubble appears. Loading, fitting to width, and image arrival leave
   that height fixed. A cached-text fallback uses the same space. Body content that exceeds the
@@ -439,6 +440,7 @@ handled in the order above; the snackbar says how many were unsubscribed and how
 - **Sandbox:** the web view has JavaScript, file access, content access and storage off. The page
   carries the core's Content-Security-Policy, which forbids scripts, frames and forms and, unless
   remote images were allowed, every remote load; the web view also blocks network loads until then.
+  On macOS the email viewer uses an ephemeral web data store, separate from account sign-in.
 - **Remote images** are blocked by default. One prompt covers the whole view, never one per email:
   when any email in a thread or a person view has blocked remote images, a small banner at the top
   of the timeline offers:
@@ -455,7 +457,7 @@ handled in the order above; the snackbar says how many were unsubscribed and how
 - A person approved for remote images shows "Remote images: always load" with **Revoke** in their
   contact profile's **⋮ → Remote images** dialog.
 - **Links** never open inside the web view. Tapping one opens it at once, in the in-app browser or
-  the browser app, unless it looks suspicious, which shows the warning sheet first; long-pressing one
+  the browser app (the system browser on macOS), unless it looks suspicious, which shows the warning sheet first; long-pressing one
   shows the link sheet with its full real address (see [links.md](links.md)). The core compares each
   link's text in the email's HTML with its address, and a link in an email that failed DMARC always
   warns (see [links.md](links.md#suspicious-links)). Plain-text emails' links behave the same.
