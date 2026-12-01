@@ -182,6 +182,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         val policy = exportPolicy(guide)
         val gestureToken = "mux-archive-" + UUID.randomUUID()
         val partGestureToken = "$gestureToken-parts"
+        val appFileToken = "$gestureToken-app-file"
         installDownloadObserver = {
             if (policy.acceptsSetup(web.url.orEmpty())) {
                 ProviderExportList.manualGestureScript(guide, accountName, gestureToken) + ";" +
@@ -191,6 +192,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         val mode = AccountExportMode.entries.firstOrNull { it.name == intent.getStringExtra(MODE) } ?: AccountExportMode.Check
         val pickup = if (mode == AccountExportMode.Resume) MetaReadyPickup.take(accountId, guide, this) else null
+        pickup?.appFileToken = appFileToken
         resumedArchive = pickup
         var pendingConfirmation by mutableStateOf(pickup)
         if (guide != AccountExportGuide.LinkedIn) {
@@ -310,6 +312,24 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 override fun onJsPrompt(
                     view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult,
                 ): Boolean {
+                    if (message == appFileToken) {
+                        val appFile = if (guide == AccountExportGuide.Instagram && accountId.isNotBlank() &&
+                            canReadProviderPage() && hasWindowFocus() && url == view.url && policy.acceptsSetup(url) &&
+                            defaultValue != null && defaultValue.length <= 128_000)
+                            MetaReadyPickup.authorizeAppFile(view, defaultValue) else null
+                        val response = if (appFile == null) "deny" else {
+                            val (selection, href) = appFile
+                            if (href != null && MetaReadyPickup.queueInstagramFileDelivery(view, selection, href, view.settings.userAgentString)) {
+                                android.util.Log.i("MuxProviderExport", "instagram file destination queued type=app_link")
+                                "queued"
+                            } else {
+                                fileDestinationNavigation.arm(selection, navigation, SystemClock.elapsedRealtime(), appDriven = true)
+                                "allow"
+                            }
+                        }
+                        result.confirm(response)
+                        return true
+                    }
                     if (message != gestureToken && message != partGestureToken) {
                         result.cancel()
                         return true
@@ -364,7 +384,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 val pending = pendingConfirmation
                 val boundFile = MetaReadyPickup.hasPendingPart(web)
                 if ((!downloadSelected && pending == null && !boundFile) || url.isNullOrBlank() || agent.isNullOrBlank()) {
-                    notice = "Mux couldn’t verify this download. Choose Download on the ready archive card."
+                    notice = "Mux couldn’t match this download to the selected export."
                 } else {
                     if (pending != null) pending.download.trySend(ArchiveDownloadSignal(url, agent))
                     else MetaReadyPickup.queueVisibleDownload(web, visibleDownloads, ArchiveDownloadSignal(url, agent))
@@ -413,7 +433,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if (!verifyMetaExportProfile(accountId, profile)) throw ReadyArchiveFailure("account")
                         MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready, visibleDownloads, manual,
                             onStatus = { showImportProgress(if (reimport) "Re-import · $it" else it) }, reimport = reimport,
-                            reimportCollectionKey = attempt?.receipt?.takeIf { it.partCount > 0 }?.key)
+                            reimportCollectionKey = attempt?.receipt?.takeIf { it.partCount > 0 }?.key,
+                            appFileToken = appFileToken)
                         MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.key.orEmpty())
                     }
                 } catch (failure: ReadyArchiveFailure) {
@@ -849,7 +870,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             requestInProgress = run.requestInProgress, activeProgress = foregroundProgress)
                         // IME visibility changes only the guide's measured space, preserving the same WebView and list scroll.
                         val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
-                            .clearAndSetSemantics { invisibleToUser() } else Modifier.heightIn(max = paneMaxHeight)
+                            .clearAndSetSemantics { invisibleToUser() }
+                        else Modifier.heightIn(min = 64.dp.coerceAtMost(paneMaxHeight), max = paneMaxHeight)
                         Surface(Modifier.fillMaxWidth().then(paneModifier)
                             .semantics { testTagsAsResourceId = true }.testTag("provider-export-pane"),
                             color = MaterialTheme.colorScheme.primaryContainer,

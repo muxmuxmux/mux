@@ -59,10 +59,7 @@ internal class AccountExportRun(
     private var submittedMetaScope: Boolean? = null
     private var unchanged = 0
     private var awaitingReadySnapshot = false
-    private val downloadNeeded = if (guide == AccountExportGuide.LinkedIn)
-        "LinkedIn didn’t hand off the file. Tap Download archive on the LinkedIn page."
-    else
-        "${guide.provider} didn’t hand off the file. Tap Download on the ready archive."
+    private val downloadNeeded = "${guide.provider} didn’t deliver the selected archive file."
     private var requestAuthorized by mutableStateOf(false)
     val requestInProgress: Boolean get() = requestAuthorized
     private var requestReceiptConfirmed = false
@@ -416,8 +413,8 @@ internal class AccountExportRun(
         }
         when (val action = linkedInArchiveAction(page, Instant.now())) {
             is LinkedInArchiveAction.Ready -> return GuidedExportStep.AwaitArchive(
-                if (action.partial) "The first LinkedIn archive is ready. Tap Download archive."
-                else "Ready to import. Tap Download archive or Continue import.", ready = true,
+                if (action.partial) "The first LinkedIn archive is ready."
+                else "Ready to import.", ready = true,
             )
             LinkedInArchiveAction.Pending -> return GuidedExportStep.AwaitArchive("LinkedIn is preparing the archive.")
             is LinkedInArchiveAction.RequestNew -> {

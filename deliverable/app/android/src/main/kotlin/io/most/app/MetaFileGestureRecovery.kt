@@ -37,4 +37,4 @@ internal class MetaFileGestureRecovery {
 }
 
 internal fun metaFileGestureGuidance(index: Int, total: Int, completed: Int): String =
-    "$completed of $total archive files verified. Tap Download for file $index of $total on the provider page to continue."
+    "$completed of $total files imported. The provider hasn’t delivered file $index."

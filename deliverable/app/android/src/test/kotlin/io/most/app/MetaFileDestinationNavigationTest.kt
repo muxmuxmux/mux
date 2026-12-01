@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MetaFileDestinationNavigationTest {
+    @Test fun appDrivenSelectionDoesNotRequireAProviderTapButIsOneUseAndSameDocument() {
+        val guard = MetaFileDestinationNavigation()
+        val file = Any()
+        guard.arm(file, 4, 100, appDriven = true)
+        assertSame(file, guard.consume(4, 101, false, false))
+        assertNull(guard.consume(4, 102, false, false))
+        guard.arm(file, 4, 100, appDriven = true)
+        assertNull(guard.consume(5, 101, false, false))
+        guard.arm(file, 4, 100, appDriven = true)
+        assertNull(guard.consume(4, 101, false, true))
+        guard.arm(file, 4, 100, appDriven = true)
+        assertNull(guard.consume(4, 2_101, false, false))
+    }
+
     @Test fun onlyTheCurrentFreshGestureOnTheSamePageCanReject() {
         val guard = MetaFileDestinationNavigation()
         val file = Any()
