@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-archives-calendar-and-stories",
+  "buildId": "android-20261201-search-gallery-nearby-and-send-outcomes",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -800,6 +800,36 @@
     {
       "id": "inbox-calendar-occurrence-start",
       "description": "Inbox calendar rows show the start time of the occurrence they surface",
+      "destination": "inbox"
+    },
+    {
+      "id": "hub-search-halfway-snap",
+      "description": "Hub search opens with a shorter pull",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-backup-filename",
+      "description": "New backups use the .mux suffix and existing backup files still open",
+      "destination": "settings"
+    },
+    {
+      "id": "save-chat-media-to-gallery",
+      "description": "Photos and videos can be saved from a chat or the media viewer",
+      "destination": "inbox"
+    },
+    {
+      "id": "localsend-verification-and-nearby-names",
+      "description": "Nearby devices show their advertised names and LocalSend offers fingerprint verification",
+      "destination": "inbox"
+    },
+    {
+      "id": "smtp-native-send-outcomes",
+      "description": "Email delivery status reflects the outcome reported by SMTP",
+      "destination": "inbox"
+    },
+    {
+      "id": "github-native-comment-retention",
+      "description": "GitHub comments stay in the thread while their send outcome is resolved",
       "destination": "inbox"
     }
   ]
