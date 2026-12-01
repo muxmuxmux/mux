@@ -87,6 +87,10 @@ suspend fun Api.graphNotify(on: Boolean, kind: String = "birthdays"): GraphStatu
 /** Graph's state for screens that only decorate (the hub, the person view); null outside the app root. */
 val LocalGraph = compositionLocalOf<GraphUiState?> { null }
 
+internal fun Thread.isLiftedInHub(graph: GraphUiState?): Boolean =
+    graph?.state == "on" && kind == "person" && personId != null &&
+        graph.decorations[personId]?.lift == true && !muted && !archived && !pinned
+
 /**
  * The hub's rows with Graph's lifts applied (graph.md "Inbox lifts and the Moments filter"): a
  * lifted person row that is not muted, archived or pinned moves to just below the pinned rows. With
@@ -98,7 +102,7 @@ fun liftRows(rows: List<Thread>, graph: GraphUiState?, momentsOnly: Boolean, sho
     val withMoment = { t: Thread -> t.kind == "person" && t.personId != null && deco.containsKey(t.personId) }
     val base = if (momentsOnly) rows.filter(withMoment) else rows
     if (deco.isEmpty()) return base
-    val lifts = { t: Thread -> withMoment(t) && deco[t.personId]?.lift == true && !t.muted && !t.archived && !t.pinned }
+    val lifts = { t: Thread -> t.isLiftedInHub(graph) }
     val pinned = if (showPins) base.filter { it.pinned } else emptyList()
     val lifted = base.filter(lifts)
     return pinned + lifted + base.filter { !(showPins && it.pinned) && !lifts(it) }

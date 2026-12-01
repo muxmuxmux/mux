@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,6 +74,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -632,7 +633,8 @@ fun HubScreen(
             }
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly, showPins) }
+            val graph = LocalGraph.current
+            val list = threads?.let { liftRows(it, graph, filter.momentsOnly, showPins) }
             val visibleBlasts = if (showBlastsInHub(effectiveFilter)) {
                 blastGroups.filter { !effectiveFilter.unreadOnly || it.unseen > 0 }.associateBy { "blast:${it.id}" }
             } else emptyMap()
@@ -765,7 +767,7 @@ fun HubScreen(
                                 })
                         }
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
-                        val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
+                        val rowContent: @Composable (Thread) -> Unit = { thread -> Column {
                             val blast = visibleBlasts[thread.id]
                             if (blast != null) BlastHubRow(blast, api, enabled = !selection.active) { onOpenBlast(blast.id) }
                             else ThreadRow(
@@ -788,19 +790,30 @@ fun HubScreen(
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
-                        } } }
-                        rowItems(interleaveBlastThreads(mainRows, visibleBlasts.values))
+                        } }
+                        val displayedRows = interleaveBlastThreads(mainRows, visibleBlasts.values)
+                        if (channel?.filter == null || channel.filter == RailFilter.Muted) {
+                            val dividers = hubDayDividers(displayedRows, isLifted = { it.isLiftedInHub(graph) })
+                            for (thread in displayedRows) {
+                                dividers[thread.id]?.let { divider ->
+                                    item(key = "hub-day:${divider.day}") { HubDateDivider(divider.timestamp) }
+                                }
+                                item(key = thread.id) { rowContent(thread) }
+                            }
+                        } else {
+                            items(displayedRows, key = { it.id }) { rowContent(it) }
+                        }
                         if (mutedRows.isNotEmpty()) {
                             item(key = "muted-divider") {
                                 MutedDivider(mutedRows.size, mutedOpen) { mutedOpen = !mutedOpen }
                             }
-                            if (mutedOpen) rowItems(mutedRows)
+                            if (mutedOpen) items(mutedRows, key = { it.id }) { rowContent(it) }
                         }
                         if (pastTrips.isNotEmpty()) {
                             item(key = "past-trips") {
                                 PastTripsDivider(pastTrips.size, pastOpen) { pastOpen = !pastOpen }
                             }
-                            if (pastOpen) rowItems(pastTrips)
+                            if (pastOpen) items(pastTrips, key = { it.id }) { rowContent(it) }
                         }
                     }
                 }
@@ -846,6 +859,18 @@ fun HubScreen(
             }, onDismiss = close)
         }
     }
+    }
+}
+
+@Composable
+private fun HubDateDivider(timestamp: Long) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(friendlyDay(timestamp, MinuteClock.now), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp).semantics { heading() })
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
