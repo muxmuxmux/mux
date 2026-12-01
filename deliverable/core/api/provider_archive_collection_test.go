@@ -162,6 +162,8 @@ func TestProviderArchiveCollectionBoundedPartsAndNoBulkFallback(t *testing.T) {
 }
 
 func TestInstagramDeliveryRejectsUnboundOrUnverifiedRequestsBeforeTransport(t *testing.T) {
+	t.Setenv("HOME", os.Getenv("HOME"))
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"whatsapp"}})
 	if err != nil {
 		t.Fatal(err)
