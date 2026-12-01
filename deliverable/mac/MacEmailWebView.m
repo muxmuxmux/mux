@@ -140,7 +140,8 @@ JNIEXPORT jlong JNICALL Java_io_most_shared_MacEmailNative_create(
             if (!NSMouseInRect(point, view.bounds, view.isFlipped)) return event;
             if (event.type == NSEventTypeScrollWheel && current.inlinePreview) {
                 view.hidden = YES;
-                NSView *target = [host hitTest:[host convertPoint:event.locationInWindow fromView:nil]];
+                NSPoint hit = [host.superview convertPoint:event.locationInWindow fromView:nil];
+                NSView *target = [host hitTest:hit];
                 view.hidden = NO;
                 [target scrollWheel:event];
                 return nil;
