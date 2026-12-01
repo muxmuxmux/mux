@@ -161,7 +161,10 @@ func (c *BonjourClient) start(link *Link) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &runtime{cancel: cancel, ln: ln, self: self.Instance, streams: map[string]*stream{}, done: make(chan struct{})}
-	r.node = newMDNSNode(conn, self, c.log, nil)
+	names := map[string]string{}
+	r.node = newMDNSNode(conn, self, c.log, func() {
+		names = c.refreshPeerNames(ctx, r.node.Peers(), names)
+	})
 	c.run = r
 	go func() {
 		defer close(r.done)
@@ -324,6 +327,35 @@ func (c *BonjourClient) queue(evt bridgev2.RemoteEvent) {
 	if res := c.bc.br.QueueRemoteEvent(c.login, evt); res.Error != nil {
 		c.log.Warn().Err(res.Error).Msg("Failed to queue a Bonjour event")
 	}
+}
+
+// refreshPeerNames updates materialized profiles and chats for exact discovered instances.
+func (c *BonjourClient) refreshPeerNames(ctx context.Context, peers []*Peer, previous map[string]string) map[string]string {
+	names := make(map[string]string, len(peers))
+	changed := len(peers) != len(previous)
+	for _, peer := range peers {
+		name, key := peer.Name(), strings.ToLower(peer.Instance)
+		names[key] = name
+		if previous[key] == name {
+			continue
+		}
+		changed = true
+		ghost, err := c.bc.br.GetExistingGhostByID(ctx, GhostID(peer.Instance))
+		if err == nil && ghost != nil {
+			ghost.UpdateInfo(ctx, &bridgev2.UserInfo{Name: &name})
+		}
+		portal, err := c.bc.br.GetExistingPortalByKey(ctx, c.portalKey(peer.Instance))
+		if err == nil && portal != nil && portal.MXID != "" {
+			c.queue(&simplevent.ChatInfoChange{
+				EventMeta:      simplevent.EventMeta{Type: bridgev2.RemoteEventChatInfoChange, PortalKey: c.portalKey(peer.Instance), Sender: c.sender(peer.Instance), Timestamp: time.Now()},
+				ChatInfoChange: &bridgev2.ChatInfoChange{ChatInfo: &bridgev2.ChatInfo{Name: &name}},
+			})
+		}
+	}
+	if changed && c.bc.PeersChanged != nil {
+		c.bc.PeersChanged()
+	}
+	return names
 }
 
 // ---- incoming ----

@@ -208,3 +208,5 @@ On one Wi-Fi, with the official LocalSend app on a second device (any platform):
    device and confirm; the official app asks to accept. Turn on its "Require PIN" setting and send
    again: `mux` asks for the PIN.
 6. Send from the LocalSend thread's composer: a file and a line of text.
+
+An announcement with a new alias updates the nearby entry and any existing device chat and automatic contact name under the same fingerprint. For a verified device, only an alias received through its authenticated HTTPS endpoint can update the chat or contact. An alias update preserves the reviewed verification alias and never edits a custom contact name.

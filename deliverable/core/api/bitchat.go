@@ -513,6 +513,7 @@ func (e *bitchatEvents) PeerSeen(p bitchat.PeerInfo) {
 		if _, err := in.Identity(c.ctx, p); err != nil {
 			c.log.Warn().Err(err).Msg("Bitchat: could not save a peer")
 		}
+		c.markPeopleDirty()
 		// An existing DM follows the peer's nickname.
 		if id, _, err := c.Store.ConversationIDByNativeID(c.ctx, in.DMConversationID(p.ID)); err == nil && id != 0 {
 			if _, err = in.DMConversation(c.ctx, p); err == nil {
@@ -520,6 +521,7 @@ func (e *bitchatEvents) PeerSeen(p bitchat.PeerInfo) {
 			}
 		}
 	}
+	go c.publishBitchatState()
 }
 
 func (e *bitchatEvents) PublicMessage(from bitchat.PeerInfo, id, text string, ts time.Time) {

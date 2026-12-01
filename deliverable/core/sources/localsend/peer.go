@@ -21,14 +21,15 @@ import (
 
 // Device is another LocalSend device heard on the network.
 type Device struct {
-	Fingerprint string    `json:"fingerprint"`
-	Alias       string    `json:"alias"`
-	Model       string    `json:"model,omitempty"`
-	Type        string    `json:"type"`
-	IP          string    `json:"ip"`
-	Port        int       `json:"port"`
-	Protocol    string    `json:"protocol"`
-	LastSeen    time.Time `json:"-"`
+	Fingerprint   string    `json:"fingerprint"`
+	Alias         string    `json:"alias"`
+	Model         string    `json:"model,omitempty"`
+	Type          string    `json:"type"`
+	IP            string    `json:"ip"`
+	Port          int       `json:"port"`
+	Protocol      string    `json:"protocol"`
+	LastSeen      time.Time `json:"-"`
+	Authenticated bool      `json:"-"`
 }
 
 func (d Device) baseURL() string { return d.origin() + apiPrefix }
@@ -379,6 +380,10 @@ func (p *Peer) saw(d Device) {
 	key := normFP(d.Fingerprint)
 	p.mu.Lock()
 	old := p.devices[key]
+	if old != nil && old.Authenticated && !d.Authenticated {
+		p.mu.Unlock()
+		return
+	}
 	if d.Alias == "" && old != nil {
 		d.Alias = old.Alias
 	}
@@ -391,7 +396,7 @@ func (p *Peer) saw(d Device) {
 	if d.Model == "" && old != nil {
 		d.Model = old.Model
 	}
-	changed := old == nil || old.Alias != d.Alias || old.IP != d.IP || old.Port != d.Port ||
+	changed := old == nil || old.Authenticated != d.Authenticated || old.Alias != d.Alias || old.IP != d.IP || old.Port != d.Port ||
 		time.Since(old.LastSeen) > p.opt.DeviceTTL
 	p.devices[key] = &d
 	p.mu.Unlock()
@@ -555,7 +560,7 @@ func (p *Peer) register(ctx context.Context, ip string, port int, protocol, expe
 	if fp == "" || SameFingerprint(fp, p.fingerprint) {
 		return Device{}, errors.New("register: no fingerprint, or this device")
 	}
-	d = Device{Fingerprint: fp, Alias: cleanAlias(in.Alias), Model: in.model(), Type: in.deviceType(), IP: ip, Port: port, Protocol: protocol}
+	d = Device{Fingerprint: fp, Alias: cleanAlias(in.Alias), Model: in.model(), Type: in.deviceType(), IP: ip, Port: port, Protocol: protocol, Authenticated: protocol != "http"}
 	p.saw(d)
 	return d, nil
 }

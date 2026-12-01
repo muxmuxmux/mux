@@ -12,9 +12,13 @@ import (
 
 func init() {
 	register(&Network{
-		ID:              bonjour.Network,
-		DisplayName:     "Bonjour",
-		New:             func(*Settings) (bridgev2.NetworkConnector, error) { return bonjour.New(), nil },
+		ID:          bonjour.Network,
+		DisplayName: "Bonjour",
+		New: func(settings *Settings) (bridgev2.NetworkConnector, error) {
+			connector := bonjour.New()
+			connector.PeersChanged = settings.NearbyChanged
+			return connector, nil
+		},
 		Recommended:     bonjour.LoginFlowID,
 		RecommendReason: "No account: pick the name people on your Wi-Fi see",
 		FlowNames:       map[string]string{bonjour.LoginFlowID: "Set up"},
