@@ -600,7 +600,7 @@ func (c *Core) profileRefreshes(personID int64, profileID, accountID string, tar
 	}
 	var refreshes []profileRefresh
 	for _, identity := range person.Identities {
-		if store.IsLinkedInArchiveIdentity(identity.Network, identity.NativeID) {
+		if store.IsInstagramStoryAuthor(identity.Network, identity.NativeID) || store.IsLinkedInArchiveIdentity(identity.Network, identity.NativeID) {
 			continue
 		}
 		seen := make(map[string]bool)

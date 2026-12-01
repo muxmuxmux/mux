@@ -74,16 +74,21 @@ func InstagramStoryIdentity(ctx context.Context, login *bridgev2.UserLogin, prov
 
 // InstagramStoryTray reads the existing login's tray without sending a view receipt.
 // The caller owns request spacing and must stop on a session error.
-func InstagramStoryTray(ctx context.Context, login *bridgev2.UserLogin) ([]responses.ReelInfo, error) {
+func InstagramStoryTray(ctx context.Context, login *bridgev2.UserLogin) ([]responses.ReelInfo, string, int, error) {
 	client, err := instagramStoryClient(login)
 	if err != nil {
-		return nil, err
+		return nil, "preflight", 0, err
 	}
 	status, body, err := instagramReadOnce(ctx, client, http.MethodGet, instagramStoryTrayURL, nil, nil)
 	if err != nil {
-		return nil, err
+		return nil, "request", status, err
 	}
-	return parseInstagramStoryTray(status, body)
+	if status != http.StatusOK {
+		_, err := parseInstagramStoryTray(status, body)
+		return nil, "request", status, err
+	}
+	tray, err := parseInstagramStoryTray(status, body)
+	return tray, "parse", status, err
 }
 
 type InstagramStoryBackoff struct{ Wait time.Duration }
@@ -122,12 +127,12 @@ func instagramReadOnce(ctx context.Context, client *instameow.Client, method, en
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusTooManyRequests {
-		return 0, nil, InstagramStoryBackoff{Wait: instagramRetryAfter(response.Header.Get("Retry-After"), time.Now())}
+		return response.StatusCode, nil, InstagramStoryBackoff{Wait: instagramRetryAfter(response.Header.Get("Retry-After"), time.Now())}
 	}
 	const responseLimit = 4 << 20
 	body, err := io.ReadAll(io.LimitReader(response.Body, responseLimit+1))
 	if err != nil || len(body) > responseLimit {
-		return 0, nil, ErrInstagramStoryResponse
+		return response.StatusCode, nil, ErrInstagramStoryResponse
 	}
 	return response.StatusCode, body, nil
 }
