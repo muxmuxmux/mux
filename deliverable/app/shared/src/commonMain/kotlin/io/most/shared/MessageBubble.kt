@@ -594,17 +594,14 @@ fun TypingLine(names: List<String>, isGroup: Boolean) {
  */
 @Composable
 fun TypingSender(api: Api, conversationId: Long, draft: String, enabled: Boolean) {
+    // Start from the current draft when typing becomes available again.
+    if (!enabled) return
     val lastSent = remember(conversationId) { mutableLongStateOf(0L) }
     var active by remember(conversationId) { mutableStateOf(false) }
     var previousDraft by remember(conversationId) { mutableStateOf(draft) }
-    LaunchedEffect(conversationId, draft, enabled) {
+    LaunchedEffect(conversationId, draft) {
         val draftChanged = previousDraft != draft
         previousDraft = draft
-        if (!enabled) {
-            active = false
-            lastSent.longValue = 0L
-            return@LaunchedEffect
-        }
         if (!draftChanged) return@LaunchedEffect
         if (draft.isBlank()) {
             if (active) {

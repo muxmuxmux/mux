@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
@@ -38,29 +39,35 @@ class IncognitoTypingOffscreenTest {
             TypingSender(api, 17, draft, canType)
         }
         var frameTime = 0L
-        fun frame() {
-            scene.render(frameTime).close()
-            frameTime += 16_000_000L
-            runCurrent()
+        fun advanceFrames() {
+            repeat(2) {
+                Snapshot.sendApplyNotifications()
+                runCurrent()
+                scene.render(frameTime).close()
+                frameTime += 16_000_000L
+                runCurrent()
+            }
         }
 
         try {
-            frame()
+            advanceFrames()
             canType = true
-            frame()
+            advanceFrames()
             assertEquals(emptyList<Boolean>(), requests)
             draft = "An intentional edit"
-            frame()
+            advanceFrames()
             assertEquals(listOf(true), requests)
             canType = false
-            frame()
-            draft = "Local edit during Incognito"
-            frame()
-            canType = true
-            frame()
+            advanceFrames()
+            // The edit precedes the privacy change, but both reach the sender in one frame.
+            Snapshot.withMutableSnapshot {
+                draft = "Local edit during Incognito"
+                canType = true
+            }
+            advanceFrames()
             assertEquals(listOf(true), requests)
             draft += "!"
-            frame()
+            advanceFrames()
             assertEquals(listOf(true, true), requests)
         } finally {
             scene.close()
