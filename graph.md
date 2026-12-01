@@ -301,8 +301,9 @@ Turning it off in Graph settings preserves that choice across restarts and updat
 the active tray at most once per hour in the background and supports a manual
 refresh spaced at least five minutes apart. A story can load its media on demand
 through the same login. Only active items from the provider tray and inbox
-appear on the corresponding person's story viewer when Instagram supplies an
-exact mapping to the linked connector's user identity. Mux keeps the provider's
+appear on the corresponding person's story viewer. When a tray author has no
+known chat identity, Mux creates an Instagram profile from the provider user
+ID without offering a chat route. Normal person grouping rules apply. Mux keeps the provider's
 expiry and combines the provider seen state with local viewing. Instagram
 receipts are disabled, including while Incognito is on.
 

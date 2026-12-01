@@ -285,7 +285,7 @@ func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
 	}
 	byNetwork := map[string]*people.IdentityInfo{}
 	for _, ii := range d.Identities {
-		if !isChatNetwork(ii.Network) || have[ii.Network] || store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
+		if !isChatNetwork(ii.Network) || have[ii.Network] || store.IsInstagramStoryAuthor(ii.Network, ii.NativeID) || store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
 			continue
 		}
 		if d.IsSelf {
@@ -358,6 +358,9 @@ func (c *Core) startChat(identityID int64, accountID string) (*store.Conversatio
 		return nil, err
 	} else if ident == nil {
 		return nil, errors.New("no such identity")
+	}
+	if store.IsInstagramStoryAuthor(ident.Network, ident.NativeID) {
+		return nil, errors.New("This Instagram profile is only available for stories")
 	}
 	if store.IsLinkedInArchiveIdentity(ident.Network, ident.NativeID) {
 		return nil, errors.New("This LinkedIn contact is only in the archive")
@@ -452,6 +455,9 @@ func (c *Core) createGroup(network, accountID, name string, identityIDs []int64,
 			return nil, fmt.Errorf("no identity %d", idn)
 		} else if ident.Network != network {
 			return nil, fmt.Errorf("%s is not on %s", ident.DisplayName, networkDisplayName(network))
+		}
+		if store.IsInstagramStoryAuthor(ident.Network, ident.NativeID) {
+			return nil, errors.New("This Instagram profile is only available for stories")
 		}
 		params.Participants = append(params.Participants, networkid.UserID(ident.NativeID))
 	}

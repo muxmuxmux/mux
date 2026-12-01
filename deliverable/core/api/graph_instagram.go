@@ -17,6 +17,7 @@ import (
 
 	"most/core/graph"
 	"most/core/networks"
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -60,60 +61,85 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 		}
 		login, err := c.bridgeLogin(account)
 		if err != nil {
+			instagramTrayOutcome{stage: "preflight"}.log(c, err)
 			continue
 		}
 		ownID := networks.InstagramStoryOwnID(login)
 		if ownID == "" {
+			instagramTrayOutcome{stage: "preflight"}.log(c, networks.ErrInstagramStorySession)
 			continue
 		}
 		allowed, err := c.graph.InstagramRefreshStart(ctx, account.ID, manual)
 		if err != nil {
+			instagramTrayOutcome{stage: "preflight"}.log(c, err)
 			return err
 		}
 		if !allowed {
 			continue
 		}
-		tray, err := networks.InstagramStoryTray(ctx, login)
+		tray, stage, status, err := networks.InstagramStoryTray(ctx, login)
+		outcome := instagramTrayOutcome{stage: stage, status: status}
 		if err != nil {
+			outcome.log(c, err)
+
 			result = errors.Join(result, c.instagramStoryFailed(ctx, account.ID, err))
 			continue
 		}
 		identities := make(map[string]string)
 		complete := len(tray) <= instagramTrayLimit
 		stories := make([]graph.InstagramStory, 0, len(tray))
-		for _, reel := range tray[:min(len(tray), instagramTrayLimit)] {
-			if reel.ReelType != "" && reel.ReelType != "user_reel" {
+		outcome.stage, outcome.trays = "project", len(tray)
+		now := time.Now().UnixMilli()
+		for i, reel := range tray {
+			count := max(1, len(reel.Items))
+			outcome.items += count
+			if i >= instagramTrayLimit || (reel.ReelType != "" && reel.ReelType != "user_reel") {
+				outcome.ineligible += count
 				continue
 			}
 			author := instagramStoryAuthor(reel.User)
-			if author == "" || author == ownID {
+			if author == "" {
+				outcome.unmapped += count
 				continue
 			}
-			fbid := networks.InstagramStoryIdentity(ctx, login, author, instagramStoryID(reel.User.FbidV2))
-			if fbid == "" || fbid == account.LoginID {
+			identity := networks.InstagramStoryIdentity(ctx, login, author, instagramStoryID(reel.User.FbidV2))
+			if author == ownID || identity == account.LoginID {
+				outcome.ineligible += count
 				continue
 			}
-			identities[author] = fbid
+			identity = instagramTrayIdentity(author, identity)
+			identities[author] = identity
 			items := instagramReelStories(account.ID, author, &reel)
-			if len(items) == 0 {
+			if len(reel.Items) == 0 {
 				id := instagramStoryID(fmt.Sprint(reel.ID))
 				if id != "" && reel.LatestReelMedia > 0 && reel.ExpiringAt > reel.LatestReelMedia {
 					items = append(items, instagramStory(account.ID, author, id, "", int64(reel.LatestReelMedia), int64(reel.ExpiringAt), reel.Seen))
 				}
 			}
-			if len(items) != 0 && items[len(items)-1].Expire > time.Now().UnixMilli() {
-				if err := c.ensureInstagramStoryAuthor(ctx, account.ID, fbid, reel.User.FullName, reel.User.Username); err != nil {
+			outcome.malformed += min(count, instagramTrayLimit) - len(items)
+			outcome.ineligible += max(0, count-instagramTrayLimit)
+			start := len(stories)
+			for _, item := range items {
+				if item.Expire <= now {
+					outcome.expired++
+					continue
+				}
+				item.Identity = identity
+				stories = append(stories, item)
+			}
+			if len(stories) > start {
+				if err := c.ensureInstagramStoryAuthor(ctx, account.ID, identity, reel.User.FullName, reel.User.Username); err != nil {
+					outcome.log(c, err)
 					return err
 				}
-				for i := range items {
-					items[i].Identity = fbid
-				}
-				stories = append(stories, items...)
 			}
 		}
 		if err = c.graph.SaveInstagramStories(ctx, account.ID, stories, complete); err != nil {
+			outcome.log(c, err)
 			return err
 		}
+		outcome.stored = len(stories)
+		outcome.log(c, nil)
 		c.storiesChanged()
 		if c.graph.State() != graph.StateOn || !c.graph.SourceOn(ctx, graph.SourceInstagramStories) {
 			return result
@@ -153,6 +179,47 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 		}
 	}
 	return result
+}
+
+type instagramTrayOutcome struct {
+	stage                                                                  string
+	status, trays, items, unmapped, ineligible, expired, malformed, stored int
+}
+
+func (o instagramTrayOutcome) log(c *Core, err error) {
+	result := "success"
+	switch {
+	case errors.Is(err, networks.ErrInstagramStoryRateLimit):
+		result = "rate_limited"
+	case errors.Is(err, networks.ErrInstagramStorySession):
+		result = "session_stopped"
+	case err != nil:
+		result = "error"
+	case o.trays == 0:
+		result = "empty"
+	}
+	status := "none"
+	switch o.status / 100 {
+	case 2:
+		status = "2xx"
+	case 3:
+		status = "3xx"
+	case 4:
+		status = "4xx"
+	case 5:
+		status = "5xx"
+	}
+	c.log.Info().Str("stage", o.stage).Str("result", result).Str("http_class", status).
+		Int("trays_returned", o.trays).Int("items_returned", o.items).Int("items_stored", o.stored).
+		Int("drop_no_identity", o.unmapped).Int("drop_ineligible", o.ineligible).
+		Int("drop_expired", o.expired).Int("drop_parse_error", o.malformed).Msg("Instagram story tray outcome")
+}
+
+func instagramTrayIdentity(author, bridgeID string) string {
+	if bridgeID != "" {
+		return bridgeID
+	}
+	return store.InstagramStoryAuthorPrefix + author
 }
 
 func (c *Core) instagramStoryFailed(ctx context.Context, account string, err error) error {
@@ -196,7 +263,7 @@ func (c *Core) ensureInstagramStoryAuthor(ctx context.Context, account, author, 
 	if err != nil {
 		return err
 	}
-	if created {
+	if created || store.IsInstagramStoryAuthor("instagram", author) {
 		if name == "" {
 			name = handle
 		}
@@ -206,7 +273,13 @@ func (c *Core) ensureInstagramStoryAuthor(ctx context.Context, account, author, 
 			}
 		}
 	}
-	return c.Store.AddIdentitySource(ctx, id, account, store.OriginLookup, "", 0)
+	if err := c.Store.AddIdentitySource(ctx, id, account, store.OriginLookup, "", 0); err != nil {
+		return err
+	}
+	if store.IsInstagramStoryAuthor("instagram", author) {
+		_, err = people.Resolve(ctx, c.Store, id)
+	}
+	return err
 }
 
 func instagramStory(account, author, reel, media string, taken, expiry int64, seen int) graph.InstagramStory {
