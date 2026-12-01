@@ -1,11 +1,14 @@
 package exports
 
 import (
+	"archive/zip"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 )
 
 const zipReadBlock = 256 << 10
@@ -28,10 +31,22 @@ type ZipRangeReader struct {
 	etag        string
 	modified    string
 	buffer      []byte
+	wholeDir    string
+	whole       *os.File
 }
 
 func OpenZipRanges(ctx context.Context, client *http.Client, location string, headers http.Header) (*ZipRangeReader, error) {
-	reader := &ZipRangeReader{ctx: ctx, client: client, location: location, headers: headers}
+	return openZipRanges(ctx, client, location, headers, "")
+}
+
+// OpenZipDelivery permits a known-length whole response within the existing ZIP byte budget.
+// Callers must first verify the exact Instagram file delivery and private temporary directory.
+func OpenZipDelivery(ctx context.Context, client *http.Client, location string, headers http.Header, dir string) (*ZipRangeReader, error) {
+	return openZipRanges(ctx, client, location, headers, dir)
+}
+
+func openZipRanges(ctx context.Context, client *http.Client, location string, headers http.Header, dir string) (*ZipRangeReader, error) {
+	reader := &ZipRangeReader{ctx: ctx, client: client, location: location, headers: headers, wholeDir: dir}
 	if err := reader.load(0); err != nil {
 		return nil, err
 	}
@@ -65,30 +80,41 @@ func (r *ZipRangeReader) load(offset int64) error {
 	defer response.Body.Close()
 	switch response.StatusCode {
 	case http.StatusOK:
-		return ErrNoRanges
+		return r.loadWhole(response, offset)
 	case http.StatusUnauthorized:
-		return ErrSignIn
+		return rangeFailure("http_auth", ErrSignIn)
 	case http.StatusNotFound, http.StatusGone:
-		return ErrArchiveUnavailable
+		return rangeFailure("http_unavailable", ErrArchiveUnavailable)
 	case http.StatusPartialContent:
 	default:
-		return ErrArchiveTransport
+		return rangeFailure("http_status", ErrArchiveTransport)
 	}
 	first, last, total, ok := ContentRange(response.Header.Get("Content-Range"))
 	encoded := response.Header.Get("Content-Encoding")
 	etag, modified := response.Header.Get("ETag"), response.Header.Get("Last-Modified")
-	if !ok || total < 22 || total > zipMaxObject || first != offset || last < first || last != min(end, total-1) ||
-		(encoded != "" && encoded != "identity") ||
-		(r.size > 0 && (total != r.size || etag != r.etag || modified != r.modified)) {
-		return ErrNoRanges
+	if !ok {
+		return rangeFailure("content_range", ErrNoRanges)
 	}
+	if total < 22 || total > zipMaxObject {
+		return rangeFailure("total", ErrNoRanges)
+	}
+	if first != offset || last < first || last != min(end, total-1) {
+		return rangeFailure("interval", ErrNoRanges)
+	}
+	if encoded != "" && encoded != "identity" {
+		return rangeFailure("encoding", ErrNoRanges)
+	}
+	if r.size > 0 && (total != r.size || etag != r.etag || modified != r.modified) {
+		return rangeFailure("changed", ErrNoRanges)
+	}
+
 	length := last - first + 1
 	if length > zipReadBudget-r.bytes {
-		return ErrArchiveTransport
+		return rangeFailure("budget", ErrArchiveTransport)
 	}
 	buf, err := io.ReadAll(io.LimitReader(response.Body, length+1))
 	if err != nil || int64(len(buf)) != length {
-		return ErrArchiveTransport
+		return rangeFailure("body", ErrArchiveTransport)
 	}
 	r.bytes += length
 	r.buffer, r.size, r.start, r.etag, r.modified = buf, total, offset, etag, modified
@@ -96,6 +122,9 @@ func (r *ZipRangeReader) load(offset int64) error {
 }
 
 func (r *ZipRangeReader) ReadAt(p []byte, position int64) (n int, err error) {
+	if r.whole != nil {
+		return r.whole.ReadAt(p, position)
+	}
 	if position < 0 {
 		return 0, ErrNoRanges
 	}
@@ -138,4 +167,94 @@ func (r *ZipRangeReader) Seek(offset int64, whence int) (int64, error) {
 	}
 	r.position = base + offset
 	return r.position, nil
+}
+
+// RangeFailureReason returns only a fixed implementation-owned diagnostic, never provider data.
+func RangeFailureReason(err error) string {
+	var e *zipRangeFailure
+	if errors.As(err, &e) {
+		return e.reason
+	}
+	return "other"
+}
+
+type zipRangeFailure struct {
+	reason string
+	cause  error
+}
+
+func (e *zipRangeFailure) Error() string            { return e.cause.Error() }
+func (e *zipRangeFailure) Unwrap() error            { return e.cause }
+func rangeFailure(reason string, cause error) error { return &zipRangeFailure{reason, cause} }
+
+func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) error {
+	if r.wholeDir == "" || offset != 0 || r.size != 0 {
+		return rangeFailure("full_response", ErrNoRanges)
+	}
+	length := response.ContentLength
+	if length < 0 || len(response.TransferEncoding) > 0 {
+		return rangeFailure("full_unknown_length", ErrNoRanges)
+	}
+	if length < 22 {
+		return rangeFailure("full_too_short", ErrNoRanges)
+	}
+	if length > zipReadBudget {
+		return rangeFailure("full_oversize", ErrNoRanges)
+	}
+	if response.Header.Get("Content-Range") != "" {
+		return rangeFailure("content_range", ErrNoRanges)
+	}
+	if encoding := response.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
+		return rangeFailure("encoding", ErrNoRanges)
+	}
+	f, err := os.CreateTemp(r.wholeDir, "provider-zip-*")
+	if err != nil {
+		return rangeFailure("storage", ErrArchiveTransport)
+	}
+	// Android and macOS retain the open private descriptor after unlink; even process death
+	// cannot leave a named archive behind. Never publish a temporary provider archive.
+	if err = os.Remove(f.Name()); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return rangeFailure("storage", ErrArchiveTransport)
+	}
+	accepted := false
+	defer func() {
+		if !accepted {
+			f.Close()
+		}
+	}()
+	var signature [4]byte
+	if _, err = io.ReadFull(response.Body, signature[:]); err != nil {
+		return rangeFailure("body", ErrArchiveTransport)
+	}
+	if magic := binary.LittleEndian.Uint32(signature[:]); magic != sigLocal && magic != sigEnd {
+		return rangeFailure("zip", ErrNoRanges)
+	}
+	if _, err = f.Write(signature[:]); err != nil {
+		return rangeFailure("storage", ErrArchiveTransport)
+	}
+	n, err := io.Copy(f, io.LimitReader(response.Body, length-4+1))
+	if err != nil || n+4 != length {
+		return rangeFailure("body", ErrArchiveTransport)
+	}
+	if err = r.ctx.Err(); err != nil {
+		return rangeFailure("cancelled", ErrArchiveTransport)
+	}
+	if _, err = zip.NewReader(f, length); err != nil {
+		return rangeFailure("zip", ErrNoRanges)
+	}
+	r.whole = f
+	r.size = length
+	r.bytes = length
+	accepted = true
+	return nil
+}
+
+// Close releases a private whole-response spool, if one was required.
+func (r *ZipRangeReader) Close() error {
+	if r.whole != nil {
+		return r.whole.Close()
+	}
+	return nil
 }

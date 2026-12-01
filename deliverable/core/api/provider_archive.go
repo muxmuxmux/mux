@@ -166,7 +166,12 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
 	defer cancel()
 	c.log.Info().Str("stage", "range_start").Msg("Provider archive")
-	archive, err := exports.OpenZipRanges(ctx, client, u.String(), header)
+	var archive *exports.ZipRangeReader
+	if delivery {
+		archive, err = exports.OpenZipDelivery(ctx, client, u.String(), header, c.cfg.CacheDir)
+	} else {
+		archive, err = exports.OpenZipRanges(ctx, client, u.String(), header)
+	}
 	if err != nil {
 		issue := "download"
 		switch {
@@ -179,9 +184,10 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		case delivery && errors.Is(err, exports.ErrUntrustedURL):
 			issue = "link_origin"
 		}
-		c.log.Info().Str("stage", "range_result").Str("result", issue).Msg("Provider archive")
+		c.log.Info().Str("stage", "range_result").Str("result", issue).Str("range_reason", exports.RangeFailureReason(err)).Msg("Provider archive")
 		return partFailure(issue), nil
 	}
+	defer archive.Close()
 	c.log.Info().Str("stage", "range_ready").Msg("Provider archive")
 	switch kind {
 	case fileimport.LinkedIn:
