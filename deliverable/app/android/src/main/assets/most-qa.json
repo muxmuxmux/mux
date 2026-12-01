@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-instagram-guide-and-stream",
+  "buildId": "android-20261201-archive-guide-nearby-and-graph",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -701,6 +701,21 @@
       "id": "instagram-unknown-length-archive",
       "description": "Instagram can read supported export ZIP files with no declared size",
       "destination": "accounts"
+    },
+    {
+      "id": "provider-auto-archive-file-handoff",
+      "description": "The archive guide stays steady and starts the verified file download automatically",
+      "destination": "accounts"
+    },
+    {
+      "id": "hub-nearby-endpoint-tiles",
+      "description": "Hub shows nearby Mux devices after pins and stories",
+      "destination": "inbox"
+    },
+    {
+      "id": "graph-circle-size-in-place",
+      "description": "Graph regroups circles in place across a wider size range",
+      "destination": "graph"
     }
   ]
 }
