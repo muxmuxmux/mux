@@ -142,7 +142,7 @@ internal fun LocalSendDirectVerificationDialog(api: Api, conversationId: Long, p
                 error != null || result?.isFailure == true -> TextButton(onClick = {
                     error = null
                     attempt++
-                }) { Text("Compare again") }
+                }) { Text("Try again") }
                 reviewed != null -> TextButton(enabled = !marking, onClick = {
                     marking = true
                     scope.launch {
@@ -271,7 +271,11 @@ internal fun LocalSendVerificationBubble(api: Api, card: LocalSendVerificationCa
                 style = MaterialTheme.typography.titleSmall)
             if (active) {
                 TextButton(enabled = !busy, onClick = ::startComparison) {
-                    Text(if (busy && comparison == null) "Checking device…" else "Compare fingerprints")
+                    Text(when {
+                        busy && comparison == null -> "Checking device…"
+                        error != null -> "Try again"
+                        else -> "Compare fingerprints"
+                    })
                 }
             } else {
                 Text("Request expired", style = MaterialTheme.typography.bodySmall)
@@ -292,7 +296,10 @@ internal fun LocalSendVerificationBubble(api: Api, card: LocalSendVerificationCa
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
-            confirmButton = { TextButton(enabled = !busy, onClick = { markVerified(reviewed) }) { Text("Mark verified") } },
+            confirmButton = {
+                if (error == null) TextButton(enabled = !busy, onClick = { markVerified(reviewed) }) { Text("Mark verified") }
+                else TextButton(enabled = !busy, onClick = ::startComparison) { Text("Try again") }
+            },
             dismissButton = { TextButton(enabled = !busy, onClick = { comparison = null }) { Text("Cancel") } },
         )
     }
