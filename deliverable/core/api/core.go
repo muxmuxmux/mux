@@ -324,6 +324,7 @@ func New(cfg Config) (*Core, error) {
 		return nil, err
 	}
 
+	c.reportExpiredStatusMedia()
 	c.openGraph()
 	c.startPeople()
 	networks.SetCallHandler(c.onCallEvent)
