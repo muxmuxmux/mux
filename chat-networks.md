@@ -862,6 +862,22 @@ monthly release set as the other connectors, pulled forward from P2 at the user'
 protocol code is signalmeow (Go) on top of Signal's own Rust library, `libsignal-ffi`, which it
 links through cgo.
 
+Signal personal and group stories belong to the receiving linked account. Personal stories
+use Signal's delivery decision; the recipient does not receive the author's distribution
+lists. Group stories retain their exact Signal group scope, separate from personal stories
+and chat messages. Copies of the user's own stories delivered by linked-device sync carry
+the distribution metadata Signal supplies. Stories expire 24 hours after the original send.
+Viewing a story can send a Signal viewed receipt to its author only when Signal story view
+receipts are enabled and neither global nor story Incognito is active. Loading a story or
+its attachment alone sends no viewed receipt.
+
+The Signal story connection requests delivery with `X-Signal-Receive-Stories: true`.
+The fork exposes decrypted story envelopes and linked-device sent syncs separately from
+ordinary chats. Signal can deliver a recipient update separately from the story content.
+Delivery on an existing linked account and story availability after reconnect still need
+provider verification. See the [Signal Server delivery gate](https://github.com/signalapp/Signal-Server/blob/main/service/src/main/java/org/whispersystems/textsecuregcm/websocket/WebSocketConnection.java)
+and [Signal Desktop receiver](https://github.com/signalapp/Signal-Desktop/blob/main/ts/textsecure/MessageReceiver.preload.ts).
+
 - **Login** offers only the connector's linked-device QR flow, named **Link as a device** and
   recommended (see [login-and-health.md](login-and-health.md#sign-in-methods)). `mux` becomes one of
   the account's linked devices, like Signal Desktop; the phone stays the primary device and keeps the
