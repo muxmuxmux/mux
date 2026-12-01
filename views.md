@@ -2705,9 +2705,6 @@ for confirmation and may leave SQLite file lengths unchanged.
 
 #### Portable backups
 
-New Android portable backups use `.age` when encrypted and `.mux` when unencrypted.
-Existing backups can still be opened with their original filenames.
-
 **Export data** writes a portable archive to a location chosen in Android's document picker.
 The format includes a versioned manifest with row counts by category and network and tables
 with stable archive references. **Scheduled backup** writes the same format once a week when Android
