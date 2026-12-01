@@ -1217,10 +1217,6 @@ func (n *Node) Unpair(id string) error {
 
 // ---- sending ----
 
-func (n *Node) pairedLink(id, typ string) (*link, Device, error) {
-	return n.pairedLinkFor(id, typ, "")
-}
-
 func (n *Node) pairedLinkFor(id, typ, fingerprint string) (*link, Device, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -1239,9 +1235,14 @@ func (n *Node) pairedLinkFor(id, typ, fingerprint string) (*link, Device, error)
 
 // Ping sends a ping, with an optional message.
 func (n *Node) Ping(id, message string) error {
-	l, _, err := n.pairedLink(id, TypePing)
+	return n.PingTo(id, "", message)
+}
+
+// PingTo sends only to the original paired certificate when fingerprint is set.
+func (n *Node) PingTo(id, fingerprint, message string) error {
+	l, _, err := n.pairedLinkFor(id, TypePing, fingerprint)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrShareNotSent, err)
 	}
 	return l.send(NewPacket(TypePing, PingBody{Message: message}))
 }

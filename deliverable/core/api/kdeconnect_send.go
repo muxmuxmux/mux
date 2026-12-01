@@ -31,6 +31,29 @@ func (c *Core) kdeChatSendIdentity(conv *store.Conversation) (*kdeconnect.Inbox,
 	return inbox, ""
 }
 
+func (c *Core) sendKDEPing(deviceID string) error {
+	status := c.kdeconnectStatus()
+	for _, d := range status.Devices {
+		if d.ID != deviceID || !d.Paired {
+			continue
+		}
+		in := &kdeconnect.Inbox{AccountID: status.AccountID, Store: c.Store, Sink: (*sink)(c)}
+		convID, err := in.Conversation(c.ctx, d)
+		if err != nil {
+			return err
+		}
+		conv, err := c.Store.GetConversation(c.ctx, convID)
+		if err != nil {
+			return err
+		}
+		content := kdeconnect.NoticeContent(kdeconnect.PingText(""))
+		content.Ping = true
+		_, err = c.sendKDEShare(conv, "", content, "", in, d.Fingerprint)
+		return err
+	}
+	return errors.New("the original device is not paired")
+}
+
 func (c *Core) sendDirectKDEText(conv *store.Conversation, profileID, text string) (*store.Item, error) {
 	return c.sendDirectKDEShare(conv, profileID, kdeconnect.TextContent(text), "")
 }
@@ -61,22 +84,24 @@ func (c *Core) sendDirectKDEShare(conv *store.Conversation, profileID string, co
 	if inbox == nil {
 		return nil, errors.New("this conversation is not a KDE Connect device")
 	}
+	return c.sendKDEShare(conv, profileID, content, hash, inbox, fingerprint)
+}
+
+func (c *Core) sendKDEShare(conv *store.Conversation, profileID string, content kdeconnect.Content, hash string, inbox *kdeconnect.Inbox, fingerprint string) (*store.Item, error) {
 	ctx := c.ctx
 	if fingerprint != "" {
 		ctx = store.WithChatSend(ctx, store.ChatSendRoute{
 			ProfileID: chatSendProfile(profileID), NativeID: conv.NativeID, Network: conv.Network, TargetKey: fingerprint,
 		})
 	}
-	node, d, routeErr := c.kdeChatSendTarget(conv, fingerprint)
-	status, detail := "pending", ""
-	if routeErr != nil {
-		status, detail = "failed", routeErr.Error()
-	}
-	it, err := inbox.Outgoing(ctx, conv.ID, content, hash, status, detail)
+	it, err := inbox.Outgoing(ctx, conv.ID, content, hash, "pending", "")
 	if err != nil {
 		return nil, err
 	}
-	if node != nil {
+	node, d, routeErr := c.kdeChatSendTarget(conv, fingerprint)
+	if routeErr != nil {
+		c.setChatSendStatus(it.NativeID, "failed", routeErr.Error())
+	} else {
 		c.dispatchKDEShare(node, d, content, it)
 	}
 	return c.Store.GetItem(c.ctx, it.ID)
@@ -123,10 +148,14 @@ func (c *Core) dispatchKDEShare(node *kdeconnect.Node, d kdeconnect.Device, cont
 		case err == nil:
 			c.setChatSendStatus(it.NativeID, "sent", "")
 		case errors.Is(err, kdeconnect.ErrShareNotSent):
-			c.setChatSendStatus(it.NativeID, "failed", "The original device is unavailable for this share")
+			c.setChatSendStatus(it.NativeID, "failed", err.Error())
 		default:
 			c.setChatSendStatus(it.NativeID, "uncertain", "Delivery could not be confirmed")
 		}
+	}
+	if content.Ping {
+		finish(node.PingTo(d.ID, d.Fingerprint, ""))
+		return
 	}
 	if it.BlobRef == "" {
 		finish(node.SendTextTo(d.ID, d.Fingerprint, content.Body))

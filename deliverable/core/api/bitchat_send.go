@@ -9,38 +9,45 @@ import (
 )
 
 func (c *Core) sendDirectBitchat(conv *store.Conversation, profileID, text string) (*store.Item, error) {
-	node, active := c.bitchatNode()
-	if node != nil && active != nil && active.AccountID == conv.AccountID {
-		return c.sendBitchat(conv, text)
+	node, in := c.bitchatNode()
+	if in == nil || in.AccountID != conv.AccountID {
+		in = &bitchat.Inbox{Store: c.Store, Sink: (*sink)(c), AccountID: conv.AccountID}
+		node = nil
 	}
-	in := &bitchat.Inbox{Store: c.Store, Sink: (*sink)(c), AccountID: conv.AccountID}
+	peer, private := in.PeerOfConversation(conv.NativeID)
 	pieces := []string{text}
-	if conv.NativeID == in.MeshConversationID() {
-		if len(text) > bitchatMaxPublic {
-			return nil, errors.New("a public Bitchat message holds at most 4000 bytes")
-		}
-	} else {
-		if _, ok := in.PeerOfConversation(conv.NativeID); !ok {
-			return nil, errors.New("this Bitchat conversation cannot be sent to")
-		}
+	switch {
+	case private:
 		pieces = bitchat.SplitPrivate(text)
+	case conv.NativeID != in.MeshConversationID():
+		return nil, errors.New("this Bitchat conversation cannot be sent to")
+	case len(text) > bitchatMaxPublic:
+		return nil, errors.New("a public Bitchat message holds at most 4000 bytes")
 	}
 	ctx := store.WithChatSend(c.ctx, store.ChatSendRoute{ProfileID: profileID, NativeID: conv.NativeID, Network: conv.Network})
 	now := time.Now()
-	var it *store.Item
+	var item *store.Item
 	for i, piece := range pieces {
+		id := bitchat.NewMessageID(nil)
 		var err error
-		it, err = in.Outgoing(ctx, conv.ID, bitchat.NewMessageID(nil), piece, now.Add(time.Duration(i)*time.Millisecond), "failed")
+		item, err = in.Outgoing(ctx, conv.ID, id, piece, now.Add(time.Duration(i)*time.Millisecond), "pending")
 		if err != nil {
 			return nil, err
 		}
-		c.setChatSendStatus(it.NativeID, "failed", "Bitchat is off")
+		switch {
+		case node == nil:
+			c.setChatSendStatus(item.NativeID, "failed", "Bitchat is off")
+		case private:
+			node.SendPrivate(peer, id, piece)
+		default:
+			c.dispatchBitchatPublic(node, in, conv.ID, item.NativeID, piece)
+		}
 	}
-	if it == nil {
+	if item == nil {
 		return nil, errors.New("empty message")
 	}
 	(*sink)(c).ConversationChanged(c.ctx, conv.ID)
-	return c.Store.GetItem(c.ctx, it.ID)
+	return c.Store.GetItem(c.ctx, item.ID)
 }
 
 func (c *Core) retryBitchat(conv *store.Conversation, item *store.Item) error {
@@ -64,16 +71,20 @@ func (c *Core) retryBitchat(conv *store.Conversation, item *store.Item) error {
 		node.SendPrivate(peer, msgID, item.Summary)
 		return nil
 	}
-	echoID, err := node.SendPublic(item.Summary)
+	c.dispatchBitchatPublic(node, in, item.ConversationID, nativeID, item.Summary)
+	return nil
+}
+
+func (c *Core) dispatchBitchatPublic(node *bitchat.Node, in *bitchat.Inbox, convID int64, nativeID, text string) {
+	echoID, err := node.SendPublic(text)
 	if err != nil {
-		c.setChatSendStatus(nativeID, "uncertain", "Delivery could not be confirmed")
-		return nil
+		c.setChatSendStatus(nativeID, "failed", err.Error())
+		return
 	}
 	echoNative := in.ItemID(echoID)
-	if err = c.Store.CompleteChatSendRetryWithEchoID(c.ctx, nativeID, echoNative); err != nil {
+	if err = c.Store.CompleteChatSendWithEchoID(c.ctx, nativeID, echoNative); err != nil {
 		c.setChatSendStatus(nativeID, "uncertain", "Delivery could not be confirmed")
-		return err
+		return
 	}
-	(*sink)(c).ItemChanged(c.ctx, conv.ID, echoNative)
-	return nil
+	(*sink)(c).ItemChanged(c.ctx, convID, echoNative)
 }

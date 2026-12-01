@@ -123,9 +123,10 @@ suspend fun Api.localsendConfigure(enabled: Boolean? = null, mode: String? = nul
 suspend fun Api.localsendDevices(): List<LocalSendDevice> = client.request<DevicesResult>("localsend.devices").devices
 suspend fun Api.localsendRefresh() { client.call("localsend.refresh") }
 /** Sends to the device the user picked and confirmed (the share sheet). */
-suspend fun Api.localsendSend(fingerprint: String, payload: SharedPayload): LocalSendTransfer =
+suspend fun Api.localsendSend(device: LocalSendDevice, payload: SharedPayload): LocalSendTransfer =
     client.request("localsend.send", buildJsonObject {
-        put("fingerprint", fingerprint)
+        put("fingerprint", device.fingerprint)
+        put("picked_alias", device.alias.ifBlank { "Unnamed device" })
         put("files", buildJsonArray {
             for (f in payload.files) add(buildJsonObject { put("path", f.path); put("mime", f.mime); put("name", f.name) })
         })
@@ -471,7 +472,7 @@ private fun ShareToLocalSendSheet(api: Api, payload: SharedPayload, onDone: () -
                     busy = true
                     scope.launch {
                         try {
-                            val t = api.localsendSend(d.fingerprint, payload)
+                            val t = api.localsendSend(d, payload)
                             picked = null
                             onDone()
                             onOpenConversation(t.conversation_id, t.alias)

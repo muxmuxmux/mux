@@ -556,17 +556,14 @@ type localsendOutFile struct {
 	Name string `json:"name"`
 }
 
-// localsendSendTo starts a send of files or text to a device, from the user's Send in its thread
-// (convID) or from the share sheet after the user picked the device and confirmed (fingerprint).
-func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localsendOutFile, text string) (*LocalSendTransfer, []*store.Item, error) {
-	return c.localsendSendToChat(convID, fingerprint, files, text, "")
-}
-
-func (c *Core) localsendSendToChat(convID int64, fingerprint string, files []localsendOutFile, text, profileID string) (*LocalSendTransfer, []*store.Item, error) {
-	chatSend := profileID != ""
+func (c *Core) localsendSendToChat(convID int64, fingerprint, pickedAlias string, files []localsendOutFile, text, profileID string) (*LocalSendTransfer, []*store.Item, error) {
 	peer, in := c.localsendPeer()
-	if !chatSend && (peer == nil || in == nil) {
-		return nil, nil, errors.New("LocalSend is off; turn it on in Accounts")
+	if convID == 0 && in == nil {
+		status := c.localsendStatus()
+		if status.AccountID == "" {
+			return nil, nil, errors.New("LocalSend has no account")
+		}
+		in = &localsend.Inbox{AccountID: status.AccountID, Store: c.Store, Sink: (*sink)(c)}
 	}
 	if len(files) == 0 && strings.TrimSpace(text) == "" {
 		return nil, nil, errors.New("nothing to send")
@@ -583,26 +580,17 @@ func (c *Core) localsendSendToChat(convID int64, fingerprint string, files []loc
 		if !localsendConversation(conv) {
 			return nil, nil, errors.New("this conversation is not a LocalSend device")
 		}
-		if chatSend {
-			if err = c.chatSendAccess(conv, profileID); err != nil {
-				return nil, nil, err
-			}
-			if in == nil || in.AccountID != conv.AccountID {
-				in = &localsend.Inbox{AccountID: conv.AccountID, Store: c.Store, Sink: (*sink)(c)}
-				peer = nil
-			}
-		} else if conv.AccountID != in.AccountID {
-			return nil, nil, errors.New("this conversation is not a LocalSend device")
+		if err = c.chatSendAccess(conv, profileID); err != nil {
+			return nil, nil, err
+		}
+		if in == nil || in.AccountID != conv.AccountID {
+			in = &localsend.Inbox{AccountID: conv.AccountID, Store: c.Store, Sink: (*sink)(c)}
+			peer = nil
 		}
 		var ok bool
 		fingerprint, ok = in.DeviceOf(conv.NativeID)
 		if !ok {
 			return nil, nil, errors.New("this conversation is not a LocalSend device")
-		}
-		if chatSend {
-			ctx = store.WithChatSend(ctx, store.ChatSendRoute{
-				ProfileID: profileID, NativeID: conv.NativeID, Network: conv.Network, TargetKey: fingerprint,
-			})
 		}
 	}
 	var dev localsend.Device
@@ -619,16 +607,24 @@ func (c *Core) localsendSendToChat(convID int64, fingerprint string, files []loc
 		if peer == nil {
 			routeIssue = "LocalSend is off"
 		}
-		if !chatSend {
+		if convID == 0 && pickedAlias == "" {
 			return nil, nil, errors.New(routeIssue)
 		}
-	} else if !chatSend {
+	}
+	if convID == 0 {
 		var err error
-		cid, _, err = in.Conversation(c.ctx, dev)
+		destination := dev
+		if destination.Fingerprint == "" {
+			destination.Fingerprint, destination.Alias = fingerprint, pickedAlias
+		}
+		cid, _, err = in.Conversation(c.ctx, destination)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
+	ctx = store.WithChatSend(ctx, store.ChatSendRoute{
+		ProfileID: profileID, NativeID: in.ConversationID(fingerprint), Network: localsend.Network, TargetKey: strings.ToUpper(fingerprint),
+	})
 	sendID := randomHex(8)
 	s := &localsendSend{device: dev, items: map[string]string{}, pin: make(chan string, 1),
 		info: LocalSendTransfer{ID: sendID, ConversationID: cid, Fingerprint: dev.Fingerprint, Alias: dev.Alias, State: "queued"}}
@@ -702,10 +698,14 @@ func (c *Core) localsendSendToChat(convID int64, fingerprint string, files []loc
 			return nil, nil, err
 		}
 	}
-	if !chatSend {
-		return nil, nil, errors.New(routeIssue)
+	s.info.State, s.info.Error, s.info.Fingerprint = "failed", routeIssue, fingerprint
+	if s.info.Alias == "" {
+		s.info.Alias = pickedAlias
+		if conv != nil {
+			s.info.Alias = conv.Title
+		}
 	}
-	return nil, items, nil
+	return &s.info, items, nil
 }
 
 func (c *Core) localsendEnqueue(peer *localsend.Peer, in *localsend.Inbox, s *localsendSend) (*LocalSendTransfer, error) {
@@ -956,6 +956,7 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 		p, err := parse[struct {
 			ConversationID int64              `json:"conversation_id"`
 			Fingerprint    string             `json:"fingerprint"`
+			PickedAlias    string             `json:"picked_alias"`
 			Files          []localsendOutFile `json:"files"`
 			Text           string             `json:"text"`
 		}](params)
@@ -965,7 +966,7 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 		if p.ConversationID == 0 && p.Fingerprint == "" {
 			return nil, ok, errors.New("pick a device")
 		}
-		t, _, err := c.localsendSendTo(p.ConversationID, p.Fingerprint, p.Files, p.Text)
+		t, _, err := c.localsendSendToChat(p.ConversationID, p.Fingerprint, p.PickedAlias, p.Files, p.Text, store.EverythingProfile)
 		return t, ok, err
 
 	}

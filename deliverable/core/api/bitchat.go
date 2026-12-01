@@ -319,41 +319,6 @@ func bitchatConversation(conv *store.Conversation) bool {
 	return conv != nil && conv.Network == bitchat.Network
 }
 
-// sendBitchat sends the user's text to the public mesh chat or a peer, only on the user's Send.
-func (c *Core) sendBitchat(conv *store.Conversation, text string) (*store.Item, error) {
-	node, in := c.bitchatNode()
-	if node == nil || in == nil || conv.AccountID != in.AccountID {
-		return nil, errors.New("Bitchat is off; turn it on in Accounts")
-	}
-	now := time.Now()
-	if conv.NativeID == in.MeshConversationID() {
-		if len(text) > bitchatMaxPublic {
-			return nil, errors.New("a public Bitchat message holds at most 4000 bytes")
-		}
-		id, err := node.SendPublic(text)
-		if err != nil {
-			return nil, err
-		}
-		return in.Outgoing(c.ctx, conv.ID, id, text, now, "sent")
-	}
-	peer, ok := in.PeerOfConversation(conv.NativeID)
-	if !ok {
-		return nil, errors.New("this Bitchat conversation cannot be sent to")
-	}
-	var last *store.Item
-	for i, piece := range bitchat.SplitPrivate(text) {
-		id := bitchat.NewMessageID(nil)
-		it, err := in.Outgoing(c.ctx, conv.ID, id, piece, now.Add(time.Duration(i)*time.Millisecond), "pending")
-		if err != nil {
-			return nil, err
-		}
-		node.SendPrivate(peer, id, piece)
-		last = it
-	}
-	(*sink)(c).ConversationChanged(c.ctx, conv.ID)
-	return last, nil
-}
-
 // bitchatMarkRead sends a DM's recent receipts no later than the covered incoming item.
 func (c *Core) bitchatMarkRead(conv *store.Conversation, through store.ReceiptPosition) error {
 	node, in := c.bitchatNode()

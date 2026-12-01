@@ -248,6 +248,9 @@ Send later schedules one message in one conversation for a time the user picks.
   cancel while pending, and **Retry** after failure. A sent row opens the exact sent message
   in its conversation, using the stored item ID. Cancelled rows open their conversation.
   Sent, failed and cancelled messages stay listed for a week.
+- When a scheduled nearby send creates a failed conversation row, the Scheduled list links to that
+  attempt. Retry uses the same row and exact route. An unconfirmed delivery cannot be retried from
+  the Scheduled list.
 - Scheduled email is sent with plain SMTP at the due time, because Gmail's native schedule-send is
   not available over IMAP and SMTP.
 

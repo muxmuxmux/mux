@@ -623,22 +623,33 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     editing = null
                     emailReply = null
                     scope.launch {
-                        try {
-                            when {
-                                mail != null -> api.emailReply(mail.itemId, mail.all, text, profileId)
-                                edit != null -> api.editMessage(conversationId, edit.nativeId, text)
-                                else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions, profileId)
-                            }
-                            error = null
-                            reloadLatest()
-                            toNewest()
-                        } catch (e: Exception) { e.rethrowCancellation();
-                            error = e.message
-                            if (draft.isEmpty()) draftState.setComposerText(original, originalMentions)
-                            replyingTo = replyTo
-                            editing = edit
-                            emailReply = mail
-                        }
+                        submitChannelComposer(
+                            submit = {
+                                when {
+                                    mail != null -> api.emailReply(mail.itemId, mail.all, text, profileId)
+                                    edit != null -> {
+                                        api.editMessage(conversationId, edit.nativeId, text)
+                                        null
+                                    }
+                                    else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions, profileId)
+                                }
+                            },
+                            onAccepted = { item ->
+                                error = null
+                                if (item != null && item.conversationId == conversationId && items.none { it.id == item.id }) {
+                                    items = (items + item).sortedBy { it.ts }
+                                }
+                                dirty.trySend(Unit)
+                                toNewest()
+                            },
+                            onRejected = { message ->
+                                error = message
+                                if (draft.isEmpty()) draftState.setComposerText(original, originalMentions)
+                                replyingTo = replyTo
+                                editing = edit
+                                emailReply = mail
+                            },
+                        )
                     }
                 })
         }
@@ -647,6 +658,21 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     emailReport?.let { target ->
         EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { unsubscribe?.reload() })
     }
+}
+
+internal suspend fun submitChannelComposer(
+    submit: suspend () -> Item?,
+    onAccepted: (Item?) -> Unit,
+    onRejected: (String) -> Unit,
+) {
+    val item = try {
+        submit()
+    } catch (e: Exception) {
+        e.rethrowCancellation()
+        onRejected(e.message ?: "Failed")
+        return
+    }
+    onAccepted(item)
 }
 
 internal fun Conversation.isGitHubThread(): Boolean = kind == "thread" && network == "github"

@@ -269,7 +269,7 @@ func kindLabel(kind string) string {
 func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
 	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && localsendConversation(conv) {
 		// A file to a LocalSend device, on the user's Send in its thread (localsend.md "Sending").
-		_, items, err := c.localsendSendToChat(conv.ID, "", []localsendOutFile{{Path: p.Path, Mime: p.Mime, Name: p.Name}}, p.Caption, chatSendProfile(p.ProfileID))
+		_, items, err := c.localsendSendToChat(conv.ID, "", "", []localsendOutFile{{Path: p.Path, Mime: p.Mime, Name: p.Name}}, p.Caption, chatSendProfile(p.ProfileID))
 		if err != nil {
 			return nil, err
 		}
