@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-messenger-tray-request",
+  "buildId": "android-20261201-instagram-tray-framing",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -940,6 +940,11 @@
     {
       "id": "messenger-facebook-tray-request-defaults",
       "description": "Messenger and Facebook stories use the linked account’s supported tray request",
+      "destination": "graph"
+    },
+    {
+      "id": "instagram-tray-framed-response",
+      "description": "Instagram stories load from tray responses that include Meta JSON framing",
       "destination": "graph"
     }
   ]
