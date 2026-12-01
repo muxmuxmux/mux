@@ -27,7 +27,7 @@ import (
 type Outgoing struct {
 	MessageID   string
 	Subject     string
-	To, Cc      []Address
+	To, Cc, Bcc []Address
 	InReplyTo   string
 	References  []string
 	Raw         []byte
@@ -325,7 +325,11 @@ func (a *Account) SendBlastReply(ctx context.Context, itemID int64, address, tex
 // SendNew sends a new email, starting a new thread (email.md, New email). Its conversation is
 // provisional until Gmail's copy moves the item into the Gmail thread.
 func (a *Account) SendNew(ctx context.Context, to, cc []Address, subject, text string) (*store.Item, error) {
-	return a.sendNew(ctx, to, cc, subject, text, 0, nil, nil)
+	return a.SendNewWithBCC(ctx, to, cc, nil, subject, text)
+}
+
+func (a *Account) SendNewWithBCC(ctx context.Context, to, cc, bcc []Address, subject, text string) (*store.Item, error) {
+	return a.sendNew(ctx, to, cc, bcc, subject, text, 0, nil, nil)
 }
 
 // SendPersonMulti submits one address through a frozen person multi-send route.
@@ -334,10 +338,10 @@ func (a *Account) SendPersonMulti(ctx context.Context, personID int64, address, 
 	if personID <= 0 || store.BlastRecipientInContext(ctx) == 0 {
 		return nil, errors.New("a prepared person send is required")
 	}
-	return a.sendNew(ctx, []Address{{Addr: address}}, nil, subject, text, personID, attachment, data)
+	return a.sendNew(ctx, []Address{{Addr: address}}, nil, nil, subject, text, personID, attachment, data)
 }
 
-func (a *Account) sendNew(ctx context.Context, to, cc []Address, subject, text string, personID int64,
+func (a *Account) sendNew(ctx context.Context, to, cc, bcc []Address, subject, text string, personID int64,
 	attachment *store.PersonMultiSendAttachment, data []byte) (*store.Item, error) {
 	if !a.CanSend() {
 		return nil, ErrUnsupported
@@ -349,7 +353,7 @@ func (a *Account) sendNew(ctx context.Context, to, cc []Address, subject, text s
 	if len(to) == 0 {
 		return nil, errors.New("no recipient")
 	}
-	for _, x := range append(append([]Address(nil), to...), cc...) {
+	for _, x := range append(append(append([]Address(nil), to...), cc...), bcc...) {
 		if people.NormalizeEmail(x.Addr) == "" {
 			return nil, fmt.Errorf("%q is not an email address", x.Addr)
 		}
@@ -359,6 +363,7 @@ func (a *Account) sendNew(ctx context.Context, to, cc []Address, subject, text s
 	if err != nil {
 		return nil, err
 	}
+	out.Bcc = bcc
 	st := a.opts.Store
 	convID, _, err := st.EnsureConversation(ctx, a.opts.AccountID+"/out/"+out.MessageID, a.opts.AccountID, "email_thread")
 	if err != nil {
@@ -412,12 +417,21 @@ func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string,
 	if self != 0 {
 		it.SenderIdentityID = &self
 	}
+	submission := a.smtpSubmission()
+	snapshot := smtpSnapshot{AccountID: it.AccountID, Identity: submission.identity, Recipients: smtpRecipients(out), Raw: out.Raw}
+	ctx, err = store.WithNativeSendSnapshot(ctx, snapshot)
+	if err != nil {
+		return nil, err
+	}
 	inserted, err := st.InsertItem(ctx, it, false)
 	if err != nil {
 		return nil, err
 	}
-	if !inserted && store.BlastRecipientInContext(ctx) != 0 {
-		return nil, errors.New("the Blast source item already exists")
+	if !inserted {
+		if store.BlastRecipientInContext(ctx) != 0 {
+			return nil, errors.New("the Blast source item already exists")
+		}
+		return nil, errors.New("the outgoing email already exists")
 	}
 	for role, list := range map[string][]Address{"to": out.To, "cc": out.Cc} {
 		for _, addr := range list {
@@ -430,13 +444,13 @@ func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string,
 	if a.opts.Sink != nil {
 		a.opts.Sink.ItemAdded(ctx, it, false)
 	}
-	go a.deliver(context.WithoutCancel(ctx), it, out)
+	go a.deliver(context.WithoutCancel(ctx), it, submission, snapshot)
 	return it, nil
 }
 
-func (a *Account) deliver(ctx context.Context, it *store.Item, out *Outgoing) {
+func (a *Account) deliver(ctx context.Context, it *store.Item, submission smtpSubmission, snapshot smtpSnapshot) {
 	status, message := "sent", ""
-	if err := a.sendSMTP(out); err != nil {
+	if err := submission.send(snapshot.Recipients, snapshot.Raw); err != nil {
 		status, message = "uncertain", err.Error()
 		if smtpDefinitelyFailed(err) {
 			status = "failed"
@@ -523,29 +537,93 @@ func openSMTP(addr string, startTLS, plain bool, credentials Auth, roots *x509.C
 	return c, nil
 }
 
-func (a *Account) sendSMTP(out *Outgoing) error {
-	addr, startTLS, plain, auth := a.opts.SMTPAddr, a.opts.Provider.SMTPStartTLS, a.opts.Plain, a.opts.Auth
-	if IsGenericMailNetwork(a.opts.Provider.Network) {
+type smtpIdentity struct {
+	Network, Sender, Address, Username, Mechanism string
+	StartTLS, Plain                               bool
+}
+
+type smtpSnapshot struct {
+	AccountID  string
+	Identity   smtpIdentity
+	Recipients []string
+	Raw        []byte
+}
+
+type smtpSubmission struct {
+	identity smtpIdentity
+	auth     Auth
+}
+
+func (a *Account) smtpSubmission() smtpSubmission {
+	identity := smtpIdentity{Network: a.opts.Provider.Network, Sender: a.opts.Address,
+		Address: a.opts.SMTPAddr, StartTLS: a.opts.Provider.SMTPStartTLS, Plain: a.opts.Plain}
+	auth := a.opts.Auth
+	if IsGenericMailNetwork(identity.Network) {
 		settings := a.outgoingSMTP.Load()
 		if settings == nil {
-			return &smtpNotAccepted{ErrUnsupported}
+			return smtpSubmission{identity: identity}
 		}
-		addr, startTLS, plain, auth = settings.Addr, settings.StartTLS, false, settings.Auth
+		identity.Address, identity.StartTLS, identity.Plain, auth = settings.Addr, settings.StartTLS, false, settings.Auth
 	}
-	c, err := openSMTP(addr, startTLS, plain, auth, nil)
+	switch credentials := auth.(type) {
+	case AppPassword:
+		identity.Username, identity.Mechanism = credentials.Username, "plain"
+	case OAuth:
+		identity.Username, identity.Mechanism = credentials.Username, "xoauth2"
+	}
+	return smtpSubmission{identity: identity, auth: auth}
+}
+
+func smtpRecipients(out *Outgoing) []string {
+	recipients := make([]string, 0, len(out.To)+len(out.Cc)+len(out.Bcc))
+	for _, group := range [][]Address{out.To, out.Cc, out.Bcc} {
+		for _, recipient := range group {
+			recipients = append(recipients, recipient.Addr)
+		}
+	}
+	return recipients
+}
+
+func (a *Account) RetrySend(ctx context.Context, item *store.Item, profileID string) (*store.Item, error) {
+	st := a.opts.Store
+	var snapshot smtpSnapshot
+	if err := st.NativeSendSnapshot(ctx, item.ID, profileID, &snapshot); err != nil {
+		return nil, err
+	}
+	submission := a.smtpSubmission()
+	if snapshot.AccountID != a.opts.AccountID || snapshot.AccountID != item.AccountID ||
+		snapshot.Identity != submission.identity || submission.auth == nil {
+		return nil, errors.New("the original SMTP submission identity is unavailable")
+	}
+	claimed, err := st.ClaimNativeSendRetry(ctx, item, profileID)
+	if err != nil {
+		return nil, err
+	}
+	if !claimed {
+		return st.GetItem(ctx, item.ID)
+	}
+	if a.opts.Sink != nil {
+		a.opts.Sink.ItemChanged(ctx, item.ConversationID, item.NativeID)
+	}
+	go a.deliver(context.WithoutCancel(ctx), item, submission, snapshot)
+	return st.GetItem(ctx, item.ID)
+}
+
+func (a *Account) sendSMTP(out *Outgoing) error {
+	return a.smtpSubmission().send(smtpRecipients(out), out.Raw)
+}
+
+func (s smtpSubmission) send(recipients []string, raw []byte) error {
+	if s.auth == nil {
+		return &smtpNotAccepted{ErrUnsupported}
+	}
+	c, err := openSMTP(s.identity.Address, s.identity.StartTLS, s.identity.Plain, s.auth, nil)
 	if err != nil {
 		return &smtpNotAccepted{errors.New("Could not connect and authenticate to the outgoing SMTP server.")}
 	}
 	defer c.Close()
 
-	rcpts := make([]string, 0, len(out.To)+len(out.Cc))
-	for _, recipient := range out.To {
-		rcpts = append(rcpts, recipient.Addr)
-	}
-	for _, recipient := range out.Cc {
-		rcpts = append(rcpts, recipient.Addr)
-	}
-	if err = submitSMTP(c, a.opts.Address, rcpts, out.Raw); err != nil {
+	if err = submitSMTP(c, s.identity.Sender, recipients, raw); err != nil {
 		// Server diagnostics can contain addresses, credentials or the message body.
 		if smtpDefinitelyFailed(err) {
 			return &smtpNotAccepted{errors.New("The outgoing SMTP server did not accept the message.")}

@@ -13,6 +13,12 @@ import (
 	"most/core/store"
 )
 
+type commentSnapshot struct {
+	Route      store.GitHubThreadRef
+	Discussion string
+	Comment    Payload
+}
+
 // Reply saves the actual Markdown before attempting one post to the resolved thread.
 func (a *Account) Reply(ctx context.Context, conv *store.Conversation, text string, replyTo *store.Item) (*store.Item, error) {
 	return a.sendComment(ctx, conv, text, replyTo, true)
@@ -71,6 +77,11 @@ func (a *Account) sendComment(ctx context.Context, conv *store.Conversation, tex
 	if !online {
 		it.SendStatus, it.SendError = "failed", "The GitHub account is unavailable."
 	}
+	snapshot := commentSnapshot{Route: r, Discussion: ts.NodeID, Comment: *p}
+	ctx, err = store.WithNativeSendSnapshot(ctx, snapshot)
+	if err != nil {
+		return nil, err
+	}
 	inserted, err := st.InsertHistoricalItem(ctx, it)
 	if err != nil {
 		return nil, err
@@ -86,7 +97,43 @@ func (a *Account) sendComment(ctx context.Context, conv *store.Conversation, tex
 		return it, nil
 	}
 
-	suffix, created, err := a.postComment(ctx, r, ts.NodeID, p)
+	return a.deliverComment(ctx, it, snapshot)
+}
+
+func (a *Account) RetrySend(ctx context.Context, conv *store.Conversation, item *store.Item, profileID string) (*store.Item, error) {
+	st := a.opts.Store
+	var snapshot commentSnapshot
+	if err := st.NativeSendSnapshot(ctx, item.ID, profileID, &snapshot); err != nil {
+		return nil, err
+	}
+	route := snapshot.Route
+	if route.AccountID != a.opts.AccountID || item.AccountID != route.AccountID ||
+		conv.AccountID != route.AccountID || conv.NativeID != route.NativeID() ||
+		snapshot.Comment.Author != a.opts.Login {
+		return nil, errors.New("the original GitHub submission identity is unavailable")
+	}
+	claimed, err := st.ClaimNativeSendRetry(ctx, item, profileID)
+	if err != nil {
+		return nil, err
+	}
+	if !claimed {
+		return st.GetItem(ctx, item.ID)
+	}
+	unlock := st.LockGitHubComments(a.opts.AccountID)
+	defer unlock()
+	if a.opts.Sink != nil {
+		a.opts.Sink.ItemChanged(ctx, item.ConversationID, item.NativeID)
+	}
+	attempt := *item
+	attempt.NativeSendAttempt++
+	attempt.SendStatus, attempt.SendError, attempt.CanRetrySend = "pending", "", false
+	return a.deliverComment(context.WithoutCancel(ctx), &attempt, snapshot)
+}
+
+func (a *Account) deliverComment(ctx context.Context, it *store.Item, snapshot commentSnapshot) (*store.Item, error) {
+	st := a.opts.Store
+	r, p := snapshot.Route, &snapshot.Comment
+	suffix, created, err := a.postComment(ctx, r, snapshot.Discussion, p)
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
 	if err != nil {
@@ -100,6 +147,7 @@ func (a *Account) sendComment(ctx context.Context, conv *store.Conversation, tex
 			return it, nil
 		}
 		it.SendStatus, it.SendError = status, reason
+		it.CanRetrySend = status == "failed" && it.ChatSendProfileID != ""
 	} else {
 		remoteID := a.itemNativeID(r, suffix)
 		raw, _ := json.Marshal(p)
@@ -120,13 +168,14 @@ func (a *Account) sendComment(ctx context.Context, conv *store.Conversation, tex
 			}
 		} else {
 			it.NativeID, it.SendStatus, it.Summary, it.Payload, it.TS = remoteID, "sent", Summary(p), raw, posted.TS
+			it.CanRetrySend = false
 		}
 		if saveErr := a.markDirectInvolvement(saveCtx, r); saveErr != nil {
 			a.log.Warn().Err(saveErr).Msg("Could not save GitHub participation evidence")
 		}
 	}
 	if a.opts.Sink != nil {
-		a.opts.Sink.ItemChanged(saveCtx, conv.ID, it.NativeID)
+		a.opts.Sink.ItemChanged(saveCtx, it.ConversationID, it.NativeID)
 	}
 	return it, nil
 }

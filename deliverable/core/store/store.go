@@ -822,6 +822,7 @@ type Item struct {
 	SendError         string          `json:"send_error,omitempty"`
 	CanRetrySend      bool            `json:"can_retry_send,omitempty"`
 	ChatSendProfileID string          `json:"chat_send_profile_id,omitempty"`
+	NativeSendAttempt int64           `json:"native_send_attempt,omitempty"`
 
 	// Aggregated from related items when listing a timeline.
 	Edited bool `json:"edited,omitempty"`
@@ -946,6 +947,9 @@ func (s *Store) insertItem(ctx context.Context, it *Item, bumpUnread, updateActi
 			return false, err
 		}
 	}
+	if err = bindNativeSend(ctx, tx, it); err != nil {
+		return false, err
+	}
 	if err = applyMessageDeletion(ctx, tx, it); err != nil {
 		return false, err
 	}
@@ -1042,7 +1046,8 @@ const itemBaseCols = `it.id, it.account_id, it.conversation_id, it.kind, it.nati
 	COALESCE(si.display_name, ''), COALESCE(si.mxid, ''), it.from_me, it.ts, it.summary, it.payload, it.blob_ref,
 	it.relates_to, it.relation_type, it.send_status, it.send_error`
 
-const itemCols = itemBaseCols + `, COALESCE((SELECT cs.profile_id FROM most_chat_send cs WHERE cs.item_id = it.id), '')`
+const itemCols = itemBaseCols + `, COALESCE((SELECT cs.profile_id FROM most_chat_send cs WHERE cs.item_id = it.id), (SELECT ns.profile_id FROM most_native_send ns WHERE ns.item_id = it.id), ''),
+	COALESCE((SELECT ns.attempt FROM most_native_send ns WHERE ns.item_id = it.id), 0)`
 
 const itemFrom = ` FROM most_item it LEFT JOIN most_identity si ON si.id = it.sender_identity_id`
 
@@ -1052,7 +1057,7 @@ func scanItem(row interface{ Scan(...any) error }) (*Item, error) {
 	var payload string
 	err := row.Scan(&it.ID, &it.AccountID, &it.ConversationID, &it.Kind, &it.NativeID, &it.EventType, &sender,
 		&it.SenderName, &it.SenderMXID, &it.FromMe, &it.TS, &it.Summary, &payload, &it.BlobRef,
-		&it.RelatesTo, &it.RelationType, &it.SendStatus, &it.SendError, &it.ChatSendProfileID)
+		&it.RelatesTo, &it.RelationType, &it.SendStatus, &it.SendError, &it.ChatSendProfileID, &it.NativeSendAttempt)
 	it.CanRetrySend = it.SendStatus == "failed" && it.ChatSendProfileID != ""
 	if sender.Valid {
 		it.SenderIdentityID = &sender.Int64

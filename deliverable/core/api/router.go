@@ -403,11 +403,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			ConversationID int64  `json:"conversation_id"`
 			ItemID         int64  `json:"item_id"`
 			ProfileID      string `json:"profile_id"`
+			NativeAttempt  int64  `json:"native_send_attempt"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return c.retryChatSend(p.ConversationID, p.ItemID, p.ProfileID)
+		return c.retryChatSend(p.ConversationID, p.ItemID, p.ProfileID, p.NativeAttempt)
 
 	case "channel.mark_read":
 		p, err := parse[struct {
@@ -743,7 +744,7 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	}
 	if conv.Network == github.Network {
 		// A GitHub comment, only ever on the user's Send (github.md "Actions").
-		it, err := c.sendGitHub(conv, text, replyTo)
+		it, err := c.sendGitHub(c.ctx, conv, text, replyTo)
 		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}

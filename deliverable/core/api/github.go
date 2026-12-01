@@ -428,7 +428,7 @@ func (c *Core) githubReason(conv *store.Conversation) string {
 }
 
 // sendGitHub posts a reply comment; replyTo is the native ID of the item it quotes.
-func (c *Core) sendGitHub(conv *store.Conversation, text, replyTo string) (*store.Item, error) {
+func (c *Core) sendGitHub(ctx context.Context, conv *store.Conversation, text, replyTo string) (*store.Item, error) {
 	var quoted *store.Item
 	if replyTo != "" {
 		var err error
@@ -443,7 +443,7 @@ func (c *Core) sendGitHub(conv *store.Conversation, text, replyTo string) (*stor
 	var it *store.Item
 	var err error
 	if acc := c.githubAccount(conv); acc != nil {
-		it, err = acc.Reply(c.ctx, conv, text, quoted)
+		it, err = acc.Reply(ctx, conv, text, quoted)
 	} else {
 		account, lookupErr := c.Store.GetAccount(c.ctx, conv.AccountID)
 		if lookupErr != nil {
@@ -453,7 +453,7 @@ func (c *Core) sendGitHub(conv *store.Conversation, text, replyTo string) (*stor
 			return nil, errors.New("the GitHub account of this thread is unavailable")
 		}
 		acc := github.New(github.Options{AccountID: account.ID, Login: account.LoginID, Store: c.Store, Sink: (*sink)(c), Log: c.log})
-		it, err = acc.RetainOfflineReply(c.ctx, conv, text, quoted)
+		it, err = acc.RetainOfflineReply(ctx, conv, text, quoted)
 	}
 	if err == nil {
 		c.publishHubChanged()

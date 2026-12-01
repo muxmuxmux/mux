@@ -321,6 +321,7 @@ internal fun GitHubBubble(
                 if (item.sendStatus == "failed" && item.sendError.isNotBlank()) {
                     MessageDeliveryText(item.sendError, DeliveryTone.Error)
                 }
+                NativeSendRetry(api, item)
             }
             if (p.reactions.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

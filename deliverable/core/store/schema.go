@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 52
+const schemaVersion = 53
 
 const providerFactRevisionVersion = 47
 
@@ -1099,6 +1099,15 @@ CREATE TABLE IF NOT EXISTS most_chat_send (
 `,
 	// v52: roster and participant links for read-only imported archives.
 	currentArchiveParticipantsSchema,
+	// v53: private snapshots for interactive native send retries.
+	`
+CREATE TABLE IF NOT EXISTS most_native_send (
+	item_id    INTEGER PRIMARY KEY REFERENCES most_item(id) ON DELETE CASCADE,
+	profile_id TEXT NOT NULL,
+	snapshot   BLOB NOT NULL,
+	attempt    INTEGER NOT NULL DEFAULT 1
+);
+`,
 }
 
 // curatedSchema holds user-curated state (views.md "Drafts", "Archive", "Reminders and snooze",
