@@ -25,10 +25,12 @@ class ChannelHeaderTest {
     }
 
     @Test
-    fun nearbyDeviceChatsOpenAThreadProfileBeforeAPersonIsLinked() {
+    fun nearbyDeviceChatsUseTheExactPersonInsteadOfAThreadProfile() {
         for (network in listOf("kdeconnect", "localsend")) {
             val chat = Conversation(4, network = network, kind = "dm")
-            assertTrue(chat.hasThreadProfile())
+            assertFalse(chat.hasThreadProfile())
+            assertNull(chat.channelProfilePerson(null))
+            assertEquals(12L, chat.copy(threadPersonId = 91).channelProfilePerson(12L))
             assertFalse(chat.copy(kind = "group").hasThreadProfile())
         }
         assertFalse(Conversation(5, network = "telegram", kind = "dm").hasThreadProfile())

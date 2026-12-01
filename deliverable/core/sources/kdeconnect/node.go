@@ -1191,8 +1191,17 @@ func (n *Node) RejectPair(id string) error {
 
 // Unpair tells the device, if connected, and forgets its certificate.
 func (n *Node) Unpair(id string) error {
+	return n.UnpairFingerprint(id, "")
+}
+
+// UnpairFingerprint optionally binds the unpair action to the certificate the user reviewed.
+func (n *Node) UnpairFingerprint(id, fingerprint string) error {
 	n.mu.Lock()
 	d := n.devices[id]
+	if fingerprint != "" && (d == nil || !d.trusted || CertFingerprint(d.cert) != fingerprint) {
+		n.mu.Unlock()
+		return errors.New("the original device is not paired")
+	}
 	if d == nil {
 		n.mu.Unlock()
 		return nil

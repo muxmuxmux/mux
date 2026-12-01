@@ -68,6 +68,11 @@ func (in *Inbox) Identity(ctx context.Context, d Device) (int64, error) {
 		}
 		_ = people.RefreshName(ctx, st, id, d.Name)
 	}
+	if d.Paired {
+		if err := st.SetIdentityDeviceType(ctx, id, d.Type); err != nil {
+			return 0, err
+		}
+	}
 	_, err = people.Resolve(ctx, st, id)
 	return id, err
 }

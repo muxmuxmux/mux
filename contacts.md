@@ -145,8 +145,8 @@ matching person. The usual matching rules and confidence apply. If distinct elig
 share the same alias, their aliases do not identify which peer to suggest. Pairing and verification alone
 never merge people. Unpairing or revoking verification removes the endpoint from contact and
 suggestion eligibility while retaining chat history and existing manual identity links.
-The chat profile for an exactly paired KDE Connect device or a verified LocalSend device can
-mark that device as the user's own or remove that mark. This uses the existing self identity
+The chat header opens the contact profile. Its paired KDE Connect and verified LocalSend
+identity rows can mark that exact device as the user's own or remove that mark. This uses the existing self identity
 mechanism and leaves pairing, verification and sending permissions as they were.
 
 ## Network directories and file imports

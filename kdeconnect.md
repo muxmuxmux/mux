@@ -70,11 +70,10 @@ official app shows up twice on the computer, and that pairing both is fine.
   SHA-256 of the verified device certificate. A replacement certificate gets a separate identity
   while the conversation keeps its history. Saved pairings establish the device contact even
   while the peer is offline.
-- Tap the chat header to open the device profile. For a current exact pairing it shows the
-  device name, type, certificate fingerprint and a link to its person. **This is me** and
-  **This isn't me** mark or unmark that device in [My addresses](people.md#marking-yourself).
-  These actions affect identity grouping only. Pairing and send eligibility still follow the
-  device's own trust and connection state.
+- The chat header opens the person's contact profile directly. Its KDE Connect identity shows the
+  device name, type, fingerprint, pairing state and **Unpair** while paired.
+  **This device is mine** moves the exact paired identity to **My profile** when switched on.
+  Switching it off restores the ordinary contact grouping.
   - Shared text and links from the computer are messages.
   - Shared files are file bubbles (photos, videos and audio as their kind), stored in the blob
     store like any received media.

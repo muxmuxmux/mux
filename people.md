@@ -104,8 +104,10 @@ Auto-merge uses exact normalized keys and exact unique full names only, never fu
 The user's own identities belong to one canonical self person, shared by **My profile**,
 [hub search](views.md#hub-search), and the Graph You node. Existing self groups converge on the
 earliest existing self profile when People recomputes. Saved identity links and histories stay
-with their original identities. The hub's **Me** thread gathers verified self-to-self chats,
-each with its exact account and recipient. Ordinary groups and other chats keep their own threads.
+with their original identities. The hub's **Me** thread gathers verified self-to-self chats and
+the exact chats of paired KDE Connect or verified LocalSend devices marked as yours. Each chat
+keeps its account and recipient. Removing the device mark returns its chat to the device's
+ordinary person thread. Groups and other chats keep their own threads.
 
 ### Marking yourself
 
@@ -115,8 +117,8 @@ old address, their own contact card. Until marked, each shows up as another pers
 - **Mark.** A person's profile ⋮ menu has **This is me**, which marks every identity of the person.
   An identity row on the profile has **This address is mine**, which marks that identity only; when
   the person has other identities, the unmarked identities keep their ordinary grouping.
-  **This is me** in a paired KDE Connect or verified LocalSend chat profile marks only that
-  exact device. These marks join the canonical self profile while they are active. Removing
+  The **This device is mine** switch on a paired KDE Connect or verified LocalSend identity
+  marks only that exact device. These marks join the canonical self profile while they are active. Removing
   a mark restores usual grouping, including saved manual links. A nearby device name is used
   for the automatic self profile name only when no other linked identity has a name. Marks
   grant no routes or trust.

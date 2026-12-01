@@ -89,7 +89,7 @@ before dispatch, the share opens the conversation with a failed row and Retry fo
 
 ### Device verification
 
-- In the device chat menu or conversation profile, choose **Verify device**. An in-app verification sheet opens with progress while Mux opens a fresh
+- In the device chat menu or the LocalSend identity on the contact profile, choose **Verify device**. An in-app verification sheet opens with progress while Mux opens a fresh
   HTTPS connection and shows a comparison with **Icons** and **Text**. **Icons** shows the same ordered 4 × 4 Material Icons as LocalSend
   1.19.0. It hashes the two full uppercase fingerprints sorted and joined without a separator
   as UTF-8 with SHA-256, then renders the first 128 bits as 16 digits of LocalSend's ordered
@@ -114,8 +114,9 @@ before dispatch, the share opens the conversation with a failed row and Retry fo
   clients inspected configure their device certificate for outgoing requests.
 - Historical verification requests remain in the chat as read-only entries. Use **Verify device**
   to start a fresh comparison.
-- The conversation profile for a verified device offers **This is me** and **This isn't me**.
-  The existing [My addresses](people.md#marking-yourself) list shows the mark and can remove it.
+- The device chat header opens the person's contact profile directly. Its LocalSend identity shows
+  the device name, known type, fingerprint and verification state. The **This device is mine**
+  switch is available after verification and moves the identity to or from **My profile**.
 
 ## Protocol
 

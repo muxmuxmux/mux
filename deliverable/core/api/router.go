@@ -267,7 +267,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.reads.ListHub(ctx, p.Limit, p.IncludeArchived)
 
-	case "nearby.contact_profile", "nearby.contact_self":
+	case "nearby.contact_profile", "nearby.contact_profiles", "nearby.contact_self", "nearby.contact_unpair":
 		return c.handleNearbyContactProfile(ctx, method, params)
 
 	case "conversation.participants":

@@ -294,8 +294,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ThreadProfile -> ThreadProfileScreen(api, s.conversationId, s.title,
-                    onBack = { pop() }, onOpenPerson = { push(Screen.Profile(it)) },
-                    onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) })
+                    onBack = { pop() }, onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.LocalSendVerification -> LocalSendVerificationSheet(api, s.conversationId, s.profileId, onDismiss = { pop() })
                 is Screen.EditGroup -> EditGroupScreen(api, s.conversationId, onBack = { pop() },
                     onDone = { pop() })
@@ -309,6 +308,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         onOpenProfile = { push(Screen.Profile(it)) })
                 }
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
+                    onDeviceOwnerChanged = { replace(Screen.Profile(it)) },
+                    onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
                     onMessage = { id -> stack.openChatFromProfile(id) },
                     onMessageSteam = { id, option -> push(Screen.Person(id, steamAccount = option.accountId, steamIdentity = option.identityId)) },
                     onAllActivity = { push(Screen.Activity(it)) },
