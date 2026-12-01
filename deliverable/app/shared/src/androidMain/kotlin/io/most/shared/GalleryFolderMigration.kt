@@ -13,7 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Move only published media contributed by this installation. Retry unfinished work on startup. */
-suspend fun migrateLegacyGalleryFolders(context: Context) = withContext(Dispatchers.IO) {
+suspend fun migrateLegacyGalleryFolders(context: Context): Unit = withContext(Dispatchers.IO) {
     val prefs = context.getSharedPreferences("gallery_migrations", Context.MODE_PRIVATE)
     val completeKey = "mux_folder_v1"
     if (prefs.getBoolean(completeKey, false)) return@withContext
@@ -33,7 +33,7 @@ suspend fun migrateLegacyGalleryFolders(context: Context) = withContext(Dispatch
         val args = arrayOf(context.packageName, "$directory/most/")
         val ids = try {
             resolver.query(collection, arrayOf(BaseColumns._ID), selection, args, null)?.use { rows ->
-                buildList { while (rows.moveToNext()) add(rows.getLong(0)) }
+                buildList<Long> { while (rows.moveToNext()) add(rows.getLong(0)) }
             } ?: error("MediaStore query unavailable")
         } catch (_: SecurityException) {
             denied++
