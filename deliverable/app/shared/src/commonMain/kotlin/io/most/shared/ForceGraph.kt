@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -129,8 +130,10 @@ internal fun forceLayoutNodes(nodes: List<ForceNode>): List<ForceNode> = nodes.m
  * and the no-overlap rule a grid, so a step costs about n·log n and a few thousand people stay
  * smooth (graph.md "Graph page"). [params] start from [ForceParams.auto] for the number of people.
  */
-class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId: Long? = null, from: ForceSim? = null,
-    params: ForceParams? = null) {
+class ForceSim(nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId: Long? = null, from: ForceSim? = null,
+    params: ForceParams? = null, fromVisiblePosition: ((Int) -> Offset)? = null) {
+    var nodes = nodes
+        private set
     val n = nodes.size
     val x = FloatArray(n)
     val y = FloatArray(n)
@@ -156,11 +159,11 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
     private val degree = IntArray(n)
     private var meDegree = 0
     /** Each person's circle as 0..groups-1, for the circle pull. */
-    private val groupOf: IntArray
-    private val groups: Int
-    private val gx: FloatArray
-    private val gy: FloatArray
-    private val gn: IntArray
+    private val groupOf = IntArray(n)
+    private var groups = 0
+    private val gx = FloatArray(n)
+    private val gy = FloatArray(n)
+    private val gn = IntArray(n)
     /** The person being dragged, held where the finger is. */
     var held: Int = -1
     var heldX = 0f
@@ -198,11 +201,7 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         for (i in ls.indices) {
             if (linkMine[i]) meDegree++ else { degree[linkA[i]]++; degree[linkB[i]]++ }
         }
-        val groupIds = HashMap<Long, Int>()
-        groupOf = IntArray(n) { groupIds.getOrPut(nodes[it].group) { groupIds.size } }
-        groups = groupIds.size
-        gx = FloatArray(groups); gy = FloatArray(groups); gn = IntArray(groups)
-        for (i in 0 until n) gn[groupOf[i]]++
+        indexCircles()
         // Everyone starts at a random place in a disc, a tangle the picture visibly untangles into
         // its circles (graph.md "Graph page"). The same people always start the same way.
         val rnd = kotlin.random.Random(nodes.fold(n.toLong()) { h, node -> h * 31 + node.id }.toInt())
@@ -220,7 +219,16 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
             val known = BooleanArray(n)
             for (i in 0 until n) {
                 val j = from.indexOf(nodes[i].id)
-                if (j >= 0) { x[i] = from.x[j]; y[i] = from.y[j]; known[i] = true }
+                if (j >= 0) {
+                    val visible = fromVisiblePosition?.invoke(j)
+                    x[i] = visible?.x ?: from.x[j]
+                    y[i] = visible?.y ?: from.y[j]
+                    if (visible != null) {
+                        vx[i] = from.vx[j]
+                        vy[i] = from.vy[j]
+                    }
+                    known[i] = true
+                }
             }
             if (known.any { it }) {
                 val l = this.params.linkLength
@@ -235,8 +243,37 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
                 warm = true
             }
         }
-        pinnedId?.let { id -> index[id]?.let { x[it] = 0f; y[it] = 0f } }
+        if (pinnedId != null && (fromVisiblePosition == null || (from?.indexOf(pinnedId) ?: -1) < 0)) {
+            index[pinnedId]?.let { x[it] = 0f; y[it] = 0f }
+        }
         x.copyInto(px); y.copyInto(py)
+    }
+
+    private fun indexCircles() {
+        val groupIds = HashMap<Long, Int>()
+        gn.fill(0)
+        for (i in nodes.indices) {
+            val group = groupIds.getOrPut(nodes[i].group) { groupIds.size }
+            groupOf[i] = group
+            gn[group]++
+        }
+        groups = groupIds.size
+    }
+
+    /** Applies new circle forces and colours while retaining the people, springs, and poses. */
+    internal fun applyCircles(updated: List<ForceNode>, drawn: ForceGraphDrawnLayout): Boolean {
+        if (nodes == updated) return false
+        for (i in nodes.indices) {
+            val position = drawn.position(i)
+            x[i] = position.x
+            y[i] = position.y
+        }
+        x.copyInto(px)
+        y.copyInto(py)
+        nodes = updated
+        indexCircles()
+        reheat(WarmAlpha)
+        return true
     }
 
     /**
@@ -876,6 +913,31 @@ fun nodeLabel(node: ForceNode): String = if (node.me) "You" else node.name.subst
 /** A face's ring colour: its circle's, or the text colour [text] for the You node. */
 fun ringColour(node: ForceNode, text: Color): Color = if (node.me) text else forceGroupColour(node.group)
 
+/** The latest draw can be reused while applying a circle-only update. */
+internal class ForceGraphDrawnLayout(
+    val sim: ForceSim,
+    val links: List<ForceLink>,
+    val regroupVersion: Int,
+) {
+    private val x = FloatArray(sim.n)
+    private val y = FloatArray(sim.n)
+
+    fun record(phase: Float) {
+        for (i in 0 until sim.n) {
+            x[i] = sim.drawX(i, phase)
+            y[i] = sim.drawY(i, phase)
+        }
+    }
+
+    fun position(i: Int): Offset = Offset(x[i], y[i])
+
+    fun continueWith(nodes: List<ForceNode>, links: List<ForceLink>, pinnedId: Long?, params: ForceParams): ForceSim {
+        val sameSprings = sim.pinnedId == pinnedId && this.links == links && sim.nodes.size == nodes.size &&
+            nodes.indices.all { i -> sim.nodes[i].let { it == nodes[i] || it.copy(group = nodes[i].group) == nodes[i] } }
+        return if (sameSprings) sim else ForceSim(nodes, links, pinnedId, sim, params, ::position)
+    }
+}
+
 /**
  * A live force graph. Drag a person to pull them and their links around; drag the background to
  * pan, pinch to zoom (not when [pannable] is off: the picture stays fitted and background drags go
@@ -892,7 +954,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     circleNames: Map<Long, String> = emptyMap(), auto: ForceParams = ForceParams.auto(nodes.size),
     highlightCircle: Set<Long> = emptySet(), onCircleTap: ((Long) -> Unit)? = null,
     onBackground: () -> Unit = {}, onReady: () -> Unit = {}, layoutProfile: String? = null,
-    outlinedPeople: Set<Long> = emptySet(), outlinedPeopleWidth: Float = 2.5f, onTap: (ForceNode) -> Unit) {
+    outlinedPeople: Set<Long> = emptySet(), outlinedPeopleWidth: Float = 2.5f, regroupVersion: Int? = null, onTap: (ForceNode) -> Unit) {
     // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
     val onCurrentReady by androidx.compose.runtime.rememberUpdatedState(onReady)
     val active = LocalScreenActive.current
@@ -909,18 +971,28 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     fun layoutKey(params: ForceParams, spacing: Float) = layoutProfile?.let {
         ForceLayoutKey(it, topology, topologyLinks, pinnedId, params, spacing)
     }
-    val sim = remember(api, layoutProfile, layoutNodes, links, pinnedId) {
-        ForceSim(layoutNodes, links, pinnedId, from = last[0], params = params).also { last[0] = it }
+    val lastDrawn = remember(api, layoutProfile) { arrayOfNulls<ForceGraphDrawnLayout>(1) }
+    val (sim, liveRegroup) = remember(api, layoutProfile, layoutNodes, links, pinnedId, regroupVersion) {
+        val visible = lastDrawn[0]?.takeIf { it.regroupVersion != regroupVersion }
+        val next = visible?.continueWith(layoutNodes, links, pinnedId, params) ?:
+            ForceSim(layoutNodes, links, pinnedId, from = last[0], params = params)
+        last[0] = next
+        next to (visible != null)
     }
+    val drawnLayout = remember(sim, links, regroupVersion) {
+        regroupVersion?.let { ForceGraphDrawnLayout(sim, links, it) }
+    }
+    // Each simulation saves under its current membership fingerprint, even when it stays mounted.
+    val cacheKey = remember(sim) { arrayOfNulls<ForceLayoutKey>(1) }
     val currentNodes by rememberUpdatedState(nodes)
     val onCurrentTap by rememberUpdatedState(onTap)
     val onCurrentCircleTap by rememberUpdatedState(onCircleTap)
     val onCurrentBackground by rememberUpdatedState(onBackground)
     val currentHighlightId by rememberUpdatedState(highlightId)
     val currentHideNames by rememberUpdatedState(hideNames)
-    val circleHits = remember(sim, circleNames) { CircleLabelHits() }
+    val circleHits = remember(sim) { CircleLabelHits() }
     var frame by remember { mutableIntStateOf(0) }
-    var ready by remember(sim) { mutableStateOf(false) }
+    var ready by remember(sim) { mutableStateOf(liveRegroup) }
     // Where drawing is within the current step (see ForceSim.FramesPerTick), and whether the first
     // untangle's slow pace still applies.
     var phase by remember(sim) { androidx.compose.runtime.mutableFloatStateOf(1f) }
@@ -946,6 +1018,18 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     controller.sim = sim
     controller.pannable = pannable
     controller.maxFitScale = androidx.compose.ui.platform.LocalDensity.current.density * 0.8f
+    SideEffect {
+        val visible = lastDrawn[0]
+        if (liveRegroup && visible != null && visible.regroupVersion != regroupVersion) {
+            controller.follow = false
+            if (sim.applyCircles(layoutNodes, visible)) {
+                phase = 1f
+                slow = false
+                frame++
+            }
+        }
+        cacheKey[0] = layoutKey(sim.params, sim.spacing)
+    }
     LaunchedEffect(sim, params) { sim.applyParams(params) }
     // Spacing is read by every step; a change wakes the picture gently (graph.md "Filters apply live").
     LaunchedEffect(sim, spacing) { if (ready) sim.applySpacing(spacing) else sim.spacing = spacing }
@@ -958,23 +1042,23 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     DisposableEffect(sim, active) {
         onDispose {
             if (active && ready) {
-                layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.save(api, it, sim, phase.coerceIn(0f, 1f)) }
+                cacheKey[0]?.copy(params = sim.params, spacing = sim.spacing)?.let { GraphLayouts.save(api, it, sim, phase.coerceIn(0f, 1f)) }
             }
         }
     }
     LaunchedEffect(sim) {
         phase = 1f
         sim.spacing = spacing
-        val restored = layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.restore(api, it, sim) } == true
+        val restored = !liveRegroup && layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.restore(api, it, sim) } == true
         val resumed = restored && sim.active
-        slow = !restored && !reducedMotion && !sim.warm
+        slow = !liveRegroup && !restored && !reducedMotion && !sim.warm
         // The tangle is shown untangling (graph.md "Graph page"); the camera follows it so everyone
         // stays in view until the user moves it. With reduced motion it is laid out at once and
         // only moves when dragged. Once settled, nothing is drawn until something changes.
         suspend fun waitUntilActive() {
             if (!currentActive) snapshotFlow { currentActive }.first { it }
         }
-        if (!restored || (reducedMotion && resumed)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        if (!liveRegroup && (!restored || (reducedMotion && resumed))) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val ticks = if (reducedMotion) sim.params.settleTicks + 20 else ForceSim.warmUpTicks(sim.n)
             val stop = if (reducedMotion) ForceSim.AlphaMin else ForceSim.WarmUpStop
             repeat(ticks) {
@@ -989,8 +1073,10 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         withFrameNanos { }
         waitUntilActive()
         // A fresh picture is fitted at once; a continued one is followed as it settles.
-        if (!restored && sim.warm) controller.follow = true else controller.fitAll()
-        onCurrentReady()
+        if (!liveRegroup) {
+            if (!restored && sim.warm) controller.follow = true else controller.fitAll()
+            onCurrentReady()
+        }
         frame++
         var saved = restored && !resumed
         while (true) {
@@ -1012,7 +1098,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 frame++
             } else {
                 if (!saved) {
-                    layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.save(api, it, sim) }
+                    cacheKey[0]?.copy(params = sim.params, spacing = sim.spacing)?.let { GraphLayouts.save(api, it, sim) }
                     saved = true
                 }
                 if (phase < 1f) {
@@ -1082,7 +1168,14 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         val scale = controller.scale
         val centre = Offset(size.width / 2f, size.height / 2f) + controller.pan
         val t = phase.coerceIn(0f, 1f)
-        fun at(i: Int) = Offset(centre.x + sim.drawX(i, t) * scale, centre.y + sim.drawY(i, t) * scale)
+        if (drawnLayout != null) {
+            drawnLayout.record(t)
+            lastDrawn[0] = drawnLayout
+        }
+        fun at(i: Int): Offset {
+            val position = drawnLayout?.position(i) ?: Offset(sim.drawX(i, t), sim.drawY(i, t))
+            return centre + position * scale
+        }
         val selecting = searching || prominent.isNotEmpty()
         val circleSelected = !searching && highlightCircle.isNotEmpty()
         val showProminentNames = searching || highlightId != null

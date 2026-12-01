@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -267,6 +268,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var filters by rememberSaveable(networkScope, stateSaver = jsonSaver(NetworkFilters.serializer())) { mutableStateOf(NetworkFilters()) }
     var circleSize by rememberSaveable(networkScope) { mutableIntStateOf(0) }
     var appliedCircleSize by remember(api, networkScope) { mutableIntStateOf(0) }
+    var circleRegroupVersion by remember(api, networkScope) { mutableIntStateOf(0) }
     var accountRailExpanded by rememberSaveable(networkScope) { mutableStateOf(false) }
     val panel = remember { FilterPanelState() }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -299,39 +301,48 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
             }
         }
     }
-    LaunchedEffect(api, active, networkScope, requestedRevision, circleSize) {
+    val filterWantsUnlinked = filters.wantsUnlinked
+    LaunchedEffect(api, active, networkScope, requestedRevision, circleSize, filterWantsUnlinked) {
         val size = circleSize
-        val regroup = size != appliedCircleSize
-        if (!active || (!regroup && networkRevision == requestedRevision)) return@LaunchedEffect
         val revision = requestedRevision
+        val regroup = size != appliedCircleSize
+        if (!active || (!regroup && networkRevision == revision)) return@LaunchedEffect
+        fun current() = currentActive && circleSize == size && requestedRevision == revision &&
+            filters.wantsUnlinked == filterWantsUnlinked
         failed = false
         try {
-            if (regroup) delay(150)
+            if (regroup) delay(180)
             val fresh = api.graphNetwork(profileId = networkScope, circleSize = size)
-            if (regroup) {
-                val before = if (filters.wantsUnlinked) withUnlinked ?: net else net
-                val needUnlinked = filters.wantsUnlinked ||
-                    (initialPerson != null && pickedId == initialPerson && fresh.nodes.none { it.person.id == initialPerson })
-                val expanded = if (needUnlinked && fresh.state == "on")
-                    api.graphNetwork(unlinked = true, profileId = networkScope, circleSize = size) else null
-                ensureActive()
-                val after = if (filters.wantsUnlinked) expanded ?: fresh else fresh
-                if (filters.circle?.let { !sameGraphCircle(before, after, it) } == true) filters = filters.copy(circle = null)
-                if (pickedCircleId?.let { !sameGraphCircle(before, after, it) } == true) pickedCircleId = null
-                withUnlinked = expanded
-                unlinkedRevision = if (expanded == null) -1 else revision
-                appliedCircleSize = size
-            }
             ensureActive()
+            if (!current()) return@LaunchedEffect
+            val needUnlinked = filterWantsUnlinked || withUnlinked != null ||
+                (initialPerson != null && pickedId == initialPerson && fresh.nodes.none { it.person.id == initialPerson })
+            val expanded = if (regroup && needUnlinked && fresh.state == "on")
+                api.graphNetwork(unlinked = true, profileId = networkScope, circleSize = size) else null
+            ensureActive()
+            if (!current()) return@LaunchedEffect
             if (fresh.state != "on") {
                 GraphNetworkPrefetch.clear()
                 GraphLayouts.clear(api)
             } else if (size == 0) GraphNetworkPrefetch.put(api, networkScope, fresh)
-            net = fresh
-            networkRevision = revision
+            Snapshot.withMutableSnapshot {
+                if (regroup) {
+                    val before = if (filterWantsUnlinked) withUnlinked ?: net else net
+                    val after = if (filterWantsUnlinked) expanded ?: fresh else fresh
+                    if (filters.circle?.let { !sameGraphCircle(before, after, it) } == true) filters = filters.copy(circle = null)
+                    if (pickedCircleId?.let { !sameGraphCircle(before, after, it) } == true) pickedCircleId = null
+                    withUnlinked = expanded
+                    unlinkedRevision = if (expanded == null) -1 else revision
+                    unlinkedFailed = false
+                    appliedCircleSize = size
+                    circleRegroupVersion++
+                }
+                net = fresh
+                networkRevision = revision
+            }
         } catch (e: Exception) {
             e.rethrowCancellation()
-            failed = true
+            if (current()) failed = true
         }
     }
     LaunchedEffect(Unit) {
@@ -348,21 +359,21 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     val wantFocusFallback = initialPerson != null && pickedId == initialPerson && net?.nodes?.none { it.person.id == initialPerson } == true
     val wantUnlinked = filters.wantsUnlinked || wantFocusFallback
     LaunchedEffect(api, active, networkScope, wantUnlinked, networkRevision, appliedCircleSize, net?.state) {
-        if (active && wantUnlinked && net?.state == "on" && unlinkedRevision != networkRevision) {
-            val revision = networkRevision
-            val size = appliedCircleSize
+        val revision = networkRevision
+        val size = appliedCircleSize
+        fun current() = currentActive && size == appliedCircleSize && revision == networkRevision
+        if (current() && wantUnlinked && net?.state == "on" && unlinkedRevision != revision) {
             unlinkedFailed = false
             try {
                 val expanded = api.graphNetwork(unlinked = true, profileId = networkScope, circleSize = size)
                 ensureActive()
-                if (size == appliedCircleSize && revision == networkRevision) {
+                if (current()) {
                     withUnlinked = expanded
                     unlinkedRevision = revision
-                    unlinkedFailed = false
                 }
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                unlinkedFailed = true
+                if (current()) unlinkedFailed = true
             }
         }
     }
@@ -420,7 +431,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
                             spacing = overrides.effectiveSpacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
-                            circleNames = circleNames, auto = auto, highlightCircle = circleMembers, layoutProfile = networkScope,
+                            circleNames = circleNames, auto = auto, highlightCircle = circleMembers, layoutProfile = networkScope, regroupVersion = circleRegroupVersion,
                             outlinedPeople = if (comparing) compareOutlines else emptySet(),
                             onCircleTap = if (shareState.framing) null else { id ->
                                 if (comparing) {
@@ -813,19 +824,19 @@ private fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(
     }
 }
 
+private const val CircleSizeLimit = 20
+
 @Composable
 private fun CircleSizeControl(size: Int, appliedSize: Int, failed: Boolean, change: (Int) -> Unit, retry: () -> Unit) {
-    val label = when (size) {
-        -2 -> "Much smaller"
-        -1 -> "Smaller"
-        1 -> "Larger"
-        2 -> "Much larger"
+    val label = when {
+        size < 0 -> "Smaller ${-size} of $CircleSizeLimit"
+        size > 0 -> "Larger $size of $CircleSizeLimit"
         else -> "Balanced"
     }
     Text("Circle size · $label", style = MaterialTheme.typography.labelLarge)
     Text("Member counts follow the connections.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
-    androidx.compose.material3.Slider(value = size.toFloat(), valueRange = -2f..2f, steps = 3,
+    androidx.compose.material3.Slider(value = size.toFloat(), valueRange = -CircleSizeLimit.toFloat()..CircleSizeLimit.toFloat(),
         onValueChange = { change(it.roundToInt()) },
         modifier = Modifier.fillMaxWidth().semantics {
             contentDescription = "Circle size"

@@ -557,7 +557,10 @@ func (g *Graph) Circles(ctx context.Context) (*CirclesResult, error) {
 		nodes = append(nodes, id)
 	}
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i] < nodes[j] })
-	label := communities(nodes, n.edges, 1)
+	label, err := communities(ctx, nodes, n.edges, 1)
+	if err != nil {
+		return nil, err
+	}
 	byLabel := map[int64][]int64{}
 	for _, id := range nodes {
 		byLabel[label[id]] = append(byLabel[label[id]], id)
@@ -705,7 +708,7 @@ func orderedEdges(edges map[pair]*edge) []*edge {
 // alone, and the two linked communities whose merge raises modularity most are merged until no
 // merge raises it. Ties go to the lowest IDs, so the result is the same for the same data. It
 // returns each node's community, named by its lowest member.
-func communities(nodes []int64, edges map[pair]*edge, resolution float64) map[int64]int64 {
+func communities(ctx context.Context, nodes []int64, edges map[pair]*edge, resolution float64) (map[int64]int64, error) {
 	ordered := orderedEdges(edges)
 	total := 0.0
 	for _, e := range ordered {
@@ -716,7 +719,7 @@ func communities(nodes []int64, edges map[pair]*edge, resolution float64) map[in
 		label[id] = id
 	}
 	if total == 0 {
-		return label
+		return label, nil
 	}
 	// e[i][j] is the share of edge weight between communities i and j; a[i] the share at i.
 	ew := map[int64]map[int64]float64{}
@@ -736,6 +739,9 @@ func communities(nodes []int64, edges map[pair]*edge, resolution float64) map[in
 		members[id] = []int64{id}
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		bi, bj, best := int64(0), int64(0), 0.0
 		for i, row := range ew {
 			for j, w := range row {
@@ -778,7 +784,7 @@ func communities(nodes []int64, edges map[pair]*edge, resolution float64) map[in
 			label[m] = low
 		}
 	}
-	return label
+	return label, nil
 }
 
 // NetworkNode is one person on the whole-network graph (graph.md "Graph page"), with what the
@@ -857,9 +863,8 @@ type NetworkResult struct {
 }
 
 type networkCacheKey struct {
-	limit      int
-	unlinked   bool
-	circleSize int
+	limit    int
+	unlinked bool
 }
 
 type networkCache struct {
@@ -894,14 +899,18 @@ func (g *Graph) NetworkWithProfile(ctx context.Context, limit int, unlinked bool
 	return g.NetworkWithCircleSize(ctx, limit, unlinked, profileID, 0)
 }
 
+const circleSizeLimit = 20
+
+// Each four steps double or halve the modularity resolution.
+func circleResolution(size int) float64 {
+	return math.Exp2(-float64(size) / 4)
+}
+
 // NetworkWithCircleSize changes the resolution of inferred circles on this Graph page.
 func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked bool, profileID string, circleSize int) (*NetworkResult, error) {
-	const smallest = -2
-	const largest = 2
-	if circleSize < smallest || circleSize > largest {
-		return nil, errors.New("circle size must be between -2 and 2")
+	if circleSize < -circleSizeLimit || circleSize > circleSizeLimit {
+		return nil, errors.New("circle size must be between -20 and 20")
 	}
-	resolution := [...]float64{2.5, 1.55, 1, 0.65, 0.42}[circleSize-smallest]
 	if profileID == store.EverythingProfile {
 		profileID = ""
 	}
@@ -916,8 +925,11 @@ func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked b
 	excluded := g.DiscoveryHidden(ctx)
 	g.netMu.Lock()
 	defer g.netMu.Unlock()
-	key := networkCacheKey{limit: limit, unlinked: unlinked, circleSize: circleSize}
-	cacheable := profileID == "" && (circleSize == 0 || limit == 0)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	key := networkCacheKey{limit: limit, unlinked: unlinked}
+	cacheable := profileID == "" && circleSize == 0
 	if c := g.netU[key]; cacheable && c != nil && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
 		return c.res, nil
 	}
@@ -973,7 +985,10 @@ func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked b
 			sub[k] = e
 		}
 	}
-	label := communities(sorted, sub, resolution)
+	label, err := communities(ctx, sorted, sub, circleResolution(circleSize))
+	if err != nil {
+		return nil, err
+	}
 	var lone []int64
 	for id, p := range n.persons {
 		if p != nil && len(n.adj[id]) == 0 && (unlinked || n.steamFriends[id]) {

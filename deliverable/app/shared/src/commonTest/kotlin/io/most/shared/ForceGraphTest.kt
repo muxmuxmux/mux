@@ -8,10 +8,57 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** The live graph's simulation (graph.md "Graph page"). People and links are made up. */
 class ForceGraphTest {
+    @Test
+    fun circleRegroupRedrawsTheSameLayoutFromTheLastVisibleFrame() {
+        val nodes = listOf(ForceNode(1, "A", group = 1), ForceNode(2, "B", group = 1), ForceNode(3, "C", group = 1))
+        val links = listOf(ForceLink(1, 2, 4f), ForceLink(2, 3, 2f))
+        val sim = ForceSim(nodes, links, pinnedId = 1)
+        sim.tick()
+        val drawn = ForceGraphDrawnLayout(sim, links, regroupVersion = 0)
+        drawn.record(0.4f)
+        val expected = nodes.indices.map(drawn::position)
+        // The animation loop can tick before the next draw. Regroup from the displayed frame.
+        sim.tick()
+        sim.alpha = ForceSim.AlphaMin
+        val regrouped = nodes.map { if (it.id == 3L) it.copy(group = 3) else it }
+        val updated = drawn.continueWith(regrouped, links, 1, sim.params)
+        assertSame(sim, updated)
+        val springs = sim.linkS.toList()
+        assertTrue(updated.applyCircles(regrouped, drawn))
+        assertEquals(expected.map { it.x }, updated.x.toList())
+        assertEquals(expected.map { it.y }, updated.y.toList())
+        assertEquals(expected.map { it.x }, updated.px.toList())
+        assertEquals(springs, updated.linkS.toList())
+        assertEquals(listOf(1L, 1L, 3L), updated.nodes.map { it.group })
+        assertTrue(updated.pinned(0))
+        assertTrue(updated.active)
+        updated.settle()
+        assertFalse(updated.active)
+        assertNotEquals(expected.map { it.x }, updated.x.toList())
+    }
+
+    @Test
+    fun clearingARegroupedCircleFilterKeepsVisiblePeopleById() {
+        val oldNodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
+        val links = listOf(ForceLink(1, 2, 4f))
+        val sim = ForceSim(oldNodes, links)
+        sim.tick()
+        val drawn = ForceGraphDrawnLayout(sim, links, regroupVersion = 0)
+        drawn.record(0.4f)
+        val nodes = listOf(oldNodes[1].copy(group = 2), oldNodes[0].copy(group = 2), ForceNode(3, "C", group = 3))
+        val expanded = drawn.continueWith(nodes, links + ForceLink(1, 3), null, sim.params)
+        assertEquals(nodes, expanded.nodes)
+        assertEquals(drawn.position(1).x, expanded.drawX(0, 1f))
+        assertEquals(drawn.position(0).y, expanded.drawY(1, 1f))
+        assertTrue(expanded.warm)
+        assertTrue(expanded.active)
+    }
+
     @Test
     fun settledPositionsReopenWithoutMotionAndLayoutChangesRequireAnotherKey() {
         val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
