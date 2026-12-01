@@ -485,7 +485,8 @@ It also offers the actions the hub, person view and merge screens need:
   nearby and a refresh that announces again (with the HTTP fallback), answering an incoming offer
   (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
   PIN a receiver asked for, and cancelling a send. Events carry the state, each incoming offer and
-  its end, and each send's progress (waiting, PIN required, sending, sent, failed)
+  its end, and each send's progress (queued, waiting, receiver busy, PIN required, sending, sent,
+  failed, cancelled)
 - KDE Connect (see [kdeconnect.md](kdeconnect.md)): its state (on or off, mode, device name,
   device ID, the devices with their pairing state and verification key), turning it on or off, the
   mode, the device name and the addresses to announce to, forgetting the identity, and per device

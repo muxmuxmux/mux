@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -26,13 +27,18 @@ type phoneDevice struct {
 	files  map[string][]byte
 	texts  []string
 	accept bool
+	hold   chan localsend.Offer
 }
 
 func (p *phoneDevice) DevicesChanged() {}
 func (p *phoneDevice) Offer(o localsend.Offer) {
 	p.mu.Lock()
-	accept := p.accept
+	accept, hold := p.accept, p.hold
 	p.mu.Unlock()
+	if hold != nil {
+		hold <- o
+		return
+	}
 	go func() { _ = p.Respond(o.ID, accept) }()
 }
 func (p *phoneDevice) OfferEnded(string, string) {}
@@ -255,6 +261,89 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 		return mine == 2 && pending == 0
 	})
 
+	// Occupy the receiver independently of the Core's queue, so the first send
+	// gets the same explicit prepare-upload conflict as a stock LocalSend peer.
+	held := make(chan localsend.Offer, 4)
+	phone.mu.Lock()
+	phone.hold = held
+	phone.mu.Unlock()
+	nextOffer := func() localsend.Offer {
+		t.Helper()
+		select {
+		case offer := <-held:
+			return offer
+		case <-time.After(15 * time.Second):
+			t.Fatal("no offer reached the receiver")
+			return localsend.Offer{}
+		}
+	}
+	thirdID, err := localsend.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, err := localsend.NewPeer(localsend.Options{Identity: thirdID, Alias: "Charlie", Log: zerolog.Nop()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := "occupied"
+	blockCtx, blockCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer blockCancel()
+	blocked := make(chan error, 1)
+	go func() {
+		_, err := third.Send(blockCtx, localsend.Device{Fingerprint: phone.Fingerprint(), IP: "127.0.0.1", Port: phone.Port(), Protocol: "https"},
+			[]localsend.OutFile{{ID: "1", Name: "block.txt", Text: &block}}, "", nil)
+		blocked <- err
+	}()
+	blocker := nextOffer()
+	sendText := func(text string) LocalSendTransfer {
+		t.Helper()
+		var transfer LocalSendTransfer
+		if err := json.Unmarshal(call(t, c, "localsend.send", map[string]any{"conversation_id": convID, "text": text}), &transfer); err != nil {
+			t.Fatal(err)
+		}
+		return transfer
+	}
+	waitState := func(id, state string) {
+		t.Helper()
+		until(t, state, func() bool {
+			c.localsend.mu.Lock()
+			defer c.localsend.mu.Unlock()
+			return c.localsend.sends[id].info.State == state
+		})
+	}
+	first := sendText("first")
+	waitState(first.ID, "receiver_busy")
+	skipped := sendText("cancel this")
+	second := sendText("second")
+	waitState(second.ID, "queued")
+	call(t, c, "localsend.cancel", map[string]any{"transfer_id": skipped.ID})
+	waitState(skipped.ID, "cancelled")
+	if err := phone.Respond(blocker.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-blocked; err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"first", "second"} {
+		offer := nextOffer()
+		if got := offer.Files[0].Preview; got == nil || *got != want {
+			t.Fatalf("expected next offer %q, got %+v", want, offer.Files)
+		}
+		if err := phone.Respond(offer.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitState(first.ID, "sent")
+	waitState(second.ID, "sent")
+	phone.mu.Lock()
+	gotTexts := append([]string(nil), phone.texts...)
+	phone.hold = nil
+	phone.mu.Unlock()
+	wantTexts := []string{"On my way", "occupied", "first", "second"}
+	if !slices.Equal(gotTexts, wantTexts) {
+		t.Fatalf("received %q, want %q", gotTexts, wantTexts)
+	}
+
 	// A declined send marks the item failed with the reason.
 	phone.mu.Lock()
 	phone.accept = false
@@ -275,6 +364,19 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 	}
 	if msg := callErr(c, "channel.send", map[string]any{"conversation_id": convID, "text": "hello"}); msg == "" {
 		t.Fatal("a send went out while LocalSend was not running")
+	}
+
+	// A persisted pending item from an interrupted Core is failed on startup, never replayed.
+	_, inbox := c.localsendPeer()
+	native := inbox.ItemID("interrupted", "text")
+	if _, err := inbox.Outgoing(c.ctx, convID, native, localsendTextContent("interrupted"), time.Now(), "pending"); err != nil {
+		t.Fatal(err)
+	}
+	c.startLocalSend()
+	var status, sendError string
+	err = c.Store.DB.QueryRow(`SELECT send_status, send_error FROM most_item WHERE native_id = ?`, native).Scan(&status, &sendError)
+	if err != nil || status != "failed" || sendError != "Interrupted; check the chat before retrying" {
+		t.Fatalf("interrupted send status: %s, %s, %v", status, sendError, err)
 	}
 }
 

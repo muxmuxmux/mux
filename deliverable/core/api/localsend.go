@@ -40,7 +40,9 @@ const (
 	localsendModeOpen    = "open"
 	localsendModeAlways  = "always"
 	// localsendPINWait is how long a send waits for the PIN the receiver asked for.
-	localsendPINWait = 5 * time.Minute
+	localsendPINWait   = 5 * time.Minute
+	localsendBusyWait  = 30 * time.Second
+	localsendBusyDelay = time.Second
 )
 
 type localsendConfig struct {
@@ -50,14 +52,15 @@ type localsendConfig struct {
 }
 
 type localsendRuntime struct {
-	mu      sync.Mutex
-	cfg     localsendConfig
-	loaded  bool
-	visible bool
-	id      *localsend.Identity
-	peer    *localsend.Peer
-	inbox   *localsend.Inbox
-	sends   map[string]*localsendSend
+	mu           sync.Mutex
+	cfg          localsendConfig
+	loaded       bool
+	visible      bool
+	id           *localsend.Identity
+	peer         *localsend.Peer
+	inbox        *localsend.Inbox
+	sends        map[string]*localsendSend
+	lastSendDone <-chan struct{}
 	// options, when set (tests), adjusts the peer's options before it starts.
 	options func(*localsend.Options)
 }
@@ -108,7 +111,7 @@ type LocalSendTransfer struct {
 	Alias          string `json:"alias"`
 	Files          int    `json:"files"`
 	Sent           int    `json:"sent"`
-	// State is waiting, pin_required, sending, sent, failed or cancelled.
+	// State is queued, waiting, receiver_busy, pin_required, sending, sent, failed or cancelled.
 	State    string `json:"state"`
 	WrongPIN bool   `json:"wrong_pin,omitempty"`
 	Error    string `json:"error,omitempty"`
@@ -151,6 +154,15 @@ func (l *localsendRuntime) wanted() bool {
 // startLocalSend runs LocalSend at start when the user left it on in Always mode; in the default
 // mode it starts when the app comes on screen.
 func (c *Core) startLocalSend() {
+	// A previous Core may have exited while a send was queued or awaiting confirmation.
+	// There is no safe way to resume an offer that may already have been accepted.
+	_, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_item
+		SET send_status = 'failed', send_error = 'Interrupted; check the chat before retrying'
+		WHERE from_me = 1 AND send_status = 'pending' AND account_id IN
+			(SELECT id FROM most_account WHERE network = ?)`, localsend.Network)
+	if err != nil {
+		c.log.Err(err).Msg("Could not mark interrupted LocalSend sends")
+	}
 	c.localsendApply()
 }
 
@@ -544,22 +556,13 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 		}
 		return nil, nil, fmt.Errorf("%s is not nearby right now", name)
 	}
-	l := &c.localsend
-	l.mu.Lock()
-	for _, s := range l.sends {
-		if s.info.State == "waiting" || s.info.State == "pin_required" || s.info.State == "sending" {
-			l.mu.Unlock()
-			return nil, nil, fmt.Errorf("a send to %s is still running", s.info.Alias)
-		}
-	}
-	l.mu.Unlock()
 	cid, _, err := in.Conversation(c.ctx, dev)
 	if err != nil {
 		return nil, nil, err
 	}
 	sendID := randomHex(8)
 	s := &localsendSend{device: dev, items: map[string]string{}, pin: make(chan string, 1),
-		info: LocalSendTransfer{ID: sendID, ConversationID: cid, Fingerprint: dev.Fingerprint, Alias: dev.Alias, State: "waiting"}}
+		info: LocalSendTransfer{ID: sendID, ConversationID: cid, Fingerprint: dev.Fingerprint, Alias: dev.Alias, State: "queued"}}
 	// Every file is checked before anything is stored, so a bad pick leaves no half-made send.
 	for _, f := range files {
 		if st, err := os.Stat(f.Path); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
@@ -616,6 +619,7 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 	s.info.Files = len(s.files)
 	ctx, cancel := context.WithCancel(c.ctx)
 	s.cancel = cancel
+	l := &c.localsend
 	l.mu.Lock()
 	if l.peer != peer {
 		l.mu.Unlock()
@@ -625,11 +629,14 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 		}
 		return nil, nil, errors.New("LocalSend is off")
 	}
+	previous := l.lastSendDone
+	done := make(chan struct{})
+	l.lastSendDone = done
 	l.sends[sendID] = s
 	info := s.info
 	l.mu.Unlock()
 	c.publishLocalSendTransfer(s)
-	go c.localsendRun(ctx, peer, in, s)
+	go c.localsendRun(ctx, peer, in, s, previous, done)
 	return &info, items, nil
 }
 
@@ -654,7 +661,8 @@ func (c *Core) localsendSetState(s *localsendSend, state, errMsg string, wrongPI
 }
 
 // localsendRun carries one send through the receiver's decision, a PIN when asked, and the uploads.
-func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *localsend.Inbox, s *localsendSend) {
+func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *localsend.Inbox, s *localsendSend, previous <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
 	defer s.cancel()
 	pin := ""
 	sent := map[string]bool{}
@@ -674,7 +682,23 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 		}
 		c.localsendSetState(s, state, msg, false)
 	}
+	if previous != nil {
+		select {
+		case <-previous:
+		case <-ctx.Done():
+			failRest("cancelled", "Cancelled")
+			// Keep the next send behind the predecessor even when this one is cancelled.
+			<-previous
+			return
+		}
+	}
+	var busyUntil time.Time
 	for {
+		if ctx.Err() != nil {
+			failRest("cancelled", "Cancelled")
+			return
+		}
+		c.localsendSetState(s, "waiting", "", false)
 		res, err := peer.Send(ctx, s.device, s.files, pin, progress)
 		switch {
 		case err == nil:
@@ -690,10 +714,10 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 			}
 			return
 		case errors.Is(err, localsend.ErrPINRequired):
+			busyUntil = time.Time{}
 			c.localsendSetState(s, "pin_required", "", pin != "")
 			select {
 			case pin = <-s.pin:
-				c.localsendSetState(s, "waiting", "", false)
 				continue
 			case <-ctx.Done():
 				failRest("cancelled", "Cancelled")
@@ -709,8 +733,23 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 			failRest("failed", "Declined on "+s.device.Alias)
 			return
 		case errors.Is(err, localsend.ErrBusy):
-			failRest("failed", s.device.Alias+" is busy with another transfer")
-			return
+			// ErrBusy only represents explicit rejection of preparation, before any upload.
+			if busyUntil.IsZero() {
+				busyUntil = time.Now().Add(localsendBusyWait)
+			}
+			c.localsendSetState(s, "receiver_busy", "", false)
+			timer := time.NewTimer(min(localsendBusyDelay, time.Until(busyUntil)))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				failRest("cancelled", "Cancelled")
+				return
+			case <-timer.C:
+			}
+			if !time.Now().Before(busyUntil) {
+				failRest("failed", s.device.Alias+" is busy with another transfer")
+				return
+			}
 		case errors.Is(err, localsend.ErrTooManyAttempts):
 			failRest("failed", "Too many wrong PINs")
 			return

@@ -93,7 +93,7 @@ data class LocalSendTransfer(
     val wrong_pin: Boolean = false,
     val error: String = "",
 ) {
-    val active: Boolean get() = state == "waiting" || state == "pin_required" || state == "sending"
+    val active: Boolean get() = state == "queued" || state == "waiting" || state == "receiver_busy" || state == "pin_required" || state == "sending"
 }
 
 /** What another app shared to most: files copied into the app's cache, and text. */
@@ -195,7 +195,9 @@ fun shareConfirmText(payload: SharedPayload, alias: String): String {
 
 /** The header's line about a send in progress, or null when there is none to show. */
 fun transferLine(t: LocalSendTransfer): String? = when (t.state) {
+    "queued" -> "Queued for ${t.alias}"
     "waiting" -> "Waiting for ${t.alias} to accept…"
+    "receiver_busy" -> "${t.alias} is busy. Will try again…"
     "pin_required" -> "${t.alias} asks for a PIN"
     "sending" -> "Sending to ${t.alias}: ${t.sent} of ${t.files}"
     else -> null
@@ -343,7 +345,7 @@ fun LocalSendSettingsSection(api: Api) {
 @Composable
 fun LocalSendHeaderChip(api: Api, conversationId: Long, nativeId: String) {
     var st by remember { mutableStateOf<LocalSendStatus?>(null) }
-    var transfer by remember { mutableStateOf<LocalSendTransfer?>(null) }
+    var transfers by remember(api, conversationId) { mutableStateOf(emptyMap<String, LocalSendTransfer>()) }
     var nearby by remember { mutableStateOf(false) }
     val fingerprint = localsendDeviceOf(nativeId)
     val scope = rememberCoroutineScope()
@@ -352,12 +354,17 @@ fun LocalSendHeaderChip(api: Api, conversationId: Long, nativeId: String) {
             nearby = runCatching { api.localsendDevices() }.getOrDefault(emptyList()).any { it.fingerprint.equals(fingerprint, ignoreCase = true) }
         }
         st = runCatching { api.localsendStatus() }.getOrNull()
-        transfer = runCatching { api.localsendTransfers() }.getOrNull()?.firstOrNull { it.conversation_id == conversationId && it.active }
+        transfers = runCatching { api.localsendTransfers() }.getOrDefault(emptyList())
+            .filter { it.conversation_id == conversationId && it.active }.associateBy { it.id }
         loadNearby()
         api.client.events.collect { evt ->
             localsendStateOf(evt)?.let { st = it; loadNearby() }
             if (evt.type() == "localsend.devices") loadNearby()
-            localsendTransferOf(evt)?.let { if (it.conversation_id == conversationId) transfer = it }
+            localsendTransferOf(evt)?.let {
+                if (it.conversation_id == conversationId) {
+                    transfers = if (it.active) transfers + (it.id to it) else transfers - it.id
+                }
+            }
         }
     }
     val s = st ?: return
@@ -365,11 +372,12 @@ fun LocalSendHeaderChip(api: Api, conversationId: Long, nativeId: String) {
         Text(if (s.running) "· " + localsendVisibility(s) + (if (nearby) " · nearby now" else " · not nearby") else "· LocalSend is off",
             style = MaterialTheme.typography.labelSmall,
             color = if (s.running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        val t = transfer
-        val line = t?.let { transferLine(it) }
-        if (t != null && line != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { scope.launch { runCatching { api.localsendCancel(t.id) } } }) { Text("Cancel") }
+        for (transfer in transfers.values.sortedBy { it.state == "queued" }) {
+            val line = transferLine(transfer) ?: continue
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { scope.launch { runCatching { api.localsendCancel(transfer.id) } } }) { Text("Cancel") }
+            }
         }
     }
 }
