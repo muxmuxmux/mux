@@ -57,7 +57,7 @@ until the user turns it on in Accounts.
   field send to that thread's device, on the user's **Send**. The device must be nearby; otherwise
   the composer says it is not.
 - **From the share sheet (Android):** sharing files or text from another app to `mux` opens
-  **Send with LocalSend**. It lists the devices nearby, with **Refresh**; the user picks one, then
+  **Send with LocalSend**. It lists the devices nearby, with **Scan again**; the user picks one, then
   confirms **Send <n> files to <alias>?**. Nothing is sent before that confirmation.
 - `mux` never sends a file by itself: every transfer starts from one of those two actions.
 - A sent file shows in the device's thread as the user's own file bubble: pending while the other
@@ -130,18 +130,23 @@ from the LocalSend app.
   fingerprint it claims **[unverified: which released LocalSend versions present a client
   certificate]**. When sending to a device whose fingerprint is known, `mux` checks that the
   server's certificate has that fingerprint and refuses to send otherwise.
-- **Discovery (multicast):** UDP to `224.0.0.167:53317`. When LocalSend starts, and on every
-  **Refresh**, `mux` sends its announcement (`alias`, `version`, `deviceModel`, `deviceType`
+- **Discovery (multicast):** UDP to `224.0.0.167:53317`. When LocalSend starts, Android resumes or its Wi-Fi link changes, and on every
+  **Scan again**, `mux` sends its announcement (`alias`, `version`, `deviceModel`, `deviceType`
   "mobile" on Android and "desktop" on macOS, `fingerprint`, `port`, `protocol` "https",
   `download` false, `announce` true). On hearing another device's announcement with `announce`
   true, it answers with `POST /register` to that device and, if that fails, with a multicast reply
   (`announce` false). Its own announcements, recognised by the fingerprint, are ignored.
-- **Discovery (HTTP fallback):** when **Refresh** has found no device after 3 seconds, `mux` sends
-  `POST /register` to every address of the phone's own IPv4 subnets (at most a /24 each, 32 at a
-  time, 2 seconds each). It runs only on the user's Refresh.
-- When the group cannot be joined (no Wi-Fi when LocalSend starts), LocalSend still serves, and the
-  next **Refresh** joins it.
-- A device stays nearby for 5 minutes after it was last heard.
+- **Discovery (HTTP fallback):** after joining or returning to Wi-Fi, if no peer is confirmed over HTTP or HTTPS after the
+  announcement within three seconds, scan that Wi-Fi IPv4 subnet. **Scan again** on the LocalSend
+  account or share sheet also scans even if other devices are already visible. Scan at most the
+  phone's own /24 (or the actual narrower prefix), 32 addresses at a time with a two-second
+  per-address budget. Try HTTPS first and also discover peers with encryption turned off.
+  The UI shows when the scan is running. Discovery never starts a transfer.
+- Android supplies the Wi-Fi interface and IPv4 prefix from link properties, acquires its shared
+  multicast lock while LocalSend runs, and rebinds multicast on link changes without restarting
+  the transfer listener. Losing Wi-Fi clears nearby routes; durable chat history stays available.
+- A device stays nearby for five minutes after it was last heard. Discovery diagnostics expose
+  only the interface, announcement ages, nearby peer count, and whether a scan is in progress.
 - **Receiving:** `prepare-upload` holds the request open while the prompt waits. Accepting answers
   with a session ID and a token per file; a text-only offer (every file `text/plain` with its text in
   `preview`) is stored as text and answered with 204, as LocalSend senders expect for messages

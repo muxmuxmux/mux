@@ -390,6 +390,7 @@ class MainActivity : ComponentActivity() {
                 AndroidCore.callBlocking("app.visible", kotlinx.serialization.json.buildJsonObject {
                     put("visible", kotlinx.serialization.json.JsonPrimitive(visible))
                 })
+                if (visible) LocalNetwork.resumeLocalSend(applicationContext)
             }
         }.start()
     }

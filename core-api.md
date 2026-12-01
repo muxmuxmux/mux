@@ -482,7 +482,10 @@ It also offers the actions the hub, person view and merge screens need:
   changes
 - LocalSend (see [localsend.md](localsend.md)): its state (on or off, mode, alias, fingerprint,
   port, devices nearby, running), turning it on or off and setting the mode and alias, the devices
-  nearby and a refresh that announces again (with the HTTP fallback), answering an incoming offer
+  nearby and a refresh that announces and scans the local IPv4 subnet. Android supplies its Wi-Fi
+  link to `localsend.link` and triggers discovery on resume with `localsend.resume`.
+  `localsend.discovery` reports only the interface, announcement ages, scan state and nearby count.
+  The status payload also includes scan state. The API supports answering an incoming offer
   (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
   PIN a receiver asked for, and cancelling a send. `localsend.chat_state` reads the pending offer
   and active transfers by exact conversation and active profile. Responding, entering a PIN and
