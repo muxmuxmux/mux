@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-instagram-and-nearby-profiles",
+  "buildId": "android-20261201-messenger-facebook-stories",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -931,6 +931,11 @@
       "id": "nearby-single-profile-and-me",
       "description": "Nearby device chats open one profile and devices marked as yours appear in Me",
       "destination": "inbox"
+    },
+    {
+      "id": "messenger-facebook-linked-stories",
+      "description": "Messenger and Facebook stories from the linked account appear in the story viewer",
+      "destination": "graph"
     }
   ]
 }
