@@ -831,6 +831,11 @@
       "id": "github-native-comment-retention",
       "description": "GitHub comments stay in the thread while their send outcome is resolved",
       "destination": "inbox"
+    },
+    {
+      "id": "google-photos-original-time-and-size",
+      "description": "Google Photos prefers the original that matches both capture time and file size",
+      "destination": "graph"
     }
   ]
 }
