@@ -36,7 +36,7 @@ func TestMessengerStoryReadStopsOnChallengeOrRateLimit(t *testing.T) {
 		{302, "", ErrMessengerStorySession},
 		{403, "", ErrMessengerStorySession},
 		{429, "", ErrMessengerStoryRateLimit},
-		{200, `{"errors":[{"message":"Checkpoint required for fixture"}]}`, ErrMessengerStorySession},
+		{200, `{"errors":[{"message":"Checkpoint required for fixture"}]}`, ErrMessengerStoryChallenge},
 		{200, `{"errors":[{"message":"unrelated fixture detail"}]}`, ErrMessengerStoryResponse},
 	} {
 		err := decodeMessengerStoryResponse(tt.status, []byte(tt.body), nil)
@@ -62,5 +62,32 @@ func TestMessengerStoryMediaNeedsExactBucketAndItem(t *testing.T) {
 	}
 	if url, _ := media.find("other-bucket", "fixture-story"); url != "" {
 		t.Fatal("wrong bucket matched")
+	}
+}
+
+func TestMessengerStoryDiagnosticsKeepOnlySafeEnvelopeShape(t *testing.T) {
+	for _, tt := range []struct {
+		body, reason, class string
+		code                int
+	}{
+		{`{"errors":[{"message":"Missing variable fixture","code":123}],"fixtureSecret":"example"}`, "graphql_errors", "variable", 123},
+		{`{"data":null}`, "empty_data", "", 0},
+		{`{"data":{"viewer":{}}}`, "missing_path_at_me", "", 0},
+		{`{"data":{"me":{}}}`, "missing_path_at_unified_stories_buckets", "", 0},
+		{`{"data":{"me":{"unified_stories_buckets":{}}}}`, "missing_path_at_edges", "", 0},
+		{`{"data":{"me":123}}`, "parse_error", "", 0},
+		{`<html>fixture</html>`, "not_json", "", 0},
+	} {
+		var tray messengerStoryTrayData
+		err := decodeMessengerStoryResponse(http.StatusOK, []byte(tt.body), &tray)
+		var diag MessengerStoryDiagnostic
+		if !errors.As(err, &diag) || diag.Reason != tt.reason || diag.Class != tt.class || diag.Code != tt.code {
+			t.Errorf("expected %s/%s/%d, got %+v", tt.reason, tt.class, tt.code, diag)
+		}
+		for _, key := range diag.Keys {
+			if key != "data" && key != "errors" {
+				t.Errorf("unexpected envelope key %q", key)
+			}
+		}
 	}
 }

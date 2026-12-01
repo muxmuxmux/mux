@@ -133,19 +133,32 @@ func messengerStoryKey(account, bucket, item string) string {
 }
 
 func (c *Core) messengerStoryFailed(ctx context.Context, account string, status int, err error) {
-	reason := "response unavailable"
-	challenge := errors.Is(err, networks.ErrMessengerStorySession) && status != 0
-	delay := 15 * time.Minute
-	switch {
-	case challenge:
-		reason = "session challenged"
-	case errors.Is(err, networks.ErrMessengerStoryRateLimit):
-		reason, delay = "rate limited", 24*time.Hour
-	case errors.Is(err, networks.ErrMessengerStorySession):
-		reason = "session unavailable"
+	reason := "response_unavailable"
+	var diagnostic networks.MessengerStoryDiagnostic
+	if errors.As(err, &diagnostic) {
+		reason = diagnostic.Reason
+	} else if errors.Is(err, networks.ErrMessengerStorySession) {
+		reason = "session_unavailable"
+	} else if errors.Is(err, networks.ErrMessengerStoryRateLimit) {
+		reason = "rate_limited"
 	}
-	c.log.Info().Str("reason", reason).Int("http_class", status/100).Msg("Messenger story read stopped")
-	if c.graph.MessengerStoryStop(ctx, account, delay, challenge) != nil {
+	event := c.log.Info().Str("reason", reason).Int("http_class", status/100)
+	if diagnostic.Class != "" {
+		event.Str("error_class", diagnostic.Class)
+	}
+	if diagnostic.Code > 0 {
+		event.Int("graphql_code", diagnostic.Code)
+	}
+	if len(diagnostic.Keys) != 0 {
+		event.Strs("response_keys", diagnostic.Keys)
+	}
+	event.Msg("Messenger story read stopped")
+
+	challenge := errors.Is(err, networks.ErrMessengerStoryChallenge)
+	if !challenge && !errors.Is(err, networks.ErrMessengerStoryRateLimit) {
+		return
+	}
+	if c.graph.MessengerStoryStop(ctx, account, 24*time.Hour, challenge) != nil {
 		c.log.Warn().Msg("Could not persist Messenger story backoff")
 	}
 }
