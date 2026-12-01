@@ -148,7 +148,7 @@ internal class SteamFriendsTransport(
 
     suspend fun approveQr(onChallenge: (String) -> Unit): SteamCredentials {
         val session = withTimeout(REQUEST_TIMEOUT_MS) {
-            client.authentication.beginAuthSessionViaQR(AuthSessionDetails(DEVICE_LABEL)).await()
+            client.authentication.beginAuthSessionViaQR(AuthSessionDetails("Mux")).await()
         }
         session.challengeUrlChanged = `in`.dragonbra.javasteam.steam.authentication.IChallengeUrlChanged { changed ->
             changed?.challengeUrl?.let(onChallenge)

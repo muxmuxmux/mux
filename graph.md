@@ -1149,9 +1149,9 @@ The Graph page and the Map each have **Share**. It opens a **framing mode** over
   **Cancel** (also the system
   Back) and **Share**. The page's usual floating controls hide while framing.
 - **Share** renders exactly the framed area, drawn again at up to twice the screen's resolution
-  (at most 2,048 pixels on its longer side, never below the screen's own), adds the branding and opens the phone's share sheet. The image is written to one cache file, overwritten
-  on each share, and handed to the receiving app the way Connect's codes are (a `content://` link
-  with read permission only).
+  (at most 2,048 pixels on its longer side, never below the screen's own), adds the branding and
+  opens the phone's share sheet. Each share overwrites the cached `mux-share.png` and gives the
+  receiving app a read-only `content://` link.
 - **Branding**, only in the shared image (never while framing): the `mux` logo mark and the
   wordmark "mux" in the bottom right corner, sized to the picture (the mark about a fifteenth of
   its shorter side, between 32 and 160 pixels), with no box behind them; a soft shadow keeps them

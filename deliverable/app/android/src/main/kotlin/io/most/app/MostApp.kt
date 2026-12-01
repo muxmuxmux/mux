@@ -1,10 +1,15 @@
 package io.most.app
 
 import android.app.Application
+import io.most.shared.migrateLegacyGalleryFolders
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MostApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CoroutineScope(Dispatchers.IO).launch { migrateLegacyGalleryFolders(this@MostApp) }
         // The last hub list, read now so the hub draws it in its first frame (views.md "Opening the app").
         val snapshotFile = filesDir.resolve("hub-snapshot.json")
         io.most.shared.HubSnapshot.storage = object : io.most.shared.HubSnapshot.Storage {

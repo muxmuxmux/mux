@@ -334,7 +334,7 @@ class MainActivity : ComponentActivity() {
             applicationContext,
             fresh,
             onExport = {
-                val filename = if (DataArchivePanel.encrypted) "mux-data.age" else "mux-data.most"
+                val filename = if (DataArchivePanel.encrypted) "mux-data.age" else "mux-data.mux"
                 runCatching { dataExport.launch(filename) }.onFailure {
                     DataArchivePanel.message = "Android could not open a document picker."
                 }

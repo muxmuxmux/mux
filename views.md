@@ -2086,7 +2086,8 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   Find the Mux folder in Google Photos under **Collections → On this device**, or in
   Samsung Gallery under **Albums**. Google Photos controls whether other apps' media appears in its
   main Photos view and whether device folders are backed up. On macOS both actions export to
-  **Pictures/Mux**.
+  **Pictures/Mux**. On upgrade, Android moves previously published media owned by mux from the
+  old gallery folders into the new folders.
 - **Photos with a person** open in the full-screen viewer from a profile, a **Photos with <name>**
   timeline, or a shared-photo strip. The viewer opens at the tapped tile and swipes through the
   gallery in its order. The tagged people appear at the top and open their contact profiles. The
@@ -2704,6 +2705,9 @@ for confirmation and may leave SQLite file lengths unchanged.
 
 #### Portable backups
 
+New Android portable backups use `.age` when encrypted and `.mux` when unencrypted.
+Existing backups can still be opened with their original filenames.
+
 **Export data** writes a portable archive to a location chosen in Android's document picker.
 The format includes a versioned manifest with row counts by category and network and tables
 with stable archive references. **Scheduled backup** writes the same format once a week when Android
@@ -3144,9 +3148,8 @@ in the hub's top bar, beside the "…" menu (one tap).
     so it makes sense on its own. The text is a short line with the link, which the receiver can
     tap without scanning: "Add me on WhatsApp: https://wa.me/…", "My email: …", "Start a chat with
     me in Google Chat: alice@example.com", or for Bitchat, whose code is not a link, "Verify me on
-    Bitchat: bitchat://verify?…". The picture is kept in
-    the app's cache, one file per network that each share overwrites; other networks' pictures go
-    after a day.
+    Bitchat: bitchat://verify?…". The cache keeps one `mux-qr-<network>.png` per network. Each share
+    overwrites that network's file. Other networks' pictures expire after a day.
   - On a contact's codes the button names whose code it is, "Share Nadja's WhatsApp", and the
     text reads "Nadja on WhatsApp: …".
   - **Copy link** puts the link, or the bare number or address, on the clipboard as a normal clip.
