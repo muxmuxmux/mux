@@ -189,25 +189,34 @@ func (g *Graph) InstagramRefreshStart(ctx context.Context, account string, manua
 	if now.Before(g.metaTime(ctx, "ig/stop/"+account)) {
 		return false, nil
 	}
+	const manualSpacing = 5 * time.Minute
 	key := "ig/refresh/" + account
+	firstKey := "ig/first/" + account
 	last := g.metaTime(ctx, key)
+	first := g.metaTime(ctx, firstKey)
 	spacing := time.Hour
 	if manual {
-		spacing = 5 * time.Minute
-	}
-	if last.IsZero() && !manual {
-		const firstDelay = time.Minute
-		firstKey := "ig/first/" + account
-		first := g.metaTime(ctx, firstKey)
+		spacing = manualSpacing
+	} else {
 		if first.IsZero() {
+			// Older versions used the refresh marker for both scheduling and attempts.
 			return false, g.setMetaTime(ctx, firstKey, now)
 		}
-		if now.Before(first.Add(firstDelay)) {
+		if now.Before(first.Add(time.Minute)) {
 			return false, nil
+		}
+		if last.Before(first) {
+			// An ambiguous legacy attempt gets one shorter interval after upgrade.
+			spacing = manualSpacing
 		}
 	}
 	if now.Before(last.Add(spacing)) {
 		return false, nil
+	}
+	if first.IsZero() {
+		if err := g.setMetaTime(ctx, firstKey, now); err != nil {
+			return false, err
+		}
 	}
 	return true, g.setMetaTime(ctx, key, now)
 }

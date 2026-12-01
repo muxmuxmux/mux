@@ -300,7 +300,9 @@ The Instagram source is on by default and uses the existing linked Instagram log
 Turning it off in Graph settings preserves that choice across restarts and updates. It reads
 the active tray on the first allowed background poll at least one minute after
 the linked account is first eligible, then at most once per hour. Manual refresh
-is spaced at least five minutes apart after an attempt. A story can load its media on demand
+is spaced at least five minutes apart after an attempt. On upgrade, an older
+refresh marker may record scheduling alone. The first background refresh can
+use the shorter delay once, at least five minutes after that marker. A story can load its media on demand
 through the same login. Only active items from the provider tray and inbox
 appear on the corresponding person's story viewer. When a tray author has no
 known chat identity, Mux creates an Instagram profile from the provider user

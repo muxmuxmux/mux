@@ -70,6 +70,11 @@ func TestInstagramRefreshWaitAndStop(t *testing.T) {
 	if f.g.InstagramReadAllowed(f.ctx, account) {
 		t.Fatal("lazy load ignored provider backoff")
 	}
+	for _, manual := range []bool{false, true} {
+		if due, err := f.g.InstagramRefreshStart(f.ctx, account, manual); err != nil || due {
+			t.Fatalf("refresh ignored backoff, manual %v: %v %v", manual, due, err)
+		}
+	}
 }
 
 func TestInstagramFirstRefreshKeepsNormalSpacing(t *testing.T) {
@@ -116,5 +121,39 @@ func TestStorySourceDefaultsPreserveExplicitOff(t *testing.T) {
 		if err != nil || value != "off" || reopened.SourceOn(f.ctx, id) {
 			t.Errorf("source %s did not persist an explicit off: %q, %v", id, value, err)
 		}
+	}
+}
+
+func TestInstagramLegacyMarkerAllowsOneEarlyRefresh(t *testing.T) {
+	f := newFixture(t)
+	start := f.now
+	const account = "instagram:3001"
+	if err := f.g.setMetaTime(f.ctx, "ig/refresh/"+account, start.Add(-3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	check := func(after time.Duration, want bool) {
+		t.Helper()
+		f.g.Now = func() time.Time { return start.Add(after) }
+		if got, err := f.g.InstagramRefreshStart(f.ctx, account, false); err != nil || got != want {
+			t.Fatalf("at %v: due %v, want %v, err %v", after, got, want, err)
+		}
+	}
+	check(0, false)
+	check(time.Minute, false)
+	check(2*time.Minute, true)
+	check(8*time.Minute, false)
+	check(62*time.Minute, true)
+}
+
+func TestInstagramManualFirstRefreshPreventsEarlyBackgroundRetry(t *testing.T) {
+	f := newFixture(t)
+	start := f.now
+	const account = "instagram:3001"
+	if due, err := f.g.InstagramRefreshStart(f.ctx, account, true); err != nil || !due {
+		t.Fatalf("manual attempt: %v %v", due, err)
+	}
+	f.g.Now = func() time.Time { return start.Add(6 * time.Minute) }
+	if due, err := f.g.InstagramRefreshStart(f.ctx, account, false); err != nil || due {
+		t.Fatalf("premature background attempt: %v %v", due, err)
 	}
 }
