@@ -1,6 +1,6 @@
 //go:build !no_signal
 
-package networks
+package localmx
 
 // mautrix-signal's libsignalgo links -lsignal_ffi (the Rust libsignal-ffi). scripts/build-libsignal.sh
 // builds the static archive at the version deps.lock pins into deliverable/build/third_party; these
