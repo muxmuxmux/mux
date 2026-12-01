@@ -14,7 +14,7 @@ func init() {
 	Sources = append(Sources, Source{ID: SourceInstagramStories, Name: "Instagram stories and Notes",
 		Group: "Stories and statuses", Reads: "Active stories and inbox Notes through the linked Instagram account.",
 		Gives: "Active items in the person's story viewer.", Class: "yellow",
-		Handling: "ingest", Hosts: []string{"Instagram"}, Needs: "Instagram", Stored: true})
+		Handling: "ingest", Hosts: []string{"Instagram"}, Needs: "Instagram", DefaultOn: true, Stored: true})
 }
 
 // InstagramStory is the on-device projection. Provider media URLs are deliberately transient.
