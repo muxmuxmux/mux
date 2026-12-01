@@ -61,6 +61,15 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 	if len(files) == 0 {
 		return nil, errors.New("nothing to send")
 	}
+	if d.Protocol != "https" && p.opt.RequireCertificate != nil {
+		required, err := p.opt.RequireCertificate(ctx, d.Fingerprint)
+		if err != nil {
+			return nil, err
+		}
+		if required {
+			return nil, errors.New("the verified device needs to be nearby over HTTPS")
+		}
+	}
 	metas := map[string]FileMeta{}
 	for _, f := range files {
 		m := FileMeta{ID: f.ID, FileName: cleanName(f.Name), FileType: f.Mime}

@@ -89,7 +89,9 @@ type Options struct {
 	Events   Events
 	// VerificationRequest records a certified Mux request. Nil disables the extension.
 	VerificationRequest func(context.Context, VerificationRequest) error
-	Log                 zerolog.Logger
+	// RequireCertificate protects a fingerprint the user explicitly verified.
+	RequireCertificate func(context.Context, string) (bool, error)
+	Log                zerolog.Logger
 	// OfferTimeout declines an unanswered offer; 0 is 2 minutes.
 	OfferTimeout time.Duration
 	// DeviceTTL is how long a device stays nearby after it was last heard; 0 is 5 minutes.

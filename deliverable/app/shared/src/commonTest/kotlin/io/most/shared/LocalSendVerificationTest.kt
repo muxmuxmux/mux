@@ -20,8 +20,8 @@ class LocalSendVerificationTest {
         }
         val incoming = Item(id = 1, accountId = "localsend:" + bob.take(16), payload = contents)
         val outgoing = incoming.copy(accountId = "localsend:" + alice.take(16), fromMe = true)
-        assertEquals(LocalSendVerificationCard(bob, alice, expires, sent = false), incoming.localSendVerificationCard())
-        assertEquals(LocalSendVerificationCard(alice, bob, expires, sent = true), outgoing.localSendVerificationCard())
+        assertEquals(LocalSendVerificationCard(1, 0, bob, alice, expires, sent = false), incoming.localSendVerificationCard())
+        assertEquals(LocalSendVerificationCard(1, 0, alice, bob, expires, sent = true), outgoing.localSendVerificationCard())
         assertNull(incoming.copy(accountId = "localsend:" + "C".repeat(16)).localSendVerificationCard())
         assertNull(incoming.copy(accountId = "telegram:example").localSendVerificationCard())
         assertNull(incoming.copy(redacted = true).localSendVerificationCard())

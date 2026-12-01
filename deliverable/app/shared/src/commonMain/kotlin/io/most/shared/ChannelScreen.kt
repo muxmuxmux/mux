@@ -377,6 +377,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 if (conv?.kind != "email_thread" && conv?.network != "github") ThreadMenuButton(api, conversationId = conversationId,
                     extra = { dismiss ->
                         ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
+                        if (conv?.isLocalSendThread() == true) {
+                            LocalSendTrustMenuItem(api, conversationId, onError = { error = it }, dismiss = dismiss)
+                        }
                         chatActions.HeaderItems(conv, features, dismiss, opener::apply)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
                         TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })

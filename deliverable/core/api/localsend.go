@@ -62,6 +62,7 @@ type localsendRuntime struct {
 	sends          map[string]*localsendSend
 	lastSendDone   <-chan struct{}
 	verificationMu sync.Mutex
+	comparisons    map[string]localSendComparison
 	// options, when set (tests), adjusts the peer's options before it starts.
 	options func(*localsend.Options)
 }
@@ -164,6 +165,18 @@ func (c *Core) startLocalSend() {
 	if err != nil {
 		c.log.Err(err).Msg("Could not mark interrupted LocalSend sends")
 	}
+	l := &c.localsend
+	l.mu.Lock()
+	id, _ := c.localsendIdentityLocked(false)
+	active := ""
+	if id != nil {
+		active = id.Fingerprint()
+	}
+	if err := c.Store.SetLocalSendActiveIdentity(c.ctx, active); err != nil {
+		c.log.Err(err).Msg("Could not record active LocalSend identity")
+	}
+	l.mu.Unlock()
+	c.markPeopleDirty()
 	c.localsendApply()
 }
 
@@ -258,11 +271,18 @@ func (c *Core) localsendRunLocked() error {
 	if err = c.Store.UpsertAccount(c.ctx, acc); err != nil {
 		return err
 	}
+	if err = c.Store.SetLocalSendActiveIdentity(c.ctx, fp); err != nil {
+		return err
+	}
 	l.inbox = &localsend.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
 	inbox := l.inbox
 	model, kind := localsendDeviceType()
 	opt := localsend.Options{Identity: id, Alias: l.cfg.Alias, DeviceModel: model, DeviceType: kind,
 		Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: c.log.With().Str("network", localsend.Network).Logger()}
+	opt.RequireCertificate = func(ctx context.Context, peer string) (bool, error) {
+		alias, err := c.Store.LocalSendTrust(ctx, fp, peer)
+		return alias != "", err
+	}
 	opt.VerificationRequest = func(ctx context.Context, request localsend.VerificationRequest) error {
 		return c.localsendReceiveVerification(ctx, inbox, request)
 	}
@@ -407,6 +427,7 @@ func (c *Core) localsendEnsureAccount() {
 	accountID := localsend.AccountID(fp)
 	_ = c.Store.UpsertAccount(c.ctx, &store.Account{ID: accountID, Kind: "chat", Network: localsend.Network, LoginID: fp,
 		RemoteName: l.cfg.Alias, State: "OFF"})
+	_ = c.Store.SetLocalSendActiveIdentity(c.ctx, fp)
 	if l.inbox == nil {
 		l.inbox = &localsend.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
 	}
@@ -421,6 +442,11 @@ func (c *Core) localsendRemoveAccount() {
 	l.cfg.Enabled = false
 	_ = c.localsendSaveConfig()
 	peer := c.localsendDetachLocked()
+	if id, _ := c.localsendIdentityLocked(false); id != nil {
+		if err := c.Store.ClearLocalSendTrust(c.ctx, id.Fingerprint()); err != nil {
+			c.log.Err(err).Msg("Could not clear LocalSend verification marks")
+		}
+	}
 	l.inbox = nil
 	l.mu.Unlock()
 	if peer != nil {
@@ -785,6 +811,13 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 	switch method {
 	case "localsend.status":
 		return c.localsendStatus(), ok, nil
+	case "localsend.compare_verification", "localsend.mark_verified", "localsend.revoke_verification", "localsend.verification_trust":
+		p, err := parse[localsendTrustParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		out, err := c.localsendTrustAction(p, method)
+		return out, ok, err
 	case "localsend.verification_status", "localsend.request_verification":
 		p, err := parse[localsendVerificationParams](params)
 		if err != nil {
@@ -931,11 +964,36 @@ func (e *localsendEvents) OfferEnded(id, reason string) {
 	e.core().publish(map[string]any{"type": "localsend.offer_ended", "offer_id": id, "reason": reason})
 }
 
+func (e *localsendEvents) checkOfferCertificate(in *localsend.Inbox, o localsend.Offer) error {
+	if o.Verified {
+		return nil
+	}
+	c := e.core()
+	account, err := c.Store.GetAccount(c.ctx, in.AccountID)
+	if err != nil {
+		return err
+	}
+	if account == nil {
+		return errors.New("LocalSend account unavailable")
+	}
+	alias, err := c.Store.LocalSendTrust(c.ctx, account.LoginID, o.Device.Fingerprint)
+	if err != nil {
+		return err
+	}
+	if alias != "" {
+		return errors.New("a matching LocalSend client certificate is required")
+	}
+	return nil
+}
+
 func (e *localsendEvents) FileReceived(o localsend.Offer, f localsend.FileMeta, path string) error {
 	c := e.core()
 	in := e.inbox()
 	if in == nil {
 		return errors.New("LocalSend is off")
+	}
+	if err := e.checkOfferCertificate(in, o); err != nil {
+		return err
 	}
 	hash, err := c.blobs.PutFile(path)
 	if err != nil {
@@ -956,6 +1014,9 @@ func (e *localsendEvents) TextReceived(o localsend.Offer, f localsend.FileMeta, 
 	in := e.inbox()
 	if in == nil {
 		return errors.New("LocalSend is off")
+	}
+	if err := e.checkOfferCertificate(in, o); err != nil {
+		return err
 	}
 	_, err := in.Incoming(c.ctx, o.Device, in.ItemID(o.ID, f.ID), localsendTextContent(text), time.Now())
 	c.markPeopleDirty()

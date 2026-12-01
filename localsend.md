@@ -95,9 +95,15 @@ until the user turns it on in Accounts.
   sees the corresponding sent card in that conversation.
 - Until the request expires, **Compare fingerprints** shows the full fingerprints of both
   devices. Confirm the values with the other person in person or over a channel you already
-  trust. Receipt of the request proves control of the sending certificate, and alias ownership
-  or human identity still needs an independent check. Comparison does not change trust, people
-  links, or file acceptance.
+  trust. After comparison, **Mark verified** explicitly saves the exact device certificate
+  fingerprint and the displayed alias from the authenticated peer. The peer must still prove the
+  same certificate over HTTPS. Use **Remove verification** in its chat to undo the mark.
+- Verification belongs to the current LocalSend account and the exact peer certificate. The
+  reviewed alias can be used as a contact candidate and in reviewable merge suggestions even
+  when that device is offline. Unverified aliases are excluded from automatic matching and
+  suggestions. Verification never links people or accepts files by itself. An offer claiming a
+  verified fingerprint must present the matching client certificate; standard transfers from
+  other stock LocalSend peers retain their usual acceptance flow.
 - The extension uses its own HTTPS endpoint. Mux confirms support against the exact pinned
   receiver certificate and requires the requester to present a client certificate. The request
   binds both fingerprints, a random nonce and a five-minute expiry to a signature from the

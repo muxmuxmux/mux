@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -22,9 +24,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
@@ -36,6 +40,8 @@ private const val localSendVerificationType = "io.mux.localsend.verification-req
 private val localSendFingerprintPattern = Regex("[0-9A-F]{64}")
 
 internal data class LocalSendVerificationCard(
+    val itemId: Long,
+    val conversationId: Long,
     val ownFingerprint: String,
     val peerFingerprint: String,
     val expires: Long,
@@ -51,7 +57,7 @@ internal fun Item.localSendVerificationCard(): LocalSendVerificationCard? {
     val expires = (content["expires"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 } ?: return null
     val own = if (fromMe) sender else receiver
     if (accountId != "localsend:" + own.take(16)) return null
-    return LocalSendVerificationCard(own, if (fromMe) receiver else sender, expires, sent = fromMe)
+    return LocalSendVerificationCard(id, conversationId, own, if (fromMe) receiver else sender, expires, sent = fromMe)
 }
 
 @Serializable
@@ -107,9 +113,54 @@ internal fun LocalSendVerificationAction(api: Api, conversationId: Long, profile
     }
 }
 
+@Serializable
+private data class LocalSendTrustStatus(
+    val alias: String = "",
+    val saved: Boolean = false,
+    @SerialName("comparison_token") val comparisonToken: String = "",
+)
+
+@Composable
+internal fun LocalSendTrustMenuItem(api: Api, conversationId: Long, onError: (String) -> Unit, dismiss: () -> Unit) {
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val params = localSendVerificationParams(conversationId, profileId)
+    val saved by produceState(false, api, conversationId, profileId) {
+        value = try {
+            api.client.request<LocalSendTrustStatus>("localsend.verification_trust", params).saved
+        } catch (exception: Exception) {
+            exception.rethrowCancellation()
+            false
+        }
+    }
+    val scope = rememberCoroutineScope()
+    if (saved) DropdownMenuItem(text = { Text("Remove verification") }, onClick = {
+        scope.launch {
+            try {
+                api.client.call("localsend.revoke_verification", params)
+                dismiss()
+            } catch (exception: Exception) {
+                exception.rethrowCancellation()
+                onError(exception.message ?: "Could not remove verification")
+                dismiss()
+            }
+        }
+    })
+}
+
 @OptIn(ExperimentalTime::class)
 @Composable
-internal fun LocalSendVerificationBubble(card: LocalSendVerificationCard) {
+internal fun LocalSendVerificationBubble(api: Api, card: LocalSendVerificationCard) {
+    val scope = rememberCoroutineScope()
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    fun params(reviewed: LocalSendTrustStatus? = null) = buildJsonObject {
+        put("conversation_id", card.conversationId)
+        put("profile_id", profileId)
+        put("item_id", card.itemId)
+        reviewed?.let {
+            put("alias", it.alias)
+            put("comparison_token", it.comparisonToken)
+        }
+    }
     val active by produceState(false, card) {
         val now = Clock.System.now().toEpochMilliseconds()
         val remainingSeconds = card.expires - now / 1_000
@@ -119,7 +170,48 @@ internal fun LocalSendVerificationBubble(card: LocalSendVerificationCard) {
             value = false
         }
     }
-    var comparing by remember(card) { mutableStateOf(false) }
+    var comparison by remember(card, profileId) { mutableStateOf<LocalSendTrustStatus?>(null) }
+    var busy by remember(card, profileId) { mutableStateOf(false) }
+    var verified by remember(card, profileId) { mutableStateOf(false) }
+    var error by remember(card, profileId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(api, card.conversationId, verified) {
+        if (verified) api.client.events.collect { event ->
+            if (event.type() == "localsend.verification_changed" &&
+                event.long("conversation_id") == card.conversationId &&
+                (event["saved"] as? JsonPrimitive)?.booleanOrNull == false
+            ) verified = false
+        }
+    }
+    fun startComparison() {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                comparison = api.client.request("localsend.compare_verification", params())
+            } catch (exception: Exception) {
+                exception.rethrowCancellation()
+                error = exception.message ?: "Could not confirm the device"
+            } finally {
+                busy = false
+            }
+        }
+    }
+    fun markVerified(reviewed: LocalSendTrustStatus) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                api.client.call("localsend.mark_verified", params(reviewed))
+                verified = true
+                comparison = null
+            } catch (exception: Exception) {
+                exception.rethrowCancellation()
+                error = exception.message ?: "Could not mark this device verified"
+            } finally {
+                busy = false
+            }
+        }
+    }
     Surface(
         Modifier.widthIn(max = 300.dp),
         shape = MaterialTheme.shapes.large,
@@ -129,24 +221,32 @@ internal fun LocalSendVerificationBubble(card: LocalSendVerificationCard) {
             Text(if (card.sent) "Verification request sent" else "LocalSend verification request",
                 style = MaterialTheme.typography.titleSmall)
             if (active) {
-                TextButton(onClick = { comparing = true }) { Text("Compare fingerprints") }
+                TextButton(enabled = !busy, onClick = ::startComparison) {
+                    Text(if (busy && comparison == null) "Checking device…" else "Compare fingerprints")
+                }
             } else {
                 Text("Request expired", style = MaterialTheme.typography.bodySmall)
             }
+            if (verified) Text("Device marked verified", style = MaterialTheme.typography.bodySmall)
+            if (comparison == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
     }
-    if (active && comparing) {
+    val reviewed = comparison
+    if (active && reviewed != null) {
         AlertDialog(
-            onDismissRequest = { comparing = false },
+            onDismissRequest = { if (!busy) comparison = null },
             title = { Text("Compare fingerprints") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Compare these values face to face or through a channel you already trust.")
+                    Text(reviewed.alias, style = MaterialTheme.typography.titleSmall)
                     FingerprintValue("Your device", card.ownFingerprint)
                     FingerprintValue("Their device", card.peerFingerprint)
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
-            confirmButton = { TextButton(onClick = { comparing = false }) { Text("Done") } },
+            confirmButton = { TextButton(enabled = !busy, onClick = { markVerified(reviewed) }) { Text("Mark verified") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { comparison = null }) { Text("Cancel") } },
         )
     }
 }

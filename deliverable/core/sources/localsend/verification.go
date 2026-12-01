@@ -56,13 +56,17 @@ func verificationFingerprint(fp string) bool {
 }
 
 func (p *Peer) verificationCall(ctx context.Context, d Device, method string, body io.Reader) (*http.Response, error) {
+	return p.verificationCallAt(ctx, d, method, verificationPath, body)
+}
+
+func (p *Peer) verificationCallAt(ctx context.Context, d Device, method, path string, body io.Reader) (*http.Response, error) {
 	if d.Protocol != "https" || !verificationFingerprint(normFP(d.Fingerprint)) {
 		return nil, ErrVerificationUnsupported
 	}
 	client, _ := p.client(d)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	defer client.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, method, d.origin()+verificationPath, body)
+	req, err := http.NewRequestWithContext(ctx, method, d.origin()+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -85,6 +89,24 @@ func (p *Peer) VerificationSupported(ctx context.Context, d Device) (bool, error
 	}
 	defer resp.Body.Close()
 	return resp.StatusCode == http.StatusNoContent && resp.Header.Get(verificationHeader) == "1", nil
+}
+
+// VerificationAlias reads the peer's own alias through a fresh pinned HTTPS connection.
+func (p *Peer) VerificationAlias(ctx context.Context, d Device) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, verificationTimeout)
+	defer cancel()
+	resp, err := p.verificationCallAt(ctx, d, http.MethodGet, apiPrefix+"info", nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var info Info
+	if resp.StatusCode != http.StatusOK ||
+		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&info) != nil ||
+		!SameFingerprint(info.Fingerprint, d.Fingerprint) || info.Alias != cleanAlias(info.Alias) {
+		return "", ErrFingerprint
+	}
+	return info.Alias, nil
 }
 
 // RequestVerification confirms capability before sending a request to the same pinned identity.

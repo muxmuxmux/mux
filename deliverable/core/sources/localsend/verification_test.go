@@ -21,6 +21,9 @@ func TestLocalSendVerificationWire(t *testing.T) {
 	alice := startPeer(t, 0, "Alice", bus, nil)
 	var received atomic.Int32
 	bob := startPeer(t, 1, "Bob", bus, func(o *Options) {
+		o.RequireCertificate = func(_ context.Context, fp string) (bool, error) {
+			return SameFingerprint(fp, alice.Fingerprint()), nil
+		}
 		o.VerificationRequest = func(_ context.Context, req VerificationRequest) error {
 			if req.Sender != alice.Fingerprint() || req.Alias != "Alice" || req.Receiver != o.Identity.Fingerprint() {
 				return errors.New("request reached the wrong identity")
@@ -39,12 +42,30 @@ func TestLocalSendVerificationWire(t *testing.T) {
 		}
 	}
 
+	claim, err := json.Marshal(prepareUploadRequest{
+		Info:  Info{Fingerprint: alice.Fingerprint()},
+		Files: map[string]FileMeta{"one": {ID: "one", FileName: "one.txt", Size: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	forgedOffer := httptest.NewRecorder()
+	bob.handler().ServeHTTP(forgedOffer, httptest.NewRequest(http.MethodPost, apiPrefix+"prepare-upload", bytes.NewReader(claim)))
+	if forgedOffer.Code != http.StatusForbidden {
+		t.Fatalf("a verified fingerprint was accepted without its certificate: HTTP %d", forgedOffer.Code)
+	}
+
 	request, err := alice.RequestVerification(ctx, bob.self())
 	if err != nil || request.Receiver != bob.Fingerprint() || received.Load() != 1 {
 		t.Fatalf("valid request: received %d, error %v", received.Load(), err)
 	}
 	if _, err = alice.RequestVerification(ctx, stock.self()); !errors.Is(err, ErrVerificationUnsupported) {
 		t.Fatalf("stock LocalSend verification error: %v", err)
+	}
+	insecure := bob.self()
+	insecure.Protocol = "http"
+	if _, err = alice.VerificationAlias(ctx, insecure); !errors.Is(err, ErrVerificationUnsupported) {
+		t.Fatalf("insecure alias proof error: %v", err)
 	}
 	wrongDevice := bob.self()
 	wrongDevice.Fingerprint = stock.Fingerprint()

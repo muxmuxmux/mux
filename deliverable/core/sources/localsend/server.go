@@ -193,6 +193,17 @@ func (p *Peer) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "No fingerprint")
 		return
 	}
+	if !verified && p.opt.RequireCertificate != nil {
+		required, err := p.opt.RequireCertificate(r.Context(), fp)
+		if err != nil {
+			fail(w, http.StatusServiceUnavailable, "Could not check sender certificate")
+			return
+		}
+		if required {
+			fail(w, http.StatusForbidden, "A matching client certificate is required")
+			return
+		}
+	}
 	var files []FileMeta
 	var total int64
 	text := true
