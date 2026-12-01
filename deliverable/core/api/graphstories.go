@@ -36,6 +36,8 @@ type graphTelegram struct {
 	mu              sync.Mutex
 	running         bool
 	lastProfileRead time.Time
+	storyMu         sync.Mutex
+	storyRevision   map[string]uint64
 }
 
 // tgMaxDownloads bounds the story files one stories fetch downloads.
@@ -164,6 +166,41 @@ func (c *Core) telegramFlood(ctx context.Context, g *graph.Graph, err error, hoo
 	return true
 }
 
+func (c *Core) onTelegramStoryUpdate(ctx context.Context, accountID string, update networks.TelegramStoryUpdate) {
+	g := c.graph
+	if g == nil || g.State() != graph.StateOn || !g.SourceOn(ctx, graph.SourceTGStories) {
+		return
+	}
+	t := &c.graphTG
+	t.storyMu.Lock()
+	var changed bool
+	var err error
+	if update.MaxReadID > 0 {
+		changed, err = g.ApplyTelegramStoryRead(ctx, accountID, update.Story.UserID, update.MaxReadID)
+	} else {
+		changed, err = g.IngestTelegramStories(ctx, accountID, []graph.TelegramStoryIn{telegramStoryInput(update.Story)}, false)
+		if err == nil && (changed || update.Story.Deleted) {
+			if t.storyRevision == nil {
+				t.storyRevision = make(map[string]uint64)
+			}
+			t.storyRevision[accountID]++
+		}
+	}
+	t.storyMu.Unlock()
+	if err != nil {
+		c.log.Warn().Msg("Graph could not apply a Telegram story update")
+	}
+	if changed {
+		c.storiesChanged()
+	}
+}
+
+func telegramStoryInput(s networks.TelegramStory) graph.TelegramStoryIn {
+	return graph.TelegramStoryIn{UserID: s.UserID, AccessHash: s.AccessHash, StoryID: s.StoryID, Date: s.Date,
+		Expire: s.Expire, Deleted: s.Deleted, Stub: s.Stub, Caption: s.Caption, Mime: s.Mime, KnownOnly: s.KnownOnly,
+		MaxReadID: s.MaxReadID}
+}
+
 // storyCounts is what one poll found, for its log line (counts only, never names).
 type storyCounts struct{ stories, people, media int }
 
@@ -171,6 +208,10 @@ type storyCounts struct{ stories, people, media int }
 // the blob store, and hands Graph the list.
 func (c *Core) fetchTelegramStories(ctx context.Context, g *graph.Graph, accountID string, login *bridgev2.UserLogin, hooks networks.GraphHooks) (bool, storyCounts, networks.TelegramCalls, error) {
 	var n storyCounts
+	t := &c.graphTG
+	t.storyMu.Lock()
+	revision := t.storyRevision[accountID]
+	t.storyMu.Unlock()
 	known := g.KnownTelegramStories(ctx, accountID)
 	stories, calls, err := hooks.TelegramStories(ctx, login, tgStoryMaxBytes, tgMaxDownloads, known)
 	if err != nil && len(stories) == 0 {
@@ -187,10 +228,16 @@ func (c *Core) fetchTelegramStories(ctx context.Context, g *graph.Graph, account
 			}
 		}
 		people[s.UserID] = true
-		in = append(in, graph.TelegramStoryIn{UserID: s.UserID, AccessHash: s.AccessHash, StoryID: s.StoryID, Date: s.Date,
-			Expire: s.Expire, Deleted: s.Deleted, Stub: s.Stub, Caption: s.Caption, Mime: s.Mime, BlobRef: blob})
+		item := telegramStoryInput(s)
+		item.BlobRef = blob
+		in = append(in, item)
 	}
 	n.stories, n.people = len(in), len(people)
+	t.storyMu.Lock()
+	defer t.storyMu.Unlock()
+	if revision != t.storyRevision[accountID] {
+		return false, n, calls, err
+	}
 	// Storing must not be cut short by the poll's deadline.
 	changed, ierr := g.IngestTelegramStories(c.ctx, accountID, in, !calls.Partial && err == nil)
 	if ierr != nil {
@@ -245,6 +292,10 @@ func (c *Core) loadTelegramStory(ctx context.Context, personID int64, key string
 
 	loadCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	t := &c.graphTG
+	t.storyMu.Lock()
+	revision := t.storyRevision[target.AccountID]
+	t.storyMu.Unlock()
 	item, err := hooks.TelegramLoadStory(loadCtx, login, target.UserID, target.AccessHash, target.StoryID, tgStoryMaxBytes)
 	if err != nil {
 		c.telegramFlood(c.ctx, c.graph, err, hooks)
@@ -260,6 +311,11 @@ func (c *Core) loadTelegramStory(ctx context.Context, personID int64, key string
 		if err != nil {
 			return err
 		}
+	}
+	t.storyMu.Lock()
+	defer t.storyMu.Unlock()
+	if revision != t.storyRevision[target.AccountID] {
+		return errors.New("Telegram stories changed while loading")
 	}
 	changed, err := c.graph.IngestTelegramStories(ctx, target.AccountID, []graph.TelegramStoryIn{in}, false)
 	if changed {

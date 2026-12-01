@@ -306,6 +306,13 @@ through a connection it holds, and the profile plays them.
   is available. An active story stub can be opened and loaded with one explicit **Load story**
   action, using only its known account, author and story ID. This lookup shares Telegram's flood
   backoff and never sends a view receipt. A story is dropped when it expires.
+- The existing Telegram connection also delivers story additions, edits and deletions in update
+  order for the receiving account. Push stores metadata without fetching media. The bounded poll
+  and the existing **Load story** action supply media. A poll or explicit load that overlaps a
+  story update leaves the newer push state in place.
+- Telegram's read updates and story lists advance the local seen state through the provider's
+  latest read story ID for that account and author. Applying this state does not send a receipt,
+  including in Incognito.
 - **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`, one call) at
   most every 7 hours, as Telegram recommends; each gives a `born_on` claim (with the year when
   shared), trusted below the phone card.
