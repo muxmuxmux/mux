@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -93,7 +94,10 @@ func TestDeliveryUnsafeResponsesRemainRejected(t *testing.T) {
 		reason      string
 		mustNotRead bool
 	}{
-		{"unknown", 200, -1, nil, data, "full_unknown_length", true},
+		{"unknown-nonzip", 200, -1, nil, bytes.Repeat([]byte{'x'}, 32), "zip", false},
+		{"unknown-gzip", 200, -1, http.Header{"Content-Encoding": {"gzip"}}, data, "encoding", true},
+		{"unknown-range", 200, -1, http.Header{"Content-Range": {"bytes 0-1/2"}}, data, "content_range", true},
+		{"unknown-truncated-zip", 200, -1, nil, data[:len(data)/2], "zip", false},
 		{"exact-budget-eligible", 200, zipReadBudget, nil, data, "body", false},
 		{"oversize", 200, zipReadBudget + 1, nil, data, "full_oversize", true},
 		{"encoded", 200, int64(len(data)), http.Header{"Content-Encoding": {"gzip"}}, data, "encoding", true},
@@ -179,5 +183,72 @@ func TestRangeReasonNeverIncludesProviderValues(t *testing.T) {
 	e := rangeFailure("content_range", ErrNoRanges)
 	if RangeFailureReason(e) != "content_range" || !errors.Is(e, ErrNoRanges) || RangeFailureReason(errors.New("https://example.com/private?secret=fictional")) != "other" {
 		t.Fatal("unsafe reason")
+	}
+}
+
+type repeatedByteReader struct{}
+
+func (repeatedByteReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+type brokenEOFReader struct{}
+
+func (brokenEOFReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+func TestUnknownWholeStreamUsesEOFAndExistingBudget(t *testing.T) {
+	data := deliveryZIP(t)
+	for _, tc := range []struct {
+		name   string
+		body   io.Reader
+		reason string
+	}{
+		{"valid", bytes.NewReader(data), ""},
+		{"over-budget", io.MultiReader(strings.NewReader("PK\x03\x04"), repeatedByteReader{}), "full_overflow"},
+		{"broken-framing", io.MultiReader(strings.NewReader("PK\x03\x04"), brokenEOFReader{}), "full_truncated"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			body := &deliveryBody{Reader: tc.body}
+			calls := 0
+			client := &http.Client{Transport: deliveryTransport(func(*http.Request) (*http.Response, error) {
+				calls++
+				return &http.Response{StatusCode: 200, ContentLength: -1, Header: http.Header{}, Body: body}, nil
+			})}
+			r, e := OpenZipDelivery(t.Context(), client, "https://bigzipfiles.instagram.com/fixture", http.Header{}, dir)
+			if tc.reason != "" {
+				if r != nil || RangeFailureReason(e) != tc.reason {
+					t.Fatalf("reason=%s", RangeFailureReason(e))
+				}
+			} else {
+				if e != nil || r.size != int64(len(data)) || r.TransferMode() != "whole_stream" {
+					t.Fatal("valid stream rejected")
+				}
+				r.Close()
+			}
+			if calls != 1 || int64(body.read) > zipReadBudget+1 {
+				t.Fatal("unbounded transfer or retry")
+			}
+			if tc.name == "over-budget" && int64(body.read) != zipReadBudget+1 {
+				t.Fatal("overflow not detected at budget")
+			}
+			if files, _ := os.ReadDir(dir); len(files) > 0 {
+				t.Fatal("spool leaked")
+			}
+		})
+	}
+}
+
+func TestUnknownDeliveryCancellationClosesPrivateSpool(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	data := deliveryZIP(t)
+	dir := t.TempDir()
+	client := &http.Client{Transport: deliveryTransport(func(*http.Request) (*http.Response, error) {
+		cancel()
+		return &http.Response{StatusCode: 200, ContentLength: -1, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(data))}, nil
+	})}
+	r, e := OpenZipDelivery(ctx, client, "https://bigzipfiles.instagram.com/fixture", http.Header{}, dir)
+	if r != nil || RangeFailureReason(e) != "cancelled" {
+		t.Fatal("unknown stream cancellation ignored")
+	}
+	if f, _ := os.ReadDir(dir); len(f) != 0 {
+		t.Fatal("cancelled spool leaked")
 	}
 }
