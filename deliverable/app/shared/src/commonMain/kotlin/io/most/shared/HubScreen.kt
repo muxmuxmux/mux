@@ -306,7 +306,8 @@ fun HubScreen(
         session.searching, selection.active)
     var storyViewer by remember(profileId) { mutableStateOf<Pair<GraphStoryPerson, String?>?>(null) }
     storyViewer?.let { (entry, storyKey) ->
-        PersonStoryViewer(api, entry.person.id, entry.person.name, storyKey, onDismiss = { storyViewer = null })
+        PersonStoryViewer(api, entry.person.id, entry.person.name, storyKey,
+            onOpenProfile = onOpenProfile, onDismiss = { storyViewer = null })
     }
     val focus = remember { FocusRequester() }
     // While the rail offers Graph, its page's data and first pictures are fetched in the

@@ -460,7 +460,7 @@ fun PersonScreen(
         TopAppBar(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (p != null && p.id > 0) ChatStoryAvatar(api, p.id, p.displayName, p.avatar) { onOpenProfile(p.id) }
+                    if (p != null && p.id > 0) ChatStoryAvatar(api, p.id, p.displayName, p.avatar, onOpenProfile = onOpenProfile)
                     else if (typed) Avatar(typedEmail, "", api = api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column(if (p != null && p.id > 0) Modifier.clickable { onOpenProfile(p.id) } else Modifier) {
@@ -469,7 +469,7 @@ fun PersonScreen(
                             TimelineFilterMark(nets)
                         }
                         if (p != null && !p.isSelf && !typed) ProfileAboutLine(api, personId = p.id)
-                        if (p != null && !p.isSelf && !typed) ChatStoryLine(api, p.id, p.displayName)
+                        if (p != null && !p.isSelf && !typed) ChatStoryLine(api, p.id, p.displayName, onOpenProfile)
                     }
                 }
             },

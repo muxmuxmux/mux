@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +57,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -281,7 +283,9 @@ private fun StoryThumb(api: Api, s: GraphStory) {
 
 /** Open stories from a chat ring or a pin-strip tile, without opening a chat. */
 @Composable
-fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String? = null, onDismiss: () -> Unit) {
+fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String? = null,
+    onOpenProfile: (Long) -> Unit, onDismiss: () -> Unit,
+) {
     val stories = rememberPersonStoryFeed(api, personId)
     val available = stories.orEmpty()
     val profileId = LocalProfiles.current?.scopeId
@@ -301,13 +305,14 @@ fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String
                     else -> "No stories available"
                 }) },
                 confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
-        startKey != null -> StoryViewer(api, name, available, available.indexOfFirst { it.key == startKey }.coerceAtLeast(0), onDismiss)
+        startKey != null -> StoryViewer(api, personId, name, available, available.indexOfFirst { it.key == startKey }.coerceAtLeast(0),
+            onOpenProfile = onOpenProfile, onDismiss = onDismiss)
     }
 }
 
 /** Shows the exact story, while the avatar opens the person's story feed. */
 @Composable
-internal fun ChatStoryLine(api: Api, personId: Long?, name: String) {
+internal fun ChatStoryLine(api: Api, personId: Long?, name: String, onOpenProfile: (Long) -> Unit) {
     val profileId = LocalProfiles.current?.scopeId
     val graph = LocalGraph.current
     val story = graph?.storyPeople?.firstOrNull { it.person.id == personId }
@@ -318,26 +323,41 @@ internal fun ChatStoryLine(api: Api, personId: Long?, name: String) {
                 openKey = story.preview.key
             })
     }
-    openKey?.let { key -> if (personId != null) PersonStoryViewer(api, personId, name, key, onDismiss = { openKey = null }) }
+    openKey?.let { key -> if (personId != null) PersonStoryViewer(api, personId, name, key,
+        onOpenProfile = onOpenProfile, onDismiss = { openKey = null }) }
 }
 
 /** A ring opens stories. Without a story the photo opens the profile as usual. */
 @Composable
-fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network: String = "", onProfile: () -> Unit) {
+fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network: String = "", onOpenProfile: (Long) -> Unit) {
     val graph = LocalGraph.current
     val story = if (graph?.state == "on") graph.storyPeople.firstOrNull { it.person.id == personId } else null
     var open by remember(personId) { mutableStateOf(false) }
     Box(Modifier.storyRing(story != null, story?.unseenTs?.let { it > 0 } == true)
         .clickable(onClickLabel = if (story != null) "View stories" else "View profile") {
-            if (story != null) open = true else onProfile()
+            if (story != null) open = true else onOpenProfile(personId)
         }) {
         Avatar(name, network, uri, api, size = 34)
     }
-    if (open) PersonStoryViewer(api, personId, name, onDismiss = { open = false })
+    if (open) PersonStoryViewer(api, personId, name, onOpenProfile = onOpenProfile, onDismiss = { open = false })
 }
 
 @Composable
-fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, onDismiss: () -> Unit) {
+internal fun StoryAuthorHeading(name: String, time: String, modifier: Modifier = Modifier, onOpenProfile: (() -> Unit)?) {
+    Row(modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val action = if (onOpenProfile != null)
+            Modifier.clickable(onClickLabel = "Open contact profile", role = Role.Button, onClick = onOpenProfile) else Modifier
+        Box(Modifier.weight(1f, fill = false).then(action).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            Text(name.ifBlank { "Contact" }, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(" · $time", color = Color.White, maxLines = 1)
+    }
+}
+
+@Composable
+fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory>, start: Int,
+    onOpenProfile: ((Long) -> Unit)? = null, onDismiss: () -> Unit,
+) {
     if (stories.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
         return
@@ -420,7 +440,18 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                     NetworkIcon(s.network, 16)
-                    Text("  $name · " + friendlyTime(s.ts), color = Color.White, modifier = Modifier.weight(1f))
+                    val openAuthor: (() -> Unit)? = if (personId > 0 && s.personId == personId && profiles?.loaded != false && !pager.isScrollInProgress) {
+                        {
+                            val current = currentStories.getOrNull(pager.settledPage)
+                            val sameProfile = openedProfile == ((profiles?.active ?: GlobalProfileId) to profiles?.scopeId)
+                            if (sameProfile && profiles?.loaded != false && !pager.isScrollInProgress &&
+                                current != null && current.key == s.key && current.personId == personId) {
+                                onDismiss()
+                                onOpenProfile?.invoke(personId)
+                            }
+                        }
+                    } else null
+                    StoryAuthorHeading(name, friendlyTime(s.ts), Modifier.weight(1f), openAuthor)
                     CloseIconButton(onDismiss, tint = Color.White)
                 }
             }

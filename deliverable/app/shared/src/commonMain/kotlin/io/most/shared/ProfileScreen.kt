@@ -326,7 +326,7 @@ internal fun ProfileScreen(
         // Graph's stories and statuses (graph.md "Stories and statuses"): a ring on the picture and a strip.
         val stories = rememberPersonStories(api, p.id)
         var storyAt by remember(p.id) { mutableStateOf<String?>(null) }
-        storyAt?.let { key -> StoryViewer(api, p.displayName, stories,
+        storyAt?.let { key -> StoryViewer(api, p.id, p.displayName, stories,
             stories.indexOfFirst { it.key == key }.coerceAtLeast(0), onDismiss = { storyAt = null }) }
         ContactDetailsPresentation(api, p.id, profileId, onProfileChanged = { scope.launch { load() } }) { details ->
             val fieldActions = ProfileFieldActions(

@@ -322,9 +322,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 GroupPicture(chatTitle, group?.avatar ?: channel.avatar, members, api,
                                     size = 34, networks = listOf(channel.network))
                             }
-                            dmPerson != null -> ChatStoryAvatar(api, dmPerson, chatTitle, channel.avatar, channel.network) {
-                                onOpenProfile(dmPerson)
-                            }
+                            dmPerson != null -> ChatStoryAvatar(api, dmPerson, chatTitle, channel.avatar, channel.network, onOpenProfile)
                             else -> Avatar(chatTitle, channel.network, channel.avatar, api, size = 34)
                         }
                         Spacer(Modifier.width(8.dp))
@@ -349,7 +347,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 else -> null
                             })
                         }
-                        if (dmPerson != null) ChatStoryLine(api, dmPerson, chatTitle)
+                        if (dmPerson != null) ChatStoryLine(api, dmPerson, chatTitle, onOpenProfile)
                         if (market != null) MarketplaceLabel(market.party)
                         githubThread?.let { GitHubStateChips(it) }
                         if (channel != null) ChannelSourceSubtitle(api, channel, sourceOnAvatar)
