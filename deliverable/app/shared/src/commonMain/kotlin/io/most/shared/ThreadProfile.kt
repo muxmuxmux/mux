@@ -52,7 +52,10 @@ private data class NearbyContactProfile(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenPerson: (Long) -> Unit) {
+internal fun ThreadProfileScreen(
+    api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenPerson: (Long) -> Unit,
+    onVerifyLocalSend: (Long, String) -> Unit,
+) {
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val active = LocalScreenActive.current
     var refresh by remember(api, conversationId, profileId) { mutableStateOf(0) }
@@ -117,7 +120,7 @@ internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, 
                     Text(networkLabel(conversation.network), style = MaterialTheme.typography.bodySmall)
                 }
                 if (active && conversation.isLocalSendThread()) {
-                    LocalSendVerificationAction(api, conversation.id, profileId)
+                    LocalSendVerificationAction { onVerifyLocalSend(conversation.id, profileId) }
                 }
                 if (data.device != null) {
                     NearbyContactDetails(api, conversation.id, profileId, data.device, active, onOpenPerson) { refresh++ }
