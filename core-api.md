@@ -553,8 +553,9 @@ It also offers the actions the hub, person view and merge screens need:
   includes each node's `account_ids` and display metadata in `accounts` for the account shortcuts.
   Membership comes from chat, directory, contact card, and email provenance for exact accounts
   available in that profile. File imports count toward the account that owns the import.
-  An optional `circle_size` integer from −2 through +2 changes only the Graph page's inferred circle
-  memberships and automatic names. Smaller values favor tighter circles. Omit it or pass 0 for
+  An optional `circle_size` integer from −20 through +20 changes only the Graph page's inferred circle
+  memberships and automatic names. Smaller values favor tighter circles on a logarithmic
+  resolution scale, with membership counts determined by the inferred links. Omit it or pass 0 for
   the balanced grouping. Values outside that range are rejected. This per-request setting is
   independent of the defaults used by circle search and the Graph Circles screen.
   `graph.layout` reads a settled coordinate snapshot by a fingerprint of the profile, topology and

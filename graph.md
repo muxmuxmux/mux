@@ -1049,11 +1049,14 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   replaces it, and tapping the chosen chip again clears it, which means everyone (there is no
   "All" chip). Chips show how many people on the page they have, the largest first:
   - **Circles**: one circle, with its colour, name and size. **Circle size** ranges from smaller,
-    tighter circles to larger circles, with five positions and **Balanced** at the centre. It
-    recomputes memberships and their automatic names while the current graph stays visible. It uses
-    the active profile's inferred links before the display filters and leaves link weights,
-    manual relationships and pinned people intact. It changes the view, so a different profile
-    starts at Balanced. The picture keeps its camera and people keep their positions as it settles.
+    tighter circles to larger circles across 41 positions, with **Balanced** at the centre. Fine
+    adjustments bias the grouping without setting a member count. The range runs from splitting dense circles into
+    smaller ones to joining circles connected by weaker links. It uses the active profile's
+    inferred links before the display filters and leaves link weights, manual relationships and
+    pinned people intact. A different profile starts at Balanced. While grouping runs, the
+    current graph stays visible. The newest result updates membership, names and circle forces
+    together. People already on screen start from their visible positions, and the simulation
+    settles with the current camera framing.
     A circle filter or selection stays only while its members remain the same.
   - **Networks**: people reachable on that network (WhatsApp 182, Telegram 96, email, …);
   - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;

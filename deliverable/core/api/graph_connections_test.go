@@ -119,10 +119,10 @@ func TestGraphProfileManualConnectionScope(t *testing.T) {
 		network.Links[0].A != alice || network.Links[0].B != bob {
 		t.Fatal("manual connection did not appear in its main Graph")
 	}
-	if len(networkFor(store.EverythingProfile, 2).Links) != 0 {
+	if len(networkFor(store.EverythingProfile, 20).Links) != 0 {
 		t.Fatal("main Graph leaked a manual connection into another profile")
 	}
-	regrouped := networkFor(work.ID, -2)
+	regrouped := networkFor(work.ID, -20)
 	if !slices.Equal(regrouped.Links, network.Links) || len(regrouped.Nodes) != len(network.Nodes) {
 		t.Fatal("regrouping changed manual links or their scope")
 	}
@@ -131,7 +131,7 @@ func TestGraphProfileManualConnectionScope(t *testing.T) {
 	}
 	remove := map[string]any{"profile_id": work.ID, "person_id": bob, "other_id": alice, "id": id}
 	call(t, c, "graph.connection.remove", remove)
-	if len(rowsFor(alice, work.ID)) != 0 || len(networkFor(work.ID, 2).Links) != 0 {
+	if len(rowsFor(alice, work.ID)) != 0 || len(networkFor(work.ID, 20).Links) != 0 {
 		t.Fatal("removed relationship was still visible")
 	}
 }
