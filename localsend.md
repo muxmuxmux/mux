@@ -86,7 +86,7 @@ until the user turns it on in Accounts.
 
 ### Device verification
 
-- In the device chat menu or conversation profile, choose **Verify device**. Mux opens a fresh
+- In the device chat menu or conversation profile, choose **Verify device**. An in-app verification sheet opens with progress while Mux opens a fresh
   HTTPS connection and shows a comparison with **Icons** and **Text**. **Icons** shows the same ordered 4 × 4 Material Icons as LocalSend
   1.19.0. It hashes the two full uppercase fingerprints sorted and joined without a separator
   as UTF-8 with SHA-256, then renders the first 128 bits as 16 digits of LocalSend's ordered

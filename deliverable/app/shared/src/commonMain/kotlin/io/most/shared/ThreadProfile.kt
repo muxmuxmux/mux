@@ -29,7 +29,10 @@ private data class ThreadProfileData(val conversation: Conversation, val people:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenPerson: (Long) -> Unit) {
+internal fun ThreadProfileScreen(
+    api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenPerson: (Long) -> Unit,
+    onVerifyLocalSend: (Long, String) -> Unit,
+) {
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val active = LocalScreenActive.current
     val result = key(api, conversationId, profileId) {
@@ -84,7 +87,7 @@ internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, 
                     Text(networkLabel(conversation.network), style = MaterialTheme.typography.bodySmall)
                 }
                 if (active && conversation.isLocalSendThread()) {
-                    LocalSendVerificationAction(api, conversation.id, profileId)
+                    LocalSendVerificationAction { onVerifyLocalSend(conversation.id, profileId) }
                 }
                 HorizontalDivider()
                 SectionLabel("Participants")

@@ -65,6 +65,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     blastReply: BlastReply? = null,
     onOpenThreadProfile: (Long, String) -> Unit = { _, _ -> },
     scheduledId: Long? = null,
+    onVerifyLocalSend: (Long, String) -> Unit = { _, _ -> },
 ) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
@@ -111,7 +112,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val active = LocalScreenActive.current
     val profileId = LocalProfiles.current?.scopeId
     val localSendProfile = profileId ?: EverythingProfileId
-    var verifyLocalSend by remember(conversationId, localSendProfile) { mutableStateOf(false) }
     val localSend = if (conv?.isLocalSendThread() == true) {
         rememberLocalSendChatState(api, conversationId, localSendProfile, active)
     } else LocalSendChatState()
@@ -391,7 +391,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (conv?.isLocalSendThread() == true) {
                             DropdownMenuItem(text = { Text("Verify device") }, onClick = {
                                 dismiss()
-                                verifyLocalSend = true
+                                onVerifyLocalSend(conversationId, localSendProfile)
                             })
                             LocalSendTrustMenuItem(api, conversationId, onError = { error = it }, dismiss = dismiss)
                         }
@@ -643,9 +643,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 })
         }
         }
-    }
-    if (active && verifyLocalSend && conv?.isLocalSendThread() == true) {
-        LocalSendDirectVerificationDialog(api, conversationId, localSendProfile, onDismiss = { verifyLocalSend = false })
     }
     emailReport?.let { target ->
         EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { unsubscribe?.reload() })
