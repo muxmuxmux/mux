@@ -421,7 +421,7 @@ func TestEventReminderAcrossRestart(t *testing.T) {
 		Reminders: map[string][]int{"1": {5}, "2": {1}},
 	}
 	call(t, c1.Core, "calendar.device_sync", req)
-	call(t, c1.Core, "calendar.set_reminders", map[string]any{"on": true})
+	// Leave the global reminder choice unset to exercise the default on startup.
 	// The core last fired reminders 20 minutes ago, then stopped.
 	if err := c1.Store.SetPref(c1.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-20*minute)); err != nil {
 		t.Fatal(err)

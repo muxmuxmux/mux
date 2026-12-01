@@ -187,7 +187,7 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		if err != nil {
 			return nil, true, err
 		}
-		value := ""
+		value := "off"
 		if p.On {
 			value = "on"
 		}
@@ -267,6 +267,12 @@ func (c *Core) setReminderPref(key, value string) error {
 	return nil
 }
 
+// eventRemindersEnabled uses the default only when there is no saved global choice.
+func eventRemindersEnabled(prefs map[string]string) bool {
+	value := prefs["reminders"]
+	return value == "" || value == "on"
+}
+
 // notifies reports whether a calendar's events remind: its own switch, else the global setting.
 func notifies(prefs map[string]string, calendarID string) bool {
 	switch prefs["notify/"+calendarID] {
@@ -275,7 +281,7 @@ func notifies(prefs map[string]string, calendarID string) bool {
 	case "off":
 		return false
 	}
-	return prefs["reminders"] == "on"
+	return eventRemindersEnabled(prefs)
 }
 
 // CalendarSettings is the calendar settings on the Accounts screen.
@@ -289,7 +295,7 @@ func (c *Core) calendarSettings() (*CalendarSettings, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &CalendarSettings{Reminders: prefs["reminders"] == "on", Calendars: []CalendarChoice{}}
+	out := &CalendarSettings{Reminders: eventRemindersEnabled(prefs), Calendars: []CalendarChoice{}}
 	for _, network := range []string{devicecalendar.NetworkAndroid, devicecalendar.NetworkMac} {
 		var cals []devicecalendar.Calendar
 		if _, err = c.Store.SourceStateJSON(c.ctx, network, "calendars", &cals); err != nil {
@@ -318,7 +324,7 @@ func (c *Core) calendarRemindersOn() (bool, map[string]string, int64) {
 	if err != nil {
 		return false, nil, 0
 	}
-	on := prefs["reminders"] == "on"
+	on := eventRemindersEnabled(prefs)
 	for k, v := range prefs {
 		if v == "on" && len(k) > len("notify/") && k[:len("notify/")] == "notify/" {
 			on = true
