@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"most/core/people"
 	"most/core/sources/kdeconnect"
@@ -12,16 +13,19 @@ import (
 )
 
 type nearbyContactProfile struct {
-	IdentityID  int64  `json:"identity_id"`
-	PersonID    int64  `json:"person_id"`
-	Name        string `json:"name"`
-	DeviceType  string `json:"device_type,omitempty"`
-	Fingerprint string `json:"fingerprint"`
-	MarkedSelf  bool   `json:"marked_self"`
-	ref         people.Ref
+	ConversationID int64  `json:"conversation_id"`
+	Network        string `json:"network"`
+	Trusted        bool   `json:"trusted"`
+	IdentityID     int64  `json:"identity_id"`
+	PersonID       int64  `json:"person_id"`
+	Name           string `json:"name"`
+	DeviceType     string `json:"device_type,omitempty"`
+	Fingerprint    string `json:"fingerprint"`
+	MarkedSelf     bool   `json:"marked_self"`
+	ref            people.Ref
 }
 
-func (c *Core) readNearbyContactProfile(ctx context.Context, conversationID int64, profileID string) (*nearbyContactProfile, error) {
+func (c *Core) readNearbyContactProfile(ctx context.Context, conversationID int64, profileID string, includeUntrusted bool) (*nearbyContactProfile, error) {
 	conv, err := c.reads.GetConversation(ctx, conversationID)
 	if err != nil || conv == nil || conv.Kind != "dm" ||
 		(conv.Network != kdeconnect.Network && conv.Network != localsend.Network) {
@@ -46,17 +50,32 @@ func (c *Core) readNearbyContactProfile(ctx context.Context, conversationID int6
 			continue
 		}
 		ref := people.Ref{Network: identity.Network, NativeID: identity.NativeID}
-		out := nearbyContactProfile{IdentityID: id, ref: ref}
+		out := nearbyContactProfile{ConversationID: conv.ID, Network: conv.Network, IdentityID: id, Name: identity.DisplayName, ref: ref}
 		if conv.Network == kdeconnect.Network {
 			device, err := c.kdeConnectContact(ctx, id, identity.NativeID, profileID)
 			if err != nil {
 				return nil, err
 			}
 			in := kdeconnect.Inbox{AccountID: conv.AccountID}
-			if device == nil || in.ConversationID(device.ID) != conv.NativeID {
+			deviceID, _, _ := strings.Cut(identity.NativeID, "/")
+			if in.ConversationID(deviceID) != conv.NativeID {
 				continue
 			}
-			out.Name, out.DeviceType, out.Fingerprint = device.Name, device.Type, device.Fingerprint
+			out.Trusted = device != nil
+			if device != nil {
+				out.Name, out.DeviceType, out.Fingerprint = device.Name, device.Type, device.Fingerprint
+			} else {
+				keys, err := c.reads.IdentityKeys(ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				for _, key := range keys {
+					if key[0] == kdeconnect.Network {
+						out.Fingerprint = key[1]
+						break
+					}
+				}
+			}
 		} else {
 			in := localsend.Inbox{AccountID: conv.AccountID}
 			if in.ConversationID(identity.NativeID) != conv.NativeID {
@@ -66,10 +85,19 @@ func (c *Core) readNearbyContactProfile(ctx context.Context, conversationID int6
 			if err != nil {
 				return nil, err
 			}
-			if !trusted {
-				continue
+			out.Trusted, out.Fingerprint = trusted, identity.NativeID
+			if out.Name == "" && trusted {
+				out.Name = name
 			}
-			out.Name, out.Fingerprint = name, identity.NativeID
+		}
+		if out.DeviceType == "" {
+			out.DeviceType, err = c.reads.IdentityDeviceType(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !out.Trusted && !includeUntrusted {
+			continue
 		}
 		out.PersonID, _, _, err = c.reads.PersonOfIdentity(ctx, id)
 		if err != nil {
@@ -83,22 +111,81 @@ func (c *Core) readNearbyContactProfile(ctx context.Context, conversationID int6
 	return nil, nil
 }
 
+func (c *Core) nearbyContactProfiles(ctx context.Context, personID int64, profileID string) ([]*nearbyContactProfile, error) {
+	rows, err := c.reads.DB.QueryContext(ctx, `SELECT DISTINCT c.id
+		FROM most_person_identity pi
+		JOIN most_conversation_identity ci ON ci.identity_id = pi.identity_id
+		JOIN most_conversation c ON c.id = ci.conversation_id
+		JOIN most_account a ON a.id = c.account_id
+		WHERE pi.person_id = ? AND c.kind = 'dm' AND a.network IN ('kdeconnect', 'localsend')
+		ORDER BY c.id`, personID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := []*nearbyContactProfile{}
+	for _, id := range ids {
+		device, err := c.readNearbyContactProfile(ctx, id, profileID, true)
+		if err != nil {
+			return nil, err
+		}
+		if device != nil && device.PersonID == personID {
+			out = append(out, device)
+		}
+	}
+	return out, nil
+}
+
 func (c *Core) handleNearbyContactProfile(ctx context.Context, method string, raw json.RawMessage) (any, error) {
 	p, err := parse[struct {
-		ConversationID int64  `json:"conversation_id"`
-		ProfileID      string `json:"profile_id"`
-		IdentityID     int64  `json:"identity_id"`
-		Mine           *bool  `json:"mine"`
+		ConversationID   int64  `json:"conversation_id"`
+		ProfileID        string `json:"profile_id"`
+		IdentityID       int64  `json:"identity_id"`
+		PersonID         int64  `json:"person_id"`
+		IncludeUntrusted bool   `json:"include_untrusted"`
+		Fingerprint      string `json:"fingerprint"`
+		Mine             *bool  `json:"mine"`
 	}](raw)
 	if err != nil {
 		return nil, err
 	}
-	peer, err := c.readNearbyContactProfile(ctx, p.ConversationID, p.ProfileID)
+	if method == "nearby.contact_profiles" {
+		return c.nearbyContactProfiles(ctx, p.PersonID, p.ProfileID)
+	}
+	unmark := method == "nearby.contact_self" && p.Mine != nil && !*p.Mine
+	peer, err := c.readNearbyContactProfile(ctx, p.ConversationID, p.ProfileID,
+		(method == "nearby.contact_profile" && p.IncludeUntrusted) || unmark)
 	if err != nil || method == "nearby.contact_profile" {
 		return peer, err
 	}
-	if peer == nil || peer.IdentityID != p.IdentityID || p.Mine == nil {
+	if peer == nil || peer.IdentityID != p.IdentityID || (!peer.Trusted && !(unmark && peer.MarkedSelf)) {
 		return nil, errors.New("This device is no longer available in this profile")
+	}
+	if method == "nearby.contact_unpair" {
+		if peer.Network != kdeconnect.Network || p.Fingerprint != peer.Fingerprint {
+			return nil, errors.New("The original device is no longer paired")
+		}
+		node, _ := c.kdeconnectNode()
+		if node == nil {
+			return nil, errors.New("Turn on KDE Connect to unpair this device")
+		}
+		deviceID, _, _ := strings.Cut(peer.ref.NativeID, "/")
+		return nil, node.UnpairFingerprint(deviceID, peer.Fingerprint)
+	}
+	if p.Mine == nil {
+		return nil, errors.New("Device ownership is required")
 	}
 	if peer.MarkedSelf == *p.Mine {
 		return peer, nil
@@ -112,5 +199,5 @@ func (c *Core) handleNearbyContactProfile(ctx context.Context, method string, ra
 		return nil, err
 	}
 	c.selfChanged(change)
-	return c.readNearbyContactProfile(ctx, p.ConversationID, p.ProfileID)
+	return c.readNearbyContactProfile(ctx, p.ConversationID, p.ProfileID, unmark)
 }

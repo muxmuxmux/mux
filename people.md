@@ -115,8 +115,8 @@ old address, their own contact card. Until marked, each shows up as another pers
 - **Mark.** A person's profile ⋮ menu has **This is me**, which marks every identity of the person.
   An identity row on the profile has **This address is mine**, which marks that identity only; when
   the person has other identities, the unmarked identities keep their ordinary grouping.
-  **This is me** in a paired KDE Connect or verified LocalSend chat profile marks only that
-  exact device. These marks join the canonical self profile while they are active. Removing
+  The **This device is mine** switch on a paired KDE Connect or verified LocalSend identity
+  marks only that exact device. These marks join the canonical self profile while they are active. Removing
   a mark restores usual grouping, including saved manual links. A nearby device name is used
   for the automatic self profile name only when no other linked identity has a name. Marks
   grant no routes or trust.

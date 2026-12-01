@@ -133,11 +133,15 @@ internal fun ProfileScreen(
     /** Opens the person's photo timeline (google-photos.md "Photos with a person"). */
     onOpenPhotos: (personId: Long, name: String) -> Unit = { _, _ -> },
     onCompare: ((Long) -> Unit)? = null,
+    onDeviceOwnerChanged: (Long) -> Unit = {},
+    onVerifyLocalSend: (Long, String) -> Unit = { _, _ -> },
 ) {
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     var person by remember(personId, profileId) { mutableStateOf<PersonDetail?>(null) }
+    var devices by remember(personId, profileId) { mutableStateOf<List<NearbyDeviceProfile>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember(personId, profileId) { mutableStateOf(false) }
+    var movingDevice by remember(personId, profileId) { mutableStateOf(false) }
     var choosingName by remember(personId, profileId) { mutableStateOf(false) }
     var choosingPhoto by remember(personId, profileId) { mutableStateOf(false) }
     var translating by remember(personId) { mutableStateOf(false) }
@@ -159,8 +163,14 @@ internal fun ProfileScreen(
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
-        val p = try { api.person(personId, profileId) } catch (e: CoreError) { gone = true; return }
+        val p = try { api.person(personId, profileId) } catch (e: CoreError) {
+            if (!movingDevice) gone = true
+            return
+        }
         person = p
+        devices = if (p.identities.any { it.isNearbyDeviceIdentity() }) {
+            try { api.nearbyDevices(personId, profileId) } catch (e: Exception) { e.rethrowCancellation(); devices }
+        } else emptyList()
         discovery = if (p.identities.any { it.network == "androidcalllog" }) {
             try { api.discoveryPreference(personId) } catch (e: Exception) { e.rethrowCancellation(); discovery }
         } else DiscoveryPreference()
@@ -180,7 +190,7 @@ internal fun ProfileScreen(
         load()
         loadFacts()
         api.client.events.collect {
-            if (it.isPeopleEvent() || it.type() == "account.changed" || it.type() == "steam.presence.changed") load()
+            if (it.isNearbyProfileEvent() || it.type() == "account.changed" || it.type() == "steam.presence.changed") load()
             if (it.type() in setOf("graph.changed", "gphotos.changed", "profiles.changed", "directory.changed", "people.changed")) loadFacts()
         }
     }
@@ -257,10 +267,14 @@ internal fun ProfileScreen(
         }
     }
     val rows = remember(p?.identities) { identityRows(p?.identities.orEmpty()) }
+    val deviceIDs = devices.map { it.identityId }.toSet()
+    val otherSelfMarks = p?.selfMarked.orEmpty().filterNot { id ->
+        p?.identities?.any { it.id == id && it.isNearbyDeviceIdentity() } == true
+    }
     val clipboard = LocalClipboardManager.current
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         TopAppBar(
-            title = { Text("Contact") },
+            title = { Text(if (p?.isSelf == true) "My profile" else "Contact") },
             navigationIcon = { BackIconButton(onBack) },
             actions = {
                 if (p != null) {
@@ -271,7 +285,8 @@ internal fun ProfileScreen(
                         identityRows = rows.size, canShare = onShare != null, canCompare = onCompare != null,
                         canTranslate = p.channels.isNotEmpty() && LanguageTools.translation.available,
                         loadsRemoteImages = loadsRemoteImages, discovery = discovery,
-                        selfMarked = p.selfMarked.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
+                        canMarkSelf = p.identities.any { !it.isNearbyDeviceIdentity() },
+                        selfMarked = otherSelfMarks.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
                     ))
                     ProfileMenuButton(menu) { a ->
                         val chatIds = p.channels.filter { it.network !in EmailNetworks }.map { it.id }
@@ -300,9 +315,9 @@ internal fun ProfileScreen(
                                 discovery = api.setDiscoveryPreference(p.id, a == ProfileAction.AlwaysShow)
                             }
                             // This is me (people.md "Marking yourself"): the person's identities become the user's own.
-                            ProfileAction.ThisIsMe -> act { api.markSelf(personId = p.id) }
+                            ProfileAction.ThisIsMe -> act { api.markSelf(identityIds = p.identities.filterNot { it.isNearbyDeviceIdentity() }.map { it.id }) }
                             // This isn't me removes the user's own marks; marks from accounts stay.
-                            ProfileAction.ThisIsntMe -> act { api.unmarkSelf(p.selfMarked) }
+                            ProfileAction.ThisIsntMe -> act { api.unmarkSelf(otherSelfMarks) }
                             ProfileAction.FromAccounts -> {}
                             ProfileAction.Share -> onShare?.invoke(p.id)
                             ProfileAction.Copy -> clipboard.setText(AnnotatedString(profileCopyText(p.displayName, rows)))
@@ -387,7 +402,28 @@ internal fun ProfileScreen(
                         Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                             when (section) {
                                 ProfileSection.Channels -> ProfileCard(section) {
-                                    ChannelsAndIdentities(api, p, profileId, rows, onOpenConversation, onMessageSteam, onMarkMine = { ids ->
+                                    devices.forEach { device ->
+                                        androidx.compose.runtime.key(device.identityId, device.conversationId) {
+                                            NearbyDeviceIdentity(api, device, profileId,
+                                                onVerify = { onVerifyLocalSend(device.conversationId, profileId) },
+                                                onChangeOwner = { mine ->
+                                                    movingDevice = true
+                                                    try {
+                                                        val updated = api.setNearbyDeviceOwner(device, profileId, mine)
+                                                        if (updated.personId != p.id) onDeviceOwnerChanged(updated.personId)
+                                                        else load()
+                                                    } finally {
+                                                        movingDevice = false
+                                                    }
+                                                },
+                                                onChanged = { load() })
+                                        }
+                                    }
+                                    val ordinaryRows = rows.mapNotNull { row ->
+                                        val remaining = row.identities.filterNot { it.id in deviceIDs }
+                                        if (remaining.isEmpty()) null else row.copy(identities = remaining)
+                                    }
+                                    ChannelsAndIdentities(api, p, profileId, ordinaryRows, onOpenConversation, onMessageSteam, onMarkMine = { ids ->
                                         act { api.markSelf(identityIds = ids) }
                                     }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
                                 }
@@ -698,7 +734,9 @@ private fun IdentityRowItem(
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 MenuItem("Copy", MenuGlyphs.Copy, onClick = { menu = false; onCopy(row.handles.joinToString("\n")) })
                 // This address is mine: only this row's identities become the user's own.
-                if (!p.isSelf) MenuItem("This address is mine", Glyphs.Contact, onClick = { menu = false; onMarkMine(row.identities.map { it.id }) })
+                if (!p.isSelf && row.identities.none { it.isNearbyDeviceIdentity() }) {
+                    MenuItem("This address is mine", Glyphs.Contact, onClick = { menu = false; onMarkMine(row.identities.map { it.id }) })
+                }
                 if (onSetDefault != null) MenuItem(if (isDefault) "Clear default" else "Make default", Glyphs.Contact,
                     onClick = { menu = false; onSetDefault() })
                 if (onRemove != null) MenuItem("Unlink", MenuGlyphs.Delete, onClick = { menu = false; onRemove() })

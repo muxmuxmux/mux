@@ -497,8 +497,10 @@ It also offers the actions the hub, person view and merge screens need:
   authenticated alias, and a short-lived comparison token. `localsend.mark_verified` rechecks the
   proof, displayed alias, and one-use token on the user's confirmation. `localsend.revoke_verification`
   removes the exact device's saved mark.
-- `nearby.contact_profile` reads the exact trusted device for a KDE Connect or LocalSend DM
-  in the active profile. `nearby.contact_self` takes the same conversation and profile, the
+- `nearby.contact_profile` can read the visible exact device identity for a KDE Connect or
+  LocalSend DM, including its current trust state. `nearby.contact_profiles` lists those device
+  identities for a person in the active profile. `nearby.contact_unpair` checks the current exact
+  KDE certificate before unpairing. `nearby.contact_self` takes the same conversation and profile, the
   displayed identity ID, and an explicit self mark or removal. It checks trust and identity
   again before changing the self mark.
 - KDE Connect (see [kdeconnect.md](kdeconnect.md)): an incoming pairing request is stored as a

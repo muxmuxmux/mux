@@ -115,6 +115,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val localSend = if (conv?.isLocalSendThread() == true) {
         rememberLocalSendChatState(api, conversationId, localSendProfile, active)
     } else LocalSendChatState()
+    val nearbyPerson by produceState<Long?>(null, api, conv?.takeIf { it.isNearbyDeviceThread() }?.id, profileId, active) {
+        value = null
+        if (!active || conv?.isNearbyDeviceThread() != true) return@produceState
+        suspend fun load() {
+            try { value = api.nearbyDevice(conversationId, localSendProfile)?.personId?.takeIf { it > 0 } }
+            catch (e: Exception) { e.rethrowCancellation() }
+        }
+        load()
+        api.client.events.collect { event -> if (event.isNearbyProfileEvent() || event.type() == "conversation.changed") load() }
+    }
     val profileNow by rememberUpdatedState(profileId)
     val activeNow by rememberUpdatedState(active)
     val unread = opener.mark
@@ -296,7 +306,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         TopAppBar(
             title = {
                 val channel = conv
-                val dmPerson = channel?.takeIf { it.kind == "dm" }?.threadPersonId
+                val dmPerson = channel?.channelProfilePerson(nearbyPerson)
                 val market = channel?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
                 val groupName = group?.takeIf { g -> g.conversations.count { it.kind == "group" } == 1 }
                     ?.customName?.ifBlank { null }
@@ -328,7 +338,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 GroupPicture(chatTitle, group?.avatar ?: channel.avatar, members, api,
                                     size = 34, networks = listOf(channel.network))
                             }
-                            channel.isNearbyDeviceThread() -> Avatar(chatTitle, channel.network, channel.avatar, api, size = 34)
                             dmPerson != null -> ChatStoryAvatar(api, dmPerson, chatTitle, channel.avatar, channel.network, onOpenProfile)
                             else -> Avatar(chatTitle, channel.network, channel.avatar, api, size = 34)
                         }
@@ -340,12 +349,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             Spacer(Modifier.width(8.dp))
                         }
                     }
-                    Column(when {
-                        channel?.isNearbyDeviceThread() == true -> Modifier
-                        dmPerson != null -> Modifier.clickable(onClickLabel = "Open contact profile") { onOpenProfile(dmPerson) }
-                        isGroup -> Modifier.clickable(onClickLabel = "Open group profile") { onOpenGroup(conversationId) }
-                        else -> Modifier
-                    }) {
+                    ChannelProfileTitle(dmPerson, onOpenProfile, if (isGroup) ({ onOpenGroup(conversationId) }) else null) {
                         Text(chatTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val profileNetwork = channel?.takeIf { it.kind == "dm" }?.network
                         val profileRefresh = profileNetwork?.let { networkSpec(it)?.profileAboutRefreshLabel }
@@ -657,7 +661,24 @@ internal fun Conversation.isKdeConnectThread(): Boolean = kind == "dm" && networ
 
 internal fun Conversation.isNearbyDeviceThread(): Boolean = isKdeConnectThread() || isLocalSendThread()
 
-internal fun Conversation.hasThreadProfile(): Boolean = kind == "email_thread" || isGitHubThread() || isNearbyDeviceThread()
+internal fun Conversation.hasThreadProfile(): Boolean = kind == "email_thread" || isGitHubThread()
+
+internal fun Conversation.channelProfilePerson(nearbyPerson: Long?): Long? =
+    if (isNearbyDeviceThread()) nearbyPerson else threadPersonId.takeIf { kind == "dm" }
+
+@Composable
+internal fun ChannelProfileTitle(
+    personId: Long?,
+    onOpenProfile: (Long) -> Unit,
+    onOpenGroup: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Column(when {
+        personId != null -> Modifier.clickable(onClickLabel = "Open contact profile") { onOpenProfile(personId) }
+        onOpenGroup != null -> Modifier.clickable(onClickLabel = "Open group profile", onClick = onOpenGroup)
+        else -> Modifier
+    }) { content() }
+}
 
 internal fun channelUsesChatHeader(c: Conversation): Boolean =
     (c.kind == "dm" || c.kind == "group") && c.threadKind != "marketplace" && c.network != TrackingNetwork

@@ -383,6 +383,27 @@ func (s *Store) identityExtra(ctx context.Context, id int64, field string, dst a
 	return nil
 }
 
+// IdentityDeviceType reports the last type recorded for a nearby identity.
+func (s *Store) IdentityDeviceType(ctx context.Context, id int64) (string, error) {
+	var device struct {
+		Type string `json:"type"`
+	}
+	err := s.identityExtra(ctx, id, "nearby_device", &device)
+	return device.Type, err
+}
+
+// SetIdentityDeviceType records known nearby device metadata.
+func (s *Store) SetIdentityDeviceType(ctx context.Context, id int64, deviceType string) error {
+	if deviceType == "" {
+		return nil
+	}
+	saved, err := s.IdentityDeviceType(ctx, id)
+	if err != nil || deviceType == saved {
+		return err
+	}
+	return s.SetIdentityExtraField(ctx, id, "nearby_device", map[string]string{"type": deviceType})
+}
+
 // IdentityExtraField decodes one field of an identity's extras into dst (left as it is when
 // missing).
 func (s *Store) IdentityExtraField(ctx context.Context, id int64, field string, dst any) error {

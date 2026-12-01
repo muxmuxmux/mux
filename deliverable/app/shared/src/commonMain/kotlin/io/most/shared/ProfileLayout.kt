@@ -135,6 +135,7 @@ data class ProfileMenuState(
     val discovery: DiscoveryPreference = DiscoveryPreference(),
     /** The user's own person's identities the user marked (This isn't me removes those marks). */
     val selfMarked: Int = 0,
+    val canMarkSelf: Boolean = true,
     /** The user's own person holds identities from accounts, which cannot be unmarked. */
     val selfFromAccounts: Boolean = false,
 )
@@ -170,7 +171,7 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
             }
         },
         buildList {
-            if (!s.isSelf) add(ProfileAction.ThisIsMe)
+            if (!s.isSelf && s.canMarkSelf) add(ProfileAction.ThisIsMe)
             if (s.isSelf && s.selfMarked > 0) add(ProfileAction.ThisIsntMe)
             if (s.isSelf && s.selfFromAccounts) add(ProfileAction.FromAccounts)
         },

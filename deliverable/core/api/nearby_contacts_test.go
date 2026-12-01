@@ -213,7 +213,7 @@ func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	inbox := &localsend.Inbox{AccountID: accountID, Store: c.Store}
-	conversation, identity, err := inbox.Conversation(ctx, localsend.Device{Fingerprint: remote, Alias: "Discovery Nickname"})
+	conversation, identity, err := inbox.Conversation(ctx, localsend.Device{Fingerprint: remote, Alias: "Discovery Nickname", Type: "desktop"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +245,13 @@ func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
 	}
 	if find("Discovery Nickname", "") != nil {
 		t.Fatal("unreviewed LocalSend identity is a contact")
+	}
+	var unverified nearbyContactProfile
+	if err := json.Unmarshal(call(t, c, "nearby.contact_profile", map[string]any{
+		"conversation_id": conversation, "include_untrusted": true,
+	}), &unverified); err != nil || unverified.Trusted || unverified.PersonID == 0 ||
+		unverified.DeviceType != "desktop" || unverified.IdentityID != identity {
+		t.Fatalf("missing person profile for unverified LocalSend device: %+v, %v", unverified, err)
 	}
 	if err := trust.SetLocalSendTrust(ctx, local, remote, "Alice Example"); err != nil {
 		t.Fatal(err)
@@ -280,12 +287,38 @@ func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
 			t.Fatalf("unexpected LocalSend self=%v profile: %+v, %v", mine, got, err)
 		}
 	}
+	args["mine"] = true
+	call(t, c, "nearby.contact_self", args)
+	list := func(scope string) []*nearbyContactProfile {
+		t.Helper()
+		var rows []*nearbyContactProfile
+		if err := json.Unmarshal(call(t, c, "nearby.contact_profiles", map[string]any{
+			"person_id": canonical, "profile_id": scope,
+		}), &rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	if got := list(store.EverythingProfile); len(got) != 1 || got[0].IdentityID != identity || !got[0].MarkedSelf || !got[0].Trusted {
+		t.Fatalf("device missing from canonical profile: %+v", got)
+	}
+	if got := list(outside.ID); len(got) != 0 {
+		t.Fatalf("device leaked into a different profile: %+v", got)
+	}
+
 	if err := trust.SetLocalSendTrust(ctx, local, remote, ""); err != nil {
 		t.Fatal(err)
 	}
 	if find("Alice Example", "") != nil {
 		t.Fatal("revoked LocalSend identity remains a contact")
 	}
+	args["mine"] = false
+	var detached nearbyContactProfile
+	if err := json.Unmarshal(call(t, c, "nearby.contact_self", args), &detached); err != nil ||
+		detached.Trusted || detached.MarkedSelf || detached.PersonID == canonical || detached.IdentityID != identity {
+		t.Fatalf("could not clear ownership of a revoked device: %+v, %v", detached, err)
+	}
+
 	args["mine"] = true
 	if msg := callErr(c, "nearby.contact_self", args); msg == "" {
 		t.Fatal("revoked LocalSend device was markable")

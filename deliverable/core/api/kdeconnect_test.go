@@ -304,7 +304,12 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	})
 
 	// Unpairing tells the laptop and forgets the certificate; the conversation stays.
-	call(t, c, "kdeconnect.unpair", map[string]any{"device_id": id.DeviceID})
+	unpair := map[string]any{"conversation_id": convID, "identity_id": deviceProfile.IdentityID, "fingerprint": "stale"}
+	if msg := callErr(c, "nearby.contact_unpair", unpair); msg == "" {
+		t.Fatal("stale device fingerprint was allowed to unpair")
+	}
+	unpair["fingerprint"] = deviceProfile.Fingerprint
+	call(t, c, "nearby.contact_unpair", unpair)
 	waitUntil(t, func() bool { d, _ := lap.Device(st.DeviceID); return !d.Paired })
 	c.kdeconnect.mu.Lock()
 	left := len(c.kdeconnect.cfg.Trusted)
