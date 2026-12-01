@@ -187,7 +187,7 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		if err != nil {
 			return nil, true, err
 		}
-		value := ""
+		value := "off"
 		if p.On {
 			value = "on"
 		}
