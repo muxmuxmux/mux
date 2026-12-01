@@ -59,7 +59,7 @@ fun personCards(clusters: List<ClusterView>): List<SuggestionCard<PersonSummary>
 
 /** How many suggestion cards are open, for the Settings and overflow badges. */
 suspend fun Api.suggestionCardCount(profileId: String): Int =
-    suggestionClusters().size + groupCards(groupSuggestions(profileId)).size
+    suggestionClusters(profileId).size + groupCards(groupSuggestions(profileId)).size
 
 /**
  * The open person clusters and group suggestions, kept current from the core's events, with the
@@ -118,7 +118,7 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
         val force = recalculating
         try {
             if (force) api.recalculateSuggestions(profileId)
-            loaded(api.suggestionClusters(), api.groupSuggestions(profileId))
+            loaded(api.suggestionClusters(profileId), api.groupSuggestions(profileId))
         } catch (e: Exception) {
             e.rethrowCancellation()
             if (force) recalculationError = e.message ?: "Couldn’t recalculate suggestions."
@@ -138,7 +138,7 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
         mergingPersonCards += card.key
         act {
             try {
-                api.mergeCluster(sel.chosen, sel.rest)
+                api.mergeCluster(sel.chosen, sel.rest, profileId)
                 personLeftovers.removeAll { it.key == card.key }
                 leftoverAfterMerge(card, sel.chosen, { it.id }, "p:")?.let { personLeftovers.add(it) }
             } finally {

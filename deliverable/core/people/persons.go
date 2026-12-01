@@ -258,7 +258,7 @@ func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, fo
 		return e.browseFiltered(ctx, limit, forMerge, include)
 	}
 	nameQuery := newFoldedNameQuery(q)
-	ids, err := e.searchCandidates(ctx, query, nameQuery, limit)
+	ids, err := e.searchCandidates(ctx, query, nameQuery, limit, forMerge || hasNearbyProfile(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +270,10 @@ func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, fo
 			return nil, err
 		}
 		for _, p := range all {
-			p = searchSummary(p, forMerge)
+			p, err = e.searchSummary(ctx, p, forMerge)
+			if err != nil {
+				return nil, err
+			}
 			if p == nil {
 				continue
 			}
@@ -295,14 +298,21 @@ func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, fo
 	return out, nil
 }
 
-func searchSummary(p *PersonSummary, forMerge bool) *PersonSummary {
+func (e *Engine) searchSummary(ctx context.Context, p *PersonSummary, forMerge bool) (*PersonSummary, error) {
+	if forMerge || hasNearbyProfile(ctx) {
+		var err error
+		p, err = e.NearbyContact(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if p != nil && forMerge {
 		p = mergeSearchSummary(p)
 	}
 	if p == nil || len(p.Identities) == 0 {
-		return nil
+		return nil, nil
 	}
-	return p
+	return p, nil
 }
 
 func eligibleSearchRows(rows []*PersonSummary, limit int, include func(*PersonSummary) (bool, error)) ([]*PersonSummary, error) {
@@ -351,7 +361,11 @@ func (e *Engine) browseFiltered(ctx context.Context, limit int, forMerge bool, i
 		}
 		candidates := make([]*PersonSummary, 0, len(chunk))
 		for _, id := range chunk {
-			if person := searchSummary(people[id], forMerge); person != nil {
+			person, err := e.searchSummary(ctx, people[id], forMerge)
+			if err != nil {
+				return nil, err
+			}
+			if person != nil {
 				candidates = append(candidates, person)
 			}
 		}
@@ -398,7 +412,7 @@ func mergeSearchIdentity(identity *IdentityInfo) bool {
 
 // searchCandidates reads from the full-text indexes and literal keys. Typo candidates come from a
 // name-only scan, so keys, provenance and identities are only hydrated for matching persons.
-func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery foldedNameQuery, limit int) ([]int64, error) {
+func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery foldedNameQuery, limit int, nearbyContacts bool) ([]int64, error) {
 	db := e.s.DB
 	var ids []int64
 	seen := map[int64]bool{}
@@ -501,6 +515,14 @@ func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery f
 			}
 		}
 		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if nearbyContacts {
+		// Reviewed aliases can differ from the latest discovery name in the search index.
+		if err := collect(`SELECT DISTINCT pi.person_id FROM most_person_identity pi
+			JOIN most_identity i ON i.id = pi.identity_id
+			WHERE i.network IN ('localsend', 'kdeconnect')`); err != nil {
 			return nil, err
 		}
 	}
@@ -712,7 +734,10 @@ type SuggestionView struct {
 
 // SuggestionViews returns the open suggestions with their persons.
 func (e *Engine) SuggestionViews(ctx context.Context, excluded ...map[int64]bool) ([]*SuggestionView, error) {
-	sugg := e.Suggestions(excluded...)
+	sugg, err := e.viewSuggestions(ctx, excluded...)
+	if err != nil {
+		return nil, err
+	}
 	if len(sugg) == 0 {
 		return []*SuggestionView{}, nil
 	}
@@ -730,7 +755,14 @@ func (e *Engine) SuggestionViews(ctx context.Context, excluded ...map[int64]bool
 	}
 	out := make([]*SuggestionView, 0, len(sugg))
 	for _, s := range sugg {
-		a, b := ps[s.PersonIDs[0]], ps[s.PersonIDs[1]]
+		a, err := e.NearbyContact(ctx, ps[s.PersonIDs[0]])
+		if err != nil {
+			return nil, err
+		}
+		b, err := e.NearbyContact(ctx, ps[s.PersonIDs[1]])
+		if err != nil {
+			return nil, err
+		}
 		if a == nil || b == nil {
 			continue
 		}

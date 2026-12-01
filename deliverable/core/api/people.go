@@ -26,6 +26,7 @@ func (c *Core) startPeople() {
 		c.people.AvatarAvailable = c.blobs.HasLocalAvatar
 	}
 	c.peopleReads = people.NewEngine(c.reads)
+	c.people.NearbyAlias, c.peopleReads.NearbyAlias = c.nearbyContactAlias, c.nearbyContactAlias
 	c.peopleDirty = make(chan struct{}, 1)
 	c.discoveryDirty = make(chan struct{}, 1)
 	c.people.DiscoveryExcluded = c.discoveryHidden
@@ -347,6 +348,7 @@ func (c *Core) photoChoice(p photoParams) (*store.PhotoChoice, error) {
 }
 
 type mergeParams struct {
+	ProfileID    string  `json:"profile_id"`
 	SuggestionID string  `json:"suggestion_id"`
 	PersonID     int64   `json:"person_id"`
 	PersonIDs    []int64 `json:"person_ids"`
@@ -793,6 +795,9 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 				return len(phones) != 0, err
 			}
 		}
+		if p.Contacts || p.ForMerge || p.NewChat {
+			ctx = nearbyProfile(ctx, p.ProfileID)
+		}
 		res, err := c.people.SearchFiltered(ctx, p.Query, p.Limit, p.ForMerge, eligible)
 		if res == nil && err == nil {
 			res = []*people.PersonSummary{}
@@ -837,7 +842,13 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		return settings, ok, err
 
 	case "people.suggestions":
-		res, err := c.people.SuggestionViews(ctx, c.discoveryHidden(ctx))
+		p, err := parse[struct {
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.people.SuggestionViews(nearbyProfile(ctx, p.ProfileID), c.discoveryHidden(ctx))
 		return res, ok, err
 
 	case "people.dismissed_suggestions":
@@ -852,7 +863,13 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		return res, ok, err
 
 	case "people.clusters":
-		res, err := c.people.ClusterViews(ctx, c.discoveryHidden(ctx))
+		p, err := parse[struct {
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.people.ClusterViews(nearbyProfile(ctx, p.ProfileID), c.discoveryHidden(ctx))
 		return res, ok, err
 
 	case "people.merge_dismissed_groups":
@@ -869,6 +886,10 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	case "people.cluster_merge":
 		p, err := parse[mergeParams](params)
 		if err != nil {
+			return nil, ok, err
+		}
+		ctx = nearbyProfile(ctx, p.ProfileID)
+		if err := c.people.CheckNearbyCluster(ctx, p.PersonIDs, c.discoveryHidden(ctx)); err != nil {
 			return nil, ok, err
 		}
 		person, change, err := c.people.MergeCluster(ctx, p.PersonIDs, p.RestIDs)
@@ -898,7 +919,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		var person int64
 		var change *people.Change
 		if method == "people.accept" {
-			person, change, err = c.people.Accept(ctx, p.SuggestionID, p.PersonIDs, p.IdentityIDs)
+			person, change, err = c.people.Accept(nearbyProfile(ctx, p.ProfileID), p.SuggestionID, p.PersonIDs, p.IdentityIDs)
 		} else {
 			person, change, err = c.people.Merge(ctx, p.PersonIDs, p.IdentityIDs)
 		}

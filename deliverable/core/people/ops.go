@@ -298,9 +298,35 @@ func (e *Engine) Dismiss(ctx context.Context, suggestionID string) (*Change, err
 func (e *Engine) Accept(ctx context.Context, suggestionID string, personIDs, identityIDs []int64) (int64, *Change, error) {
 	e.mu.Lock()
 	s := e.findSuggestion(suggestionID)
+	if hasNearbyProfile(ctx) {
+		var excluded map[int64]bool
+		if e.DiscoveryExcluded != nil {
+			excluded = e.DiscoveryExcluded(ctx)
+		}
+		proposals, err := e.viewSuggestions(ctx, excluded)
+		if err != nil {
+			e.mu.Unlock()
+			return 0, nil, err
+		}
+		s = nil
+		for _, proposal := range proposals {
+			if proposal.ID == suggestionID {
+				s = proposal
+				break
+			}
+		}
+	}
 	if s == nil {
 		e.mu.Unlock()
 		return 0, nil, errors.New("no such suggestion")
+	}
+	if err := e.CheckNearbyMerge(ctx, s.PersonIDs[:], nil); err != nil {
+		e.mu.Unlock()
+		return 0, nil, err
+	}
+	if err := e.CheckNearbyMerge(ctx, personIDs, identityIDs); err != nil {
+		e.mu.Unlock()
+		return 0, nil, err
 	}
 	edited := len(personIDs) > 0 || len(identityIDs) > 0
 	if !edited {

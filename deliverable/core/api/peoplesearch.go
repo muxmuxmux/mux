@@ -218,7 +218,11 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	if hub {
 		want = max(want, 200) // candidates for the ranked list's handle matches
 	}
-	persons, err := c.peopleReads.Search(ctx, q, want)
+	peopleCtx := ctx
+	if p.Scope == "merge" || p.Scope == "directory" || p.Scope == "new_conversation" || hub {
+		peopleCtx = nearbyProfile(ctx, p.ProfileID)
+	}
+	persons, err := c.peopleReads.SearchFiltered(peopleCtx, q, want, p.Scope == "merge", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -410,6 +414,7 @@ func SourceText(s *store.IdentitySource, network string) string {
 
 // directoryQuery filters the People directory (views.md "People directory").
 type directoryQuery struct {
+	ProfileID  string   `json:"profile_id"`
 	Query      string   `json:"query"`
 	Networks   []string `json:"networks"`
 	AccountIDs []string `json:"account_ids"`
@@ -443,13 +448,14 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 	if q.Limit <= 0 || q.Limit > 500 {
 		q.Limit = 100
 	}
+	ctx := nearbyProfile(c.ctx, q.ProfileID)
 	where := []string{`p.is_self = 0`, `EXISTS (SELECT 1 FROM most_person_identity x WHERE x.person_id = p.id)`}
 	var args []any
 	if !q.Everyone {
 		where = append(where, `p.tier <> 'directory'`)
 	}
 	if strings.TrimSpace(q.Query) != "" {
-		found, err := c.people.Search(c.ctx, q.Query, 2000)
+		found, err := c.peopleReads.Search(ctx, q.Query, 2000)
 		if err != nil {
 			return nil, err
 		}
@@ -494,51 +500,108 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 			where = append(where, `(`+strings.Join(ors, " OR ")+`)`)
 		}
 	}
-	args = append(args, q.Limit, q.Offset)
-	rows, err := c.Store.DB.QueryContext(c.ctx, `
-		SELECT p.id FROM most_person p WHERE `+strings.Join(where, " AND ")+`
+	query := `SELECT p.id FROM most_person p WHERE ` + strings.Join(where, " AND ") + `
 		ORDER BY CASE p.tier WHEN 'engaged' THEN 0 WHEN 'card' THEN 1 ELSE 2 END,
 			COALESCE((SELECT MAX(c.last_activity_ts) FROM most_conversation c WHERE c.thread_person_id = p.id), 0) DESC,
-			p.display_name COLLATE NOCASE, p.id
-		LIMIT ? OFFSET ?`, args...)
-	if err != nil {
-		return nil, err
-	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
+			p.display_name COLLATE NOCASE, p.id LIMIT ? OFFSET ?`
+	ordered := make([]*people.PersonSummary, 0, q.Limit)
+	skip := max(q.Offset, 0)
+	batch := max(128, q.Limit)
+	for cursor := 0; len(ordered) < q.Limit; cursor += batch {
+		ids, err := c.contactPageIDs(query, args, cursor, batch)
+		if err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if len(ids) == 0 {
-		return []*DirectoryRow{}, nil
-	}
-	sums, err := c.people.Summaries(c.ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	ordered := make([]*people.PersonSummary, 0, len(ids))
-	for _, id := range ids {
-		if s := sums[id]; s != nil {
-			ordered = append(ordered, s)
+		if len(ids) == 0 {
+			break
 		}
+		sums, err := c.peopleReads.Summaries(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			projected, err := c.peopleReads.NearbyContact(ctx, sums[id])
+			if err != nil {
+				return nil, err
+			}
+			if projected == nil || (projected != sums[id] && !contactInDirectory(projected, q)) {
+				continue
+			}
+			if skip > 0 {
+				skip--
+				continue
+			}
+			ordered = append(ordered, projected)
+			if len(ordered) == q.Limit {
+				break
+			}
+		}
+		if len(ids) < batch {
+			break
+		}
+	}
+	if len(ordered) == 0 {
+		return []*DirectoryRow{}, nil
 	}
 	prs, err := c.peopleRows(ordered)
 	if err != nil {
 		return nil, err
 	}
 	open := map[int64]int{}
-	for _, s := range c.people.Suggestions(c.discoveryHidden(c.ctx)) {
-		open[s.PersonIDs[0]]++
-		open[s.PersonIDs[1]]++
+	suggestions, err := c.people.SuggestionViews(ctx, c.discoveryHidden(ctx))
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range suggestions {
+		open[s.Persons[0].ID]++
+		open[s.Persons[1].ID]++
 	}
 	out := make([]*DirectoryRow, len(prs))
 	for i, r := range prs {
 		out[i] = &DirectoryRow{PeopleRow: r, Suggestions: open[r.ID]}
 	}
 	return out, nil
+}
+
+// For a mixed person, removed nearby identities cannot satisfy a directory filter.
+func contactInDirectory(p *people.PersonSummary, q directoryQuery) bool {
+	if !contactInRail(p, store.HubFilter{Networks: q.Networks, AccountIDs: q.AccountIDs}) {
+		return false
+	}
+	if len(q.Origins) == 0 {
+		return true
+	}
+	for _, identity := range p.Identities {
+		if people.IsContactNetwork(identity.Network) && containsStr(q.Origins, "card") {
+			return true
+		}
+		for _, source := range identity.Sources {
+			switch source.Origin {
+			case store.OriginChat, store.OriginEmail:
+				if containsStr(q.Origins, source.Origin) {
+					return true
+				}
+			case store.OriginLookup, store.OriginSearch:
+				if containsStr(q.Origins, "search") {
+					return true
+				}
+			case store.OriginDirectory:
+				switch source.Relation {
+				case "friend", "connection", "contact":
+					if containsStr(q.Origins, "connections") {
+						return true
+					}
+				case "member":
+					if containsStr(q.Origins, "workspace") {
+						return true
+					}
+				case "address_book":
+					if containsStr(q.Origins, "address_book") {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }

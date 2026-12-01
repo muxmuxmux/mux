@@ -58,41 +58,45 @@ func (c *Core) railContacts(rail store.HubFilter, profileID string, offset, limi
 	if err != nil {
 		return nil, 0, err
 	}
-	dbRows, err := c.reads.DB.QueryContext(c.ctx, `SELECT p.id FROM most_person p WHERE `+where+
-		` ORDER BY p.display_name COLLATE NOCASE, p.id LIMIT ? OFFSET ?`, append(args, limit+1, offset)...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer dbRows.Close()
-	var ids []int64
-	for dbRows.Next() {
-		var id int64
-		if err := dbRows.Scan(&id); err != nil {
+	query := `SELECT p.id FROM most_person p WHERE ` + where +
+		` ORDER BY p.display_name COLLATE NOCASE, p.id LIMIT ? OFFSET ?`
+	ctx := nearbyProfile(c.ctx, profileID)
+	ordered := make([]*people.PersonSummary, 0, limit)
+	next := 0
+	cursor := offset
+	for {
+		ids, err := c.contactPageIDs(query, args, cursor, limit+1)
+		if err != nil {
 			return nil, 0, err
 		}
-		ids = append(ids, id)
-	}
-	if err := dbRows.Err(); err != nil {
-		return nil, 0, err
-	}
-	results := make([]*RankedResult, 0, min(limit, len(ids)))
-	if len(ids) == 0 {
-		return results, 0, nil
-	}
-	next := 0
-	if len(ids) > limit {
-		ids = ids[:limit]
-		next = offset + limit
-	}
-	sums, err := c.peopleReads.Summaries(c.ctx, ids)
-	if err != nil {
-		return nil, 0, err
-	}
-	ordered := make([]*people.PersonSummary, 0, len(ids))
-	for _, id := range ids {
-		if p := sums[id]; p != nil {
-			ordered = append(ordered, p)
+		if len(ids) == 0 {
+			break
 		}
+		summaries, err := c.peopleReads.Summaries(ctx, ids)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, id := range ids {
+			person, err := c.peopleReads.NearbyContact(ctx, summaries[id])
+			if err != nil {
+				return nil, 0, err
+			}
+			if person != nil && (person == summaries[id] || contactInRail(person, rail)) {
+				if len(ordered) == limit {
+					next = cursor
+					break
+				}
+				ordered = append(ordered, person)
+			}
+			cursor++
+		}
+		if next != 0 || len(ids) <= limit {
+			break
+		}
+	}
+	results := make([]*RankedResult, 0, len(ordered))
+	if len(ordered) == 0 {
+		return results, 0, nil
 	}
 	peopleRows, err := c.peopleRows(ordered)
 	if err != nil {
@@ -112,6 +116,43 @@ func (c *Core) railContacts(rail store.HubFilter, profileID string, offset, limi
 		results = append(results, &RankedResult{Kind: "person", Person: person, PersonThread: personThreads[person.ID]})
 	}
 	return results, next, nil
+}
+
+// contactInRail checks whether the projected person still has the identity selected by the rail.
+func contactInRail(person *people.PersonSummary, rail store.HubFilter) bool {
+	for _, identity := range person.Identities {
+		if len(rail.Networks) > 0 && !containsStr(rail.Networks, identity.Network) {
+			continue
+		}
+		if len(rail.AccountIDs) == 0 {
+			return true
+		}
+		for _, source := range identity.Sources {
+			for _, account := range rail.AccountIDs {
+				if source.AccountID == account || source.AccountID == store.FileImportAccountID(account) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (c *Core) contactPageIDs(query string, args []any, offset, limit int) ([]int64, error) {
+	rows, err := c.reads.DB.QueryContext(c.ctx, query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // railScope is what the rail's channel lets search see: its threads, their conversations, the

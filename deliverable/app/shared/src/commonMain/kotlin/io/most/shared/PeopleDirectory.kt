@@ -99,8 +99,10 @@ suspend fun Api.peopleDirectory(
     everyone: Boolean = false,
     offset: Int = 0,
     limit: Int = 100,
+    profileId: String = EverythingProfileId,
 ): List<PeopleRow> = client.request("people.directory", buildJsonObject {
     put("query", query); put("everyone", everyone); put("offset", offset); put("limit", limit)
+    put("profile_id", profileId)
     put("networks", JsonArray(networks.map { JsonPrimitive(it) }))
     put("origins", JsonArray(origins.map { JsonPrimitive(it) }))
 })
@@ -137,16 +139,17 @@ fun PeopleDirectoryScreen(
     val selected = remember(api) { mutableStateListOf<PeopleRow>() }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val (_, live) = rememberPeopleSearch(api, query, "directory")
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val (_, live) = rememberPeopleSearch(api, query, "directory", profileId)
 
     LaunchedEffect(Unit) {
         try { api.triggerDirectory("directory") } catch (e: Exception) { e.rethrowCancellation() }
         api.client.events.collect { evt -> if (evt.isPeopleEvent() || evt.type() == "directory.changed") reloadKey++ }
     }
-    LaunchedEffect(query, everyone, networks.toList(), origins.toList(), reloadKey) {
+    LaunchedEffect(query, everyone, networks.toList(), origins.toList(), reloadKey, profileId) {
         if (query.isNotBlank()) delay(250)
         try {
-            rows = api.peopleDirectory(query, networks.toList(), origins.toList(), everyone || query.isNotBlank(), 0, 100)
+            rows = api.peopleDirectory(query, networks.toList(), origins.toList(), everyone || query.isNotBlank(), 0, 100, profileId)
             endReached = rows.size < 100
             statuses = api.directoryStatus()
             error = null
@@ -159,7 +162,7 @@ fun PeopleDirectoryScreen(
     LaunchedEffect(nearEnd) {
         if (!endReached && rows.isNotEmpty() && nearEnd >= directoryRows.size - 10) {
             try {
-                val more = api.peopleDirectory(query, networks.toList(), origins.toList(), everyone || query.isNotBlank(), rows.size, 100)
+                val more = api.peopleDirectory(query, networks.toList(), origins.toList(), everyone || query.isNotBlank(), rows.size, 100, profileId)
                 endReached = more.size < 100
                 rows = rows + more.filter { m -> rows.none { it.id == m.id } }
             } catch (e: Exception) { e.rethrowCancellation() }
