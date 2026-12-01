@@ -162,7 +162,10 @@ func (c *BonjourClient) start(link *Link) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &runtime{cancel: cancel, ln: ln, self: self.Instance, streams: map[string]*stream{}, done: make(chan struct{})}
 	names := map[string]string{}
+	var namesMu sync.Mutex
 	r.node = newMDNSNode(conn, self, c.log, func() {
+		namesMu.Lock()
+		defer namesMu.Unlock()
 		names = c.refreshPeerNames(ctx, r.node.Peers(), names)
 	})
 	c.run = r
@@ -329,7 +332,7 @@ func (c *BonjourClient) queue(evt bridgev2.RemoteEvent) {
 	}
 }
 
-// refreshPeerNames updates materialized profiles and chats for exact discovered instances.
+// refreshPeerNames updates exact discovered ghosts. The bridge propagates the name to their DMs.
 func (c *BonjourClient) refreshPeerNames(ctx context.Context, peers []*Peer, previous map[string]string) map[string]string {
 	names := make(map[string]string, len(peers))
 	changed := len(peers) != len(previous)
@@ -343,13 +346,6 @@ func (c *BonjourClient) refreshPeerNames(ctx context.Context, peers []*Peer, pre
 		ghost, err := c.bc.br.GetExistingGhostByID(ctx, GhostID(peer.Instance))
 		if err == nil && ghost != nil {
 			ghost.UpdateInfo(ctx, &bridgev2.UserInfo{Name: &name})
-		}
-		portal, err := c.bc.br.GetExistingPortalByKey(ctx, c.portalKey(peer.Instance))
-		if err == nil && portal != nil && portal.MXID != "" {
-			c.queue(&simplevent.ChatInfoChange{
-				EventMeta:      simplevent.EventMeta{Type: bridgev2.RemoteEventChatInfoChange, PortalKey: c.portalKey(peer.Instance), Sender: c.sender(peer.Instance), Timestamp: time.Now()},
-				ChatInfoChange: &bridgev2.ChatInfoChange{ChatInfo: &bridgev2.ChatInfo{Name: &name}},
-			})
 		}
 	}
 	if changed && c.bc.PeersChanged != nil {
