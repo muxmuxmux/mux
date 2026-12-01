@@ -180,6 +180,9 @@ calls, messages, contacts, account readiness or linked identities change.
   book's own business. Display names that are only a phone number are never compared.
 - Pairs that share an exact key, or a unique full name with a card, are linked automatically and
   never appear as suggestions.
+- A LocalSend device's reviewed alias can contribute to merge suggestions only after the user
+  compares the exact peer certificate and chooses **Mark verified**. Its alias is never used for
+  automatic linking. Unverified LocalSend devices remain available for manual linking.
 - Every suggestion says why, in plain words: "Similar names", or "Name in your contacts" when the
   matching name is a contact card's.
 - **GitHub profiles.** A GitHub identity's profile adds a suggestion, never an automatic link:

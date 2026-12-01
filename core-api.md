@@ -485,7 +485,14 @@ It also offers the actions the hub, person view and merge screens need:
   nearby and a refresh that announces again (with the HTTP fallback), answering an incoming offer
   (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
   PIN a receiver asked for, and cancelling a send. Events carry the state, each incoming offer and
-  its end, and each send's progress (waiting, PIN required, sending, sent, failed)
+  its end, and each send's progress (queued, waiting, receiver busy, PIN required, sending, sent,
+  failed, cancelled). `localsend.verification_status` checks the exact device's support and
+  `localsend.request_verification` sends on the user's tap. Both take the conversation and active
+  profile. A delivered request appears in the LocalSend conversation as a comparison card.
+  `localsend.compare_verification` takes that card's item ID to return the alias proved by the
+  exact peer and a short-lived comparison token. `localsend.mark_verified` rechecks the proof,
+  displayed alias, and one-use token on the user's confirmation. `localsend.revoke_verification`
+  removes the exact device's saved mark.
 - KDE Connect (see [kdeconnect.md](kdeconnect.md)): an incoming pairing request is stored as a
   local conversation item. `kdeconnect.pair.respond` accepts a conversation and item ID, the
   exact request ID, profile and an explicit answer. It verifies that the original request is

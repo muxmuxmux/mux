@@ -31,12 +31,14 @@ type Device struct {
 	LastSeen    time.Time `json:"-"`
 }
 
-func (d Device) baseURL() string {
+func (d Device) baseURL() string { return d.origin() + apiPrefix }
+
+func (d Device) origin() string {
 	scheme := "https"
 	if d.Protocol == "http" {
 		scheme = "http"
 	}
-	return scheme + "://" + net.JoinHostPort(d.IP, strconv.Itoa(d.Port)) + apiPrefix
+	return scheme + "://" + net.JoinHostPort(d.IP, strconv.Itoa(d.Port))
 }
 
 // Events is what the peer reports. The methods run on the peer's goroutines and must not block for
@@ -85,7 +87,11 @@ type Options struct {
 	// TempFile creates the file an upload is written to.
 	TempFile func() (*os.File, error)
 	Events   Events
-	Log      zerolog.Logger
+	// VerificationRequest records a certified Mux request. Nil disables the extension.
+	VerificationRequest func(context.Context, VerificationRequest) error
+	// RequireCertificate protects a fingerprint the user explicitly verified.
+	RequireCertificate func(context.Context, string) (bool, error)
+	Log                zerolog.Logger
 	// OfferTimeout declines an unanswered offer; 0 is 2 minutes.
 	OfferTimeout time.Duration
 	// DeviceTTL is how long a device stays nearby after it was last heard; 0 is 5 minutes.

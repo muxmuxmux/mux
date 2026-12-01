@@ -66,8 +66,14 @@ until the user turns it on in Accounts.
 - **PIN:** when the receiving device requires a PIN, `mux` asks for it (**Enter the PIN shown on
   <alias>**) and sends again with it. A wrong PIN asks again; after the receiver's limit of wrong
   tries the send fails.
-- While a send waits or runs, the thread's header shows it with **Cancel**, which tells the receiver.
-- One send runs at a time.
+- The thread's header shows the transfer count. Tap it to see each queued or active send and
+  **Cancel** it. Cancelling a queued send removes it before any offer is made. Cancelling an
+  active transfer tells the receiver when an offer or upload is in progress.
+- Sends queue in submission order and run one at a time. If the receiver explicitly rejects the
+  offer as busy, the send stays pending and tries the same device again once per second for up to
+  30 seconds. It fails as busy if the wait runs out. An upload error or an offer whose outcome is
+  unknown is never retried automatically. Restarting the app marks any interrupted sends as
+  failed. Check the chat before sending them again.
 
 ## Identity
 
@@ -78,6 +84,32 @@ until the user turns it on in Accounts.
   and the threads; removing the account deletes the threads and keeps the identity.
 - The alias is the user's choice, 1 to 64 characters. It is sent in clear text in every
   announcement.
+
+### Verification requests
+
+- Open a LocalSend conversation's profile to **Request verification** from its exact device.
+  The action is available when the nearby peer confirms support for Mux verification. Standard
+  LocalSend still exchanges files and text.
+- On an explicit request, the receiving Mux shows a **LocalSend verification request** card in
+  the conversation for the requesting certificate fingerprint. After delivery, the requester
+  sees the corresponding sent card in that conversation.
+- Until the request expires, **Compare fingerprints** shows the full fingerprints of both
+  devices. Confirm the values with the other person in person or over a channel you already
+  trust. After comparison, **Mark verified** explicitly saves the exact device certificate
+  fingerprint and the displayed alias from the authenticated peer. The peer must still prove the
+  same certificate over HTTPS. Use **Remove verification** in its chat to undo the mark.
+- Verification belongs to the current LocalSend account and the exact peer certificate. The
+  reviewed alias can be used as a contact candidate and in reviewable merge suggestions even
+  when that device is offline. Unverified aliases are excluded from automatic matching and
+  suggestions. Verification never links people or accepts files by itself. An offer claiming a
+  verified fingerprint must present the matching client certificate; standard transfers from
+  other stock LocalSend peers retain their usual acceptance flow.
+- The extension uses its own HTTPS endpoint. Mux confirms support against the exact pinned
+  receiver certificate and requires the requester to present a client certificate. The request
+  binds both fingerprints, a random nonce and a five-minute expiry to a signature from the
+  requester's existing LocalSend key. The receiver rejects expired or wrong-target requests,
+  bounds how many it accepts, and keeps replay protection through restarts and chat deletion until
+  the request expires. A card stores local display details only. Private keys stay in the secret store.
 
 ## Protocol
 
@@ -150,7 +182,10 @@ The setup step and the account's settings state these before LocalSend is turned
   claim that does not match the client certificate, and a server whose certificate does not match
   the fingerprint the sender expects.
 - A core test sends from a peer to the core and back: the prompt event, Accept, the file in the
-  device's thread with its blob, and a file sent from the composer to the peer.
+  device's thread with its blob, and a file sent from the composer to the peer. A busy receiver
+  test queues text behind an active session, including cancellation without sending.
+- Verification tests cover the capability check, certificate and signature binding, exact chat
+  and profile scope, expiration, and replay after deleting a card.
 - Shared UI tests check LocalSend's branding, the state and offer events, the prompt's text and the
   share-sheet confirmation.
 - Interoperability with the official LocalSend app is checked by hand on a real network, as below.

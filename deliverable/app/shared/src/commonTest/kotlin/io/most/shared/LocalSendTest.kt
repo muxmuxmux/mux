@@ -57,6 +57,12 @@ class LocalSendTest {
         assertTrue(t.active)
         assertEquals("Sending to Bob: 1 of 3", transferLine(t))
         assertEquals("Bob asks for a PIN", transferLine(t.copy(state = "pin_required")))
+        val queued = t.copy(state = "queued")
+        assertTrue(queued.active)
+        assertEquals("Queued for Bob", transferLine(queued))
+        val busy = t.copy(state = "receiver_busy")
+        assertTrue(busy.active)
+        assertEquals("Bob is busy. Will try again…", transferLine(busy))
         assertNull(transferLine(t.copy(state = "sent")))
         assertFalse(t.copy(state = "failed").active)
     }

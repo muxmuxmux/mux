@@ -40,7 +40,9 @@ const (
 	localsendModeOpen    = "open"
 	localsendModeAlways  = "always"
 	// localsendPINWait is how long a send waits for the PIN the receiver asked for.
-	localsendPINWait = 5 * time.Minute
+	localsendPINWait   = 5 * time.Minute
+	localsendBusyWait  = 30 * time.Second
+	localsendBusyDelay = time.Second
 )
 
 type localsendConfig struct {
@@ -50,14 +52,17 @@ type localsendConfig struct {
 }
 
 type localsendRuntime struct {
-	mu      sync.Mutex
-	cfg     localsendConfig
-	loaded  bool
-	visible bool
-	id      *localsend.Identity
-	peer    *localsend.Peer
-	inbox   *localsend.Inbox
-	sends   map[string]*localsendSend
+	mu             sync.Mutex
+	cfg            localsendConfig
+	loaded         bool
+	visible        bool
+	id             *localsend.Identity
+	peer           *localsend.Peer
+	inbox          *localsend.Inbox
+	sends          map[string]*localsendSend
+	lastSendDone   <-chan struct{}
+	verificationMu sync.Mutex
+	comparisons    map[string]localSendComparison
 	// options, when set (tests), adjusts the peer's options before it starts.
 	options func(*localsend.Options)
 }
@@ -108,7 +113,7 @@ type LocalSendTransfer struct {
 	Alias          string `json:"alias"`
 	Files          int    `json:"files"`
 	Sent           int    `json:"sent"`
-	// State is waiting, pin_required, sending, sent, failed or cancelled.
+	// State is queued, waiting, receiver_busy, pin_required, sending, sent, failed or cancelled.
 	State    string `json:"state"`
 	WrongPIN bool   `json:"wrong_pin,omitempty"`
 	Error    string `json:"error,omitempty"`
@@ -151,6 +156,27 @@ func (l *localsendRuntime) wanted() bool {
 // startLocalSend runs LocalSend at start when the user left it on in Always mode; in the default
 // mode it starts when the app comes on screen.
 func (c *Core) startLocalSend() {
+	// A previous Core may have exited while a send was queued or awaiting confirmation.
+	// There is no safe way to resume an offer that may already have been accepted.
+	_, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_item
+		SET send_status = 'failed', send_error = 'Interrupted; check the chat before retrying'
+		WHERE from_me = 1 AND send_status = 'pending' AND account_id IN
+			(SELECT id FROM most_account WHERE network = ?)`, localsend.Network)
+	if err != nil {
+		c.log.Err(err).Msg("Could not mark interrupted LocalSend sends")
+	}
+	l := &c.localsend
+	l.mu.Lock()
+	id, _ := c.localsendIdentityLocked(false)
+	active := ""
+	if id != nil {
+		active = id.Fingerprint()
+	}
+	if err := c.Store.SetLocalSendActiveIdentity(c.ctx, active); err != nil {
+		c.log.Err(err).Msg("Could not record active LocalSend identity")
+	}
+	l.mu.Unlock()
+	c.markPeopleDirty()
 	c.localsendApply()
 }
 
@@ -245,10 +271,21 @@ func (c *Core) localsendRunLocked() error {
 	if err = c.Store.UpsertAccount(c.ctx, acc); err != nil {
 		return err
 	}
+	if err = c.Store.SetLocalSendActiveIdentity(c.ctx, fp); err != nil {
+		return err
+	}
 	l.inbox = &localsend.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
+	inbox := l.inbox
 	model, kind := localsendDeviceType()
 	opt := localsend.Options{Identity: id, Alias: l.cfg.Alias, DeviceModel: model, DeviceType: kind,
 		Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: c.log.With().Str("network", localsend.Network).Logger()}
+	opt.RequireCertificate = func(ctx context.Context, peer string) (bool, error) {
+		alias, err := c.Store.LocalSendTrust(ctx, fp, peer)
+		return alias != "", err
+	}
+	opt.VerificationRequest = func(ctx context.Context, request localsend.VerificationRequest) error {
+		return c.localsendReceiveVerification(ctx, inbox, request)
+	}
 	if l.options != nil {
 		l.options(&opt)
 	}
@@ -390,6 +427,7 @@ func (c *Core) localsendEnsureAccount() {
 	accountID := localsend.AccountID(fp)
 	_ = c.Store.UpsertAccount(c.ctx, &store.Account{ID: accountID, Kind: "chat", Network: localsend.Network, LoginID: fp,
 		RemoteName: l.cfg.Alias, State: "OFF"})
+	_ = c.Store.SetLocalSendActiveIdentity(c.ctx, fp)
 	if l.inbox == nil {
 		l.inbox = &localsend.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
 	}
@@ -404,6 +442,11 @@ func (c *Core) localsendRemoveAccount() {
 	l.cfg.Enabled = false
 	_ = c.localsendSaveConfig()
 	peer := c.localsendDetachLocked()
+	if id, _ := c.localsendIdentityLocked(false); id != nil {
+		if err := c.Store.ClearLocalSendTrust(c.ctx, id.Fingerprint()); err != nil {
+			c.log.Err(err).Msg("Could not clear LocalSend verification marks")
+		}
+	}
 	l.inbox = nil
 	l.mu.Unlock()
 	if peer != nil {
@@ -544,22 +587,13 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 		}
 		return nil, nil, fmt.Errorf("%s is not nearby right now", name)
 	}
-	l := &c.localsend
-	l.mu.Lock()
-	for _, s := range l.sends {
-		if s.info.State == "waiting" || s.info.State == "pin_required" || s.info.State == "sending" {
-			l.mu.Unlock()
-			return nil, nil, fmt.Errorf("a send to %s is still running", s.info.Alias)
-		}
-	}
-	l.mu.Unlock()
 	cid, _, err := in.Conversation(c.ctx, dev)
 	if err != nil {
 		return nil, nil, err
 	}
 	sendID := randomHex(8)
 	s := &localsendSend{device: dev, items: map[string]string{}, pin: make(chan string, 1),
-		info: LocalSendTransfer{ID: sendID, ConversationID: cid, Fingerprint: dev.Fingerprint, Alias: dev.Alias, State: "waiting"}}
+		info: LocalSendTransfer{ID: sendID, ConversationID: cid, Fingerprint: dev.Fingerprint, Alias: dev.Alias, State: "queued"}}
 	// Every file is checked before anything is stored, so a bad pick leaves no half-made send.
 	for _, f := range files {
 		if st, err := os.Stat(f.Path); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
@@ -616,6 +650,7 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 	s.info.Files = len(s.files)
 	ctx, cancel := context.WithCancel(c.ctx)
 	s.cancel = cancel
+	l := &c.localsend
 	l.mu.Lock()
 	if l.peer != peer {
 		l.mu.Unlock()
@@ -625,11 +660,14 @@ func (c *Core) localsendSendTo(convID int64, fingerprint string, files []localse
 		}
 		return nil, nil, errors.New("LocalSend is off")
 	}
+	previous := l.lastSendDone
+	done := make(chan struct{})
+	l.lastSendDone = done
 	l.sends[sendID] = s
 	info := s.info
 	l.mu.Unlock()
 	c.publishLocalSendTransfer(s)
-	go c.localsendRun(ctx, peer, in, s)
+	go c.localsendRun(ctx, peer, in, s, previous, done)
 	return &info, items, nil
 }
 
@@ -654,7 +692,8 @@ func (c *Core) localsendSetState(s *localsendSend, state, errMsg string, wrongPI
 }
 
 // localsendRun carries one send through the receiver's decision, a PIN when asked, and the uploads.
-func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *localsend.Inbox, s *localsendSend) {
+func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *localsend.Inbox, s *localsendSend, previous <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
 	defer s.cancel()
 	pin := ""
 	sent := map[string]bool{}
@@ -674,7 +713,23 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 		}
 		c.localsendSetState(s, state, msg, false)
 	}
+	if previous != nil {
+		select {
+		case <-previous:
+		case <-ctx.Done():
+			failRest("cancelled", "Cancelled")
+			// Keep the next send behind the predecessor even when this one is cancelled.
+			<-previous
+			return
+		}
+	}
+	var busyUntil time.Time
 	for {
+		if ctx.Err() != nil {
+			failRest("cancelled", "Cancelled")
+			return
+		}
+		c.localsendSetState(s, "waiting", "", false)
 		res, err := peer.Send(ctx, s.device, s.files, pin, progress)
 		switch {
 		case err == nil:
@@ -690,10 +745,10 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 			}
 			return
 		case errors.Is(err, localsend.ErrPINRequired):
+			busyUntil = time.Time{}
 			c.localsendSetState(s, "pin_required", "", pin != "")
 			select {
 			case pin = <-s.pin:
-				c.localsendSetState(s, "waiting", "", false)
 				continue
 			case <-ctx.Done():
 				failRest("cancelled", "Cancelled")
@@ -709,8 +764,23 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 			failRest("failed", "Declined on "+s.device.Alias)
 			return
 		case errors.Is(err, localsend.ErrBusy):
-			failRest("failed", s.device.Alias+" is busy with another transfer")
-			return
+			// ErrBusy only represents explicit rejection of preparation, before any upload.
+			if busyUntil.IsZero() {
+				busyUntil = time.Now().Add(localsendBusyWait)
+			}
+			c.localsendSetState(s, "receiver_busy", "", false)
+			timer := time.NewTimer(min(localsendBusyDelay, time.Until(busyUntil)))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				failRest("cancelled", "Cancelled")
+				return
+			case <-timer.C:
+			}
+			if !time.Now().Before(busyUntil) {
+				failRest("failed", s.device.Alias+" is busy with another transfer")
+				return
+			}
 		case errors.Is(err, localsend.ErrTooManyAttempts):
 			failRest("failed", "Too many wrong PINs")
 			return
@@ -741,6 +811,20 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 	switch method {
 	case "localsend.status":
 		return c.localsendStatus(), ok, nil
+	case "localsend.compare_verification", "localsend.mark_verified", "localsend.revoke_verification", "localsend.verification_trust":
+		p, err := parse[localsendTrustParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		out, err := c.localsendTrustAction(p, method)
+		return out, ok, err
+	case "localsend.verification_status", "localsend.request_verification":
+		p, err := parse[localsendVerificationParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		out, err := c.localsendVerification(p, method == "localsend.request_verification")
+		return out, ok, err
 	case "localsend.configure":
 		p, err := parse[struct {
 			Enabled *bool   `json:"enabled"`
@@ -880,11 +964,36 @@ func (e *localsendEvents) OfferEnded(id, reason string) {
 	e.core().publish(map[string]any{"type": "localsend.offer_ended", "offer_id": id, "reason": reason})
 }
 
+func (e *localsendEvents) checkOfferCertificate(in *localsend.Inbox, o localsend.Offer) error {
+	if o.Verified {
+		return nil
+	}
+	c := e.core()
+	account, err := c.Store.GetAccount(c.ctx, in.AccountID)
+	if err != nil {
+		return err
+	}
+	if account == nil {
+		return errors.New("LocalSend account unavailable")
+	}
+	alias, err := c.Store.LocalSendTrust(c.ctx, account.LoginID, o.Device.Fingerprint)
+	if err != nil {
+		return err
+	}
+	if alias != "" {
+		return errors.New("a matching LocalSend client certificate is required")
+	}
+	return nil
+}
+
 func (e *localsendEvents) FileReceived(o localsend.Offer, f localsend.FileMeta, path string) error {
 	c := e.core()
 	in := e.inbox()
 	if in == nil {
 		return errors.New("LocalSend is off")
+	}
+	if err := e.checkOfferCertificate(in, o); err != nil {
+		return err
 	}
 	hash, err := c.blobs.PutFile(path)
 	if err != nil {
@@ -905,6 +1014,9 @@ func (e *localsendEvents) TextReceived(o localsend.Offer, f localsend.FileMeta, 
 	in := e.inbox()
 	if in == nil {
 		return errors.New("LocalSend is off")
+	}
+	if err := e.checkOfferCertificate(in, o); err != nil {
+		return err
 	}
 	_, err := in.Incoming(c.ctx, o.Device, in.ItemID(o.ID, f.ID), localsendTextContent(text), time.Now())
 	c.markPeopleDirty()

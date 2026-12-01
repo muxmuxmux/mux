@@ -51,6 +51,10 @@ func (p *Peer) handler() http.Handler {
 	mux.HandleFunc("POST "+apiPrefix+"prepare-upload", p.handlePrepareUpload)
 	mux.HandleFunc("POST "+apiPrefix+"upload", p.handleUpload)
 	mux.HandleFunc("POST "+apiPrefix+"cancel", p.handleCancel)
+	if p.opt.VerificationRequest != nil {
+		mux.HandleFunc("GET "+verificationPath, p.handleVerificationCapability)
+		mux.HandleFunc("POST "+verificationPath, p.handleVerificationRequest)
+	}
 	return mux
 }
 
@@ -188,6 +192,17 @@ func (p *Peer) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 	if fp == "" {
 		fail(w, http.StatusBadRequest, "No fingerprint")
 		return
+	}
+	if !verified && p.opt.RequireCertificate != nil {
+		required, err := p.opt.RequireCertificate(r.Context(), fp)
+		if err != nil {
+			fail(w, http.StatusServiceUnavailable, "Could not check sender certificate")
+			return
+		}
+		if required {
+			fail(w, http.StatusForbidden, "A matching client certificate is required")
+			return
+		}
 	}
 	var files []FileMeta
 	var total int64
