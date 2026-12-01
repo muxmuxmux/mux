@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -76,7 +77,48 @@ func (c *Core) verifyMetaExportProfile(owner, evidence string) bool {
 	return subtle.ConstantTimeCompare([]byte(expected), []byte(evidence)) == 1
 }
 
-const instagramArchiveDeliveryHost = "bigzipfiles.instagram.com"
+func instagramArchiveHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "instagram.com" || strings.HasSuffix(host, ".instagram.com") ||
+		strings.HasSuffix(host, ".fbcdn.net") || strings.HasSuffix(host, ".cdninstagram.com")
+}
+
+func instagramArchiveSignIn(u *url.URL) bool {
+	path := strings.ToLower(strings.Trim(u.Path, "/"))
+	return path == "login.php" || path == "login" || path == "accounts/login" ||
+		strings.HasPrefix(path, "accounts/login/") || path == "checkpoint" ||
+		strings.HasPrefix(path, "checkpoint/") || path == "challenge" || strings.HasPrefix(path, "challenge/")
+}
+
+type instagramArchiveTransport struct {
+	cookies func(location, profile string) (string, bool)
+	profile string
+	base    http.RoundTripper
+}
+
+func (t instagramArchiveTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	u, ok := exports.HTTPS(request.URL.String())
+	if !ok || u.Fragment != "" || !instagramArchiveHost(u.Hostname()) || request.Method != http.MethodGet {
+		return nil, exports.ErrUntrustedURL
+	}
+	if instagramArchiveSignIn(u) {
+		return nil, exports.ErrSignIn
+	}
+	cookies, matched := t.cookies(u.String(), t.profile)
+	if !matched {
+		return nil, exports.ErrSignIn
+	}
+	if len(cookies) > 16384 || strings.ContainsAny(cookies, "\r\n\x00") {
+		return nil, exports.ErrArchiveTransport
+	}
+	request = request.Clone(request.Context())
+	request.Header.Del("Cookie")
+	request.Header.Del("Referer")
+	if cookies != "" {
+		request.Header.Set("Cookie", cookies)
+	}
+	return t.base.RoundTrip(request)
+}
 
 func archiveDownloadHosts(kind string) []string {
 	switch kind {
@@ -105,27 +147,38 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		return map[string]string{"issue": "link_origin"}, nil
 	}
 	hosts := archiveDownloadHosts(kind)
-	delivery := kind == fileimport.Instagram && p.CollectionKey != "" &&
-		strings.EqualFold(u.Host, instagramArchiveDeliveryHost) && !strings.Contains(p.URL, "#")
+	delivery := kind == fileimport.Instagram && p.InstagramDeliveryProfile != ""
 	if delivery {
-		if p.Cookie != "" || !c.verifyMetaExportProfile(p.AccountID, p.InstagramDeliveryProfile) {
+		if !instagramArchiveHost(u.Hostname()) || strings.Contains(p.URL, "#") {
+			return map[string]string{"issue": "link_origin"}, nil
+		}
+		if p.Cookie != "" || c.cfg.InstagramArchiveCookies == nil ||
+			!c.verifyMetaExportProfile(p.AccountID, p.InstagramDeliveryProfile) {
 			return map[string]string{"issue": "account"}, nil
 		}
-		hosts = []string{instagramArchiveDeliveryHost}
 	} else if p.InstagramDeliveryProfile != "" || !slices.Contains(hosts, u.Hostname()) {
 		return map[string]string{"issue": "link_origin"}, nil
 	}
 	endpoints := exports.Endpoints{Downloads: hosts}
 	client := endpoints.Client(nil, nil, 20*time.Second, exports.ErrSignIn)
-	redirect := client.CheckRedirect
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if delivery {
-			return exports.ErrUntrustedURL
-		}
-		if req.URL.Hostname() != u.Hostname() {
+	if delivery {
+		client.Transport = instagramArchiveTransport{c.cfg.InstagramArchiveCookies, p.InstagramDeliveryProfile, http.DefaultTransport}
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return exports.ErrUntrustedURL
+			}
+			req.Header.Del("Referer")
 			req.Header.Del("Cookie")
+			return nil
 		}
-		return redirect(req, via)
+	} else {
+		redirect := client.CheckRedirect
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if req.URL.Hostname() != u.Hostname() {
+				req.Header.Del("Cookie")
+			}
+			return redirect(req, via)
+		}
 	}
 	header := http.Header{"User-Agent": {p.UserAgent}, "Accept": {"application/zip, application/octet-stream"}}
 	if p.Cookie != "" {
@@ -184,16 +237,22 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		case delivery && errors.Is(err, exports.ErrUntrustedURL):
 			issue = "link_origin"
 		}
+		if delivery && issue == "sign_in" {
+			issue = "instagram_archive_sign_in"
+		}
 		zipStage, prefix, stream, media := exports.ZipFailureClasses(err)
 		html := exports.ZIPHTMLDeliveryClasses(err)
 		if delivery && zipStage == "signature" && prefix == "html_like" {
 			issue = "instagram_archive_html"
+			if html.RequiresSignIn() {
+				issue = "instagram_archive_sign_in"
+			}
 		}
 		c.log.Info().Str("stage", "range_result").Str("result", issue).
 			Str("range_reason", exports.RangeFailureReason(err)).Str("zip_stage", zipStage).
 			Str("prefix_class", prefix).Str("stream_class", stream).Str("media_class", media).
 			Str("final_host_class", html.Host).Str("redirect_count", html.Redirects).
-			Str("set_cookie", html.SetCookie).Str("title_marker", html.Title).
+			Str("set_cookie_presence", html.SetCookie).Str("title_marker", html.Title).
 			Str("refresh_marker", html.Refresh).Msg("Provider archive")
 		return partFailure(issue), nil
 	}
@@ -208,6 +267,10 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		c.log.Info().Str("stage", "parse_start").Msg("Provider archive")
 		var records []fileimport.Record
 		records, err = fileimport.Read(archive, kind)
+		if delivery && archive.SignInRequired() {
+			c.log.Info().Str("stage", "parse_result").Str("result", "instagram_archive_sign_in").Msg("Provider archive")
+			return partFailure("instagram_archive_sign_in"), nil
+		}
 		if p.CollectionKey != "" && errors.Is(err, fileimport.ErrNoSupportedEntries) {
 			records, err = []fileimport.Record{}, nil
 		}
@@ -227,6 +290,9 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 				digest := hex.EncodeToString(content.Sum(nil))
 				if p.CollectionKey != "" {
 					digest, err = metaArchivePartDigest(archive, records)
+					if delivery && archive.SignInRequired() {
+						return partFailure("instagram_archive_sign_in"), nil
+					}
 					if err != nil {
 						return partFailure("archive"), nil
 					}

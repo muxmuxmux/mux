@@ -10,6 +10,11 @@ The core library exports these functions:
 - `most_init(config_json)` starts the core with its configuration.
 - `most_call(request_json) → response_json` performs one request and returns its response.
 - `most_set_event_callback(fn)` registers the function that receives events from the core.
+- `most_set_archive_cookies_callback(fn)` registers the Android host’s destination-scoped
+  Instagram archive cookie lookup before Core starts. Core supplies a verified download URL and
+  profile digest. The callback returns an owned UTF-8 header for that URL, an allocated empty
+  string for an empty jar scope, or null if the verified session is unavailable. Core frees
+  any returned buffer. The callback may be called on a Core thread.
 - `most_shutdown()` stops the core and closes every connection.
 - Unified Storage uses `unified.write`, `unified.verify` and `unified.prepare` through
   `most_backup_call`. The write request takes the private `parent`, document `fd`, an explicit

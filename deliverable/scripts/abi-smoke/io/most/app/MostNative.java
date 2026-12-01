@@ -18,6 +18,8 @@ public final class MostNative {
     public static native byte[] nativeCall(byte[] request);
     public static native void nativeShutdown();
 
+    public static byte[] instagramArchiveCookies(byte[] url, byte[] profile) { return null; }
+
     public static void onEvent(byte[] json) {
         events.incrementAndGet();
         if (new String(json, StandardCharsets.UTF_8).contains("\"core.ready\"")) ready.countDown();

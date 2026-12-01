@@ -44,10 +44,12 @@ const Version = "0.1.0"
 
 // Config is the JSON passed to most_init.
 type Config struct {
-	MacHost      bool   `json:"mac_host,omitempty"`
-	SteamAndroid bool   `json:"steam_android,omitempty"`
-	DataDir      string `json:"data_dir"`
-	CacheDir     string `json:"cache_dir,omitempty"`
+	// InstagramArchiveCookies resolves the current WebView session for one approved download URL.
+	InstagramArchiveCookies func(location, profile string) (string, bool) `json:"-"`
+	MacHost                 bool                                          `json:"mac_host,omitempty"`
+	SteamAndroid            bool                                          `json:"steam_android,omitempty"`
+	DataDir                 string                                        `json:"data_dir"`
+	CacheDir                string                                        `json:"cache_dir,omitempty"`
 	// Networks to run; empty means every linked network.
 	Networks         []string `json:"networks,omitempty"`
 	LogLevel         string   `json:"log_level,omitempty"`

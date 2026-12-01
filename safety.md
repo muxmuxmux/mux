@@ -131,6 +131,11 @@ those accounts.
   stories, and never logs the session out or touches the account's other sessions. When Instagram
   asks for a checkpoint, the user clears it in the Instagram app; `mux` does not retry the login on
   its own.
+- For verified Instagram data export downloads, Mux uses the current in-app WebView jar to read
+  destination-scoped cookies in memory. It checks every HTTPS download destination against the
+  provider allowlist before looking up cookies and never carries a previous hop’s cookie header
+  or referrer forward. The importer neither records cookie values nor writes download response
+  cookies back to the WebView jar. A login or checkpoint stops the download for the user.
 - Unsubscribing from email (see [email.md](email.md#unsubscribe)) happens only on the user's tap
   and its confirmation, and only for mail that passed DMARC for its own domain, so a spoofed email
   can never make `mux` send a request or an email. The one-click request carries no cookies or

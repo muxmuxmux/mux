@@ -35,6 +35,14 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 	t.Setenv("HOME", os.Getenv("HOME"))
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	c, _ := newBareCore(t)
+	var browserCookie string
+	c.cfg.InstagramArchiveCookies = func(location, profile string) (string, bool) {
+		if location != "https://bigzipfiles.instagram.com/fixture" ||
+			profile != metaExportProfileDigest("instagram", "75310002") {
+			t.Fatal("unexpected cookie lookup")
+		}
+		return browserCookie, true
+	}
 	net, e := networks.Get("instagram")
 	if e != nil {
 		t.Fatal(e)
@@ -83,6 +91,9 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 			if r.URL.Path == "/nonzip" {
 				body = bytes.Repeat([]byte{'x'}, 32)
 			}
+			if r.URL.Path == "/cookie-required" {
+				body = []byte("<html><head><title>Export delivery</title></head></html>")
+			}
 			if r.URL.Path == "/html" {
 				body = []byte("<html><head><title>Login</title></head></html>")
 			}
@@ -105,14 +116,18 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 	mode := "invalid206"
 	http.DefaultTransport = archiveCollectionTransport(func(r *http.Request) (*http.Response, error) {
 		requests++
-		if r.URL.Host != "bigzipfiles.instagram.com" || r.Header.Get("Cookie") != "" || r.Header.Get("Referer") != "" || r.Header.Get("Range") == "" {
+		if r.URL.Host != "bigzipfiles.instagram.com" || r.Header.Get("Cookie") != browserCookie || r.Header.Get("Referer") != "" || r.Header.Get("Range") == "" {
 			t.Fatal("delivery scope/credentials changed")
 		}
 		if mode == "invalid206" {
 			return &http.Response{StatusCode: 206, Header: http.Header{"Content-Range": {"bytes 1-2/100"}}, Body: unreadArchiveBody{t}}, nil
 		}
 		if framing != "known" {
-			destination, _ := url.Parse(service.URL + "/" + mode)
+			route := mode
+			if mode == "valid" && r.Header.Get("Cookie") == "" {
+				route = "cookie-required"
+			}
+			destination, _ := url.Parse(service.URL + "/" + route)
 			forward := r.Clone(r.Context())
 			forward.URL = destination
 			forward.Host = destination.Host
@@ -132,6 +147,9 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 		body := data
 		if mode == "nonzip" {
 			body = bytes.Repeat([]byte{'x'}, 32)
+		}
+		if mode == "valid" && r.Header.Get("Cookie") == "" {
+			body = []byte("<html><head><title>Export delivery</title></head></html>")
 		}
 		if mode == "html" {
 			body = []byte("<html><head><title>Login</title></head></html>")
@@ -157,7 +175,7 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 		result, e := c.importProviderArchive(p)
 		wantIssue := "ranges"
 		if bad == "html" {
-			wantIssue = "instagram_archive_html"
+			wantIssue = "instagram_archive_sign_in"
 		}
 		if e != nil || result["issue"] != wantIssue || requests != before+1 {
 			t.Fatal("invalid delivery accepted or retried")
@@ -168,6 +186,11 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 		}
 	}
 	mode = "valid"
+	rejected, e := c.importProviderArchive(p)
+	if e != nil || rejected["issue"] != "instagram_archive_html" {
+		t.Fatal("cookie-required endpoint should return generic HTML without cookies")
+	}
+	browserCookie = "fixture_session=synthetic-only"
 	before := requests
 	result, e := c.importProviderArchive(p)
 	if e != nil || result["collection_state"] != "complete" || requests != before+1 {

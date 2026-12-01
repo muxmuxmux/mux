@@ -193,21 +193,21 @@ func TestInstagramDeliveryRejectsUnboundOrUnverifiedRequestsBeforeTransport(t *t
 		}
 	}
 	request := providerArchiveRequest{AccountID: owner, URL: url, InstagramDeliveryProfile: profile}
-	check(request, "link_origin")
+	check(request, "account")
 	request.CollectionKey = strings.Repeat("a", 64)
 	request.ManifestDigest = strings.Repeat("b", 64)
 	request.PartCount, request.PartIndex = 2, 1
 	check(request, "account")
 	for _, candidate := range []string{
 		url + "#",
-		"https://lookalike.bigzipfiles.instagram.com/fixture",
-		"https://bigzipfiles.instagram.com:443/fixture",
-		"https://www.instagram.com/fixture",
+		"https://bigzipfiles.instagram.com.example.test/fixture",
+		"https://bigzipfiles.instagram.com:444/fixture",
+		"http://www.instagram.com/fixture",
 	} {
 		wrong := request
 		wrong.URL = candidate
 		check(wrong, "link_origin")
 	}
 	request.InstagramDeliveryProfile = ""
-	check(request, "account")
+	check(request, "link_origin")
 }

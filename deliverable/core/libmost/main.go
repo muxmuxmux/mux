@@ -14,6 +14,11 @@ package main
 #include <stdlib.h>
 
 typedef void (*most_event_cb)(const char *json);
+typedef char *(*most_archive_cookies_cb)(const char *url, const char *profile);
+
+static inline char *most_get_archive_cookies(most_archive_cookies_cb cb, const char *url, const char *profile) {
+	return cb(url, profile);
+}
 
 static inline void most_invoke_cb(most_event_cb cb, const char *json) {
 	if (cb) cb(json);
@@ -30,10 +35,11 @@ import (
 )
 
 var (
-	mu       sync.Mutex
-	core     *api.Core
-	cbMu     sync.RWMutex
-	callback C.most_event_cb
+	mu             sync.Mutex
+	core           *api.Core
+	cbMu           sync.RWMutex
+	callback       C.most_event_cb
+	archiveCookies C.most_archive_cookies_cb
 )
 
 func result(v any) *C.char {
@@ -54,6 +60,19 @@ func most_init(configJSON *C.char) *C.char {
 	var cfg api.Config
 	if err := json.Unmarshal([]byte(C.GoString(configJSON)), &cfg); err != nil {
 		return result(api.Response{Error: "invalid config: " + err.Error()})
+	}
+	if resolver := archiveCookies; resolver != nil {
+		cfg.InstagramArchiveCookies = func(location, profile string) (string, bool) {
+			url, id := C.CString(location), C.CString(profile)
+			defer C.free(unsafe.Pointer(url))
+			defer C.free(unsafe.Pointer(id))
+			value := C.most_get_archive_cookies(resolver, url, id)
+			if value == nil {
+				return "", false
+			}
+			defer C.free(unsafe.Pointer(value))
+			return C.GoString(value), true
+		}
 	}
 	c, err := api.New(cfg)
 	if err != nil {
@@ -93,6 +112,13 @@ func most_set_event_callback(fn C.most_event_cb) {
 	cbMu.Lock()
 	callback = fn
 	cbMu.Unlock()
+}
+
+//export most_set_archive_cookies_callback
+func most_set_archive_cookies_callback(fn C.most_archive_cookies_cb) {
+	mu.Lock()
+	archiveCookies = fn
+	mu.Unlock()
 }
 
 //export most_shutdown

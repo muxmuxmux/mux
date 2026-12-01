@@ -9,6 +9,7 @@
 static JavaVM *g_vm;
 static jclass g_native_class;
 static jmethodID g_on_event;
+static jmethodID g_archive_cookies;
 
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void) reserved;
@@ -20,6 +21,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     g_native_class = (jclass) (*env)->NewGlobalRef(env, cls);
     g_on_event = (*env)->GetStaticMethodID(env, g_native_class, "onEvent", "([B)V");
     if (g_on_event == NULL) return JNI_ERR;
+    g_archive_cookies = (*env)->GetStaticMethodID(env, g_native_class, "instagramArchiveCookies", "([B[B)[B");
+    if (g_archive_cookies == NULL) return JNI_ERR;
     return JNI_VERSION_1_6;
 }
 
@@ -60,10 +63,42 @@ static void on_event(const char *json) {
     if (attached) (*g_vm)->DetachCurrentThread(g_vm);
 }
 
+// The returned memory belongs to Core. Null means the verified browser session is unavailable.
+static char *archive_cookies(const char *url, const char *profile) {
+    JNIEnv *env;
+    int attached = 0;
+    if ((*g_vm)->GetEnv(g_vm, (void **) &env, JNI_VERSION_1_6) != JNI_OK) {
+#ifdef __ANDROID__
+        if ((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != JNI_OK) return NULL;
+#else
+        if ((*g_vm)->AttachCurrentThread(g_vm, (void **) &env, NULL) != JNI_OK) return NULL;
+#endif
+        attached = 1;
+    }
+    char *result = NULL;
+    if ((*env)->PushLocalFrame(env, 3) == JNI_OK) {
+        jbyteArray location = to_bytes(env, url);
+        jbyteArray identity = (*env)->ExceptionCheck(env) ? NULL : to_bytes(env, profile);
+        if (location != NULL && identity != NULL && !(*env)->ExceptionCheck(env)) {
+            jbyteArray cookies = (*env)->CallStaticObjectMethod(env, g_native_class, g_archive_cookies, location, identity);
+            if (cookies != NULL && !(*env)->ExceptionCheck(env)) result = copy_bytes(env, cookies);
+        }
+        (*env)->PopLocalFrame(env, NULL);
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        free(result);
+        result = NULL;
+    }
+    if (attached) (*g_vm)->DetachCurrentThread(g_vm);
+    return result;
+}
+
 JNIEXPORT jbyteArray JNICALL
 Java_io_most_app_MostNative_nativeInit(JNIEnv *env, jclass cls, jbyteArray config) {
     (void) cls;
     most_set_event_callback(on_event);
+    most_set_archive_cookies_callback(archive_cookies);
     char *cfg = copy_bytes(env, config);
     if (cfg == NULL) return NULL;
     char *res = most_init(cfg);
