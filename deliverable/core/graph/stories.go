@@ -472,7 +472,7 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		}
 		out = append(out, StoryPerson{Person: p, Networks: []string{"discord"}, Preview: preview})
 	}
-	out = append(out, signalGroupStoryRings(signal, seen.keys)...)
+	out = append(out, signalGroupStoryRings(signal, seen)...)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Preview.TS == out[j].Preview.TS {
 			if out[i].GroupID != out[j].GroupID {

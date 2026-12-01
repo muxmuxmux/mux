@@ -78,7 +78,7 @@ func (g *Graph) SignalGroupStories(ctx context.Context, groupID int64, accounts 
 	}
 	for _, r := range rows {
 		if r.GroupID == groupID {
-			r.Viewed, r.ReceiptRequested = seen[r.Key], seen[storyReceiptKeyPrefix+r.Key]
+			r.Viewed, r.ReceiptRequested = seen.viewed(r.Key), seen.keys[storyReceiptKeyPrefix+r.Key]
 			out = append(out, r.Story)
 		}
 	}
@@ -121,7 +121,7 @@ func (g *Graph) ViewSignalGroupStory(ctx context.Context, groupID int64, key str
 	return g.recordStoryMarker(ctx, key, target.Expires)
 }
 
-func signalGroupStoryRings(signal []signalStoryRow, seen map[string]bool) []StoryPerson {
+func signalGroupStoryRings(signal []signalStoryRow, seen storySeenState) []StoryPerson {
 	groups := map[int64]*StoryPerson{}
 	out := []StoryPerson{}
 	for _, story := range signal {
@@ -133,7 +133,7 @@ func signalGroupStoryRings(signal []signalStoryRow, seen map[string]bool) []Stor
 			row = &StoryPerson{GroupID: story.GroupID, Person: &Person{Name: story.title}, Networks: []string{"signal"}}
 			groups[story.GroupID] = row
 		}
-		if !seen[story.Key] && story.TS > row.UnseenTS {
+		if !seen.viewed(story.Key) && story.TS > row.UnseenTS {
 			row.UnseenTS = story.TS
 		}
 		row.Preview = StoryPreview{Key: story.Key, Kind: story.Kind, Text: story.Text, TS: story.TS}
