@@ -185,6 +185,7 @@ only while exact addresses are on, the phone's geocoder.
 | **Facts from your emails** (`text.email`) | Your messages and mail | The subject and text of emails people send you, read by the same rules | The same | Nothing | On |
 | **Network emails** (`mail.networks`) | Network emails and notifications | The emails LinkedIn, Facebook and Instagram send you, already in Gmail, read by their templates | Pointers: new positions, work anniversaries, birthdays, posts and stories | Nothing | On |
 | **WhatsApp statuses** (`wa.status`) | Stories and statuses | The statuses the WhatsApp connection already receives into its status chat: text, photos and videos | The person's current statuses on their profile | Nothing | On |
+| **Messenger and Facebook stories** (`fb.stories`) | Stories and statuses | The active tray and any Note text returned there | Stories and Notes in the person viewer | **Facebook**, through the linked Messenger account | On |
 | **Instagram stories and Notes** (`ig.stories`) | Stories and statuses | The active tray and available inbox Notes from the linked account | Stories and Notes in the person viewer | **Instagram**, through the logged-in account | On |
 | **Telegram stories** (`tg.stories`) | Stories and statuses | The active stories of the user's Telegram contacts, through the Telegram connection (`stories.getAllStories`), at most every 45 minutes; their photos and videos are downloaded into the blob store | The person's current stories on their profile | **Telegram**, through the logged-in account | On |
 | **Telegram birthdays** (`tg.birthdays`) | Contacts and calendar | Contacts' birthdays as Telegram shares them (`contacts.getBirthdays`), at most every 7 hours | `born_on` claims | **Telegram**, through the logged-in account | On |
@@ -293,6 +294,20 @@ through a connection it holds, and the profile plays them.
 - WhatsApp's separate About profile field can show in the chat header (see
   [WhatsApp status and About](chat-networks.md#whatsapp-status-and-about)).
 - A story shared in a message remains part of its chat and a network email stays a pointer.
+
+### Messenger and Facebook stories
+
+The default-on Messenger and Facebook Stories source uses the existing linked
+Messenger account. Graph settings preserve an explicit off choice. A background
+refresh starts after one minute of eligibility and then runs at most hourly.
+Each refresh reads the provider's tray once. Selecting a story loads media from
+its exact tray bucket and item. Mux retains the provider's expiry and seen
+state and sends no seen receipts, including in Incognito. A challenge stops
+further story reads for that account. Rate limits defer tray and media reads.
+
+Mux associates tray authors with their Messenger identity and displays Notes
+when the provider returns text for a Note card. Stories appear in the person
+viewer. Tray authors without conversations gain no sending route.
 
 ### Instagram stories and Notes
 

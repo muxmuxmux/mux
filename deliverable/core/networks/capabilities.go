@@ -189,7 +189,7 @@ var declared = map[string]Capabilities{
 		LiveLocationSend:    No(noLiveSend),
 		StartByEmail:        No(noEmailID),
 		CustomStatus:        No("automatic custom text and emoji are unavailable"),
-		Stories:             No("no story viewer source in mux"),
+		Stories:             Yes("Stories from the linked account"),
 	},
 	"instagram": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),

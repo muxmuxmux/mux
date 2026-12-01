@@ -335,7 +335,7 @@ func (g *Graph) PersonStoriesInAccounts(ctx context.Context, personID int64, acc
 		return nil, err
 	}
 	out = append(out, slack[personID]...)
-	if err := g.instagramStories(ctx, accounts, func(_, anchor string, story InstagramStory) {
+	if err := g.metaStories(ctx, accounts, func(_, anchor string, story InstagramStory) {
 		for _, a := range p.anchors {
 			if a == anchor {
 				story.PersonID = personID
@@ -417,11 +417,11 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 	if err != nil {
 		return nil, err
 	}
-	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack", "discord", "instagram", "signal"})
+	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack", "discord", "instagram", "signal", "messenger"})
 	if err != nil {
 		return nil, err
 	}
-	if err = g.instagramStories(ctx, accounts, func(_, anchor string, story InstagramStory) {
+	if err = g.metaStories(ctx, accounts, func(_, anchor string, story InstagramStory) {
 		if p := ps.byAnchor[anchor]; p != nil {
 			storiesByPerson[p.ID] = append(storiesByPerson[p.ID], story.Story)
 		}
