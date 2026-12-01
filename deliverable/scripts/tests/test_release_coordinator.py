@@ -55,6 +55,7 @@ class PublishTest(unittest.TestCase):
         }
 
     def cli_read(self, *cmd):
+        self.assertTrue(any(arg.startswith("repos/muxmuxmux/mux/") for arg in cmd))
         if "--paginate" in cmd:
             return json.dumps([[self.release] if self.release else []])
         if "git/ref/heads/main" in str(cmd):
@@ -74,6 +75,7 @@ class PublishTest(unittest.TestCase):
 
     def cli_write(self, cmd, **kwargs):
         del kwargs
+        self.assertEqual(cmd[cmd.index("--repo") + 1], "muxmuxmux/mux")
         if "create" in cmd:
             self.assertIn("--draft", cmd)
             self.release = self.draft()

@@ -1,7 +1,7 @@
 # mux Android release staging
 
 Distribute the production-signed arm64 APK and its AGPL Corresponding Source
-through the public smotanacom/mux release. Keep the application ID
+through the public muxmuxmux/mux release. Keep the application ID
 `io.most.app`. Choose a version code above the previously distributed codes
 and verify the version name against the release. Check the app signing
 certificate against an independent trusted record, such as Play Console's app
@@ -96,7 +96,7 @@ public release tag, notes, manifest and source archive.
 
 Direct downloads use the approved production Android signer for `io.most.app`
 and Developer ID signing, notarization and stapling for the Apple Silicon
-package. The public `smotanacom/mux` release at `v<version>` publishes
+package. The public `muxmuxmux/mux` release at `v<version>` publishes
 `mux-android-arm64.apk`, `mux-macos-arm64.zip`, `mux-source.zip`,
 `SHA256SUMS`, and `release-manifest.json`. The manifest records the version,
 Android version code and artifact digests. An existing public release is
@@ -132,7 +132,7 @@ Configure the following prerequisites before enabling publication.
   `MUX_DIRECT_KEY_ALIAS`, `MUX_PLAY_UPLOAD_ALIAS`, `MUX_DIRECT_CERT_SHA256`,
   and `MUX_PLAY_UPLOAD_CERT_SHA256` to the verified signing identities.
 - In `release-publish`, supply `MUX_PUBLIC_RELEASE_TOKEN` with Contents write
-  access to public `smotanacom/mux`. Supply an existing Play service account
+  access to public `muxmuxmux/mux`. Supply an existing Play service account
   with authority to release to the test track as `MUX_PLAY_SERVICE_ACCOUNT`.
   Set `MUX_PLAY_INTERNAL_TRACK` to the authenticated track identifier for the
   existing Internal testing track. Keep the existing tester list.

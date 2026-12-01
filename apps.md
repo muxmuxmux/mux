@@ -102,7 +102,7 @@ the preview.
 
 ### Public Mac downloads
 
-The website links to the versioned macOS release in the [public downloads repository](https://github.com/smotanacom/mux/releases).
+The website links to the versioned macOS release in the [public downloads repository](https://github.com/muxmuxmux/mux/releases).
 The Apple Silicon download requires macOS 13 or later. Open the ZIP and move **mux** to
 Applications. Each release includes SHA-256 checksums for the download and its corresponding source.
 

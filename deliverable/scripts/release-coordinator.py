@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 import zipfile
 
 
-PUBLIC_REPO = "smotanacom/mux"
+PUBLIC_REPO = "muxmuxmux/mux"
 PLAY_PACKAGE = "app.getmux"
 PLAY_SCOPE = "https://www.googleapis.com/auth/androidpublisher"
 PLAY_API = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PLAY_PACKAGE}"

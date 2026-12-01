@@ -129,7 +129,7 @@ fun AboutRows(
     row("Version", build.line, null)
     row("Licence", "mux is free software under the GNU AGPL-3.0. Tap to read the licence.", onLicence)
     row("Website", "getmux.app") { runCatching { uri.openUri("https://getmux.app") } }
-    row("Android downloads", "GitHub Releases") { runCatching { uri.openUri("https://github.com/smotanacom/mux/releases") } }
+    row("Android downloads", "GitHub Releases") { runCatching { uri.openUri("https://github.com/muxmuxmux/mux/releases") } }
     row("Source code on GitHub", SOURCE_URL.removePrefix("https://")) { runCatching { uri.openUri(SOURCE_URL) } }
     row("Report an issue", ISSUES_URL.removePrefix("https://")) { runCatching { uri.openUri(ISSUES_URL) } }
     row("Open-source licences", "The third-party components in the app, with their licences", onOpenSource)

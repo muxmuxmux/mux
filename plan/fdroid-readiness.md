@@ -18,7 +18,7 @@ standard source set and dependencies.
 The [disabled fdroiddata example](../deliverable/fdroid/io.most.app.yml.example) specifies
 the source build without the dormant standard Android inputs. Replace its source URL, commit
 and version with values verified against the release candidate before enabling it. The public
-distribution repository `smotanacom/mux` is separate from the unpublished source snapshot.
+distribution repository `muxmuxmux/mux` is separate from the unpublished source snapshot.
 Review the public snapshot contents and credentials exposure before publishing the corresponding
 source for the exact APK. The [Fastlane listing](../fastlane/metadata/android/en-US) is part of the
 candidate source.
