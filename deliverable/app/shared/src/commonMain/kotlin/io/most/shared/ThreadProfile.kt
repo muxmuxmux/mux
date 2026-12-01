@@ -69,7 +69,7 @@ internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, 
                     val device = if (conversation.isNearbyDeviceThread()) {
                         api.client.request<NearbyContactProfile?>("nearby.contact_profile", params)
                     } else null
-                    val people = if (conversation.isKdeConnectThread()) emptyList()
+                    val people = if (device != null || conversation.isKdeConnectThread()) emptyList()
                         else api.client.request<List<AvatarMember>>("conversation.participants", params)
                     Result.success(ThreadProfileData(conversation, people, device))
                 } catch (e: Exception) {
@@ -120,12 +120,12 @@ internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, 
                     LocalSendVerificationAction(api, conversation.id, profileId)
                 }
                 if (data.device != null) {
-                    NearbyContactDetails(api, conversation.id, profileId, data.device, active, onOpenPerson.takeIf { conversation.isKdeConnectThread() || data.device.markedSelf }) { refresh++ }
+                    NearbyContactDetails(api, conversation.id, profileId, data.device, active, onOpenPerson) { refresh++ }
                 } else if (conversation.isKdeConnectThread()) {
                     Text("Pair with this device to see its profile.",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
-                if (!conversation.isKdeConnectThread()) {
+                if (data.device == null && !conversation.isKdeConnectThread()) {
                     HorizontalDivider()
                     SectionLabel("Participants")
                     if (data.people.isEmpty()) {
@@ -156,7 +156,7 @@ private fun NearbyContactDetails(
     profileId: String,
     device: NearbyContactProfile,
     active: Boolean,
-    onOpenPerson: ((Long) -> Unit)?,
+    onOpenPerson: (Long) -> Unit,
     onChanged: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -169,7 +169,7 @@ private fun NearbyContactDetails(
         }
         Text("Certificate fingerprint", style = MaterialTheme.typography.labelMedium)
         SelectionContainer { Text(device.fingerprint) }
-        if (onOpenPerson != null && device.personId > 0) {
+        if (device.personId > 0) {
             TextButton(onClick = { onOpenPerson(device.personId) }) { Text(if (device.markedSelf) "Open my profile" else "Open contact profile") }
         }
         TextButton(enabled = active && !saving, onClick = {

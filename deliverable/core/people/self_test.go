@@ -280,7 +280,7 @@ func TestCanonicalSelfUpgradeConsolidatesLegacyNearbyMarks(t *testing.T) {
 	if _, err := Resolve(f.ctx, f.s, login); err != nil {
 		t.Fatal(err)
 	}
-	localSend := f.ident("localsend", "example-fingerprint", "Example desktop")
+	localSend := f.ident("localsend", "example-fingerprint", "Example Work Desktop Device")
 	kde := f.ident("kdeconnect", "example-device", "Example laptop")
 	f.recompute()
 	canonical, oldLocalSend, oldKDE := f.personOf(login), f.personOf(localSend), f.personOf(kde)
@@ -298,7 +298,7 @@ func TestCanonicalSelfUpgradeConsolidatesLegacyNearbyMarks(t *testing.T) {
 		f.recompute()
 		ids, err := f.s.SelfPersonIDs(f.ctx)
 		if err != nil || len(ids) != 1 || ids[0] != canonical ||
-			f.personOf(localSend) != canonical || f.personOf(kde) != canonical {
+			f.personOf(localSend) != canonical || f.personOf(kde) != canonical || f.person(canonical).DisplayName != "Alice Example" {
 			t.Fatalf("canonical self %d, got %v (%v)", canonical, ids, err)
 		}
 	}

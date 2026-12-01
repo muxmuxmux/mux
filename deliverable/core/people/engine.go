@@ -841,12 +841,15 @@ func pickName(snap *snapshot, ids []int) string {
 	// people.md "Person name and picture": a card's name first, then the most complete name (most
 	// words), then network order, then the longest; a name that is only a phone number comes last.
 	type cand struct {
-		name         string
-		card, phone  bool
-		words, runes int
-		rank         int
+		name                string
+		card, phone, device bool
+		words, runes        int
+		rank                int
 	}
 	better := func(a, b cand) bool {
+		if a.device != b.device {
+			return !a.device
+		}
 		if a.phone != b.phone {
 			return !a.phone
 		}
@@ -869,7 +872,8 @@ func pickName(snap *snapshot, ids []int) string {
 			continue
 		}
 		c := cand{name: name, card: IsContactNetwork(id.Ref.Network), phone: looksLikePhone(name),
-			words: len(strings.Fields(name)), runes: len([]rune(name)), rank: rank(nameOrder, id.Ref.Network)}
+			device: snap.members[i].Marked && (id.Ref.Network == "kdeconnect" || id.Ref.Network == "localsend"),
+			words:  len(strings.Fields(name)), runes: len([]rune(name)), rank: rank(nameOrder, id.Ref.Network)}
 		if !found || better(c, best) {
 			best, found = c, true
 		}

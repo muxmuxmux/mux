@@ -117,7 +117,9 @@ old address, their own contact card. Until marked, each shows up as another pers
   the person has other identities, the unmarked identities keep their ordinary grouping.
   **This is me** in a paired KDE Connect or verified LocalSend chat profile marks only that
   exact device. These marks join the canonical self profile while they are active. Removing
-  a mark restores usual grouping, including saved manual links. Marks grant no routes or trust.
+  a mark restores usual grouping, including saved manual links. A nearby device name is used
+  for the automatic self profile name only when no other linked identity has a name. Marks
+  grant no routes or trust.
 - **Unmark.** On the user's own person, the profile ⋮ menu has **This isn't me**, which removes the
   marks on that person's marked identities, as Remove does in My addresses. Identities that come
   from accounts cannot be unmarked: when the person holds any, the menu shows "From your accounts:
