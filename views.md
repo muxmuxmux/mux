@@ -2702,13 +2702,17 @@ can run the job. Turning on a new schedule also queues a first backup as soon as
 allows. The first backup and weekly run share one write lease. Existing daily schedules switch
 to a weekly job with their saved folder and retention. The switch starts a new weekly interval.
 Changing retention keeps the existing cadence. Both offer encrypted or unencrypted archives and
-default to encrypted. Anyone with access to an unencrypted file can read its contents.
+default to encrypted. New plaintext backups use the `.mux` extension and encrypted backups
+use `.age`. Android and macOS can read both `.mux` and legacy `.most` plaintext backups
+after the coordinated update. The plaintext header stays the same. Anyone with access to an unencrypted file can read its contents.
 An encrypted export displays its recovery code
 after verification. A scheduled code is saved separately by the user before enabling the job
 and is wrapped by Android Keystore on that phone. Recovery code screens block screenshots
 and provide an explicit sensitive copy action.
 
 Scheduled backup keeps 1–10 recent verified backups and defaults to two for new schedules.
+Retention counts verified owned copies with either plaintext extension alongside encrypted copies.
+The extension change leaves existing files in place and regular retention still applies.
 Existing users retain their saved count, including when switching from a Photos-only schedule.
 The previous schedule's files stay in its folder when it is turned off or replaced. Storage
 estimates one copy from a bounded scan of local database and attachment file sizes, even
