@@ -104,6 +104,17 @@ func TestCalendarAPI(t *testing.T) {
 	if len(fired) != 2 || fired[1]["title"] != "Team sync" || fired[1]["join_kind"] != "teams" || fired[1]["minutes"] != float64(10) {
 		t.Fatalf("fired: %+v", fired)
 	}
+
+	// Enable reminders for shown calendars without changing a hidden calendar’s override.
+	call(t, c, "calendar.set_calendar", map[string]any{"id": "2", "on": false})
+	call(t, c, "calendar.set_notify", map[string]any{"id": "2", "on": false})
+	call(t, c, "calendar.set_reminders", map[string]any{"on": false})
+	if err := json.Unmarshal(call(t, c, "calendar.enable_all_reminders", nil), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if !settings.Reminders || !settings.Calendars[0].Notify || settings.Calendars[1].Notify || !settings.Calendars[2].Notify {
+		t.Fatalf("enable reminders for shown calendars: %+v", settings)
+	}
 }
 
 func countType(evts []map[string]any, typ string) int {

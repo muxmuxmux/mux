@@ -208,3 +208,25 @@ func (s *Store) ActivitySources(ctx context.Context, itemID int64) ([]ActivitySo
 	}
 	return out, rows.Err()
 }
+
+// EnableCalendarReminders enables the global setting and clears Off overrides for shown calendars.
+func (s *Store) EnableCalendarReminders(ctx context.Context, scope string, calendarIDs []string, watermark string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = setPref(ctx, tx, scope, "reminded_until", watermark); err != nil {
+		return err
+	}
+	if err = setPref(ctx, tx, scope, "reminders", "on"); err != nil {
+		return err
+	}
+	for _, id := range calendarIDs {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM most_pref WHERE scope = ? AND key = ? AND value = 'off'`,
+			scope, "notify/"+id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
