@@ -841,6 +841,11 @@
       "id": "instagram-archive-webpage-explanation",
       "description": "Instagram archive import explains when Instagram serves a webpage instead of an archive",
       "destination": "accounts"
+    },
+    {
+      "id": "calendar-reminder-visibility-and-bulk-enable",
+      "description": "Calendar shows calendars with reminders off and offers Turn on for all",
+      "destination": "calendar"
     }
   ]
 }
