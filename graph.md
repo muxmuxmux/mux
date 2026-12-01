@@ -298,8 +298,9 @@ through a connection it holds, and the profile plays them.
 
 The Instagram source is on by default and uses the existing linked Instagram login.
 Turning it off in Graph settings preserves that choice across restarts and updates. It reads
-the active tray at most once per hour in the background and supports a manual
-refresh spaced at least five minutes apart. A story can load its media on demand
+the active tray on the first allowed background poll at least one minute after
+the linked account is first eligible, then at most once per hour. Manual refresh
+is spaced at least five minutes apart after an attempt. A story can load its media on demand
 through the same login. Only active items from the provider tray and inbox
 appear on the corresponding person's story viewer. When a tray author has no
 known chat identity, Mux creates an Instagram profile from the provider user

@@ -9,7 +9,7 @@ import (
 
 var errInstagramStoriesUnavailable = errors.New("Instagram Stories is unavailable")
 
-func (c *Core) pollGraphInstagram() {}
+func (c *Core) pollGraphInstagram(bool) {}
 func (c *Core) refreshInstagramStories(context.Context, bool) error {
 	return errInstagramStoriesUnavailable
 }

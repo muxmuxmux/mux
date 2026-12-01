@@ -948,14 +948,14 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 }
 
 // fireGraph announces today's birthdays once their time comes (graph.md "Birthday notifications").
-func (c *Core) fireGraph() {
+func (c *Core) fireGraph(pollsAllowed bool) {
 	if c.graph == nil {
 		return
 	}
 	c.announceBirthdays()
 	c.fetchGraphFeeds()
 	c.pollGraphTelegram()
-	c.pollGraphInstagram()
+	c.pollGraphInstagram(pollsAllowed)
 	// The scanning sources read the next batch of stored items (graph.md "Facts from text"); one
 	// pass at a time, off the timer's goroutine.
 	if c.graph.State() == graph.StateOn && c.graphScanning.CompareAndSwap(false, true) {

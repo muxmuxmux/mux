@@ -72,6 +72,25 @@ func TestInstagramRefreshWaitAndStop(t *testing.T) {
 	}
 }
 
+func TestInstagramFirstRefreshKeepsNormalSpacing(t *testing.T) {
+	f := newFixture(t)
+	start := f.now
+	const account = "instagram:3001"
+	check := func(after time.Duration, manual, want bool) {
+		t.Helper()
+		f.g.Now = func() time.Time { return start.Add(after) }
+		if due, err := f.g.InstagramRefreshStart(f.ctx, account, manual); err != nil || due != want {
+			t.Fatalf("at %v, manual %v: due %v, want %v, err %v", after, manual, due, want, err)
+		}
+	}
+	check(0, false, false)
+	check(59*time.Second, false, false)
+	check(time.Minute, false, true)
+	check(2*time.Minute, false, false)
+	check(time.Hour, false, false)
+	check(time.Hour+time.Minute, false, true)
+}
+
 func TestStorySourceDefaultsPreserveExplicitOff(t *testing.T) {
 	f := newFixture(t)
 	for _, id := range []string{SourceStatus, SourceTGStories, SourceSignalStories, SourceInstagramStories} {

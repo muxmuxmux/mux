@@ -196,7 +196,15 @@ func (g *Graph) InstagramRefreshStart(ctx context.Context, account string, manua
 		spacing = 5 * time.Minute
 	}
 	if last.IsZero() && !manual {
-		return false, g.setMetaTime(ctx, key, now)
+		const firstDelay = time.Minute
+		firstKey := "ig/first/" + account
+		first := g.metaTime(ctx, firstKey)
+		if first.IsZero() {
+			return false, g.setMetaTime(ctx, firstKey, now)
+		}
+		if now.Before(first.Add(firstDelay)) {
+			return false, nil
+		}
 	}
 	if now.Before(last.Add(spacing)) {
 		return false, nil
