@@ -961,6 +961,7 @@ func (e *localsendEvents) inbox() *localsend.Inbox {
 func (e *localsendEvents) DevicesChanged() {
 	c := e.core()
 	go func() {
+		c.refreshLocalSendDeviceNames()
 		c.publish(map[string]any{"type": "localsend.devices"})
 		c.publishLocalSendState()
 	}()

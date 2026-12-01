@@ -109,7 +109,7 @@ func (p *Peer) deviceFrom(r *http.Request, in *Info, fp string) Device {
 		protocol = "https"
 	}
 	return Device{Fingerprint: fp, Alias: cleanAlias(in.Alias), Model: in.model(), Type: in.deviceType(),
-		IP: remoteIP(r), Port: port, Protocol: protocol}
+		IP: remoteIP(r), Port: port, Protocol: protocol, Authenticated: r.TLS != nil && len(r.TLS.PeerCertificates) != 0}
 }
 
 func (p *Peer) handleRegister(w http.ResponseWriter, r *http.Request) {

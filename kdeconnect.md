@@ -182,3 +182,5 @@ The setup step and the account's settings state these before KDE Connect is turn
   exchange, pairing with matching keys, rejection and timeout, unpairing, a pinned certificate
   that changed, text, ping, a file in both directions and a desktop notification.
 - Shared Kotlin tests check device actions and the inline request’s pending and expired states.
+
+A paired device's announced name follows its existing nearby entry, chat title and automatic contact name once its paired certificate is authenticated. Pairing, the device ID, conversation history and custom contact names are preserved.

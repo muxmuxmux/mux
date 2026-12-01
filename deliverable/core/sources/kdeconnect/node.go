@@ -525,7 +525,7 @@ func (n *Node) udpLoop(pc net.PacketConn) {
 		if !n.opts.Loopback && (b.TCPPort < minTCPPort || b.TCPPort > maxTCPPort) {
 			continue
 		}
-		if n.rateLimited(n.rateDev, b.DeviceID) || n.connected(b.DeviceID) {
+		if n.rateLimited(n.rateDev, b.DeviceID) || !n.needsIdentity(b) {
 			continue
 		}
 		host := ua.IP.String()
@@ -536,11 +536,16 @@ func (n *Node) udpLoop(pc net.PacketConn) {
 	}
 }
 
-func (n *Node) connected(id string) bool {
+func (n *Node) needsIdentity(b IdentityBody) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	d := n.devices[id]
-	return d != nil && d.link != nil
+	d := n.devices[b.DeviceID]
+	if d == nil || d.link == nil {
+		return true
+	}
+	// Discovery only prompts a new handshake. The secure identity supplies the accepted name.
+	name := CleanName(b.DeviceName)
+	return d.trusted && name != "" && name != d.name
 }
 
 func keepAlive(c net.Conn) {
@@ -757,7 +762,9 @@ func (n *Node) addLink(l *link, b IdentityBody) bool {
 		n.devices[l.devID] = d
 	}
 	old := d.link
-	if old != nil && n.now().Sub(old.started) < 5*time.Second && old.dialer != l.dialer {
+	name := CleanName(b.DeviceName)
+	renamed := d.trusted && name != "" && name != d.name
+	if !renamed && old != nil && n.now().Sub(old.started) < 5*time.Second && old.dialer != l.dialer {
 		// Both sides connected at once: both keep the link the larger device ID opened.
 		preferred := n.ID()
 		if l.devID > preferred {
@@ -768,7 +775,7 @@ func (n *Node) addLink(l *link, b IdentityBody) bool {
 			return false
 		}
 	}
-	if name := CleanName(b.DeviceName); name != "" {
+	if name != "" {
 		d.name = name
 	}
 	d.typ, d.version = b.DeviceType, b.ProtocolVersion

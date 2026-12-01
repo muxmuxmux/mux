@@ -422,6 +422,42 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 		return err == nil && got != nil && got.SendStatus == "sent" && got.NativeID != offline.NativeID
 	})
 
+	// A new, certificate-authenticated alias updates the same chat and contact, while its
+	// independently reviewed alias and previous transfer remain intact.
+	if err := c.Store.SetLocalSendTrust(c.ctx, st.Fingerprint, phone.Fingerprint(), "Reviewed phone"); err != nil {
+		t.Fatal(err)
+	}
+	phone.SetAlias("Renamed phone")
+	phone.Announce()
+	until(t, "renamed LocalSend chat and automatic contact", func() bool {
+		conv, _ := c.Store.GetConversation(c.ctx, convID)
+		return conv != nil && conv.Title == "Renamed phone" && conv.ThreadPersonID != nil &&
+			personDisplayName(t, c, *conv.ThreadPersonID) == "Renamed phone"
+	})
+	conv, _ := c.Store.GetConversation(c.ctx, convID)
+	if _, err := c.people.SetPersonName(c.ctx, *conv.ThreadPersonID, "Custom name", 0); err != nil {
+		t.Fatal(err)
+	}
+	phone.SetAlias("New phone alias")
+	phone.Announce()
+	until(t, "second LocalSend rename", func() bool {
+		conv, _ := c.Store.GetConversation(c.ctx, convID)
+		return conv != nil && conv.Title == "New phone alias"
+	})
+	if name := personDisplayName(t, c, *conv.ThreadPersonID); name != "Custom name" {
+		t.Fatalf("renamed custom contact to %q", name)
+	}
+	routes := c.nearbyRoutes(nil, true)
+	if len(routes) != 1 || routes[0].Label != "New phone alias" || routes[0].nativeID != conv.NativeID {
+		t.Fatalf("renamed endpoint lost exact route: %+v", routes)
+	}
+	if reviewed, err := c.Store.LocalSendTrust(c.ctx, st.Fingerprint, phone.Fingerprint()); err != nil || reviewed != "Reviewed phone" {
+		t.Fatalf("stored reviewed alias changed: %q, %v", reviewed, err)
+	}
+	if item, err := c.Store.GetItem(c.ctx, offline.ID); err != nil || item == nil || item.ConversationID != convID {
+		t.Fatalf("existing history changed: %v, %v", item, err)
+	}
+
 	// A persisted pending item from an interrupted Core is failed on startup, never replayed.
 	_, inbox := c.localsendPeer()
 	native := inbox.ItemID("interrupted", "text")
@@ -434,6 +470,15 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 	if err != nil || status != "failed" || sendError != "Interrupted; check the chat before retrying" {
 		t.Fatalf("interrupted send status: %s, %s, %v", status, sendError, err)
 	}
+}
+
+func personDisplayName(t *testing.T, c *Core, personID int64) string {
+	t.Helper()
+	var name string
+	if err := c.Store.DB.QueryRowContext(c.ctx, `SELECT display_name FROM most_person WHERE id = ?`, personID).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	return name
 }
 
 func TestLocalSendNeedsTheDeviceNearby(t *testing.T) {

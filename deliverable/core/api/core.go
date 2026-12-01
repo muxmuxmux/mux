@@ -601,6 +601,10 @@ func (c *Core) startBridge(networkID string) error {
 	settings.MatrixPickleKey = c.matrixPickleKey
 	settings.Secrets = c.secrets
 	settings.ProfileAbout = c.onProfileAbout
+	settings.NearbyChanged = func() {
+		c.markPeopleDirty()
+		c.publish(map[string]any{"type": "nearby.endpoints_changed"})
+	}
 
 	if need := h.net.NeedsConfig(&settings); need != "" {
 		c.setStartErr(h, "")

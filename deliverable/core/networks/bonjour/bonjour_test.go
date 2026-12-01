@@ -462,6 +462,27 @@ func TestBonjourWithPidginPeer(t *testing.T) {
 		return f.find(func(m *xmppx.Message) bool { return m.ReceiptReceived != nil && m.ReceiptReceived.ID == "p1" }) != nil
 	})
 
+	// An unsolicited TXT update keeps the exact DNS-SD instance and existing chat.
+	renamed := f.node.announcement(false)
+	for _, answer := range renamed.Answers {
+		if txt, ok := answer.Body.(*dnsmessage.TXTResource); ok {
+			txt.TXT = []string{"nick=Alice Renamed"}
+		}
+	}
+	f.node.send(renamed)
+	waitFor(t, "Bonjour rename in chat and nearby list", func() bool {
+		got, _ := e.st.GetConversation(ctx, conv.ID)
+		if got == nil || got.Title != "Alice Renamed" || c.NearbyEndpoints()["alice@laptop"] != "Alice Renamed" {
+			return false
+		}
+		ids, _ := e.st.ConversationIdentities(ctx, conv.ID)
+		if len(ids) != 1 {
+			return false
+		}
+		identity, _ := e.st.GetIdentity(ctx, ids[0])
+		return identity != nil && identity.DisplayName == "Alice Renamed"
+	})
+
 	// most answers on the same stream.
 	portal, err := e.br.GetExistingPortalByKey(ctx, c.portalKey("alice@laptop"))
 	if err != nil || portal == nil {

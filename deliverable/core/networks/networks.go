@@ -49,7 +49,8 @@ type Settings struct {
 	Secrets secrets.Store `json:"-"`
 	// ProfileAbout passes a profile update the already connected account received. It never
 	// persists in settings or requests additional profile information.
-	ProfileAbout func(ProfileAboutEvent) `json:"-"`
+	ProfileAbout  func(ProfileAboutEvent) `json:"-"`
+	NearbyChanged func()                  `json:"-"`
 	// The Incognito inbox and its global settings (chat-networks.md "Incognito").
 	Incognito                bool  `json:"incognito,omitempty"`
 	StoryIncognito           bool  `json:"story_incognito,omitempty"`

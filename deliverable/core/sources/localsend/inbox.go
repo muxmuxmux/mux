@@ -49,6 +49,11 @@ func (in *Inbox) ItemID(transferID, fileID string) string {
 
 // Identity returns a device's identity, named with its alias.
 func (in *Inbox) Identity(ctx context.Context, d Device) (int64, error) {
+	d = in.deviceWithSafeAlias(ctx, d)
+	return in.identity(ctx, d)
+}
+
+func (in *Inbox) identity(ctx context.Context, d Device) (int64, error) {
 	st := in.Store
 	id, created, err := st.EnsureIdentity(ctx, Network, normFP(d.Fingerprint), "")
 	if err != nil {
@@ -70,14 +75,31 @@ func (in *Inbox) Identity(ctx context.Context, d Device) (int64, error) {
 	return id, nil
 }
 
+// deviceWithSafeAlias keeps an unauthenticated claim from renaming a verified device.
+func (in *Inbox) deviceWithSafeAlias(ctx context.Context, d Device) Device {
+	if !d.Authenticated {
+		account, err := in.Store.GetAccount(ctx, in.AccountID)
+		if err != nil || account == nil {
+			d.Alias = ""
+			return d
+		}
+		reviewed, err := in.Store.LocalSendTrust(ctx, account.LoginID, d.Fingerprint)
+		if reviewed != "" || err != nil {
+			d.Alias = ""
+		}
+	}
+	return d
+}
+
 // Conversation returns a device's thread, linked to its person and titled with its alias.
 func (in *Inbox) Conversation(ctx context.Context, d Device) (int64, int64, error) {
 	st := in.Store
+	d = in.deviceWithSafeAlias(ctx, d)
 	convID, _, err := st.EnsureConversation(ctx, in.ConversationID(d.Fingerprint), in.AccountID, "dm")
 	if err != nil {
 		return 0, 0, err
 	}
-	identID, err := in.Identity(ctx, d)
+	identID, err := in.identity(ctx, d)
 	if err != nil {
 		return 0, 0, err
 	}

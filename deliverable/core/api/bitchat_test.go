@@ -137,6 +137,18 @@ func TestBitchatThroughTheCore(t *testing.T) {
 		t.Fatalf("DM %+v", conv)
 	}
 
+	phone.SetNickname("Renamed peer")
+	waitUntil(t, func() bool {
+		chat, _ := c.Store.GetConversation(c.ctx, dmID)
+		return chat != nil && chat.Title == "Renamed peer" && chat.ThreadPersonID != nil &&
+			personDisplayName(t, c, *chat.ThreadPersonID) == "Renamed peer"
+	})
+	phone.SetNickname("phone")
+	waitUntil(t, func() bool {
+		chat, _ := c.Store.GetConversation(c.ctx, dmID)
+		return chat != nil && chat.Title == "phone"
+	})
+
 	// The user's reply goes out encrypted and comes back delivered; opening the DM sends a read receipt.
 	call(t, c, "channel.send", map[string]any{"conversation_id": dmID, "text": "hi phone"})
 	waitUntil(t, func() bool {

@@ -1541,3 +1541,5 @@ What the pinned connectors surface:
 The same group on two networks (for example "Fords Adam Nadja Eve" on both WhatsApp and Messenger)
 can be merged manually into one hub row; `mux` only suggests such merges (see
 [views.md](views.md#merged-groups) and [people.md](people.md#group-merging)).
+
+Bonjour display-name changes in DNS-SD TXT records update the nearby entry, existing chat title and automatic contact name for the same service instance. A different service instance is a separate endpoint. Preserve conversation history and custom contact names when the display name changes.

@@ -595,7 +595,9 @@ func (e *kdeconnectEvents) DevicesChanged() {
 		k.mu.Unlock()
 		for _, d := range renamed {
 			if in != nil {
-				_, _ = in.Conversation(c.ctx, d)
+				if _, err := in.Conversation(c.ctx, d); err == nil {
+					c.markPeopleDirty()
+				}
 			}
 		}
 	}
