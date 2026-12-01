@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-localsend-discovery-and-archive-recovery",
+  "buildId": "android-20261201-native-retry-and-status-media",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -876,6 +876,26 @@
       "id": "instagram-story-refresh-schedule",
       "description": "Instagram stories begin refreshing one minute after startup",
       "destination": "graph"
+    },
+    {
+      "id": "native-mail-github-retry",
+      "description": "Definite email and GitHub send failures can be retried on the original route",
+      "destination": "inbox"
+    },
+    {
+      "id": "whatsapp-expired-status-media-reclaim",
+      "description": "WhatsApp frees unreferenced media from expired Status posts",
+      "destination": "inbox"
+    },
+    {
+      "id": "instagram-legacy-story-schedule",
+      "description": "Instagram stories refresh promptly after upgrading an existing installation",
+      "destination": "graph"
+    },
+    {
+      "id": "localsend-standard-verification-only",
+      "description": "LocalSend compares the peer certificate using the standard Verify flow",
+      "destination": "inbox"
     }
   ]
 }
