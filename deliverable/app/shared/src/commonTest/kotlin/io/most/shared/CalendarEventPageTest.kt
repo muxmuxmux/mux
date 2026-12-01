@@ -43,6 +43,21 @@ class CalendarEventPageTest {
     }
 
     @Test
+    fun inboxShowsAndOpensTheSurfacedOccurrenceAcrossAZoneOffsetChange() {
+        val eventZone = "America/Los_Angeles"
+        val displayZone = "Asia/Tokyo"
+        val beforeDay = calendarDay(1_793_016_000_000, eventZone)
+        val afterDay = beforeDay + 7
+        val before = EventPreview(41, zoneMillis(beforeDay, 9, 0, eventZone))
+        val after = EventPreview(42, zoneMillis(afterDay, 9, 0, eventZone))
+        assertEquals("1:00", calendarInboxTimeLabel(before, displayZone, before.start))
+        assertEquals("2:00", calendarInboxTimeLabel(after, displayZone, after.start))
+        val thread = Thread("fixture-thread", conversationId = 12, conversationKind = "event", previewEvent = after)
+        assertEquals(Screen.CalendarEventDetails("work", CalendarEventReference.Timeline(12, 42, after.start)),
+            threadScreen(thread, profileId = "work"))
+    }
+
+    @Test
     fun occasionArtworkRequiresARecognizableEventTitle() {
         assertEquals(EventOccasion.Birthday, calendarOccasion("Alex’s birthday (1990)"))
         assertEquals(EventOccasion.Anniversary, calendarOccasion("Anniversary: Alex and Sam"))

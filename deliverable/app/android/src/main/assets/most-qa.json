@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-stories-and-status",
+  "buildId": "android-20261201-archives-calendar-and-stories",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -785,6 +785,21 @@
     {
       "id": "signal-scoped-personal-and-group-stories",
       "description": "Signal personal and group stories appear in their matching viewer",
+      "destination": "inbox"
+    },
+    {
+      "id": "instagram-stories-default-on",
+      "description": "Instagram stories and Notes are on by default",
+      "destination": "graph"
+    },
+    {
+      "id": "current-archive-rosters-and-recipients",
+      "description": "Imported group chats and emails show saved members and recipients",
+      "destination": "inbox"
+    },
+    {
+      "id": "inbox-calendar-occurrence-start",
+      "description": "Inbox calendar rows show the start time of the occurrence they surface",
       "destination": "inbox"
     }
   ]

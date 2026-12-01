@@ -83,6 +83,8 @@ type CurrentArchiveImport struct {
 	Contacts              iter.Seq2[CurrentArchiveContact, error]
 	Conversations         iter.Seq2[CurrentArchiveConversation, error]
 	Items                 iter.Seq2[CurrentArchiveItem, error]
+	Members               iter.Seq2[CurrentArchiveParticipant, error]
+	Participants          iter.Seq2[CurrentArchiveParticipant, error]
 	Graph                 iter.Seq2[CurrentArchiveGraphRecord, error]
 	OpenBlob              func(hash string) (io.ReadCloser, error)
 }
@@ -129,6 +131,8 @@ type CurrentArchiveReceipt struct {
 	ConversationsAdded     int64  `json:"conversations_added"`
 	ItemsAdded             int64  `json:"items_added"`
 	UnavailableAttachments int64  `json:"unavailable_attachments"`
+	MembersAdded           int64  `json:"members_added"`
+	ParticipantsAdded      int64  `json:"participants_added"`
 	GraphRowsAdded         int64  `json:"graph_rows_added"`
 }
 
@@ -196,6 +200,9 @@ func (s *Store) ApplyCurrentArchive(ctx context.Context, profileID string, archi
 		return CurrentArchiveReceipt{}, err
 	}
 	if err = applyCurrentArchiveHistory(ctx, tx, archive, &receipt); err != nil {
+		return CurrentArchiveReceipt{}, err
+	}
+	if err = applyCurrentArchiveParticipants(ctx, tx, archive, &receipt); err != nil {
 		return CurrentArchiveReceipt{}, err
 	}
 	if err = applyCurrentArchiveGraph(ctx, tx, archive, &receipt); err != nil {

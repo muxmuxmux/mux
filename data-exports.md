@@ -38,15 +38,19 @@ row in **Imports** opens archive review and restore.
 On Mac, **Import Mux archive** adds selected contacts, message history, and recorded Graph data into
 the current library. After verification, review shows the destination profile and counts for supported
 data. It names the record types that stay in the archive, including any history and contacts retained
-by a prior restore. Each count describes that record type, such as conversation memberships or
-message participants. The Mac import flow uses the current library. Existing restored library files
+by a prior restore. Message history reports the group memberships and supported email participant
+roles it can import. Rows without usable source references stay in the archive. The Mac import flow uses the current library. Existing restored library files
 remain available for recovery.
 Confirm **Import into current library** to apply the selection. The Everything view uses the Global
 profile as the destination. If the active profile changes, review the selection again before importing.
 
 **Imported archive data** on the same page opens saved contacts and read-only conversations in Mux.
 The import preserves source identity, message direction, timestamps and supported message
-attachments. Existing messages, contacts, preferences, and linked accounts stay intact. Reapplying
+attachments. Archived chat info shows the recorded roster. Archived emails show To and Cc, and
+show Bcc only for sent mail. Participants link to their imported archive contacts when available,
+and show a placeholder when the contact is missing or was not selected. A later Contacts import
+can resolve those links. Importing the same Message history again adds any missing roster and
+participant records. Older archives remain readable when they lack those records. Existing messages, contacts, preferences, and linked accounts stay intact. Reapplying
 the same archive adds only rows that were omitted from the earlier selection. Separate source
 snapshots remain distinguishable. Imported contacts and chats can be read offline. A network action
 requires a separately authorized desktop route. Photos, preferences, and saved blasts stay in the

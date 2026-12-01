@@ -34,16 +34,17 @@ type CurrentArchiveConversationView struct {
 }
 
 type CurrentArchiveItemView struct {
-	ID                    int64  `json:"id"`
-	Kind                  string `json:"kind"`
-	SenderName            string `json:"sender_name,omitempty"`
-	Timestamp             int64  `json:"timestamp"`
-	Summary               string `json:"summary"`
-	Outgoing              bool   `json:"outgoing"`
-	Retained              bool   `json:"retained"`
-	RelationType          string `json:"relation_type,omitempty"`
-	Attachment            string `json:"attachment,omitempty"`
-	AttachmentUnavailable bool   `json:"attachment_unavailable,omitempty"`
+	ID                    int64                           `json:"id"`
+	Kind                  string                          `json:"kind"`
+	SenderName            string                          `json:"sender_name,omitempty"`
+	Timestamp             int64                           `json:"timestamp"`
+	Summary               string                          `json:"summary"`
+	Outgoing              bool                            `json:"outgoing"`
+	Retained              bool                            `json:"retained"`
+	RelationType          string                          `json:"relation_type,omitempty"`
+	Attachment            string                          `json:"attachment,omitempty"`
+	Participants          []CurrentArchiveParticipantView `json:"participants,omitempty"`
+	AttachmentUnavailable bool                            `json:"attachment_unavailable,omitempty"`
 }
 
 func currentArchiveScope(profileID string, limit int) (owner string, all bool, pageSize int) {
@@ -56,7 +57,7 @@ func currentArchiveScope(profileID string, limit int) (owner string, all bool, p
 	return profileID, profileID == EverythingProfile, min(limit, 200)
 }
 
-func (s *Store) CurrentArchiveContacts(ctx context.Context, profileID string, after int64, limit int, query string) (CurrentArchivePage[CurrentArchiveContactView], error) {
+func (s *Store) CurrentArchiveContacts(ctx context.Context, profileID string, after int64, limit int, query string, contactID int64) (CurrentArchivePage[CurrentArchiveContactView], error) {
 	owner, all, pageSize := currentArchiveScope(profileID, limit)
 	out := CurrentArchivePage[CurrentArchiveContactView]{Rows: []CurrentArchiveContactView{}}
 	rows, err := s.queryer().QueryContext(ctx, `
@@ -65,10 +66,10 @@ func (s *Store) CurrentArchiveContacts(ctx context.Context, profileID string, af
 			FROM most_current_archive_identity WHERE contact_id=c.id
 		),'[]')
 		FROM most_current_archive_contact c JOIN most_current_archive a ON a.id=c.archive_id
-		WHERE (? OR a.profile_id=?) AND c.id>?
+		WHERE (? OR a.profile_id=?) AND c.id>? AND (?=0 OR c.id=?)
 			AND (?='' OR instr(lower(c.name),lower(?))>0 OR EXISTS(
 				SELECT 1 FROM most_current_archive_identity i WHERE i.contact_id=c.id AND instr(lower(i.name),lower(?))>0))
-		ORDER BY c.id LIMIT ?`, all, owner, after, query, query, query, pageSize+1)
+		ORDER BY c.id LIMIT ?`, all, owner, after, contactID, contactID, query, query, query, pageSize+1)
 	if err != nil {
 		return out, err
 	}
@@ -131,7 +132,18 @@ func (s *Store) CurrentArchiveItems(ctx context.Context, profileID string, archi
 	owner, all, pageSize := currentArchiveScope(profileID, limit)
 	out := CurrentArchivePage[CurrentArchiveItemView]{Rows: []CurrentArchiveItemView{}}
 	rows, err := s.queryer().QueryContext(ctx, `
-		SELECT i.id,i.kind,i.sender_name,i.timestamp,i.summary,i.outgoing,i.retained,i.relation_type,i.attachment,i.attachment_unavailable
+		SELECT i.id,i.kind,i.sender_name,i.timestamp,i.summary,i.outgoing,i.retained,i.relation_type,i.attachment,i.attachment_unavailable,
+			CASE WHEN i.kind='email' THEN (
+				SELECT json_group_array(json_object('id',p.identity_source_id,'role',p.role,
+					'name',coalesce(nullif(identity.name,''),contact.name,''),'contact_id',coalesce(identity.contact_id,0))
+					ORDER BY p.identity_source_id,p.role)
+				FROM most_current_archive_participant p
+				LEFT JOIN most_current_archive_identity identity
+					ON identity.archive_id=p.archive_id AND identity.source_id=p.identity_source_id
+				LEFT JOIN most_current_archive_contact contact ON contact.id=identity.contact_id
+				WHERE p.archive_id=i.archive_id AND p.item_source_id=i.source_id
+					AND (p.role<>'bcc' OR i.outgoing=1)
+			) ELSE '[]' END
 		FROM most_current_archive_item i
 		JOIN most_current_archive_conversation c ON c.id=i.conversation_id
 		JOIN most_current_archive a ON a.id=c.archive_id
@@ -149,14 +161,17 @@ func (s *Store) CurrentArchiveItems(ctx context.Context, profileID string, archi
 	defer rows.Close()
 	for rows.Next() {
 		var item CurrentArchiveItemView
-		var hash string
+		var hash, participants string
 		if err = rows.Scan(&item.ID, &item.Kind, &item.SenderName, &item.Timestamp, &item.Summary, &item.Outgoing,
-			&item.Retained, &item.RelationType, &hash, &item.AttachmentUnavailable); err != nil {
+			&item.Retained, &item.RelationType, &hash, &item.AttachmentUnavailable, &participants); err != nil {
 			return out, err
 		}
 		if len(out.Rows) == pageSize {
 			out.Next = out.Rows[len(out.Rows)-1].ID
 			break
+		}
+		if err = json.Unmarshal([]byte(participants), &item.Participants); err != nil {
+			return out, err
 		}
 		if hash != "" {
 			item.Attachment = "mxc://most.local/" + hash

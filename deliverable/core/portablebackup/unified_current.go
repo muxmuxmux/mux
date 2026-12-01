@@ -22,6 +22,8 @@ type CurrentArchivePreview struct {
 	Items         int64            `json:"items"`
 	Attachments   int64            `json:"attachments"`
 	Unavailable   int64            `json:"unavailable_attachments"`
+	Members       int64            `json:"conversation_memberships"`
+	Participants  int64            `json:"message_participants"`
 	GraphRows     int64            `json:"graph_rows"`
 	Unsupported   map[string]int64 `json:"unsupported"`
 }
@@ -113,6 +115,20 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 				&value.SenderName, &value.Summary, &value.RelationType, &value.RelatesTo, &value.Attachment, &value.Outgoing,
 				&value.Retained, &value.AttachmentUnavailable)
 		})
+		if err = db.QueryRowContext(ctx, "SELECT count(*)"+currentArchiveMembersFrom).Scan(&preview.Members); err != nil {
+			return err
+		}
+		if err = db.QueryRowContext(ctx, "SELECT count(*)"+currentArchiveParticipantsFrom).Scan(&preview.Participants); err != nil {
+			return err
+		}
+		archive.Members = archiveRows(ctx, db, "SELECT r.conversation_id,r.identity_id"+currentArchiveMembersFrom,
+			func(row *sql.Rows, value *store.CurrentArchiveParticipant) error {
+				return row.Scan(&value.ParentSourceID, &value.IdentitySourceID)
+			})
+		archive.Participants = archiveRows(ctx, db, "SELECT r.message_id,r.identity_id,r.role"+currentArchiveParticipantsFrom,
+			func(row *sql.Rows, value *store.CurrentArchiveParticipant) error {
+				return row.Scan(&value.ParentSourceID, &value.IdentitySourceID, &value.Role)
+			})
 	}
 	if preview.GraphRows > 0 {
 		archive.Graph = currentArchiveGraph(ctx, db, original.Unified.Version)
@@ -127,8 +143,8 @@ func countCurrentArchiveRemainders(ctx context.Context, db *sql.DB, selection Un
 		{"contacts", "account_records", "SELECT count(*) FROM accounts"},
 		{"contacts", "directory_links", "SELECT count(*) FROM directory_links"},
 		{"contacts", "identities_without_source_id", "SELECT count(*) FROM identities WHERE id<=0 OR native_id=''"},
-		{"history", "conversation_memberships", "SELECT count(*) FROM conversation_members"},
-		{"history", "message_participants", "SELECT count(*) FROM message_participants"},
+		{"history", "conversation_memberships", "SELECT (SELECT count(*) FROM conversation_members) - (SELECT count(*)" + currentArchiveMembersFrom + ")"},
+		{"history", "message_participants", "SELECT (SELECT count(*) FROM message_participants) - (SELECT count(*)" + currentArchiveParticipantsFrom + ")"},
 		{"history", "conversations_without_source_id", "SELECT count(*) FROM conversations WHERE id<=0 OR native_id=''"},
 		{"history", "messages_without_usable_source", "SELECT (SELECT count(*) FROM messages) - (SELECT count(*)" +
 			currentArchiveMessagesFrom + ")"},
@@ -189,6 +205,14 @@ func currentArchiveGraph(ctx context.Context, db *sql.DB, version int) iter.Seq2
 
 const currentArchiveMessagesFrom = ` FROM messages m JOIN conversations c ON c.id=m.conversation_id
 	LEFT JOIN identities i ON i.id=m.sender_id WHERE c.id>0 AND c.native_id<>'' AND m.id>0 AND m.native_id<>'' AND m.kind IN ('message','email')`
+
+const currentArchiveMembersFrom = ` FROM conversation_members r JOIN conversations c ON c.id=r.conversation_id
+	WHERE c.id>0 AND c.native_id<>'' AND r.identity_id>0`
+
+const currentArchiveParticipantsFrom = ` FROM message_participants r JOIN messages m ON m.id=r.message_id
+	JOIN conversations c ON c.id=m.conversation_id
+	WHERE c.id>0 AND c.native_id<>'' AND m.id>0 AND m.native_id<>'' AND m.kind IN ('message','email')
+		AND r.identity_id>0 AND r.role IN ('from','to','cc','bcc')`
 
 // A saved merged person keeps its portable grouping. An identity without such a row remains
 // useful as its own contact. The signed-ID ranges cannot collide within one archive.

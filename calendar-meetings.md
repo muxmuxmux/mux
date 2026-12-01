@@ -243,6 +243,8 @@ automatically. When the sent mailbox supplies the same message ID, mux reconcile
 - An event conversation's hub time is the surface time of its latest surfaced instance, so the
   thread rises to the top of the inbox when the event surfaces. The core's shared timer wakes at the
   next surface time and re-sorts the hub.
+- When the Inbox preview is an event, its time label shows the surfaced occurrence’s start in
+  the device’s time zone, or **All day**. Other previews show their usual activity time.
 - Events never count as unread and never notify as messages.
 - Each item stores the instance's title, start, end, all-day flag, time zone, location, description
   (up to 2,000 characters), organizer, attendees with their RSVP, the user's own RSVP, the

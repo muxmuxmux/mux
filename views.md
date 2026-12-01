@@ -2726,6 +2726,12 @@ can omit local data, and the scan may miss files. When the scan is incomplete, a
 archive of the chosen encryption mode can supply the estimate. The next write can require
 extra space before cleanup.
 
+On Mac, **Imported archive data** opens read-only conversations from the current-library import.
+Chat **Info** lists recorded members. Archived email shows To and Cc, and shows Bcc on sent
+email only. Members and recipients open their archived contact when one was imported. A missing
+contact is shown as a placeholder. These views use archive-scoped records and offer no sending
+or live membership actions.
+
 **Import data** copies the selected document to private staging and verifies that snapshot.
 It presents counts by category and network and prepares the selection against the verified
 snapshot fingerprint. The user selects which categories and networks to restore and confirms
