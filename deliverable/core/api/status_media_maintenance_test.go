@@ -3,6 +3,8 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +14,8 @@ import (
 	"most/core/store"
 )
 
-func TestExpiredStatusMediaDryRunKeepsSharedAndRecentBlobs(t *testing.T) {
+func TestExpiredStatusMediaStartupKeepsSharedAndRecentBlobs(t *testing.T) {
+	t.Setenv("TMPDIR", os.TempDir())
 	ctx := t.Context()
 	dir := t.TempDir()
 	main, err := sql.Open("sqlite3", filepath.Join(dir, "most.db"))
@@ -78,7 +81,7 @@ func TestExpiredStatusMediaDryRunKeepsSharedAndRecentBlobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := graphDB.ExecContext(ctx, "CREATE TABLE synthetic_graph (payload TEXT); INSERT INTO synthetic_graph VALUES (?)", graphShared.hash); err != nil {
+	if _, err := graphDB.ExecContext(ctx, "CREATE TABLE synthetic_graph (payload TEXT); INSERT INTO synthetic_graph VALUES (?)", fmt.Sprintf(`{"ref":"\u%04x%s"}`, graphShared.hash[0], graphShared.hash[1:])); err != nil {
 		t.Fatal(err)
 	}
 	if err := graphDB.Close(); err != nil {
@@ -87,7 +90,7 @@ func TestExpiredStatusMediaDryRunKeepsSharedAndRecentBlobs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "unknown-store"), []byte("fictional opaque store"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	report, err := scanExpiredStatusMedia(ctx, main, dir, now)
+	report, _, err := scanExpiredStatusMedia(ctx, main, dir, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,5 +103,53 @@ func TestExpiredStatusMediaDryRunKeepsSharedAndRecentBlobs(t *testing.T) {
 		if _, err := os.Stat(blob.path); err != nil {
 			t.Fatal("dry run changed cached files")
 		}
+	}
+	start := func() {
+		t.Helper()
+		core, err := New(Config{DataDir: dir, Networks: []string{"none"}, Now: func() time.Time { return now }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		core.Shutdown()
+	}
+	assertPresent := func(blob fixtureBlob) {
+		t.Helper()
+		if _, err := os.Stat(blob.path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start()
+	assertPresent(orphan)
+	if err := os.Remove(filepath.Join(dir, "unknown-store")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := main.ExecContext(ctx, "INSERT INTO synthetic_saved_refs VALUES (?)", []byte("opaque")); err != nil {
+		t.Fatal(err)
+	}
+	start()
+	assertPresent(orphan)
+	if _, err := main.ExecContext(ctx, "DELETE FROM synthetic_saved_refs WHERE typeof(payload) = 'blob'"); err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{statusMediaStopMarker, statusMediaDryRunMarker} {
+		path := filepath.Join(dir, marker)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		start()
+		assertPresent(orphan)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start()
+	if _, err := os.Stat(orphan.path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unreferenced expired blob was not reclaimed: %v", err)
+	}
+	for _, blob := range []fixtureBlob{shared, graphShared, active, refreshed} {
+		assertPresent(blob)
+	}
+	if item, err := st.ItemByNativeID(ctx, "expired status alone"); err != nil || item == nil {
+		t.Fatalf("reclamation removed the bridge event: %v", err)
 	}
 }
