@@ -2,13 +2,16 @@ package exports
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
+	"strings"
 )
 
 const zipReadBlock = 256 << 10
@@ -180,15 +183,29 @@ func RangeFailureReason(err error) string {
 }
 
 type zipRangeFailure struct {
-	reason string
-	cause  error
+	reason                          string
+	cause                           error
+	zipStage, prefix, stream, media string
 }
 
-func (e *zipRangeFailure) Error() string            { return e.cause.Error() }
-func (e *zipRangeFailure) Unwrap() error            { return e.cause }
-func rangeFailure(reason string, cause error) error { return &zipRangeFailure{reason, cause} }
+func (e *zipRangeFailure) Error() string { return e.cause.Error() }
+func (e *zipRangeFailure) Unwrap() error { return e.cause }
+func rangeFailure(reason string, cause error) error {
+	return &zipRangeFailure{reason: reason, cause: cause}
+}
 
-func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) error {
+func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) (failure error) {
+	stage, prefix := "not_checked", "not_checked"
+	defer func() {
+		var detail *zipRangeFailure
+		if errors.As(failure, &detail) {
+			detail.zipStage = stage
+			detail.prefix = prefix
+			detail.stream = zipStreamClass(response)
+			detail.media = zipMediaClass(response.Header.Get("Content-Type"))
+		}
+	}()
+
 	if r.wholeDir == "" || offset != 0 || r.size != 0 {
 		return rangeFailure("full_response", ErrNoRanges)
 	}
@@ -228,13 +245,19 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) error 
 			f.Close()
 		}
 	}()
+	stage = "signature"
 	var signature [4]byte
 	if _, err = io.ReadFull(response.Body, signature[:]); err != nil {
+		prefix = "short"
 		return rangeFailure("body", ErrArchiveTransport)
 	}
 	if magic := binary.LittleEndian.Uint32(signature[:]); magic != sigLocal && magic != sigEnd {
+		// Only this bounded prefix exists transiently in memory; never return or persist it.
+		rest, _ := io.ReadAll(io.LimitReader(response.Body, 508))
+		prefix = zipPrefixClass(append(signature[:], rest...))
 		return rangeFailure("zip", ErrNoRanges)
 	}
+	prefix = "zip_signature"
 	if _, err = f.Write(signature[:]); err != nil {
 		return rangeFailure("storage", ErrArchiveTransport)
 	}
@@ -266,6 +289,7 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) error 
 	if err = r.ctx.Err(); err != nil {
 		return rangeFailure("cancelled", ErrArchiveTransport)
 	}
+	stage = "structure"
 	if _, err = zip.NewReader(f, length); err != nil {
 		return rangeFailure("zip", ErrNoRanges)
 	}
@@ -294,4 +318,61 @@ func (r *ZipRangeReader) TransferMode() string {
 		return "whole_stream"
 	}
 	return "whole_known"
+}
+
+// ZipFailureClasses exposes fixed categories only. Unrecognized errors never expose text.
+func ZipFailureClasses(err error) (stage, prefix, stream, media string) {
+	var e *zipRangeFailure
+	if errors.As(err, &e) && e.zipStage != "" {
+		return e.zipStage, e.prefix, e.stream, e.media
+	}
+	return "not_checked", "not_checked", "not_checked", "not_checked"
+}
+func zipPrefixClass(data []byte) string {
+	text := strings.ToLower(string(bytes.TrimSpace(data)))
+	text = strings.TrimPrefix(text, "\ufeff")
+	if strings.HasPrefix(text, "for (;;);") {
+		text = strings.TrimSpace(strings.TrimPrefix(text, "for (;;);"))
+	}
+	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
+		return "json_like"
+	}
+	if strings.HasPrefix(text, "<!doctype html") || strings.HasPrefix(text, "<html") || strings.HasPrefix(text, "<head") || strings.HasPrefix(text, "<body") || strings.HasPrefix(text, "<form") {
+		if strings.Contains(text, "password") || strings.Contains(text, "log in") || strings.Contains(text, "login") || strings.Contains(text, "sign in") {
+			return "html_login_like"
+		}
+		return "html_like"
+	}
+	return "other"
+}
+func zipStreamClass(r *http.Response) string {
+	if r.ContentLength >= 0 {
+		return "known_length"
+	}
+	if r.ProtoMajor == 2 {
+		return "http2_unknown"
+	}
+	if len(r.TransferEncoding) == 1 && r.TransferEncoding[0] == "chunked" {
+		return "http1_chunked"
+	}
+	return "unknown_length"
+}
+func zipMediaClass(value string) string {
+	if value == "" {
+		return "absent"
+	}
+	kind, _, err := mime.ParseMediaType(value)
+	if err != nil {
+		return "other"
+	}
+	switch strings.ToLower(kind) {
+	case "application/zip", "application/x-zip-compressed":
+		return "zip"
+	case "text/html", "application/xhtml+xml":
+		return "html"
+	case "application/json", "text/json":
+		return "json"
+	default:
+		return "other"
+	}
 }

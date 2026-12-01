@@ -184,7 +184,8 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		case delivery && errors.Is(err, exports.ErrUntrustedURL):
 			issue = "link_origin"
 		}
-		c.log.Info().Str("stage", "range_result").Str("result", issue).Str("range_reason", exports.RangeFailureReason(err)).Msg("Provider archive")
+		zipStage, prefix, stream, media := exports.ZipFailureClasses(err)
+		c.log.Info().Str("stage", "range_result").Str("result", issue).Str("range_reason", exports.RangeFailureReason(err)).Str("zip_stage", zipStage).Str("prefix_class", prefix).Str("stream_class", stream).Str("media_class", media).Msg("Provider archive")
 		return partFailure(issue), nil
 	}
 	defer archive.Close()
