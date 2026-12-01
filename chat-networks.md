@@ -353,7 +353,9 @@ other person (see [LINE](#line-p1)).
 
 The exact WhatsApp `status@broadcast` portal supplies [stories](graph.md#stories-and-statuses)
 for the accounts that already receive them. It is kept out of chats and notifications. A status
-quoted or shared in an ordinary chat stays in that chat.
+quoted or shared in an ordinary chat stays in that chat. Statuses WhatsApp queues and delivers on
+reconnect use the same route and expire 24 hours after their original posting time. The linked
+connector exposes no supported way to enumerate all missed Statuses.
 
 When the connected account receives a WhatsApp About update for a known identity, the contact
 profile and chat header show that About under the person's name. A newer update replaces it and a cleared
