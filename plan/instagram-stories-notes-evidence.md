@@ -37,3 +37,16 @@ No clone of the shared muxmuxmux/meta fork was available through GitHub when
 checked. Coordinate fork ownership and a common pin before implementing.
 Evidence is source-only. No account traffic, device work, or schema changes
 were needed for this checkpoint.
+
+## Connector implementation checkpoint
+
+The coordinator accepted maintained client source for the request contract.
+[Instaloader at 1edcfb49](https://github.com/instaloader/instaloader/blob/1edcfb49130506d222d53ea283ae94334f99252c/instaloader/instaloader.py#L806)
+discovers followee IDs through GraphQL in this revision.
+The browser instrumentation above supplies the web REST tray contract.
+[Instagrapi at bef710f3](https://github.com/subzeroid/instagrapi/blob/bef710f30c23812c964c0f6786660881f00670b7/instagrapi/mixins/note.py#L117)
+uses a private GraphQL inbox tray query for Notes. This revision provides no
+evidence that the Notes request accepts the bridge's web cookies.
+Its [seen implementation](https://github.com/subzeroid/instagrapi/blob/bef710f30c23812c964c0f6786660881f00670b7/instagrapi/mixins/media.py#L1522)
+uses a mobile request profile. Keep provider receipts disabled until the web
+request can be verified.
