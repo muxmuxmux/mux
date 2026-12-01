@@ -241,6 +241,15 @@ func (s *Store) SetSenderLogo(ctx context.Context, l *SenderLogo) error {
 	return err
 }
 
+// TouchSenderLogoLookup records a blocked refresh without replacing concurrently updated artwork.
+func (s *Store) TouchSenderLogoLookup(ctx context.Context, l *SenderLogo, checkedTS int64) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE most_sender_logo SET checked_ts = ?
+		WHERE org_domain = ? AND kind = ? AND checked_ts = ? AND blob = ? AND status = 'ok'`,
+		checkedTS, l.OrgDomain, l.Kind, l.CheckedTS, l.Blob)
+	return err
+}
+
 // ReplaceSenderLogoBlob reframes an existing image without changing evidence or cache age.
 // It leaves a newer lookup's image untouched.
 func (s *Store) ReplaceSenderLogoBlob(ctx context.Context, l *SenderLogo, blob string) (bool, error) {

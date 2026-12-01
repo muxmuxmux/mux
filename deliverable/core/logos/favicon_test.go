@@ -292,3 +292,48 @@ func TestPalettedICO(t *testing.T) {
 		t.Fatalf("masked pixel = %v", c)
 	}
 }
+
+func TestFaviconReservesConventionalIconAmongBrokenHeadLinks(t *testing.T) {
+	var head strings.Builder
+	for _, label := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		head.WriteString(`<link rel="icon" sizes="512x512" href="/missing-` + label + `.png">`)
+	}
+	site := newFakeSite(t, head.String(), map[string][]byte{"/favicon.ico": testICO(32)})
+	result := site.fetcher().Favicon(t.Context(), "brand.example")
+	if result.Status != statusOK || !strings.HasSuffix(result.Detail, "/favicon.ico") {
+		t.Fatalf("reserved conventional icon was lost: %s", result.Status)
+	}
+	site.mu.Lock()
+	defer site.mu.Unlock()
+	if n := len(site.reqs) - 1; n != maxIconTries {
+		t.Fatalf("icon requests = %d, want %d after the first home page", n, maxIconTries)
+	}
+}
+
+func TestFaviconUsesConventionalPathAtBlockedRedirectDestination(t *testing.T) {
+	brand := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			http.Error(w, "website home blocked", http.StatusForbidden)
+		case "/favicon.ico":
+			_, _ = w.Write(testICO(32))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer brand.Close()
+	mail := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, brand.URL, http.StatusMovedPermanently)
+		} else {
+			http.NotFound(w, r)
+		}
+	}))
+	defer mail.Close()
+	mail.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs.AddCert(brand.Certificate())
+	f := &Fetcher{HTTP: mail.Client(), SiteURL: func(string) string { return mail.URL + "/" }}
+	got := f.Favicon(t.Context(), "brand.example")
+	if got.Status != statusOK || got.Detail != brand.URL+"/favicon.ico" || got.Unavailable {
+		t.Fatalf("icon on the reached site was lost: %s", got.Status)
+	}
+}
