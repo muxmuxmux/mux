@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestChatSendMigrationKeepsLegacyFailureAndDoesNotAuthorizeRetry(t *testing.T) {
@@ -61,8 +62,9 @@ func TestChatSendMigrationKeepsLegacyFailureAndDoesNotAuthorizeRetry(t *testing.
 	if ok, err := s.ClaimChatSendRetry(ctx, &current, "$second-attempt"); err != nil || ok {
 		t.Fatalf("previous attempt can claim a second retry: %v, %v", ok, err)
 	}
-	if err = s.RecoverInterruptedChatSends(ctx); err != nil {
-		t.Fatal(err)
+	if changes, err := s.RecoverInterruptedChatSends(ctx, time.Now().Add(time.Second)); err != nil ||
+		len(changes) != 1 || changes[0].ConversationID != conv || changes[0].NativeID != "$new-attempt" {
+		t.Fatalf("interrupted attempt events: %+v, %v", changes, err)
 	}
 	got, err := s.GetItem(ctx, current.ID)
 	if err != nil || got == nil || got.NativeID != "$new-attempt" || got.SendStatus != "uncertain" || got.CanRetrySend {

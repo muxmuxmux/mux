@@ -73,7 +73,10 @@ func (s *Store) ClaimChatSendRetry(ctx context.Context, it *Item, nextNativeID s
 	if _, err = tx.ExecContext(ctx, `UPDATE most_chat_send SET attempt_ts = ? WHERE item_id = ?`, now(), it.ID); err != nil {
 		return false, err
 	}
-	return true, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // CompleteChatSendRetryWithEchoID binds the returned native identifier for a synchronous network
@@ -85,11 +88,30 @@ func (s *Store) CompleteChatSendRetryWithEchoID(ctx context.Context, attemptID, 
 	return err
 }
 
-// RecoverInterruptedChatSends marks only local attempts that lost their in-process outcome.
-func (s *Store) RecoverInterruptedChatSends(ctx context.Context) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_item SET send_status = 'uncertain', send_error = ''
-		WHERE send_status IN ('pending', 'retrying') AND id IN (SELECT item_id FROM most_chat_send
-			WHERE network <> 'bitchat' OR route_native LIKE '%/mesh' OR attempt_ts <= ?)`,
-		time.Now().Add(-24*time.Hour).UnixMilli())
-	return err
+type InterruptedChatSend struct {
+	ConversationID int64
+	NativeID       string
+}
+
+// RecoverInterruptedChatSends marks only prior-process local attempts whose outcome was lost.
+func (s *Store) RecoverInterruptedChatSends(ctx context.Context, startedAt time.Time) ([]InterruptedChatSend, error) {
+	rows, err := s.DB.QueryContext(ctx, `UPDATE most_item SET send_status = 'uncertain', send_error = ''
+		WHERE EXISTS (SELECT 1 FROM most_chat_send cs WHERE cs.item_id = most_item.id AND cs.attempt_ts < ?1
+			AND CASE WHEN cs.network = 'bitchat' AND cs.route_native NOT LIKE '%/mesh'
+				THEN cs.attempt_ts <= ?2 AND most_item.send_status IN ('pending', 'retrying', 'sent')
+				ELSE most_item.send_status IN ('pending', 'retrying') END)
+		RETURNING conversation_id, native_id`, startedAt.UnixMilli(), startedAt.Add(-24*time.Hour).UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var changes []InterruptedChatSend
+	for rows.Next() {
+		var item InterruptedChatSend
+		if err = rows.Scan(&item.ConversationID, &item.NativeID); err != nil {
+			return nil, err
+		}
+		changes = append(changes, item)
+	}
+	return changes, rows.Err()
 }

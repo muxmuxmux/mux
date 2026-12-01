@@ -1022,10 +1022,11 @@ func (s *Store) ResolvePending(ctx context.Context, nativeID, kind, eventType, s
 	return s.ItemByNativeID(ctx, nativeID)
 }
 
-const itemCols = `it.id, it.account_id, it.conversation_id, it.kind, it.native_id, it.event_type, it.sender_identity_id,
+const itemBaseCols = `it.id, it.account_id, it.conversation_id, it.kind, it.native_id, it.event_type, it.sender_identity_id,
 	COALESCE(si.display_name, ''), COALESCE(si.mxid, ''), it.from_me, it.ts, it.summary, it.payload, it.blob_ref,
-	it.relates_to, it.relation_type, it.send_status, it.send_error,
-	COALESCE((SELECT cs.profile_id FROM most_chat_send cs WHERE cs.item_id = it.id), '')`
+	it.relates_to, it.relation_type, it.send_status, it.send_error`
+
+const itemCols = itemBaseCols + `, COALESCE((SELECT cs.profile_id FROM most_chat_send cs WHERE cs.item_id = it.id), '')`
 
 const itemFrom = ` FROM most_item it LEFT JOIN most_identity si ON si.id = it.sender_identity_id`
 

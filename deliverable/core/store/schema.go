@@ -1088,7 +1088,7 @@ CREATE INDEX IF NOT EXISTS most_group_read_position_identity_idx ON most_group_r
 	currentArchiveGraphSchema,
 	// v51: local retry authorization for definitely failed chat sends.
 	`
-CREATE TABLE most_chat_send (
+CREATE TABLE IF NOT EXISTS most_chat_send (
 	item_id      INTEGER PRIMARY KEY REFERENCES most_item(id) ON DELETE CASCADE,
 	profile_id   TEXT NOT NULL,
 	route_native TEXT NOT NULL,

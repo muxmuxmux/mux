@@ -132,7 +132,7 @@ func (s *Store) EventsBetween(ctx context.Context, from, to int64, limit int) ([
 	if limit == 0 {
 		limit = 500
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+`, c.title, c.thread_kind, c.thread_person_id
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemBaseCols+`, c.title, c.thread_kind, c.thread_person_id
 		FROM most_conversation c CROSS JOIN most_item it ON it.conversation_id = c.id
 		LEFT JOIN most_identity si ON si.id = it.sender_identity_id
 		WHERE c.kind = ? AND it.relation_type = '' AND it.ts >= ? AND it.ts < ?

@@ -158,7 +158,8 @@ func (c *Core) startLocalSend() {
 	// There is no safe way to resume an offer that may already have been accepted.
 	_, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_item
 		SET send_status = 'failed', send_error = 'Interrupted; check the chat before retrying'
-		WHERE from_me = 1 AND send_status = 'pending' AND account_id IN
+		WHERE from_me = 1 AND send_status = 'pending'
+		AND NOT EXISTS (SELECT 1 FROM most_chat_send WHERE item_id = most_item.id) AND account_id IN
 			(SELECT id FROM most_account WHERE network = ?)`, localsend.Network)
 	if err != nil {
 		c.log.Err(err).Msg("Could not mark interrupted LocalSend sends")
@@ -821,7 +822,7 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 		case errors.Is(err, localsend.ErrTooManyAttempts):
 			failRest("failed", "Too many wrong PINs", "failed", nil)
 			return
-		case errors.Is(err, localsend.ErrFingerprint):
+		case errors.Is(err, localsend.ErrFingerprint) && res == nil:
 			failRest("failed", "This device's certificate changed; it was not sent", "failed", nil)
 			return
 		default:

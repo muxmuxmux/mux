@@ -75,29 +75,34 @@ func TestBitchatThroughTheCore(t *testing.T) {
 
 	// The phone, linked through bitchat.tx events and bitchat.rx calls.
 	id, _ := bitchat.NewIdentity(nil)
-	phone := &phonePeer{status: map[string]string{}}
-	phone.Node = bitchat.NewNode(bitchat.Options{Identity: id, Nickname: "phone", Events: phone, Log: zerolog.Nop(),
-		JitterMin: time.Millisecond, JitterMax: 3 * time.Millisecond,
-		Send: func(link string, frame []byte) {
-			raw, _ := json.Marshal(map[string]any{"method": "bitchat.rx", "params": map[string]any{
-				"link": "phone", "data": base64.StdEncoding.EncodeToString(frame)}})
-			c.Call(raw)
-		}})
-	phone.Start()
-	t.Cleanup(phone.Stop)
-	c.SetEventHandler(func(data []byte) {
-		var evt struct {
-			Type, Link, Data string
-		}
-		if json.Unmarshal(data, &evt) == nil && evt.Type == "bitchat.tx" && evt.Link == "phone" {
-			if frame, err := base64.StdEncoding.DecodeString(evt.Data); err == nil {
-				phone.Receive("most", frame)
+	connectPhone := func() *phonePeer {
+		t.Helper()
+		phone := &phonePeer{status: map[string]string{}}
+		phone.Node = bitchat.NewNode(bitchat.Options{Identity: id, Nickname: "phone", Events: phone, Log: zerolog.Nop(),
+			JitterMin: time.Millisecond, JitterMax: 3 * time.Millisecond,
+			Send: func(link string, frame []byte) {
+				raw, _ := json.Marshal(map[string]any{"method": "bitchat.rx", "params": map[string]any{
+					"link": "phone", "data": base64.StdEncoding.EncodeToString(frame)}})
+				c.Call(raw)
+			}})
+		phone.Start()
+		t.Cleanup(phone.Stop)
+		c.SetEventHandler(func(data []byte) {
+			var evt struct {
+				Type, Link, Data string
 			}
-		}
-	})
-	call(t, c, "bitchat.link_up", map[string]any{"link": "phone", "max_frame": 512})
-	phone.LinkUp("most", 512)
-	waitUntil(t, func() bool { return bitchatStatusOf(t, c).Nearby == 1 && phone.Nearby() == 1 })
+			if json.Unmarshal(data, &evt) == nil && evt.Type == "bitchat.tx" && evt.Link == "phone" {
+				if frame, err := base64.StdEncoding.DecodeString(evt.Data); err == nil {
+					phone.Receive("most", frame)
+				}
+			}
+		})
+		call(t, c, "bitchat.link_up", map[string]any{"link": "phone", "max_frame": 512})
+		phone.LinkUp("most", 512)
+		waitUntil(t, func() bool { return bitchatStatusOf(t, c).Nearby == 1 && phone.Nearby() == 1 })
+		return phone
+	}
+	phone := connectPhone()
 
 	in := &bitchat.Inbox{AccountID: bitchat.AccountID(me), Store: c.Store}
 	if acc, err := c.Store.GetAccount(c.ctx, in.AccountID); err != nil || acc == nil || acc.Network != "bitchat" || acc.RemoteName != "Matus" {
@@ -176,9 +181,11 @@ func TestBitchatThroughTheCore(t *testing.T) {
 			t.Fatalf("offline Bitchat attempt could not be recovered: %+v", item)
 		}
 	}
+	// Reconnect the same identity with a fresh receiver session, as when both peers return.
+	phone.Stop()
 	call(t, c, "bitchat.configure", map[string]any{"enabled": true})
-	call(t, c, "bitchat.link_up", map[string]any{"link": "phone", "max_frame": 512})
-	phone.LinkUp("most", 512)
+	phone = connectPhone()
+
 	got := chatSendItem(t, c, "channel.retry_send", map[string]any{"conversation_id": meshID, "item_id": mesh.ID})
 	if got.ID != mesh.ID || got.SendStatus != "sent" || got.NativeID == mesh.NativeID {
 		t.Fatalf("public retry did not update exact original row: %+v", got)

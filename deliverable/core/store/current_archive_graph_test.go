@@ -43,7 +43,7 @@ func TestCurrentArchiveMigrationFromMacV48PreservesExistingStore(t *testing.T) {
 	err = copy.QueryRowContext(ctx, `SELECT version,(SELECT login_id FROM most_account WHERE id='fixture'),
 		(SELECT value FROM most_pref WHERE key='fixture'),(SELECT state FROM connector_fixture)
 		FROM most_version`).Scan(&version, &account, &prefs, &source)
-	if err != nil || version != 50 || account != "login-fixture" || prefs != "Keep" || source != "existing state" {
+	if err != nil || version != CurrentSchemaVersion() || account != "login-fixture" || prefs != "Keep" || source != "existing state" {
 		t.Fatalf("migration changed live state: %d %q %q %q: %v", version, account, prefs, source, err)
 	}
 	if err = copy.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
@@ -80,7 +80,7 @@ func TestCurrentArchiveGraphMigrationPreservesV49AndRollsBackInvalidRows(t *test
 	var version int
 	var contact, integrity string
 	if err = db.QueryRowContext(ctx, `SELECT version,(SELECT name FROM most_current_archive_contact) FROM most_version`).
-		Scan(&version, &contact); err != nil || version != 50 || contact != "Existing fixture" {
+		Scan(&version, &contact); err != nil || version != CurrentSchemaVersion() || contact != "Existing fixture" {
 		t.Fatalf("migration produced %d, %q, %v", version, contact, err)
 	}
 	if err = db.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
