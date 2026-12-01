@@ -163,6 +163,7 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 					return out, calls, err
 				}
 			}
+			st.Stub = loc != nil && !isKnown && len(st.Data) == 0
 			out = append(out, st)
 		}
 	}
