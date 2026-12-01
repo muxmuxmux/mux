@@ -147,8 +147,8 @@ func TestMatrixStatusStaysInExactDirectAccountAndFollowsWhatsAppAbout(t *testing
 	if err = s.Upgrade(ctx); err != nil {
 		t.Fatal(err)
 	}
-	const first, second, wa = "matrix:fixture-a", "matrix:fixture-b", "whatsapp:fixture-a"
-	for _, account := range []Account{{ID: first, Network: "matrix", Kind: "chat"}, {ID: second, Network: "matrix", Kind: "chat"}, {ID: wa, Network: "whatsapp", Kind: "chat"}} {
+	const first, second, wa, line = "matrix:fixture-a", "matrix:fixture-b", "whatsapp:fixture-a", "line:fixture-a"
+	for _, account := range []Account{{ID: first, Network: "matrix", Kind: "chat"}, {ID: second, Network: "matrix", Kind: "chat"}, {ID: wa, Network: "whatsapp", Kind: "chat"}, {ID: line, Network: "line", Kind: "chat"}} {
 		if err := s.UpsertAccount(ctx, &account); err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +170,11 @@ func TestMatrixStatusStaysInExactDirectAccountAndFollowsWhatsAppAbout(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, identity := range []int64{matrixIdentity, waIdentity} {
+	lineIdentity, _, err := s.EnsureIdentity(ctx, "line", "u-fixture-carol", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, identity := range []int64{matrixIdentity, waIdentity, lineIdentity} {
 		if _, err := s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, personID, identity); err != nil {
 			t.Fatal(err)
 		}
@@ -221,6 +225,14 @@ func TestMatrixStatusStaysInExactDirectAccountAndFollowsWhatsAppAbout(t *testing
 	read(personID, 0, nil, "On the train")
 	record(first, "", 105, true)
 	record(first, "Old update", 104, false)
+	if ok, err := s.RecordProfileAbout(ctx, line, "line", []string{"u-fixture-carol"}, "At the library", 106, 0); err != nil || !ok {
+		t.Fatal("failed to save LINE status", err)
+	}
+	read(personID, 0, nil, "At the library")
+	read(personID, 0, map[string]bool{first: true}, "")
+	if ok, err := s.RecordProfileAbout(ctx, line, "line", []string{"u-fixture-carol"}, "", 107, 0); err != nil || !ok {
+		t.Fatal("failed to clear LINE status", err)
+	}
 	read(personID, 0, nil, "")
 	record(first, "Cycling", 106, true)
 	if err := s.RemoveConversationIdentity(ctx, direct, matrixIdentity); err != nil {

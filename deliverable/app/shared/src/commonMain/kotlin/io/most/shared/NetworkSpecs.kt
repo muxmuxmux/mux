@@ -49,6 +49,7 @@ data class NetworkSpec(
     val liveLocation: Feature,
     /** What the network reports independently of the app’s Incognito settings (chat-networks.md "Incognito"). */
     val receiptNote: String,
+    val profileAboutRefreshLabel: String? = null,
 )
 
 private const val FollowsMode = "Follows the mode."
@@ -133,7 +134,8 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("line", "LINE", NetworkKind.Chat, Color(0xFF00C300), RailGroup.Chats,
         connectCode = Feature.No("LINE's add-friend link needs the LINE ID, which the connector doesn't know (chat-networks.md \"LINE\")"),
         connectScan = Feature.No("line.me links name a LINE ID, which no identity carries"),
-        callApp = Feature.No("LINE's link to a friend needs the LINE ID, which the connector doesn't know"), liveLocation = NoLive, receiptNote = FollowsMode),
+        callApp = Feature.No("LINE's link to a friend needs the LINE ID, which the connector doesn't know"),
+        liveLocation = NoLive, receiptNote = FollowsMode, profileAboutRefreshLabel = "LINE status"),
     NetworkSpec("googlechat", "Google Chat", NetworkKind.Chat, Color(0xFF34A853), RailGroup.Chats,
         connectCode = Feature.Yes("the account's Google email as a bare address, \"Start a chat with me in Google Chat\": Google documents no link that opens a chat by email"),
         connectScan = Feature.No("no profile links; a scanned email offers Message on Google Chat instead (emailChatNetworks)"),

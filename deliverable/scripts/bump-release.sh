@@ -5,16 +5,16 @@
 # branch-commit pin outside the release set: it keeps its pinned megadiscord commit, or moves to
 # DISCORD_COMMIT when given, and is rebuilt and tested with the rest. mautrix-twitter (X) is a
 # main-commit pin the same way: it keeps its pinned commit, or moves to TWITTER_COMMIT when given, and
-# so are Beeper's LINE connector (github.com/beeper/line), with LINE_COMMIT, and the community Google
+# so are the mux fork of Beeper's LINE connector (github.com/muxmuxmux/line), with LINE_COMMIT, and the community Google
 # Chat connector (github.com/Deniel9204/mautrix-googlechat), with GOOGLECHAT_COMMIT.
-# Usage: [DISCORD_COMMIT=<megadiscord commit>] [TWITTER_COMMIT=<main commit>] [LINE_COMMIT=<main commit>]
+# Usage: [DISCORD_COMMIT=<megadiscord commit>] [TWITTER_COMMIT=<main commit>] [LINE_COMMIT=<fork commit>]
 #        [GOOGLECHAT_COMMIT=<main commit>] bump-release.sh v0.2612.0
 set -eu
 TAG=${1:?usage: bump-release.sh <tag, e.g. v0.2612.0>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DISCORD=${DISCORD_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 TWITTER=${TWITTER_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-twitter  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
-LINE=${LINE_COMMIT:-$(sed -n 's#^github.com/beeper/line  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
+LINE=${LINE_COMMIT:-$(sed -n 's#^github.com/muxmuxmux/line  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 GOOGLECHAT=${GOOGLECHAT_COMMIT:-$(sed -n 's#^github.com/Deniel9204/mautrix-googlechat  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 cd "$ROOT/core"
 for r in whatsapp telegram meta gmessages linkedin slack signal; do
@@ -40,9 +40,10 @@ fi
 if [ -n "$TWITTER" ]; then
   go get "go.mau.fi/mautrix-twitter@$TWITTER"
 fi
-# And Beeper's LINE connector's pinned main commit.
+# Keep the LINE fork as a replacement for its upstream module path.
 if [ -n "$LINE" ]; then
-  go get "github.com/beeper/line@$LINE"
+  line_version=$(go mod download -json "github.com/muxmuxmux/line@$LINE" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["Version"])')
+  go mod edit -replace "github.com/beeper/line=github.com/muxmuxmux/line@$line_version"
 fi
 # And the community Google Chat connector's pinned main commit.
 if [ -n "$GOOGLECHAT" ]; then
@@ -103,10 +104,9 @@ info() {
   echo "# branch_pin: go.mau.fi/mautrix-twitter main"
   info go.mau.fi/mautrix-twitter
   echo
-  echo "# Main-commit pin, outside the monthly release set (chat-networks.md \"LINE\"): Beeper's LINE connector"
-  echo "# has no Go module tags, so one commit of main is pinned. bump-release.sh keeps it unless LINE_COMMIT"
-  echo "# names another."
-  echo "# branch_pin: github.com/beeper/line main"
+  echo "# LINE's mux fork from beeper/line 1941271 exports read-only contact status messages."
+  echo "# bump-release.sh keeps the fork pin unless LINE_COMMIT selects another fork commit."
+  echo "# branch_pin: github.com/muxmuxmux/line stories/profile-status"
   info github.com/beeper/line
   echo
   echo "# Community connector, main-commit pin outside the release set (chat-networks.md \"Google Chat\"):"
