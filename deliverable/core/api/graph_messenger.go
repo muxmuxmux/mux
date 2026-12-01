@@ -1,0 +1,233 @@
+//go:build !no_messenger
+
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"most/core/graph"
+	"most/core/networks"
+	"most/core/people"
+	"most/core/store"
+)
+
+func (c *Core) messengerStoriesEnabled(ctx context.Context) bool {
+	return c.graph != nil && c.graph.State() == graph.StateOn && c.graph.SourceOn(ctx, graph.SourceMessengerStories)
+}
+
+func (c *Core) pollGraphMessenger(allowed bool) {
+	if !allowed || !c.messengerStoriesEnabled(c.ctx) || !c.graphMessenger.TryLock() {
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		defer c.graphMessenger.Unlock()
+		if err := c.refreshMessengerStories(c.ctx); err != nil {
+			c.log.Debug().Msg("Messenger Stories storage unavailable")
+		}
+	}()
+}
+
+func (c *Core) refreshMessengerStories(ctx context.Context) error {
+	accounts, err := c.Store.ListAccountsByNetwork(ctx, "messenger")
+	if err != nil {
+		return err
+	}
+	for _, account := range accounts {
+		if !c.messengerStoriesEnabled(ctx) {
+			return nil
+		}
+		login, err := c.bridgeLogin(account)
+		if err != nil {
+			continue
+		}
+		allowed, err := c.graph.MessengerStoryReadStart(ctx, account.ID, false)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			continue
+		}
+		buckets, status, err := networks.MessengerStoryTray(ctx, login)
+		if err != nil {
+			c.messengerStoryFailed(ctx, account.ID, status, err)
+			continue
+		}
+		if !c.messengerStoriesEnabled(ctx) {
+			return nil
+		}
+		var stories []graph.ProviderStory
+		now := time.Now().Unix()
+		for _, bucket := range buckets {
+			owner := bucket.Owner
+			id, parseErr := strconv.ParseInt(owner.ID, 10, 64)
+			if parseErr != nil || id <= 0 || owner.ID == account.LoginID ||
+				(owner.Type != "" && owner.Type != "User") || !messengerStoryToken(bucket.ID) {
+				continue
+			}
+			start := len(stories)
+			for _, edge := range bucket.Items.Edges[:min(25, len(bucket.Items.Edges))] {
+				item := edge.Node
+				if !messengerStoryToken(item.ID) || item.Created <= 0 || item.Expires <= now ||
+					item.Expires <= item.Created || item.Expires > now+int64(7*24*time.Hour/time.Second) {
+					continue
+				}
+				isNote := strings.Contains(strings.ToLower(item.Card.Type), "note")
+				if isNote && strings.TrimSpace(item.Card.Text) == "" {
+					continue
+				}
+				story := graph.ProviderStory{Author: owner.ID, Identity: owner.ID, Reel: bucket.ID, Media: item.ID, Story: graph.Story{
+					Key: messengerStoryKey(account.ID, bucket.ID, item.ID), Network: "messenger", Kind: "text",
+					Text: "Facebook story", Stub: true, TS: item.Created * 1000, Expire: item.Expires * 1000, Viewed: item.Seen.Viewed,
+				}}
+				if isNote {
+					story.Story.Text, story.Stub = item.Card.Text, false
+				}
+				stories = append(stories, story)
+			}
+			if len(stories) > start {
+				identity, created, err := c.Store.EnsureIdentity(ctx, "messenger", owner.ID, "")
+				if err != nil {
+					return err
+				}
+				if created && owner.Name != "" {
+					if err := c.Store.SetIdentityName(ctx, identity, owner.Name); err != nil {
+						return err
+					}
+				}
+				if err := c.Store.AddIdentitySource(ctx, identity, account.ID, store.OriginLookup, "", 0); err != nil {
+					return err
+				}
+				if _, err := people.Resolve(ctx, c.Store, identity); err != nil {
+					return err
+				}
+			}
+		}
+		if err := c.graph.SaveMessengerStories(ctx, account.ID, stories); err != nil {
+			return err
+		}
+		c.log.Info().Int("buckets", len(buckets)).Int("items", len(stories)).Msg("Messenger story tray refreshed")
+		if len(stories) > 0 {
+			c.storiesChanged()
+		}
+	}
+	return nil
+}
+
+func messengerStoryToken(id string) bool {
+	return id != "" && len(id) <= 512
+}
+
+func messengerStoryKey(account, bucket, item string) string {
+	return "fb:" + base64.RawURLEncoding.EncodeToString([]byte(account)) + ":" +
+		base64.RawURLEncoding.EncodeToString([]byte(bucket)) + ":" + base64.RawURLEncoding.EncodeToString([]byte(item))
+}
+
+func (c *Core) messengerStoryFailed(ctx context.Context, account string, status int, err error) {
+	reason := "response unavailable"
+	challenge := errors.Is(err, networks.ErrMessengerStorySession) && status != 0
+	delay := 15 * time.Minute
+	switch {
+	case challenge:
+		reason = "session challenged"
+	case errors.Is(err, networks.ErrMessengerStoryRateLimit):
+		reason, delay = "rate limited", 24*time.Hour
+	case errors.Is(err, networks.ErrMessengerStorySession):
+		reason = "session unavailable"
+	}
+	c.log.Info().Str("reason", reason).Int("http_class", status/100).Msg("Messenger story read stopped")
+	if c.graph.MessengerStoryStop(ctx, account, delay, challenge) != nil {
+		c.log.Warn().Msg("Could not persist Messenger story backoff")
+	}
+}
+
+func (c *Core) loadMessengerStory(ctx context.Context, personID int64, key string, accounts map[string]bool) error {
+	if !c.messengerStoriesEnabled(ctx) || !c.graphMessenger.TryLock() {
+		return networks.ErrMessengerStoryResponse
+	}
+	defer c.graphMessenger.Unlock()
+	accountID, target, err := c.graph.MessengerStoryForLoad(ctx, personID, key, accounts)
+	if err != nil {
+		return err
+	}
+	account, err := c.Store.GetAccount(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	login, err := c.bridgeLogin(account)
+	if err != nil {
+		return err
+	}
+	allowed, err := c.graph.MessengerStoryReadStart(ctx, accountID, true)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return networks.ErrMessengerStoryResponse
+	}
+	mediaURL, kind, status, err := networks.MessengerStoryMedia(ctx, login, target.Reel, target.Media)
+	if err != nil {
+		c.messengerStoryFailed(ctx, accountID, status, err)
+		return err
+	}
+	data, mime, err := downloadMessengerStory(ctx, mediaURL, kind)
+	if err != nil {
+		c.messengerStoryFailed(ctx, accountID, 0, err)
+		return err
+	}
+	if !c.messengerStoriesEnabled(ctx) || target.Expire <= time.Now().UnixMilli() {
+		return networks.ErrMessengerStoryResponse
+	}
+	target.BlobRef, err = c.blobs.Put(data)
+	if err != nil {
+		return err
+	}
+	target.Stub, target.Kind, target.Mime, target.Text = false, kind, mime, ""
+	if err = c.graph.SaveMessengerStories(ctx, accountID, []graph.ProviderStory{target}); err != nil {
+		return err
+	}
+	c.storiesChanged()
+	return nil
+}
+
+func downloadMessengerStory(ctx context.Context, raw, kind string) ([]byte, string, error) {
+	uri, err := url.Parse(raw)
+	if err != nil || uri.Scheme != "https" || uri.User != nil || uri.Port() != "" ||
+		!strings.HasSuffix(uri.Hostname(), ".fbcdn.net") {
+		return nil, "", networks.ErrMessengerStoryResponse
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, uri.String(), nil)
+	if err != nil {
+		return nil, "", networks.ErrMessengerStoryResponse
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, "", networks.ErrMessengerStoryResponse
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusTooManyRequests {
+		return nil, "", networks.ErrMessengerStoryRateLimit
+	}
+	const limit = 20 << 20
+	if response.StatusCode != http.StatusOK || response.ContentLength > limit {
+		return nil, "", networks.ErrMessengerStoryResponse
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	mime := http.DetectContentType(data)
+	if err != nil || len(data) > limit || !strings.HasPrefix(mime, kind+"/") {
+		return nil, "", networks.ErrMessengerStoryResponse
+	}
+	return data, mime, nil
+}

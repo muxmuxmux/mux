@@ -18,7 +18,9 @@ func init() {
 }
 
 // InstagramStory is the on-device projection. Provider media URLs are deliberately transient.
-type InstagramStory struct {
+type InstagramStory = ProviderStory
+
+type ProviderStory struct {
 	Story
 	Author   string
 	Identity string
@@ -28,7 +30,11 @@ type InstagramStory struct {
 }
 
 func (g *Graph) SaveInstagramStories(ctx context.Context, account string, stories []InstagramStory, complete bool) error {
-	if !g.SourceOn(ctx, SourceInstagramStories) {
+	return g.saveProviderStories(ctx, SourceInstagramStories, account, stories, complete)
+}
+
+func (g *Graph) saveProviderStories(ctx context.Context, source, account string, stories []ProviderStory, complete bool) error {
+	if !g.SourceOn(ctx, source) {
 		return nil
 	}
 	db, err := g.conn(true)
@@ -41,10 +47,10 @@ func (g *Graph) SaveInstagramStories(ctx context.Context, account string, storie
 	}
 	defer tx.Rollback()
 	if _, err = deleteObservations(ctx, tx, `source = ? AND account_id = ? AND json_extract(raw, '$.expire') <= ?`,
-		SourceInstagramStories, account, g.now().UnixMilli()); err != nil {
+		source, account, g.now().UnixMilli()); err != nil {
 		return err
 	}
-	previous, err := readInstagramAccountStories(ctx, tx, account)
+	previous, err := readProviderAccountStories(ctx, tx, source, account)
 	if err != nil {
 		return err
 	}
@@ -76,7 +82,7 @@ func (g *Graph) SaveInstagramStories(ctx context.Context, account string, storie
 				old.BlobRef, old.Kind, old.Text, old.Mime, false
 		}
 		if _, err = deleteObservations(ctx, tx, `source = ? AND account_id = ? AND source_ref = ?`,
-			SourceInstagramStories, account, story.Key); err != nil {
+			source, account, story.Key); err != nil {
 			return err
 		}
 		raw, err := json.Marshal(story)
@@ -87,8 +93,8 @@ func (g *Graph) SaveInstagramStories(ctx context.Context, account string, storie
 		if err = json.Unmarshal(raw, &fields); err != nil {
 			return err
 		}
-		_, _, err = addObservation(ctx, tx, &Observation{Source: SourceInstagramStories, AccountID: account,
-			SourceRef: story.Key, ObservedTS: story.TS, Extractor: SourceInstagramStories, ExtractorVersion: 1, Raw: fields})
+		_, _, err = addObservation(ctx, tx, &Observation{Source: source, AccountID: account,
+			SourceRef: story.Key, ObservedTS: story.TS, Extractor: source, ExtractorVersion: 1, Raw: fields})
 		if err != nil {
 			return err
 		}
@@ -99,7 +105,7 @@ func (g *Graph) SaveInstagramStories(ctx context.Context, account string, storie
 				continue
 			}
 			if _, err = deleteObservations(ctx, tx, `source = ? AND account_id = ? AND source_ref = ?`,
-				SourceInstagramStories, account, key); err != nil {
+				source, account, key); err != nil {
 				return err
 			}
 		}
@@ -107,9 +113,9 @@ func (g *Graph) SaveInstagramStories(ctx context.Context, account string, storie
 	return tx.Commit()
 }
 
-func readInstagramAccountStories(ctx context.Context, tx *sql.Tx, account string) (map[string]InstagramStory, error) {
+func readProviderAccountStories(ctx context.Context, tx *sql.Tx, source, account string) (map[string]InstagramStory, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT raw FROM g_observation WHERE source = ? AND account_id = ?`,
-		SourceInstagramStories, account)
+		source, account)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +135,11 @@ func readInstagramAccountStories(ctx context.Context, tx *sql.Tx, account string
 }
 
 func (g *Graph) instagramStories(ctx context.Context, accounts map[string]bool, visit func(string, string, InstagramStory)) error {
-	if !g.SourceOn(ctx, SourceInstagramStories) {
+	return g.providerStories(ctx, SourceInstagramStories, "instagram", accounts, visit)
+}
+
+func (g *Graph) providerStories(ctx context.Context, source, network string, accounts map[string]bool, visit func(string, string, ProviderStory)) error {
+	if !g.SourceOn(ctx, source) {
 		return nil
 	}
 	db, err := g.conn(true)
@@ -137,7 +147,7 @@ func (g *Graph) instagramStories(ctx context.Context, accounts map[string]bool, 
 		return err
 	}
 	rows, err := db.QueryContext(ctx, `SELECT account_id, raw FROM g_observation
-		WHERE source = ? AND json_extract(raw, '$.expire') > ?`, SourceInstagramStories, g.now().UnixMilli())
+		WHERE source = ? AND json_extract(raw, '$.expire') > ?`, source, g.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -152,7 +162,7 @@ func (g *Graph) instagramStories(ctx context.Context, accounts map[string]bool, 
 		}
 		var story InstagramStory
 		if json.Unmarshal([]byte(raw), &story) == nil {
-			visit(account, "instagram/"+story.Identity, story)
+			visit(account, network+"/"+story.Identity, story)
 		}
 	}
 	return rows.Err()

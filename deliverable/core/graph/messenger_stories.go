@@ -1,0 +1,81 @@
+package graph
+
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+const SourceMessengerStories = "fb.stories"
+
+func init() {
+	Sources = append(Sources, Source{ID: SourceMessengerStories, Name: "Messenger and Facebook stories",
+		Group: "Stories and statuses", Reads: "Active stories and available Notes through the linked Messenger account.",
+		Gives: "Active items in the person's story viewer.", Class: "yellow", Handling: "ingest",
+		Hosts: []string{"Facebook"}, Needs: "Messenger", DefaultOn: true, Stored: true})
+}
+
+func (g *Graph) metaStories(ctx context.Context, accounts map[string]bool, visit func(string, string, ProviderStory)) error {
+	if err := g.instagramStories(ctx, accounts, visit); err != nil {
+		return err
+	}
+	return g.providerStories(ctx, SourceMessengerStories, "messenger", accounts, visit)
+}
+
+func (g *Graph) SaveMessengerStories(ctx context.Context, account string, stories []ProviderStory) error {
+	return g.saveProviderStories(ctx, SourceMessengerStories, account, stories, false)
+}
+
+func (g *Graph) MessengerStoryForLoad(ctx context.Context, personID int64, key string, accounts map[string]bool) (string, ProviderStory, error) {
+	visible, err := g.PersonStoriesInAccounts(ctx, personID, accounts)
+	if err != nil {
+		return "", ProviderStory{}, err
+	}
+	for _, item := range visible {
+		if item.Key != key || item.Network != "messenger" || !item.Stub {
+			continue
+		}
+		var account string
+		var target ProviderStory
+		err = g.providerStories(ctx, SourceMessengerStories, "messenger", accounts, func(a, _ string, story ProviderStory) {
+			if story.Key == key {
+				account, target = a, story
+			}
+		})
+		if err != nil || account != "" {
+			return account, target, err
+		}
+	}
+	return "", ProviderStory{}, sql.ErrNoRows
+}
+
+func (g *Graph) MessengerStoryReadStart(ctx context.Context, account string, media bool) (bool, error) {
+	now := g.now()
+	if !g.metaTime(ctx, "fb/story/challenge/"+account).IsZero() || now.Before(g.metaTime(ctx, "fb/story/backoff/"+account)) {
+		return false, nil
+	}
+	key, spacing := "fb/story/poll/"+account, time.Hour
+	if media {
+		key, spacing = "fb/story/media/"+account, 3*time.Second
+	} else {
+		firstKey := "fb/story/first/" + account
+		first := g.metaTime(ctx, firstKey)
+		if first.IsZero() {
+			return false, g.setMetaTime(ctx, firstKey, now)
+		}
+		if now.Before(first.Add(time.Minute)) {
+			return false, nil
+		}
+	}
+	if now.Before(g.metaTime(ctx, key).Add(spacing)) {
+		return false, nil
+	}
+	return true, g.setMetaTime(ctx, key, now)
+}
+
+func (g *Graph) MessengerStoryStop(ctx context.Context, account string, delay time.Duration, challenge bool) error {
+	if challenge {
+		return g.setMetaTime(ctx, "fb/story/challenge/"+account, g.now())
+	}
+	return g.setMetaTime(ctx, "fb/story/backoff/"+account, g.now().Add(delay))
+}

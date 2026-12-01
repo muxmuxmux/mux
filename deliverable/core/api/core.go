@@ -242,6 +242,7 @@ type Core struct {
 	lastProfileRead time.Time
 	graphTG         graphTelegram
 	graphInstagram  sync.Mutex
+	graphMessenger  sync.Mutex
 	// graphTGLogin replaces bridgeLogin for Graph's Telegram polls in tests.
 	graphTGLogin func(*store.Account) (*bridgev2.UserLogin, error)
 

@@ -74,7 +74,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("messenger", "Messenger", NetworkKind.Chat, Color(0xFF8A5CF6), RailGroup.Chats,
         connectCode = Feature.Yes("https://m.me/<username or id>"), connectScan = Feature.Yes("m.me, messenger.com/t, facebook.com/profile.php?id="),
         callApp = Feature.Yes("https://m.me/<username or id>"),
-        liveLocation = startOnly("Messenger"), receiptNote = "Marks end-to-end encrypted chats read when you send in them."),
+        liveLocation = startOnly("Messenger"), receiptNote = "Marks end-to-end encrypted chats read when you send in them.", stories = Feature.Yes("Stories from the linked account")),
     NetworkSpec("instagram", "Instagram", NetworkKind.Chat, Color(0xFFD62976), RailGroup.Social,
         connectCode = Feature.Yes("https://www.instagram.com/<username>"), connectScan = Feature.Yes("instagram.com/<username>"),
         callApp = viaChat("https://ig.me/m/<username>"),
