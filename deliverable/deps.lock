@@ -53,8 +53,9 @@ go.mau.fi/mautrix-twitter  v0.2609.1-0.20261120142329-e388dd1f370c  e388dd1f370c
 # lacks until the release set moves: no password re-login when a token refresh fails (d94e2b4),
 # Letter Sealing readiness before plain-text sends (a037325), logging out of LINE when a login is
 # removed (332d8cb). bump-release.sh keeps it unless LINE_COMMIT names another.
-# branch_pin: github.com/beeper/line main
-github.com/beeper/line  v0.0.0-20261119170508-1941271aac93  1941271aac93ecf4215e5d8fb9f83a09b7c08395  https://github.com/beeper/line
+# mux fork of upstream 1941271 adds read-only contact status messages.
+# branch_pin: github.com/muxmuxmux/line stories/profile-status
+github.com/muxmuxmux/line  v0.0.0-20261201170412-2734316a9881  2734316a9881172a822536227ced07de700572d7  https://github.com/muxmuxmux/line
 
 # Community connector, main-commit pin outside the release set (chat-networks.md "Google Chat"):
 # Deniel9204/mautrix-googlechat (AGPL-3.0), a bridgev2 Go port of mautrix-googlechat by one main

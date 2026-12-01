@@ -1304,7 +1304,8 @@ is outside LINE's terms (see [safety.md](safety.md)).
   for self-bots.
 - **It fits `localmx` unchanged.** The connector starts only when the Matrix side implements
   `MatrixConnectorWithServer`; it uses neither of its methods, so `localmx` implements the
-  interface with no public address and a router nothing serves. The connector is used unmodified.
+  interface with no public address and a router nothing serves. The mux fork exports LINE contact
+  status messages.
 - **The fallback** is the NotificationListener (see
   [NotificationListener fallback](#notificationlistener-fallback-p3-android)): receive-only, no
   history, no media, no session taken from LINE. It stays P3 and is the path to take if LINE
@@ -1313,8 +1314,8 @@ is outside LINE's terms (see [safety.md](safety.md)).
 ### The pin
 
 The connector's releases (`1.2.0`, 2026-05-17) are not Go module tags and lag six months of fixes,
-so `deps.lock` pins one commit of `main` as a branch-commit pin beside the monthly release set, like
-X's (see [architecture.md](architecture.md)). The pinned commit (`1941271`, 2026-11-19) is the last
+so `deps.lock` pins the `muxmuxmux/line` profile status branch beside the monthly release set (see
+[architecture.md](architecture.md)). The upstream base (`1941271`, 2026-11-19) is the last
 one that builds on the release set's mautrix-go v0.33.0; the next commit asks for a newer
 mautrix-go pseudo-version, which would move every connector off the release set. The pinned commit
 lacks three later fixes, which arrive when the release set moves past v0.33.0:
@@ -1326,6 +1327,17 @@ lacks three later fixes, which arrive when the release set moves past v0.33.0:
   readable by LINE's servers, instead of waiting for them (fixed in `a037325`);
 - removing the login disconnects without logging out of LINE (fixed in `332d8cb`), so the session
   stays listed in LINE until LINE expires it or the user logs it out in the LINE app.
+
+### Contact status messages
+
+The linked LINE account passes the contact's status message to mux when it reads the contact
+profile, including after LINE's contact update operation. A successful contact response with an
+empty status clears the text. Failed or mismatched responses leave the last status intact.
+The status appears on the exact direct chat and on the person's profile within the current mux
+profile's accounts. The direct chat also offers a status refresh through its receiving LINE account.
+
+The linked connector exposes no profile music or Stories path. LINE discontinued VOOM Stories
+in Japan, Taiwan, and Thailand. See [LINE's regional notice](https://help.line.me/line/smartphone?contentId=200001630&lang=en).
 
 ### Login and the one desktop-class session
 

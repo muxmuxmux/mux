@@ -3,10 +3,14 @@
 package networks
 
 import (
+	"context"
+	"errors"
 	"strings"
+	"time"
 
 	line "github.com/beeper/line/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 // LINE step IDs of the connector, matched by AdjustLoginStep (chat-networks.md "LINE").
@@ -37,9 +41,10 @@ func init() {
 			line.LoginFlowIDQR:    {Name: "QR code", Description: "Scan a code with LINE on your phone, then enter the PIN it shows."},
 			line.LoginFlowIDEmail: {Name: "Email and password", Description: "Your LINE email and password, then a PIN on your phone."},
 		},
-		Recommended:     line.LoginFlowIDQR,
-		RecommendReason: "No password typed here; you approve it in the LINE app",
-		AdjustLoginStep: adjustLineStep,
+		Recommended:       line.LoginFlowIDQR,
+		RecommendReason:   "No password typed here; you approve it in the LINE app",
+		AdjustLoginStep:   adjustLineStep,
+		FetchProfileAbout: lineFetchStatus,
 	})
 }
 
@@ -71,5 +76,21 @@ func newLine(s *Settings) (bridgev2.NetworkConnector, error) {
 	}
 	// The connector offers its QR flow only with qr_login on (chat-networks.md "LINE").
 	cfg.QRLogin = true
+	if s.ProfileAbout != nil {
+		connector.OnContactStatus = func(login *bridgev2.UserLogin, peer networkid.UserID, text string, updated time.Time) {
+			s.ProfileAbout(ProfileAboutEvent{
+				Network: "line", Login: login, NativeIDs: []string{string(peer)}, Text: text, Updated: updated,
+			})
+		}
+	}
 	return connector, nil
+}
+
+func lineFetchStatus(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalID) (ProfileAboutSnapshot, error) {
+	client, ok := login.Client.(*line.LineClient)
+	if !ok {
+		return ProfileAboutSnapshot{}, errors.New("LINE is not connected")
+	}
+	text, err := client.FetchContactStatus(ctx, networkid.UserID(portal))
+	return ProfileAboutSnapshot{NativeID: string(portal), Text: text}, err
 }

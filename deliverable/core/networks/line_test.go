@@ -5,6 +5,7 @@ package networks
 import (
 	"strings"
 	"testing"
+	"time"
 
 	line "github.com/beeper/line/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2"
@@ -70,5 +71,20 @@ func TestLineStepHints(t *testing.T) {
 	n.AdjustLoginStep(other)
 	if other.Instructions != "Enter the displayed PIN in the LINE mobile app." {
 		t.Errorf("PIN step changed: %q", other.Instructions)
+	}
+}
+
+func TestLineContactStatusKeepsReceivingLogin(t *testing.T) {
+	var got ProfileAboutEvent
+	connector, err := newLine(&Settings{ProfileAbout: func(e ProfileAboutEvent) { got = e }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := &bridgev2.UserLogin{}
+	updated := time.Unix(123, 0)
+	connector.(*line.LineConnector).OnContactStatus(login, "u-example", "", updated)
+	if got.Login != login || got.Network != "line" || len(got.NativeIDs) != 1 ||
+		got.NativeIDs[0] != "u-example" || got.Text != "" || !got.Updated.Equal(updated) {
+		t.Fatalf("LINE profile event = %+v", got)
 	}
 }

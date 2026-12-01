@@ -77,7 +77,7 @@ const whatsappAboutFreshness = 24 * time.Hour
 
 // ProfileAbout returns a provider field already received on this device. For an exact chat only the
 // receiving account and a verified one-to-one participant qualify. A merged person uses its
-// current WhatsApp About first, then Matrix status from a remaining direct chat.
+// current WhatsApp About first, then Matrix status from a remaining direct chat, then LINE status.
 func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID, nowMS int64) (ProfileAboutValue, error) {
 	return s.ProfileAboutInAccounts(ctx, personID, conversationID, nowMS, nil)
 }
@@ -90,7 +90,11 @@ func (s *Store) ProfileAboutInAccounts(ctx context.Context, personID, conversati
 	if err != nil || about.Text != "" {
 		return about, err
 	}
-	return s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "matrix")
+	about, err = s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "matrix")
+	if err != nil || about.Text != "" {
+		return about, err
+	}
+	return s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "line")
 }
 
 func (s *Store) profileAboutFor(ctx context.Context, personID, conversationID, nowMS int64, accounts map[string]bool, personNetwork string) (ProfileAboutValue, error) {
