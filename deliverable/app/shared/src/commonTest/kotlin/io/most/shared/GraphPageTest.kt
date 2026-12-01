@@ -18,6 +18,18 @@ import kotlin.time.TimeSource
 /** The Graph page (graph.md "Graph page"): Barnes–Hut, filters, selection and share branding. Data is made up. */
 class GraphPageTest {
     @Test
+    fun circleSelectionRequiresTheSameMembersEvenWhenTheIdMatches() {
+        val alice = GraphNetworkNode(GraphPerson(id = 1), circle = 1)
+        val bob = GraphNetworkNode(GraphPerson(id = 2), circle = 1)
+        val carol = GraphNetworkNode(GraphPerson(id = 3), circle = 3)
+        val before = GraphNetwork(nodes = listOf(alice, bob, carol))
+        assertTrue(sameGraphCircle(before, before.copy(nodes = listOf(bob, alice)), 1))
+        assertFalse(sameGraphCircle(before, before.copy(nodes = listOf(alice, bob.copy(circle = 2), carol)), 1))
+        assertFalse(sameGraphCircle(before, before.copy(nodes = listOf(alice, bob, carol.copy(circle = 1))), 1))
+        assertFalse(sameGraphCircle(before, before, 99))
+    }
+
+    @Test
     fun steamFilterIncludesConfirmedFriendsWithoutChatLinks() {
         val friend = GraphNetworkNode(GraphPerson(id = 1), networks = listOf("steam"), steamFriend = true)
         val other = GraphNetworkNode(GraphPerson(id = 2), networks = listOf("steam"))
