@@ -34,7 +34,7 @@ func (b *Blobs) Put(data []byte) (string, error) {
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
 	p := b.path(hash)
-	if _, err := os.Stat(p); err == nil {
+	if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() && info.Size() == int64(len(data)) {
 		return hash, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -44,13 +44,15 @@ func (b *Blobs) Put(data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err = tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(data)
+	if err = errors.Join(writeErr, tmp.Close()); err != nil {
 		return "", err
 	}
-	tmp.Close()
-	return hash, os.Rename(tmp.Name(), p)
+	if err = os.Rename(tmp.Name(), p); err != nil {
+		return "", err
+	}
+	return hash, nil
 }
 
 // TempFile returns a scratch file inside the blob directory, so a later rename stays on one filesystem.
@@ -76,30 +78,29 @@ func (b *Blobs) PutFile(src string) (string, error) {
 		return "", err
 	}
 	if err = os.Rename(src, p); err != nil {
-		// A replacement file may live on another filesystem; copy it instead.
-		if err = copyFile(src, p); err != nil {
+		// A replacement file may live on another filesystem. Copy it beside the
+		// destination before publishing it so readers never see a partial blob.
+		tmp, tempErr := os.CreateTemp(filepath.Dir(p), "put-*")
+		if tempErr != nil {
+			return "", tempErr
+		}
+		defer os.Remove(tmp.Name())
+		in, openErr := os.Open(src)
+		if openErr != nil {
+			_ = tmp.Close()
+			return "", openErr
+		}
+		_, copyErr := io.Copy(tmp, in)
+		_ = in.Close()
+		if err = errors.Join(copyErr, tmp.Close()); err != nil {
 			return "", err
 		}
-		os.Remove(src)
+		if err = os.Rename(tmp.Name(), p); err != nil {
+			return "", err
+		}
+		_ = os.Remove(src)
 	}
 	return hash, nil
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err = io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
 }
 
 // URI is the mxc URI of a stored blob.
