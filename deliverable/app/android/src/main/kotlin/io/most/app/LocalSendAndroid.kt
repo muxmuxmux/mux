@@ -19,16 +19,14 @@ import io.most.shared.SharedPayload
 import io.most.shared.localsendOfferEndedOf
 import io.most.shared.localsendOfferOf
 import io.most.shared.localsendStateOf
-import io.most.shared.offerLines
-import io.most.shared.offerTitle
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.util.UUID
 
 /**
  * LocalSend's Android side (localsend.md): the core runs the protocol, this holds the Wi-Fi
- * multicast lock while LocalSend runs, posts the "Accept files from <device>?" notification when
- * the app is not on screen, and turns what the share sheet hands over into files the core can read.
+ * multicast lock while LocalSend runs, posts a quiet link to each incoming offer's chat, and
+ * turns what the share sheet hands over into files the core can read.
  */
 object LocalSendAndroid {
     private const val CHANNEL = "localsend"
@@ -52,38 +50,38 @@ object LocalSendAndroid {
         }
     }
 
-    /** A localsend.offer event: while the app is not on screen, a notification opens its prompt. */
+    /** An incoming offer notification opens the exact chat, where the user can review it. */
     fun onOffer(context: Context, evt: JsonObject) {
         val offer = localsendOfferOf(evt) ?: return
-        if (Notifications.appResumed) return
+        if (offer.conversation_id <= 0 || offer.id.isBlank()) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "LocalSend", NotificationManager.IMPORTANCE_HIGH))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "LocalSend", NotificationManager.IMPORTANCE_LOW))
         }
-        val open = PendingIntent.getActivity(context, OFFER_ID, Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        val open = PendingIntent.getActivity(context, OFFER_ID,
+            Notifications.conversationIntent(context, offer.conversation_id, offer.device.alias),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val lines = offerLines(offer)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_net_localsend)
-            .setContentTitle(offerTitle(offer))
-            .setContentText(lines.joinToString(", "))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
+            .setContentTitle("LocalSend offer")
+            .setContentText("Open the chat to review the transfer.")
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setSilent(true)
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(OFFER_ID, n)
+            NotificationManagerCompat.from(context).notify(offer.id, OFFER_ID, n)
         } catch (e: SecurityException) {
         }
     }
 
-    /** A localsend.offer_ended event: the offer's notification goes. */
+    /** Removes the notification when its offer was answered or ended. */
     fun onOfferEnded(context: Context, evt: JsonObject) {
-        if (localsendOfferEndedOf(evt) == null) return
-        runCatching { NotificationManagerCompat.from(context).cancel(OFFER_ID) }
+        val offerId = localsendOfferEndedOf(evt) ?: return
+        runCatching { NotificationManagerCompat.from(context).cancel(offerId, OFFER_ID) }
     }
 
     /**

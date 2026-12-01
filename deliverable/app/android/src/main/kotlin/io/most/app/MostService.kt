@@ -162,7 +162,7 @@ class MostService : Service() {
                         "gphotos.changed" -> ImportNotification.onChanged(this@MostService)
                         "localsend.state" -> LocalSendAndroid.onState(this@MostService, evt)
                         "localsend.offer" -> LocalSendAndroid.onOffer(this@MostService, evt)
-                        "localsend.offer_ended" -> LocalSendAndroid.onOfferEnded(this@MostService, evt)
+                        "localsend.offer_ended", "localsend.offer_answered" -> LocalSendAndroid.onOfferEnded(this@MostService, evt)
                         "kdeconnect.state" -> KdeConnectLock.onState(this@MostService, evt)
                         "kdeconnect.pair_request" -> Notifications.onKdeConnectPairRequest(this@MostService, evt)
                     }

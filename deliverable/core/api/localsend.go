@@ -89,12 +89,13 @@ type LocalSendDevice struct {
 
 // LocalSendOffer is an incoming transfer waiting for Accept or Decline.
 type LocalSendOffer struct {
-	ID       string               `json:"id"`
-	Device   LocalSendDevice      `json:"device"`
-	Verified bool                 `json:"verified"`
-	Text     bool                 `json:"text"`
-	Size     int64                `json:"size"`
-	Files    []LocalSendOfferFile `json:"files"`
+	ID             string               `json:"id"`
+	ConversationID int64                `json:"conversation_id"`
+	Device         LocalSendDevice      `json:"device"`
+	Verified       bool                 `json:"verified"`
+	Text           bool                 `json:"text"`
+	Size           int64                `json:"size"`
+	Files          []LocalSendOfferFile `json:"files"`
 }
 
 // LocalSendOfferFile is one file of an offer; Preview is a text message's text.
@@ -114,18 +115,20 @@ type LocalSendTransfer struct {
 	Files          int    `json:"files"`
 	Sent           int    `json:"sent"`
 	// State is queued, waiting, receiver_busy, pin_required, sending, sent, failed or cancelled.
-	State    string `json:"state"`
-	WrongPIN bool   `json:"wrong_pin,omitempty"`
-	Error    string `json:"error,omitempty"`
+	State         string `json:"state"`
+	WrongPIN      bool   `json:"wrong_pin,omitempty"`
+	PINGeneration int    `json:"pin_generation,omitempty"`
+	Error         string `json:"error,omitempty"`
 }
 
 type localsendSend struct {
-	info   LocalSendTransfer
-	device localsend.Device
-	files  []localsend.OutFile
-	items  map[string]string // file ID -> item native ID
-	pin    chan string
-	cancel context.CancelFunc
+	info            LocalSendTransfer
+	device          localsend.Device
+	files           []localsend.OutFile
+	items           map[string]string // file ID -> item native ID
+	pin             chan string
+	cancel          context.CancelFunc
+	cancelRequested bool
 }
 
 func (c *Core) localsendLoadConfig() {
@@ -482,8 +485,8 @@ func toDevice(d localsend.Device) LocalSendDevice {
 	return LocalSendDevice{Fingerprint: d.Fingerprint, Alias: d.Alias, Model: d.Model, Type: d.Type}
 }
 
-func toOffer(o localsend.Offer) *LocalSendOffer {
-	out := &LocalSendOffer{ID: o.ID, Device: toDevice(o.Device), Verified: o.Verified, Text: o.Text, Size: o.Size}
+func toOffer(o localsend.Offer, conversationID int64) *LocalSendOffer {
+	out := &LocalSendOffer{ID: o.ID, ConversationID: conversationID, Device: toDevice(o.Device), Verified: o.Verified, Text: o.Text, Size: o.Size}
 	for _, f := range o.Files {
 		of := LocalSendOfferFile{Name: f.FileName, Size: f.Size, Mime: f.FileType}
 		if f.IsText() {
@@ -687,6 +690,9 @@ func (c *Core) publishLocalSendTransfer(s *localsendSend) {
 func (c *Core) localsendSetState(s *localsendSend, state, errMsg string, wrongPIN bool) {
 	c.localsend.mu.Lock()
 	s.info.State, s.info.Error, s.info.WrongPIN = state, errMsg, wrongPIN
+	if state == "pin_required" {
+		s.info.PINGeneration++
+	}
 	c.localsend.mu.Unlock()
 	c.publishLocalSendTransfer(s)
 }
@@ -794,17 +800,6 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 	}
 }
 
-func (c *Core) localsendTransfer(id string) (*localsendSend, error) {
-	l := &c.localsend
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	s := l.sends[id]
-	if s == nil {
-		return nil, errors.New("no such send")
-	}
-	return s, nil
-}
-
 // handleLocalSend answers the localsend.* methods; ok is false for any other.
 func (c *Core) handleLocalSend(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ok = true
@@ -852,29 +847,16 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 		}
 		peer.Refresh()
 		return map[string]bool{"ok": true}, ok, nil
-	case "localsend.offers":
-		peer, _ := c.localsendPeer()
-		out := []*LocalSendOffer{}
-		if peer != nil {
-			if o, waiting := peer.Pending(); waiting {
-				out = append(out, toOffer(o))
-			}
-		}
-		return map[string]any{"offers": out}, ok, nil
-	case "localsend.respond":
-		// Only the user's Accept or Decline answers an offer (localsend.md "Receiving").
-		p, err := parse[struct {
-			OfferID string `json:"offer_id"`
-			Accept  bool   `json:"accept"`
-		}](params)
+	case "localsend.chat_state", "localsend.respond", "localsend.pin", "localsend.cancel":
+		p, err := parse[localsendChatParams](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		peer, _ := c.localsendPeer()
-		if peer == nil {
-			return nil, ok, errors.New("LocalSend is off")
+		out, err := c.localsendChat(p, method)
+		if err == nil && method == "localsend.respond" {
+			c.publish(map[string]any{"type": "localsend.offer_answered", "conversation_id": p.ConversationID, "offer_id": p.OfferID})
 		}
-		return map[string]bool{"ok": true}, ok, peer.Respond(p.OfferID, p.Accept)
+		return out, ok, err
 	case "localsend.send":
 		p, err := parse[struct {
 			ConversationID int64              `json:"conversation_id"`
@@ -890,48 +872,7 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 		}
 		t, _, err := c.localsendSendTo(p.ConversationID, p.Fingerprint, p.Files, p.Text)
 		return t, ok, err
-	case "localsend.pin":
-		p, err := parse[struct {
-			TransferID string `json:"transfer_id"`
-			PIN        string `json:"pin"`
-		}](params)
-		if err != nil {
-			return nil, ok, err
-		}
-		s, err := c.localsendTransfer(p.TransferID)
-		if err != nil {
-			return nil, ok, err
-		}
-		if strings.TrimSpace(p.PIN) == "" {
-			return nil, ok, errors.New("enter the PIN")
-		}
-		select {
-		case s.pin <- strings.TrimSpace(p.PIN):
-		default:
-		}
-		return map[string]bool{"ok": true}, ok, nil
-	case "localsend.cancel":
-		p, err := parse[struct {
-			TransferID string `json:"transfer_id"`
-		}](params)
-		if err != nil {
-			return nil, ok, err
-		}
-		s, err := c.localsendTransfer(p.TransferID)
-		if err != nil {
-			return nil, ok, err
-		}
-		s.cancel()
-		return map[string]bool{"ok": true}, ok, nil
-	case "localsend.transfers":
-		l := &c.localsend
-		l.mu.Lock()
-		out := []LocalSendTransfer{}
-		for _, s := range l.sends {
-			out = append(out, s.info)
-		}
-		l.mu.Unlock()
-		return map[string]any{"transfers": out}, ok, nil
+
 	}
 	return nil, false, nil
 }
@@ -957,7 +898,27 @@ func (e *localsendEvents) DevicesChanged() {
 }
 
 func (e *localsendEvents) Offer(o localsend.Offer) {
-	e.core().publish(map[string]any{"type": "localsend.offer", "offer": toOffer(o)})
+	c := e.core()
+	in := e.inbox()
+	if in == nil {
+		return
+	}
+	conversationID, _, err := c.Store.ConversationIDByNativeID(c.ctx, in.ConversationID(o.Device.Fingerprint))
+	if err != nil {
+		return
+	}
+	if conversationID == 0 {
+		conversationID, _, err = in.Conversation(c.ctx, o.Device)
+		if err != nil {
+			return
+		}
+		(*sink)(c).ConversationChanged(c.ctx, conversationID)
+	}
+	// The notification and chat refresh use the route only. The chat loads its
+	// file names or text after the profile and conversation scope are checked.
+	c.publish(map[string]any{"type": "localsend.offer", "offer": LocalSendOffer{
+		ID: o.ID, ConversationID: conversationID, Device: toDevice(o.Device), Verified: o.Verified,
+	}})
 }
 
 func (e *localsendEvents) OfferEnded(id, reason string) {

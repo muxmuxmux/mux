@@ -109,6 +109,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
     val profileId = LocalProfiles.current?.scopeId
+    val localSendProfile = profileId ?: EverythingProfileId
+    val localSend = if (conv?.isLocalSendThread() == true) {
+        rememberLocalSendChatState(api, conversationId, localSendProfile, active)
+    } else LocalSendChatState()
     val profileNow by rememberUpdatedState(profileId)
     val activeNow by rememberUpdatedState(active)
     val unread = opener.mark
@@ -353,6 +357,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (market != null) MarketplaceLabel(market.party)
                         githubThread?.let { GitHubStateChips(it) }
                         if (channel != null) ChannelSourceSubtitle(api, channel, sourceOnAvatar)
+                        if (channel?.isLocalSendThread() == true) {
+                            LocalSendHeaderChip(api, channel.id, channel.nativeId, localSendProfile, localSend.transfers, onError = { error = it })
+                        }
                     }
                 }
             },
@@ -417,6 +424,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
                 }) return@Column
+            if (active && conv?.isLocalSendThread() == true) {
+                LocalSendChatControls(api, conversationId, localSendProfile, localSend, onError = { error = it })
+            }
             val emailImages = rememberRemoteImages("conv:$conversationId")
             EmailImagesBanner(api, emailImages)
             UnsubscribeBar(unsubscribe, onLeave = onBack)
@@ -654,7 +664,6 @@ private fun ChannelSourceSubtitle(api: Api, c: Conversation, sourceOnAvatar: Boo
             if (nearby) BitchatNearbyChip(api)
         }
     }
-    if (c.network == "localsend") LocalSendHeaderChip(api, c.id, c.nativeId)
 }
 
 /** Tracking uses its hub picture or the same fallback avatar. */

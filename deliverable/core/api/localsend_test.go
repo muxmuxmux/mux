@@ -17,6 +17,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"most/core/sources/localsend"
+	"most/core/store"
 )
 
 // phoneDevice is a second LocalSend peer standing in for a phone running the LocalSend app, on
@@ -148,29 +149,58 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 		sent <- err
 	}()
 	var offerID string
+	var offeredConversation int64
 	until(t, "the offer event", func() bool {
 		for _, e := range events() {
 			if e["type"] == "localsend.offer" {
 				o := e["offer"].(map[string]any)
 				offerID, _ = o["id"].(string)
-				return o["device"].(map[string]any)["alias"] == "Bob's phone" && o["files"].([]any)[0].(map[string]any)["name"] == "beach.png"
+				if id, ok := o["conversation_id"].(float64); ok {
+					offeredConversation = int64(id)
+				}
+				return o["device"].(map[string]any)["alias"] == "Bob's phone" && offeredConversation > 0 && o["files"] == nil
 			}
 		}
 		return false
 	})
-	var offers struct {
-		Offers []LocalSendOffer `json:"offers"`
+	chatState := func(id int64, profile string) localsendChatState {
+		t.Helper()
+		var state localsendChatState
+		if err := json.Unmarshal(call(t, c, "localsend.chat_state", map[string]any{
+			"conversation_id": id, "profile_id": profile,
+		}), &state); err != nil {
+			t.Fatal(err)
+		}
+		return state
 	}
-	_ = json.Unmarshal(call(t, c, "localsend.offers", nil), &offers)
-	if len(offers.Offers) != 1 || offers.Offers[0].ID != offerID || !offers.Offers[0].Verified {
-		t.Fatalf("waiting offers: %+v", offers)
+	offer := chatState(offeredConversation, store.EverythingProfile).Offer
+	if offer == nil || offer.ID != offerID || !offer.Verified || len(offer.Files) != 1 || offer.Files[0].Name != "beach.png" {
+		t.Fatalf("waiting offer: %+v", offer)
+	}
+	reply := func(conversation int64, profile, id string, accept bool) map[string]any {
+		return map[string]any{"conversation_id": conversation, "profile_id": profile, "offer_id": id, "accept": accept}
+	}
+	if msg := callErr(c, "localsend.respond", reply(offeredConversation, "other-profile", offerID, true)); msg == "" {
+		t.Fatal("an out-of-profile offer was accepted")
+	}
+	_, scopedInbox := c.localsendPeer()
+	otherConversation, _, err := scopedInbox.Conversation(c.ctx, localsend.Device{Fingerprint: "ANOTHER", Alias: "Another device"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chatState(otherConversation, store.EverythingProfile).Offer != nil ||
+		callErr(c, "localsend.respond", reply(otherConversation, store.EverythingProfile, offerID, true)) == "" {
+		t.Fatal("an unrelated LocalSend chat had access to the offer")
 	}
 	var n int
 	_ = c.Store.DB.QueryRow(`SELECT COUNT(*) FROM most_item WHERE account_id = ?`, st.AccountID).Scan(&n)
 	if n != 0 {
 		t.Fatal("an item landed before Accept")
 	}
-	call(t, c, "localsend.respond", map[string]any{"offer_id": offerID, "accept": true})
+	call(t, c, "localsend.respond", reply(offeredConversation, store.EverythingProfile, offerID, true))
+	if callErr(c, "localsend.respond", reply(offeredConversation, store.EverythingProfile, offerID, false)) == "" {
+		t.Fatal("a second decision was accepted for the same offer")
+	}
 	if err = <-sent; err != nil {
 		t.Fatal(err)
 	}
@@ -209,10 +239,10 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 		sent <- err
 	}()
 	until(t, "the second offer", func() bool {
-		_ = json.Unmarshal(call(t, c, "localsend.offers", nil), &offers)
-		return len(offers.Offers) == 1 && offers.Offers[0].ID != offerID
+		offer = chatState(convID, store.EverythingProfile).Offer
+		return offer != nil && offer.ID != offerID
 	})
-	call(t, c, "localsend.respond", map[string]any{"offer_id": offers.Offers[0].ID, "accept": false})
+	call(t, c, "localsend.respond", reply(convID, store.EverythingProfile, offer.ID, false))
 	if err = <-sent; err == nil {
 		t.Fatal("a declined send succeeded")
 	}
@@ -241,11 +271,12 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 		return string(phone.files["plan.txt"]) == "meet at noon"
 	})
 	until(t, "the send to finish", func() bool {
-		var res struct {
-			Transfers []LocalSendTransfer `json:"transfers"`
+		c.localsend.mu.Lock()
+		defer c.localsend.mu.Unlock()
+		for _, send := range c.localsend.sends {
+			return len(c.localsend.sends) == 1 && send.info.State == "sent"
 		}
-		_ = json.Unmarshal(call(t, c, "localsend.transfers", nil), &res)
-		return len(res.Transfers) == 1 && res.Transfers[0].State == "sent"
+		return false
 	})
 	call(t, c, "channel.send", map[string]any{"conversation_id": convID, "text": "On my way"})
 	until(t, "the phone to get the text", func() bool {
@@ -316,7 +347,7 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 	skipped := sendText("cancel this")
 	second := sendText("second")
 	waitState(second.ID, "queued")
-	call(t, c, "localsend.cancel", map[string]any{"transfer_id": skipped.ID})
+	call(t, c, "localsend.cancel", map[string]any{"transfer_id": skipped.ID, "conversation_id": convID, "profile_id": store.EverythingProfile})
 	waitState(skipped.ID, "cancelled")
 	if err := phone.Respond(blocker.ID, true); err != nil {
 		t.Fatal(err)
@@ -399,4 +430,83 @@ func TestLocalSendNeedsTheDeviceNearby(t *testing.T) {
 	if msg := callErr(c, "localsend.respond", map[string]any{"offer_id": "nope", "accept": true}); msg == "" {
 		t.Fatal("an unknown offer took an answer")
 	}
+}
+
+func TestLocalSendChatPINScope(t *testing.T) {
+	c, _ := newBareCore(t)
+	bus := localsend.NewMemoryBus()
+	c.localsend.options = func(o *localsend.Options) {
+		o.ListenAddr = "127.0.0.1:0"
+		o.Multicast = bus.Join("127.0.0.1")
+	}
+	call(t, c, "localsend.configure", map[string]any{"enabled": true, "mode": "always"})
+	id, err := localsend.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := &phoneDevice{accept: true}
+	phone.Peer, err = localsend.NewPeer(localsend.Options{
+		Identity: id, Alias: "Bob", ListenAddr: "127.0.0.1:0", Multicast: bus.Join("127.0.0.1"),
+		Events: phone, Log: zerolog.Nop(), PIN: "1234",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := phone.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(phone.Stop)
+	peer, inbox := c.localsendPeer()
+	var device localsend.Device
+	until(t, "the PIN-protected peer to be discovered", func() bool {
+		var ok bool
+		device, ok = peer.Device(id.Fingerprint())
+		return ok
+	})
+	chat, _, err := inbox.Conversation(c.ctx, device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := inbox.Conversation(c.ctx, localsend.Device{Fingerprint: "ANOTHER", Alias: "Another device"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var transfer LocalSendTransfer
+	raw := call(t, c, "localsend.send", map[string]any{"conversation_id": chat, "text": "synthetic PIN transfer"})
+	if err := json.Unmarshal(raw, &transfer); err != nil {
+		t.Fatal(err)
+	}
+	pinState := func(generation int) LocalSendTransfer {
+		t.Helper()
+		var out localsendChatState
+		until(t, "scoped PIN request", func() bool {
+			raw := call(t, c, "localsend.chat_state", map[string]any{"conversation_id": chat, "profile_id": store.EverythingProfile})
+			if err := json.Unmarshal(raw, &out); err != nil {
+				t.Fatal(err)
+			}
+			return len(out.Transfers) == 1 && out.Transfers[0].State == "pin_required" && out.Transfers[0].PINGeneration == generation
+		})
+		return out.Transfers[0]
+	}
+	answer := func(conversation int64, profile string, generation int, pin string) map[string]any {
+		return map[string]any{"conversation_id": conversation, "profile_id": profile, "transfer_id": transfer.ID, "pin_generation": generation, "pin": pin}
+	}
+	pinState(1)
+	if callErr(c, "localsend.pin", answer(other, store.EverythingProfile, 1, "1234")) == "" ||
+		callErr(c, "localsend.pin", answer(chat, "other-profile", 1, "1234")) == "" {
+		t.Fatal("PIN submitted outside the exact chat or profile")
+	}
+	call(t, c, "localsend.pin", answer(chat, store.EverythingProfile, 1, "9999"))
+	if next := pinState(2); !next.WrongPIN {
+		t.Fatal("wrong-PIN feedback missing")
+	}
+	if callErr(c, "localsend.pin", answer(chat, store.EverythingProfile, 1, "1234")) == "" {
+		t.Fatal("an old PIN prompt submitted a new answer")
+	}
+	call(t, c, "localsend.pin", answer(chat, store.EverythingProfile, 2, "1234"))
+	until(t, "the PIN transfer to complete", func() bool {
+		phone.mu.Lock()
+		defer phone.mu.Unlock()
+		return slices.Equal(phone.texts, []string{"synthetic PIN transfer"})
+	})
 }

@@ -37,10 +37,9 @@ until the user turns it on in Accounts.
 
 ### Receiving
 
-- Every incoming transfer asks first. A prompt, **Accept files from <alias>?**, lists each file's
-  name and size (or the text, for a text message) with **Accept** and **Decline**. It shows over
-  any screen while the app is open; in Always mode with the app closed, a notification in the
-  "LocalSend" channel says the same and opens the prompt.
+- Every incoming transfer waits in the exact device's chat. Its offer lists each file's name
+  and size (or the text, for a text message) with **Accept** and **Decline**. An Android LocalSend
+  notification opens that chat. The notification contains no transfer preview or consent action.
 - Nothing is accepted without the user's tap. `mux` has no auto-accept.
 - **Accept** receives every file into the app's own storage (the blob store, see
   [data-model.md](data-model.md)) and adds it to the device's thread when it is complete. A file whose
@@ -63,9 +62,9 @@ until the user turns it on in Accounts.
 - `mux` never sends a file by itself: every transfer starts from one of those two actions.
 - A sent file shows in the device's thread as the user's own file bubble: pending while the other
   device decides, then sent, or failed with the reason (declined, busy, not reachable, cancelled).
-- **PIN:** when the receiving device requires a PIN, `mux` asks for it (**Enter the PIN shown on
-  <alias>**) and sends again with it. A wrong PIN asks again; after the receiver's limit of wrong
-  tries the send fails.
+- **PIN:** when the receiving device requires a PIN, its chat shows a masked field for that
+  transfer. Submitting the PIN sends again with it. A wrong PIN clears the field and asks again.
+  The PIN is kept only in memory. The send fails after the receiver's limit of wrong tries.
 - The thread's header shows the transfer count. Tap it to see each queued or active send and
   **Cancel** it. Cancelling a queued send removes it before any offer is made. Cancelling an
   active transfer tells the receiver when an offer or upload is in progress.
