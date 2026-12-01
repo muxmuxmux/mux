@@ -135,7 +135,6 @@ actual fun loadVideoFrame(path: String, maxSize: Int): ImageBitmap? = null
 actual fun pdfPageCount(path: String): Int = 0
 actual fun renderPdfPage(path: String, index: Int, width: Int): ImageBitmap? = null
 actual fun loadPdfFirstPage(path: String, maxSize: Int): ImageBitmap? = null
-@Composable actual fun rememberGallerySaver(): suspend (String, String, String) -> String? = { _, _, _ -> Unavailable }
 @Composable actual fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier) {
     if (isVideo) VideoPlayer(path, modifier)
     else {

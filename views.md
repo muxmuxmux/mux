@@ -2057,9 +2057,12 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - Tapping the stack opens the album: a grid of its pictures and videos, two columns (three on wide
   screens), videos with their length, and the sender and time at the top. Tapping one opens the
   media viewer at it, swiping through the album only; videos play there.
-- Long-press the stack to open the message menu. The menu, reactions and replies apply to the
-  album's first item. The bubble shows the reactions of all its items together. A caption forms
-  part of the album bubble. Message status sits below the bubble.
+- Long-press the stack to open the message menu. Reactions and replies apply to the album's first
+  item. The bubble shows the reactions of all its items together. A caption forms part of the album
+  bubble. Message status sits below the bubble.
+- Long-press the album stack and choose **Save all to gallery** to export its available photos and
+  videos. The result reports how many were saved, already saved, unavailable, or failed. You can
+  retry without creating another copy of an unchanged export.
 
 ### Media viewer
 
@@ -2076,9 +2079,16 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - Swiping left and right goes through the conversation's pictures, oldest first, newest last; from
   an album, through the album's photos and videos.
 - Swiping down (when not zoomed) or Back closes it.
-- The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery** (into the
-  phone's Pictures, with no storage permission), **Open with** and **Forward…** (the message's
-  forward picker; an email attachment has no Forward).
+- The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery**,
+  **Open with** and **Forward…** (the message's forward picker; an email attachment has no Forward).
+- Android publishes images to MediaStore in **Pictures/Mux** and videos in **Movies/Mux**, with no
+  storage permission. Android indexes the original capture metadata where available. Without it,
+  mux supplies the message date or save date, and Android may display the file's date instead.
+  Find the Mux folder in Google Photos under **Collections → On this device**, or in
+  Samsung Gallery under **Albums**. Google Photos controls whether other apps' media appears in its
+  main Photos view and whether device folders are backed up. On macOS both actions export to
+  **Pictures/Mux**. On upgrade, Android moves previously published media owned by mux from the
+  old gallery folders into the new folders.
 - **Photos with a person** open in the full-screen viewer from a profile, a **Photos with <name>**
   timeline, or a shared-photo strip. The viewer opens at the tapped tile and swipes through the
   gallery in its order. The tagged people appear at the top and open their contact profiles. The
@@ -3140,9 +3150,8 @@ in the hub's top bar, beside the "…" menu (one tap).
     so it makes sense on its own. The text is a short line with the link, which the receiver can
     tap without scanning: "Add me on WhatsApp: https://wa.me/…", "My email: …", "Start a chat with
     me in Google Chat: alice@example.com", or for Bitchat, whose code is not a link, "Verify me on
-    Bitchat: bitchat://verify?…". The picture is kept in
-    the app's cache, one file per network that each share overwrites; other networks' pictures go
-    after a day.
+    Bitchat: bitchat://verify?…". The cache keeps one `mux-qr-<network>.png` per network. Each share
+    overwrites that network's file. Other networks' pictures expire after a day.
   - On a contact's codes the button names whose code it is, "Share Nadja's WhatsApp", and the
     text reads "Nadja on WhatsApp: …".
   - **Copy link** puts the link, or the bare number or address, on the clipboard as a normal clip.

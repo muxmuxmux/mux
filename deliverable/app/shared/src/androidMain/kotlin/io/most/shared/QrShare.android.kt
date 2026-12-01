@@ -58,8 +58,8 @@ internal fun renderQrShare(content: String, title: String, caption: String): Bit
     return bmp
 }
 
-/** "whatsapp" → most-qr-whatsapp.png: one file per network, overwritten on each share. */
-internal fun qrShareFileName(slot: String) = "most-qr-" + slot.lowercase().map { if (it in 'a'..'z' || it in '0'..'9') it else '-' }.joinToString("").ifBlank { "code" } + ".png"
+/** "whatsapp" → mux-qr-whatsapp.png: one file per network, overwritten on each share. */
+internal fun qrShareFileName(slot: String) = "mux-qr-" + slot.lowercase().map { if (it in 'a'..'z' || it in '0'..'9') it else '-' }.joinToString("").ifBlank { "code" } + ".png"
 
 @Composable
 actual fun rememberQrSharer(onError: (String) -> Unit): (QrSharePayload) -> Unit {

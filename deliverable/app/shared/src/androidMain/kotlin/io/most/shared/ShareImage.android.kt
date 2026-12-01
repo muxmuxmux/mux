@@ -25,7 +25,7 @@ import java.io.File
  */
 internal object SharePicture {
     const val Dir = "share"
-    const val File = "most-share.png"
+    const val File = "mux-share.png"
     const val Mime = "image/png"
     const val Grant = Intent.FLAG_GRANT_READ_URI_PERMISSION
     fun authority(packageName: String) = "$packageName.files"

@@ -51,6 +51,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -274,6 +277,10 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     var info by remember { mutableStateOf(false) }
     var raw by remember { mutableStateOf(false) }
     var reactionPicker by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val save = rememberGallerySaver()
+    var savingAlbum by remember(item.id) { mutableStateOf(false) }
+    var galleryResult by remember(item.id) { mutableStateOf<String?>(null) }
     val hasMedia = album != null || (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
     val photoHandlesPress = album != null || hasMedia && item.isPicture()
     val showMenu = { menu = true }
@@ -307,9 +314,37 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                     if (cardUrl != null) CardLink(item, cardUrl)
                 }
             }
+            val galleryStatus = if (savingAlbum) "Saving to gallery…" else galleryResult
+            galleryStatus?.let {
+                Text(it, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            }
         }
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
-            extra = { close -> LanguageMenuItems(api, item, close) },
+            extra = { close ->
+                if (album != null) DropdownMenuItem(
+                    text = { Text("Save all to gallery") },
+                    leadingIcon = menuIcon(MenuGlyphs.Download),
+                    enabled = !savingAlbum,
+                    onClick = {
+                        close()
+                        savingAlbum = true
+                        galleryResult = null
+                        scope.launch {
+                            try {
+                                galleryResult = saveGalleryBatch(
+                                    album.items.map { it.toViewerMedia() },
+                                    resolve = { api.mediaPath("mxc://most.local/$it") },
+                                    save = save,
+                                )
+                            } finally {
+                                savingAlbum = false
+                            }
+                        }
+                    },
+                )
+                LanguageMenuItems(api, item, close)
+            },
             onForward = { menu = false; forwarding = true }, onDeleteForMe = { menu = false; confirmDeleteForMe = true },
             onInfo = { menu = false; info = true }, onRaw = { menu = false; raw = true }, onMoreReactions = { menu = false; reactionPicker = true })
     }

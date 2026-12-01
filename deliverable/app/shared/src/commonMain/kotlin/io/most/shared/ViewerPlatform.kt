@@ -16,9 +16,9 @@ expect fun ViewerDialog(
     content: @Composable () -> Unit,
 )
 
-/** Copies a picture or video into the phone's gallery; returns an error message, or null. */
+/** Exports readable media to the platform's gallery destination. */
 @Composable
-expect fun rememberGallerySaver(): suspend (path: String, mime: String, name: String) -> String?
+internal expect fun rememberGallerySaver(): suspend (GalleryExport) -> GallerySave
 
 /** Plays an animated picture (GIF, animated WebP sticker) or a looping silent video, fitted. */
 @Composable
