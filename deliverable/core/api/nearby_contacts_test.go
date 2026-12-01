@@ -398,6 +398,10 @@ func TestKDEContactProfileRestoresOfflinePairAndScopesSelfMark(t *testing.T) {
 	}
 	setMine(true)
 
+	// Legacy versions could add a second certificate to the same device ID.
+	if err := c.Store.AddIdentityKey(ctx, before.IdentityID, kdeconnect.Network, kdeconnect.CertFingerprint(local.CertDER())); err != nil {
+		t.Fatal(err)
+	}
 	peer.Cert = local.CertDER()
 	peer.Name = "Replacement laptop"
 	savePair(peer)
@@ -409,4 +413,9 @@ func TestKDEContactProfileRestoresOfflinePairAndScopesSelfMark(t *testing.T) {
 	if msg := callErr(c, "nearby.contact_self", args); msg == "" {
 		t.Fatal("action from the stale profile accepted")
 	}
+	call(t, c, "people.self_unmark", map[string]any{"identity_ids": []int64{before.IdentityID}})
+	if read().PersonID == otherPerson() {
+		t.Fatal("recomputation merged the replacement device into a legacy multi-pin identity")
+	}
+
 }

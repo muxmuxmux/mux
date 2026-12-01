@@ -254,6 +254,10 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 			rows.Close()
 			return nil, err
 		}
+		if typ == "kdeconnect" {
+			// Certificate pins verify nearby devices and supply no person-matching evidence.
+			continue
+		}
 		if typ == "email" && IsGitHubNoreply(value) {
 			// GitHub no-reply addresses never link anyone (github.md "Matching").
 			continue
