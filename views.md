@@ -166,11 +166,11 @@ The hub list is the first screen.
   Unmuted rows follow by last activity, newest first, then muted rows in the same order. When the
   sidebar filters to one or more networks, pinned chats appear in that ordinary order as rows
   without a pin mark. The core sorts before paging.
-- The chronological chat rows have one compact divider above the first row for each local
-  calendar day represented by the visible rows' last activity. It reads **Today**, **Yesterday**
-  or a calendar date, with a year for dates outside the current year. Days without rows have no
-  divider. Rows with no last activity, the pin and story strip, Graph lifts and rows raised by
-  due reminders keep their existing positions and do not create dividers. This applies to the main
+- The chronological chat rows have one compact divider above the first row for each past local
+  calendar day represented by the visible rows' last activity. It reads **Yesterday** or a calendar
+  date, with a year for dates outside the current year. Today's rows, future rows and days without
+  rows have no divider. Rows with no last activity, the pin and story strip, Graph lifts and rows
+  raised by due reminders keep their existing positions and do not create dividers. This applies to the main
   list, filtered chat lists and the Muted rail view. Search, Drafts, Snoozed, Archived, Requests and
   the separately expandable Muted and Past blocks keep their own layouts.
 - **Me** is one row when there are verified self-to-self chats. It opens the primary self
