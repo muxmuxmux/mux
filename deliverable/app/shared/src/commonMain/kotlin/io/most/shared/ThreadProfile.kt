@@ -74,13 +74,17 @@ internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, 
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (conversation.isGitHubThread()) {
-                        GitHubThreadPicture(heading, conversation.avatar, conversation.avatarMembers, api, size = 84, networks = networks)
-                    } else {
-                        EmailThreadPicture(heading, conversation.avatarMembers, api, size = 84, networks = networks)
+                    when {
+                        conversation.isGitHubThread() ->
+                            GitHubThreadPicture(heading, conversation.avatar, conversation.avatarMembers, api, size = 84, networks = networks)
+                        conversation.isLocalSendThread() -> Avatar(heading, conversation.network, conversation.avatar, api, size = 84)
+                        else -> EmailThreadPicture(heading, conversation.avatarMembers, api, size = 84, networks = networks)
                     }
                     Text(heading, style = MaterialTheme.typography.headlineSmall)
                     Text(networkLabel(conversation.network), style = MaterialTheme.typography.bodySmall)
+                }
+                if (active && conversation.isLocalSendThread()) {
+                    LocalSendVerificationAction(api, conversation.id, profileId)
                 }
                 HorizontalDivider()
                 SectionLabel("Participants")

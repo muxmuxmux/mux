@@ -52,15 +52,16 @@ type localsendConfig struct {
 }
 
 type localsendRuntime struct {
-	mu           sync.Mutex
-	cfg          localsendConfig
-	loaded       bool
-	visible      bool
-	id           *localsend.Identity
-	peer         *localsend.Peer
-	inbox        *localsend.Inbox
-	sends        map[string]*localsendSend
-	lastSendDone <-chan struct{}
+	mu             sync.Mutex
+	cfg            localsendConfig
+	loaded         bool
+	visible        bool
+	id             *localsend.Identity
+	peer           *localsend.Peer
+	inbox          *localsend.Inbox
+	sends          map[string]*localsendSend
+	lastSendDone   <-chan struct{}
+	verificationMu sync.Mutex
 	// options, when set (tests), adjusts the peer's options before it starts.
 	options func(*localsend.Options)
 }
@@ -258,9 +259,13 @@ func (c *Core) localsendRunLocked() error {
 		return err
 	}
 	l.inbox = &localsend.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
+	inbox := l.inbox
 	model, kind := localsendDeviceType()
 	opt := localsend.Options{Identity: id, Alias: l.cfg.Alias, DeviceModel: model, DeviceType: kind,
 		Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: c.log.With().Str("network", localsend.Network).Logger()}
+	opt.VerificationRequest = func(ctx context.Context, request localsend.VerificationRequest) error {
+		return c.localsendReceiveVerification(ctx, inbox, request)
+	}
 	if l.options != nil {
 		l.options(&opt)
 	}
@@ -780,6 +785,13 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 	switch method {
 	case "localsend.status":
 		return c.localsendStatus(), ok, nil
+	case "localsend.verification_status", "localsend.request_verification":
+		p, err := parse[localsendVerificationParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		out, err := c.localsendVerification(p, method == "localsend.request_verification")
+		return out, ok, err
 	case "localsend.configure":
 		p, err := parse[struct {
 			Enabled *bool   `json:"enabled"`

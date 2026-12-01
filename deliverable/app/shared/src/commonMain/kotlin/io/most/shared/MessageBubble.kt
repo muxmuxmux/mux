@@ -188,7 +188,9 @@ internal fun MessageRow(
                     }
                 },
             ) {
-                MessageBubble(api, shown, actions, album, canRevealDeleted)
+                val verification = remember(shown) { shown.localSendVerificationCard() }
+                if (verification != null) LocalSendVerificationBubble(verification)
+                else MessageBubble(api, shown, actions, album, canRevealDeleted)
             }
         }
     }

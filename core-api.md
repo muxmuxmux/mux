@@ -486,7 +486,9 @@ It also offers the actions the hub, person view and merge screens need:
   (accept or decline), sending files or text to a device (by conversation or fingerprint), giving the
   PIN a receiver asked for, and cancelling a send. Events carry the state, each incoming offer and
   its end, and each send's progress (queued, waiting, receiver busy, PIN required, sending, sent,
-  failed, cancelled)
+  failed, cancelled). `localsend.verification_status` checks the exact device's support and
+  `localsend.request_verification` sends on the user's tap. Both take the conversation and active
+  profile. A delivered request appears in the LocalSend conversation as a comparison card
 - KDE Connect (see [kdeconnect.md](kdeconnect.md)): its state (on or off, mode, device name,
   device ID, the devices with their pairing state and verification key), turning it on or off, the
   mode, the device name and the addresses to announce to, forgetting the identity, and per device

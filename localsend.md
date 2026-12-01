@@ -85,6 +85,26 @@ until the user turns it on in Accounts.
 - The alias is the user's choice, 1 to 64 characters. It is sent in clear text in every
   announcement.
 
+### Verification requests
+
+- Open a LocalSend conversation's profile to **Request verification** from its exact device.
+  The action is available when the nearby peer confirms support for Mux verification. Standard
+  LocalSend still exchanges files and text.
+- On an explicit request, the receiving Mux shows a **LocalSend verification request** card in
+  the conversation for the requesting certificate fingerprint. After delivery, the requester
+  sees the corresponding sent card in that conversation.
+- Until the request expires, **Compare fingerprints** shows the full fingerprints of both
+  devices. Confirm the values with the other person in person or over a channel you already
+  trust. Receipt of the request proves control of the sending certificate, and alias ownership
+  or human identity still needs an independent check. Comparison does not change trust, people
+  links, or file acceptance.
+- The extension uses its own HTTPS endpoint. Mux confirms support against the exact pinned
+  receiver certificate and requires the requester to present a client certificate. The request
+  binds both fingerprints, a random nonce and a five-minute expiry to a signature from the
+  requester's existing LocalSend key. The receiver rejects expired or wrong-target requests,
+  bounds how many it accepts, and keeps replay protection through restarts and chat deletion until
+  the request expires. A card stores local display details only. Private keys stay in the secret store.
+
 ## Protocol
 
 `mux` follows LocalSend protocol v2 (https://github.com/localsend/protocol, v2.2 at the time of
@@ -156,7 +176,10 @@ The setup step and the account's settings state these before LocalSend is turned
   claim that does not match the client certificate, and a server whose certificate does not match
   the fingerprint the sender expects.
 - A core test sends from a peer to the core and back: the prompt event, Accept, the file in the
-  device's thread with its blob, and a file sent from the composer to the peer.
+  device's thread with its blob, and a file sent from the composer to the peer. A busy receiver
+  test queues text behind an active session, including cancellation without sending.
+- Verification tests cover the capability check, certificate and signature binding, exact chat
+  and profile scope, expiration, and replay after deleting a card.
 - Shared UI tests check LocalSend's branding, the state and offer events, the prompt's text and the
   share-sheet confirmation.
 - Interoperability with the official LocalSend app is checked by hand on a real network, as below.
