@@ -19,27 +19,28 @@ var ErrArchiveTransport = errors.New("The provider could not deliver the export"
 var ErrArchiveUnavailable = errors.New("The provider archive is no longer available")
 
 // ZipRangeReader is an io.ReaderAt and io.ReadSeeker over a single provider ZIP.
-// It caches one small range and never writes the source archive to disk.
+// It caches one small range; verified delivery may use a bounded, unlinked private spool.
 type ZipRangeReader struct {
-	ctx         context.Context
-	client      *http.Client
-	location    string
-	headers     http.Header
-	start, size int64
-	position    int64
-	bytes       int64
-	etag        string
-	modified    string
-	buffer      []byte
-	wholeDir    string
-	whole       *os.File
+	ctx          context.Context
+	client       *http.Client
+	location     string
+	headers      http.Header
+	start, size  int64
+	position     int64
+	bytes        int64
+	etag         string
+	modified     string
+	buffer       []byte
+	wholeDir     string
+	whole        *os.File
+	wholeUnknown bool
 }
 
 func OpenZipRanges(ctx context.Context, client *http.Client, location string, headers http.Header) (*ZipRangeReader, error) {
 	return openZipRanges(ctx, client, location, headers, "")
 }
 
-// OpenZipDelivery permits a known-length whole response within the existing ZIP byte budget.
+// OpenZipDelivery permits an initial whole response within the existing ZIP byte budget.
 // Callers must first verify the exact Instagram file delivery and private temporary directory.
 func OpenZipDelivery(ctx context.Context, client *http.Client, location string, headers http.Header, dir string) (*ZipRangeReader, error) {
 	return openZipRanges(ctx, client, location, headers, dir)
@@ -192,10 +193,13 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) error 
 		return rangeFailure("full_response", ErrNoRanges)
 	}
 	length := response.ContentLength
-	if length < 0 || len(response.TransferEncoding) > 0 {
-		return rangeFailure("full_unknown_length", ErrNoRanges)
+	unknown := length < 0
+	for _, encoding := range response.TransferEncoding {
+		if encoding != "chunked" || !unknown {
+			return rangeFailure("encoding", ErrNoRanges)
+		}
 	}
-	if length < 22 {
+	if !unknown && length < 22 {
 		return rangeFailure("full_too_short", ErrNoRanges)
 	}
 	if length > zipReadBudget {
@@ -234,8 +238,29 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) error 
 	if _, err = f.Write(signature[:]); err != nil {
 		return rangeFailure("storage", ErrArchiveTransport)
 	}
-	n, err := io.Copy(f, io.LimitReader(response.Body, length-4+1))
-	if err != nil || n+4 != length {
+	limit := length
+	if unknown {
+		limit = zipReadBudget
+	}
+	n, err := io.Copy(f, io.LimitReader(response.Body, limit-4+1))
+	if r.ctx.Err() != nil {
+		return rangeFailure("cancelled", ErrArchiveTransport)
+	}
+	if err != nil {
+		if unknown {
+			if errors.Is(err, io.ErrUnexpectedEOF) {
+				return rangeFailure("full_truncated", ErrArchiveTransport)
+			}
+			return rangeFailure("full_stream_error", ErrArchiveTransport)
+		}
+		return rangeFailure("body", ErrArchiveTransport)
+	}
+	if unknown {
+		if n+4 > zipReadBudget {
+			return rangeFailure("full_overflow", ErrNoRanges)
+		}
+		length = n + 4
+	} else if n+4 != length {
 		return rangeFailure("body", ErrArchiveTransport)
 	}
 	if err = r.ctx.Err(); err != nil {
@@ -245,6 +270,7 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) error 
 		return rangeFailure("zip", ErrNoRanges)
 	}
 	r.whole = f
+	r.wholeUnknown = unknown
 	r.size = length
 	r.bytes = length
 	accepted = true
@@ -257,4 +283,15 @@ func (r *ZipRangeReader) Close() error {
 		return r.whole.Close()
 	}
 	return nil
+}
+
+// TransferMode reports a fixed transport category without provider metadata.
+func (r *ZipRangeReader) TransferMode() string {
+	if r.whole == nil {
+		return "ranges"
+	}
+	if r.wholeUnknown {
+		return "whole_stream"
+	}
+	return "whole_known"
 }

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -25,6 +27,11 @@ func (deliveryFixtureLogin) IsLoggedIn() bool { return true }
 func (deliveryFixtureLogin) Disconnect()      {}
 
 func TestVerifiedInstagramWholeDeliveryAndRejectedPartReceipts(t *testing.T) {
+	for _, framing := range []string{"known", "chunked", "http2"} {
+		t.Run(framing, func(t *testing.T) { testVerifiedInstagramDelivery(t, framing) })
+	}
+}
+func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 	t.Setenv("HOME", os.Getenv("HOME"))
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	c, _ := newBareCore(t)
@@ -63,6 +70,32 @@ func TestVerifiedInstagramWholeDeliveryAndRejectedPartReceipts(t *testing.T) {
 	f.Write([]byte(`[{"string_list_data":[{"href":"https://www.instagram.com/alice_fixture","value":"alice_fixture","timestamp":1704067200}]}]`))
 	z.Close()
 	data := b.Bytes()
+	var service *httptest.Server
+	if framing != "known" {
+		service = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/zip")
+			if r.URL.Path == "/gzip" {
+				w.Header().Set("Content-Encoding", "gzip")
+			}
+			w.WriteHeader(200)
+			w.(http.Flusher).Flush()
+			body := data
+			if r.URL.Path == "/nonzip" {
+				body = bytes.Repeat([]byte{'x'}, 32)
+			}
+			if r.URL.Path == "/truncated" {
+				body = body[:len(body)/2]
+			}
+			w.Write(body)
+		}))
+		if framing == "http2" {
+			service.EnableHTTP2 = true
+			service.StartTLS()
+		} else {
+			service.Start()
+		}
+		defer service.Close()
+	}
 	old := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = old })
 	requests := 0
@@ -75,11 +108,36 @@ func TestVerifiedInstagramWholeDeliveryAndRejectedPartReceipts(t *testing.T) {
 		if mode == "invalid206" {
 			return &http.Response{StatusCode: 206, Header: http.Header{"Content-Range": {"bytes 1-2/100"}}, Body: unreadArchiveBody{t}}, nil
 		}
+		if framing != "known" {
+			destination, _ := url.Parse(service.URL + "/" + mode)
+			forward := r.Clone(r.Context())
+			forward.URL = destination
+			forward.Host = destination.Host
+			transport := old
+			if framing == "http2" {
+				transport = service.Client().Transport
+			}
+			response, err := transport.RoundTrip(forward)
+			if err != nil {
+				return nil, err
+			}
+			if response.ContentLength != -1 || (framing == "chunked" && (len(response.TransferEncoding) != 1 || response.TransferEncoding[0] != "chunked")) || (framing == "http2" && response.ProtoMajor != 2) {
+				t.Fatal("fixture did not produce unknown-length framing")
+			}
+			return response, nil
+		}
 		body := data
 		if mode == "nonzip" {
 			body = bytes.Repeat([]byte{'x'}, 32)
 		}
-		return &http.Response{StatusCode: 200, Header: http.Header{}, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
+		if mode == "truncated" {
+			body = body[:len(body)/2]
+		}
+		header := http.Header{}
+		if mode == "gzip" {
+			header.Set("Content-Encoding", "gzip")
+		}
+		return &http.Response{StatusCode: 200, Header: header, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})
 	key, manifest := strings.Repeat("c", 64), strings.Repeat("d", 64)
 	var row store.FileArchiveHistory
@@ -87,7 +145,7 @@ func TestVerifiedInstagramWholeDeliveryAndRejectedPartReceipts(t *testing.T) {
 		t.Fatal(e)
 	}
 	p := providerArchiveRequest{AccountID: owner, CollectionKey: key, ManifestDigest: manifest, PartCount: 1, PartIndex: 1, URL: "https://bigzipfiles.instagram.com/fixture", InstagramDeliveryProfile: metaExportProfileDigest("instagram", "75310002")}
-	for _, bad := range []string{"invalid206", "nonzip"} {
+	for _, bad := range []string{"invalid206", "nonzip", "truncated", "gzip"} {
 		mode = bad
 		before := requests
 		result, e := c.importProviderArchive(p)

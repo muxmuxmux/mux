@@ -188,7 +188,7 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		return partFailure(issue), nil
 	}
 	defer archive.Close()
-	c.log.Info().Str("stage", "range_ready").Msg("Provider archive")
+	c.log.Info().Str("stage", "range_ready").Str("transfer_mode", archive.TransferMode()).Msg("Provider archive")
 	switch kind {
 	case fileimport.LinkedIn:
 		// This helper owns parsing and storage; report its combined boundary only.
