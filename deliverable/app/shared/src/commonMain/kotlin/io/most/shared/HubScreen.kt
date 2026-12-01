@@ -741,6 +741,7 @@ fun HubScreen(
                             act { api.reorderPins(order) }
                         }
                     }
+                    val now = MinuteClock.now
                     LazyColumn(pullable, state = listState) {
                         if (pins.isNotEmpty() || stripStories.isNotEmpty()) item(key = "pin-strip") {
                             PinStrip(pins, api,
@@ -793,10 +794,10 @@ fun HubScreen(
                         } }
                         val displayedRows = interleaveBlastThreads(mainRows, visibleBlasts.values)
                         if (channel?.filter == null || channel.filter == RailFilter.Muted) {
-                            val dividers = hubDayDividers(displayedRows, isLifted = { it.isLiftedInHub(graph) })
+                            val dividers = hubDayDividers(displayedRows, now, isLifted = { it.isLiftedInHub(graph) })
                             for (thread in displayedRows) {
                                 dividers[thread.id]?.let { divider ->
-                                    item(key = "hub-day:${divider.day}") { HubDateDivider(divider.timestamp) }
+                                    item(key = "hub-day:${divider.day}") { HubDateDivider(divider.timestamp, now) }
                                 }
                                 item(key = thread.id) { rowContent(thread) }
                             }
@@ -863,12 +864,12 @@ fun HubScreen(
 }
 
 @Composable
-private fun HubDateDivider(timestamp: Long) {
+private fun HubDateDivider(timestamp: Long, now: Long) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(friendlyDay(timestamp, MinuteClock.now), style = MaterialTheme.typography.labelMedium,
+        Text(friendlyDay(timestamp, now), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp).semantics { heading() })
         HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
     }

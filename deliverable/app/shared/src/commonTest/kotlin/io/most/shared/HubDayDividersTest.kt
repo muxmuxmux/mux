@@ -7,6 +7,7 @@ import kotlin.test.assertTrue
 class HubDayDividersTest {
     private val hour = 3_600_000L
     private val day = 24 * hour
+    private val now = 11 * day + 6 * hour
 
     private fun thread(id: String, ts: Long) = Thread(id = id, lastActivityTs = ts)
 
@@ -22,12 +23,29 @@ class HubDayDividersTest {
 
         val dividers = hubDayDividers(
             listOf(newest, sameNewestLocalDay, older, sameOlderDayAcrossUtcMidnight, acrossGap),
+            now = now,
             localDay = ::localDay,
         )
 
         assertEquals(listOf("newest", "older", "across-gap"), dividers.keys.toList())
         assertEquals(listOf(10L, 9L, 5L), dividers.values.map { it.day })
         assertEquals(older.lastActivityTs, dividers.getValue("older").timestamp)
+    }
+
+    @Test
+    fun headingsStartWithYesterdayAndAdvanceAtLocalMidnight() {
+        val tomorrow = thread("tomorrow", now)
+        val today = thread("today", now - 1)
+        val yesterday = thread("yesterday", now - day - 1)
+        val older = thread("older", now - 4 * day)
+        val rows = listOf(tomorrow, today, yesterday, older)
+
+        val beforeMidnight = hubDayDividers(rows, now - 1, localDay = ::localDay)
+        assertEquals(listOf("yesterday", "older"), beforeMidnight.keys.toList())
+
+        val atMidnight = hubDayDividers(rows, now, localDay = ::localDay)
+        assertEquals(listOf("today", "yesterday", "older"), atMidnight.keys.toList())
+        assertEquals(beforeMidnight["yesterday"], atMidnight["yesterday"])
     }
 
     @Test
@@ -40,7 +58,7 @@ class HubDayDividersTest {
 
         assertEquals(
             listOf("blast:1", "newer"),
-            hubDayDividers(rows, localDay = ::localDay).keys.toList(),
+            hubDayDividers(rows, now, localDay = ::localDay).keys.toList(),
         )
     }
 
@@ -54,8 +72,8 @@ class HubDayDividersTest {
         )
         val isLifted: (Thread) -> Boolean = { it.id == "lifted" }
 
-        assertEquals(listOf("ordinary"), hubDayDividers(rows, isLifted, ::localDay).keys.toList())
-        assertTrue(hubDayDividers(rows.dropLast(1), isLifted, ::localDay).isEmpty())
-        assertTrue(hubDayDividers(emptyList(), localDay = ::localDay).isEmpty())
+        assertEquals(listOf("ordinary"), hubDayDividers(rows, now, isLifted, ::localDay).keys.toList())
+        assertTrue(hubDayDividers(rows.dropLast(1), now, isLifted, ::localDay).isEmpty())
+        assertTrue(hubDayDividers(emptyList(), now, localDay = ::localDay).isEmpty())
     }
 }
