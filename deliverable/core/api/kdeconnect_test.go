@@ -249,6 +249,13 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 			personDisplayName(t, c, *conv.ThreadPersonID) == "Renamed laptop"
 	})
 
+	var deviceProfile nearbyContactProfile
+	if err := json.Unmarshal(call(t, c, "nearby.contact_profile", map[string]any{"conversation_id": convID}), &deviceProfile); err != nil ||
+		deviceProfile.Name != "Renamed laptop" || deviceProfile.DeviceType != "laptop" ||
+		deviceProfile.Fingerprint != kdeconnect.CertFingerprint(id.CertDER()) || deviceProfile.PersonID == 0 {
+		t.Fatalf("renamed device profile: %+v, %v", deviceProfile, err)
+	}
+
 	// Off, so at once; battery.md "Nearby features after leaving the app"); a send then fails at once.
 	call(t, c, "battery.set", map[string]any{"nearby_minutes": 0})
 	call(t, c, "app.visible", map[string]bool{"visible": false})

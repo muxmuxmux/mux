@@ -27,11 +27,13 @@ func Resolve(ctx context.Context, s *store.Store, identityID int64) (int64, erro
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
+	// A KDE pin authenticates a device. Even a legacy row that contains multiple pins
+	// supplies no evidence for merging its person with another device identity.
 	err = s.DB.QueryRowContext(ctx, `
 		SELECT pi.person_id FROM most_identity_key k
 		JOIN most_identity_key other ON other.type = k.type AND other.value = k.value AND other.identity_id <> k.identity_id
 		JOIN most_person_identity pi ON pi.identity_id = other.identity_id
-		WHERE k.identity_id = ? ORDER BY pi.person_id LIMIT 1`, identityID).Scan(&personID)
+		WHERE k.identity_id = ? AND k.type <> 'kdeconnect' ORDER BY pi.person_id LIMIT 1`, identityID).Scan(&personID)
 	if errors.Is(err, sql.ErrNoRows) {
 		ident, err := s.GetIdentity(ctx, identityID)
 		if err != nil || ident == nil {

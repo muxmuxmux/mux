@@ -88,7 +88,7 @@ func (e *Engine) committedSuggestionPeople(ctx context.Context, snap *snapshot) 
 			plans = append(plans, current)
 		}
 		current.members = append(current.members, index)
-		current.self = current.self || snap.selfRefs[snap.idents[index].Ref]
+		current.self = current.self || snap.members[index].Self
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

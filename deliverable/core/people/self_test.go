@@ -228,12 +228,12 @@ func TestVerifiedSelfChatsShareThePrimaryMeThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	selfIDs, err := f.s.SelfPersonIDs(ctx)
-	if err != nil || len(selfIDs) < 3 {
-		t.Fatalf("separate self groups were lost: %v %v", selfIDs, err)
+	if err != nil || len(selfIDs) != 1 {
+		t.Fatalf("expected one canonical self person: %v %v", selfIDs, err)
 	}
 	primary := selfIDs[0]
-	if f.personOf(wa) == f.personOf(tg) {
-		t.Fatal("presentation grouping merged person records")
+	if f.personOf(wa) != primary || f.personOf(tg) != primary || f.personOf(alias) != primary {
+		t.Fatal("login and marked identity groups did not join the canonical self")
 	}
 	hub, err := f.s.ListThreads(ctx, store.HubFilter{})
 	if err != nil {
@@ -271,5 +271,41 @@ func TestVerifiedSelfChatsShareThePrimaryMeThread(t *testing.T) {
 	timeline, err := f.s.PersonTimeline(ctx, primary, store.TimelineQuery{Networks: []string{"telegram"}})
 	if err != nil || len(timeline) != 1 || timeline[0].Item.ConversationID != telegram {
 		t.Fatalf("filtered Me history: %+v, %v", timeline, err)
+	}
+}
+
+func TestCanonicalSelfUpgradeConsolidatesLegacyNearbyMarks(t *testing.T) {
+	f := newFixture(t)
+	login := f.ident("telegram", "1001", "Alice Example")
+	if _, err := Resolve(f.ctx, f.s, login); err != nil {
+		t.Fatal(err)
+	}
+	localSend := f.ident("localsend", "example-fingerprint", "Example Work Desktop Device")
+	kde := f.ident("kdeconnect", "example-device", "Example laptop")
+	f.recompute()
+	canonical, oldLocalSend, oldKDE := f.personOf(login), f.personOf(localSend), f.personOf(kde)
+	if err := f.s.UpsertAccount(f.ctx, &store.Account{ID: "telegram:1001", Network: "telegram", LoginID: "1001", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.DB.ExecContext(f.ctx, "UPDATE most_person SET is_self = 1 WHERE id IN (?, ?, ?)", canonical, oldLocalSend, oldKDE); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.setSelfState(f.ctx, []Ref{{Network: "localsend", NativeID: "example-fingerprint"},
+		{Network: "kdeconnect", NativeID: "example-device"}}, SelfMine); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		f.recompute()
+		ids, err := f.s.SelfPersonIDs(f.ctx)
+		if err != nil || len(ids) != 1 || ids[0] != canonical ||
+			f.personOf(localSend) != canonical || f.personOf(kde) != canonical || f.person(canonical).DisplayName != "Alice Example" {
+			t.Fatalf("canonical self %d, got %v (%v)", canonical, ids, err)
+		}
+	}
+	if _, err := f.e.UnmarkSelf(f.ctx, []int64{localSend}); err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(localSend) == canonical || f.personOf(kde) != canonical || f.personOf(login) != canonical {
+		t.Fatal("unmark should remove only the selected device from the canonical self")
 	}
 }

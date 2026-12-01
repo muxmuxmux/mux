@@ -111,6 +111,8 @@ until the user turns it on in Accounts.
   clients inspected configure their device certificate for outgoing requests.
 - Historical verification requests remain in the chat as read-only entries. Use **Verify device**
   to start a fresh comparison.
+- The conversation profile for a verified device offers **This is me** and **This isn't me**.
+  The existing [My addresses](people.md#marking-yourself) list shows the mark and can remove it.
 
 ## Protocol
 

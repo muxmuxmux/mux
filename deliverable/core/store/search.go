@@ -214,7 +214,7 @@ type PersonName struct {
 	Name string
 }
 
-// SelfPersonIDs lists the self groups in the same order as Graph's You node, primary first.
+// SelfPersonIDs lists self person IDs, including any legacy rows pending recomputation.
 func (s *Store) SelfPersonIDs(ctx context.Context) ([]int64, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM most_person WHERE is_self = 1 ORDER BY id`)
 	if err != nil {

@@ -68,7 +68,7 @@ func (c *Core) directAddressRoutes(profileID string, personID int64, phone, emai
 }
 
 func (c *Core) directPersonAddresses(ctx context.Context, person *people.PersonDetail, profileID string, allowed map[string]bool, all bool) ([]directAddress, error) {
-	if person == nil {
+	if person == nil || person.IsSelf {
 		return nil, nil
 	}
 	explicit, err := c.chatPhoneRecipients(ctx, profileID, person.PersonSummary)

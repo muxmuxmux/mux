@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -156,7 +157,7 @@ type snapshot struct {
 	ops      []Op
 	selfRefs map[Ref]bool
 	// markedRefs are the identities the user marked as their own (people.md "Marking yourself");
-	// they are in selfRefs too.
+	// Account login refs are tracked separately.
 	markedRefs map[Ref]bool
 	// marketplaceOnly holds the identities that take part only in Marketplace chats (people.md).
 	marketplaceOnly map[int64]bool
@@ -254,6 +255,10 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 			rows.Close()
 			return nil, err
 		}
+		if typ == "kdeconnect" {
+			// Certificate pins verify nearby devices and supply no person-matching evidence.
+			continue
+		}
 		if typ == "email" && IsGitHubNoreply(value) {
 			// GitHub no-reply addresses never link anyone (github.md "Matching").
 			continue
@@ -278,10 +283,6 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	if err = addLinkedInArchiveKeys(ctx, db, snap); err != nil {
 		return nil, err
 	}
-	snap.members = make([]member, len(snap.idents))
-	for i := range snap.idents {
-		snap.members[i] = snap.idents[i].member
-	}
 	if snap.ops, err = loadOps(ctx, db); err != nil {
 		return nil, err
 	}
@@ -304,8 +305,13 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	if snap.markedRefs, err = loadSelfMarks(ctx, db); err != nil {
 		return nil, err
 	}
-	for r := range snap.markedRefs {
-		snap.selfRefs[r] = true
+	snap.members = make([]member, len(snap.idents))
+	for i, identity := range snap.idents {
+		snap.members[i] = identity.member
+		ref := identity.Ref
+		marked := snap.markedRefs[selfKey(ref.Network, ref.NativeID)]
+		snap.members[i].Self = snap.selfRefs[ref] || marked
+		snap.members[i].Marked = marked && !snap.selfRefs[ref]
 	}
 	return snap, nil
 }
@@ -678,16 +684,20 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 // identities), a name, a picture and the self flag.
 func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*personPlan, error) {
 	old := map[int64]int64{} // identity → old person
-	rows, err := e.s.DB.QueryContext(ctx, `SELECT identity_id, person_id FROM most_person_identity ORDER BY identity_id, person_id`)
+	oldSelf := map[int64]bool{}
+	rows, err := e.s.DB.QueryContext(ctx, `SELECT pi.identity_id, pi.person_id, p.is_self
+		FROM most_person_identity pi JOIN most_person p ON p.id = pi.person_id ORDER BY pi.identity_id, pi.person_id`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var ident, person int64
-		if err = rows.Scan(&ident, &person); err != nil {
+		var self bool
+		if err = rows.Scan(&ident, &person, &self); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		oldSelf[person] = self
 		if _, ok := old[ident]; !ok {
 			old[ident] = person
 		}
@@ -738,6 +748,25 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 		return a.person < b.person
 	})
 	used := map[int64]bool{}
+	for _, p := range plans {
+		p.self = slices.ContainsFunc(p.members, func(i int) bool { return snap.members[i].Self })
+		if p.self {
+			var fallback int64
+			for _, i := range p.members {
+				id := old[snap.idents[i].ID]
+				if id > 0 && (fallback == 0 || id < fallback) {
+					fallback = id
+				}
+				if oldSelf[id] && (p.id == 0 || id < p.id) {
+					p.id = id
+				}
+			}
+			if p.id == 0 {
+				p.id = fallback
+			}
+			used[p.id] = true
+		}
+	}
 	for _, v := range votes {
 		if plans[v.group].id == 0 && !used[v.person] {
 			plans[v.group].id = v.person
@@ -804,11 +833,6 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 		}
 		p.avatar = logos.Pick(pinned, pinnedAvatar, pickAvatar(snap, p.members, available), pl, snap.logos.Settings)
 		p.tier = planTier(snap, p.members)
-		for _, i := range p.members {
-			if r := snap.idents[i].Ref; snap.selfRefs[r] || snap.markedRefs[selfKey(r.Network, r.NativeID)] {
-				p.self = true
-			}
-		}
 	}
 	return plans, nil
 }
@@ -817,12 +841,15 @@ func pickName(snap *snapshot, ids []int) string {
 	// people.md "Person name and picture": a card's name first, then the most complete name (most
 	// words), then network order, then the longest; a name that is only a phone number comes last.
 	type cand struct {
-		name         string
-		card, phone  bool
-		words, runes int
-		rank         int
+		name                string
+		card, phone, device bool
+		words, runes        int
+		rank                int
 	}
 	better := func(a, b cand) bool {
+		if a.device != b.device {
+			return !a.device
+		}
 		if a.phone != b.phone {
 			return !a.phone
 		}
@@ -845,7 +872,8 @@ func pickName(snap *snapshot, ids []int) string {
 			continue
 		}
 		c := cand{name: name, card: IsContactNetwork(id.Ref.Network), phone: looksLikePhone(name),
-			words: len(strings.Fields(name)), runes: len([]rune(name)), rank: rank(nameOrder, id.Ref.Network)}
+			device: snap.members[i].Marked && (id.Ref.Network == "kdeconnect" || id.Ref.Network == "localsend"),
+			words:  len(strings.Fields(name)), runes: len([]rune(name)), rank: rank(nameOrder, id.Ref.Network)}
 		if !found || better(c, best) {
 			best, found = c, true
 		}
@@ -1055,18 +1083,12 @@ func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, 
 			changed = true
 		}
 		keep[p.id] = true
-		hasCard := false
-		for _, i := range p.members {
-			if IsContactNetwork(snap.idents[i].Ref.Network) {
-				hasCard = true
-			}
-		}
 		for _, i := range p.members {
 			ident := snap.idents[i].ID
 			source := "auto"
 			if g.manual[i] {
 				source = "manual"
-			} else if hasCard && len(p.members) > 1 {
+			} else if g.contactLinked[i] {
 				source = "contacts"
 			}
 			cur := links[ident]
