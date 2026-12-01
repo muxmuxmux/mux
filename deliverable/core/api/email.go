@@ -588,6 +588,9 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 					return nil, true, err
 				}
 				if err := c.chatSendAccess(conv, profileID); err != nil {
+					if accountErr := c.checkEmailComposeAccount(profileID, orig.AccountID); accountErr != nil {
+						return nil, true, accountErr
+					}
 					return nil, true, err
 				}
 			}
