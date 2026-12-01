@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-accounts-nearby-and-chat-retry",
+  "buildId": "android-20261201-stories-and-status",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -745,6 +745,46 @@
     {
       "id": "chat-same-item-failed-send-retry",
       "description": "Failed chat sends stay visible and eligible retries use the original message and route",
+      "destination": "inbox"
+    },
+    {
+      "id": "line-contact-status-messages",
+      "description": "LINE status messages appear in direct chats and on contact profiles",
+      "destination": "inbox"
+    },
+    {
+      "id": "slack-realtime-dm-status",
+      "description": "Slack custom status updates for direct-message contacts",
+      "destination": "inbox"
+    },
+    {
+      "id": "steam-friends-playing-strip",
+      "description": "Steam friends who are playing appear in the Hub strip",
+      "destination": "inbox"
+    },
+    {
+      "id": "whatsapp-status-video-playback",
+      "description": "WhatsApp Status video playback recovers when the linked bridge reconnects",
+      "destination": "inbox"
+    },
+    {
+      "id": "telegram-linked-story-updates",
+      "description": "Telegram stories and viewed state update for the linked account",
+      "destination": "inbox"
+    },
+    {
+      "id": "discord-friend-status-and-activity",
+      "description": "Discord friend status and activity appear in the Hub and on contact profiles",
+      "destination": "inbox"
+    },
+    {
+      "id": "instagram-linked-stories-and-notes",
+      "description": "Linked Instagram stories and Notes appear in the person viewer",
+      "destination": "graph"
+    },
+    {
+      "id": "signal-scoped-personal-and-group-stories",
+      "description": "Signal personal and group stories appear in their matching viewer",
       "destination": "inbox"
     }
   ]
