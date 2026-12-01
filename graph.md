@@ -366,7 +366,9 @@ sections are hidden.
   or deletion still removes its story. Viewed state only dims the ring. WhatsApp About remains a
   separate profile field. A tile or ring opens the viewer at the
   first unviewed story. A preview or thumbnail opens its exact story. Swiping or using the
-  navigation controls moves through that person's stories.
+  navigation controls moves through that person's stories. Tap the author's name to close the
+  viewer and open their contact profile. If the viewer opened from that profile, it returns to
+  the same profile. Back then follows the normal app navigation.
 - The viewer plays cached photos and videos or shows text and captions. It distinguishes loading
   from unavailable media and keeps the original caption visible when playback fails. Returning
   to the foreground restores the current video's playback surface. A video counts as shown after
