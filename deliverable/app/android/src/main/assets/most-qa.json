@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-hub-archive-and-email-icons",
+  "buildId": "android-20261201-hub-archive-icons-and-calendar",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -676,6 +676,11 @@
       "id": "email-sender-website-icon-fallback",
       "description": "Email sender icons keep an existing picture or use a website fallback after a blocked lookup",
       "destination": "inbox"
+    },
+    {
+      "id": "calendar-event-reminders-default-on",
+      "description": "Calendar event reminders are on by default and remember when switched off",
+      "destination": "accounts"
     }
   ]
 }
