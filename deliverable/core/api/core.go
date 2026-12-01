@@ -104,6 +104,10 @@ type bridgeHandle struct {
 // Core is one running instance of the most core.
 type Core struct {
 	rootLock         *os.File
+	callMu           sync.Mutex
+	callWG           sync.WaitGroup
+	callsClosed      bool
+	shutdownOnce     sync.Once
 	historyMu        sync.Mutex
 	historyRunning   bool
 	steamMu          sync.Mutex
@@ -753,7 +757,15 @@ func (c *Core) bridge(networkID string) (*bridgeHandle, error) {
 
 // Shutdown stops every bridge and closes the database.
 func (c *Core) Shutdown() {
+	c.shutdownOnce.Do(c.shutdown)
+}
+
+func (c *Core) shutdown() {
+	c.callMu.Lock()
+	c.callsClosed = true
+	c.callMu.Unlock()
 	c.cancel()
+	c.callWG.Wait()
 	c.receiptWorkMu.Lock()
 	c.receiptWorkMu.Unlock()
 	// Close admission to history workers before waiting for them below.

@@ -31,6 +31,14 @@ type Response struct {
 
 // Call performs one JSON request and returns the JSON response. It never panics into the caller.
 func (c *Core) Call(reqJSON []byte) (out []byte) {
+	c.callMu.Lock()
+	if c.callsClosed {
+		c.callMu.Unlock()
+		return []byte(`{"ok":false,"error":"Core is shutting down"}`)
+	}
+	c.callWG.Add(1)
+	c.callMu.Unlock()
+	defer c.callWG.Done()
 	defer func() {
 		if r := recover(); r != nil {
 			c.log.Error().Any("panic", r).Msg("Panic in API call")
