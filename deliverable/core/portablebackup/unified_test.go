@@ -2,6 +2,7 @@ package portablebackup
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -13,10 +14,71 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"most/core/graph"
 	"most/core/store"
 )
+
+func TestCurrentArchiveCountsLargeContactDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), unifiedDB)
+	db, err := openUnified(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := createUnified(t.Context(), db); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(t.Context(), `
+		WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM seq WHERE n<3750)
+		INSERT INTO people SELECT 'local',n,'Person '||n,'',0,0,'' FROM seq;
+		INSERT INTO identities
+			SELECT 'signal',id,'fixture-'||id,name,'',NULL FROM people WHERE id<=3000;
+		INSERT INTO identities VALUES
+			('signal',3001,'standalone','Standalone Fixture','',NULL),
+			('signal',3002,'','Missing Source Fixture','',NULL);
+		INSERT INTO person_identities
+			SELECT 'signal',CASE WHEN id=2 THEN 1 ELSE id END,id,'fixture',1 FROM identities WHERE id<=3000;
+		INSERT INTO person_identities VALUES
+			('signal',3749,1,'fixture',1),
+			('signal',3001,3002,'fixture',1);
+	`)
+	closeErr := db.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("could not seed archive directory: %v, %v", err, closeErr)
+	}
+	db, err = openUnified(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var count, unmatched int
+	err = db.QueryRowContext(ctx, currentArchiveContactCounts).Scan(&count, &unmatched)
+	if err != nil || count != 3000 || unmatched != 751 {
+		t.Fatalf("contact projection = %d contacts, %d unseated people, %v", count, unmatched, err)
+	}
+	var applied int
+	var merged, standalone bool
+	for contact, err := range currentArchiveContacts(ctx, db, unifiedVersion) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		applied++
+		switch contact.SourceID {
+		case 1:
+			merged = len(contact.Identities) == 2 && contact.Identities[0].SourceID == 1 && contact.Identities[1].SourceID == 2
+		case -3001:
+			standalone = len(contact.Identities) == 1 && contact.Identities[0].SourceID == 3001
+		}
+	}
+	if applied != count || !merged || !standalone {
+		t.Fatalf("projected %d contacts, merged=%v, standalone=%v", applied, merged, standalone)
+	}
+}
 
 func TestVerifiedArchiveProjectsPortableGraphWithoutConnectorData(t *testing.T) {
 	ctx := t.Context()
