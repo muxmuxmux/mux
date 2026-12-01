@@ -299,7 +299,8 @@ fun HubScreen(
     val searchDismissSwipe = remember(scope) { SearchDismissSwipe(scope) }
     LaunchedEffect(session.searching) { if (!session.searching) searchDismissSwipe.reset() }
     val rail = chrome.rail
-    val searchPinned = session.searching || filter != HubFilter()
+    val keepSearchHeader = filter != HubFilter()
+    val searchPinned = session.searching || keepSearchHeader
     val storyPeople = LocalGraph.current?.storyPeople.orEmpty()
     val stripStories = storyStripPeople(storyPeople, MinuteClock.now, channel == null && filter == HubFilter(),
         session.searching, selection.active)
@@ -604,7 +605,8 @@ fun HubScreen(
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
                 onShown = { session.open() },
-                dismissSwipe = searchDismissSwipe.takeIf { session.searching }, onSwipeDismiss = { exitSearch(afterSwipe = true) },
+                dismissSwipe = searchDismissSwipe.takeIf { session.searching }, keepHeaderOnDismiss = keepSearchHeader,
+                onSwipeDismiss = { exitSearch(afterSwipe = true) },
                 header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })

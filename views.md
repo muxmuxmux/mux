@@ -661,9 +661,10 @@ scrolling page.
   - The back arrow exits search: it clears the query and the type, hides the keyboard and shows
     the hub list again, as it was.
   - On an upward drag from the search controls or an empty search area, the search controls and
-    page follow the finger. A short or canceled drag settles back in place. A completed swipe
-    closes search and dismisses the keyboard, just like the back arrow. Swipes that scroll the
-    results leave search open.
+    page follow the finger up to the Hub list’s normal position. If a filter keeps the search
+    controls pinned, the swipe leaves them in place. A short or canceled drag settles back. A
+    completed swipe closes search and dismisses the keyboard, just like the back arrow. Swipes
+    that scroll the results leave search open.
   - The **✕** appears when the field has text. It clears the text and leaves search open.
   - The search bar and the type chips stay pinned at the top while the results scroll, so the
     back arrow and any displayed ✕ stay reachable. Scrolling the results hides the keyboard.

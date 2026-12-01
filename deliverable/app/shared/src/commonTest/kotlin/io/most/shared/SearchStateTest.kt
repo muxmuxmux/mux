@@ -32,6 +32,10 @@ class SearchStateTest {
         assertEquals(42f, swipe.distance)
         swipe.dragTo(190f)
         assertEquals(160f, swipe.distance)
+        swipe.extent = 97f
+        assertEquals(97f, swipe.distance)
+        swipe.extent = 0f
+        assertEquals(0f, swipe.distance)
         swipe.reset()
         assertEquals(0f, swipe.distance)
         assertEquals(0f, swipe.begin())

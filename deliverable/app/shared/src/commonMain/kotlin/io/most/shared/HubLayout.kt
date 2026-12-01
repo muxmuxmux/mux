@@ -546,9 +546,9 @@ internal fun isUpwardSearchDrag(delta: Offset, minDistance: Float): Boolean =
     -delta.y >= minDistance && -delta.y > abs(delta.x) * HorizontalLock
 
 internal class SearchDismissSwipe(private val scope: CoroutineScope) {
-    var distance by mutableFloatStateOf(0f)
-        private set
-    var extent = 0f
+    private var position by mutableFloatStateOf(0f)
+    var extent by mutableFloatStateOf(0f)
+    val distance: Float get() = position.coerceIn(0f, extent)
     private var dragging = false
     private var closing = false
     private var settling: Job? = null
@@ -561,7 +561,7 @@ internal class SearchDismissSwipe(private val scope: CoroutineScope) {
     }
 
     fun dragTo(value: Float) {
-        if (dragging) distance = value.coerceIn(0f, extent)
+        if (dragging) position = value.coerceIn(0f, extent)
     }
 
     fun finish(completed: Boolean, onDismiss: () -> Unit) {
@@ -569,9 +569,12 @@ internal class SearchDismissSwipe(private val scope: CoroutineScope) {
         dragging = false
         closing = completed
         settling = scope.launch {
-            animate(distance, if (completed) extent else 0f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy)) { value, _ ->
-                distance = value.coerceIn(0f, extent)
+            val target = if (completed) 1f else 0f
+            val start = if (extent > 0f) distance / extent else target
+            if (start != target) {
+                animate(start, target, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy)) { value, _ ->
+                    position = value.coerceIn(0f, 1f) * extent
+                }
             }
             if (completed) onDismiss()
         }
@@ -582,7 +585,7 @@ internal class SearchDismissSwipe(private val scope: CoroutineScope) {
         settling = null
         dragging = false
         closing = false
-        distance = 0f
+        position = 0f
     }
 }
 
@@ -642,6 +645,7 @@ internal fun PullDownReveal(
     onHidden: () -> Unit = {},
     onShown: () -> Unit = {},
     dismissSwipe: SearchDismissSwipe? = null,
+    keepHeaderOnDismiss: Boolean = false,
     onSwipeDismiss: () -> Unit = {},
     header: @Composable () -> Unit,
     body: @Composable () -> Unit,
@@ -719,12 +723,13 @@ internal fun PullDownReveal(
     ) { (headerMeasurables, bodyMeasurables), constraints ->
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        if (constraints.hasBoundedHeight) dismissSwipe?.extent = h.toFloat()
         val loose = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
         val headerPlaceables = headerMeasurables.map { it.measure(loose) }
         val headerH = headerPlaceables.maxOfOrNull { it.height } ?: 0
         if (headerH > 0) state.extent = headerH.toFloat()
         val offset = if (isPinned) headerH else (state.fraction * headerH).roundToInt()
+        val closedOffset = if (keepHeaderOnDismiss) headerH else 0
+        dismissSwipe?.extent = (offset - closedOffset).coerceAtLeast(0).toFloat()
         val bodyH = if (constraints.hasBoundedHeight) (h - offset).coerceAtLeast(0) else Constraints.Infinity
         val bodyPlaceables = bodyMeasurables.map {
             it.measure(constraints.copy(minHeight = if (bodyH == Constraints.Infinity) 0 else bodyH, maxHeight = bodyH))
