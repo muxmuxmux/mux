@@ -297,7 +297,7 @@ It also offers the actions the hub, person view and merge screens need:
   separate composer action. `chat.start_address` rechecks the person, exact
   destination, account and profile before opening an address-backed in-app chat.
 - `chat.add_phone_recipient` takes a phone number and `profile_id` after an explicit Add. It returns
-  a Mostmux-local person summary with a scoped address. It makes no phone book or provider changes.
+  a mux-local person summary with a scoped address. It makes no phone book or provider changes.
 - `chat.group_options` takes `profile_id`, `person_ids`, and `group_ids`. It returns deduplicated
   people, the unresolved roster count, and candidates for the profile's accounts. Existing
   groups contribute locally recorded joined non-self members of visible rooms. Each available

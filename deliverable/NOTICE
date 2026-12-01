@@ -87,7 +87,7 @@ with gen-brand-marks.py:
 Instagram's gradient in NetworkColours.kt is taken from
 https://commons.wikimedia.org/wiki/File:Instagram_logo_2016.svg and Telegram's from
 https://telegram.org/img/t_logo.svg. Wikimedia Commons is only where the files were downloaded
-from; the marks are not licensed to most by their owners. They are reproduced unaltered, only
+from; the marks are not licensed to mux by their owners. They are reproduced unaltered, only
 redrawn as vector paths.
 
 Bonjour chat's colour icon is Apple's Bonjour mark, the bitmap
@@ -95,7 +95,7 @@ app/shared/src/androidMain/resources/io/most/shared/marks/bonjour.png, bundled u
   supplied by the project owner, from
   https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
   sha256 6e9f4d45aa72a4d3fc77bcfb3cd6b9a29a120428958a1c989493959f03796e09
-Wikipedia lists the file as non-free (fair use); it is not licensed to most. Bonjour and the
+Wikipedia lists the file as non-free (fair use); it is not licensed to mux. Bonjour and the
 Bonjour logo are trademarks of Apple Inc.; the mark is used only to identify the network.
 
 The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta

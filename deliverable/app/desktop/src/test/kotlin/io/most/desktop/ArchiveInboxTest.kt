@@ -64,6 +64,24 @@ class ArchiveInboxTest {
         }
     }
 
+    @Test
+    fun discoversAndPassesBothPlaintextSuffixesToVerification() = runBlocking {
+        val folder = Files.createTempDirectory("mux-inbox-plaintext-test")
+        try {
+            for (suffix in listOf("most", "mux")) {
+                val archive = Files.writeString(folder.resolve("backup.$suffix"), "fixture")
+                val result = verifyNewestArchive(archiveInboxFiles(folder)) { candidate ->
+                    assertEquals(archive, candidate.path)
+                    ArchiveInboxCheck.Ready(buildJsonObject {}, encrypted = false)
+                }
+                assertEquals(archive, result.latest?.file?.path)
+                Files.delete(archive)
+            }
+        } finally {
+            folder.toFile().deleteRecursively()
+        }
+    }
+
     private fun file(name: String, bytes: Long, pending: Boolean = false) =
         ArchiveInboxFile(Path.of(name), bytes, FileTime.fromMillis(0), null, pending)
 }

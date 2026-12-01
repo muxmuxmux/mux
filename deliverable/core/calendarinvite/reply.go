@@ -24,7 +24,7 @@ func Reply(e Event, attendee, choice string, now time.Time) (string, error) {
 	if !listed {
 		return "", errors.New("the account is not an attendee")
 	}
-	lines := []string{"BEGIN:VCALENDAR", "PRODID:-//most//Calendar//EN", "VERSION:2.0", "METHOD:REPLY"}
+	lines := []string{"BEGIN:VCALENDAR", "PRODID:-//mux//Calendar//EN", "VERSION:2.0", "METHOD:REPLY"}
 	if e.Recurrence.Kind == "zoned" {
 		zoneLines, err := occurrenceTimezone(e.Recurrence)
 		if err != nil {

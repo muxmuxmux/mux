@@ -111,7 +111,7 @@ private fun icsUnescape(s: String) = s.replace("\\n", "\n").replace("\\N", "\n")
 
 /** An .ics file with one event. All-day events use local dates. */
 fun buildIcs(e: CalEvent, uid: String): String {
-    val lines = mutableListOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//most//EN", "BEGIN:VEVENT", "UID:$uid", "DTSTAMP:${utcStamp(nowMillis())}")
+    val lines = mutableListOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//mux//EN", "BEGIN:VEVENT", "UID:$uid", "DTSTAMP:${utcStamp(nowMillis())}")
     if (e.allDay) {
         val s = localParts(e.startMs)
         val endDay = localParts(maxOf(e.endMs - 1, e.startMs))

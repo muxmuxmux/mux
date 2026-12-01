@@ -24,7 +24,7 @@ func TestCalendarInviteOccurrenceAndReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"METHOD:REPLY", "SEQUENCE:3", "ATTENDEE;PARTSTAT=TENTATIVE:mailto:alice+studio@example.com",
+	for _, want := range []string{"PRODID:-//mux//Calendar//EN", "UID:occurrence@example.com", "METHOD:REPLY", "SEQUENCE:3", "ATTENDEE;PARTSTAT=TENTATIVE:mailto:alice+studio@example.com",
 		"ORGANIZER:mailto:bob@example.com", "RECURRENCE-ID;TZID=America/Toronto:20261101T110000", "BEGIN:VTIMEZONE", "TZOFFSETTO:-0500"} {
 		if !strings.Contains(raw, want+"\r\n") {
 			t.Errorf("missing %s in %q", want, raw)

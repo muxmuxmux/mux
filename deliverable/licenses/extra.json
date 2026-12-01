@@ -142,7 +142,7 @@
       "version": "16.38.1",
       "license": "CC0-1.0 (trademarks of their owners)",
       "url": "https://simpleicons.org",
-      "note": "The network marks (BrandMarks.kt) and the notification icons generated from them. The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta Platforms), Telegram (Telegram FZ-LLC), Google Messages, Gmail and Google Chat (Google LLC), Signal (Signal Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub Inc.), Matrix (The Matrix.org Foundation C.I.C.) and the XMPP logo (XMPP Standards Foundation). most is not affiliated with, sponsored or endorsed by any of them; the marks only show which network a message or chat is on. LinkedIn, Slack, Bitchat, IRC and Bonjour chat are shown with most's own glyphs.",
+      "note": "The network marks (BrandMarks.kt) and the notification icons generated from them. The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta Platforms), Telegram (Telegram FZ-LLC), Google Messages, Gmail and Google Chat (Google LLC), Signal (Signal Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub Inc.), Matrix (The Matrix.org Foundation C.I.C.) and the XMPP logo (XMPP Standards Foundation). mux is not affiliated with, sponsored or endorsed by any of them; the marks only show which network a message or chat is on. LinkedIn, Slack, Bitchat, IRC and Bonjour chat are shown with mux's own glyphs.",
       "texts": ["licenses/texts/CC0-1.0.txt"]
     },
     {
@@ -168,7 +168,7 @@
   "go_overrides": {
     "github.com/ergochat/irc-go": {
       "license": "ISC AND BSD-3-Clause",
-      "note": "The IRC client of most's own IRC connector. The module is ISC; its ircevent package, which descends from thoj/go-ircevent, carries its own BSD-3-Clause licence.",
+      "note": "The IRC client of mux's own IRC connector. The module is ISC; its ircevent package, which descends from thoj/go-ircevent, carries its own BSD-3-Clause licence.",
       "texts": ["go:github.com/ergochat/irc-go/LICENSE", "go:github.com/ergochat/irc-go/ircevent/LICENSE"]
     },
     "github.com/beeper/poly1305": {
