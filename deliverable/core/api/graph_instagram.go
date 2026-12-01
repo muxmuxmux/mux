@@ -23,8 +23,8 @@ import (
 
 const instagramTrayLimit = 100
 
-func (c *Core) pollGraphInstagram() {
-	if c.graph == nil || c.graph.State() != graph.StateOn || !c.pollsAllowed() || !c.graph.SourceOn(c.ctx, graph.SourceInstagramStories) {
+func (c *Core) pollGraphInstagram(allowed bool) {
+	if c.graph == nil || c.graph.State() != graph.StateOn || !allowed || !c.graph.SourceOn(c.ctx, graph.SourceInstagramStories) {
 		return
 	}
 	if !c.graphInstagram.TryLock() {

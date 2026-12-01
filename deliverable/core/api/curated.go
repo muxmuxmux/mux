@@ -571,7 +571,7 @@ func (c *Core) runDue(reason string) []string {
 	c.fireProfileSummaries()
 	c.fireTracking()
 	c.fireCalendar()
-	c.fireGraph()
+	c.fireGraph(allowed)
 	return ran
 }
 
