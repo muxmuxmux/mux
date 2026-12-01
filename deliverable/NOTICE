@@ -114,7 +114,7 @@ network a message or chat is on.
 Bitchat's BIT lettering is traced from its Unlicense app artwork:
 https://github.com/permissionlesstech/bitchat/blob/1e71e626effc7ab9eb61ca7c144de41eafa3a1c6/bitchat/Assets.xcassets/AppIcon.appiconset/icon_256x256.png
 IRC and Bonjour chat use mux glyphs in the one-colour icons. Simple Icons also supplies Steam,
-Google Photos, Google Calendar and iMessage. The marks belong to their respective owners.
+Google Photos and Google Calendar. iMessage and Apple Photos use mux glyphs.
 KDE Connect uses the official KDE K gear, from the KDE press kit (https://kde.org/stuff/clipart/).
 The LGPL artwork source is retained as brand/kde-k-gear.svg. KDE and the KDE logo are trademarks
 of KDE e.V. and identify the supported KDE software and protocol.

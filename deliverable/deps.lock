@@ -125,7 +125,7 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # into BrandMarks.kt by scripts/gen-brand-marks.py. The marks are trademarks of their owners.
 #   simple-icons  16.38.1  https://github.com/simple-icons/simple-icons  (npm simple-icons@16.38.1)
 #   used: whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail
-#         line matrix xmpp localsend googlechat steam googlephotos googlecalendar imessage
+#         line matrix xmpp localsend googlechat steam googlephotos googlecalendar
 # Bitchat's BIT lettering is traced from the Unlicense app icon:
 #   permissionlesstech/bitchat@1e71e626effc7ab9eb61ca7c144de41eafa3a1c6
 #   bitchat/Assets.xcassets/AppIcon.appiconset/icon_256x256.png

@@ -13,7 +13,7 @@ class BrandMarksTest {
         "discord" to BrandMarks.Discord, "reddit" to BrandMarks.Reddit, "x" to BrandMarks.X,
         "github" to BrandMarks.GitHub, "gmail" to BrandMarks.Gmail, "line" to BrandMarks.Line, "matrix" to BrandMarks.Matrix, "xmpp" to BrandMarks.XMPP, "localsend" to BrandMarks.LocalSend,
         "googlechat" to BrandMarks.GoogleChat, "steam" to BrandMarks.Steam,
-        "gphotos" to BrandMarks.GooglePhotos, "gcal" to BrandMarks.GoogleCalendar, "imessage" to BrandMarks.IMessage,
+        "gphotos" to BrandMarks.GooglePhotos, "gcal" to BrandMarks.GoogleCalendar,
     )
 
     @Test
@@ -36,6 +36,8 @@ class BrandMarksTest {
     @Test
     fun networksWithFunctionalGlyphsKeepThem() {
         assertSame(Glyphs.Irc, networkGlyph("irc"))
+        assertSame(Glyphs.Chat, networkGlyph("imessage"))
+        assertSame(Glyphs.Gallery, networkGlyph("macphotos"))
         assertSame(Glyphs.Bonjour, networkGlyph("bonjour"))
         assertSame(Glyphs.Mail, networkGlyph("imap"))
     }

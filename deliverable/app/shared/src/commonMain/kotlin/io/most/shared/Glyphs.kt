@@ -710,7 +710,6 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "localsend" -> BrandMarks.LocalSend
     "gphotos" -> BrandMarks.GooglePhotos
     "gcal" -> BrandMarks.GoogleCalendar
-    "imessage" -> BrandMarks.IMessage
     "linkedin" -> OfficialMarks.LinkedInMonochrome
     "slack" -> OfficialMarks.Slack
     "quickshare" -> OfficialMarks.QuickShare
@@ -723,7 +722,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "email", "imap", "pop3", "emailsig" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
-    "androidsms" -> Glyphs.Chat
+    "androidsms", "imessage" -> Glyphs.Chat
     "macphotos" -> Glyphs.Gallery
     TrackingNetwork -> Glyphs.Parcel
     "androidcalendar", "maccalendar" -> Glyphs.Event

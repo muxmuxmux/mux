@@ -5,7 +5,7 @@ Icons SVG files, and OfficialMarks.kt, the official brand artwork the network ic
 deliverable/deps.lock; download them into empty folders first:
 
     V=16.38.1; D=$(mktemp -d); O=$(mktemp -d)
-    for s in whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line matrix xmpp localsend googlechat steam googlephotos googlecalendar imessage; do
+    for s in whatsapp telegram messenger instagram googlemessages signal discord reddit x github gmail line matrix xmpp localsend googlechat steam googlephotos googlecalendar; do
       curl -sf -o "$D/$s.svg" "https://cdn.jsdelivr.net/npm/simple-icons@$V/icons/$s.svg"
     done
     curl -sf -o "$D/simple-icons.json" "https://cdn.jsdelivr.net/npm/simple-icons@$V/data/simple-icons.json"
@@ -55,7 +55,6 @@ MARKS = {
     "steam": "Steam",
     "googlephotos": "GooglePhotos",
     "googlecalendar": "GoogleCalendar",
-    "imessage": "IMessage",
 }
 SVG = "{http://www.w3.org/2000/svg}"
 
