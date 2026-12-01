@@ -493,9 +493,9 @@ It also offers the actions the hub, person view and merge screens need:
   state (on or off, mode, device name,
   device ID, the devices with their pairing state and verification key), turning it on or off, the
   mode, the device name and the addresses to announce to, forgetting the identity, and per device
-  **Pair**, **Accept**, **Reject**, **Unpair** and **Ping**. The core publishes a state event when
-  any of these or a device's reachability changes, and a pair-request event the app turns into the
-  pair dialog or a notification. Sending text and files uses the usual send requests
+  **Pair**, **Cancel**, **Unpair** and **Ping**. The core publishes a state event when pairing or
+  reachability changes. The usual item-added and item-updated events carry the pairing message.
+  Sending text and files uses the usual send requests.
 - The local network (see [xmpp.md](xmpp.md#bonjour-chat)): whether a network wants the Wi-Fi link
   and whether one runs Always (`lan.status`), and the platform handing over the Wi-Fi interface, its
   index and IPv4 addresses while it holds the multicast lock, or taking them away (`lan.link`)
