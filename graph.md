@@ -395,7 +395,7 @@ opens Why do I see this?, which also lists disagreeing values ("Says 15 March").
 the person lives as [Where people live](#where-people-live) combines it, with its tier and source;
 tapping it opens the location picker.
 
-Confirmed Steam friends also appear in the Graph’s Steam network without a conversation. This eligibility follows the account’s current friend provenance. Removing that relation leaves existing chats and other network links intact.
+Confirmed Steam friends also appear in the Graph’s Steam network without a conversation. This eligibility follows the account’s current friend provenance. Removing that relation leaves existing chats and other network links intact. The contact profile shows [current Steam friend activity](steam.md#steam-friends-chat) beside the stories and statuses strip.
 
 ### From Google Photos
 

@@ -189,6 +189,18 @@ internal class AndroidSteam(context: Context) {
                     coroutineScope {
                         val avatarQueue = MutableStateFlow(emptyList<SteamRosterFriend>())
                         val rosterSync = launch { synchronizeRoster(id, ownId, transport, avatarQueue) }
+                        val gameSync = launch {
+                            transport.rosterChanges.collect {
+                                delay(1_000)
+                                try {
+                                    while (transport.resolveGameNames()) delay(1_000)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    // Presence remains usable when Steam omits public product info.
+                                }
+                            }
+                        }
                         val avatarSync = launch { synchronizeAvatars(id, transport, avatarQueue) }
                         try {
                             synchronizeHistory(id, ownId, transport)
@@ -196,6 +208,7 @@ internal class AndroidSteam(context: Context) {
                         } finally {
                             rosterSync.cancelAndJoin()
                             avatarSync.cancelAndJoin()
+                            gameSync.cancelAndJoin()
                         }
                     }
                 } catch (e: CancellationException) {
@@ -263,6 +276,9 @@ internal class AndroidSteam(context: Context) {
                 person.avatarHash?.let { put("avatar_hash", it) }
                 person.status?.let { put("status", it) }
                 person.game?.let { put("game", it) }
+                if (person.inGame) put("in_game", true)
+                person.richPresence?.let { put("rich_presence", it) }
+                person.lastOnline?.let { put("last_online", it) }
             })
         }
     }

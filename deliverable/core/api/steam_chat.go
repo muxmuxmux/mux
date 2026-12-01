@@ -48,6 +48,9 @@ func (c *Core) steamChatOptions(person *people.PersonDetail, allowed map[string]
 			default:
 				presence := session.(map[string]steamPersona)[identity.NativeID]
 				option.SteamStatus, option.SteamGame = presence.status, presence.game
+				option.SteamInGame = presence.inGame
+				option.SteamRichPresence = presence.richPresence
+				option.SteamLastOnline = presence.lastOnline
 			}
 
 			for _, channel := range person.Channels {
@@ -99,7 +102,19 @@ func (c *Core) steamFriendTarget(account string, personID, identityID int64, pro
 	return nil, unavailable
 }
 
-type steamPersona struct{ status, game string }
+type steamPersona struct {
+	status, game, richPresence string
+	inGame                     bool
+	lastOnline                 int64
+}
+
+func steamPresenceText(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 480 || strings.ContainsFunc(value, unicode.IsControl) {
+		return ""
+	}
+	return value
+}
 
 func (c *Core) updateSteamPresence(account string, friends []steamRosterFriend) {
 	next := make(map[string]steamPersona)
@@ -123,11 +138,19 @@ func (c *Core) updateSteamPresence(account string, friends []steamRosterFriend) 
 		if status == "" {
 			continue
 		}
-		game := strings.TrimSpace(f.Game)
-		if status == "Offline" || len(game) > 480 || strings.ContainsFunc(game, unicode.IsControl) {
-			game = ""
+		presence := steamPersona{status: status}
+		if status == "Offline" {
+			if f.LastOnline > 0 && f.LastOnline <= c.now().UnixMilli() {
+				presence.lastOnline = f.LastOnline
+			}
+		} else {
+			presence.game = steamPresenceText(f.Game)
+			presence.inGame = f.InGame || presence.game != ""
+			if presence.inGame {
+				presence.richPresence = steamPresenceText(f.RichPresence)
+			}
 		}
-		next[f.ID] = steamPersona{status, game}
+		next[f.ID] = presence
 	}
 	if previous, ok := c.steamPresence.Load(account); ok && maps.Equal(previous.(map[string]steamPersona), next) {
 		return

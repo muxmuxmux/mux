@@ -523,6 +523,14 @@ private fun ProfileHeader(
             modifier = Modifier.clickable(onClickLabel = "Choose name", onClick = onName))
         if (!p.isSelf) ProfileAboutLine(api, personId = p.id, centered = true)
         GraphStoriesStrip(api, stories, onStory)
+        val steamActivity = p.newChats.filter { it.network == "steam" && it.steamStatus.isNotBlank() }
+        for (friend in steamActivity) {
+            val label = if (steamActivity.size == 1) "Steam"
+                else networkWithAccount(LocalAccounts.current, friend.network, friend.accountId)
+            Text("$label · ${friend.steamActivityLabel()}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp))
+        }
         if (summary.isNotBlank()) {
             Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))

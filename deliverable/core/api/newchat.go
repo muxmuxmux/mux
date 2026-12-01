@@ -235,17 +235,20 @@ func (c *Core) allChatCaps() []*NetworkChatCaps {
 
 // NewChatOption is a network a 1:1 with a person can be started on (views.md "Reply channel").
 type NewChatOption struct {
-	Network     string `json:"network"`
-	DisplayName string `json:"display_name"`
-	AccountID   string `json:"account_id,omitempty"`
-	IdentityID  int64  `json:"identity_id"`
-	Handle      string `json:"handle"`
-	Address     string `json:"address,omitempty"`
-	ProfileURL  string `json:"profile_url,omitempty"`
-	SteamStatus string `json:"steam_status,omitempty"`
-	SteamGame   string `json:"steam_game,omitempty"`
-	Available   bool   `json:"available"`
-	Reason      string `json:"reason,omitempty"`
+	Network           string `json:"network"`
+	DisplayName       string `json:"display_name"`
+	AccountID         string `json:"account_id,omitempty"`
+	IdentityID        int64  `json:"identity_id"`
+	Handle            string `json:"handle"`
+	Address           string `json:"address,omitempty"`
+	ProfileURL        string `json:"profile_url,omitempty"`
+	SteamStatus       string `json:"steam_status,omitempty"`
+	SteamGame         string `json:"steam_game,omitempty"`
+	SteamInGame       bool   `json:"steam_in_game,omitempty"`
+	SteamRichPresence string `json:"steam_rich_presence,omitempty"`
+	SteamLastOnline   int64  `json:"steam_last_online,omitempty"`
+	Available         bool   `json:"available"`
+	Reason            string `json:"reason,omitempty"`
 	// Known says how the identity is known when there is no conversation yet ("In your LinkedIn
 	// connections", directory.md "Provenance").
 	Known string `json:"known,omitempty"`

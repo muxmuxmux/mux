@@ -256,6 +256,9 @@ data class NewChatOption(
     val profileUrl: String = "",
     val steamStatus: String = "",
     val steamGame: String = "",
+    val steamInGame: Boolean = false,
+    val steamRichPresence: String = "",
+    val steamLastOnline: Long = 0,
     val available: Boolean = false,
     val reason: String = "",
     /** How the identity is known when there is no conversation yet (directory.md). */
@@ -263,6 +266,16 @@ data class NewChatOption(
     /** What the network takes in a 1:1, offered before the chat exists (chat-networks.md "Sending media"). */
     val media: MediaFeatures? = null,
 )
+
+internal fun NewChatOption.steamActivityLabel(): String = buildList {
+    add(steamStatus)
+    when {
+        steamGame.isNotBlank() -> add("Playing $steamGame")
+        steamInGame -> add("In game")
+    }
+    if (steamRichPresence.isNotBlank()) add(steamRichPresence)
+    if (steamLastOnline > 0) add("Last online ${friendlyTime(steamLastOnline)}")
+}.joinToString(" · ")
 
 /** What a network can do for new conversations (views.md "New conversation"). */
 @Serializable
