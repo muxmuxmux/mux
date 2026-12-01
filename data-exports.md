@@ -207,8 +207,9 @@ including known alternate layouts, SPA changes and password returns. They preser
 account/export binding and reject ambiguous, changed, unsupported-version and unrecognized
 states. **Options → Import history** shows saved receipts separately from current provider
 rows. An earlier provider-only ready observation is not displayed as a local import.
-A parser failure never becomes an empty export list. The compact bottom list scrolls within
-its own height. While the Android IME is
+A parser failure never becomes an empty export list. The compact bottom guide reserves the same
+minimum height for short instructions and progress, and longer content scrolls within its height cap.
+While the Android IME is
 visibly expanded, the entire bottom export pane, including its guidance, list and actions,
 is hidden so the authenticated WebView uses the available space. Actual IME visibility, not
 field focus alone, controls this. On IME dismissal the same guide returns immediately with
@@ -241,16 +242,14 @@ The provider page scrolls above a compact bottom guide. The guide shows the expo
 or the current instruction, progress or failure. When
 the keyboard visibly opens, the entire bottom bar and export pane hide; the provider page can
 scroll in the available space. The pane returns with its prior state when the IME closes.
-The provider’s own **Download** starts an import on a verified
-ready card, including before choosing a Mux action, after an automatic attempt times out, and
-after password confirmation. **Import** or **Continue** on the matching export row can also
-start or resume that same download; **Re-import** is the deliberate one-use action for an
-already imported ready export. When the
-provider does not hand off a file, the bar directs the user to the provider’s **Download** on the
-existing ready card and keeps watching for it. Mux verifies
+After **Import**, **Continue** or **Re-import** on an exact ready export, Mux selects the
+ready archive and its verified files in order. A verified provider **Download** control can still
+start the same import when used directly. If the provider does not hand off a selected file,
+the guide reports the missing file handoff and offers recovery inside Mux. An uncertain
+selection is never clicked a second time by the same attempt. Mux verifies
 the authenticated account and the selected archive before reading the ZIP. A provider password
 prompt stays visible for the user. When the same verified account and archive return, the bottom
-bar clears the password guidance and waits for the download. The bar shows progress until the
+bar clears the password guidance and continues the same verified import. The bar shows progress until the
 provider page appears. If loading fails or the page stays blank, the guide offers **Back to exports**.
 The user can also open the provider page in their
 regular browser at any point, including on platforms without the in-app setup.
@@ -263,10 +262,11 @@ Manual **Download** on a verified file row also imports that exact file. Passwor
 stays on the provider page; a return must match the original archive and file collection.
 A changed account, ambiguous file list or unrelated ready archive cannot reuse this authorization.
 
-An exact foreground Instagram file tap can hand its HTTPS request to the bounded ZIP reader
+An exact foreground Instagram file selection can hand its HTTPS request to the bounded ZIP reader
 when Instagram uses its archive delivery host, `bigzipfiles.instagram.com`. Mux keeps the
-verified linked Instagram profile and that exact numbered file bound to the request. The
-delivery host does not serve as an in-app setup, sign-in, or browsing destination. The ZIP
+verified linked Instagram profile and that exact numbered file bound to the request. An
+app-driven selection can authorize one direct HTTPS GET to that host only while the same verified
+file selection, document and foreground session remain current. The delivery host does not serve as an in-app setup, sign-in, or browsing destination. The ZIP
 reader sends no browser cookies or referrer to it and stops if it redirects. If the host
 requires a different transfer or does not support bounded reads, Mux keeps existing receipts
 and reports the import failure. For this verified Instagram file delivery only, an initial
