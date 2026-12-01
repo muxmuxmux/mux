@@ -360,6 +360,9 @@ sections are hidden.
   while Graph is on. The profile shows a
   ring and one thumbnail per story, oldest first, with its source glyph and time. New stories get
   a bright ring and viewed stories stay available on the profile until they expire.
+- Discord friend status appears on the contact and chat profile. The unfiltered hub can show a
+  recent Discord status preview when Graph is on. Its tile opens the contact profile and has no
+  provider read receipt. If the person has an active story, the story keeps its viewer shortcut.
 - The unfiltered hub shows active stories posted in the last 24 hours directly on matching
   person pins. It appends separate tiles for every other person with such a story or WhatsApp
   Status, ordered by their newest current post, most recent first. A provider's earlier expiry

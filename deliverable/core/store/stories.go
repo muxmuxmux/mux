@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -44,6 +45,9 @@ func (s *Store) RecordProfileAbout(ctx context.Context, accountID, network strin
 	}
 	guard := ""
 	update := `excluded.updated_ts > most_profile_about.updated_ts`
+	if network == "discord" {
+		update = `excluded.updated_ts >= most_profile_about.updated_ts AND excluded.body <> most_profile_about.body`
+	}
 	if network == "matrix" {
 		// A presence stream can include group participants. Only keep text for an exact direct
 		// chat of the receiving account. Repeated presence notices do not update its timestamp.
@@ -75,9 +79,24 @@ type ProfileAboutValue struct {
 
 const whatsappAboutFreshness = 24 * time.Hour
 
+// ClearDiscordPresence drops snapshots from an earlier process. A linked gateway
+// session seeds new snapshots when it delivers READY.
+func (s *Store) ClearDiscordPresence(ctx context.Context) error {
+	var exists bool
+	if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM most_profile_about b JOIN most_account a ON a.id = b.account_id
+		WHERE a.network = 'discord')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_profile_about
+		WHERE account_id IN (SELECT id FROM most_account WHERE network = 'discord')`)
+	return err
+}
+
 // ProfileAbout returns a provider field already received on this device. For an exact chat only the
 // receiving account and a verified one-to-one participant qualify. A merged person uses its
-// current WhatsApp About first, then Matrix status from a remaining direct chat.
+// current WhatsApp About first, then Matrix status from a remaining direct chat. Discord's
+// friend snapshot can appear alongside that profile text.
 func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID, nowMS int64) (ProfileAboutValue, error) {
 	return s.ProfileAboutInAccounts(ctx, personID, conversationID, nowMS, nil)
 }
@@ -87,10 +106,24 @@ func (s *Store) ProfileAboutInAccounts(ctx context.Context, personID, conversati
 		return s.profileAboutFor(ctx, personID, conversationID, nowMS, accounts, "")
 	}
 	about, err := s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "whatsapp")
-	if err != nil || about.Text != "" {
+	if err == nil && about.Text == "" {
+		about, err = s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "matrix")
+	}
+	if err != nil {
 		return about, err
 	}
-	return s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "matrix")
+	discord, err := s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "discord")
+	if err != nil || discord.Text == "" {
+		return about, err
+	}
+	if about.Text == "" {
+		return discord, nil
+	}
+	about.Text += " · " + discord.Text
+	if discord.RemainingMS > 0 && (about.RemainingMS == 0 || discord.RemainingMS < about.RemainingMS) {
+		about.RemainingMS = discord.RemainingMS
+	}
+	return about, nil
 }
 
 func (s *Store) profileAboutFor(ctx context.Context, personID, conversationID, nowMS int64, accounts map[string]bool, personNetwork string) (ProfileAboutValue, error) {
@@ -105,6 +138,9 @@ func (s *Store) profileAboutFor(ctx context.Context, personID, conversationID, n
 	case personID > 0:
 		where = `i.network = ? AND EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.person_id = ? AND pi.identity_id = b.identity_id)`
 		args = []any{personNetwork, personID}
+		if personNetwork == "discord" {
+			where += ` AND b.body <> ''`
+		}
 		if personNetwork == "matrix" {
 			where += ` AND EXISTS (SELECT 1 FROM most_conversation c
 				JOIN most_conversation_identity ci ON ci.conversation_id = c.id
@@ -140,6 +176,9 @@ func (s *Store) profileAboutFor(ctx context.Context, personID, conversationID, n
 	if updatedMS > nowMS {
 		return ProfileAboutValue{}, nil
 	}
+	if network == "discord" {
+		return DiscordPresenceAbout(value.Text, nowMS), nil
+	}
 	if network == "whatsapp" {
 		expiresMS = updatedMS + whatsappAboutFreshness.Milliseconds()
 	}
@@ -150,4 +189,33 @@ func (s *Store) profileAboutFor(ctx context.Context, personID, conversationID, n
 		value.RemainingMS = expiresMS - nowMS
 	}
 	return value, nil
+}
+
+// DiscordPresenceAbout renders the Discord snapshot with the custom status's own expiry.
+// Removing custom text leaves the independently reported presence and activity available.
+func DiscordPresenceAbout(body string, nowMS int64) ProfileAboutValue {
+	var snapshot struct {
+		Custom   string
+		Expires  time.Time
+		Presence string
+		Activity string
+	}
+	if json.Unmarshal([]byte(body), &snapshot) != nil {
+		return ProfileAboutValue{}
+	}
+	var out ProfileAboutValue
+	if !snapshot.Expires.IsZero() && snapshot.Custom != "" {
+		out.RemainingMS = snapshot.Expires.UnixMilli() - nowMS
+		if out.RemainingMS <= 0 {
+			snapshot.Custom, out.RemainingMS = "", 0
+		}
+	}
+	var parts []string
+	for _, part := range []string{snapshot.Custom, snapshot.Presence, snapshot.Activity} {
+		if part != "" {
+			parts = append(parts, part)
+		}
+	}
+	out.Text = strings.Join(parts, " · ")
+	return out
 }

@@ -27,7 +27,7 @@ func (s *Store) ContactProviderFields(ctx context.Context, personID int64, accou
 			CASE WHEN a.network = 'slack' THEN 'profile.status' ELSE 'profile.bio' END, b.body
 		FROM most_person_identity pi JOIN most_profile_about b ON b.identity_id=pi.identity_id
 		JOIN most_account a ON a.id=b.account_id
-		WHERE pi.person_id=? AND b.updated_ts <= ? AND b.body<>''
+		WHERE pi.person_id=? AND a.network<>'discord' AND b.updated_ts <= ? AND b.body<>''
 			AND (b.expires_ts=0 OR b.expires_ts>?)
 			AND (a.network<>'whatsapp' OR b.updated_ts>?)
 		ORDER BY 4,2,5,6,7,8`,

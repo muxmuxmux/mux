@@ -138,4 +138,4 @@ replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-2026092513571
 
 replace github.com/slack-go/slack => github.com/beeper/slackgo v0.0.0-20261109170826-c51406334f5e
 
-replace github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-20261112155533-db8398b15663
+replace github.com/bwmarrin/discordgo => github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c

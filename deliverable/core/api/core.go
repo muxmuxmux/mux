@@ -308,6 +308,9 @@ func New(cfg Config) (*Core, error) {
 		c.closeLog()
 		return nil, fmt.Errorf("upgrade store: %w", err)
 	}
+	if err = c.Store.ClearDiscordPresence(c.ctx); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to clear cached Discord presence")
+	}
 	if c.readDB, err = openReadPool(filepath.Join(cfg.DataDir, "most.db")); err != nil {
 		_ = c.db.Close()
 		c.closeLog()

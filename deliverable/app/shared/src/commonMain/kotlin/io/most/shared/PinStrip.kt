@@ -142,8 +142,8 @@ fun PinStrip(
     val storyByPerson = remember(stories) { stories.associateBy { it.person.id } }
     val storyTiles = remember(pins, stories) { unpinnedStoryPeople(stories, pins.mapNotNull { it.personId }.toSet()) }
     val endpointTiles = remember(pins, endpoints) { nearbyEndpointTiles(endpoints, pins) }
-    val showStoryLine = storyTiles.any { it.preview.key.isNotBlank() } ||
-        pins.any { pin -> pin.personId?.let { storyByPerson[it]?.preview?.key?.isNotBlank() } == true }
+    val showStoryLine = storyTiles.any { it.preview.hasPreview } ||
+        pins.any { pin -> pin.personId?.let { storyByPerson[it]?.preview?.hasPreview } == true }
     val positions = remember(pins, storyTiles, endpointTiles) {
         pinStripPositions(pins.map { it.id }, storyTiles.map { it.person.id }, endpointTiles.map { it.key })
     }
@@ -226,10 +226,10 @@ private fun StoryPin(api: Api, entry: GraphStoryPerson, showStoryLine: Boolean, 
     val name = person.name.ifBlank { "Unknown" }
     val sources = entry.networks.joinToString(", ") { networkLabel(it) }
     Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
-        .clickable(onClickLabel = "View stories from $name on $sources", onClick = onOpen)
+        .clickable(onClickLabel = if (entry.preview.key.isBlank()) "Open contact profile for $name" else "View stories from $name on $sources", onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            Box(Modifier.storyRing(true, entry.unseenTs > 0)) { Avatar(name, "", person.avatar, api, size = PinAvatar - 6) }
+            Box(Modifier.storyRing(entry.preview.key.isNotBlank(), entry.unseenTs > 0)) { Avatar(name, "", person.avatar, api, size = PinAvatar - 6) }
             Row(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
                 .background(MaterialTheme.colorScheme.surface).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                 entry.networks.forEach { NetworkIcon(it, 11) }
@@ -237,7 +237,7 @@ private fun StoryPin(api: Api, entry: GraphStoryPerson, showStoryLine: Boolean, 
         }
         Text(name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-        if (showStoryLine) PinStoryLabel(entry.preview.takeIf { it.key.isNotBlank() }, Modifier)
+        if (showStoryLine) PinStoryLabel(entry.preview.takeIf { it.hasPreview }, Modifier)
     }
 }
 
@@ -269,8 +269,8 @@ private fun PinItem(
         ) {
             Box {
                 val networks = badgeNetworks(t)
-                val storyAction = if (story == null) Modifier else Modifier.storyRing(true, story.unseenTs > 0)
-                    .combinedClickable(onClickLabel = "View stories", onClick = { onOpenStory(null) }, onLongClick = { open = true })
+                val storyAction = if (story == null) Modifier else Modifier.storyRing(story.preview.key.isNotBlank(), story.unseenTs > 0)
+                    .combinedClickable(onClickLabel = if (story.preview.key.isBlank()) "Open contact profile" else "View stories", onClick = { onOpenStory(null) }, onLongClick = { open = true })
                 Box(storyAction) {
                     ThreadPicture(t, t.title.ifBlank { pinName(t) }, api, size = PinAvatar - if (story == null) 0 else 6,
                         networks = networks)
@@ -290,9 +290,9 @@ private fun PinItem(
                 textAlign = TextAlign.Center, fontWeight = if (t.unreadCount > 0) FontWeight.Bold else FontWeight.Normal,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
             if (showStoryLine) {
-                val preview = story?.preview?.takeIf { it.key.isNotBlank() }
+                val preview = story?.preview?.takeIf { it.hasPreview }
                 val openPreview = if (preview == null) Modifier else Modifier.combinedClickable(
-                    onClickLabel = "View story", onClick = { onOpenStory(preview.key) }, onLongClick = { open = true })
+                    onClickLabel = if (preview.key.isBlank()) "Open contact profile" else "View story", onClick = { onOpenStory(preview.key) }, onLongClick = { open = true })
                 PinStoryLabel(preview, openPreview)
             }
         }

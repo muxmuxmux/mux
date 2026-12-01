@@ -28,12 +28,9 @@ REQ=$(sed -n 's#^replace github.com/imroc/req/v3 => github.com/beeper/req/v3 \(.
 go mod download "go.mau.fi/mautrix-slack@$TAG"
 SLACKGO=$(sed -n 's#^replace github.com/slack-go/slack => github.com/beeper/slackgo \(.*\)#\1#p' "$(go env GOMODCACHE)/cache/download/go.mau.fi/mautrix-slack/@v/$TAG.mod")
 [ -n "$SLACKGO" ] && go mod edit -replace "github.com/slack-go/slack=github.com/beeper/slackgo@$SLACKGO"
-# And mautrix-discord's pinned commit with its discordgo fork.
+# Keep the mux Discord gateway observer pinned across release-set bumps.
 if [ -n "$DISCORD" ]; then
   go get "go.mau.fi/mautrix-discord@$DISCORD"
-  DMOD=$(go mod download -json "go.mau.fi/mautrix-discord@$DISCORD" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["GoMod"])')
-  DGO=$(sed -n 's#^replace github.com/bwmarrin/discordgo => github.com/beeper/discordgo \(.*\)#\1#p' "$DMOD")
-  [ -n "$DGO" ] && go mod edit -replace "github.com/bwmarrin/discordgo=github.com/beeper/discordgo@$DGO"
 fi
 # And mautrix-twitter's pinned main commit. Its req replace is mautrix-meta's fork too; the one copied
 # from mautrix-meta above stays.
@@ -94,7 +91,7 @@ info() {
   echo "# branch_pin: go.mau.fi/mautrix-discord megadiscord"
   info go.mau.fi/mautrix-discord
   echo
-  echo "# Replace directive required by mautrix-discord:"
+  echo "# mux Discord gateway fork adds an ordered observer atop Beeper db8398b15663."
   echo "github.com/bwmarrin/discordgo => $(info github.com/bwmarrin/discordgo)"
   echo
   echo "# Main-commit pin, outside the monthly release set (chat-networks.md \"X\"): mautrix-twitter's last"

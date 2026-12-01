@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"most/core/store"
 )
 
 // Stories and statuses (graph.md "Stories and statuses"): WhatsApp statuses from the status chat
@@ -65,10 +67,12 @@ type Story struct {
 const storyReceiptKeyPrefix = "receipt:"
 
 type StoryPreview struct {
-	Key  string `json:"key"`
-	Kind string `json:"kind"`
-	Text string `json:"text,omitempty"`
-	TS   int64  `json:"ts"`
+	Key         string `json:"key"`
+	Kind        string `json:"kind"`
+	Text        string `json:"text,omitempty"`
+	TS          int64  `json:"ts"`
+	Expires     int64  `json:"expires,omitempty"`
+	AfterExpiry string `json:"after_expiry,omitempty"`
 }
 
 // StoryPerson is a person's active sources and the newest story still unseen on this device.
@@ -345,10 +349,14 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 			return nil, err
 		}
 	}
-	if len(storiesByPerson) == 0 && len(telegram) == 0 {
+	statuses, err := g.discordStatusPreviews(ctx, accounts)
+	if err != nil {
+		return nil, err
+	}
+	if len(storiesByPerson) == 0 && len(telegram) == 0 && len(statuses) == 0 {
 		return out, nil
 	}
-	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram"})
+	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "discord"})
 	if err != nil {
 		return nil, err
 	}
@@ -389,6 +397,13 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		sort.Strings(row.Networks)
 		out = append(out, row)
 	}
+	for id, preview := range statuses {
+		p := ps.byID[id]
+		if p == nil || p.self || p.hidden(hidden) || len(storiesByPerson[id]) != 0 {
+			continue
+		}
+		out = append(out, StoryPerson{Person: p, Networks: []string{"discord"}, Preview: preview})
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Preview.TS == out[j].Preview.TS {
 			return out[i].Person.ID < out[j].Person.ID
@@ -396,6 +411,46 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		return out[i].Preview.TS > out[j].Preview.TS
 	})
 	return out, nil
+}
+
+// discordStatusPreviews reads only recent snapshots for the receiving account and previews
+// them without creating stories, viewed markers or receipt paths.
+func (g *Graph) discordStatusPreviews(ctx context.Context, accounts map[string]bool) (map[int64]StoryPreview, error) {
+	out := make(map[int64]StoryPreview)
+	now := g.now()
+	rows, err := g.main.QueryContext(ctx, `
+		SELECT pi.person_id, b.account_id, b.body, b.updated_ts
+		FROM most_profile_about b
+		JOIN most_identity i ON i.id = b.identity_id
+		JOIN most_person_identity pi ON pi.identity_id = i.id
+		WHERE i.network = 'discord' AND b.updated_ts > ? AND b.updated_ts <= ?
+		ORDER BY b.updated_ts DESC, b.account_id, b.identity_id`,
+		now.Add(-storyWindow).UnixMilli(), now.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var person, updated int64
+		var account, body string
+		if err := rows.Scan(&person, &account, &body, &updated); err != nil {
+			return nil, err
+		}
+		if (accounts != nil && !accounts[account]) || out[person].TS != 0 {
+			continue
+		}
+		about := store.DiscordPresenceAbout(body, now.UnixMilli())
+		if about.Text == "" {
+			continue
+		}
+		preview := StoryPreview{Kind: "discord_status", Text: about.Text, TS: updated}
+		if about.RemainingMS > 0 {
+			preview.Expires = now.UnixMilli() + about.RemainingMS
+			preview.AfterExpiry = store.DiscordPresenceAbout(body, preview.Expires).Text
+		}
+		out[person] = preview
+	}
+	return out, rows.Err()
 }
 
 func (g *Graph) viewedStories(ctx context.Context) (map[string]bool, error) {

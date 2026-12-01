@@ -408,3 +408,49 @@ func TestMapBands(t *testing.T) {
 		t.Fatalf("search city %+v", p)
 	}
 }
+
+func TestDiscordStatusPreviewFollowsAccountExpiryAndClear(t *testing.T) {
+	f := newFixture(t)
+	person := f.person("Alice", "engaged", "discord/22")
+	f.on()
+	const account = "discord:fixture"
+	if err := f.st.UpsertAccount(f.ctx, &store.Account{ID: account, Kind: "chat", Network: "discord"}); err != nil {
+		t.Fatal(err)
+	}
+	expiry := f.now.Add(time.Minute)
+	body, err := json.Marshal(map[string]any{
+		"custom": "📚 Reading", "expires": expiry, "presence": "Online", "activity": "Playing Chess",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(value string) {
+		t.Helper()
+		if changed, err := f.st.RecordProfileAbout(f.ctx, account, "discord", []string{"22"}, value, f.now.UnixMilli(), 0); err != nil || !changed {
+			t.Fatalf("record = %t, %v", changed, err)
+		}
+	}
+	record(string(body))
+	if rows, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{"discord:other": true}); err != nil || len(rows) != 0 {
+		t.Fatalf("the other account saw the snapshot: %+v, %v", rows, err)
+	}
+	read := func(want string) {
+		t.Helper()
+		rows, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{account: true})
+		if err != nil || len(rows) != 1 || rows[0].Person.ID != person || rows[0].Preview.Text != want ||
+			rows[0].UnseenTS != 0 || rows[0].Preview.Key != "" {
+			t.Fatalf("status preview = %+v, %v", rows, err)
+		}
+		about, err := f.st.ProfileAboutInAccounts(f.ctx, person, 0, f.now.UnixMilli(), map[string]bool{account: true})
+		if err != nil || about.Text != want {
+			t.Fatalf("profile status = %+v, %v", about, err)
+		}
+	}
+	read("📚 Reading · Online · Playing Chess")
+	f.now = expiry
+	read("Online · Playing Chess")
+	record("")
+	if rows, err := f.g.StoryPeople(f.ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("cleared status remained visible: %+v, %v", rows, err)
+	}
+}

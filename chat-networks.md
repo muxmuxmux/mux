@@ -923,7 +923,14 @@ unofficial client breaks Discord's terms (see [safety.md](safety.md)).
   raises the older versions the commit asks for to the release set's. A release-set bump keeps the
   pinned commit and rebuilds and tests against it; moving the commit is a separate, deliberate step
   (see [architecture.md](architecture.md)). The connector's own replace of `bwmarrin/discordgo` by
-  Beeper's fork is copied into `core/go.mod`, like mautrix-meta's.
+  Beeper's fork is pinned through mux's maintained Discord gateway fork in `core/go.mod`.
+- **Friend status.** The linked login receives friend presence from its existing gateway session.
+  mux uses the relationship roster to scope custom text, emoji, provider expiry, online state,
+  and playing, listening and streaming labels. It applies account-wide updates in gateway order
+  and removes status when the relationship ends or a fresh session replaces the roster. The status
+  is read-only and uses the same receiving account and profile boundaries as the existing status
+  surfaces. The profile and strip show status for identities mux already knows. Discord custom
+  emoji with an ID use their shortcode; standard emoji use their Unicode glyph.
 - **Login** offers three of the connector's flows, in this order (see
   [login-and-health.md](login-and-health.md#login-flows)):
   - **QR code** (recommended). The connector opens Discord's remote-auth gateway and the step shows

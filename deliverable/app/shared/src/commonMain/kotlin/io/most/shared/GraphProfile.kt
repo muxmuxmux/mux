@@ -102,7 +102,17 @@ data class GraphStory(
 )
 
 @Serializable
-data class GraphStoryPreview(val key: String = "", val kind: String = "", val text: String = "", val ts: Long = 0) {
+data class GraphStoryPreview(
+    val key: String = "",
+    val kind: String = "",
+    val text: String = "",
+    val ts: Long = 0,
+    val expires: Long = 0,
+    @kotlinx.serialization.SerialName("after_expiry") val afterExpiry: String = "",
+) {
+    val isFriendStatus: Boolean get() = kind == "discord_status"
+    val hasPreview: Boolean get() = key.isNotBlank() || isFriendStatus
+
     fun label(): String = text.trim().ifBlank {
         when (kind) {
             "image" -> "Photo story"
@@ -138,8 +148,12 @@ internal fun storyStripPeople(
 ): List<GraphStoryPerson> {
     if (!unfiltered || searching || selecting) return emptyList()
     val cutoff = now - 24 * 60 * 60 * 1000L
-    return people.filter { it.preview.ts > 0 && it.preview.ts > cutoff }.map {
-        if (it.unseenTs > cutoff) it else it.copy(unseenTs = 0)
+    return people.filter { it.preview.ts > 0 && it.preview.ts > cutoff }.mapNotNull {
+        val preview = it.preview
+        if (preview.expires > 0 && now >= preview.expires) {
+            if (preview.afterExpiry.isBlank()) return@mapNotNull null
+            it.copy(preview = preview.copy(text = preview.afterExpiry), unseenTs = 0)
+        } else if (it.unseenTs > cutoff) it else it.copy(unseenTs = 0)
     }
 }
 
@@ -331,7 +345,7 @@ internal fun ChatStoryLine(api: Api, personId: Long?, name: String, onOpenProfil
 @Composable
 fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network: String = "", onOpenProfile: (Long) -> Unit) {
     val graph = LocalGraph.current
-    val story = if (graph?.state == "on") graph.storyPeople.firstOrNull { it.person.id == personId } else null
+    val story = if (graph?.state == "on") graph.storyPeople.firstOrNull { it.person.id == personId && it.preview.key.isNotBlank() } else null
     var open by remember(personId) { mutableStateOf(false) }
     Box(Modifier.storyRing(story != null, story?.unseenTs?.let { it > 0 } == true)
         .clickable(onClickLabel = if (story != null) "View stories" else "View profile") {

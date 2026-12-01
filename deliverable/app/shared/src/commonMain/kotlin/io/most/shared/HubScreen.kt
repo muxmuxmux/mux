@@ -764,7 +764,10 @@ fun HubScreen(
                             PinStrip(pins, api,
                                 onOpen = ::openRow,
                                 stories = stripStories,
-                                onOpenStory = { entry, key -> storyViewer = entry to key },
+                                onOpenStory = { entry, key ->
+                                    if (entry.preview.isFriendStatus) onOpenProfile(entry.person.id)
+                                    else storyViewer = entry to key
+                                },
                                 endpoints = stripNearby,
                                 onOpenEndpoint = ::openNearby,
                                 selecting = selection.active,

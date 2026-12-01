@@ -19,6 +19,8 @@ func No(reason string) Capability { return Capability{Reason: reason} }
 // network that leaves one out, so a new network can't silently miss a surface. networks.list
 // passes them to the app.
 type Capabilities struct {
+	// GatewayFriendStatus is currently supplied by Discord's linked friend gateway.
+	GatewayFriendStatus Capability `json:"gateway_friend_status,omitzero"`
 	// Broadcasts: whether a broadcast may send on the network (outbound.md "Ban safety"). The
 	// reason of a refusal is what the review shows for its chats.
 	Broadcasts Capability `json:"broadcasts"`
@@ -218,6 +220,7 @@ var declared = map[string]Capabilities{
 		StartByEmail:        No("the connector declares no email lookup (LookupEmail false)"),
 	},
 	"discord": {
+		GatewayFriendStatus: Yes("friend custom status, presence and activity from the linked session"),
 		Broadcasts:          No("Discord chats never get broadcasts"),
 		Requests:            Yes("message and friend requests (Requests, AnswerRequest)"),
 		Wake:                No(ownKeepalive),

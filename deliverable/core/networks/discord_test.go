@@ -29,7 +29,7 @@ func TestDiscordRegistered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dc, ok := connector.(*discord.DiscordConnector)
+	dc, ok := connector.(*discordPresenceConnector)
 	if !ok {
 		t.Fatalf("connector is %T", connector)
 	}
@@ -68,7 +68,7 @@ func TestDiscordChannelNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &connector.(*discord.DiscordConnector).Config
+	cfg := &connector.(*discordPresenceConnector).Config
 	for _, tc := range []struct {
 		p    discord.ChannelNameParams
 		want string
