@@ -78,7 +78,7 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 			continue
 		}
 		tray, stage, status, err := networks.InstagramStoryTray(ctx, login)
-		outcome := instagramTrayOutcome{stage: stage, status: status}
+		outcome := instagramTrayOutcome{stage: stage, status: status, parseReason: tray.ParseReason}
 		if err != nil {
 			outcome.log(c, err)
 
@@ -86,13 +86,13 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 			continue
 		}
 		identities := make(map[string]string)
-		complete := len(tray) <= instagramTrayLimit
-		stories := make([]graph.InstagramStory, 0, len(tray))
-		outcome.stage, outcome.trays = "project", len(tray)
+		complete := tray.Returned <= instagramTrayLimit && tray.Malformed == 0
+		stories := make([]graph.InstagramStory, 0, len(tray.Reels))
+		outcome.stage, outcome.trays = "project", tray.Returned
+		outcome.items, outcome.malformed = tray.Items, tray.Malformed
 		now := time.Now().UnixMilli()
-		for i, reel := range tray {
+		for i, reel := range tray.Reels {
 			count := max(1, len(reel.Items))
-			outcome.items += count
 			if i >= instagramTrayLimit || (reel.ReelType != "" && reel.ReelType != "user_reel") {
 				outcome.ineligible += count
 				continue
@@ -134,7 +134,7 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 				}
 			}
 		}
-		if err = c.graph.SaveInstagramStories(ctx, account.ID, stories, complete); err != nil {
+		if err = c.graph.SaveInstagramStories(ctx, account.ID, stories, complete && outcome.malformed == 0); err != nil {
 			outcome.log(c, err)
 			return err
 		}
@@ -184,6 +184,7 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 type instagramTrayOutcome struct {
 	stage                                                                  string
 	status, trays, items, unmapped, ineligible, expired, malformed, stored int
+	parseReason                                                            string
 }
 
 func (o instagramTrayOutcome) log(c *Core, err error) {
@@ -209,7 +210,11 @@ func (o instagramTrayOutcome) log(c *Core, err error) {
 	case 5:
 		status = "5xx"
 	}
-	c.log.Info().Str("stage", o.stage).Str("result", result).Str("http_class", status).
+	parseReason := o.parseReason
+	if parseReason == "" {
+		parseReason = "none"
+	}
+	c.log.Info().Str("parse_reason", parseReason).Str("stage", o.stage).Str("result", result).Str("http_class", status).
 		Int("trays_returned", o.trays).Int("items_returned", o.items).Int("items_stored", o.stored).
 		Int("drop_no_identity", o.unmapped).Int("drop_ineligible", o.ineligible).
 		Int("drop_expired", o.expired).Int("drop_parse_error", o.malformed).Msg("Instagram story tray outcome")

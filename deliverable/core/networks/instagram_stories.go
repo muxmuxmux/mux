@@ -74,18 +74,18 @@ func InstagramStoryIdentity(ctx context.Context, login *bridgev2.UserLogin, prov
 
 // InstagramStoryTray reads the existing login's tray without sending a view receipt.
 // The caller owns request spacing and must stop on a session error.
-func InstagramStoryTray(ctx context.Context, login *bridgev2.UserLogin) ([]responses.ReelInfo, string, int, error) {
+func InstagramStoryTray(ctx context.Context, login *bridgev2.UserLogin) (InstagramTray, string, int, error) {
 	client, err := instagramStoryClient(login)
 	if err != nil {
-		return nil, "preflight", 0, err
+		return InstagramTray{}, "preflight", 0, err
 	}
 	status, body, err := instagramReadOnce(ctx, client, http.MethodGet, instagramStoryTrayURL, nil, nil)
 	if err != nil {
-		return nil, "request", status, err
+		return InstagramTray{}, "request", status, err
 	}
 	if status != http.StatusOK {
 		_, err := parseInstagramStoryTray(status, body)
-		return nil, "request", status, err
+		return InstagramTray{}, "request", status, err
 	}
 	tray, err := parseInstagramStoryTray(status, body)
 	return tray, "parse", status, err
@@ -147,20 +147,117 @@ func instagramRetryAfter(value string, now time.Time) time.Duration {
 	return 0
 }
 
-func parseInstagramStoryTray(status int, body []byte) ([]responses.ReelInfo, error) {
+// InstagramTray reports decoded entries and counts before per-entry filtering.
+type InstagramTray struct {
+	Reels                      []responses.ReelInfo
+	Returned, Items, Malformed int
+	ParseReason                string
+}
+
+func parseInstagramStoryTray(status int, body []byte) (InstagramTray, error) {
 	if err := instagramResponseError(status, body); err != nil {
-		return nil, err
+		if status == http.StatusOK && errors.Is(err, ErrInstagramStoryResponse) {
+			reason := "invalid_metadata"
+			if !json.Valid(body) {
+				reason = "invalid_json"
+			}
+			return InstagramTray{ParseReason: reason}, err
+		}
+		return InstagramTray{}, err
 	}
 	var envelope struct {
-		Tray   []responses.ReelInfo `json:"tray"`
-		Status string               `json:"status"`
+		Tray   json.RawMessage `json:"tray"`
+		Status string          `json:"status"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if decoder.Decode(&envelope) != nil || envelope.Status != "ok" || envelope.Tray == nil {
-		return nil, ErrInstagramStoryResponse
+	if json.Unmarshal(body, &envelope) != nil {
+		return InstagramTray{ParseReason: "unexpected_envelope"}, ErrInstagramStoryResponse
 	}
-	return envelope.Tray, nil
+	if envelope.Status != "" && envelope.Status != "ok" {
+		return InstagramTray{ParseReason: "provider_status"}, ErrInstagramStoryResponse
+	}
+	var rows []json.RawMessage
+	if len(envelope.Tray) == 0 {
+		return InstagramTray{ParseReason: "missing_tray"}, ErrInstagramStoryResponse
+	}
+	if json.Unmarshal(envelope.Tray, &rows) != nil || rows == nil {
+		return InstagramTray{ParseReason: "invalid_tray"}, ErrInstagramStoryResponse
+	}
+	out := InstagramTray{Returned: len(rows)}
+	for _, raw := range rows {
+		reel, count, malformed, ok := decodeInstagramTrayReel(raw)
+		out.Items += count
+		out.Malformed += malformed
+		if ok {
+			out.Reels = append(out.Reels, reel)
+		}
+	}
+	return out, nil
+}
+
+// Only decode fields needed for discovery. Lazy media uses a separate response.
+func decodeInstagramTrayReel(raw json.RawMessage) (responses.ReelInfo, int, int, bool) {
+	var entry struct {
+		ID     json.Number `json:"id"`
+		Type   string      `json:"reel_type"`
+		Seen   json.Number `json:"seen"`
+		SeenAt json.Number `json:"seen_at"`
+		Latest json.Number `json:"latest_reel_media"`
+		Expiry json.Number `json:"expiring_at"`
+		User   *struct {
+			ID       json.Number `json:"id"`
+			PK       json.Number `json:"pk"`
+			PKID     json.Number `json:"pk_id"`
+			FBID     json.Number `json:"fbid_v2"`
+			Name     string      `json:"full_name"`
+			Username string      `json:"username"`
+		} `json:"user"`
+		Items []json.RawMessage `json:"items"`
+	}
+	err := json.Unmarshal(raw, &entry)
+	count := max(1, len(entry.Items))
+	if err != nil || entry.User == nil {
+		return responses.ReelInfo{}, count, count, false
+	}
+	reel := responses.ReelInfo{ID: entry.ID, ReelType: entry.Type, Seen: instagramTraySeconds(entry.Seen),
+		LatestReelMedia: instagramTraySeconds(entry.Latest), ExpiringAt: instagramTraySeconds(entry.Expiry),
+		User: &responses.User{ID: entry.User.ID.String(), Pk: entry.User.PK, PkID: entry.User.PKID.String(),
+			FbidV2: entry.User.FBID.String(), FullName: entry.User.Name, Username: entry.User.Username}}
+	if reel.Seen == 0 {
+		reel.Seen = instagramTraySeconds(entry.SeenAt)
+	}
+	if entry.ID == "" {
+		for _, authorID := range []json.Number{entry.User.PK, entry.User.PKID, entry.User.ID} {
+			if authorID != "" {
+				reel.ID = authorID
+				break
+			}
+		}
+	}
+	for _, rawItem := range entry.Items {
+		var item *struct {
+			ID     string      `json:"id"`
+			PK     json.Number `json:"pk"`
+			Taken  json.Number `json:"taken_at"`
+			Expiry json.Number `json:"expiring_at"`
+		}
+		if json.Unmarshal(rawItem, &item) != nil || item == nil {
+			// Keep the position so the projector counts this item as malformed.
+			reel.Items = append(reel.Items, nil)
+			continue
+		}
+		reel.Items = append(reel.Items, &responses.ReelItem{Items: responses.Items{
+			ID: item.ID, Pk: item.PK, TakenAt: instagramTraySeconds(item.Taken),
+		}, ExpiringAt: instagramTraySeconds(item.Expiry)})
+	}
+	return reel, count, 0, true
+}
+
+func instagramTraySeconds(number json.Number) int {
+	value, err := number.Float64()
+	if err != nil || value <= 0 || value >= 1e11 {
+		return 0
+	}
+	return int(value)
 }
 
 func instagramResponseError(status int, body []byte) error {

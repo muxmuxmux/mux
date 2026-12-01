@@ -74,3 +74,11 @@ Retry-After. Challenge and checkpoint responses stop reads for that login.
 Provider seen writes are disabled. Preserve the provider's Story seen
 watermark and use local view markers for playback. No dependency or schema
 change is needed.
+
+
+A retained handset outcome reported a 2xx tray response that failed decoding.
+The log does not establish the response shape. The tray reader projects only
+the fields it needs, tolerates string and numeric representations, and keeps
+valid siblings when an entry is malformed. An unknown envelope leaves the
+existing snapshot intact. [Pinned browser tray reader](https://github.com/Chocapikk/instagram-story-research/blob/ed065698a8f285f63f793d78e589ecd4df563f9d/extension/background.js#L454)
+supports tray payloads with optional status and alternate user and seen fields.
