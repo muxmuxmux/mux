@@ -10,7 +10,7 @@ import (
 )
 
 // The phone calendar through the API: a sync, the calendar settings, and event reminders that are
-// off by default, turn on globally or per calendar, and fire once with Join (calendar-meetings.md).
+// on by default, can be set globally or per calendar, and fire once with Join (calendar-meetings.md).
 func TestCalendarAPI(t *testing.T) {
 	c, events := newBareCore(t)
 	now := time.Now().UnixMilli()
@@ -40,7 +40,7 @@ func TestCalendarAPI(t *testing.T) {
 
 	var settings CalendarSettings
 	_ = json.Unmarshal(call(t, c, "calendar.settings", nil), &settings)
-	if settings.Reminders || len(settings.Calendars) != 3 || !settings.Calendars[0].On || settings.Calendars[1].On || settings.Calendars[0].Notify {
+	if !settings.Reminders || len(settings.Calendars) != 3 || !settings.Calendars[0].On || settings.Calendars[1].On || !settings.Calendars[0].Notify {
 		t.Fatalf("settings: %+v", settings)
 	}
 	_ = json.Unmarshal(call(t, c, "calendar.set_calendar", map[string]any{"id": "2", "on": true}), &settings)
@@ -48,7 +48,18 @@ func TestCalendarAPI(t *testing.T) {
 		t.Errorf("switched on: %+v", settings)
 	}
 
-	// Reminders are off by default: nothing fires.
+	// With no stored choice, the future personal alert is scheduled normally.
+	c.fireCalendar()
+	if next := c.nextCalendarDue(); next != now+4*minute {
+		t.Fatalf("next reminder with default settings = %d, want %d", next, now+4*minute)
+	}
+	_ = json.Unmarshal(call(t, c, "calendar.set_reminders", map[string]any{"on": false}), &settings)
+	if settings.Reminders || settings.Calendars[0].Notify || c.nextCalendarDue() != 0 {
+		t.Fatalf("explicit global off: %+v", settings)
+	}
+
+	// A due alert is suppressed while reminders are explicitly off.
+	_ = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-6*minute))
 	c.fireCalendar()
 	if n := countType(events(), "event.reminder"); n != 0 {
 		t.Fatalf("reminders while off: %d", n)

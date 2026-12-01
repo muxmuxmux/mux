@@ -289,9 +289,9 @@ profile determines edit permissions and recurrence options from either entry poi
 
 ### Event reminders
 
-- **Event reminders** are off by default, because the phone's calendar app already reminds. They
-  are set on a calendar account's settings: a global **Event reminders** switch, and a **Remind**
-  switch per calendar that overrides it.
+- **Event reminders** are on by default for new and existing installs with no saved choice.
+  A saved global choice takes precedence over the default. In a calendar account's settings,
+  the **Remind** switch for each shown calendar overrides the global **Event reminders** switch.
 - When a calendar reminds, `mux` posts a reminder at each of the event's alert times ("Team sync ·
   In 10 min"), with **Join** when the event has a link; tapping the notification opens the event's
   conversation.
