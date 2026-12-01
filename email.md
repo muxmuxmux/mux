@@ -441,6 +441,8 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   carries the core's Content-Security-Policy, which forbids scripts, frames and forms and, unless
   remote images were allowed, every remote load; the web view also blocks network loads until then.
   On macOS the email viewer uses an ephemeral web data store, separate from account sign-in.
+  The live view supports native selection and accessibility. A preview temporarily uses a rendered
+  snapshot when the timeline clips it or a Compose control covers it.
 - **Remote images** are blocked by default. One prompt covers the whole view, never one per email:
   when any email in a thread or a person view has blocked remote images, a small banner at the top
   of the timeline offers:
@@ -457,8 +459,8 @@ handled in the order above; the snackbar says how many were unsubscribed and how
 - A person approved for remote images shows "Remote images: always load" with **Revoke** in their
   contact profile's **⋮ → Remote images** dialog.
 - **Links** never open inside the web view. Tapping one opens it at once, in the in-app browser or
-  the browser app (the system browser on macOS), unless it looks suspicious, which shows the warning sheet first; long-pressing one
-  shows the link sheet with its full real address (see [links.md](links.md)). The core compares each
+  the browser app (the system browser on macOS). A suspicious link shows the warning sheet first.
+  Long-pressing or right-clicking a link shows its full address in the link sheet (see [links.md](links.md)). The core compares each
   link's text in the email's HTML with its address, and a link in an email that failed DMARC always
   warns (see [links.md](links.md#suspicious-links)). Plain-text emails' links behave the same.
 - **Width:** an HTML email's bubble uses the timeline's full width. The HTML body runs edge to edge
