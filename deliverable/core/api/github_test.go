@@ -185,6 +185,28 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 		}
 	}
 
+	// The same exact thread retains an attempted post while its account is unavailable.
+	core.stopGitHub("github:matus")
+	beforePosts := gh.Count("POST /repos/initech/api/issues/12/comments")
+	var offline store.Item
+	if err := json.Unmarshal(call(t, core, "channel.send", map[string]any{
+		"conversation_id": convID, "profile_id": prof.ID, "text": "Waiting for connection", "reply_to": it.NativeID,
+	}), &offline); err != nil || offline.ID == 0 || offline.Kind != "github" || offline.SendStatus != "failed" {
+		t.Fatalf("offline comment: %+v, %v", offline, err)
+	}
+	if gh.Count("POST /repos/initech/api/issues/12/comments") != beforePosts {
+		t.Fatal("the unavailable account made a post")
+	}
+	payload, err := github.DecodePayload(offline.Payload)
+	if err != nil || payload.Body != "> @nadja wrote:\n> It **loops**\n\nWaiting for connection" {
+		t.Fatalf("saved exact offline body: %+v, %v", payload, err)
+	}
+	if r := raw("channel.send", map[string]any{
+		"conversation_id": convID, "profile_id": "missing-profile", "text": "Outside scope",
+	}); r.OK {
+		t.Fatal("an out-of-scope comment was accepted")
+	}
+
 	call(t, core, "account.remove", map[string]string{"account_id": "github:matus"})
 	core.Shutdown()
 	for _, name := range []string{"most.db", "most.db-wal", "settings.json", filepath.Join("logs", "most.log")} {

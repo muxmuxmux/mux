@@ -218,10 +218,15 @@ marks anything on its own.
 
 - Writes are spaced at least one second apart per account, as GitHub asks of content-creating
   requests.
-- A comment typed while the account is offline or rate limited is not queued: the send fails with
-  GitHub's error and the text stays in the composer.
-- A reply is stored at once as the user's own item and replaced by GitHub's copy when the response
-  arrives.
+- Sending in an existing, resolved thread saves the final comment text, including its markdown
+  quote, in that thread before attempting the post. If the thread or reply target cannot be
+  resolved, or the comment cannot be saved, the composer retains the text.
+- A saved comment shows **Failed** when the account cannot submit it or GitHub definitively rejects
+  it. It shows **Unconfirmed** when the request may have posted but there is no confirmed comment
+  ID, including when mux restarts during the attempt. Mux does not schedule or automatically
+  replay these comments.
+- When GitHub supplies the exact comment ID, mux updates the saved item in place. Sync uses that
+  ID to update the same item. An identical author, text or timestamp does not identify a comment.
 
 ## Rendering
 

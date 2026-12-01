@@ -12,6 +12,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/sources/github"
 	"most/core/store"
 )
 
@@ -740,9 +741,9 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		}
 		return it, err
 	}
-	if acc := c.githubAccount(conv); acc != nil {
+	if conv.Network == github.Network {
 		// A GitHub comment, only ever on the user's Send (github.md "Actions").
-		it, err := c.sendGitHub(acc, conv, text, replyTo)
+		it, err := c.sendGitHub(conv, text, replyTo)
 		if err == nil && clearDraft {
 			c.clearConversationDraft(convID)
 		}

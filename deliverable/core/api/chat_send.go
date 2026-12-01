@@ -9,6 +9,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/sources/github"
 	"most/core/store"
 )
 
@@ -60,6 +61,8 @@ func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string) (*s
 			return nil, sendErr
 		}
 		item = items[0]
+	case conv.Network == github.Network:
+		item, err = c.sendGitHub(conv, text, replyTo)
 	case localmx.LoginOfAccount(conv.Network, conv.AccountID) != "":
 		if _, _, valid := localmx.ParseRoomID(id.RoomID(conv.NativeID)); !valid {
 			return c.sendText(convID, text, replyTo)

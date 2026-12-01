@@ -621,7 +621,10 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   mentions add `profile_id` and `mentions: [{id,start,end}]`. Offsets count UTF-16 code units
   in the exact sent text, with an inclusive start and exclusive end. The start points to
   `@`. The core accepts up to 32 spans and rechecks the active scope, room features,
-  joined recipient and span boundaries before storing the outgoing message;
+  joined recipient and span boundaries before storing the outgoing message. In an existing
+  GitHub thread the response includes the saved native comment item. Its `send_status` is
+  `failed` for a definite failure and `uncertain` if the post could have landed without
+  an exact comment ID. A confirmed ID updates the same local item;
 - `channel.retry_send {conversation_id,item_id,profile_id}` retries a saved definite chat failure
   on its original route. It returns the same timeline item. Chat send and media send accept
   `profile_id` for the original profile scope. Visible outgoing items can carry `can_retry_send`

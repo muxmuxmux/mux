@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -18,8 +19,9 @@ type Store struct {
 	// Hooks are told about writes that change person grouping or thread classification.
 	Hooks Hooks
 	// fts5 is true when the SQLite build has FTS5; otherwise the index uses FTS4.
-	fts5   bool
-	readTx *sql.Tx
+	fts5               bool
+	readTx             *sql.Tx
+	githubCommentLocks sync.Map
 }
 
 // Hooks lets the core react to store writes without the writers knowing about people/ or the API.
