@@ -14,6 +14,7 @@ import io.most.shared.App
 import io.most.shared.AppNavigation
 import io.most.shared.NavRequest
 import io.most.shared.DesktopBackActions
+import io.most.shared.LocalMacEmailWindow
 import io.most.shared.MostTheme
 import io.most.shared.Screen
 import io.most.shared.StorageBackupHook
@@ -27,6 +28,8 @@ import java.nio.file.Path
 import java.util.prefs.Preferences
 
 fun main(args: Array<String>) {
+    // Compose popups and dialogs must paint above embedded AppKit email views.
+    System.setProperty("compose.layers.type", "WINDOW")
     val synthetic = args.firstOrNull()?.takeIf { it.startsWith("/private/tmp/mux-test.") && it.endsWith("/core.sock") }
     require(args.isEmpty() || (synthetic != null && args.size in 1..3))
     val fixtureTarget = args.getOrNull(1)?.takeIf { synthetic != null }
@@ -58,7 +61,9 @@ fun main(args: Array<String>) {
                     prefs?.putInt("height", state.size.height.value.toInt())
                 }
             }
-            CoreWindow(client, executable.takeIf { synthetic == null }, prefs, testScreen)
+            CompositionLocalProvider(LocalMacEmailWindow provides window) {
+                CoreWindow(client, executable.takeIf { synthetic == null }, prefs, testScreen)
+            }
         }
     }
 }

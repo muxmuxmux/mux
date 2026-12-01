@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,6 +66,9 @@ suspend fun Api.emailRemoteImagesPerson(personId: Long, revoke: Boolean = false)
  * styles stay; tracking pixels are removed.
  */
 expect fun sanitizeEmailHtml(html: String): String
+
+/** A Compose overlay covers the native surface. */
+internal val LocalEmailWebViewCovered = staticCompositionLocalOf { false }
 
 /**
  * One email in the platform web view. [inline] views fit their content to their width (scaling it by

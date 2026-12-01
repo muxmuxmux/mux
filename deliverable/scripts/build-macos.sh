@@ -28,12 +28,17 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     -o "$output/mux-auth" "$root/mac/CookieAuth.swift"
 
+xcrun clang -target arm64-apple-macos13.0 -fobjc-arc -dynamiclib \
+    -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/darwin" -framework AppKit -framework WebKit \
+    -o "$output/libmux-email-webkit.dylib" "$root/mac/MacEmailWebView.m"
+
 (cd "$root/app" && ./gradlew --no-daemon --max-workers=2 -PmuxDesktopOnly :desktop:createDistributable)
 /usr/libexec/PlistBuddy -c "Merge '$root/mac/SystemSourcesInfo.plist'" "$app/Contents/Info.plist"
 mkdir -p "$app/Contents/Library/LaunchAgents"
-cp "$output/mux-host" "$output/mux-auth" "$output/libmost.dylib" "$app/Contents/MacOS/"
+cp "$output/mux-host" "$output/mux-auth" "$output/libmost.dylib" "$output/libmux-email-webkit.dylib" "$app/Contents/MacOS/"
 cp "$root/mac/io.most.desktop.host.plist" "$app/Contents/Library/LaunchAgents/"
 codesign --force --sign - "$app/Contents/MacOS/libmost.dylib"
+codesign --force --sign - "$app/Contents/MacOS/libmux-email-webkit.dylib"
 codesign --force --sign - "$app/Contents/MacOS/mux-host"
 codesign --force --sign - "$app/Contents/MacOS/mux-auth"
 codesign --force --sign - "$app"

@@ -52,7 +52,7 @@ inspect_signature() {
     grep -Eq 'flags=.*runtime' <<<"$details"
 }
 inspect_signature "$app"
-for member in mux-host mux-auth libmost.dylib; do
+for member in mux-host mux-auth libmost.dylib libmux-email-webkit.dylib; do
     details=$(/usr/bin/codesign --display --verbose=4 "$app/Contents/MacOS/$member" 2>&1)
     grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<<"$details"
     grep -Eq 'flags=.*runtime' <<<"$details"
