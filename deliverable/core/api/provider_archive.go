@@ -22,17 +22,18 @@ import (
 )
 
 type providerArchiveRequest struct {
-	CollectionKey  string `json:"collection_key"`
-	ManifestDigest string `json:"manifest_digest"`
-	PartIndex      int    `json:"part_index"`
-	PartCount      int    `json:"part_count"`
-	AccountID      string `json:"account_id"`
-	ArchiveKey     string `json:"archive_key"`
-	KeepWaiting    bool   `json:"keep_waiting"`
-	Incremental    bool   `json:"incremental"`
-	URL            string `json:"url"`
-	Cookie         string `json:"cookie"`
-	UserAgent      string `json:"user_agent"`
+	CollectionKey            string `json:"collection_key"`
+	ManifestDigest           string `json:"manifest_digest"`
+	PartIndex                int    `json:"part_index"`
+	PartCount                int    `json:"part_count"`
+	AccountID                string `json:"account_id"`
+	ArchiveKey               string `json:"archive_key"`
+	KeepWaiting              bool   `json:"keep_waiting"`
+	Incremental              bool   `json:"incremental"`
+	URL                      string `json:"url"`
+	Cookie                   string `json:"cookie"`
+	UserAgent                string `json:"user_agent"`
+	InstagramDeliveryProfile string `json:"instagram_delivery_profile"`
 }
 
 func metaExportProfileDigest(network, providerID string) string {
@@ -75,6 +76,8 @@ func (c *Core) verifyMetaExportProfile(owner, evidence string) bool {
 	return subtle.ConstantTimeCompare([]byte(expected), []byte(evidence)) == 1
 }
 
+const instagramArchiveDeliveryHost = "bigzipfiles.instagram.com"
+
 func archiveDownloadHosts(kind string) []string {
 	switch kind {
 	case fileimport.LinkedIn:
@@ -97,15 +100,28 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		return nil, errors.New("Accept export setup for this account first")
 	}
 	u, ok := exports.HTTPS(p.URL)
-	hosts := archiveDownloadHosts(kind)
-	if !ok || len(p.URL) > 16384 || u.Fragment != "" || !slices.Contains(hosts, u.Hostname()) ||
+	if !ok || len(p.URL) > 16384 || u.Fragment != "" ||
 		!strings.HasPrefix(u.Path, "/") || len(p.Cookie) > 16384 || len(p.UserAgent) > 1024 {
+		return map[string]string{"issue": "link_origin"}, nil
+	}
+	hosts := archiveDownloadHosts(kind)
+	delivery := kind == fileimport.Instagram && p.CollectionKey != "" &&
+		strings.EqualFold(u.Host, instagramArchiveDeliveryHost) && !strings.Contains(p.URL, "#")
+	if delivery {
+		if p.Cookie != "" || !c.verifyMetaExportProfile(p.AccountID, p.InstagramDeliveryProfile) {
+			return map[string]string{"issue": "account"}, nil
+		}
+		hosts = []string{instagramArchiveDeliveryHost}
+	} else if p.InstagramDeliveryProfile != "" || !slices.Contains(hosts, u.Hostname()) {
 		return map[string]string{"issue": "link_origin"}, nil
 	}
 	endpoints := exports.Endpoints{Downloads: hosts}
 	client := endpoints.Client(nil, nil, 20*time.Second, exports.ErrSignIn)
 	redirect := client.CheckRedirect
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if delivery {
+			return exports.ErrUntrustedURL
+		}
 		if req.URL.Hostname() != u.Hostname() {
 			req.Header.Del("Cookie")
 		}
@@ -118,7 +134,7 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 	if kind == fileimport.LinkedIn && !c.verifyLinkedInExportProfile(p.AccountID, p.Cookie, p.UserAgent) {
 		return map[string]string{"issue": "account"}, nil
 	}
-	if kind == fileimport.Facebook || kind == fileimport.Instagram {
+	if !delivery && (kind == fileimport.Facebook || kind == fileimport.Instagram) {
 		field, network := "c_user", "messenger"
 		if kind == fileimport.Instagram {
 			field, network = "ds_user_id", "instagram"
@@ -160,6 +176,8 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 			issue = "sign_in"
 		case errors.Is(err, exports.ErrArchiveUnavailable):
 			issue = "unavailable"
+		case delivery && errors.Is(err, exports.ErrUntrustedURL):
+			issue = "link_origin"
 		}
 		c.log.Info().Str("stage", "range_result").Str("result", issue).Msg("Provider archive")
 		return partFailure(issue), nil

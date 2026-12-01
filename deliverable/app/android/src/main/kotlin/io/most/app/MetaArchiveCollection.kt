@@ -42,7 +42,10 @@ internal class MetaArchiveCollection(
         attempt.refresh(durable)
     }
 
-    suspend fun import(owner: String, index: Int, url: String, cookies: String, agent: String): String {
+    suspend fun import(
+        owner: String, index: Int, url: String, cookies: String, agent: String,
+        instagramDeliveryProfile: String? = null,
+    ): String {
         if (!recordedHandoff) {
             // Persist provider dates only after a real file handoff, never while inspecting a modal.
             if (!reimport) observeProviderArchive(owner, key, "ready", requested)
@@ -57,6 +60,7 @@ internal class MetaArchiveCollection(
             put("part_count", page.parts.size)
             put("url", url)
             put("cookie", cookies)
+            instagramDeliveryProfile?.let { put("instagram_delivery_profile", it) }
             put("user_agent", agent)
             put("incremental", true)
             put("keep_waiting", true)
