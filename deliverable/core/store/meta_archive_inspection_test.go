@@ -102,7 +102,10 @@ func TestArchiveHistoryExcludesPendingGhostsBeforeLimitAndKeepsRealEvidence(t *t
 	if _, err := s.MetaArchiveCollection(ctx, owner, failed, manifest, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetMetaArchivePartIssue(ctx, owner, failed, manifest, 1, 1, "ranges"); err != nil {
+	if err := s.SetMetaArchivePartIssue(ctx, owner, failed, manifest, 1, 1, "link_origin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMetaArchivePartIssue(ctx, owner, empty, manifest, 1, 1, "link_origin"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.ApplyReadyMetaArchive(ctx, owner, []DirectoryEntry{}, MetaArchiveReceipt{Key: legacy, ContentDigest: archiveTestKey(3002)}, true); err != nil {
@@ -124,7 +127,7 @@ func TestArchiveHistoryExcludesPendingGhostsBeforeLimitAndKeepsRealEvidence(t *t
 			t.Fatalf("lost real history %s", key)
 		}
 	}
-	if got[ready].PartCount != 0 || got[ready].Requested != "2026-01-01" || got[partial].CompletedParts != 1 || got[partial].ImportedAt != 0 || got[empty].ImportedAt == 0 || got[empty].Parts[0].State != "checked" || got[failed].Parts[0].State != "ranges" || got[legacy].ImportedAt == 0 {
+	if got[ready].PartCount != 0 || got[ready].Requested != "2026-01-01" || got[partial].CompletedParts != 1 || got[partial].ImportedAt != 0 || got[empty].ImportedAt == 0 || got[empty].Parts[0].State != "checked" || got[failed].Parts[0].State != "link_origin" || got[failed].Parts[0].ImportedAt != 0 || got[failed].ImportedAt != 0 || got[legacy].ImportedAt == 0 {
 		t.Fatal("history evidence changed")
 	}
 	var stored int

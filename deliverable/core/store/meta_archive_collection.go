@@ -139,7 +139,7 @@ func recordMetaCollectionPart(ctx context.Context, tx *sql.Tx, id string, receip
 // SetMetaArchivePartIssue preserves a resumable failure without creating a success receipt.
 func (s *Store) SetMetaArchivePartIssue(ctx context.Context, owner, key, manifest string, count, index int, issue string) error {
 	switch issue {
-	case "ranges", "download", "unavailable", "sign_in", "archive", "collection":
+	case "ranges", "download", "unavailable", "sign_in", "archive", "collection", "link_origin":
 	default:
 		return errors.New("Invalid provider archive part issue")
 	}
