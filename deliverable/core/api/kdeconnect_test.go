@@ -239,6 +239,16 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	waitUntil(t, func() bool { return lap.has(func() bool { return len(lap.pings) == 1 }) })
 
 	// The app leaving the screen stops it in Only while open mode once the nearby grace ends (here
+	lap.SetName("Renamed laptop")
+	if err := lap.AnnounceTo(node.UDPAddr()); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		conv, _ := c.Store.GetConversation(c.ctx, convID)
+		return conv != nil && conv.Title == "Renamed laptop" && conv.ThreadPersonID != nil &&
+			personDisplayName(t, c, *conv.ThreadPersonID) == "Renamed laptop"
+	})
+
 	// Off, so at once; battery.md "Nearby features after leaving the app"); a send then fails at once.
 	call(t, c, "battery.set", map[string]any{"nearby_minutes": 0})
 	call(t, c, "app.visible", map[string]bool{"visible": false})

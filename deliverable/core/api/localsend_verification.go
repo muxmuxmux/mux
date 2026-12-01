@@ -73,7 +73,8 @@ func (c *Core) localsendVerification(p localsendVerificationParams, send bool) (
 	request, err := peer.RequestVerification(c.ctx, device)
 	if err != nil {
 		if errors.Is(err, localsend.ErrVerificationUnsupported) ||
-			errors.Is(err, localsend.ErrVerificationRateLimited) {
+			errors.Is(err, localsend.ErrVerificationRateLimited) ||
+			errors.Is(err, localsend.ErrVerificationProbe) {
 			return nil, err
 		}
 		if errors.Is(err, localsend.ErrFingerprint) {
@@ -202,19 +203,23 @@ type localsendTrustParams struct {
 }
 
 type localsendTrustResult struct {
-	Alias string `json:"alias,omitempty"`
-	Saved bool   `json:"saved"`
-	Token string `json:"comparison_token,omitempty"`
+	Alias            string `json:"alias,omitempty"`
+	Saved            bool   `json:"saved"`
+	Token            string `json:"comparison_token,omitempty"`
+	LocalFingerprint string `json:"local_fingerprint,omitempty"`
+	PeerFingerprint  string `json:"peer_fingerprint,omitempty"`
 }
 
 type localSendComparison struct {
-	scope   localsendVerificationParams
-	itemID  int64
-	alias   string
-	expires int64
+	scope            localsendVerificationParams
+	itemID           int64
+	alias            string
+	localFingerprint string
+	peerFingerprint  string
+	expires          int64
 }
 
-func (l *localsendRuntime) rememberComparison(p localsendTrustParams, alias string, expires int64) (string, error) {
+func (l *localsendRuntime) rememberComparison(p localsendTrustParams, alias, local, peer string, expires int64) (string, error) {
 	l.verificationMu.Lock()
 	defer l.verificationMu.Unlock()
 	now := time.Now().Unix()
@@ -231,17 +236,19 @@ func (l *localsendRuntime) rememberComparison(p localsendTrustParams, alias stri
 	}
 	token := randomHex(16)
 	l.comparisons[token] = localSendComparison{
-		scope: p.localsendVerificationParams, itemID: p.ItemID, alias: alias, expires: min(expires, now+60),
+		scope: p.localsendVerificationParams, itemID: p.ItemID, alias: alias,
+		localFingerprint: local, peerFingerprint: peer, expires: min(expires, now+60),
 	}
 	return token, nil
 }
 
-func (l *localsendRuntime) takeComparison(p localsendTrustParams) bool {
+func (l *localsendRuntime) takeComparison(p localsendTrustParams, local, peer string) bool {
 	l.verificationMu.Lock()
 	defer l.verificationMu.Unlock()
 	comparison, ok := l.comparisons[p.Token]
 	if !ok || comparison.expires <= time.Now().Unix() ||
-		comparison.scope != p.localsendVerificationParams || comparison.itemID != p.ItemID || comparison.alias != p.Alias {
+		comparison.scope != p.localsendVerificationParams || comparison.itemID != p.ItemID ||
+		comparison.alias != p.Alias || comparison.localFingerprint != local || comparison.peerFingerprint != peer {
 		return false
 	}
 	delete(l.comparisons, p.Token)
@@ -290,9 +297,17 @@ func (c *Core) localsendTrustAction(p localsendTrustParams, action string) (*loc
 		c.localsendTrustChanged(conv.ID, false)
 		return &localsendTrustResult{}, nil
 	}
-	expires, err := c.localsendComparisonProof(p.ItemID, conv, local, peerFP)
-	if err != nil {
-		return nil, err
+	direct := action == "localsend.compare_device" || action == "localsend.mark_verified" && p.ItemID == 0
+	expires := time.Now().Add(time.Minute).Unix()
+	if direct {
+		if p.ItemID != 0 {
+			return nil, errors.New("Use the verification card to compare a request")
+		}
+	} else {
+		expires, err = c.localsendComparisonProof(p.ItemID, conv, local, peerFP)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if running == nil {
 		return nil, errors.New("LocalSend is off")
@@ -301,24 +316,28 @@ func (c *Core) localsendTrustAction(p localsendTrustParams, action string) (*loc
 	if !nearby || device.Protocol != "https" {
 		return nil, errors.New("The exact device needs to be nearby over HTTPS")
 	}
-	alias, err := running.VerificationAlias(c.ctx, device)
-	if err != nil || alias == "" {
+	identity, err := running.VerificationIdentity(c.ctx, device)
+	if err != nil || !localsend.SameFingerprint(identity.Fingerprint, peerFP) {
 		return nil, errors.New("Could not confirm the device certificate and alias")
 	}
+	alias := identity.Alias
 	if expires <= time.Now().Unix() {
 		return nil, errors.New("This verification request expired")
 	}
-	if action == "localsend.compare_verification" {
-		token, err := l.rememberComparison(p, alias, expires)
+	if action == "localsend.compare_verification" || action == "localsend.compare_device" {
+		token, err := l.rememberComparison(p, alias, local, identity.Fingerprint, expires)
 		if err != nil {
 			return nil, err
 		}
-		return &localsendTrustResult{Alias: alias, Saved: saved != "", Token: token}, nil
+		return &localsendTrustResult{
+			Alias: alias, Saved: saved != "", Token: token,
+			LocalFingerprint: local, PeerFingerprint: identity.Fingerprint,
+		}, nil
 	}
 	if p.Alias != alias {
 		return nil, errors.New("The authenticated device alias changed. Compare again")
 	}
-	if !l.takeComparison(p) {
+	if !l.takeComparison(p, local, identity.Fingerprint) {
 		return nil, errors.New("Compare the device fingerprints again before marking verified")
 	}
 	l.mu.Lock()

@@ -25,7 +25,8 @@ const (
 )
 
 var (
-	ErrVerificationUnsupported = errors.New("This device does not support Mux verification")
+	ErrVerificationUnsupported = errors.New("This device did not confirm support for Mux verification requests")
+	ErrVerificationProbe       = errors.New("Could not check whether this device accepts Mux verification requests")
 	ErrVerificationRateLimited = errors.New("Too many LocalSend verification requests")
 )
 
@@ -88,32 +89,57 @@ func (p *Peer) VerificationSupported(ctx context.Context, d Device) (bool, error
 		return false, err
 	}
 	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusNoContent && resp.Header.Get(verificationHeader) == "1", nil
+	switch resp.StatusCode {
+	case http.StatusNotFound, http.StatusMethodNotAllowed:
+		return false, nil
+	case http.StatusNoContent:
+		if resp.Header.Get(verificationHeader) == "1" {
+			return true, nil
+		}
+	}
+	return false, &StatusError{Step: "verification capability", Code: resp.StatusCode}
 }
 
-// VerificationAlias reads the peer's own alias through a fresh pinned HTTPS connection.
-func (p *Peer) VerificationAlias(ctx context.Context, d Device) (string, error) {
+// VerificationIdentity contains only the alias and fingerprint proved by HTTPS.
+type VerificationIdentity struct {
+	Alias       string
+	Fingerprint string
+}
+
+// VerificationIdentity reads the peer's own alias and certificate through fresh pinned HTTPS.
+func (p *Peer) VerificationIdentity(ctx context.Context, d Device) (VerificationIdentity, error) {
 	ctx, cancel := context.WithTimeout(ctx, verificationTimeout)
 	defer cancel()
 	resp, err := p.verificationCallAt(ctx, d, http.MethodGet, apiPrefix+"info", nil)
 	if err != nil {
-		return "", err
+		return VerificationIdentity{}, err
 	}
 	defer resp.Body.Close()
 	var info Info
 	if resp.StatusCode != http.StatusOK ||
 		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&info) != nil ||
-		!SameFingerprint(info.Fingerprint, d.Fingerprint) || info.Alias != cleanAlias(info.Alias) {
-		return "", ErrFingerprint
+		resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
+		return VerificationIdentity{}, ErrFingerprint
 	}
-	return info.Alias, nil
+	cert := resp.TLS.PeerCertificates[0]
+	now := time.Now()
+	fp := CertFingerprint(cert.Raw)
+	alias := cleanAlias(info.Alias)
+	if now.Before(cert.NotBefore) || now.After(cert.NotAfter) ||
+		!SameFingerprint(d.Fingerprint, fp) || alias == "" {
+		return VerificationIdentity{}, ErrFingerprint
+	}
+	return VerificationIdentity{Alias: alias, Fingerprint: fp}, nil
 }
 
 // RequestVerification confirms capability before sending a request to the same pinned identity.
 func (p *Peer) RequestVerification(ctx context.Context, d Device) (VerificationRequest, error) {
 	supported, err := p.VerificationSupported(ctx, d)
 	if err != nil {
-		return VerificationRequest{}, err
+		if errors.Is(err, ErrFingerprint) {
+			return VerificationRequest{}, ErrFingerprint
+		}
+		return VerificationRequest{}, ErrVerificationProbe
 	}
 	if !supported {
 		return VerificationRequest{}, ErrVerificationUnsupported

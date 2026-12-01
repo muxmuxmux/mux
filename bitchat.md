@@ -141,3 +141,5 @@ The setup step and the account's settings state these before Bitchat is turned o
   recipient tag, the signing pre-image and an Ed25519 signature over it.
 - An in-memory mesh of `mux` nodes, with no Bluetooth, checks the Noise handshake, a private message
   with its receipts, relay through a third node, and deduplication.
+
+A signed announcement with a changed nickname updates the nearby entry, existing DM title and automatic contact name under the same peer ID. Custom contact names and prior messages are preserved.

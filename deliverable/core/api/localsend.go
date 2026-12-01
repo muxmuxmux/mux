@@ -875,7 +875,7 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 	switch method {
 	case "localsend.status":
 		return c.localsendStatus(), ok, nil
-	case "localsend.compare_verification", "localsend.mark_verified", "localsend.revoke_verification", "localsend.verification_trust":
+	case "localsend.compare_device", "localsend.compare_verification", "localsend.mark_verified", "localsend.revoke_verification", "localsend.verification_trust":
 		p, err := parse[localsendTrustParams](params)
 		if err != nil {
 			return nil, ok, err
@@ -961,6 +961,7 @@ func (e *localsendEvents) inbox() *localsend.Inbox {
 func (e *localsendEvents) DevicesChanged() {
 	c := e.core()
 	go func() {
+		c.refreshLocalSendDeviceNames()
 		c.publish(map[string]any{"type": "localsend.devices"})
 		c.publishLocalSendState()
 	}()

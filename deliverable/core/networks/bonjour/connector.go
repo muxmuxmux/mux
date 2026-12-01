@@ -55,7 +55,8 @@ type BonjourConnector struct {
 	// OpenPacketConn opens the mDNS socket on the link; tests replace it with an in-memory one.
 	OpenPacketConn func(link *Link) (PacketConn, error)
 	// Listen opens the TCP listener peers connect to; tests bind to loopback.
-	Listen func(link *Link) (net.Listener, error)
+	Listen       func(link *Link) (net.Listener, error)
+	PeersChanged func()
 
 	mu     sync.Mutex
 	link   *Link

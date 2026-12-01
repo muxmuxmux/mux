@@ -27,7 +27,7 @@ data class NearbyEndpoint(
 internal val nearbyEndpointNetworks = setOf("bitchat", "bonjour", "localsend", "kdeconnect")
 
 private val nearbyEndpointEvents = setOf(
-    "bitchat.state", "localsend.state", "localsend.devices", "kdeconnect.state", "nearby.visible", "profiles.changed",
+    "bitchat.state", "localsend.state", "localsend.devices", "kdeconnect.state", "nearby.visible", "nearby.endpoints_changed", "profiles.changed",
 )
 
 internal suspend fun Api.openNearbyEndpoint(profileId: String?, endpoint: NearbyEndpoint): Conversation =

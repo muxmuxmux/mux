@@ -63,8 +63,16 @@ func (c *Core) nearbyRoutes(allowed map[string]bool, all bool) []nearbyRoute {
 	}
 	if node, in := c.localsendPeer(); node != nil && in != nil && permitted(in.AccountID) {
 		for _, device := range node.Devices() {
+			label := device.Alias
+			if !device.Authenticated {
+				if reviewed, err := c.Store.LocalSendTrust(c.ctx, node.Fingerprint(), device.Fingerprint); err != nil {
+					continue
+				} else if reviewed != "" {
+					label = reviewed
+				}
+			}
 			routes = append(routes, nearbyRoute{
-				nearbyEndpoint: nearbyEndpoint{nearbyEndpointKey: nearbyEndpointKey{localsend.Network, in.AccountID, device.Fingerprint}, Label: device.Alias},
+				nearbyEndpoint: nearbyEndpoint{nearbyEndpointKey: nearbyEndpointKey{localsend.Network, in.AccountID, device.Fingerprint}, Label: label},
 				nativeID:       in.ConversationID(device.Fingerprint),
 				open: func(ctx context.Context) (int64, error) {
 					current, _ := c.localsendPeer()

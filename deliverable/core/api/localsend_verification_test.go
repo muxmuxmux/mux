@@ -189,3 +189,104 @@ func TestLocalSendVerificationChat(t *testing.T) {
 		t.Fatalf("deleted request reappeared: %v", err)
 	}
 }
+
+func TestLocalSendDirectStockVerification(t *testing.T) {
+	core, _ := newBareCore(t)
+	bus := localsend.NewMemoryBus()
+	core.localsend.mu.Lock()
+	core.localsend.options = func(o *localsend.Options) {
+		o.ListenAddr = "127.0.0.1:0"
+		o.Multicast = bus.Join("127.0.0.1")
+	}
+	core.localsend.mu.Unlock()
+	call(t, core, "localsend.configure", map[string]any{"enabled": true, "mode": "always", "alias": "Alice"})
+	peer, inbox := core.localsendPeer()
+	id, err := localsend.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stock := &phoneDevice{}
+	stock.Peer, err = localsend.NewPeer(localsend.Options{
+		Identity: id, Alias: "Bob's stock peer", ListenAddr: "127.0.0.1:0",
+		Multicast: bus.Join("127.0.0.1"), Events: stock,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stock.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stock.Stop)
+	var device localsend.Device
+	until(t, "the stock peer to be discovered", func() bool {
+		var ok bool
+		device, ok = peer.Device(stock.Fingerprint())
+		return ok
+	})
+	chat, identity, err := inbox.Conversation(core.ctx, device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]any{"conversation_id": chat, "profile_id": store.EverythingProfile}
+	if raw := call(t, core, "localsend.verification_status", params); string(raw) != `{"supported":false}` {
+		t.Fatalf("standard peer negotiated the extension: %s", raw)
+	}
+	if message := callErr(core, "localsend.request_verification", params); message != localsend.ErrVerificationUnsupported.Error() {
+		t.Fatalf("unsupported extension diagnosis: %q", message)
+	}
+	var reviewed localsendTrustResult
+	if err := json.Unmarshal(call(t, core, "localsend.compare_device", params), &reviewed); err != nil ||
+		reviewed.LocalFingerprint != peer.Fingerprint() || reviewed.PeerFingerprint != stock.Fingerprint() ||
+		reviewed.Alias != "Bob's stock peer" || reviewed.Token == "" {
+		t.Fatalf("direct comparison did not provide exact observed proof: %v", err)
+	}
+	params["alias"] = reviewed.Alias
+	if message := callErr(core, "localsend.mark_verified", params); !strings.Contains(message, "Compare the device") {
+		t.Fatalf("a mark without its comparison token worked: %q", message)
+	}
+	params["comparison_token"] = reviewed.Token
+	params["profile_id"] = "other-profile"
+	if message := callErr(core, "localsend.mark_verified", params); !strings.Contains(message, "profile") {
+		t.Fatalf("a mark outside the chat profile worked: %q", message)
+	}
+	params["profile_id"] = store.EverythingProfile
+	stock.SetAlias("Changed alias after comparison")
+	if message := callErr(core, "localsend.mark_verified", params); !strings.Contains(message, "alias changed") {
+		t.Fatalf("a new alias was marked without comparison: %q", message)
+	}
+	stock.SetAlias("Bob's stock peer")
+	call(t, core, "localsend.mark_verified", params)
+	if alias, verified, err := core.Store.LocalSendReviewedAlias(core.ctx, identity, store.EverythingProfile); err != nil || !verified || alias != reviewed.Alias {
+		t.Fatalf("direct mark did not use the reviewed alias: verified %v, error %v", verified, err)
+	}
+	if message := callErr(core, "localsend.mark_verified", params); !strings.Contains(message, "Compare the device") {
+		t.Fatalf("a comparison token was reused: %q", message)
+	}
+
+	const text = "standard transfer after certificate comparison"
+	sent := make(chan error, 1)
+	go func() {
+		dest := localsend.Device{Fingerprint: peer.Fingerprint(), IP: "127.0.0.1", Port: peer.Port(), Protocol: "https"}
+		content := text
+		_, err := stock.Send(core.ctx, dest, []localsend.OutFile{{ID: "1", Name: "message.txt", Text: &content}}, "", nil)
+		sent <- err
+	}()
+	var offer *LocalSendOffer
+	until(t, "the stock sender's certified offer", func() bool {
+		var state localsendChatState
+		if err := json.Unmarshal(call(t, core, "localsend.chat_state", params), &state); err != nil {
+			t.Fatal(err)
+		}
+		offer = state.Offer
+		return offer != nil
+	})
+	if offer.ConversationID != chat || !offer.Verified {
+		t.Fatal("stock peer's TLS-authenticated offer was not in the verified chat")
+	}
+	call(t, core, "localsend.respond", map[string]any{
+		"conversation_id": chat, "profile_id": store.EverythingProfile, "offer_id": offer.ID, "accept": true,
+	})
+	if err := <-sent; err != nil {
+		t.Fatalf("standard send after verification: %v", err)
+	}
+}

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -110,6 +111,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val active = LocalScreenActive.current
     val profileId = LocalProfiles.current?.scopeId
     val localSendProfile = profileId ?: EverythingProfileId
+    var verifyLocalSend by remember(conversationId, localSendProfile) { mutableStateOf(false) }
     val localSend = if (conv?.isLocalSendThread() == true) {
         rememberLocalSendChatState(api, conversationId, localSendProfile, active)
     } else LocalSendChatState()
@@ -387,6 +389,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     extra = { dismiss ->
                         ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
                         if (conv?.isLocalSendThread() == true) {
+                            DropdownMenuItem(text = { Text("Verify device") }, onClick = {
+                                dismiss()
+                                verifyLocalSend = true
+                            })
                             LocalSendTrustMenuItem(api, conversationId, onError = { error = it }, dismiss = dismiss)
                         }
                         chatActions.HeaderItems(conv, features, dismiss, opener::apply)
@@ -637,6 +643,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 })
         }
         }
+    }
+    if (active && verifyLocalSend && conv?.isLocalSendThread() == true) {
+        LocalSendDirectVerificationDialog(api, conversationId, localSendProfile, onDismiss = { verifyLocalSend = false })
     }
     emailReport?.let { target ->
         EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { unsubscribe?.reload() })

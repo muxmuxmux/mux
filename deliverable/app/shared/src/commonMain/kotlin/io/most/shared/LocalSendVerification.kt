@@ -60,9 +60,6 @@ internal fun Item.localSendVerificationCard(): LocalSendVerificationCard? {
     return LocalSendVerificationCard(id, conversationId, own, if (fromMe) receiver else sender, expires, sent = fromMe)
 }
 
-@Serializable
-private data class LocalSendVerificationCapability(val supported: Boolean = false)
-
 private fun localSendVerificationParams(conversationId: Long, profileId: String) = buildJsonObject {
     put("conversation_id", conversationId)
     put("profile_id", profileId)
@@ -70,47 +67,32 @@ private fun localSendVerificationParams(conversationId: Long, profileId: String)
 
 @Composable
 internal fun LocalSendVerificationAction(api: Api, conversationId: Long, profileId: String) {
-    val supported by produceState(false, api, conversationId, profileId) {
-        suspend fun checkSupport() {
-            value = try {
-                api.client.request<LocalSendVerificationCapability>(
-                    "localsend.verification_status", localSendVerificationParams(conversationId, profileId),
-                ).supported
-            } catch (exception: Exception) {
-                exception.rethrowCancellation()
-                false
-            }
-        }
-        checkSupport()
-        api.client.events.collect { event ->
-            if (event.type() in setOf("localsend.devices", "localsend.state", "profiles.changed")) checkSupport()
-        }
-    }
+    var verify by remember(api, conversationId, profileId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var sending by remember(api, conversationId, profileId) { mutableStateOf(false) }
     var sent by remember(api, conversationId, profileId) { mutableStateOf(false) }
     var error by remember(api, conversationId, profileId) { mutableStateOf<String?>(null) }
-    if (supported || sent || error != null) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            if (supported && !sent) TextButton(enabled = !sending, onClick = {
-                sending = true
-                error = null
-                scope.launch {
-                    try {
-                        api.client.call("localsend.request_verification", localSendVerificationParams(conversationId, profileId))
-                        sent = true
-                    } catch (exception: Exception) {
-                        exception.rethrowCancellation()
-                        error = exception.message ?: "Could not send the verification request"
-                    } finally {
-                        sending = false
-                    }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        TextButton(onClick = { verify = true }) { Text("Verify device") }
+        if (!sent) TextButton(enabled = !sending, onClick = {
+            sending = true
+            error = null
+            scope.launch {
+                try {
+                    api.client.call("localsend.request_verification", localSendVerificationParams(conversationId, profileId))
+                    sent = true
+                } catch (exception: Exception) {
+                    exception.rethrowCancellation()
+                    error = exception.message ?: "Could not send the verification request"
+                } finally {
+                    sending = false
                 }
-            }) { Text(if (sending) "Sending verification request…" else "Request verification") }
-            if (sent) Text("Verification request sent", style = MaterialTheme.typography.bodySmall)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        }
+            }
+        }) { Text(if (sending) "Sending verification request…" else "Request verification") }
+        if (sent) Text("Verification request sent", style = MaterialTheme.typography.bodySmall)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
+    if (verify) LocalSendDirectVerificationDialog(api, conversationId, profileId, onDismiss = { verify = false })
 }
 
 @Serializable
@@ -118,7 +100,77 @@ private data class LocalSendTrustStatus(
     val alias: String = "",
     val saved: Boolean = false,
     @SerialName("comparison_token") val comparisonToken: String = "",
+    @SerialName("local_fingerprint") val localFingerprint: String = "",
+    @SerialName("peer_fingerprint") val peerFingerprint: String = "",
 )
+
+@Composable
+internal fun LocalSendDirectVerificationDialog(api: Api, conversationId: Long, profileId: String, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var attempt by remember(api, conversationId, profileId) { mutableStateOf(0) }
+    var marking by remember(api, conversationId, profileId) { mutableStateOf(false) }
+    var marked by remember(api, conversationId, profileId) { mutableStateOf(false) }
+    var error by remember(api, conversationId, profileId) { mutableStateOf<String?>(null) }
+    val result by produceState<Result<LocalSendTrustStatus>?>(null, api, conversationId, profileId, attempt) {
+        value = null
+        value = try {
+            Result.success(api.client.request("localsend.compare_device", localSendVerificationParams(conversationId, profileId)))
+        } catch (exception: Exception) {
+            exception.rethrowCancellation()
+            Result.failure(exception)
+        }
+    }
+    val reviewed = result?.getOrNull()
+    AlertDialog(
+        onDismissRequest = { if (!marking) onDismiss() },
+        title = { Text(if (marked) "Device verified" else "Verify device") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (reviewed != null) {
+                    Text(reviewed.alias, style = MaterialTheme.typography.titleSmall)
+                    FingerprintValue("Your device", reviewed.localFingerprint)
+                    FingerprintValue("Their device", reviewed.peerFingerprint)
+                    Text("Compare the fingerprints in person or through a channel you already trust.")
+                    Text("In LocalSend, open the Mux device’s details, choose Verify, then Text. Both fingerprints appear together in sorted order.")
+                } else if (result == null) {
+                    Text("Checking the nearby device…")
+                }
+                val message = error ?: result?.exceptionOrNull()?.message
+                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            when {
+                marked -> TextButton(onClick = onDismiss) { Text("Done") }
+                error != null || result?.isFailure == true -> TextButton(onClick = {
+                    error = null
+                    attempt++
+                }) { Text("Compare again") }
+                reviewed != null -> TextButton(enabled = !marking, onClick = {
+                    marking = true
+                    scope.launch {
+                        try {
+                            api.client.call("localsend.mark_verified", buildJsonObject {
+                                put("conversation_id", conversationId)
+                                put("profile_id", profileId)
+                                put("alias", reviewed.alias)
+                                put("comparison_token", reviewed.comparisonToken)
+                            })
+                            marked = true
+                        } catch (exception: Exception) {
+                            exception.rethrowCancellation()
+                            error = exception.message ?: "Could not mark this device verified"
+                        } finally {
+                            marking = false
+                        }
+                    }
+                }) { Text("Mark verified") }
+                else -> Unit
+            }
+        },
+        dismissButton = { if (!marked) TextButton(enabled = !marking, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
 
 @Composable
 internal fun LocalSendTrustMenuItem(api: Api, conversationId: Long, onError: (String) -> Unit, dismiss: () -> Unit) {

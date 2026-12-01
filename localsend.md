@@ -86,23 +86,26 @@ until the user turns it on in Accounts.
 
 ### Verification requests
 
-- Open a LocalSend conversation's profile to **Request verification** from its exact device.
-  The action is available when the nearby peer confirms support for Mux verification. Standard
-  LocalSend still exchanges files and text.
-- On an explicit request, the receiving Mux shows a **LocalSend verification request** card in
-  the conversation for the requesting certificate fingerprint. After delivery, the requester
-  sees the corresponding sent card in that conversation.
-- Until the request expires, **Compare fingerprints** shows the full fingerprints of both
-  devices. Confirm the values with the other person in person or over a channel you already
-  trust. After comparison, **Mark verified** explicitly saves the exact device certificate
-  fingerprint and the displayed alias from the authenticated peer. The peer must still prove the
-  same certificate over HTTPS. Use **Remove verification** in its chat to undo the mark.
+- In the device chat menu or conversation profile, choose **Verify device**. Mux opens a fresh
+  HTTPS connection and shows the local and peer certificate fingerprints separately. If the
+  device is offline, uses HTTP, or presents a different certificate, verification is unavailable.
+- On stock LocalSend 1.19.0, **Settings → About → Debugging → Security** shows that device's
+  **Certificate SHA-256 (fingerprint)**. Alternatively, LocalSend's **Device Details → Verify →
+  Text** for the Mux device shows both fingerprints concatenated in sorted order. Check both
+  values in person or over a channel you already trust. Choose **Mark verified** after comparing.
+  Mux rechecks the exact certificate over HTTPS and saves the authenticated alias. Use
+  **Remove verification** in the chat to undo the mark.
+- The conversation profile also offers **Request verification**. This checks whether the nearby
+  device supports the Mux request extension before sending a card into its exact chat. If the
+  request is delivered, both sides can open the card and compare fingerprints until it expires.
+  LocalSend devices without the extension still support direct verification over HTTPS.
 - Verification belongs to the current LocalSend account and the exact peer certificate. The
   reviewed alias can be used as a contact candidate and in reviewable merge suggestions even
   when that device is offline. Unverified aliases are excluded from automatic matching and
   suggestions. Verification never links people or accepts files by itself. An offer claiming a
   verified fingerprint must present the matching client certificate; standard transfers from
-  other stock LocalSend peers retain their usual acceptance flow.
+  other stock LocalSend peers retain their usual acceptance flow. LocalSend 1.19.0 and the older HTTPS
+  clients inspected configure their device certificate for outgoing requests.
 - The extension uses its own HTTPS endpoint. Mux confirms support against the exact pinned
   receiver certificate and requires the requester to present a client certificate. The request
   binds both fingerprints, a random nonce and a five-minute expiry to a signature from the
@@ -205,3 +208,5 @@ On one Wi-Fi, with the official LocalSend app on a second device (any platform):
    device and confirm; the official app asks to accept. Turn on its "Require PIN" setting and send
    again: `mux` asks for the PIN.
 6. Send from the LocalSend thread's composer: a file and a line of text.
+
+An announcement with a new alias updates the nearby entry and any existing device chat and automatic contact name under the same fingerprint. For a verified device, only an alias received through its authenticated HTTPS endpoint can update the chat or contact. An alias update preserves the reviewed verification alias and never edits a custom contact name.

@@ -270,7 +270,7 @@ func (n *Node) Receive(linkID string, frame []byte) {
 func (n *Node) SetNickname(nick string) {
 	n.do(func() {
 		n.nickname = nick
-		n.scheduleAnnounce(0)
+		n.scheduleAnnounce(max(0, minAnnounceSpacing-n.opts.Now().Sub(n.lastAnn)))
 	})
 }
 
