@@ -13,8 +13,15 @@ import (
 // network leaves them nil. Upstream code is never changed.
 
 // TelegramStory is one active story of a contact.
+type TelegramStoryUpdate struct {
+	Story     TelegramStory
+	MaxReadID int
+}
+
 type TelegramStory struct {
-	UserID int64
+	KnownOnly bool
+	MaxReadID int
+	UserID    int64
 	// AccessHash addresses the user in a later Mark seen.
 	AccessHash int64
 	StoryID    int

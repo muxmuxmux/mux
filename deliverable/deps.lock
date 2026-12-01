@@ -8,7 +8,8 @@
 # format: <module> <version> <git commit> <repository>
 
 go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc  https://github.com/mautrix/whatsapp
-go.mau.fi/mautrix-telegram   v0.2611.0  8d85e547208fcdeae47b08f57bca0a7c8cf910af  https://github.com/mautrix/telegram
+# Telegram story updates forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
+github.com/muxmuxmux/telegram  v0.2611.1-0.20261201170310-040aaeed0319  040aaeed0319ac21e5277e5921f8436f1f4f44e4  https://github.com/muxmuxmux/telegram
 go.mau.fi/mautrix-meta       v0.2611.0  16f0987cee69791c0da6ccb4387b34a1a954a540  https://github.com/mautrix/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 go.mau.fi/mautrix-linkedin   v0.2611.0  c79135a23c50358d3b4547c2ae4712099ea0158a  https://github.com/mautrix/linkedin

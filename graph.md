@@ -299,13 +299,21 @@ through a connection it holds, and the profile plays them.
 - **Telegram stories** asks Telegram, through the connection the Telegram account already holds,
   for the active stories of the user's contacts (`stories.getAllStories`), at most every 45
   minutes and only while Graph and the source are on. One fetch reads at most 3 pages of that list
-  and makes no directory-wide per-contact calls. A partial result preserves active stories it did
+  and makes no directory-wide per-contact calls. Push and polling both exclude channel and
+  group stories. A partial result preserves active stories it did
   not cover. An explicit deletion removes that story. A complete result reconciles missing stories.
   Photos or videos without cached media can be retried on the next poll (at most 20 MB each, at
   most 10 downloads per fetch). Updates to story metadata preserve cached media until a replacement
   is available. An active story stub can be opened and loaded with one explicit **Load story**
   action, using only its known account, author and story ID. This lookup shares Telegram's flood
   backoff and never sends a view receipt. A story is dropped when it expires.
+- The existing Telegram connection also delivers story additions, edits and deletions in update
+  order for the receiving account. Push stores metadata without fetching media. The bounded poll
+  and the existing **Load story** action supply media. A poll or explicit load that overlaps a
+  story update leaves the newer push state in place.
+- Telegram's read updates and story lists advance the local seen state through the provider's
+  latest read story ID for that account and author. Applying this state does not send a receipt,
+  including in Incognito.
 - **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`, one call) at
   most every 7 hours, as Telegram recommends; each gives a `born_on` claim (with the year when
   shared), trusted below the phone card.

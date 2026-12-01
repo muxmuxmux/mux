@@ -17,7 +17,7 @@ TWITTER=${TWITTER_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-twitter  *[^ ]*  *\([0-
 LINE=${LINE_COMMIT:-$(sed -n 's#^github.com/muxmuxmux/line  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 GOOGLECHAT=${GOOGLECHAT_COMMIT:-$(sed -n 's#^github.com/Deniel9204/mautrix-googlechat  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 cd "$ROOT/core"
-for r in whatsapp telegram meta gmessages linkedin signal; do
+for r in whatsapp meta gmessages linkedin signal; do
   go mod edit -require "go.mau.fi/mautrix-$r@$TAG"
 done
 # Replace directives in dependencies do not propagate; copy mautrix-meta's.
@@ -62,6 +62,7 @@ go vet -tags goolm ./... && go test -tags goolm ./... && go build -tags goolm ./
 lock="$ROOT/deps.lock"
 # Pins of native libraries (whisper.cpp) are not Go modules; carry them over unchanged.
 native=$(sed -n '/^# ---- native (kept by bump-release.sh) ----$/,$p' "$lock")
+telegram_note=$(sed -n '/^# Telegram story updates forked from /p' "$lock")
 info() {
   v=$(go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' "$1")
   p=$(go list -m -f '{{if .Replace}}{{.Replace.Path}}{{else}}{{.Path}}{{end}}' "$1")
@@ -75,7 +76,9 @@ info() {
   echo "# release_set: $TAG"
   echo "# format: <module> <version> <git commit> <repository>"
   echo
-  for r in whatsapp telegram meta gmessages linkedin signal; do info "go.mau.fi/mautrix-$r"; done
+  for r in whatsapp meta gmessages linkedin signal; do info "go.mau.fi/mautrix-$r"; done
+  echo "$telegram_note"
+  info go.mau.fi/mautrix-telegram
   echo
   echo "# Shared libraries resolved by that release set:"
   for m in maunium.net/go/mautrix go.mau.fi/whatsmeow go.mau.fi/util github.com/mattn/go-sqlite3; do info "$m"; done

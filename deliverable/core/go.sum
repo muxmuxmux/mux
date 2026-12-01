@@ -167,6 +167,8 @@ github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe h1:0JUuHT7Nw4
 github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe/go.mod h1:jRnTkxlBjVp/nP6thcTPEp3YhB5gE66IowUXcQGIeTk=
 github.com/muxmuxmux/slackgo v0.0.0-20261201170328-18ab758d3203 h1:Z9yogYaRqAE/v/0p7SmX5wJKs8LGzdnVmqkGvxKup1s=
 github.com/muxmuxmux/slackgo v0.0.0-20261201170328-18ab758d3203/go.mod h1:9noNm7FUbFD2s+NOlbZlYnk9OfkcEkx34C8TiWigAEs=
+github.com/muxmuxmux/telegram v0.2611.1-0.20261201170310-040aaeed0319 h1:8pCIHxrxGqD55L5OVSdWYiTiYyStZvz9M1Wn5oaZ/70=
+github.com/muxmuxmux/telegram v0.2611.1-0.20261201170310-040aaeed0319/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
 github.com/nyaruka/phonenumbers v1.8.1 h1:2K9YMQuv1dCGqjjzB1DwmdCe89khT4KPBQb2CxAMMlU=
 github.com/nyaruka/phonenumbers v1.8.1/go.mod h1:fsKPJ70O9JetEA4ggnJadYTFWwtGPvu/lETTXNXq6Cs=
 github.com/openziti/secretstream v0.1.53 h1:UHkuk71U24vdzTC0wXq+DTwPOQnFApfRvOA9mat0L4c=

@@ -468,3 +468,32 @@ func TestSlackStatusStripUsesReceivingDMAndExpiry(t *testing.T) {
 	f.now = time.UnixMilli(expire)
 	assertEmpty()
 }
+
+func TestTelegramStoryReadWatermarkIsScopedAndMonotonic(t *testing.T) {
+	f := newFixture(t)
+	alice := f.person("Alice", "engaged", "telegram/42")
+	f.on()
+	const first, second = "telegram:first", "telegram:second"
+	if advanced, err := f.g.ApplyTelegramStoryRead(f.ctx, first, 42, 8); err != nil || !advanced {
+		t.Fatalf("apply read before story: %t, %v", advanced, err)
+	}
+	if advanced, err := f.g.ApplyTelegramStoryRead(f.ctx, first, 42, 7); err != nil || advanced {
+		t.Fatalf("apply older read: %t, %v", advanced, err)
+	}
+	for _, account := range []string{first, second} {
+		items := []TelegramStoryIn{
+			{UserID: 42, StoryID: 8, Date: f.now.Add(-time.Minute).UnixMilli(), Expire: f.now.Add(time.Hour).UnixMilli()},
+			{UserID: 42, StoryID: 9, Date: f.now.UnixMilli(), Expire: f.now.Add(time.Hour).UnixMilli()},
+		}
+		if _, err := f.g.IngestTelegramStories(f.ctx, account, items, false); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := f.g.PersonStoriesInAccounts(f.ctx, alice, map[string]bool{account: true})
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("story lookup: %+v, %v", rows, err)
+		}
+		if rows[0].Viewed != (account == first) || rows[1].Viewed {
+			t.Fatalf("read state leaked or regressed: %+v", rows)
+		}
+	}
+}

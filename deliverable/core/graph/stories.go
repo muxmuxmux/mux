@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -25,8 +26,8 @@ const (
 func init() {
 	Sources = append(Sources,
 		Source{ID: SourceTGStories, Name: "Telegram stories", Group: "Stories and statuses",
-			Reads: "Your Telegram contacts' active stories (photo, video, caption), asked from Telegram at most every 45 minutes through your logged-in account. Listing them does not mark them seen.",
-			Gives: "Each person's current stories on their profile, played without a seen receipt.", Class: "green",
+			Reads: "Your Telegram contacts' active stories (photo, video, caption) and read state from your linked Telegram account. Bounded polls run at most every 45 minutes.",
+			Gives: "Each person's current stories and their seen state.", Class: "green",
 			Handling: "ingest", Hosts: []string{"Telegram"}, Needs: "Telegram", DefaultOn: true, Stored: true},
 		Source{ID: SourceTGBirthdays, Name: "Telegram birthdays", Group: "Contacts and calendar",
 			Reads: "Your Telegram contacts' birthdays as they share them, asked at most every 7 hours.",
@@ -82,6 +83,8 @@ type StoryPerson struct {
 
 // TelegramStoryIn is one fetched story, its media already in the blob store.
 type TelegramStoryIn struct {
+	KnownOnly  bool
+	MaxReadID  int
 	UserID     int64
 	AccessHash int64
 	StoryID    int
@@ -124,20 +127,37 @@ func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, sto
 			changed = changed || removed > 0
 			continue
 		}
+		if s.MaxReadID > 0 {
+			advanced, err := advanceTelegramStoryRead(ctx, tx, accountID, s.UserID, s.MaxReadID, nowMS)
+			if err != nil {
+				return false, err
+			}
+			changed = changed || advanced
+		}
 		keep[ref] = true
 		var previousBlob string
 		var previousStub bool
-		err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(raw, '$.blob'), ''), COALESCE(json_extract(raw, '$.stub'), 0)
+		var previousHash string
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(raw, '$.blob'), ''), COALESCE(json_extract(raw, '$.stub'), 0), COALESCE(json_extract(raw, '$.access_hash'), '')
    FROM g_observation WHERE source = ? AND source_ref = ? ORDER BY id DESC LIMIT 1`,
-			SourceTGStories, ref).Scan(&previousBlob, &previousStub)
+			SourceTGStories, ref).Scan(&previousBlob, &previousStub, &previousHash)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}
-		if s.Stub && err == nil && !previousStub {
+		if s.KnownOnly && errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if s.AccessHash == 0 {
+			s.AccessHash, _ = strconv.ParseInt(previousHash, 10, 64)
+		}
+		if s.Stub && err == nil && !previousStub && s.Caption == "" && s.Mime == "" {
 			continue
 		}
 		if s.BlobRef == "" {
 			s.BlobRef = previousBlob
+			if previousBlob != "" {
+				s.Stub = false
+			}
 		}
 
 		raw := map[string]any{"story_id": s.StoryID, "date": s.Date, "expire": s.Expire, "caption": s.Caption, "mime": s.Mime,
@@ -320,8 +340,8 @@ func (g *Graph) PersonStoriesInAccounts(ctx context.Context, personID int64, acc
 		return nil, err
 	}
 	for i := range out {
-		out[i].Viewed = seen[out[i].Key]
-		out[i].ReceiptRequested = seen[storyReceiptKeyPrefix+out[i].Key]
+		out[i].Viewed = seen.viewed(out[i].Key)
+		out[i].ReceiptRequested = seen.keys[storyReceiptKeyPrefix+out[i].Key] || seen.telegramRead(out[i].Key)
 	}
 	return out, nil
 }
@@ -388,7 +408,7 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		var preview Story
 		for _, s := range stories {
 			networks[s.Network] = true
-			if !seen[s.Key] && s.TS > row.UnseenTS {
+			if !seen.viewed(s.Key) && s.TS > row.UnseenTS {
 				row.UnseenTS = s.TS
 			}
 			if s.TS > preview.TS || s.TS == preview.TS && s.Key > preview.Key {
@@ -453,23 +473,87 @@ func (g *Graph) slackStatuses(ctx context.Context, accounts map[string]bool, per
 	return out, rows.Err()
 }
 
-func (g *Graph) viewedStories(ctx context.Context) (map[string]bool, error) {
+const telegramReadPrefix = "tg-read:"
+
+type storySeenState struct {
+	keys     map[string]bool
+	telegram map[string]int
+}
+
+func (s storySeenState) viewed(key string) bool {
+	return s.keys[key] || s.telegramRead(key)
+}
+
+func (s storySeenState) telegramRead(key string) bool {
+	if !strings.HasPrefix(key, "tg:") {
+		return false
+	}
+	at := strings.LastIndexByte(key, ':')
+	id, _ := strconv.Atoi(key[at+1:])
+	return id > 0 && id <= s.telegram[key[3:at+1]]
+}
+
+func (g *Graph) ApplyTelegramStoryRead(ctx context.Context, account string, userID int64, maxID int) (bool, error) {
+	db, err := g.conn(true)
+	if err != nil || !g.SourceOn(ctx, SourceTGStories) {
+		return false, nil
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	changed, err := advanceTelegramStoryRead(ctx, tx, account, userID, maxID, g.now().UnixMilli())
+	if err != nil {
+		return false, err
+	}
+	return changed, tx.Commit()
+}
+
+// Store one expiring watermark per account and author, including when the read
+// arrives before the story. The bounded poll refreshes it for active stories.
+func advanceTelegramStoryRead(ctx context.Context, tx *sql.Tx, account string, userID int64, maxID int, now int64) (bool, error) {
+	prefix := fmt.Sprintf("%s%s:%d:", telegramReadPrefix, account, userID)
+	var current int
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(CAST(substr(key, length(?) + 1) AS INTEGER)), 0)
+		FROM g_story_viewed WHERE substr(key, 1, length(?)) = ? AND expires_ts > ?`, prefix, prefix, prefix, now).Scan(&current)
+	if err != nil || current >= maxID {
+		return false, err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM g_story_viewed WHERE substr(key, 1, length(?)) = ? OR expires_ts <= ?`, prefix, prefix, now); err != nil {
+		return false, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO g_story_viewed (key, expires_ts) VALUES (?, ?)`,
+		prefix+strconv.Itoa(maxID), now+(7*storyWindow).Milliseconds())
+	return current < maxID, err
+}
+
+func (g *Graph) viewedStories(ctx context.Context) (storySeenState, error) {
 	db, err := g.conn(true)
 	if err != nil {
-		return nil, err
+		return storySeenState{}, err
 	}
 	rows, err := db.QueryContext(ctx, `SELECT key FROM g_story_viewed WHERE expires_ts > ?`, g.now().UnixMilli())
 	if err != nil {
-		return nil, err
+		return storySeenState{}, err
 	}
 	defer rows.Close()
-	seen := map[string]bool{}
+	seen := storySeenState{keys: map[string]bool{}, telegram: map[string]int{}}
 	for rows.Next() {
 		var key string
 		if err = rows.Scan(&key); err != nil {
-			return nil, err
+			return storySeenState{}, err
 		}
-		seen[key] = true
+		if strings.HasPrefix(key, telegramReadPrefix) {
+			raw := strings.TrimPrefix(key, telegramReadPrefix)
+			at := strings.LastIndexByte(raw, ':')
+			if at >= 0 {
+				id, _ := strconv.Atoi(raw[at+1:])
+				seen.telegram[raw[:at+1]] = max(seen.telegram[raw[:at+1]], id)
+			}
+		} else {
+			seen.keys[key] = true
+		}
 	}
 	return seen, rows.Err()
 }

@@ -3,6 +3,7 @@ package localmx
 import (
 	"context"
 	"encoding/json"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -83,4 +84,17 @@ func (c *Connector) saveStoryEvent(ctx context.Context, evt *event.Event, raw js
 		c.StoriesChanged()
 	}
 	return inserted, err
+}
+
+// StoryAccount resolves the exact receiving login and ignores updates before
+// the account exists locally or after it has been removed.
+func (c *Connector) StoryAccount(ctx context.Context, loginID networkid.UserLoginID) string {
+	if loginID == "" {
+		return ""
+	}
+	accountID := AccountID(c.BridgeID, loginID)
+	if account, err := c.Store.GetAccount(ctx, accountID); err == nil && account != nil {
+		return accountID
+	}
+	return ""
 }

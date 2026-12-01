@@ -619,6 +619,15 @@ func (c *Core) startBridge(networkID string) error {
 	mx.PostConfirmed = c.postConfirmed
 	mx.InvitesAsRequests = h.net.InvitesAsRequests
 	mx.StoriesChanged = c.storiesChanged
+	if source, ok := connector.(interface {
+		SetTelegramStoryUpdates(func(context.Context, networkid.UserLoginID, networks.TelegramStoryUpdate))
+	}); ok {
+		source.SetTelegramStoryUpdates(func(ctx context.Context, loginID networkid.UserLoginID, update networks.TelegramStoryUpdate) {
+			if accountID := mx.StoryAccount(ctx, loginID); accountID != "" {
+				c.onTelegramStoryUpdate(ctx, accountID, update)
+			}
+		})
+	}
 	mx.CanKeepRevokedContent = h.net.CanKeepRevokedContent
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {

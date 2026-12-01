@@ -142,3 +142,4 @@ replace github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-2026
 
 replace github.com/beeper/line => github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881
 replace go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe
+replace go.mau.fi/mautrix-telegram => github.com/muxmuxmux/telegram v0.2611.1-0.20261201170310-040aaeed0319

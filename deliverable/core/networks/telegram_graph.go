@@ -30,7 +30,62 @@ func init() {
 	Graph.FloodWait = func(err error) (time.Duration, bool) { return tgerr.AsFloodWait(err) }
 }
 
-// maxStoryPages and maxPeerFetches bound one poll.
+// telegramStoryAuthor applies the friends-only peer scope to push and polling.
+func telegramStoryAuthor(loginID networkid.UserLoginID, peer tg.PeerClass) (*tg.PeerUser, bool) {
+	user, ok := peer.(*tg.PeerUser)
+	if !ok || user == nil || user.UserID <= 0 || ids.MakeUserID(user.UserID) == ids.UserLoginIDToUserID(loginID) {
+		return nil, false
+	}
+	return user, true
+}
+
+// SetTelegramStoryUpdates installs the consumer before this bridge starts.
+func (c *tgConnector) SetTelegramStoryUpdates(consume func(context.Context, networkid.UserLoginID, TelegramStoryUpdate)) {
+	c.StoryUpdates = func(ctx context.Context, login *bridgev2.UserLogin, entities tg.Entities, update tg.UpdateClass) {
+		switch u := update.(type) {
+		case *tg.UpdateReadStories:
+			if peer, ok := telegramStoryAuthor(login.ID, u.Peer); ok && u.MaxID > 0 {
+				consume(ctx, login.ID, TelegramStoryUpdate{Story: TelegramStory{UserID: peer.UserID}, MaxReadID: u.MaxID})
+			}
+		case *tg.UpdateStory:
+			peer, ok := telegramStoryAuthor(login.ID, u.Peer)
+			if !ok {
+				return
+			}
+			s := TelegramStory{UserID: peer.UserID, KnownOnly: true}
+			if user := entities.Users[peer.UserID]; user != nil {
+				s.KnownOnly = user.StoriesHidden || (!user.Contact && !user.MutualContact)
+				if !user.Min {
+					s.AccessHash = user.AccessHash
+				}
+			}
+			if s.AccessHash == 0 {
+				if client, ok := login.Client.(*telegram.TelegramClient); ok && client.ScopedStore != nil {
+					s.AccessHash, _ = client.ScopedStore.GetAccessHash(ctx, ids.PeerTypeUser, peer.UserID)
+				}
+			}
+			switch item := u.Story.(type) {
+			case *tg.StoryItemDeleted:
+				s.StoryID, s.Deleted = item.ID, true
+			case *tg.StoryItemSkipped:
+				s.StoryID, s.Stub = item.ID, true
+				s.Date, s.Expire = int64(item.Date)*1000, int64(item.ExpireDate)*1000
+			case *tg.StoryItem:
+				s.StoryID, s.Caption = item.ID, item.Caption
+				s.Date, s.Expire = int64(item.Date)*1000, int64(item.ExpireDate)*1000
+				location, mime, _ := storyLocation(item.Media)
+				s.Mime, s.Stub = mime, location != nil
+			default:
+				return
+			}
+			if s.StoryID > 0 {
+				consume(ctx, login.ID, TelegramStoryUpdate{Story: s})
+			}
+		}
+	}
+}
+
+// maxStoryPages bounds one poll.
 const (
 	// maxStoryPages bounds the stories.getAllStories pages one fetch reads.
 	maxStoryPages = 3
@@ -86,9 +141,9 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 	}
 	var out []TelegramStory
 	for _, ps := range peers {
-		pu, ok := ps.Peer.(*tg.PeerUser)
+		pu, ok := telegramStoryAuthor(login.ID, ps.Peer)
 		if !ok {
-			continue // channels and groups are not people
+			continue
 		}
 		// Stories the list only stubs ("skipped") are left for a later poll: no per-contact calls.
 		for _, it := range ps.Stories {
@@ -97,7 +152,7 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 				if deleted, ok := it.(*tg.StoryItemDeleted); ok {
 					out = append(out, TelegramStory{UserID: pu.UserID, StoryID: deleted.ID, Deleted: true})
 				} else if stub, ok := it.(*tg.StoryItemSkipped); ok {
-					out = append(out, TelegramStory{UserID: pu.UserID, AccessHash: hashes[pu.UserID], StoryID: stub.ID,
+					out = append(out, TelegramStory{UserID: pu.UserID, AccessHash: hashes[pu.UserID], StoryID: stub.ID, MaxReadID: ps.MaxReadID,
 						Date: int64(stub.Date) * 1000, Expire: int64(stub.ExpireDate) * 1000, Stub: true})
 				} else {
 					calls.Partial = true
@@ -105,7 +160,7 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 				continue
 			}
 			st := TelegramStory{UserID: pu.UserID, AccessHash: hashes[pu.UserID], StoryID: s.ID, Date: int64(s.Date) * 1000,
-				Expire: int64(s.ExpireDate) * 1000, Caption: s.Caption}
+				Expire: int64(s.ExpireDate) * 1000, Caption: s.Caption, MaxReadID: ps.MaxReadID}
 			loc, mime, size := storyLocation(s.Media)
 			st.Mime = mime
 			isKnown := known[fmt.Sprintf("%d:%d", pu.UserID, s.ID)]
@@ -116,6 +171,7 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 					return out, calls, err
 				}
 			}
+			st.Stub = loc != nil && !isKnown && len(st.Data) == 0
 			out = append(out, st)
 		}
 	}

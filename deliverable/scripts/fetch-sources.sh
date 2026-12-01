@@ -6,7 +6,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TAG=${1:-$(sed -n 's/^# release_set: //p' "$ROOT/deps.lock")}
 mkdir -p "$ROOT/third_party"
-for r in whatsapp telegram meta gmessages linkedin signal; do
+for r in whatsapp meta gmessages linkedin signal; do
   dir="$ROOT/third_party/mautrix-$r"
   [ -d "$dir" ] || git clone -q "https://github.com/mautrix/$r" "$dir"
   git -C "$dir" fetch -q --tags
@@ -23,6 +23,14 @@ for repo in slack slackgo; do
   git -C "$dir" -c advice.detachedHead=false checkout -q "$commit"
   echo "mux-$repo $(git -C "$dir" rev-parse HEAD)"
 done
+
+# The Telegram story-update fork is pinned independently of the release set.
+TELEGRAM=$(sed -n 's#^github.com/muxmuxmux/telegram  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")
+dir="$ROOT/third_party/mautrix-telegram"
+[ -d "$dir" ] || git clone -q https://github.com/muxmuxmux/telegram "$dir"
+git -C "$dir" fetch -q https://github.com/muxmuxmux/telegram "$TELEGRAM"
+git -C "$dir" -c advice.detachedHead=false checkout -q "$TELEGRAM"
+echo "mautrix-telegram $(git -C "$dir" rev-parse HEAD)"
 # Discord is a branch-commit pin (deps.lock "branch_pin"), not part of the release set.
 DISCORD=$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")
 dir="$ROOT/third_party/mautrix-discord"
