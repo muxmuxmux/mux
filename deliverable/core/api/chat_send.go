@@ -56,7 +56,7 @@ func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string) (*s
 	case bitchatConversation(conv):
 		item, err = c.sendDirectBitchat(conv, profileID, text)
 	case localsendConversation(conv):
-		_, items, sendErr := c.localsendSendToChat(conv.ID, "", nil, text, profileID)
+		_, items, sendErr := c.localsendSendToChat(conv.ID, "", "", nil, text, profileID)
 		if sendErr != nil {
 			return nil, sendErr
 		}

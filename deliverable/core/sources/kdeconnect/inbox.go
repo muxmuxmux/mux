@@ -122,6 +122,7 @@ func (in *Inbox) Conversation(ctx context.Context, d Device) (int64, error) {
 
 // Content is the Matrix-shaped content of an item.
 type Content struct {
+	Ping     bool      `json:"mux_ping,omitempty"`
 	MsgType  string    `json:"msgtype"`
 	Body     string    `json:"body"`
 	FileName string    `json:"filename,omitempty"`

@@ -758,32 +758,8 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		}
 		return it, err
 	}
-	if localsendConversation(conv) {
-		// LocalSend sends only on the user's Send in the device's thread (localsend.md "Sending").
-		_, items, err := c.localsendSendTo(conv.ID, "", nil, text)
-		if err != nil {
-			return nil, err
-		}
-		if clearDraft {
-			c.clearConversationDraft(convID)
-		}
-		return items[len(items)-1], nil
-	}
-	if bitchatConversation(conv) {
-		// Bitchat sends only on the user's Send (bitchat.md).
-		it, err := c.sendBitchat(conv, text)
-		if err == nil && clearDraft {
-			c.clearConversationDraft(convID)
-		}
-		return it, err
-	}
-	if kdeconnectConversation(conv) {
-		// KDE Connect shares only on the user's Send (kdeconnect.md).
-		it, err := c.sendKDEConnect(conv, text)
-		if err == nil && clearDraft {
-			c.clearConversationDraft(convID)
-		}
-		return it, err
+	if localsendConversation(conv) || bitchatConversation(conv) || kdeconnectConversation(conv) {
+		return c.sendDirectText(convID, store.EverythingProfile, text, replyTo)
 	}
 	it, err := c.sendChatEvent(conv, localmx.TextEvent(id.RoomID(conv.NativeID), text, id.EventID(replyTo)))
 	if err == nil && clearDraft {

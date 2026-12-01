@@ -80,9 +80,10 @@ official app shows up twice on the computer, and that pairing both is fine.
     **Open Link** when it ends with a link. `mux` never sends it as a URL share, which would open
     the browser on the computer without a tap there;
   - an attached file goes as a file share, one at a time;
-  - **Ping** on the device's row sends a ping.
-- A message to a device that is not connected fails at once with "<device> is not connected"; it is
-  not queued.
+  - **Ping** on the device's row sends a ping and records it in the device's conversation.
+- Text, file shares and pings are recorded before dispatch. If the device is offline, the row
+  shows **Failed** with the reason and **Retry**. Retry uses the same paired device and pinned
+  certificate. An unconfirmed delivery remains visible without an automatic resend.
 - Device conversations have no read receipts, typing, reactions, edits or replies.
 - Messages notify through a "KDE Connect messages" channel, like other networks.
 

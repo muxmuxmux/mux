@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -248,6 +249,68 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 		return conv != nil && conv.Title == "Renamed laptop" && conv.ThreadPersonID != nil &&
 			personDisplayName(t, c, *conv.ThreadPersonID) == "Renamed laptop"
 	})
+
+	// A paired peer goes offline while the local node is still running.
+	lap.Stop()
+	waitUntil(t, func() bool {
+		d, ok := node.Device(id.DeviceID)
+		return ok && d.Paired && !d.Reachable
+	})
+	disconnected := chatSendItem(t, c, "channel.send", map[string]any{"conversation_id": convID, "text": "disconnected peer"})
+	if disconnected.SendStatus != "failed" || !disconnected.CanRetrySend || !strings.Contains(disconnected.SendError, "not connected") {
+		t.Fatalf("disconnected text did not fail inline: %+v", disconnected)
+	}
+	disconnectedFile := chatSendItem(t, c, "channel.send_media", map[string]any{
+		"conversation_id": convID, "kind": "file", "path": doc, "name": "offline.txt",
+	})
+	if disconnectedFile.SendStatus != "failed" || !disconnectedFile.CanRetrySend || disconnectedFile.BlobRef == "" {
+		t.Fatalf("disconnected file did not fail inline: %+v", disconnectedFile)
+	}
+
+	call(t, c, "kdeconnect.ping", map[string]any{"device_id": id.DeviceID})
+	pingRows, err := c.Store.ListItems(c.ctx, convID, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ping *store.Item
+	for _, row := range pingRows {
+		if row.FromMe && row.Summary == "Ping" && row.SendStatus == "failed" {
+			ping = row
+			break
+		}
+	}
+	if ping == nil || !ping.CanRetrySend || !strings.Contains(ping.SendError, "not connected") {
+		t.Fatalf("offline ping did not fail inline: %+v", ping)
+	}
+	scheduled, err := c.scheduleAdd(convID, "scheduled while disconnected", "", "", c.now().UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count := c.runScheduled("test"); count != 0 {
+		t.Fatalf("recorded offline scheduled send as sent: %d", count)
+	}
+	scheduled, err = c.Store.GetScheduled(c.ctx, scheduled.ID)
+	if err != nil || scheduled.Status != "failed" || scheduled.ItemID == nil {
+		t.Fatalf("scheduled send did not link its failed row: %+v, %v", scheduled, err)
+	}
+	if err = lap.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err = node.AnnounceTo(lap.UDPAddr()); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { d, _ := node.Device(id.DeviceID); return d.Paired && d.Reachable })
+	recoveredPing := chatSendItem(t, c, "channel.retry_send", map[string]any{"conversation_id": convID, "item_id": ping.ID})
+	if recoveredPing.ID != ping.ID || recoveredPing.SendStatus != "sent" {
+		t.Fatalf("retry did not update the original ping: %+v", recoveredPing)
+	}
+	waitUntil(t, func() bool { return lap.has(func() bool { return len(lap.pings) == 2 }) })
+
+	recoveredScheduled, err := c.scheduleSendNow(scheduled.ID)
+	if err != nil || recoveredScheduled.ItemID == nil || *recoveredScheduled.ItemID != *scheduled.ItemID ||
+		recoveredScheduled.Status != "sent_late" {
+		t.Fatalf("scheduled retry did not reuse the original row: %+v, %v", recoveredScheduled, err)
+	}
 
 	// Off, so at once; battery.md "Nearby features after leaving the app"); a send then fails at once.
 	call(t, c, "battery.set", map[string]any{"nearby_minutes": 0})

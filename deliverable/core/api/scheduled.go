@@ -84,6 +84,24 @@ func (c *Core) scheduleCancel(id int64) error {
 // scheduleSendNow sends a pending or failed message now; failed ones are sent again only this way,
 // on the user's tap.
 func (c *Core) scheduleSendNow(id int64) (*store.ScheduledSend, error) {
+	scheduled, err := c.Store.GetScheduled(c.ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if scheduled != nil && scheduled.Status == "failed" && scheduled.ItemID != nil {
+		item, err := c.retryChatSend(scheduled.ConversationID, *scheduled.ItemID, "", 0)
+		if err != nil {
+			return nil, err
+		}
+		if item.SendStatus == "sent" {
+			if err := c.Store.FinishScheduled(c.ctx, id, "sent_late", "", scheduled.ItemID); err != nil {
+				return nil, err
+			}
+			c.scheduledChanged(scheduled.ConversationID)
+			return c.Store.GetScheduled(c.ctx, id)
+		}
+		return scheduled, nil
+	}
 	if err := c.Store.RescheduleScheduled(c.ctx, id, c.now().UnixMilli()); err != nil {
 		return nil, err
 	}
@@ -187,6 +205,11 @@ func (c *Core) runScheduled(reason string) int {
 			}
 			log.Warn().Err(err).Str("status", status).Msg("Scheduled message not sent")
 			_ = c.Store.FinishScheduled(c.ctx, m.ID, status, err.Error(), nil)
+			continue
+		}
+		if it != nil && (it.SendStatus == "failed" || it.SendStatus == "uncertain") {
+			// A durable attempt now owns the delivery outcome and any safe retry.
+			_ = c.Store.FinishScheduled(c.ctx, m.ID, "failed", it.SendError, &it.ID)
 			continue
 		}
 		status := "sent"

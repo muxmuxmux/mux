@@ -79,11 +79,11 @@ func (s *Store) ClaimChatSendRetry(ctx context.Context, it *Item, nextNativeID s
 	return true, nil
 }
 
-// CompleteChatSendRetryWithEchoID binds the returned native identifier for a synchronous network
+// CompleteChatSendWithEchoID binds the returned native identifier for a synchronous network
 // that generates its own message ID when it dispatches.
-func (s *Store) CompleteChatSendRetryWithEchoID(ctx context.Context, attemptID, echoID string) error {
+func (s *Store) CompleteChatSendWithEchoID(ctx context.Context, attemptID, echoID string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE most_item SET native_id = ?, send_status = 'sent', send_error = ''
-		WHERE native_id = ? AND send_status = 'retrying' AND from_me = 1
+		WHERE native_id = ? AND send_status IN ('pending', 'retrying') AND from_me = 1
 		AND EXISTS (SELECT 1 FROM most_chat_send WHERE item_id = most_item.id)`, echoID, attemptID)
 	return err
 }

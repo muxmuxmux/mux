@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -496,6 +497,22 @@ func TestLocalSendNeedsTheDeviceNearby(t *testing.T) {
 	}
 	if msg := callErr(c, "localsend.send", map[string]any{"fingerprint": "00", "text": "hi"}); msg != "The device is not nearby right now" {
 		t.Fatalf("send to an unknown device: %q", msg)
+	}
+	// A recipient that was selected in the share picker can go offline before confirmation.
+	fingerprint := strings.Repeat("AB", 32)
+	var transfer LocalSendTransfer
+	if err := json.Unmarshal(call(t, c, "localsend.send", map[string]any{
+		"fingerprint": fingerprint, "picked_alias": "Laptop", "text": "share to an offline peer",
+	}), &transfer); err != nil {
+		t.Fatal(err)
+	}
+	items, err := c.Store.ListItems(c.ctx, transfer.ConversationID, 0, 5)
+	if err != nil || transfer.State != "failed" || len(items) != 1 || !items[0].CanRetrySend ||
+		items[0].SendStatus != "failed" || !strings.Contains(items[0].SendError, "not nearby") {
+		t.Fatalf("offline share did not open a failed conversation row: %+v, %+v, %v", transfer, items, err)
+	}
+	if route, err := c.Store.ChatSendRoute(c.ctx, items[0].ID); err != nil || route == nil || route.TargetKey != fingerprint {
+		t.Fatalf("offline share lost its exact destination: %+v, %v", route, err)
 	}
 	if msg := callErr(c, "localsend.respond", map[string]any{"offer_id": "nope", "accept": true}); msg == "" {
 		t.Fatal("an unknown offer took an answer")

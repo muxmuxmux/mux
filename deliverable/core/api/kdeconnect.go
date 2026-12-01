@@ -412,19 +412,6 @@ func (c *Core) kdeconnectTarget(conv *store.Conversation) (*kdeconnect.Node, *kd
 	return node, in, d, nil
 }
 
-// sendKDEConnect shares the user's text with the device, only on the user's Send. It goes as
-// text, never as a URL share, which would open a browser on the computer (kdeconnect.md).
-func (c *Core) sendKDEConnect(conv *store.Conversation, text string) (*store.Item, error) {
-	node, in, d, err := c.kdeconnectTarget(conv)
-	if err != nil {
-		return nil, err
-	}
-	if err = node.SendText(d.ID, text); err != nil {
-		return nil, fmt.Errorf("%s is not connected", d.Name)
-	}
-	return in.Outgoing(c.ctx, conv.ID, kdeconnect.TextContent(text), "", "sent", "")
-}
-
 func (c *Core) kdeconnectFeatures(conv *store.Conversation, f *Features) {
 	node, in := c.kdeconnectNode()
 	if node == nil || in == nil || conv.AccountID != in.AccountID {
@@ -481,7 +468,18 @@ func (c *Core) handleKDEConnect(method string, params json.RawMessage) (result a
 		return c.kdeconnectStatus(), ok, nil
 	case "kdeconnect.pair.respond":
 		return c.kdeconnectRespond(params)
-	case "kdeconnect.pair", "kdeconnect.reject", "kdeconnect.unpair", "kdeconnect.ping":
+	case "kdeconnect.ping":
+		p, err := parse[struct {
+			DeviceID string `json:"device_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.sendKDEPing(p.DeviceID); err != nil {
+			return nil, ok, err
+		}
+		return c.kdeconnectStatus(), ok, nil
+	case "kdeconnect.pair", "kdeconnect.reject", "kdeconnect.unpair":
 		id, node, err := device()
 		if err != nil {
 			return nil, ok, err
@@ -493,8 +491,6 @@ func (c *Core) handleKDEConnect(method string, params json.RawMessage) (result a
 			err = node.RejectPair(id)
 		case "kdeconnect.unpair":
 			err = node.Unpair(id)
-		case "kdeconnect.ping":
-			err = node.Ping(id, "")
 		}
 		if errors.Is(err, kdeconnect.ErrNotConnected) {
 			err = errors.New("the device is not connected")

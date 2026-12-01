@@ -53,6 +53,9 @@ until the user turns it on in Accounts.
 
 ### Sending
 
+A share to a selected device is recorded in that device’s conversation. If the device leaves
+before dispatch, the share opens the conversation with a failed row and Retry for the same device.
+
 - **From a LocalSend thread:** the composer's attachment buttons (camera, gallery, file) and the text
   field send to that thread's device, on the user's **Send**. The device must be nearby; otherwise
   the composer says it is not.
