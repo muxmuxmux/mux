@@ -3,7 +3,10 @@ package io.most.app
 import io.most.shared.AccountExportGuide
 import io.most.shared.PageControl
 import io.most.shared.PageSnapshot
+import java.net.URI
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -29,6 +32,24 @@ class MetaReadyArchiveTest {
             The download is available for four days.
         """.trimIndent(),
     )
+
+    @Test fun archiveDeliveryOriginIsExactAndOutsideGeneralBrowsing() {
+        val policy = exportPolicy(instagram)
+        val delivery = "https://bigzipfiles.instagram.com/fixture-part?synthetic=yes"
+        assertTrue(isInstagramArchiveDelivery(URI(delivery)))
+        assertFalse(policy.allows(delivery))
+        assertFalse(policy.acceptsSetup("https://bigzipfiles.instagram.com/info_and_permissions/"))
+        listOf(
+            "https://bigzipfiles.instagram.com.evil.test/fixture",
+            "https://sub.bigzipfiles.instagram.com/fixture",
+            "https://bigzipfiles.instagram.com./fixture",
+            "https://bigzipfiles.instagram.com:443/fixture",
+            "https://user@bigzipfiles.instagram.com/fixture",
+            "https://bigzipfiles.instagram.com/fixture#",
+            "https://bigzipfiles.instagram.com",
+            "http://bigzipfiles.instagram.com/fixture",
+        ).forEach { assertFalse(isInstagramArchiveDelivery(URI(it))) }
+    }
 
     @Test fun actualReadyCardsVerifyImportWithoutInferringDatesOrTreatingCreateAsDownload() {
         for (guide in listOf(facebook, instagram)) {

@@ -53,7 +53,10 @@ class SingleMetaModalInstrumentation : Instrumentation() {
     private val mode get() = args.getString("mode") ?: "ig-single-modal-overlay"
     private val action get() = args.getString("action") ?: "recover"
     private val modes = setOf("ig-single-modal-overlay", "ig-single-modal-delayed-root",
-        "ig-single-modal-changed-account", "ig-single-modal-changed-archive")
+        "ig-single-modal-changed-account", "ig-single-modal-changed-archive", "ig-delivery-one",
+        "ig-delivery-two", "ig-delivery-wrong-host", "ig-delivery-redirect")
+    private val delivery get() = mode.startsWith("ig-delivery-")
+    private val partCount get() = if (mode == "ig-delivery-two") 2 else 1
 
     override fun onCreate(arguments: Bundle?) { args = arguments ?: Bundle(); start() }
     override fun onStart() {
@@ -89,7 +92,7 @@ class SingleMetaModalInstrumentation : Instrumentation() {
     private suspend fun verify() {
         require(args.getString("fixture") == "synthetic-single-meta-modal")
         require(args.getString("egress") == "verified-denied")
-        require(mode in modes && action in setOf("recover", "missing-reply", "changed-account", "changed-archive"))
+        require(mode in modes && action in setOf("recover", "missing-reply", "changed-account", "changed-archive", "wrong-host", "redirect"))
         require(Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator"))
         require(property("ro.kernel.qemu") == "1" && property("ro.boot.qemu.avd_name") == "MuxProviderGesture684")
         require(java.io.File("/system/etc/hosts").readText().contains(host))
@@ -174,6 +177,20 @@ var deadline=Date.now()+4000;while(Date.now()<deadline){};return true;})()""", n
         require(count(stats(), "selection", 0) == 1 && count(stats(), "programmatic-ignored", 1) == 1)
         require(exactFileGuidance())
 
+        if (action == "wrong-host" || action == "redirect") {
+            checkpoint = "denied-delivery-handoff"
+            tap(web, "#single-file-download")
+            until(8) { count(stats(), "selection", 1) == 1 }
+            if (action == "redirect") until(8) { count(stats(), "delivery-redirect", 1) == 1 }
+            delay(700)
+            val rejected = stats()
+            require(count(rejected, "range-start", 1) == 0 && count(rejected, "zip", 1) == 0)
+            require(count(rejected, "redirect-followed", 1) == 0 && count(rejected, "unexpected-delivery", 1) == 0)
+            require(history().none { it.long("imported_at") > 0L })
+            require(mutationAttempts(rejected) == 0)
+            return
+        }
+
         checkpoint = "native-single-file-callback-and-progress"
         tap(web, "#single-file-download")
         until(15) { count(stats(), "range-start", 1) > 0 }
@@ -182,15 +199,33 @@ var deadline=Date.now()+4000;while(Date.now()<deadline){};return true;})()""", n
             (visible.contains("Reading file 1", true) || visible.contains("0 of 1 archive files", true)) &&
                 !visible.contains("Verifying", true)
         }
+        if (partCount == 2) {
+            checkpoint = "next-exact-delivery-part"
+            until(35) { history().any { it.int("completed_parts") == 1 && it.int("part_count") == 2 } &&
+                onMain { phase() == "AwaitDownload" } }
+            val before = stats()
+            tap(web, "#single-file-download")
+            delay(500)
+            require(count(stats(), "range-start", 1) == count(before, "range-start", 1))
+            tap(web, "#second-file-download")
+            until(15) { count(stats(), "range-start", 2) > 0 }
+        }
         checkpoint = "single-durable-bounded-receipt"
-        until(60) { history().count { it.long("imported_at") > 0L && it.int("part_count") == 1 } == 1 }
-        val complete = history().single { it.long("imported_at") > 0L && it.int("part_count") == 1 }
-        require(complete.int("completed_parts") == 1 && complete.string("state") == "complete")
+        until(60) { history().count { it.int("completed_parts") == partCount && it.int("part_count") == partCount } == 1 }
+        val complete = history().single { it.int("completed_parts") == partCount && it.int("part_count") == partCount }
+        require(complete.string("state") == "complete")
         val parts = complete["parts"] as JsonArray
-        require(parts.size == 1 && parts.single().jsonObject.long("imported_at") > 0L)
-        require(parts.single().jsonObject.string("content_digest").matches(Regex("[a-f0-9]{64}")))
-        require(count(stats(), "selection", 0) == 1 && count(stats(), "selection", 1) == 1 && count(stats(), "zip", 1) == 1)
-        require(mutationAttempts(stats()) == 0)
+        require(parts.size == partCount && parts.all { it.jsonObject.long("imported_at") > 0L &&
+            it.jsonObject.string("content_digest").matches(Regex("[a-f0-9]{64}")) })
+        val final = stats()
+        require(count(final, "selection", 0) == 1 && count(final, "selection", 1) == 1)
+        if (delivery) {
+            for (index in 1..partCount) {
+                require(count(final, "range", index) > 0 && count(final, "zip", index) == 0)
+                require(count(final, "unexpected-delivery", index) == 0)
+            }
+        } else require(count(final, "zip", 1) == 1)
+        require(mutationAttempts(final) == 0)
         requireNoPendingGhosts(history())
         require(onMain { activity?.isFinishing == false && field(requireNotNull(activity), "web") === web })
         checkpoint = "verified"
@@ -217,7 +252,7 @@ var deadline=Date.now()+4000;while(Date.now()<deadline){};return true;})()""", n
     private fun phase(): String = runObject().javaClass.getMethod("getPhase").invoke(runObject()).toString()
     private fun continueImport() { runObject().javaClass.getMethod("continueImport").invoke(runObject()) }
     private fun exactFileGuidance(): Boolean = nativeText().let {
-        it.contains("file 1", true) && it.contains("of 1", true) && !it.contains("Verifying", true)
+        it.contains("file 1", true) && it.contains("of $partCount", true) && !it.contains("Verifying", true)
     }
     private fun pendingGhostCount(rows: List<JsonObject>): Int = rows.count { row ->
         row.int("part_count") > 0 && row.int("completed_parts") == 0 && row.long("imported_at") == 0L &&
@@ -264,7 +299,7 @@ var deadline=Date.now()+4000;while(Date.now()<deadline){};return true;})()""", n
     }
     private fun enabledIngest(node: AccessibilityNodeInfo): Boolean {
         val bounds=Rect();node.getBoundsInScreen(bounds)
-        return node.isEnabled&&node.isVisibleToUser&&!bounds.isEmpty&&(node.text?.toString()=="Ingest"||node.contentDescription?.toString()=="Ingest"||node.viewIdResourceName?.contains("provider-export-ingest-")==true)
+        return node.isEnabled&&node.isVisibleToUser&&!bounds.isEmpty&&(node.text?.toString() in setOf("Ingest", "Import")||node.contentDescription?.toString()=="Ingest"||node.viewIdResourceName?.contains("provider-export-ingest-")==true)
     }
     private fun nativeText(): String {
         uiAutomation.clearCache()
@@ -277,7 +312,7 @@ var deadline=Date.now()+4000;while(Date.now()<deadline){};return true;})()""", n
         uiAutomation.rootInActiveWindow?.let(::visit);return result.joinToString("\n")
     }
     private suspend fun tap(web: WebView, selector: String) {
-        require(selector in setOf("#download-archive","#single-file-download"))
+        require(selector in setOf("#download-archive","#single-file-download", "#second-file-download"))
         val point=JSONArray(kotlinx.serialization.json.Json.parseToJsonElement(evaluate(web,"""(function(){if(window.__muxUnifiedFixture!=='synthetic-unified-export-v1')return null;var e=document.querySelector(${JsonPrimitive(selector)});if(!e)return null;e.scrollIntoView({block:'center'});var r=e.getBoundingClientRect();if(!r.width||!r.height)return null;return JSON.stringify([r.left+r.width/2,r.top+r.height/2]);})()""")).jsonPrimitive.content)
         val xy=onMain { val screen=IntArray(2);web.getLocationOnScreen(screen);@Suppress("DEPRECATION") val scale=web.scale;floatArrayOf(screen[0]+point.getDouble(0).toFloat()*scale,screen[1]+point.getDouble(1).toFloat()*scale) }
         val down=SystemClock.uptimeMillis()

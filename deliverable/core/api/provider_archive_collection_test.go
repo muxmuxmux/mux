@@ -160,3 +160,52 @@ func TestProviderArchiveCollectionBoundedPartsAndNoBulkFallback(t *testing.T) {
 		t.Fatal("part count not compatible with native string reply")
 	}
 }
+
+func TestInstagramDeliveryRejectsUnboundOrUnverifiedRequestsBeforeTransport(t *testing.T) {
+	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"whatsapp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	const owner = "instagram:delivery-fixture"
+	if err = c.Store.UpsertAccount(c.ctx, &store.Account{ID: owner, Network: "instagram", LoginID: "96320002", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Store.AcceptFileExport(c.ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	http.DefaultTransport = archiveCollectionTransport(func(_ *http.Request) (*http.Response, error) {
+		t.Error("unverified fixture attempted a network request")
+		return nil, errors.New("transport forbidden")
+	})
+
+	const url = "https://bigzipfiles.instagram.com/fixture"
+	profile := metaExportProfileDigest("instagram", "96320002")
+	check := func(p providerArchiveRequest, want string) {
+		t.Helper()
+		result, err := c.importProviderArchive(p)
+		if err != nil || result["issue"] != want {
+			t.Fatalf("issue = %q, error class %T, want %q", result["issue"], err, want)
+		}
+	}
+	request := providerArchiveRequest{AccountID: owner, URL: url, InstagramDeliveryProfile: profile}
+	check(request, "link_origin")
+	request.CollectionKey = strings.Repeat("a", 64)
+	request.ManifestDigest = strings.Repeat("b", 64)
+	request.PartCount, request.PartIndex = 2, 1
+	check(request, "account")
+	for _, candidate := range []string{
+		url + "#",
+		"https://lookalike.bigzipfiles.instagram.com/fixture",
+		"https://bigzipfiles.instagram.com:443/fixture",
+		"https://www.instagram.com/fixture",
+	} {
+		wrong := request
+		wrong.URL = candidate
+		check(wrong, "link_origin")
+	}
+	request.InstagramDeliveryProfile = ""
+	check(request, "account")
+}
