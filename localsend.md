@@ -84,11 +84,10 @@ until the user turns it on in Accounts.
 - The alias is the user's choice, 1 to 64 characters. It is sent in clear text in every
   announcement.
 
-### Verification requests
+### Device verification
 
 - In the device chat menu or conversation profile, choose **Verify device**. Mux opens a fresh
-  HTTPS connection and shows a comparison with **Icons** and **Text**, also available from a
-  verification request card. **Icons** shows the same ordered 4 × 4 Material Icons as LocalSend
+  HTTPS connection and shows a comparison with **Icons** and **Text**. **Icons** shows the same ordered 4 × 4 Material Icons as LocalSend
   1.19.0. It hashes the two full uppercase fingerprints sorted and joined without a separator
   as UTF-8 with SHA-256, then renders the first 128 bits as 16 digits of LocalSend's ordered
   260-icon alphabet. **Text** shows the combined value for comparison with stock LocalSend and
@@ -103,10 +102,6 @@ until the user turns it on in Accounts.
   values in person or over a channel you already trust. Choose **Mark verified** after comparing.
   Mux rechecks the exact certificate over HTTPS and saves the authenticated alias. Use
   **Remove verification** in the chat to undo the mark.
-- The conversation profile also offers **Request verification**. This checks whether the nearby
-  device supports the Mux request extension before sending a card into its exact chat. If the
-  request is delivered, both sides can open the card and compare fingerprints until it expires.
-  LocalSend devices without the extension still support direct verification over HTTPS.
 - Verification belongs to the current LocalSend account and the exact peer certificate. The
   reviewed alias can be used as a contact candidate and in reviewable merge suggestions even
   when that device is offline. Unverified aliases are excluded from automatic matching and
@@ -114,12 +109,8 @@ until the user turns it on in Accounts.
   verified fingerprint must present the matching client certificate; standard transfers from
   other stock LocalSend peers retain their usual acceptance flow. LocalSend 1.19.0 and the older HTTPS
   clients inspected configure their device certificate for outgoing requests.
-- The extension uses its own HTTPS endpoint. Mux confirms support against the exact pinned
-  receiver certificate and requires the requester to present a client certificate. The request
-  binds both fingerprints, a random nonce and a five-minute expiry to a signature from the
-  requester's existing LocalSend key. The receiver rejects expired or wrong-target requests,
-  bounds how many it accepts, and keeps replay protection through restarts and chat deletion until
-  the request expires. A card stores local display details only. Private keys stay in the secret store.
+- Historical verification requests remain in the chat as read-only entries. Use **Verify device**
+  to start a fresh comparison.
 
 ## Protocol
 

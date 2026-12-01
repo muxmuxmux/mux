@@ -90,8 +90,6 @@ type Options struct {
 	// TempFile creates the file an upload is written to.
 	TempFile func() (*os.File, error)
 	Events   Events
-	// VerificationRequest records a certified Mux request. Nil disables the extension.
-	VerificationRequest func(context.Context, VerificationRequest) error
 	// RequireCertificate protects a fingerprint the user explicitly verified.
 	RequireCertificate func(context.Context, string) (bool, error)
 	Log                zerolog.Logger
