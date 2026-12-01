@@ -91,11 +91,28 @@ func TestInstagramTrayDecodesOnlyDiscoveryFields(t *testing.T) {
 
 func TestInstagramTrayUnknownResponseHasSafeReason(t *testing.T) {
 	for body, want := range map[string]string{
-		"<html>":                      "invalid_json",
+		"<html>":                      "html_body",
 		`{"status":"ok"}`:             "missing_tray",
 		`{"tray":{}}`:                 "invalid_tray",
 		`{"status":"fail","tray":[]}`: "provider_status",
 	} {
+		got, err := parseInstagramStoryTray(http.StatusOK, []byte(body))
+		if !errors.Is(err, ErrInstagramStoryResponse) || got.ParseReason != want {
+			t.Fatalf("reason %q, want %q, err %v", got.ParseReason, want, err)
+		}
+	}
+}
+
+func TestInstagramTrayWebJSONFraming(t *testing.T) {
+	tray, err := parseInstagramStoryTray(http.StatusOK, []byte("  for (;;); \n"+`{"tray":[]}`))
+	if err != nil || tray.Returned != 0 || tray.ParseReason != "" {
+		t.Fatalf("prefixed JSON rejected: %+v, %v", tray, err)
+	}
+	_, err = parseInstagramStoryTray(http.StatusOK, []byte("for (;;);"+`{"message":"checkpoint_required"}`))
+	if !errors.Is(err, ErrInstagramStorySession) {
+		t.Fatalf("prefixed checkpoint did not stop the session: %v", err)
+	}
+	for body, want := range map[string]string{"": "empty_body", "not JSON": "invalid_json", "\x1f\x8b": "gzip_body"} {
 		got, err := parseInstagramStoryTray(http.StatusOK, []byte(body))
 		if !errors.Is(err, ErrInstagramStoryResponse) || got.ParseReason != want {
 			t.Fatalf("reason %q, want %q, err %v", got.ParseReason, want, err)
