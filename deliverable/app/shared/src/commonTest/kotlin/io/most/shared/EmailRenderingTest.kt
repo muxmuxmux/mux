@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -44,24 +43,18 @@ class EmailRenderingTest {
     }
 
     @Test
-    fun preparedEmailsRespectPlatformRenderingAndAreCached() = kotlinx.coroutines.test.runTest {
+    fun preparedEmailsKeepSanitizedHtmlAndQuotedHistoryAndAreCached() = kotlinx.coroutines.test.runTest {
         val fake = RenderFake()
         val api = Api(fake)
         val p = prepareEmail(api, 4242L, false)
-        if (platformCapabilities.htmlMail) {
-            assertFalse(p.response.rendered.plain)
-            assertTrue(p.body.contains("<p>Hi</p>") && !p.body.contains("script") && !p.body.contains("onclick"), p.body)
-            assertTrue(p.quoted!!.contains("Old"), p.quoted)
-        } else {
-            assertTrue(p.response.rendered.plain)
-            assertEquals("Hi", p.response.rendered.text)
-            assertEquals("Old", p.response.rendered.quotedText)
-            assertFalse(p.response.rendered.remoteImages)
-            assertFalse(p.response.remoteAllowed)
-            assertFalse(p.response.alwaysRemote)
-            assertEquals("", p.body)
-            assertNull(p.quoted)
-        }
+        assertTrue(platformCapabilities.htmlMail)
+        assertFalse(p.response.rendered.plain)
+        assertTrue(p.response.rendered.remoteImages)
+        assertTrue(p.response.remoteAllowed)
+        assertTrue(p.response.alwaysRemote)
+        assertTrue(p.body.contains("<p>Hi</p>") && !p.body.contains("script") && !p.body.contains("onclick"), p.body)
+        assertTrue(p.quoted!!.contains("Old"), p.quoted)
+        assertFalse(p.body.contains("Old"), p.body)
         assertSame(p, prepareEmail(api, 4242L, false))
         assertEquals(1, fake.calls)
     }

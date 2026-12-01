@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,8 +46,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -143,6 +142,7 @@ fun EmailBubble(
     val account = accountLabel(LocalAccounts.current, item.accountId)
     val display = rememberEmailDisplay(api, item)
     val network = item.accountId.substringBefore(':')
+    val previewCovered = menuOpen.value || info || readerOpen || replyDialog != null
     fun openMenu() { menuOpen.value = true }
 
     RevealRow(reveal, item.ts) {
@@ -182,10 +182,12 @@ fun EmailBubble(
                                     }
                                 } else {
                                     InlineEmailView(api, item.id, "main", prepared?.body, remoteOn, email.viewHeights, cap,
-                                        onOpen = { readerOpen = true }, onLongPress = ::openMenu)
+                                        onOpen = { readerOpen = true }, onLongPress = ::openMenu,
+                                        covered = previewCovered)
                                     prepared?.quoted?.takeIf { showQuoted }?.let { quoted ->
                                         InlineEmailView(api, item.id, "quoted", quoted, remoteOn, email.viewHeights, cap,
-                                            onOpen = { readerOpen = true }, onLongPress = ::openMenu)
+                                            onOpen = { readerOpen = true }, onLongPress = ::openMenu,
+                                            covered = previewCovered)
                                     }
                                 }
                             } else {
@@ -270,7 +272,7 @@ private fun EmailReader(
     display: EmailDisplay, showQuoted: Boolean, onClose: () -> Unit, onReport: () -> Unit,
 ) {
     val itemId = item.id
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    ViewerDialog(edgeToEdge = false, hideSystemBars = false, onDismiss = onClose) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -328,6 +330,7 @@ private fun InlineEmailView(
     height: Dp,
     onOpen: () -> Unit,
     onLongPress: () -> Unit,
+    covered: Boolean,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().height(height).clipToBounds().background(Color.White)) {
         val widthDp = maxWidth.value.toInt()
@@ -351,24 +354,27 @@ private fun InlineEmailView(
             }
         }
 
+        val overflows = document != null && measuredPx > heightPx + 2
         if (document != null) {
-            EmailWebView(
-                document, allowRemote, inline = true, heightPx = heightPx,
-                onHeight = { measuredPx = it },
-                onLink = { Links.tap(it, itemId = itemId) },
-                onLinkLongPress = { Links.longPress(it, itemId = itemId) },
-                modifier = Modifier.fillMaxSize(),
-                zoom = zoom,
-                onZoom = { z ->
-                    zoom = z
-                    measuredPx = 0
-                    EmailRenderCache.setZoom(stateKey, widthDp, z)
-                },
-                onPinch = onOpen,
-                onBodyLongPress = onLongPress,
-            )
+            CompositionLocalProvider(LocalEmailWebViewCovered provides (covered || overflows)) {
+                EmailWebView(
+                    document, allowRemote, inline = true, heightPx = heightPx,
+                    onHeight = { measuredPx = it },
+                    onLink = { Links.tap(it, itemId = itemId) },
+                    onLinkLongPress = { Links.longPress(it, itemId = itemId) },
+                    modifier = Modifier.fillMaxSize(),
+                    zoom = zoom,
+                    onZoom = { z ->
+                        zoom = z
+                        measuredPx = 0
+                        EmailRenderCache.setZoom(stateKey, widthDp, z)
+                    },
+                    onPinch = onOpen,
+                    onBodyLongPress = onLongPress,
+                )
+            }
         }
-        if (document != null && measuredPx > heightPx + 2) {
+        if (overflows) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(72.dp)
                 .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0f), Color.White))))
             TextButton(onClick = onOpen, modifier = Modifier.align(Alignment.BottomCenter)) { Text("Show more") }

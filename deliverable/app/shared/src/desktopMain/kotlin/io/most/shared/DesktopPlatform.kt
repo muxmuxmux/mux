@@ -1,10 +1,8 @@
 package io.most.shared
 
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.window.DialogWindow
@@ -49,7 +47,9 @@ object DesktopBackActions {
 
 @Composable actual fun ViewerDialog(
     edgeToEdge: Boolean, hideSystemBars: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit,
-) = DialogWindow(onCloseRequest = onDismiss, title = "mux", content = { content() })
+) = DialogWindow(onCloseRequest = onDismiss, title = "mux") {
+    CompositionLocalProvider(LocalMacEmailWindow provides window, content = content)
+}
 
 actual fun normalizeNfkc(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC)
 actual fun platformLanguageName(code: String): String =
@@ -187,14 +187,6 @@ actual fun encodeQr(text: String): QrMatrix? = runCatching {
     modifier: Modifier, paused: Boolean, askAgain: Int, onCode: (String) -> Unit,
     onUnavailable: (reason: String?, canAsk: Boolean) -> Unit,
 ) { LaunchedEffect(askAgain) { onUnavailable(Unavailable, false) } }
-
-actual fun sanitizeEmailHtml(html: String): String = ""
-@Composable actual fun EmailWebView(
-    document: String, allowRemote: Boolean, inline: Boolean, heightPx: Int, onHeight: (Int) -> Unit,
-    onLink: (String) -> Unit, modifier: Modifier, zoom: Float, onZoom: (Float) -> Unit,
-    onPinch: () -> Unit, onLinkLongPress: (String) -> Unit, onBodyLongPress: () -> Unit,
-) { SelectionContainer { Text("HTML email rendering is unavailable.", modifier) } }
-
 
 internal actual suspend fun logStoryVideoFailure(
     stage: StoryVideoFailure, path: String?, mime: String, what: Int?, extra: Int?,
