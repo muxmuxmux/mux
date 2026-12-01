@@ -6,15 +6,15 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TAG=${1:-$(sed -n 's/^# release_set: //p' "$ROOT/deps.lock")}
 mkdir -p "$ROOT/third_party"
-for r in whatsapp meta gmessages linkedin signal; do
+for r in whatsapp meta gmessages linkedin; do
   dir="$ROOT/third_party/mautrix-$r"
   [ -d "$dir" ] || git clone -q "https://github.com/mautrix/$r" "$dir"
   git -C "$dir" fetch -q --tags
   git -C "$dir" -c advice.detachedHead=false checkout -q "$TAG"
   echo "mautrix-$r $(git -C "$dir" rev-parse HEAD)"
 done
-# Slack's status delivery uses two commit-pinned forks.
-for repo in slack slackgo; do
+# Slack status and Signal stories use commit-pinned forks.
+for repo in slack slackgo signal; do
   url="https://github.com/muxmuxmux/$repo"
   commit=$(awk -v url="$url" '$NF == url { print $(NF-1) }' "$ROOT/deps.lock")
   dir="$ROOT/third_party/mux-$repo"

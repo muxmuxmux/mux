@@ -622,6 +622,9 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 			Displayname string `json:"displayname"`
 		}
 		_ = json.Unmarshal(raw, &v)
+		if c.Network == "signal" && id.UserID(stateKey) == OwnerMXID && c.StoriesChanged != nil {
+			defer c.StoriesChanged()
+		}
 		if id.UserID(stateKey) == OwnerMXID && c.InvitesAsRequests {
 			// The user's own membership: invited is a pending invitation, joined accepts it.
 			changed, err = c.setRequest(ctx, convID, v.Membership == string(event.MembershipInvite))

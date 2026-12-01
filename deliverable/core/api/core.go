@@ -633,6 +633,7 @@ func (c *Core) startBridge(networkID string) error {
 			}
 		})
 	}
+	configureSignalStories(c.ctx, connector, mx)
 	mx.CanKeepRevokedContent = h.net.CanKeepRevokedContent
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {

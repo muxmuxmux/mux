@@ -141,13 +141,13 @@ fun PinStrip(
     val state = rememberLazyListState()
     val more by remember { derivedStateOf { state.canScrollForward } }
     val density = LocalDensity.current
-    val storyByPerson = remember(stories) { stories.associateBy { it.person.id } }
-    val storyTiles = remember(pins, stories) { unpinnedStoryPeople(stories, pins.mapNotNull { it.personId }.toSet()) }
+    val storyByScope = remember(stories) { stories.associateBy { it.stripId } }
+    val pinnedStoryScopes = remember(pins) { pins.mapNotNull { it.personId ?: (-it.conversationId).takeIf { id -> id < 0 } }.toSet() }
+    val storyTiles = remember(pinnedStoryScopes, stories) { unpinnedStoryPeople(stories, pinnedStoryScopes) }
     val endpointTiles = remember(pins, endpoints) { nearbyEndpointTiles(endpoints, pins) }
-    val showStoryLine = steamPlaying.isNotEmpty() || storyTiles.any { it.preview.hasPreview } ||
-        pins.any { pin -> pin.personId?.let { storyByPerson[it]?.preview?.hasPreview } == true }
+    val showStoryLine = steamPlaying.isNotEmpty() || stories.any { it.preview.hasPreview }
     val positions = remember(pins, storyTiles, endpointTiles, steamPlaying) {
-        pinStripPositions(pins.map { it.id }, storyTiles.map { it.person.id },
+        pinStripPositions(pins.map { it.id }, storyTiles.map { it.stripId },
             steamPlaying.map { it.key } + endpointTiles.map { it.key })
     }
     val unread = remember(pins) { pins.filter { it.unreadCount > 0 }.map { it.id }.toSet() }
@@ -170,11 +170,11 @@ fun PinStrip(
         LazyRow(Modifier.fillMaxWidth(), state = state,
             contentPadding = PaddingValues(start = PinStripPadding, top = 6.dp, bottom = 2.dp)) {
             items(pins, key = { it.id }) { t ->
-                val story = t.personId?.let { storyByPerson[it] }
+                val story = storyByScope[t.personId ?: -t.conversationId]
                 PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, story, showStoryLine,
                     { key -> story?.let { onOpenStory(it, key) } }, { badgeWidths[t.id] = it }, menu)
             }
-            items(storyTiles, key = { storyPinKey(it.person.id) }) { story -> StoryPin(api, story, showStoryLine) { onOpenStory(story, null) } }
+            items(storyTiles, key = { storyPinKey(it.stripId) }) { story -> StoryPin(api, story, showStoryLine) { onOpenStory(story, null) } }
             items(steamPlaying, key = { it.key }) { friend ->
                 SteamPlayingPin(api, friend) { onOpenSteamContact(friend.personId) }
             }
@@ -262,7 +262,7 @@ private fun StoryPin(api: Api, entry: GraphStoryPerson, showStoryLine: Boolean, 
                 entry.networks.forEach { NetworkIcon(it, 11) }
             }
         }
-        Text(name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(if (entry.groupId > 0) name else name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         if (showStoryLine) PinStoryLabel(entry.preview.takeIf { it.hasPreview }, Modifier)
     }

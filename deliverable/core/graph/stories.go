@@ -48,6 +48,8 @@ func init() {
 
 // Story is one status or story to play.
 type Story struct {
+	GroupID  int64  `json:"group_id,omitempty"`
+	Author   string `json:"author,omitempty"`
 	Key      string `json:"key"`
 	PersonID int64  `json:"person_id"`
 	Network  string `json:"network"`
@@ -78,6 +80,7 @@ type StoryPreview struct {
 
 // StoryPerson is a person's active sources and the newest story still unseen on this device.
 type StoryPerson struct {
+	GroupID  int64        `json:"group_id,omitempty"`
 	Person   *Person      `json:"person"`
 	Networks []string     `json:"networks"`
 	UnseenTS int64        `json:"unseen_ts"`
@@ -343,6 +346,15 @@ func (g *Graph) PersonStoriesInAccounts(ctx context.Context, personID int64, acc
 	}); err != nil {
 		return nil, err
 	}
+	signal, err := g.signalStories(ctx, accounts)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range signal {
+		if row.GroupID == 0 && row.PersonID == personID {
+			out = append(out, row.Story)
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].TS == out[j].TS {
 			return out[i].Key < out[j].Key
@@ -385,6 +397,15 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 			return nil, err
 		}
 	}
+	signal, err := g.signalStories(ctx, accounts)
+	if err != nil {
+		return nil, err
+	}
+	for _, story := range signal {
+		if story.GroupID == 0 {
+			storiesByPerson[story.PersonID] = append(storiesByPerson[story.PersonID], story.Story)
+		}
+	}
 	slack, err := g.slackStatuses(ctx, accounts, 0)
 	if err != nil {
 		return nil, err
@@ -396,7 +417,7 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 	if err != nil {
 		return nil, err
 	}
-	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack", "discord", "instagram"})
+	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack", "discord", "instagram", "signal"})
 	if err != nil {
 		return nil, err
 	}
@@ -451,8 +472,12 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		}
 		out = append(out, StoryPerson{Person: p, Networks: []string{"discord"}, Preview: preview})
 	}
+	out = append(out, signalGroupStoryRings(signal, seen.keys)...)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Preview.TS == out[j].Preview.TS {
+			if out[i].GroupID != out[j].GroupID {
+				return out[i].GroupID < out[j].GroupID
+			}
 			return out[i].Person.ID < out[j].Person.ID
 		}
 		return out[i].Preview.TS > out[j].Preview.TS
@@ -818,7 +843,10 @@ func (g *Graph) telegramStories(ctx context.Context, anchors []string, accounts 
 
 // SeenTarget is what the API needs to send one seen receipt.
 type SeenTarget struct {
-	Network string
+	SignalAuthor    string
+	SignalTimestamp int64
+	SignalGroupID   int64
+	Network         string
 	// ItemNativeID is a WhatsApp status's item.
 	ItemNativeID string
 	// AccountID, UserID, AccessHash and StoryID address a Telegram story.
@@ -838,6 +866,9 @@ func (g *Graph) SeenTargetOf(ctx context.Context, key string) (*SeenTarget, erro
 func (g *Graph) SeenTargetInAccounts(ctx context.Context, key string, accounts map[string]bool) (*SeenTarget, error) {
 	if g.State() != StateOn {
 		return nil, errUnknown("story", "")
+	}
+	if strings.HasPrefix(key, "sg:") {
+		return g.signalSeenTarget(ctx, key, accounts)
 	}
 	if native, ok := strings.CutPrefix(key, "wa:"); ok {
 		if !g.SourceOn(ctx, SourceStatus) {

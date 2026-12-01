@@ -351,7 +351,7 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 		return map[string]networks.WhatsAppStoryReceipt{"outcome": outcome}
 	}
 	c.mu.Lock()
-	allowed := c.storyReceiptAllowedLocked(automatic)
+	allowed := c.storyReceiptAllowedLocked(automatic || strings.HasPrefix(key, "sg:"))
 	c.mu.Unlock()
 	if !allowed {
 		return reply(networks.WhatsAppReceiptWithheld), nil
@@ -368,7 +368,7 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 	}
 	t, err := c.graph.SeenTargetInAccounts(c.ctx, key, accounts)
 	if err != nil {
-		if strings.HasPrefix(key, "wa:") {
+		if strings.HasPrefix(key, "wa:") || strings.HasPrefix(key, "sg:") {
 			return reply(networks.WhatsAppReceiptUnavailable), nil
 		}
 		return nil, err
@@ -392,7 +392,7 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if !c.storyReceiptAllowedLocked(automatic) {
+		if !c.storyReceiptAllowedLocked(automatic || t.Network == "signal") {
 			blocked = networks.WhatsAppReceiptWithheld
 			return false
 		}
@@ -410,6 +410,12 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 		}
 	}()
 	switch t.Network {
+	case "signal":
+		outcome := c.markSignalStorySeen(t, permit)
+		if blocked != "" {
+			outcome = blocked
+		}
+		return reply(outcome), nil
 	case "whatsapp":
 		outcome := c.markWhatsAppStatusSeen(t, permit)
 		if blocked != "" {

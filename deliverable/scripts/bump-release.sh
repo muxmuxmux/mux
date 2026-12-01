@@ -17,7 +17,7 @@ TWITTER=${TWITTER_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-twitter  *[^ ]*  *\([0-
 LINE=${LINE_COMMIT:-$(sed -n 's#^github.com/muxmuxmux/line  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 GOOGLECHAT=${GOOGLECHAT_COMMIT:-$(sed -n 's#^github.com/Deniel9204/mautrix-googlechat  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 cd "$ROOT/core"
-for r in whatsapp meta gmessages linkedin signal; do
+for r in whatsapp meta gmessages linkedin; do
   go mod edit -require "go.mau.fi/mautrix-$r@$TAG"
 done
 # Replace directives in dependencies do not propagate; copy mautrix-meta's.
@@ -73,9 +73,11 @@ info() {
   echo "# release_set: $TAG"
   echo "# format: <module> <version> <git commit> <repository>"
   echo
-  for r in whatsapp meta gmessages linkedin signal; do info "go.mau.fi/mautrix-$r"; done
+  for r in whatsapp meta gmessages linkedin; do info "go.mau.fi/mautrix-$r"; done
   echo "$telegram_note"
   info go.mau.fi/mautrix-telegram
+  echo "# Signal story callback fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005)."
+  echo "go.mau.fi/mautrix-signal $(info go.mau.fi/mautrix-signal | cut -d' ' -f2-)"
   echo
   echo "# Shared libraries resolved by that release set:"
   for m in maunium.net/go/mautrix go.mau.fi/whatsmeow go.mau.fi/util github.com/mattn/go-sqlite3; do info "$m"; done

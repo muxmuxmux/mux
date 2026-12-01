@@ -99,6 +99,8 @@ data class GraphStory(
     val canMarkSeen: Boolean = false,
     val viewed: Boolean = false,
     val receiptRequested: Boolean = false,
+    val groupId: Long = 0,
+    val author: String = "",
 )
 
 @Serializable
@@ -126,7 +128,10 @@ data class GraphStoryPreview(
 data class GraphStoryPerson(
     val person: GraphPerson = GraphPerson(), val networks: List<String> = emptyList(), val unseenTs: Long = 0,
     val preview: GraphStoryPreview = GraphStoryPreview(),
-)
+    val groupId: Long = 0,
+) {
+    val stripId: Long get() = if (groupId > 0) -groupId else person.id
+}
 
 @Serializable
 data class GraphStoryPeople(val people: List<GraphStoryPerson> = emptyList())
@@ -134,9 +139,10 @@ data class GraphStoryPeople(val people: List<GraphStoryPerson> = emptyList())
 suspend fun Api.graphStoryPeople(profileId: String?): GraphStoryPeople = client.request("graph.story_rings", buildJsonObject {
     if (profileId != null) put("profile_id", profileId)
 })
-suspend fun Api.graphStoryViewed(personId: Long, key: String, profileId: String?) {
+suspend fun Api.graphStoryViewed(personId: Long, key: String, profileId: String?, groupId: Long = 0) {
     client.call("graph.story.viewed", buildJsonObject {
         put("person_id", personId); put("key", key)
+        if (groupId > 0) put("group_id", groupId)
         if (profileId != null) put("profile_id", profileId)
     })
 }
@@ -157,12 +163,13 @@ internal fun storyStripPeople(
     }
 }
 
-internal fun unpinnedStoryPeople(people: List<GraphStoryPerson>, pinnedPersonIds: Set<Long>): List<GraphStoryPerson> =
-    people.filter { it.person.id !in pinnedPersonIds }
+internal fun unpinnedStoryPeople(people: List<GraphStoryPerson>, pinnedStoryScopes: Set<Long>): List<GraphStoryPerson> =
+    people.filter { it.stripId !in pinnedStoryScopes }
 
-suspend fun Api.graphStories(personId: Long, profileId: String?): List<GraphStory> =
+suspend fun Api.graphStories(personId: Long, profileId: String?, groupId: Long = 0): List<GraphStory> =
     client.request("graph.stories", buildJsonObject {
         put("person_id", personId)
+        if (groupId > 0) put("group_id", groupId)
         if (profileId != null) put("profile_id", profileId)
     })
 suspend fun Api.graphStorySeen(key: String, profileId: String?, automatic: Boolean = false, activeProfile: String? = null) =
@@ -215,11 +222,11 @@ suspend fun Api.graphAllConnections(personId: Long, limit: Int, profileId: Strin
 fun rememberPersonStories(api: Api, personId: Long): List<GraphStory> = rememberPersonStoryFeed(api, personId).orEmpty()
 
 @Composable
-private fun rememberPersonStoryFeed(api: Api, personId: Long): List<GraphStory>? {
+private fun rememberPersonStoryFeed(api: Api, personId: Long, groupId: Long = 0): List<GraphStory>? {
     val on = LocalGraph.current?.state == "on"
     val profileId = LocalProfiles.current?.scopeId
-    var stories by remember(api, personId, on, profileId) { mutableStateOf<List<GraphStory>?>(null) }
-    LaunchedEffect(api, personId, on, profileId) {
+    var stories by remember(api, personId, groupId, on, profileId) { mutableStateOf<List<GraphStory>?>(null) }
+    LaunchedEffect(api, personId, groupId, on, profileId) {
         if (!on) { stories = emptyList(); return@LaunchedEffect }
         val refreshes = Channel<Unit>(Channel.CONFLATED).apply { trySend(Unit) }
         launch {
@@ -231,7 +238,7 @@ private fun rememberPersonStoryFeed(api: Api, personId: Long): List<GraphStory>?
             }
         }
         for (ignored in refreshes) {
-            try { stories = api.graphStories(personId, profileId) } catch (e: Exception) {
+            try { stories = api.graphStories(personId, profileId, groupId) } catch (e: Exception) {
                 e.rethrowCancellation()
                 if (stories == null) stories = emptyList()
             }
@@ -306,12 +313,12 @@ private fun StoryThumb(api: Api, s: GraphStory) {
 /** Open stories from a chat ring or a pin-strip tile, without opening a chat. */
 @Composable
 fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String? = null,
-    onOpenProfile: (Long) -> Unit, onDismiss: () -> Unit,
+    groupId: Long = 0, onOpenProfile: (Long) -> Unit, onDismiss: () -> Unit,
 ) {
-    val stories = rememberPersonStoryFeed(api, personId)
+    val stories = rememberPersonStoryFeed(api, personId, groupId)
     val available = stories.orEmpty()
     val profileId = LocalProfiles.current?.scopeId
-    var startKey by remember(personId, initialKey, profileId) { mutableStateOf<String?>(null) }
+    var startKey by remember(personId, groupId, initialKey, profileId) { mutableStateOf<String?>(null) }
     LaunchedEffect(available) {
         if (startKey == null && available.isNotEmpty()) {
             startKey = if (initialKey == null) available[firstNewStory(available)].key
@@ -432,7 +439,7 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                 story.stub || !presented.add(story.key)) return
             val automatic = !IncognitoState.privacy.storiesPrivate && (profiles == null || profiles.loaded)
             if (!story.viewed) scope.launch {
-                try { api.graphStoryViewed(story.personId, story.key, profileId) } catch (e: Exception) { e.rethrowCancellation() }
+                try { api.graphStoryViewed(story.personId, story.key, profileId, story.groupId) } catch (e: Exception) { e.rethrowCancellation() }
             }
             if (automatic) requestReceipt(story, automatic = true)
         }
@@ -462,18 +469,18 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                     NetworkIcon(s.network, 16)
-                    val openAuthor: (() -> Unit)? = if (personId > 0 && s.personId == personId && profiles?.loaded != false && !pager.isScrollInProgress) {
+                    val openAuthor: (() -> Unit)? = if (s.personId > 0 && (s.groupId > 0 || s.personId == personId) && profiles?.loaded != false && !pager.isScrollInProgress) {
                         {
                             val current = currentStories.getOrNull(pager.settledPage)
                             val sameProfile = openedProfile == ((profiles?.active ?: GlobalProfileId) to profiles?.scopeId)
                             if (sameProfile && profiles?.loaded != false && !pager.isScrollInProgress &&
-                                current != null && current.key == s.key && current.personId == personId) {
+                                current != null && current.key == s.key && current.personId == s.personId) {
                                 onDismiss()
-                                onOpenProfile?.invoke(personId)
+                                onOpenProfile?.invoke(s.personId)
                             }
                         }
                     } else null
-                    StoryAuthorHeading(name, friendlyTime(s.ts), Modifier.weight(1f), openAuthor)
+                    StoryAuthorHeading(s.author.takeIf { s.groupId > 0 } ?: name, friendlyTime(s.ts), Modifier.weight(1f), openAuthor)
                     CloseIconButton(onDismiss, tint = Color.White)
                 }
             }
