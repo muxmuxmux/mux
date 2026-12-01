@@ -369,6 +369,10 @@ sections are hidden.
   navigation controls moves through that person's stories. Tap the author's name to close the
   viewer and open their contact profile. If the viewer opened from that profile, it returns to
   the same profile. Back then follows the normal app navigation.
+- The unfiltered hub appends current Steam game activity after pinned chats and recent stories.
+  A tile names the friend and shows **Playing <game>** or **In game** while Steam supplies an app
+  ID without a title. Tap the tile to open the contact profile. It disappears when the friend
+  stops playing or the connected account can no longer see the activity.
 - The viewer plays cached photos and videos or shows text and captions. It distinguishes loading
   from unavailable media and keeps the original caption visible when playback fails. Returning
   to the foreground restores the current video's playback surface. A video counts as shown after

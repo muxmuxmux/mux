@@ -10,7 +10,9 @@ A confirmed friend’s profile can open the official Steam Community profile. Be
 and statuses strip it shows the Steam availability reported to the connected account, including
 **Playing <game>** while the friend is in a game. A readable rich presence status appears when
 Steam supplies one. An offline friend can show when they were last online, if Steam supplies
-that time. This follows the active profile and its enabled Steam Friends accounts.
+that time. The unfiltered hub also shows friends who are playing in the stories and status strip,
+after pinned chats and recent stories. Tap a game activity tile to open the contact profile.
+Both surfaces follow the active profile and its enabled Steam Friends accounts.
 
 Mux uses persona updates on the existing Steam connection. It uses the supplied game name
 when present. For a Steam app ID without a name, it asks for public app metadata in bounded

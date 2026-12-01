@@ -134,6 +134,8 @@ fun PinStrip(
     onOpenStory: (GraphStoryPerson, String?) -> Unit = { _, _ -> },
     endpoints: List<NearbyEndpoint> = emptyList(),
     onOpenEndpoint: (NearbyEndpoint) -> Unit = {},
+    steamPlaying: List<SteamPlayingContact> = emptyList(),
+    onOpenSteamContact: (Long) -> Unit = {},
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
     val state = rememberLazyListState()
@@ -142,10 +144,11 @@ fun PinStrip(
     val storyByPerson = remember(stories) { stories.associateBy { it.person.id } }
     val storyTiles = remember(pins, stories) { unpinnedStoryPeople(stories, pins.mapNotNull { it.personId }.toSet()) }
     val endpointTiles = remember(pins, endpoints) { nearbyEndpointTiles(endpoints, pins) }
-    val showStoryLine = storyTiles.any { it.preview.key.isNotBlank() } ||
+    val showStoryLine = steamPlaying.isNotEmpty() || storyTiles.any { it.preview.key.isNotBlank() } ||
         pins.any { pin -> pin.personId?.let { storyByPerson[it]?.preview?.key?.isNotBlank() } == true }
-    val positions = remember(pins, storyTiles, endpointTiles) {
-        pinStripPositions(pins.map { it.id }, storyTiles.map { it.person.id }, endpointTiles.map { it.key })
+    val positions = remember(pins, storyTiles, endpointTiles, steamPlaying) {
+        pinStripPositions(pins.map { it.id }, storyTiles.map { it.person.id },
+            steamPlaying.map { it.key } + endpointTiles.map { it.key })
     }
     val unread = remember(pins) { pins.filter { it.unreadCount > 0 }.map { it.id }.toSet() }
     val badgeWidths = remember { mutableStateMapOf<String, Int>() }
@@ -172,6 +175,9 @@ fun PinStrip(
                     { key -> story?.let { onOpenStory(it, key) } }, { badgeWidths[t.id] = it }, menu)
             }
             items(storyTiles, key = { storyPinKey(it.person.id) }) { story -> StoryPin(api, story, showStoryLine) { onOpenStory(story, null) } }
+            items(steamPlaying, key = { it.key }) { friend ->
+                SteamPlayingPin(api, friend) { onOpenSteamContact(friend.personId) }
+            }
             items(endpointTiles, key = { it.key }) { endpoint ->
                 NearbyEndpointPin(endpoint, api, showStoryLine) { onOpenEndpoint(endpoint) }
             }
@@ -180,6 +186,27 @@ fun PinStrip(
             .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))))
         if (edges.start) PinUnreadHint(towardStart = true, Modifier.align(Alignment.CenterStart))
         if (edges.end) PinUnreadHint(towardStart = false, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+@Composable
+private fun SteamPlayingPin(api: Api, friend: SteamPlayingContact, onOpen: () -> Unit) {
+    val name = friend.name.ifBlank { "Unknown" }
+    Column(Modifier.width(128.dp).clip(MaterialTheme.shapes.medium)
+        .clickable(onClickLabel = "Open $name’s profile", onClick = onOpen)
+        .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            Avatar(name, "steam", friend.avatar, api, size = PinAvatar)
+            Box(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surface).padding(2.dp)) {
+                NetworkIcon("steam", 13)
+            }
+        }
+        Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+        Text(friend.label, style = MaterialTheme.typography.labelSmall, maxLines = 2, textAlign = TextAlign.Center,
+            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp))
     }
 }
 

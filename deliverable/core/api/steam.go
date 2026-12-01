@@ -101,6 +101,9 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if method == "steam.playing" {
+		return c.steamPlaying(p.ProfileID)
+	}
 	if !strings.HasPrefix(p.ID, steamNetwork+"/") || !steamID(strings.TrimPrefix(p.ID, steamNetwork+"/")) {
 		return nil, errors.New("Invalid Steam account")
 	}

@@ -22,6 +22,15 @@ class PinStripTest {
     }
 
     @Test
+    fun steamActivityFollowsPinsAndStories() {
+        val friend = SteamPlayingContact(11, "Alice", "", "Fixture Game")
+        assertEquals("Playing Fixture Game", friend.label)
+        assertEquals("In game", friend.copy(game = "").label)
+        assertEquals(listOf("person:11", "story:12", friend.key, "nearby:peer"),
+            pinStripPositions(listOf("person:11"), listOf(12), listOf(friend.key, "nearby:peer")).keys.toList())
+    }
+
+    @Test
     fun nearbyDestinationsFollowStoriesAndDeduplicateOnlyTheExactPinnedChat() {
         val mesh = NearbyEndpoint("bitchat", "mesh-owner", "peer-a", "Alice", conversationId = 7)
         val different = NearbyEndpoint("bitchat", "mesh-owner", "peer-b", "Alice", conversationId = 8)
