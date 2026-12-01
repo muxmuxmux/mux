@@ -493,7 +493,8 @@ type Conversation struct {
 	// and does not notify as a message.
 	Request bool `json:"request,omitempty"`
 	// PreviewCall describes the preview item when it is a call (views.md "Hub list").
-	PreviewCall *CallPreview `json:"preview_call,omitempty"`
+	PreviewCall  *CallPreview  `json:"preview_call,omitempty"`
+	PreviewEvent *EventPreview `json:"preview_event,omitempty"`
 	// AvatarMembers is the scoped participant picture for a channel header or notification.
 	AvatarMembers         []AvatarMember `json:"avatar_members,omitempty"`
 	messengerTitleMissing bool
@@ -677,10 +678,18 @@ const conversationSelect = `
 			'type', COALESCE(json_extract(p.payload, '$."com.beeper.action_message".call_type'), ''),
 			'duration', COALESCE(json_extract(p.payload, '$."most.call_duration"'), 0))
 			WHEN p.kind = 'call' THEN '{}' ELSE '' END,
-		c.title
+		c.title,
+		CASE WHEN p.kind = 'event' THEN p.id END,
+		CASE WHEN p.kind = 'event' THEN p.ts END,
+		CASE WHEN p.kind = 'event' AND json_valid(p.payload)
+			THEN COALESCE(json_extract(p.payload, '$.all_day'), 0) ELSE 0 END
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
-	LEFT JOIN most_item p ON p.id = CASE WHEN c.native_id LIKE 'tracking/trip/%' THEN (
+	LEFT JOIN most_item p ON p.id = CASE WHEN c.kind = 'event' THEN (
+		SELECT it.id FROM most_item it WHERE it.conversation_id = c.id AND it.kind = 'event'
+			AND it.relation_type = '' AND ` + eventSurface + ` = c.last_activity_ts
+		ORDER BY it.ts DESC, it.id DESC LIMIT 1)
+		WHEN c.native_id LIKE 'tracking/trip/%' THEN (
 		SELECT id FROM most_item WHERE conversation_id IN (SELECT tt.conversation_id FROM most_tracking_trip tt WHERE tt.trip_conversation_id = c.id)
 			AND relation_type = '' ORDER BY ts DESC, id DESC LIMIT 1) ELSE (
 		SELECT activity.id FROM most_item activity WHERE activity.conversation_id = c.id
@@ -692,9 +701,14 @@ func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error
 	var c Conversation
 	var personID, groupID sql.NullInt64
 	var space, call, sourceTitle string
+	var eventID, eventStart sql.NullInt64
+	var eventAllDay bool
 	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
 		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender,
-		&space, &c.Request, &call, &sourceTitle)
+		&space, &c.Request, &call, &sourceTitle, &eventID, &eventStart, &eventAllDay)
+	if eventID.Valid {
+		c.PreviewEvent = &EventPreview{ItemID: eventID.Int64, Start: eventStart.Int64, AllDay: eventAllDay}
+	}
 	c.markMessengerTitle(sourceTitle)
 	c.Space, c.SpaceName, _ = strings.Cut(space, "\x1f")
 	if call != "" {

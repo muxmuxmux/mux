@@ -66,6 +66,12 @@ internal fun calendarOccasion(title: String): EventOccasion? {
 
 internal expect fun calendarArtwork(occasion: EventOccasion): ImageBitmap?
 
+internal fun calendarInboxTimeLabel(event: EventPreview, zone: String, now: Long): String {
+    val day = calendarDay(event.start, zone)
+    val time = if (event.allDay) "All day" else calendarTimeLabel(event.start, zone)
+    return if (day == calendarDay(now, zone)) time else "${calendarDayHeading(day)} · $time"
+}
+
 internal fun calendarOccurrenceLabels(
     event: CalendarOccurrence, zone: String, now: Long, compact: Boolean = false,
 ): Pair<String, String> {
