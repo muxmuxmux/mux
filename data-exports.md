@@ -161,18 +161,18 @@ export after it verifies each selection. Its export schedule and download flow a
 [Google Photos](google-photos.md#setup).
 
 On Android, LinkedIn, Facebook and Instagram use the same in-WebView importer. The
-provider page stays visible above prominent persistent bottom guidance. If no usable session
+provider page stays visible above compact bottom guidance. If no usable session
 is present, the guidance explicitly asks the user to log in on the provider page. After login,
 Mux verifies the exact linked account, using the existing provider identity verification; a
 name, display label or Instagram EIMU is insufficient. Once verified, the same authenticated
 WebView automatically opens the provider’s official export settings or activity and scans
 existing exports without creating one.
 
-The bottom guidance contains dated per-export rows. It distinguishes **No exports** from
+On the verified export list, the guide contains dated per-export rows. It distinguishes **No exports** from
 **Processing**, **Ready**, **Unavailable**, and an unrecognized or ambiguous provider page.
-Only provider-observed dates are presented as provider dates. Every verified current export
-shows its provider availability independently from its local **Not yet imported**, **Partial**
-with file progress, or **Imported** status. Ready exports offer **Import**, **Continue** for a
+Only provider-observed dates are presented as provider dates. Each row shows provider availability
+and adds **Partial** with file progress or **Imported** when an exact receipt is known.
+Ready exports offer **Import**, **Continue** for a
 matching partial import where it can safely resume, or **Re-import** when already imported.
 Each action revalidates the exact linked account, current export and semantic control before
 using the existing bounded import machinery. A deliberate **Re-import** authorizes one attempt
@@ -184,34 +184,35 @@ scan may retain an already-proven row/receipt binding only while the account, do
 and complete observed document signature remain unchanged. Navigation, a new request, changed
 account/session, processing or changed document evidence invalidates that binding; a date alone
 cannot restore it. If a completed export’s provider file dialog still covers the export list,
-the pane preserves its Imported receipt and explains that the dialog must be closed on the
-provider page before scanning and choosing Re-import or Request new export. It does not treat
-an unscoped file Download control as authorization for a different root export action.
+the guide asks the user to close the file dialog on the provider page. Mux automatically
+checks the list after the dialog closes and restores the exact bound receipt when verified.
+An unscoped file Download control cannot authorize another export.
 
-The same bottom pane keeps **Request new export** discoverable when the keyboard is closed,
-including in a short window or a long/collapsed export list. Only deliberately selecting it and
-confirming the request starts the provider’s request workflow. It remains available after a
-failed LinkedIn download, including when a ready export and a separate replacement-request
-control coexist. Login, routing, checking, scanning, continuing, retrying and parser recovery
+The guide includes one **Request new export** list item when the provider exposes a
+verified request control. Only deliberately selecting it and
+confirming the request starts the provider’s request workflow. After a failed LinkedIn
+download, **Back to exports** restores access to a separate replacement request if the provider
+still offers it. Login, routing, checking, scanning, continuing, retrying and parser recovery
 never submit a new export. A provider that does not expose a verified request control stays
 open for manual review; Mux does not guess or silently reuse import or re-import authorization
-to request. A disabled action has an adjacent concrete reason and the next in-Mux action:
-log in on the provider page, use the linked account, complete its password/security prompt,
-wait for the active operation, check an unavailable export, or open/scan the official export
-page when a request control or supported page cannot be verified. Processing and unavailable
-exports remain visible and never acquire an import action merely because a receipt exists.
+to request. During account verification, sign-in, a password or security prompt, or an active
+download, a single instruction or progress line takes the place of the list. Ready rows show
+an action only when it can run. Processing and unavailable exports remain visible without an
+import action. A terminal import failure shows one explanation and one **Back to exports**
+action. It leaves verified receipts and imported data intact, discards the stale browser pickup,
+and opens the official list again in Mux using the existing provider sign-in.
 
 Provider adapters recognize anchored semantic controls and corroborated structured state,
 including known alternate layouts, SPA changes and password returns. They preserve exact
 account/export binding and reject ambiguous, changed, unsupported-version and unrecognized
-states. Saved import history contains actual completed or partial import receipts; an earlier
-provider-only ready observation is not displayed as a second local import. A parser failure never becomes an empty export list. Existing history and completed
-receipts stay visible while provider parsing or availability needs attention. The bottom list
-can expand and scroll without covering all of the provider page. While the Android IME is
+states. **Options → Import history** shows saved receipts separately from current provider
+rows. An earlier provider-only ready observation is not displayed as a local import.
+A parser failure never becomes an empty export list. The compact bottom list scrolls within
+its own height. While the Android IME is
 visibly expanded, the entire bottom export pane, including its guidance, list and actions,
 is hidden so the authenticated WebView uses the available space. Actual IME visibility, not
-field focus alone, controls this. On IME dismissal the same pane returns immediately with
-its prior expansion, scroll/list selection, progress and blocker state. Hiding/restoring the
+field focus alone, controls this. On IME dismissal the same guide returns immediately with
+its prior scroll/list selection, progress and blocker state. Hiding/restoring the
 pane never recreates or reloads the authenticated WebView. **Options** retains the setup
 guide and optional regular-browser handoff; normal actions and recovery stay in Mux.
 
@@ -236,8 +237,8 @@ A selected category has to match the saved scope. If Meta opens a broader scope 
 a narrower recurring setup needs review. A ready archive stays visible while Facebook asks for
 password confirmation. **Continue in Facebook** reopens that export in the provider browser,
 where the user can finish the check. The completed import is recorded after verification.
-The provider page scrolls above a high-contrast bottom bar for Mux guidance and actions.
-The guidance retains a stable prominent minimum height for loading, waiting and errors; the export list can expand within its scrollable height. When
+The provider page scrolls above a compact bottom guide. The guide shows the export list
+or the current instruction, progress or failure. When
 the keyboard visibly opens, the entire bottom bar and export pane hide; the provider page can
 scroll in the available space. The pane returns with its prior state when the IME closes.
 The provider’s own **Download** starts an import on a verified
@@ -250,8 +251,8 @@ existing ready card and keeps watching for it. Mux verifies
 the authenticated account and the selected archive before reading the ZIP. A provider password
 prompt stays visible for the user. When the same verified account and archive return, the bottom
 bar clears the password guidance and waits for the download. The bar shows progress until the
-provider page appears. If loading fails or the page stays blank, it offers **Open in browser** and
-**Try again**. The user can also open the provider page in their
+provider page appears. If loading fails or the page stays blank, the guide offers **Back to exports**.
+The user can also open the provider page in their
 regular browser at any point, including on platforms without the in-app setup.
 
 A Meta ready archive can open a **Download your files** page containing numbered files.

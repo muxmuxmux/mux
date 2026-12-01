@@ -63,7 +63,8 @@ internal class AccountExportRun(
         "LinkedIn didn’t hand off the file. Tap Download archive on the LinkedIn page."
     else
         "${guide.provider} didn’t hand off the file. Tap Download on the ready archive."
-    private var requestAuthorized = false
+    private var requestAuthorized by mutableStateOf(false)
+    val requestInProgress: Boolean get() = requestAuthorized
     private var requestReceiptConfirmed = false
     private var requestStartArchiveKey: String? = null
     private var recoveryMessage: String? = null
@@ -78,16 +79,6 @@ internal class AccountExportRun(
         private set
 
     fun observe() = schedule(0)
-
-    fun refreshListing() {
-        if (phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) || uncertainHandoff) return
-        recoveryMessage = null
-        lastImportIssue = null
-        requestAuthorized = false
-        phase = ExportRunPhase.Review
-        status = "Scanning existing exports…"
-        observe()
-    }
 
     fun start(includeAllInformation: Boolean = false) = requestNewExport(includeAllInformation)
 

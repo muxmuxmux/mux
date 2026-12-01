@@ -199,7 +199,7 @@ internal fun providerExportRowPresentation(
     return ProviderExportRowPresentation(availability, local, localLabel, progress, action, blocker)
 }
 
-/** Always render this action outside a collapsible/scrollable row list; confirmation stays with the owner. */
+/** Offer this list item only when available; confirmation stays with the owner. */
 internal fun providerRequestPresentation(
     context: ProviderActionContext,
     hasRequestControl: Boolean,
@@ -213,6 +213,69 @@ internal fun providerRequestPresentation(
 
 internal enum class ProviderDialogVisibility { Visible, Absent, Unavailable }
 internal enum class ProviderCompletedDialogDecision { Hold, Closed, Changed }
+
+internal enum class ProviderGuideAction(val label: String) {
+    BackToExports("Back to exports"),
+    RetryHistory("Retry"),
+    ContinueFile("Continue"),
+    StopRequest("Stop"),
+    SaveRequest("Save confirmed request"),
+}
+
+internal sealed interface ProviderImportGuide {
+    data object Exports : ProviderImportGuide
+    data class Instruction(val text: String, val action: ProviderGuideAction? = null) : ProviderImportGuide
+}
+
+/** Render exactly one guide state. Provider buttons remain in the WebView. */
+internal fun providerImportGuide(
+    context: ProviderActionContext,
+    phase: ExportRunPhase,
+    status: String,
+    accountInstruction: String,
+    pageMessage: String? = null,
+    pageFailed: Boolean = false,
+    resumedConfirmation: String? = null,
+    issue: String? = null,
+    exportListObserved: Boolean = false,
+    mayRecheckFile: Boolean = false,
+    requestInProgress: Boolean = false,
+    activeProgress: String? = null,
+): ProviderImportGuide {
+    fun instruction(text: String, action: ProviderGuideAction? = null) = ProviderImportGuide.Instruction(text, action)
+    if (pageMessage != null) return instruction(pageMessage,
+        ProviderGuideAction.BackToExports.takeIf { pageFailed && !context.busy })
+    resumedConfirmation?.let { return instruction(it) }
+    when (context.prompt) {
+        ProviderActionPrompt.Password -> return instruction(activeProgress ?: "Enter your password on the provider page.")
+        ProviderActionPrompt.Security -> return instruction(activeProgress ?: "Complete the security check on the provider page.")
+        ProviderActionPrompt.None -> Unit
+    }
+    if (context.account != ProviderActionAccount.Verified) return instruction(accountInstruction)
+    when (phase) {
+        ExportRunPhase.Running -> return instruction(status, ProviderGuideAction.StopRequest)
+        ExportRunPhase.AcceptRequest -> return instruction(status, ProviderGuideAction.SaveRequest)
+        else -> Unit
+    }
+    if (context.busy) return instruction(status)
+    if (requestInProgress) return instruction(status)
+    if (context.requiresFreshBrowser) return instruction(
+        "The export changed while it was open.", ProviderGuideAction.BackToExports)
+    if (issue == "link_timeout" || issue == "link_origin" && context.manualFileGuidance != null) {
+        val message = if (issue == "link_origin") status else context.manualFileGuidance ?: status
+        return instruction(message, ProviderGuideAction.ContinueFile.takeIf { mayRecheckFile })
+    }
+    if (issue != null) return instruction(status, ProviderGuideAction.BackToExports)
+    if (context.completedFilesDialogOpen) return instruction("Imported. Close Download your files on the provider page.")
+    context.manualFileGuidance?.let { return instruction(it) }
+    if (context.pinnedExportKey != null) return instruction(status, ProviderGuideAction.ContinueFile.takeIf { mayRecheckFile })
+    if (context.localHistoryIssue != null) return instruction("Import history couldn’t be checked.", ProviderGuideAction.RetryHistory)
+    if (!exportListObserved) return instruction("Checking existing exports…")
+    if (context.listingState in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) {
+        return instruction("The export list couldn’t be verified.", ProviderGuideAction.BackToExports)
+    }
+    return ProviderImportGuide.Exports
+}
 
 /**
  * A failed multipart parse does not prove a provider dialog closed. Only a positive absence

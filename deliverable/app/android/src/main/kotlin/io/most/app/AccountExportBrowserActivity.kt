@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -126,6 +125,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var foregroundProgress by mutableStateOf<String?>(null)
     private var resumedArchive: MetaReadyPickup.Pending? = null
     private var resumeStatus by mutableStateOf("Continue on the provider page to confirm this download.")
+    private var resumedIssue by mutableStateOf<String?>(null)
     private val visibleDownloads = Channel<ArchiveDownloadSignal>(1)
     private var downloadSelected = false
     private var installDownloadObserver: () -> String = { "true" }
@@ -150,6 +150,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var selectedExportDocumentSignature: String? = null
     private var completedReceiptKeys by mutableStateOf<Set<String>>(emptySet())
     private var activeReimport by mutableStateOf<ProviderReimportAttempt?>(null)
+    private var rowGuideIssue by mutableStateOf<String?>(null)
     private var rowActionPending by mutableStateOf(false)
     private var historyLoading by mutableStateOf(false)
     private var historyIssue by mutableStateOf<String?>(null)
@@ -382,6 +383,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
             authorizeDownload = {
                 downloadSelected = true
                 notice = null
+                resumedIssue = null
+                rowGuideIssue = null
             },
             saveReady = { page, manual ->
                 check(accountId.isNotBlank())
@@ -515,6 +518,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             else -> setProviderExportPhase(accountId, "error", detail = outcome.reason)
                         }
                         notice = outcome.guidance ?: providerImportProblem(outcome.reason)
+                        resumedIssue = outcome.reason
                         pendingConfirmation = null
                         pickup.download.tryReceive()
                         web.evaluateJavascript(installDownloadObserver()) { run.observe() }
@@ -536,7 +540,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
             catch (_: Exception) { null }
             lastHistoryRead = android.os.SystemClock.elapsedRealtime()
             if (rows == null) {
-                historyIssue = "Saved imports couldn’t be read. Scan again to reload them."
+                historyIssue = "Import history couldn’t be checked."
                 return
             }
             historyIssue = null
@@ -554,33 +558,18 @@ class AccountExportBrowserActivity : ComponentActivity() {
             lifecycleScope.launch { try { readHistory() } finally { historyLoading = false } }
         }
         refreshHistory()
-        fun scanAgain() {
-            if (rowActionPending || pendingExplicitRequest || run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) {
-                notice = "Wait for the current operation before scanning another export list."
-                return
-            }
-            if (run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) {
-                refreshHistory()
-                notice = MetaReadyPickup.fileGuidance(web) ?: "Continue the active export before scanning another list."
-                return
-            }
-            if (completedFilesDialogOpen) {
-                notice = "Close Download your files on the provider page, then Scan again. Earlier imports are kept."
-                refreshHistory()
-                return
-            }
-            notice = null
-            activeReimport = null
-            failedFingerprint = null
-            verifyAfter = 0L
-            retainedFilesView = false
-            run.refreshListing()
-            if (pageLoad != PageLoad.Ready || !policy.acceptsSetup(web.url.orEmpty()) ||
-                exportList?.state in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) {
-                clearReceiptBindings()
-                if (run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) openGuide()
-            }
-            refreshHistory()
+        fun backToExports() {
+            if (isFinishing || pendingConfirmation != null || rowActionPending || pendingExplicitRequest ||
+                run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) return
+            // DownloadListener cannot correlate a late response with its old request.
+            // Retire the bound WebView and reopen Check with the same provider cookie store.
+            fileDestinationNavigation.clear()
+            downloadSelected = false
+            MetaReadyPickup.release(web)
+            run.close()
+            web.stopLoading()
+            open(this, guide, accountId, accountName, AccountExportMode.Check)
+            finish()
         }
         fun ingestEntry(entry: ProviderExportEntry, kind: ProviderActionKind) {
             android.util.Log.i("MuxProviderExport", "${guide.network} row action ${kind.name}")
@@ -600,7 +589,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
             if (kind == ProviderActionKind.Reimport) {
                 if (!imported || receipt == null || MetaReadyPickup.hasBoundPickup(web) || run.uncertainHandoff) return
                 val original = currentReimportIdentity(entry, receipt.key, guide) ?: run {
-                    notice = "Scan this export again before choosing Re-import."
+                    notice = "This export couldn’t be verified for re-import."
+                    rowGuideIssue = "page"
                     return
                 }
                 rowActionPending = true
@@ -625,13 +615,18 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     catch (failure: ReadyArchiveFailure) {
                         activeReimport = null
                         notice = providerImportProblem(failure.issue)
+                        rowGuideIssue = failure.issue
                         if (failure.issue == "account") {
                             accountVerified = false
                             failedFingerprint = providerBrowserSessionFingerprint(guide)
                             accountGuidance = "This provider account couldn’t be matched to the linked account. Use the linked account on the provider page."
                         }
                     }
-                    catch (_: Exception) { activeReimport = null; notice = "This export couldn’t be re-verified. Scan again before choosing Re-import." }
+                    catch (_: Exception) {
+                        activeReimport = null
+                        notice = "This export couldn’t be verified for re-import."
+                        rowGuideIssue = "page"
+                    }
                     finally { rowActionPending = false }
                 }
                 return
@@ -644,31 +639,6 @@ class AccountExportBrowserActivity : ComponentActivity() {
             notice = null
             if (MetaReadyPickup.hasBoundPickup(web)) run.continueImport()
             else run.ingestSelection(entry.scopedPage, ProviderExportList.selectScript(guide, accountName, entry))
-        }
-        fun recoverAction(blocker: ProviderActionBlocker) {
-            if (blocker.code == ProviderActionBlockerCode.ImportHistory) { refreshHistory(); return }
-            when (blocker.recovery) {
-                ProviderActionRecovery.ScanOfficialExportPage -> scanAgain()
-                ProviderActionRecovery.ContinueActiveExport -> {
-                    if (MetaReadyPickup.hasBoundPickup(web) || run.uncertainHandoff) run.continueImport()
-                    else web.requestFocus()
-                }
-                ProviderActionRecovery.LoginOnProviderPage -> {
-                    web.requestFocus()
-                    if (!MetaReadyPickup.hasBoundPickup(web)) openGuide()
-                }
-                ProviderActionRecovery.UseLinkedAccount, ProviderActionRecovery.CompleteProviderPrompt -> {
-                    web.requestFocus()
-                    notice = blocker.reason
-                }
-                ProviderActionRecovery.ReopenExportPage -> {
-                    startActivity(Intent(this, AccountExportBrowserActivity::class.java)
-                        .putExtra("guide", guide.name).putExtra("account_id", accountId)
-                        .putExtra("account_name", accountName).putExtra("mode", AccountExportMode.Check.name))
-                    finish()
-                }
-                ProviderActionRecovery.Wait -> Unit
-            }
         }
         lifecycleScope.launch {
             while (isActive) {
@@ -772,7 +742,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     }
                 } catch (error: CancellationException) { throw error }
                 catch (_: Exception) {
-                    notice = "The provider’s export list couldn’t be checked. Scan again without creating an export."
+                    notice = "The provider’s export list couldn’t be verified."
                     exportList = (exportList ?: ProviderExportListing(ProviderExportState.Unknown))
                         .copy(state = ProviderExportState.Unknown, requestAllowed = false, issue = "page")
                 }
@@ -788,10 +758,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
             MostTheme {
                 Surface(Modifier.fillMaxSize()) {
                   BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val paneMaxHeight = (maxHeight * 0.68f).coerceAtMost(480.dp)
+                    val paneMaxHeight = (maxHeight * 0.40f).coerceAtMost(220.dp)
                     val paneScroll = rememberScrollState()
                     var menuOpen by remember { mutableStateOf(false) }
                     var guideOpen by remember { mutableStateOf(false) }
+                    var historyOpen by remember { mutableStateOf(false) }
                     var confirmingOption by remember { mutableStateOf(false) }
                     var includeAllInformation by remember { mutableStateOf(false) }
                     val typing = WindowInsets.isImeVisible || WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -802,11 +773,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             val title = if (mode == AccountExportMode.Request) "${guide.provider} export request" else "${guide.provider} import"
                             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (!typing && pageLoad != PageLoad.Failed) Box {
+                            if (!typing) Box {
                                 TextButton(onClick = { menuOpen = true }) { Text("Options") }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                     DropdownMenuItem(text = { Text("Show setup guide") },
                                         onClick = { menuOpen = false; guideOpen = true })
+                                    DropdownMenuItem(text = { Text("Import history") },
+                                        onClick = { menuOpen = false; historyOpen = true; refreshHistory() })
                                     DropdownMenuItem(text = { Text("Open in browser") },
                                         onClick = { menuOpen = false; openInBrowser(guide) })
                                 }
@@ -830,13 +803,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        val status = when (pageLoad) {
-                            PageLoad.Loading -> "Opening ${guide.provider}…"
-                            PageLoad.Failed -> notice ?: "The provider page couldn’t load."
-                            PageLoad.Ready -> if (!accountVerified) accountGuidance ?: accountInstruction else if (pendingConfirmation != null) resumeStatus
-                                else if (run.phase == ExportRunPhase.Saving && foregroundProgress != null) foregroundProgress!!
-                                else if (run.uncertainHandoff) run.status else foregroundProgress ?: notice ?:
-                                    if (run.phase == ExportRunPhase.SignIn) accountInstruction else run.status
+                        val issue = run.lastImportIssue ?: resumedIssue ?: rowGuideIssue
+                        val status = when {
+                            pendingExplicitRequest -> "Opening the new export request…"
+                            issue != null -> if (run.lastImportIssue != null) run.status else notice ?: providerImportProblem(issue)
+                            else -> foregroundProgress ?: notice ?: run.status
                         }
                         val busy = run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) ||
                             pendingExplicitRequest || rowActionPending || historyLoading || pageLoad == PageLoad.Loading
@@ -848,64 +819,69 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             failedFingerprint == fingerprint -> ProviderActionAccount.WrongAccount
                             else -> ProviderActionAccount.Verifying
                         }
-                        val confirmation = MetaReadyPickup.confirmationKind(web)
-                        val prompt = when (confirmation) {
+                        val prompt = when (MetaReadyPickup.confirmationKind(web)) {
                             "password" -> ProviderActionPrompt.Password
                             null -> ProviderActionPrompt.None
                             else -> ProviderActionPrompt.Security
                         }
-                        val issue = run.lastImportIssue
-                        val operationBlocker = issue?.takeIf { it !in setOf("link_timeout", "link_origin") }?.let {
-                            val recovery = when (it) {
-                                "sign_in", "account" -> ProviderActionRecovery.UseLinkedAccount
-                                "confirmation" -> ProviderActionRecovery.CompleteProviderPrompt
-                                else -> ProviderActionRecovery.ReopenExportPage
-                            }
-                            ProviderActionBlocker(ProviderActionBlockerCode.OperationFailure, providerImportProblem(it), recovery,
-                                if (recovery == ProviderActionRecovery.ReopenExportPage) "Reopen export list" else "Continue on provider page")
-                        }
-                        val manualGuidance = MetaReadyPickup.fileGestureGuidance(web)
-                            ?: run.status.takeIf { issue == "link_timeout" && run.uncertainHandoff }
+                        val mayRecheckFile = MetaReadyPickup.mayRecheckFile(web)
+                        val manualGuidance = if (mayRecheckFile) MetaReadyPickup.fileGuidance(web) else MetaReadyPickup.fileGestureGuidance(web)
+                        val listing = exportList
                         val context = ProviderActionContext(accountState, prompt, busy, pinned,
-                            if (pageLoad == PageLoad.Ready) exportList?.state ?: ProviderExportState.Unknown else ProviderExportState.Unknown,
+                            listing?.state ?: ProviderExportState.Unknown,
                             localHistoryIssue = historyIssue, manualFileGuidance = manualGuidance,
-                            requiresFreshBrowser = MetaReadyPickup.isInvalidated(web) || completedFilesContextChanged, operationBlocker = operationBlocker,
+                            requiresFreshBrowser = MetaReadyPickup.isInvalidated(web) || completedFilesContextChanged,
                             completedFilesDialogOpen = completedFilesDialogOpen)
-                        val shownListing = exportList.takeIf { accountState == ProviderActionAccount.Verified }
-                        // Keep this composition alive: IME visibility changes only its measured/drawn space.
+                        val guidance = providerImportGuide(context, run.phase, status,
+                            accountInstruction = when (accountState) {
+                                ProviderActionAccount.Verifying -> "Checking the linked ${guide.provider} account…"
+                                ProviderActionAccount.WrongAccount -> "Sign in on the provider page with the linked ${guide.provider} account."
+                                else -> accountInstruction
+                            },
+                            pageMessage = when (pageLoad) {
+                                PageLoad.Loading -> "Opening ${guide.provider}…"
+                                PageLoad.Failed -> notice ?: "The provider page couldn’t load."
+                                PageLoad.Ready -> null
+                            },
+                            pageFailed = pageLoad == PageLoad.Failed,
+                            resumedConfirmation = resumeStatus.takeIf { pendingConfirmation != null },
+                            issue = issue, exportListObserved = listing != null, mayRecheckFile = mayRecheckFile,
+                            requestInProgress = run.requestInProgress, activeProgress = foregroundProgress)
+                        // IME visibility changes only the guide's measured space, preserving the same WebView and list scroll.
                         val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
                             .clearAndSetSemantics { invisibleToUser() } else Modifier.heightIn(max = paneMaxHeight)
                         Surface(Modifier.fillMaxWidth().then(paneModifier)
                             .semantics { testTagsAsResourceId = true }.testTag("provider-export-pane"),
                             color = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                            Column {
-                                Column(Modifier.weight(1f, fill = false).verticalScroll(paneScroll)) {
-                                    ProviderBrowserBar(status) {
-                                        TextButton(enabled = !busy, modifier = Modifier.semantics { testTagsAsResourceId = true }
-                                            .testTag("provider-export-refresh"), onClick = ::scanAgain) { Text("Scan again") }
-                                        if (run.phase == ExportRunPhase.AwaitDownload && (MetaReadyPickup.hasBoundPickup(web) || run.uncertainHandoff))
-                                            TextButton(onClick = run::continueImport) { Text("Continue this export") }
-                                        if (run.phase == ExportRunPhase.Running) TextButton(onClick = run::stop) { Text("Stop") }
-                                        if (run.phase == ExportRunPhase.AcceptRequest) Button(onClick = run::acceptRequest) { Text("Save confirmed request") }
-                                        if (pageLoad == PageLoad.Failed) TextButton(onClick = ::openGuide) { Text("Open export page") }
-                                    }
-                                    ProviderExportRows(guide, shownListing, browserReceipts, receiptBindings,
-                                        completedReceiptKeys, context, canResumeCurrent = MetaReadyPickup.hasBoundPickup(web) || run.uncertainHandoff,
-                                        reimportCurrent = MetaReadyPickup.isReimport(web) ||
-                                            (activeReimport?.let { it.valid && it.bound } == true && run.uncertainHandoff), activeProgress = MetaReadyPickup.progress(web),
-                                        onAction = ::ingestEntry, onRecovery = ::recoverAction)
+                            when (guidance) {
+                                ProviderImportGuide.Exports -> if (listing != null) {
+                                    ProviderExportRows(guide, listing, browserReceipts, receiptBindings,
+                                        completedReceiptKeys, context, scroll = paneScroll, onAction = ::ingestEntry, onRequest = {
+                                            if (providerRequestPresentation(context, exportList?.requestAllowed == true).enabled) {
+                                                includeAllInformation = false
+                                                confirmingOption = true
+                                            }
+                                        })
                                 }
-                                ProviderExportRequest(context, shownListing, maxHeight = paneMaxHeight * 0.55f,
-                                    onRequest = {
-                                        if (providerRequestPresentation(context, shownListing?.requestAllowed == true).enabled) {
-                                            includeAllInformation = false
-                                            confirmingOption = true
-                                        }
-                                    }, onRecovery = ::recoverAction)
+                                is ProviderImportGuide.Instruction -> ProviderBrowserBar(guidance) { action ->
+                                    when (action) {
+                                        ProviderGuideAction.BackToExports -> backToExports()
+                                        ProviderGuideAction.RetryHistory -> refreshHistory()
+                                        ProviderGuideAction.ContinueFile -> if (MetaReadyPickup.mayRecheckFile(web)) run.continueImport()
+                                        ProviderGuideAction.StopRequest -> run.stop()
+                                        ProviderGuideAction.SaveRequest -> run.acceptRequest()
+                                    }
+                                }
                             }
                         }
                     }
+                    if (historyOpen) AlertDialog(
+                        onDismissRequest = { historyOpen = false },
+                        title = { Text("Import history") },
+                        text = { ProviderSavedImports(browserReceipts, historyIssue) },
+                        confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("Close") } },
+                    )
                     if (guideOpen) AlertDialog(
                         onDismissRequest = { guideOpen = false },
                         title = { Text("Setup guide") },
@@ -1125,18 +1101,22 @@ class AccountExportBrowserActivity : ComponentActivity() {
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun ProviderBrowserBar(status: String, actions: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val height = 104.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    Surface(Modifier.fillMaxWidth().height(height).semantics { testTagsAsResourceId = true }.testTag("provider-export-guidance"), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(status, Modifier.weight(1f).testTag("provider-export-status"), style = MaterialTheme.typography.bodyMedium,
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Column(horizontalAlignment = Alignment.End, content = { actions() })
+private fun ProviderBrowserBar(
+    guidance: ProviderImportGuide.Instruction,
+    onAction: (ProviderGuideAction) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .semantics { testTagsAsResourceId = true }.testTag("provider-export-guidance")
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(guidance.text, Modifier.weight(1f).testTag("provider-export-status"), style = MaterialTheme.typography.bodyMedium)
+        guidance.action?.let { action ->
+            TextButton(modifier = Modifier.testTag("provider-export-guide-action"), onClick = { onAction(action) }) {
+                Text(action.label)
+            }
         }
     }
 }
