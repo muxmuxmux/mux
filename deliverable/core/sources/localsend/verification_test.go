@@ -6,10 +6,13 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -64,13 +67,16 @@ func TestLocalSendVerificationWire(t *testing.T) {
 	}
 	insecure := bob.self()
 	insecure.Protocol = "http"
-	if _, err = alice.VerificationAlias(ctx, insecure); !errors.Is(err, ErrVerificationUnsupported) {
+	if _, err = alice.VerificationIdentity(ctx, insecure); !errors.Is(err, ErrVerificationUnsupported) {
 		t.Fatalf("insecure alias proof error: %v", err)
 	}
 	wrongDevice := bob.self()
 	wrongDevice.Fingerprint = stock.Fingerprint()
 	if _, err = alice.RequestVerification(ctx, wrongDevice); !errors.Is(err, ErrFingerprint) {
 		t.Fatalf("pinned receiver error: %v", err)
+	}
+	if _, err = alice.VerificationIdentity(ctx, wrongDevice); !errors.Is(err, ErrFingerprint) {
+		t.Fatalf("changed direct comparison certificate: %v", err)
 	}
 
 	post := func(name string, request VerificationRequest, modify func(*signedVerificationRequest), sender *testPeer, want int) {
@@ -109,5 +115,43 @@ func TestLocalSendVerificationWire(t *testing.T) {
 	post("expired", expired, nil, alice, http.StatusBadRequest)
 	if got := received.Load(); got != 1 {
 		t.Fatalf("%d requests reached the receiver", got)
+	}
+}
+
+func TestLocalSendVerificationProbeFailure(t *testing.T) {
+	alice := startPeer(t, 0, "Alice", NewMemoryBus(), nil)
+	id := identity(t, 1)
+	cert, err := id.TLS()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == apiPrefix+"info" {
+			writeJSON(w, Info{Alias: "Stock device", Fingerprint: "advertised metadata"})
+			return
+		}
+		if r.Method == http.MethodPost {
+			t.Error("an unsuccessful capability probe was followed by a request POST")
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	host, portString, err := net.SplitHostPort(server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portString)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := Device{Fingerprint: id.Fingerprint(), IP: host, Port: port, Protocol: "https"}
+	details, err := alice.VerificationIdentity(context.Background(), device)
+	if err != nil || details.Fingerprint != id.Fingerprint() || details.Alias != "Stock device" {
+		t.Fatalf("identity did not come from the certificate: %v", err)
+	}
+	if _, err := alice.RequestVerification(context.Background(), device); !errors.Is(err, ErrVerificationProbe) {
+		t.Fatalf("temporary probe failure was misclassified: %v", err)
 	}
 }

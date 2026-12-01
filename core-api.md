@@ -493,7 +493,9 @@ It also offers the actions the hub, person view and merge screens need:
   `localsend.request_verification` sends on the user's tap. Both take the conversation and active
   profile. A delivered request appears in the LocalSend conversation as a comparison card.
   `localsend.compare_verification` takes that card's item ID to return the alias proved by the
-  exact peer and a short-lived comparison token. `localsend.mark_verified` rechecks the proof,
+  exact peer and a short-lived comparison token. `localsend.compare_device` uses the standard
+  fingerprint-pinned HTTPS info route for direct comparison without a verification message.
+  Both calls return the two certificate fingerprints. `localsend.mark_verified` rechecks the proof,
   displayed alias, and one-use token on the user's confirmation. `localsend.revoke_verification`
   removes the exact device's saved mark.
 - KDE Connect (see [kdeconnect.md](kdeconnect.md)): an incoming pairing request is stored as a
