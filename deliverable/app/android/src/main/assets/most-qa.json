@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261130-meta-origin-diagnostics",
+  "buildId": "android-20261130-search-swipe-limit",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -646,6 +646,11 @@
       "id": "provider-import-destination-diagnostic",
       "description": "Meta import logs distinguish the destination type when navigation is rejected",
       "destination": "accounts"
+    },
+    {
+      "id": "hub-search-swipe-travel-limit",
+      "description": "Hub search stops swiping at the normal list position",
+      "destination": "inbox"
     }
   ]
 }
