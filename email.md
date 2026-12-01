@@ -48,6 +48,11 @@ into Matrix events.
   fails. A provider Sent copy from the same account and with the exact Message-ID can confirm the
   same local email. On startup, a pending email whose previous process recorded no outcome
   becomes **Unconfirmed**. This recovery does not queue another submission.
+- **Retry:** before the first submission, save its original profile, account, sender, SMTP
+  submission identity and full envelope, including any Bcc recipients. Bcc is envelope-only.
+  Keep the exact MIME bytes in protected storage, including the subject, threading headers,
+  stable Message-ID and attachments. Retry a definite failure with those bytes and envelope
+  through the same submission identity, updating the original email.
 - **Replying to one message:** an email's **Reply** and **Reply all** answer that message, not the
   thread's latest: Reply goes to its `Reply-To` or sender, Reply all also to everyone else on it
   except the user. The reply carries that message's `In-Reply-To` and `References` and is sent from

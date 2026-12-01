@@ -625,10 +625,10 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   GitHub thread the response includes the saved native comment item. Its `send_status` is
   `failed` for a definite failure and `uncertain` if the post could have landed without
   an exact comment ID. A confirmed ID updates the same local item;
-- `channel.retry_send {conversation_id,item_id,profile_id}` retries a saved definite chat failure
+- `channel.retry_send {conversation_id,item_id,profile_id}` retries a saved definite chat, email or GitHub failure
   on its original route. It returns the same timeline item. Chat send and media send accept
   `profile_id` for the original profile scope. Visible outgoing items can carry `can_retry_send`
-  when non-delivery was established and the item has an original chat send record.
+  when non-delivery was established and the item has an original submission record.
 - react to an item, and remove the user's own reaction;
 - edit the user's own message;
 - delete the user's own message for everyone;

@@ -225,6 +225,9 @@ marks anything on its own.
   it. It shows **Unconfirmed** when the request may have posted but there is no confirmed comment
   ID, including when mux restarts during the attempt. Mux does not schedule or automatically
   replay these comments.
+- A definite failure offers **Retry** from the original profile and GitHub account. The original
+  owner, repository, thread type, number, discussion node ID and rendered Markdown are saved
+  before posting. Retry uses that saved submission and updates the same comment item.
 - When GitHub supplies the exact comment ID, mux updates the saved item in place. Sync uses that
   ID to update the same item. An identical author, text or timestamp does not identify a comment.
 
