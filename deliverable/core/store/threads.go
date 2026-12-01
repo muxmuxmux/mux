@@ -6,6 +6,12 @@ import (
 	"strings"
 )
 
+type EventPreview struct {
+	ItemID int64 `json:"item_id"`
+	Start  int64 `json:"start"`
+	AllDay bool  `json:"all_day,omitempty"`
+}
+
 // Thread is one hub row (views.md): a person thread merges all of a person's 1:1 channels; a group
 // or standalone thread is one conversation.
 type Thread struct {
@@ -42,7 +48,8 @@ type Thread struct {
 	// (views.md "Network branding", the avatar's network cluster).
 	RecentNetworks []string `json:"recent_networks,omitempty"`
 	// PreviewCall is set when the preview item is a call (views.md "Hub list").
-	PreviewCall *CallPreview `json:"preview_call,omitempty"`
+	PreviewCall  *CallPreview  `json:"preview_call,omitempty"`
+	PreviewEvent *EventPreview `json:"preview_event,omitempty"`
 	// User-curated state (views.md "Drafts", "Archive", "Reminders and snooze").
 	Draft    string    `json:"draft,omitempty"`
 	Archived bool      `json:"archived,omitempty"`
@@ -278,7 +285,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			t = &Thread{ID: tid, Kind: c.ThreadKind, ConversationID: c.ID, ConversationKind: c.Kind,
 				Title: c.Title, Avatar: c.Avatar, LastActivityTS: c.LastActivityTS, Muted: true,
 				Preview: c.Preview, PreviewFromMe: c.PreviewFromMe, PreviewSender: c.PreviewSender,
-				PreviewNetwork: c.Network, PreviewCall: c.PreviewCall, Networks: []string{}, AccountIDs: []string{}, TrackingType: trackingTypes[c.ID]}
+				PreviewNetwork: c.Network, PreviewCall: c.PreviewCall, PreviewEvent: c.PreviewEvent, Networks: []string{}, AccountIDs: []string{}, TrackingType: trackingTypes[c.ID]}
 			if c.ThreadKind == "person" && c.ThreadPersonID != nil {
 				pid := *c.ThreadPersonID
 				t.PersonID = &pid

@@ -490,8 +490,11 @@ fun threadScreen(
     return when {
         t.kind == "person" && person != null -> Screen.Person(person)
         t.groupId != 0L -> Screen.Group(t.groupId, networks, accountIds)
-        t.conversationKind == "event" && t.conversationId > 0 ->
-            Screen.CalendarEventDetails(profileId, CalendarEventReference.Timeline(t.conversationId))
+        t.conversationKind == "event" && t.conversationId > 0 -> {
+            val preview = t.previewEvent
+            val reference = CalendarEventReference.Timeline(t.conversationId, preview?.itemId ?: 0, preview?.start ?: 0)
+            Screen.CalendarEventDetails(profileId, reference)
+        }
         else -> Screen.Channel(t.conversationId, t.title)
     }
 }

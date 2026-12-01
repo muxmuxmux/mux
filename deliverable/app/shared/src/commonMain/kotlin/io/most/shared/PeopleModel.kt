@@ -11,6 +11,9 @@ import kotlinx.serialization.json.put
 // Kotlin mirrors of the core's hub-thread, person and merge types (core/store/threads.go,
 // core/people), plus typed wrappers for their API methods.
 
+@Serializable
+data class EventPreview(val itemId: Long, val start: Long, val allDay: Boolean = false)
+
 /** One hub row: a person thread, a group thread or a standalone thread (views.md). */
 @Serializable
 data class Thread(
@@ -36,6 +39,7 @@ data class Thread(
     val previewNetwork: String = "",
     /** Set when the preview item is a call: its direction, state, type and duration (views.md "Hub list"). */
     val previewCall: CallPreview? = null,
+    val previewEvent: EventPreview? = null,
     val pinned: Boolean = false,
     val pinPosition: Int = 0,
     val draft: String = "",
