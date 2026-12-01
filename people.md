@@ -101,13 +101,11 @@ The rules apply in this order:
 
 Auto-merge uses exact normalized keys and exact unique full names only, never fuzzy matching.
 
-The user's own identities (the identity of each logged-in account, and everything grouped with it)
-belong to one or more **self** groups. When self identities belong to multiple groups, the earliest
-self person is the primary profile, shared by **My profile**, the
-[hub search](views.md#hub-search) result and the Graph You node. The hub's **Me** thread uses that
-profile and gathers verified self-to-self chats across the user's accounts. Each chat keeps its
-exact account and recipient. The user's self groups and saved identity links retain their own
-records. Ordinary groups and chats with other people keep their own threads.
+The user's own identities belong to one canonical self person, shared by **My profile**,
+[hub search](views.md#hub-search), and the Graph You node. Existing self groups converge on the
+earliest existing self profile when People recomputes. Saved identity links and histories stay
+with their original identities. The hub's **Me** thread gathers verified self-to-self chats,
+each with its exact account and recipient. Ordinary groups and other chats keep their own threads.
 
 ### Marking yourself
 
@@ -116,23 +114,22 @@ old address, their own contact card. Until marked, each shows up as another pers
 
 - **Mark.** A person's profile ⋮ menu has **This is me**, which marks every identity of the person.
   An identity row on the profile has **This address is mine**, which marks that identity only; when
-  the person has other identities, the marked one is split off it first (a split like any other),
-  so the rest of the person stays someone else. Marking is never automatic. In the chat profile
-  for a paired KDE Connect or verified LocalSend device, **This is me** marks only that exact
-  device identity. While marked, it has its own self group. **This isn't me** removes the
-  mark and restores the device's usual grouping, including saved manual links.
+  the person has other identities, the unmarked identities keep their ordinary grouping.
+  **This is me** in a paired KDE Connect or verified LocalSend chat profile marks only that
+  exact device. These marks join the canonical self profile while they are active. Removing
+  a mark restores usual grouping, including saved manual links. Marks grant no routes or trust.
 - **Unmark.** On the user's own person, the profile ⋮ menu has **This isn't me**, which removes the
   marks on that person's marked identities, as Remove does in My addresses. Identities that come
   from accounts cannot be unmarked: when the person holds any, the menu shows "From your accounts:
   can't be undone" as an item that cannot be tapped, next to This isn't me when it has both.
 - **What a mark does.** A marked identity counts as the user's own, like an account's login: the
-  person holding it is a self person (`is_self`). Verified self-to-self chats are shown together
-  under **Me**. It is never in merge suggestions, never offered in the directory or a new
+  canonical person is flagged `is_self`. Verified self-to-self chats are shown together under **Me**.
+  The self person is never in merge suggestions, never offered in the directory or a new
   conversation as someone to message, and never counted in people counts or statistics. With Show
-  me on, [Graph](graph.md) represents all self groups as one You node. Email from a marked address
+  me on, [Graph](graph.md) represents the self person as the You node. Email from a marked address
   counts as sent by the user (see [email.md](email.md)); email to it counts as to the user.
 - **My addresses.** Settings → People & contacts → **My addresses** lists every identity of the
-  self persons, each with its network and address. An account's own identity says "From your
+  self person, each with its network and address. An account's own identity says "From your
   account" and cannot be removed. A marked one has **Remove**, which undoes the mark: the identity
   is grouped and shown as before.
 - **Is this you?** The same screen suggests candidates, never applying them: email addresses that

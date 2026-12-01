@@ -1196,9 +1196,8 @@ is sent anywhere.
 
 ### Links to the user
 
-The user's own links, kept beside the edges and used only by the Graph page's **Show me**. All
-self persons count as one user, so a person linked to two of the user's addresses has one link to
-the user, and an item that holds several of them counts once. The people are the same as for
+The user's own links, kept beside the edges and used only by the Graph page's **Show me**. A person linked to two of the user's addresses has one link to the canonical self person,
+and an item that holds several of them counts once. The people are the same as for
 edges (never a self person, never someone hidden from Graph). A link's weight is the sum over its
 kinds:
 

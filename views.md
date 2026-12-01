@@ -173,7 +173,7 @@ The hub list is the first screen.
   raised by due reminders keep their existing positions and do not create dividers. This applies to the main
   list, filtered chat lists and the Muted rail view. Search, Drafts, Snoozed, Archived, Requests and
   the separately expandable Muted and Past blocks keep their own layouts.
-- **Me** is one row when there are verified self-to-self chats. It opens the primary self
+- **Me** is one row when there are verified self-to-self chats. It opens the canonical self
   person's merged timeline, where Send can use each available chat's original account and route.
   A network filter narrows the row. Opening the person shows the full timeline within the active profile.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
@@ -2469,8 +2469,8 @@ Content-specific searches keep their own layout.
   across networks and accounts. An explicit profile or sidebar filter keeps its search scope and
   channel choices.
 - With no channel or content type selected, a search by your own name or exactly **Me** or **You**
-  shows one **Your profile** result, even under a custom profile. Names from any self group point to
-  the same primary profile as the top bar. Tapping the result opens the profile directly.
+  shows one **Your profile** result, even under a custom profile. Names from the self person’s linked identities point to
+  the same profile as the top bar. Tapping the result opens the profile directly.
 - **Chats** are group and other threads whose title matches; a 1:1 chat whose person is already in
   the list is not listed again. Tapping one opens it.
 - **Messages** show the sender, the conversation and the snippet with the match. Tapping one opens
