@@ -85,6 +85,9 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 		}
 		metas[f.ID] = m
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	info := p.info(nil)
 	body, _ := json.Marshal(prepareUploadRequest{Info: info, Files: metas})
 	client, _ := p.client(d)
