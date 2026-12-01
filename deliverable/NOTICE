@@ -76,19 +76,23 @@ https://github.com/simple-icons/simple-icons), released under CC0 1.0 Universal
 deliverable/scripts/gen-brand-marks.py and gen-network-icons.py.
 
 The official multi-colour marks in app/shared/src/commonMain/kotlin/io/most/shared/OfficialMarks.kt,
-which the colour network icons draw, are taken from the brands' own logo files, also regenerated
+which the network icons draw, are taken from the brands' own logo files, also regenerated
 with gen-brand-marks.py:
   Gmail (2020 logo)            https://commons.wikimedia.org/wiki/File:Gmail_icon_(2020).svg
   Slack (2019 logo)            https://commons.wikimedia.org/wiki/File:Slack_icon_2019.svg
   Google Messages (2022 icon)  https://commons.wikimedia.org/wiki/File:Google_Messages_icon_(2022).svg
   Messenger (2020 logo)        https://commons.wikimedia.org/wiki/File:Facebook_Messenger_logo_2020.svg
   Telegram (paper plane)       https://telegram.org/img/t_logo.svg
-  LinkedIn ("in" letters)      https://commons.wikimedia.org/wiki/File:LinkedIn_icon.svg
+  LinkedIn ([in] tile)         https://commons.wikimedia.org/wiki/File:LinkedIn_icon.svg
+  Quick Share (2024 symbol)    https://commons.wikimedia.org/wiki/File:Quickshare.svg
+Slack uses the same octothorpe geometry for its monochrome mark. LinkedIn uses the tile with
+the letters knocked out. Quick Share uses the arrows from the launch mark, listed as public
+domain on Commons. These monochrome treatments are rendered in the UI tint and as Android
+notification masks.
 Instagram's gradient in NetworkColours.kt is taken from
 https://commons.wikimedia.org/wiki/File:Instagram_logo_2016.svg and Telegram's from
 https://telegram.org/img/t_logo.svg. Wikimedia Commons is only where the files were downloaded
-from; the marks are not licensed to mux by their owners. They are reproduced unaltered, only
-redrawn as vector paths.
+from; the marks are not licensed to mux by their owners. The colour artwork is reproduced as vector paths.
 
 Bonjour chat's colour icon is Apple's Bonjour mark, the bitmap
 app/shared/src/androidMain/resources/io/most/shared/marks/bonjour.png, bundled unaltered:
@@ -107,8 +111,10 @@ the XMPP logo (XMPP Standards Foundation) and Bonjour (Apple Inc.). most
 is not affiliated with, sponsored or endorsed by any of them. The marks are used only to show which
 network a message or chat is on.
 
-In the one-colour icons, brands whose owners had their marks removed from Simple Icons (LinkedIn,
-Slack), and some networks with no mark there (Bitchat, IRC, Bonjour chat), use most's own glyphs.
+Bitchat's BIT lettering is traced from its Unlicense app artwork:
+https://github.com/permissionlesstech/bitchat/blob/1e71e626effc7ab9eb61ca7c144de41eafa3a1c6/bitchat/Assets.xcassets/AppIcon.appiconset/icon_256x256.png
+IRC and Bonjour chat use mux glyphs in the one-colour icons. Simple Icons also supplies Steam,
+Google Photos, Google Calendar and iMessage. The marks belong to their respective owners.
 KDE Connect uses the official KDE K gear, from the KDE press kit (https://kde.org/stuff/clipart/).
 The LGPL artwork source is retained as brand/kde-k-gear.svg. KDE and the KDE logo are trademarks
 of KDE e.V. and identify the supported KDE software and protocol.
@@ -812,10 +818,12 @@ Rust crates in libsignal-ffi (351)
 - zkgroup, AGPL-3.0, https://crates.io/crates/zkgroup
 - zmij, 1.0.21, MIT, https://crates.io/crates/zmij/1.0.21
 
-Data, models and artwork (10)
+Data, models and artwork (16)
+- Bitchat BIT lettering, 1e71e62, Unlicense, https://github.com/permissionlesstech/bitchat
 - blink-multilingual-64M static embedding model, minishlab/blink-multilingual-64M a7198ef, MIT, https://huggingface.co/minishlab/blink-multilingual-64M
 - Bonjour network mark, supplied, Not licensed (trademark of Apple Inc.), https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
 - GeoNames gazetteer, cities15000, dump of 2026-11-23, CC-BY-4.0, https://www.geonames.org
+- KDE K gear, official press kit, LGPL, https://kde.org/stuff/clipart/
 - libphonenumber offline geocoding data, 9.0.32, as bundled by github.com/nyaruka/phonenumbers v1.8.1, Apache-2.0, https://github.com/google/libphonenumber/tree/master/resources/geocoding
 - LocalSend verification icon ordering, 1.19.0, Apache-2.0, https://github.com/localsend/localsend/blob/v1.19.0/app/lib/util/fingerprint_alphabet.dart
 - Material Icons by Google, Flutter 3.41.9 font archive, CC-BY-4.0, https://storage.googleapis.com/flutter_infra_release/flutter/fonts/3012db47f3130e62f7cc0beabff968a33cbec8d8/fonts.zip
@@ -824,5 +832,7 @@ Data, models and artwork (10)
 - MVARCS mark-certificate roots, 482fffe, Unlicense, https://github.com/markcerts/mvarcs
 - OpenStreetMap map tiles, tile.openstreetmap.org, ODbL-1.0 (data), CC-BY-SA-2.0 (cartography), https://www.openstreetmap.org/copyright
 - OPUS-MT translation models (mul-en, en-mul), Xenova/opus-mt-mul-en 72a05e4, Xenova/opus-mt-en-mul e57f975, Apache-2.0, https://huggingface.co/Helsinki-NLP/opus-mt-mul-en
+- Quick Share network mark, 2024 launch mark, Public domain (trademark of its owners), https://commons.wikimedia.org/wiki/File:Quickshare.svg
 - Simple Icons network marks, 16.38.1, CC0-1.0 (trademarks of their owners), https://simpleicons.org
+- Slack and LinkedIn network marks, pinned brand artwork, Trademarks of their owners, https://brand.slackhq.com/logo
 - Whisper speech models (ggml-base-q5_1, ggml-small-q5_1), ggerganov/whisper.cpp, MIT, https://huggingface.co/ggerganov/whisper.cpp

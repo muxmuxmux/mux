@@ -13,6 +13,7 @@ class BrandMarksTest {
         "discord" to BrandMarks.Discord, "reddit" to BrandMarks.Reddit, "x" to BrandMarks.X,
         "github" to BrandMarks.GitHub, "gmail" to BrandMarks.Gmail, "line" to BrandMarks.Line, "matrix" to BrandMarks.Matrix, "xmpp" to BrandMarks.XMPP, "localsend" to BrandMarks.LocalSend,
         "googlechat" to BrandMarks.GoogleChat, "steam" to BrandMarks.Steam,
+        "gphotos" to BrandMarks.GooglePhotos, "gcal" to BrandMarks.GoogleCalendar, "imessage" to BrandMarks.IMessage,
     )
 
     @Test
@@ -25,10 +26,15 @@ class BrandMarksTest {
     }
 
     @Test
-    fun brandsWithoutAMarkKeepOurGlyph() {
-        assertSame(Glyphs.LinkedIn, networkGlyph("linkedin"))
-        assertSame(Glyphs.Slack, networkGlyph("slack"))
+    fun officialAndDerivedMarksUseTheirOwnVectors() {
+        assertSame(OfficialMarks.LinkedInMonochrome, networkGlyph("linkedin"))
+        assertSame(OfficialMarks.Slack, networkGlyph("slack"))
         assertSame(Glyphs.Bitchat, networkGlyph("bitchat"))
+        assertSame(OfficialMarks.QuickShare, networkGlyph("quickshare"))
+    }
+
+    @Test
+    fun networksWithFunctionalGlyphsKeepThem() {
         assertSame(Glyphs.Irc, networkGlyph("irc"))
         assertSame(Glyphs.Bonjour, networkGlyph("bonjour"))
         assertSame(Glyphs.Mail, networkGlyph("imap"))

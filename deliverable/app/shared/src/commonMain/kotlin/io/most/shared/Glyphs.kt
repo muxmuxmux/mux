@@ -44,47 +44,30 @@ object Glyphs {
 
 
 
-    /**
-     * Slack: a hash drawn as a pinwheel of four rounded bars, each bar running from the centre square
-     * out past one side.
-     */
-    val Slack: ImageVector = glyph("slack") {
-        stroked(3f) {
-            moveTo(9.5f, 3.5f); lineTo(9.5f, 14.5f)
-            moveTo(9.5f, 9.5f); lineTo(20.5f, 9.5f)
-            moveTo(14.5f, 9.5f); lineTo(14.5f, 20.5f)
-            moveTo(3.5f, 14.5f); lineTo(14.5f, 14.5f)
-        }
-    }
-
-
-
-
-    /**
-     * Bitchat: most's own mesh mark, three nodes in a triangle joined by links, with a small
-     * radio arc above the top node. It is not Bitchat's logo.
-     */
+    /** BIT lettering traced from the Bitchat app icon (see deliverable/NOTICE). */
     val Bitchat: ImageVector = glyph("bitchat") {
-        filled {
-            moveTo(9.9f, 9.5f)
-            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 14.1f, 9.5f)
-            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.9f, 9.5f)
-            close()
-            moveTo(3.4f, 18f)
-            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 7.6f, 18f)
-            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 3.4f, 18f)
-            close()
-            moveTo(16.4f, 18f)
-            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 20.6f, 18f)
-            arcTo(2.1f, 2.1f, 0f, isMoreThanHalf = true, isPositiveArc = true, 16.4f, 18f)
-            close()
+        filled(evenOdd = true) {
+            moveTo(1f, 7.4f); lineTo(3.8f, 7.4f)
+            curveTo(5.9f, 7.4f, 6.8f, 8.2f, 6.8f, 9.8f)
+            curveTo(6.8f, 11f, 6.2f, 11.5f, 5.2f, 11.8f)
+            curveTo(6.5f, 12f, 7.1f, 12.8f, 7.1f, 14.1f)
+            curveTo(7.1f, 15.9f, 6f, 16.6f, 3.9f, 16.6f)
+            lineTo(1f, 16.6f); close()
+            moveTo(2.3f, 8.4f); lineTo(2.3f, 11.4f); lineTo(3.7f, 11.4f)
+            curveTo(5f, 11.4f, 5.6f, 10.9f, 5.6f, 9.9f)
+            curveTo(5.6f, 8.9f, 5f, 8.4f, 3.7f, 8.4f); close()
+            moveTo(2.3f, 12.4f); lineTo(2.3f, 15.6f); lineTo(3.8f, 15.6f)
+            curveTo(5.2f, 15.6f, 5.9f, 15.1f, 5.9f, 14f)
+            curveTo(5.9f, 12.9f, 5.2f, 12.4f, 3.8f, 12.4f); close()
         }
-        stroked(1.8f) {
-            moveTo(10.9f, 11.4f); lineTo(6.6f, 16.2f)
-            moveTo(13.1f, 11.4f); lineTo(17.4f, 16.2f)
-            moveTo(8.1f, 18f); lineTo(15.9f, 18f)
-            moveTo(8.6f, 5.2f)
-            arcTo(4.8f, 4.8f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.4f, 5.2f)
+        filled {
+            moveTo(9f, 7.4f); lineTo(14.2f, 7.4f); lineTo(14.2f, 8.4f)
+            lineTo(12.2f, 8.4f); lineTo(12.2f, 15.6f); lineTo(14.2f, 15.6f)
+            lineTo(14.2f, 16.6f); lineTo(9f, 16.6f); lineTo(9f, 15.6f)
+            lineTo(11f, 15.6f); lineTo(11f, 8.4f); lineTo(9f, 8.4f); close()
+            moveTo(15.7f, 7.4f); lineTo(23f, 7.4f); lineTo(23f, 8.4f)
+            lineTo(20f, 8.4f); lineTo(20f, 16.6f); lineTo(18.7f, 16.6f)
+            lineTo(18.7f, 8.4f); lineTo(15.7f, 8.4f); close()
         }
     }
 
@@ -139,43 +122,6 @@ object Glyphs {
             moveTo(14.6f, 7.2f); lineTo(13.6f, 13.8f)
             moveTo(8.3f, 9.3f); lineTo(16.1f, 9.3f)
             moveTo(7.9f, 11.7f); lineTo(15.7f, 11.7f)
-        }
-    }
-
-    /** LinkedIn: a rounded square with a lowercase "in" cut out of it. */
-    val LinkedIn: ImageVector = glyph("linkedin") {
-        filled(evenOdd = true) {
-            // The square.
-            moveTo(5.6f, 3f)
-            lineTo(18.4f, 3f)
-            curveTo(19.9f, 3f, 21f, 4.1f, 21f, 5.6f)
-            lineTo(21f, 18.4f)
-            curveTo(21f, 19.9f, 19.9f, 21f, 18.4f, 21f)
-            lineTo(5.6f, 21f)
-            curveTo(4.1f, 21f, 3f, 19.9f, 3f, 18.4f)
-            lineTo(3f, 5.6f)
-            curveTo(3f, 4.1f, 4.1f, 3f, 5.6f, 3f)
-            close()
-            // The i: a dot over a bar.
-            moveTo(6.6f, 7.4f)
-            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.4f, 7.4f)
-            arcTo(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 6.6f, 7.4f)
-            close()
-            moveTo(6.8f, 10f); lineTo(9.2f, 10f); lineTo(9.2f, 17.4f); lineTo(6.8f, 17.4f); close()
-            // The n: a stem and an arch.
-            moveTo(11f, 10f)
-            lineTo(13.3f, 10f)
-            lineTo(13.3f, 11f)
-            curveTo(13.9f, 10.2f, 14.8f, 9.8f, 15.8f, 9.8f)
-            curveTo(17.6f, 9.8f, 18.4f, 11f, 18.4f, 13f)
-            lineTo(18.4f, 17.4f)
-            lineTo(16.1f, 17.4f)
-            lineTo(16.1f, 13.4f)
-            curveTo(16.1f, 12.3f, 15.7f, 11.8f, 14.9f, 11.8f)
-            curveTo(14f, 11.8f, 13.3f, 12.5f, 13.3f, 13.6f)
-            lineTo(13.3f, 17.4f)
-            lineTo(11f, 17.4f)
-            close()
         }
     }
 
@@ -490,19 +436,6 @@ object Glyphs {
         }
     }
 
-    /** Quick Share arrivals: an arrow coming down into a tray (nearby-share.md). */
-    val Arrival: ImageVector = glyph("arrival") {
-        stroked(1.9f) {
-            moveTo(12f, 3.5f); lineTo(12f, 13.5f)
-            moveTo(7.8f, 9.6f); lineTo(12f, 13.8f); lineTo(16.2f, 9.6f)
-            moveTo(4f, 13.5f); lineTo(4f, 18.5f)
-            curveTo(4f, 19.6f, 4.9f, 20.5f, 6f, 20.5f)
-            lineTo(18f, 20.5f)
-            curveTo(19.1f, 20.5f, 20f, 19.6f, 20f, 18.5f)
-            lineTo(20f, 13.5f)
-        }
-    }
-
     /** Tracking: a parcel, a box seen from the front corner with its lid's seam and tape (tracking.md). */
     val Parcel: ImageVector = glyph("parcel") {
         stroked(1.8f) {
@@ -775,9 +708,12 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "matrix" -> BrandMarks.Matrix
     "xmpp" -> BrandMarks.XMPP
     "localsend" -> BrandMarks.LocalSend
-    // Removed from Simple Icons at their owners' request, or not there: the app's own glyph.
-    "linkedin" -> Glyphs.LinkedIn
-    "slack" -> Glyphs.Slack
+    "gphotos" -> BrandMarks.GooglePhotos
+    "gcal" -> BrandMarks.GoogleCalendar
+    "imessage" -> BrandMarks.IMessage
+    "linkedin" -> OfficialMarks.LinkedInMonochrome
+    "slack" -> OfficialMarks.Slack
+    "quickshare" -> OfficialMarks.QuickShare
     "outlook" -> Glyphs.Outlook
     "bitchat" -> Glyphs.Bitchat
     "kdeconnect" -> Glyphs.KdeConnect
@@ -787,11 +723,10 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "email", "imap", "pop3", "emailsig" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
-    "androidsms", "imessage" -> Glyphs.Chat
-    "quickshare" -> Glyphs.Arrival
-    "gphotos", "macphotos" -> Glyphs.Gallery
+    "androidsms" -> Glyphs.Chat
+    "macphotos" -> Glyphs.Gallery
     TrackingNetwork -> Glyphs.Parcel
-    "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
+    "androidcalendar", "maccalendar" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag
     else -> Glyphs.Generic
 }

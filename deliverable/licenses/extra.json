@@ -160,8 +160,33 @@
       "version": "16.38.1",
       "license": "CC0-1.0 (trademarks of their owners)",
       "url": "https://simpleicons.org",
-      "note": "The network marks (BrandMarks.kt) and the notification icons generated from them. The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta Platforms), Telegram (Telegram FZ-LLC), Google Messages, Gmail and Google Chat (Google LLC), Signal (Signal Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub Inc.), Matrix (The Matrix.org Foundation C.I.C.) and the XMPP logo (XMPP Standards Foundation). mux is not affiliated with, sponsored or endorsed by any of them; the marks only show which network a message or chat is on. LinkedIn, Slack, Bitchat, IRC and Bonjour chat are shown with mux's own glyphs.",
+      "note": "The network marks (BrandMarks.kt) and the notification icons generated from them. The marks are trademarks of their respective owners: WhatsApp, Messenger and Instagram (Meta Platforms), Telegram (Telegram FZ-LLC), Google Messages, Gmail, Google Chat, Google Photos and Google Calendar (Google LLC), Signal (Signal Technology Foundation), Discord (Discord Inc.), Reddit (Reddit Inc.), X (X Corp.), GitHub (GitHub Inc.), Matrix (The Matrix.org Foundation C.I.C.) the XMPP logo (XMPP Standards Foundation), LocalSend (LocalSend project), Steam (Valve Corporation) and iMessage (Apple Inc.). mux is not affiliated with, sponsored or endorsed by any of them; the marks only show which network a message or chat is on.",
       "texts": ["licenses/texts/CC0-1.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "Slack and LinkedIn network marks",
+      "version": "pinned brand artwork",
+      "license": "Trademarks of their owners",
+      "url": "https://brand.slackhq.com/logo",
+      "note": "The octothorpe and [in] tile identify Slack and LinkedIn. Their monochrome geometry is drawn from the official artwork mirrored at https://commons.wikimedia.org/wiki/File:Slack_icon_2019.svg and https://commons.wikimedia.org/wiki/File:LinkedIn_icon.svg."
+    },
+    {
+      "group": "data",
+      "name": "Quick Share network mark",
+      "version": "2024 launch mark",
+      "license": "Public domain (trademark of its owners)",
+      "url": "https://commons.wikimedia.org/wiki/File:Quickshare.svg",
+      "note": "The opposing arrows identify Google and Samsung Quick Share. The original asset is listed as public domain on Wikimedia Commons."
+    },
+    {
+      "group": "data",
+      "name": "Bitchat BIT lettering",
+      "version": "1e71e62",
+      "license": "Unlicense",
+      "url": "https://github.com/permissionlesstech/bitchat/blob/1e71e626effc7ab9eb61ca7c144de41eafa3a1c6/bitchat/Assets.xcassets/AppIcon.appiconset/icon_256x256.png",
+      "note": "Monochrome BIT lettering traced from the upstream app artwork.",
+      "texts": ["licenses/texts/Unlicense.txt"]
     },
     {
       "group": "data",

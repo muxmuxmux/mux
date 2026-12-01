@@ -24,7 +24,7 @@ class ArrivalsTest {
     @Test
     fun theNetworkHasItsOwnLabelGlyphAndColour() {
         assertEquals("Quick Share", networkLabel("quickshare"))
-        assertSame(Glyphs.Arrival, networkGlyph("quickshare"))
+        assertSame(OfficialMarks.QuickShare, networkGlyph("quickshare"))
         assertEquals(Color(0xFF1E88E5), networkColours("quickshare")?.background)
     }
 
