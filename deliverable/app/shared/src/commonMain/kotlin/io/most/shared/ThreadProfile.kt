@@ -120,7 +120,7 @@ internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, 
                     LocalSendVerificationAction(api, conversation.id, profileId)
                 }
                 if (data.device != null) {
-                    NearbyContactDetails(api, conversation.id, profileId, data.device, active, onOpenPerson.takeIf { conversation.isKdeConnectThread() }) { refresh++ }
+                    NearbyContactDetails(api, conversation.id, profileId, data.device, active, onOpenPerson.takeIf { conversation.isKdeConnectThread() || data.device.markedSelf }) { refresh++ }
                 } else if (conversation.isKdeConnectThread()) {
                     Text("Pair with this device to see its profile.",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -170,7 +170,7 @@ private fun NearbyContactDetails(
         Text("Certificate fingerprint", style = MaterialTheme.typography.labelMedium)
         SelectionContainer { Text(device.fingerprint) }
         if (onOpenPerson != null && device.personId > 0) {
-            TextButton(onClick = { onOpenPerson(device.personId) }) { Text("Open contact profile") }
+            TextButton(onClick = { onOpenPerson(device.personId) }) { Text(if (device.markedSelf) "Open my profile" else "Open contact profile") }
         }
         TextButton(enabled = active && !saving, onClick = {
             saving = true

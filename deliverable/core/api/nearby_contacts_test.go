@@ -195,6 +195,7 @@ func TestNearbyContactsRequireExactTrustInProfile(t *testing.T) {
 
 func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
 	c, _ := newBareCore(t)
+	canonical := canonicalNearbyTestSelf(t, c)
 	ctx := c.ctx
 	trust, ok := any(c.Store).(interface {
 		SetLocalSendActiveIdentity(context.Context, string) error
@@ -275,7 +276,7 @@ func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
 		args["mine"] = mine
 		var got nearbyContactProfile
 		if err := json.Unmarshal(call(t, c, "nearby.contact_self", args), &got); err != nil ||
-			got.IdentityID != identity || got.Fingerprint != remote || got.MarkedSelf != mine {
+			got.IdentityID != identity || got.Fingerprint != remote || got.MarkedSelf != mine || (got.PersonID == canonical) != mine {
 			t.Fatalf("unexpected LocalSend self=%v profile: %+v, %v", mine, got, err)
 		}
 	}
@@ -297,6 +298,7 @@ func TestNearbyContactsUseReviewedLocalSendAlias(t *testing.T) {
 
 func TestKDEContactProfileRestoresOfflinePairAndScopesSelfMark(t *testing.T) {
 	c, _ := newBareCore(t)
+	canonical := canonicalNearbyTestSelf(t, c)
 	ctx := c.ctx
 	local, err := kdeconnect.NewIdentity(nil)
 	if err != nil {
@@ -366,7 +368,7 @@ func TestKDEContactProfileRestoresOfflinePairAndScopesSelfMark(t *testing.T) {
 		if err := json.Unmarshal(call(t, c, "person.get", map[string]any{"person_id": got.PersonID}), &summary); err != nil {
 			t.Fatal(err)
 		}
-		if got.MarkedSelf != mine || summary == nil || summary.IsSelf != mine || got.Fingerprint != before.Fingerprint {
+		if got.MarkedSelf != mine || summary == nil || summary.IsSelf != mine || got.Fingerprint != before.Fingerprint || (got.PersonID == canonical) != mine {
 			t.Fatalf("self=%v, got profile %+v and person %+v", mine, got, summary)
 		}
 	}
@@ -418,4 +420,24 @@ func TestKDEContactProfileRestoresOfflinePairAndScopesSelfMark(t *testing.T) {
 		t.Fatal("recomputation merged the replacement device into a legacy multi-pin identity")
 	}
 
+}
+
+func canonicalNearbyTestSelf(t *testing.T, c *Core) int64 {
+	t.Helper()
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: "telegram:1001", Network: "telegram", LoginID: "1001", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Store.EnsureIdentity(c.ctx, "telegram", "1001", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.people.Recompute(c.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var me struct {
+		PersonID int64 `json:"person_id"`
+	}
+	if err := json.Unmarshal(call(t, c, "people.me", nil), &me); err != nil || me.PersonID == 0 {
+		t.Fatalf("missing canonical self person: %+v, %v", me, err)
+	}
+	return me.PersonID
 }

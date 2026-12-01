@@ -58,10 +58,11 @@ type OpArgs struct {
 
 // member is one identity as the grouping sees it.
 type member struct {
-	ID        int64
-	Ref       Ref
-	Keys      []string // match keys, see matchKey
-	OwnDevice bool     // keep a marked nearby device separate without changing its saved links
+	ID     int64
+	Ref    Ref
+	Keys   []string // match keys, see matchKey
+	Self   bool     // group with the canonical self person
+	Marked bool     // suspend ordinary links while an explicit mark is active
 }
 
 type pair [2]int
@@ -84,7 +85,8 @@ type grouping struct {
 	// renames maps a group index to its saved name choice.
 	renames map[int]nameSelection
 	// manual marks members named by a merge or split op.
-	manual map[int]bool
+	manual        map[int]bool
+	contactLinked []bool
 }
 
 type nameSelection struct {
@@ -189,7 +191,7 @@ func group(members []member, ops []Op) *grouping {
 		return i
 	}
 	union := func(a, b int) bool {
-		if members[a].OwnDevice || members[b].OwnDevice {
+		if members[a].Marked || members[b].Marked {
 			return false
 		}
 		ra, rb := find(a), find(b)
@@ -277,9 +279,36 @@ func group(members []member, ops []Op) *grouping {
 	}
 
 	g.groupOf = make([]int, n)
+	g.contactLinked = make([]bool, n)
+	for _, ids := range comp {
+		if len(ids) < 2 {
+			continue
+		}
+		for _, i := range ids {
+			if IsContactNetwork(members[i].Ref.Network) {
+				for _, member := range ids {
+					g.contactLinked[member] = true
+				}
+				break
+			}
+		}
+	}
+	// Self marks overlay the ordinary groups. Keep their links in the merge log so a
+	// subsequent unmark recomputes the original groups.
+	selfRoots := map[int]bool{}
+	selfRoot := -1
+	for i, m := range members {
+		if m.Self {
+			selfRoot = find(i)
+			selfRoots[selfRoot] = true
+		}
+	}
 	roots := map[int][]int{}
 	for i := 0; i < n; i++ {
 		r := find(i)
+		if selfRoots[r] {
+			r = selfRoot
+		}
 		roots[r] = append(roots[r], i)
 	}
 	for _, ids := range roots {
