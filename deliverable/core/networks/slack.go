@@ -338,8 +338,33 @@ func newSlack(s *Settings) (bridgev2.NetworkConnector, error) {
 	if s != nil && s.Slack.UnmuteChannels {
 		cfg.MuteChannelsByDefault = false
 	}
+	if s != nil && s.ProfileAbout != nil {
+		connector.OnRTMUserStatus = func(ctx context.Context, client *slack.SlackClient, user slackgo.User, eventTS string) {
+			if ctx.Err() == nil {
+				publishSlackStatus(s.ProfileAbout, client, user, eventTS, time.Now())
+			}
+		}
+	}
 	slackgo.BrowserUserAgent = SlackUserAgent
 	return connector, nil
+}
+
+func publishSlackStatus(publish func(ProfileAboutEvent), client *slack.SlackClient, user slackgo.User, eventTS string, now time.Time) {
+	if client.TeamID == "" || client.UserID == "" || user.ID == "" || user.ID == client.UserID ||
+		(user.TeamID != "" && user.TeamID != client.TeamID) || user.IsBot || user.Deleted {
+		return
+	}
+	updated := now
+	if eventTS != "" {
+		seconds, err := strconv.ParseFloat(eventTS, 64)
+		if err != nil || !(seconds > 0 && seconds <= float64(now.UnixMilli())/1000) {
+			return
+		}
+		updated = time.UnixMilli(int64(seconds * 1000))
+	}
+	snapshot := slackStatusSnapshot(client.TeamID, user.ID, &user.Profile)
+	publish(ProfileAboutEvent{Network: "slack", Login: client.UserLogin, NativeIDs: []string{snapshot.NativeID},
+		Text: snapshot.Text, Updated: updated, Expires: snapshot.Expires})
 }
 
 func slackFetchStatus(ctx context.Context, login *bridgev2.UserLogin, portalID networkid.PortalID) (ProfileAboutSnapshot, error) {

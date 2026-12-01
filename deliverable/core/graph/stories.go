@@ -65,10 +65,11 @@ type Story struct {
 const storyReceiptKeyPrefix = "receipt:"
 
 type StoryPreview struct {
-	Key  string `json:"key"`
-	Kind string `json:"kind"`
-	Text string `json:"text,omitempty"`
-	TS   int64  `json:"ts"`
+	Key    string `json:"key"`
+	Kind   string `json:"kind"`
+	Text   string `json:"text,omitempty"`
+	TS     int64  `json:"ts"`
+	Expire int64  `json:"expire,omitempty"`
 }
 
 // StoryPerson is a person's active sources and the newest story still unseen on this device.
@@ -303,6 +304,11 @@ func (g *Graph) PersonStoriesInAccounts(ctx context.Context, personID int64, acc
 			out = append(out, s)
 		}
 	}
+	slack, err := g.slackStatuses(ctx, accounts, personID)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, slack[personID]...)
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].TS == out[j].TS {
 			return out[i].Key < out[j].Key
@@ -345,10 +351,17 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 			return nil, err
 		}
 	}
+	slack, err := g.slackStatuses(ctx, accounts, 0)
+	if err != nil {
+		return nil, err
+	}
+	for personID, statuses := range slack {
+		storiesByPerson[personID] = append(storiesByPerson[personID], statuses...)
+	}
 	if len(storiesByPerson) == 0 && len(telegram) == 0 {
 		return out, nil
 	}
-	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram"})
+	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack"})
 	if err != nil {
 		return nil, err
 	}
@@ -382,7 +395,7 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 				preview = s
 			}
 		}
-		row.Preview = StoryPreview{Key: preview.Key, Kind: preview.Kind, Text: preview.Text, TS: preview.TS}
+		row.Preview = StoryPreview{Key: preview.Key, Kind: preview.Kind, Text: preview.Text, TS: preview.TS, Expire: preview.Expire}
 		for network := range networks {
 			row.Networks = append(row.Networks, network)
 		}
@@ -396,6 +409,48 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		return out[i].Preview.TS > out[j].Preview.TS
 	})
 	return out, nil
+}
+
+func (g *Graph) slackStatuses(ctx context.Context, accounts map[string]bool, personID int64) (map[int64][]Story, error) {
+	now := g.now().UnixMilli()
+	query := `SELECT pi.person_id, b.account_id, b.identity_id, b.body, b.updated_ts, b.expires_ts
+		FROM most_profile_about b
+		JOIN most_account a ON a.id = b.account_id AND a.network = 'slack'
+		JOIN most_person_identity pi ON pi.identity_id = b.identity_id
+		WHERE b.body <> '' AND b.updated_ts > ? AND b.updated_ts <= ?
+			AND (b.expires_ts = 0 OR b.expires_ts > ?)
+			AND EXISTS (SELECT 1 FROM most_conversation c
+				JOIN most_conversation_identity ci ON ci.conversation_id = c.id
+				WHERE c.account_id = b.account_id AND c.kind = 'dm' AND ci.identity_id = b.identity_id)`
+	args := []any{now - storyWindow.Milliseconds(), now, now}
+	if personID != 0 {
+		query += " AND pi.person_id = ?"
+		args = append(args, personID)
+	}
+	rows, err := g.main.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]Story{}
+	for rows.Next() {
+		s := Story{Network: "slack", Kind: "text"}
+		var account string
+		var identity, expires int64
+		if err := rows.Scan(&s.PersonID, &account, &identity, &s.Text, &s.TS, &expires); err != nil {
+			return nil, err
+		}
+		if accounts != nil && !accounts[account] {
+			continue
+		}
+		s.Key = fmt.Sprintf("slack:%s:%d:%d", account, identity, s.TS)
+		s.Expire = s.TS + storyWindow.Milliseconds()
+		if expires > 0 {
+			s.Expire = min(expires, s.Expire)
+		}
+		out[s.PersonID] = append(out[s.PersonID], s)
+	}
+	return out, rows.Err()
 }
 
 func (g *Graph) viewedStories(ctx context.Context) (map[string]bool, error) {

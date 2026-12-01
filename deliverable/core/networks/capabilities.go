@@ -41,12 +41,14 @@ type Capabilities struct {
 	// so Connect offers "Message on <network>" for a scanned email (views.md "Connect").
 	// The app's emailChatNetworks (Connect.kt) lists the same networks.
 	StartByEmail Capability `json:"start_by_email"`
+	// CustomStatus is automatic custom text and emoji from the connected provider.
+	CustomStatus Capability `json:"realtime_custom_status"`
 }
 
 // fields lists the capabilities by name, for the tests and the docs.
 func (c Capabilities) fields() map[string]Capability {
 	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory,
-		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend, "start_by_email": c.StartByEmail}
+		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend, "start_by_email": c.StartByEmail, "realtime_custom_status": c.CustomStatus}
 }
 
 // BroadcastRefusal returns why broadcasts never send on a network, or "" when they may: a bridge
@@ -91,6 +93,7 @@ var IncomingMailCapabilities = Capabilities{
 	LiveLocationReceive: No("the email protocols do not carry live locations"),
 	LiveLocationSend:    No("the email protocols do not carry live locations"),
 	StartByEmail:        No("email addresses open Email Compose, using SMTP when configured"),
+	CustomStatus:        No("automatic custom text and emoji are unavailable"),
 }
 
 // SteamCapabilities describes the Android Steam Friends source.
@@ -102,6 +105,7 @@ var SteamCapabilities = Capabilities{
 	LiveLocationReceive: No("Steam Friends text has no live location"),
 	LiveLocationSend:    No("Steam Friends text has no live location"),
 	StartByEmail:        No("Steam Friends uses Steam account IDs"),
+	CustomStatus:        No("automatic custom text and emoji are unavailable"),
 }
 
 var MacMessagesCapabilities = Capabilities{
@@ -112,6 +116,7 @@ var MacMessagesCapabilities = Capabilities{
 	LiveLocationReceive: No("the Mac source imports plain message content"),
 	LiveLocationSend:    No("sending stays in Messages"),
 	StartByEmail:        No("starting conversations stays in Messages"),
+	CustomStatus:        No("automatic custom text and emoji are unavailable"),
 }
 
 // Source capabilities are declared separately from bridge registration and connector hooks.
@@ -126,6 +131,7 @@ var sourceCapabilities = map[string]Capabilities{
 		LiveLocationReceive: No("plain SMS has no live location event"),
 		LiveLocationSend:    No("Phone SMS opens the default SMS app to compose"),
 		StartByEmail:        No("SMS is addressed to a telephone number"),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 }
 
@@ -153,6 +159,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No("the connector bridges only the start; mux follows later positions only if WhatsApp sends them to linked devices [unverified]"),
 		LiveLocationSend:    No("how WhatsApp delivers updates is [unverified]; a one-time location is sent instead"),
 		StartByEmail:        No(noEmailPhone),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"telegram": {
 		Broadcasts:          Yes("throttled"),
@@ -162,6 +169,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: Yes("mux reads the live location edits the connector drops, from the login's gotd updates"),
 		LiveLocationSend:    Yes("telegramLive: inputMediaGeoLive, then editMessage updates and stopped"),
 		StartByEmail:        No(noEmailID),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -171,6 +179,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No("the connector bridges only the start, as a notice; updates stay in Messenger"),
 		LiveLocationSend:    No(noLiveSend),
 		StartByEmail:        No(noEmailID),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"instagram": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -180,6 +189,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No("the connector bridges only the start, as a notice; updates stay in Instagram"),
 		LiveLocationSend:    No(noLiveSend),
 		StartByEmail:        No(noEmailID),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"gmessages": {
 		Broadcasts:          Yes("throttled"),
@@ -189,6 +199,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveSend),
 		StartByEmail:        No(noEmailPhone),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"signal": {
 		Broadcasts:          Yes("throttled"),
@@ -198,6 +209,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 		StartByEmail:        No(noEmailPhone),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"linkedin": {
 		Broadcasts:          Yes("throttled"),
@@ -207,6 +219,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 		StartByEmail:        No(noEmailID),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"slack": {
 		Broadcasts:          Yes("throttled"),
@@ -216,6 +229,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 		StartByEmail:        No("the connector declares no email lookup (LookupEmail false)"),
+		CustomStatus:        Yes("workspace RTM status for one-to-one DM peers"),
 	},
 	"discord": {
 		Broadcasts:          No("Discord chats never get broadcasts"),
@@ -225,6 +239,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 		StartByEmail:        No(noEmailID),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -234,6 +249,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 		StartByEmail:        No(noEmailID),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"x": {
 		Broadcasts:          No("X chats never get broadcasts"),
@@ -243,6 +259,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 		StartByEmail:        No(noEmailID),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"line": {
 		Broadcasts:          No("LINE chats never get broadcasts"),
@@ -252,6 +269,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveBridged + " [unverified]"),
 		LiveLocationSend:    No(noLiveSend),
 		StartByEmail:        No(noEmailID),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
@@ -261,6 +279,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 		StartByEmail:        Yes(`ResolveIdentifier with the address and createChat: create_dm invites it; there is no lookup that only checks (chat-networks.md "Google Chat")`),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"matrix": {
 		Broadcasts:          Yes("throttled"),
@@ -270,6 +289,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: Yes("MSC3489 beacon_info and beacons, stable and unstable names, in mux's Matrix connector"),
 		LiveLocationSend:    Yes("matrixLive: a beacon_info state event, beacons, and beacon_info with live false"),
 		StartByEmail:        No("Matrix IDs, not emails; mux never queries an identity server (matrix.md)"),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"irc": {
 		Broadcasts:          No("IRC chats never get broadcasts"),
@@ -279,6 +299,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 		StartByEmail:        No("IRC has nicks, not emails"),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"xmpp": {
 		Broadcasts:          Yes("throttled"),
@@ -288,6 +309,7 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No("the connector drops pubsub events, which carry XEP-0080 positions"),
 		LiveLocationSend:    No("a PEP publish reaches every presence subscriber, not one chat"),
 		StartByEmail:        No("XMPP addresses look like emails but are JIDs; they are scanned as xmpp: codes"),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 	"bonjour": {
 		Broadcasts:          No("Bonjour chats never get broadcasts"),
@@ -297,5 +319,6 @@ var declared = map[string]Capabilities{
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 		StartByEmail:        No("names local to the Wi-Fi"),
+		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 	},
 }

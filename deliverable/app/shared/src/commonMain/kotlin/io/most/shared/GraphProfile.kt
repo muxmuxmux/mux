@@ -102,7 +102,7 @@ data class GraphStory(
 )
 
 @Serializable
-data class GraphStoryPreview(val key: String = "", val kind: String = "", val text: String = "", val ts: Long = 0) {
+data class GraphStoryPreview(val key: String = "", val kind: String = "", val text: String = "", val ts: Long = 0, val expire: Long = 0) {
     fun label(): String = text.trim().ifBlank {
         when (kind) {
             "image" -> "Photo story"
@@ -138,7 +138,7 @@ internal fun storyStripPeople(
 ): List<GraphStoryPerson> {
     if (!unfiltered || searching || selecting) return emptyList()
     val cutoff = now - 24 * 60 * 60 * 1000L
-    return people.filter { it.preview.ts > 0 && it.preview.ts > cutoff }.map {
+    return people.filter { it.preview.ts > 0 && it.preview.ts > cutoff && (it.preview.expire == 0L || it.preview.expire > now) }.map {
         if (it.unseenTs > cutoff) it else it.copy(unseenTs = 0)
     }
 }
@@ -210,7 +210,7 @@ private fun rememberPersonStoryFeed(api: Api, personId: Long): List<GraphStory>?
         val refreshes = Channel<Unit>(Channel.CONFLATED).apply { trySend(Unit) }
         launch {
             api.client.events.collect {
-                if (it.type() == "graph.changed" || it.type() == "graph.stories.changed" || it.type() == "profiles.changed") {
+                if (it.type() in setOf("graph.changed", "graph.stories.changed", "profile.about.changed", "profiles.changed")) {
                     if (it.type() == "profiles.changed") stories = null
                     refreshes.trySend(Unit)
                 }
@@ -222,6 +222,14 @@ private fun rememberPersonStoryFeed(api: Api, personId: Long): List<GraphStory>?
                 if (stories == null) stories = emptyList()
             }
             delay(500)
+        }
+    }
+    val nextExpiry = stories?.asSequence()?.map { it.expire }?.filter { it > 0 }?.minOrNull()
+    LaunchedEffect(nextExpiry) {
+        if (nextExpiry != null) {
+            delay((nextExpiry - nowMillis()).coerceAtLeast(0))
+            val now = nowMillis()
+            stories = stories?.filter { it.expire == 0L || it.expire > now }
         }
     }
     val now = MinuteClock.now

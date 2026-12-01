@@ -408,3 +408,63 @@ func TestMapBands(t *testing.T) {
 		t.Fatalf("search city %+v", p)
 	}
 }
+
+func TestSlackStatusStripUsesReceivingDMAndExpiry(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	const native = "t0001-u0001"
+	const receiving = "slack:receiving"
+	const other = "slack:other"
+	person := f.person("Alice", "engaged", "slack/"+native)
+	for _, account := range []string{receiving, other} {
+		if err := f.st.UpsertAccount(f.ctx, &store.Account{ID: account, Network: "slack", Kind: "chat"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identity, _, err := f.st.EnsureIdentity(f.ctx, "slack", native, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, room := range []struct{ account, kind string }{{receiving, "dm"}, {other, "group"}} {
+		conv, _, err := f.st.EnsureConversation(f.ctx, room.account+"-room", room.account, room.kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = f.st.AddConversationIdentity(f.ctx, conv, identity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts := f.now.Add(-time.Minute).UnixMilli()
+	expire := f.now.Add(time.Minute).UnixMilli()
+	record := func(account, body string, updated int64, want bool) {
+		t.Helper()
+		if changed, err := f.st.RecordProfileAbout(f.ctx, account, "slack", []string{native}, body, updated, expire); err != nil || changed != want {
+			t.Fatalf("status changed=%v, want %v: %v", changed, want, err)
+		}
+	}
+	record(other, "Channel-only", ts, false)
+	record(receiving, "On the train", ts, true)
+	rings, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{receiving: true})
+	if err != nil || len(rings) != 1 || rings[0].Person.ID != person || rings[0].Preview.Expire != expire {
+		t.Fatalf("rings %+v: %v", rings, err)
+	}
+	stories, err := f.g.PersonStoriesInAccounts(f.ctx, person, map[string]bool{receiving: true})
+	if err != nil || len(stories) != 1 || stories[0].Text != "On the train" || stories[0].CanMarkSeen {
+		t.Fatalf("stories %+v: %v", stories, err)
+	}
+	if scoped, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{other: true}); err != nil || len(scoped) != 0 {
+		t.Fatalf("status leaked across accounts: %+v, %v", scoped, err)
+	}
+	record(receiving, "", ts+2, true)
+	record(receiving, "Late event", ts+1, false)
+	assertEmpty := func() {
+		t.Helper()
+		if rings, err := f.g.StoryPeople(f.ctx); err != nil || len(rings) != 0 {
+			t.Fatalf("expected no active Slack status: %+v, %v", rings, err)
+		}
+	}
+	assertEmpty()
+	record(receiving, "Back soon", ts+3, true)
+	f.now = time.UnixMilli(expire)
+	assertEmpty()
+}

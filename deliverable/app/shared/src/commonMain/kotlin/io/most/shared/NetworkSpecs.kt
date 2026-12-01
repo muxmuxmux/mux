@@ -49,6 +49,7 @@ data class NetworkSpec(
     val liveLocation: Feature,
     /** What the network reports independently of the app’s Incognito settings (chat-networks.md "Incognito"). */
     val receiptNote: String,
+    val realtimeCustomStatus: Feature = Feature.No("Automatic custom text and emoji are unavailable."),
 )
 
 private const val FollowsMode = "Follows the mode."
@@ -110,7 +111,8 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("slack", "Slack", NetworkKind.Chat, Color(0xFF611F69), RailGroup.Chats,
         connectCode = Feature.No("Slack has no profile link that works outside a workspace (views.md \"Connect\")"),
         connectScan = Feature.No("no profile link outside a workspace"),
-        callApp = viaChat("slack://user?team=<team>&id=<user>, the DM with its huddle button"), liveLocation = NoLive, receiptNote = FollowsMode),
+        callApp = viaChat("slack://user?team=<team>&id=<user>, the DM with its huddle button"), liveLocation = NoLive, receiptNote = FollowsMode,
+        realtimeCustomStatus = Feature.Yes("workspace RTM status for one-to-one DM peers")),
     NetworkSpec("reddit", "Reddit", NetworkKind.Chat, Color(0xFFFF4500), RailGroup.Social,
         connectCode = Feature.Yes("https://www.reddit.com/user/<username>"), connectScan = Feature.Yes("reddit.com/user/, reddit.com/u/"),
         callApp = Feature.No("Reddit chat has no calls"),

@@ -161,6 +161,10 @@ github.com/modern-go/reflect2 v0.0.0-20180701023420-4b7aa43c6742/go.mod h1:bx2lN
 github.com/modern-go/reflect2 v1.0.1/go.mod h1:bx2lNnkwVCuqBIxFjflWJWanXIb3RllmbCylyMrvgv0=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
+github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe h1:0JUuHT7Nw41DV4sYl/oKf3zXuyHZ3YHbahlNP65Og2o=
+github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe/go.mod h1:jRnTkxlBjVp/nP6thcTPEp3YhB5gE66IowUXcQGIeTk=
+github.com/muxmuxmux/slackgo v0.0.0-20261201170328-18ab758d3203 h1:Z9yogYaRqAE/v/0p7SmX5wJKs8LGzdnVmqkGvxKup1s=
+github.com/muxmuxmux/slackgo v0.0.0-20261201170328-18ab758d3203/go.mod h1:9noNm7FUbFD2s+NOlbZlYnk9OfkcEkx34C8TiWigAEs=
 github.com/nyaruka/phonenumbers v1.8.1 h1:2K9YMQuv1dCGqjjzB1DwmdCe89khT4KPBQb2CxAMMlU=
 github.com/nyaruka/phonenumbers v1.8.1/go.mod h1:fsKPJ70O9JetEA4ggnJadYTFWwtGPvu/lETTXNXq6Cs=
 github.com/openziti/secretstream v0.1.53 h1:UHkuk71U24vdzTC0wXq+DTwPOQnFApfRvOA9mat0L4c=
