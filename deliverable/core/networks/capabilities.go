@@ -217,8 +217,8 @@ var MuxAICapabilities = Capabilities{
 
 // Reasons shared by several networks.
 const (
-	ownKeepalive    = "the connector keeps its connection alive and reconnects itself (chat-networks.md)"
-	chatsOnly       = "no directory source: people become identities as their chats sync (directory.md)"
+	ownKeepalive = "the connector keeps its connection alive and reconnects itself (chat-networks.md)"
+	chatsOnly    = "no directory source: people become identities as their chats sync (directory.md)"
 	// Live location reasons (location-sharing.md "What each connector does").
 	noLiveNetwork = "the network has no live location"
 	noLiveBridged = "the connector bridges no live location"

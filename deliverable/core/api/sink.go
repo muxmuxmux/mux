@@ -129,7 +129,7 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	}
 	if call != nil {
 		evt["call"] = call
-		c.noteCall(it, conv, call)
+		c.noteCall(ctx, it, conv, call)
 	}
 	// A GitHub thread names why the user is notified (github.md "Sync").
 	if reason := c.githubReason(conv); reason != "" {

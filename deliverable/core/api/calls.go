@@ -74,6 +74,10 @@ func (c *Core) handleCalls(method string, params json.RawMessage) (result any, o
 // ringWindow is how long after a WhatsApp ring a CallTerminate still belongs to it.
 const ringWindow = 2 * time.Minute
 
+// offerMatch is how far a ringing item's time may be from its CallOffer's: the connector stamps
+// the item with the offer's own time, so they normally agree to the millisecond.
+const offerMatch = 2 * time.Second
+
 type pendingRing struct {
 	convID   int64
 	itemID   int64
@@ -83,10 +87,23 @@ type pendingRing struct {
 	accepted bool
 }
 
-type callTracker struct {
-	mu    sync.Mutex
-	rings map[string]*pendingRing // by account ID
+// waOffer is a WhatsApp CallOffer or CallOfferNotice, kept until its ringing item arrives.
+type waOffer struct {
+	callID string
+	video  bool
+	group  bool
+	ts     time.Time
 }
+
+type callTracker struct {
+	mu sync.Mutex
+	// rings are the WhatsApp calls ringing now, by account and call ID; a ring whose offer was not
+	// seen has the call ID "".
+	rings  map[string]*pendingRing
+	offers map[string][]waOffer // by account ID
+}
+
+func ringKey(accountID, callID string) string { return accountID + "\x1f" + callID }
 
 func (c *Core) callDetails(ctx context.Context, it *store.Item, conv *store.Conversation) *CallDetails {
 	info := localmx.CallInfoOf(it.EventType, it.Payload)
@@ -140,55 +157,109 @@ func (c *Core) callDetails(ctx context.Context, it *store.Item, conv *store.Conv
 	return d
 }
 
-// noteCall keeps track of a WhatsApp ring, so its CallTerminate can become a missed-call item.
-func (c *Core) noteCall(it *store.Item, conv *store.Conversation, d *CallDetails) {
-	if conv == nil || conv.Network != "whatsapp" || it.FromMe {
+// noteCall keeps track of a WhatsApp ring, so its CallTerminate can become a missed-call item. A
+// ring matched to its CallOffer takes the offer's call ID and, when the offer says so, video: the
+// connector writes every 1:1 offer as a voice call.
+func (c *Core) noteCall(ctx context.Context, it *store.Item, conv *store.Conversation, d *CallDetails) {
+	if conv == nil || conv.Network != "whatsapp" || it.FromMe || d.State != "ringing" {
 		return
 	}
 	c.calls.mu.Lock()
-	defer c.calls.mu.Unlock()
 	if c.calls.rings == nil {
 		c.calls.rings = map[string]*pendingRing{}
 	}
-	if d.State == "ringing" {
-		c.calls.rings[conv.AccountID] = &pendingRing{
-			convID: conv.ID, itemID: it.ID, sender: it.SenderIdentityID, callType: d.Type, ts: time.UnixMilli(it.TS),
+	ts := time.UnixMilli(it.TS)
+	var offer *waOffer
+	offers := c.calls.offers[conv.AccountID]
+	for i := range offers {
+		if diff := offers[i].ts.Sub(ts); diff <= offerMatch && diff >= -offerMatch {
+			o := offers[i]
+			offer = &o
+			c.calls.offers[conv.AccountID] = append(offers[:i:i], offers[i+1:]...)
+			break
 		}
-	} else {
-		delete(c.calls.rings, conv.AccountID)
+	}
+	callID := ""
+	if offer != nil {
+		callID = offer.callID
+		if offer.video {
+			d.Type = "video"
+		}
+	}
+	c.calls.rings[ringKey(conv.AccountID, callID)] = &pendingRing{
+		convID: conv.ID, itemID: it.ID, sender: it.SenderIdentityID, callType: d.Type, ts: ts,
+	}
+	c.calls.mu.Unlock()
+	if offer != nil && offer.video {
+		// The timeline's ringing row says video too (views.md "Bubbles").
+		var m map[string]any
+		if json.Unmarshal(it.Payload, &m) == nil && m != nil {
+			m["com.beeper.action_message"] = map[string]string{"type": "call", "call_type": "video"}
+			m["most.call_id"] = offer.callID
+			if payload, err := json.Marshal(m); err == nil {
+				summary := localmx.CallSummary(&d.CallInfo, "")
+				if c.Store.UpdateItemContent(ctx, it.ID, summary, payload, it.BlobRef) == nil {
+					it.Payload, it.Summary = payload, summary
+				}
+			}
+		}
 	}
 }
 
-// onCallEvent turns a WhatsApp CallTerminate without CallAccept into a missed-call item.
+// onCallEvent follows WhatsApp's call signals: an offer is kept for its ringing item, and a
+// CallTerminate without CallAccept becomes a missed-call item, one after CallReject a declined one.
 func (c *Core) onCallEvent(e networks.CallEvent) {
 	if e.Login == nil {
 		return
 	}
 	accountID := localmx.AccountID(e.Network, e.Login.ID)
 	c.calls.mu.Lock()
-	ring := c.calls.rings[accountID]
-	if ring == nil || time.Since(ring.ts) > ringWindow {
-		delete(c.calls.rings, accountID)
+	if e.Kind == "offer" {
+		if c.calls.offers == nil {
+			c.calls.offers = map[string][]waOffer{}
+		}
+		kept := c.calls.offers[accountID][:0]
+		for _, o := range c.calls.offers[accountID] {
+			if time.Since(o.ts) < ringWindow {
+				kept = append(kept, o)
+			}
+		}
+		c.calls.offers[accountID] = append(kept, waOffer{callID: e.CallID, video: e.Video, group: e.Group, ts: e.TS})
 		c.calls.mu.Unlock()
 		return
 	}
+	key := ringKey(accountID, e.CallID)
+	ring := c.calls.rings[key]
+	if ring == nil {
+		// A ring whose offer was not seen ends with any call of its account.
+		key = ringKey(accountID, "")
+		ring = c.calls.rings[key]
+	}
+	if ring == nil || time.Since(ring.ts) > ringWindow {
+		delete(c.calls.rings, key)
+		c.calls.mu.Unlock()
+		return
+	}
+	state := ""
 	switch e.Kind {
 	case "accept":
 		ring.accepted = true
 		c.calls.mu.Unlock()
 		return
+	case "reject":
+		state = "rejected"
 	case "terminate":
-		delete(c.calls.rings, accountID)
+		state = "missed"
+		if ring.accepted {
+			state = "ended"
+		}
 	default:
 		c.calls.mu.Unlock()
 		return
 	}
+	delete(c.calls.rings, key)
 	c.calls.mu.Unlock()
-	c.log.Info().Str("network", e.Network).Str("reason", e.Reason).Bool("accepted", ring.accepted).Msg("Call ended")
-	state := "missed"
-	if ring.accepted {
-		state = "ended"
-	}
+	c.log.Info().Str("network", e.Network).Str("reason", e.Reason).Str("state", state).Msg("Call ended")
 	c.addCallItem(accountID, ring, e.CallID, state, e.TS)
 }
 

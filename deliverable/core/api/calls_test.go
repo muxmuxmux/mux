@@ -168,3 +168,85 @@ func TestCallAlertSwitches(t *testing.T) {
 		t.Fatalf("the global switch is saved: %v", got)
 	}
 }
+
+// A WhatsApp CallOffer makes its ringing item a video call when it is one, and keys the ring by
+// call ID, so two overlapping calls end separately; a CallReject records a declined call.
+func TestWhatsAppOffersAndOverlappingCalls(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	core, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"whatsapp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	var mu sync.Mutex
+	var events []map[string]any
+	core.SetEventHandler(func(data []byte) {
+		var m map[string]any
+		if json.Unmarshal(data, &m) == nil && m["type"] == "item.added" {
+			mu.Lock()
+			events = append(events, m)
+			mu.Unlock()
+		}
+	})
+	ctx := core.ctx
+	const account = "whatsapp:4210002"
+	if err = core.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: "whatsapp"}); err != nil {
+		t.Fatal(err)
+	}
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: networkid.UserLoginID("4210002")}}
+	ring := func(room, native string, at time.Time) int64 {
+		t.Helper()
+		convID, _, err := core.Store.EnsureConversation(ctx, room, account, "dm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		it := &store.Item{
+			AccountID: account, ConversationID: convID, Kind: "call", NativeID: native, EventType: "m.room.message",
+			TS: at.UnixMilli(), Summary: "Incoming voice call",
+			Payload: json.RawMessage(`{"msgtype":"m.text","body":"Incoming call. Use the WhatsApp app to answer.","com.beeper.action_message":{"type":"call"}}`),
+		}
+		if _, err := core.Store.InsertItem(ctx, it, true); err != nil {
+			t.Fatal(err)
+		}
+		(*sink)(core).ItemAdded(ctx, it, true)
+		return convID
+	}
+	now := time.Now().Truncate(time.Millisecond)
+	later := now.Add(10 * time.Second)
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: login, Kind: "offer", CallID: "CA", Video: true, TS: now})
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: login, Kind: "offer", CallID: "CB", TS: later})
+	convA := ring("!whatsapp.a:most.local", "$a", now)
+	convB := ring("!whatsapp.b:most.local", "$b", later)
+
+	mu.Lock()
+	callA, _ := events[0]["call"].(map[string]any)
+	itemA, _ := events[0]["item"].(map[string]any)
+	mu.Unlock()
+	if callA["type"] != "video" || itemA["summary"] != "Incoming video call" {
+		t.Fatalf("the video offer makes the ring a video call: %v %v", callA, itemA["summary"])
+	}
+	if stored, _ := core.Store.GetItem(ctx, int64(itemA["id"].(float64))); stored == nil || stored.Summary != "Incoming video call" {
+		t.Fatalf("the stored ring says video: %+v", stored)
+	}
+
+	// Call B is declined on the phone; call A still rings, then goes unanswered.
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: login, Kind: "reject", CallID: "CB", TS: time.Now()})
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: login, Kind: "terminate", CallID: "CB", TS: time.Now()})
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: login, Kind: "terminate", CallID: "CA", TS: time.Now()})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 4 {
+		t.Fatalf("want two rings, a declined and a missed call, got %d", len(events))
+	}
+	declined, _ := events[2]["item"].(map[string]any)
+	missed, _ := events[3]["item"].(map[string]any)
+	if int64(declined["conversation_id"].(float64)) != convB || declined["summary"] != "Declined voice call" {
+		t.Errorf("call B: %v", declined)
+	}
+	if int64(missed["conversation_id"].(float64)) != convA || missed["summary"] != "Missed video call" {
+		t.Errorf("call A: %v", missed)
+	}
+}

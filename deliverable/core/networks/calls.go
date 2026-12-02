@@ -12,10 +12,13 @@ import (
 type CallEvent struct {
 	Network string
 	Login   *bridgev2.UserLogin
-	Kind    string // "accept", "reject" or "terminate"
+	Kind    string // "offer", "accept", "reject" or "terminate"
 	CallID  string
-	Reason  string
-	TS      time.Time
+	// Video and Group describe an offer: a video call, a group call.
+	Video  bool
+	Group  bool
+	Reason string
+	TS     time.Time
 }
 
 var callHandler atomic.Pointer[func(CallEvent)]

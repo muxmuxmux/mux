@@ -11,6 +11,7 @@ import (
 
 	whatsapp "go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"go.mau.fi/mautrix-whatsapp/pkg/waid"
+	waBinary "go.mau.fi/whatsmeow/binary"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"maunium.net/go/mautrix/bridgev2"
@@ -127,6 +128,14 @@ func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLo
 					wa.contactPresence(ContactPresenceEvent{Network: "whatsapp", Login: login, Connected: true})
 				}
 				return
+			case *events.CallOffer:
+				// The connector writes the ringing message; this says whether it is video (the
+				// offer's <video> child) and which call it is (chat-networks.md "Incoming calls").
+				e.Kind, e.CallID, e.TS, e.Group = "offer", v.CallID, v.Timestamp, !v.GroupJID.IsEmpty()
+				e.Video = whatsAppOfferIsVideo(v.Data)
+			case *events.CallOfferNotice:
+				e.Kind, e.CallID, e.TS, e.Video = "offer", v.CallID, v.Timestamp, v.Media == "video"
+				e.Group = v.Type == "group" || !v.GroupJID.IsEmpty()
 			case *events.CallAccept:
 				e.Kind, e.CallID, e.TS = "accept", v.CallID, v.Timestamp
 			case *events.CallReject:
@@ -361,4 +370,21 @@ func WhatsAppSubscribePresence(ctx context.Context, login *bridgev2.UserLogin, n
 		n++
 	}
 	return n, nil
+}
+
+// whatsAppOfferIsVideo reports whether a CallOffer's node offers video: a <video> child in the
+// offer **[unverified against a live video call]**.
+func whatsAppOfferIsVideo(node *waBinary.Node) bool {
+	if node == nil {
+		return false
+	}
+	if _, ok := node.GetOptionalChildByTag("video"); ok {
+		return true
+	}
+	for _, child := range node.GetChildren() {
+		if child.Tag == "video" {
+			return true
+		}
+	}
+	return false
 }

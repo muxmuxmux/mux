@@ -1629,7 +1629,7 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
 
 | Network | While it rings | After it ends |
 |---|---|---|
-| WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer | Nothing from the connector. `mux` listens to whatsmeow's `CallTerminate` and `CallAccept` itself |
+| WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer. The connector writes every 1:1 offer as voice; `mux` also listens to `CallOffer` and `CallOfferNotice` itself and, when the offer is for video (its `<video>` child **[unverified]**, or the notice's media), makes the ringing item and the alert a video call | Nothing from the connector. `mux` listens to whatsmeow's `CallAccept`, `CallReject` and `CallTerminate` itself |
 | Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
 | Signal | A call offer becomes an "Incoming call" message with a call action | A "Call ended" notice |
 | Messenger | In end-to-end encrypted chats, the `muxmuxmux` fork bridges whatsmeow's `fb:call` events and the "ongoing call" log (`RTC_ONGOING_*`) as "Incoming voice call" or "Incoming video call" with `most.call_state` `ringing`. Which `fb:call` event types arrive while a call rings is **[unverified]**; unknown ones are logged by type. Chats that are not encrypted surface no ringing call | The fork bridges `fb:call` missed and ended events (with the length), the encrypted call log (`RTC_*`) and the other chats' call log (`xma_rtc_*`) as missed, ended or group call items |
@@ -1654,8 +1654,11 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
 - The alert says which network and account the call came to, voice or video, and who is calling.
 - A missed call adds a "Missed voice call" (or video) item to the timeline:
   - WhatsApp: when whatsmeow reports `CallTerminate` for a call that rang within the last two
-    minutes on that account and no `CallAccept` came first. Whether `CallAccept` reaches a linked
-    device when the phone's WhatsApp answers is **[unverified]**; until checked, a call answered on
+    minutes on that account and no `CallAccept` came first. A ringing item is matched to its offer
+    by the offer's time, so each call ends on its own call ID and two overlapping calls stay apart;
+    a ring whose offer was not seen ends with the account's next `CallTerminate`. A `CallReject`
+    records "Declined" instead. Whether `CallAccept` and `CallReject` reach a linked device when the
+    phone's WhatsApp answers or declines is **[unverified]**; until checked, a call answered on
     another device may show as missed.
   - Telegram: from its "Call missed" notice.
   - Messenger: from its `fb:call` missed event or its missed-call log.
