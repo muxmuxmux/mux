@@ -478,20 +478,20 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
         Text(v.summary, fontWeight = FontWeight.SemiBold)
         InertLines(v.detail)
         if (v.state == "pending") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                fun decide(approve: Boolean, alwaysGroup: String? = null) {
-                    busy = true
-                    scope.launch {
-                        try {
-                            // Always allow sets the group first, then approves this card.
-                            if (alwaysGroup != null) api.setApprovalDecision(alwaysGroup, "allow")
-                            api.muxAIDecide(v.approval.id, approve); error = null; chat?.started()
-                        } catch (e: Exception) {
-                            e.rethrowCancellation(); error = e.message
-                        }
-                        busy = false
+            fun decide(approve: Boolean, alwaysGroup: String? = null) {
+                busy = true
+                scope.launch {
+                    try {
+                        // Always allow sets the group first, then approves this card.
+                        if (alwaysGroup != null) api.setApprovalDecision(alwaysGroup, "allow")
+                        api.muxAIDecide(v.approval.id, approve); error = null; chat?.started()
+                    } catch (e: Exception) {
+                        e.rethrowCancellation(); error = e.message
                     }
+                    busy = false
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy, onClick = { decide(true) }) { Text("Allow once") }
                 OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Decline") }
             }
