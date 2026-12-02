@@ -54,6 +54,8 @@ type gphotosRuntime struct {
 	autoMu sync.Mutex
 	// startupLooked is closed once the start's first look at new exports is done.
 	startupLooked chan struct{}
+	// fetched is each part's fetched bytes at its last progress report, for Diagnostics.
+	fetched map[int64]int64
 }
 
 type gphotosJob struct {
@@ -383,7 +385,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		devTotal, devGeo, devUnread, _ := gphotos.DeviceStats(c.ctx, c.Store)
 		out := map[string]any{"stats": stats, "parts": parts, "exports": exports, "settings": c.gphotosSettings(),
 			"device":  map[string]int{"total": devTotal, "with_place": devGeo, "place_unread": devUnread},
-			"metered": c.gphotos.net.Metered(), "busy": busy, "waiting": waiting}
+			"metered": c.gphotos.net.Metered(), "battery_low": c.gphotos.net.LowBattery(), "busy": busy, "waiting": waiting}
 		for k, v := range c.gphotosStatusExtras() {
 			out[k] = v
 		}

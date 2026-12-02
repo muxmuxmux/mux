@@ -376,7 +376,8 @@ no sound, no vibration, alerting once.
 - **Title** "Importing Google Photos"; **text** the overall progress line ("Part 2 of 6 · 1.4 of
   50 GB · 1,240 photos"). Its progress bar is determinate when the bytes or the parts give a total,
   indeterminate otherwise.
-- **States**: "Waiting for Wi-Fi · …" while paused by the Wi-Fi only setting; "Google wants your
+- **States**: "Waiting for Wi-Fi · …" while paused by the Wi-Fi only setting; "Waiting for
+  battery · …" while paused for Battery Saver or a low battery; "Google wants your
   password again" while the browser waits for it, which brings the browser back; and an error
   ("Part 3 couldn't be read: …"), which opens the import's place. When a download pauses because
   Google wants a new sign-in, the notification ends quietly: the account's "needs sign-in" state
@@ -442,6 +443,12 @@ Wi-Fi. The app tells the core whenever the network changes, with which network i
 one: when that changes (lost, regained, or another network), the core drops the part's open
 connection at once and resumes it on the new network by `Range`, rather than waiting on a
 connection the old network left half-open.
+
+**Battery.** Downloads also wait while Battery Saver is on, or while the battery is at 15 % or less
+and the phone is not charging, whatever the Wi-Fi only setting: a running download pauses
+("Waiting for battery") and resumes by `Range` when the phone charges or the battery is fine again.
+The phone reports its battery with `device.state`; `gphotos.status` answers `battery_low`. The bytes
+the downloads fetch are counted in Diagnostics (see [diagnostics.md](diagnostics.md)).
 
 **Resuming.** The core keeps each part's progress (bytes read, sidecars read, its state). A
 connection that breaks is retried with backoff (5 s, 15 s, 45 s, 2 min, 5 min); after that the part

@@ -31,6 +31,14 @@ class DiagnosticsTest {
     }
 
     @Test
+    fun downloadsShowTheirBytes() {
+        val lines = diagnosticSummaryLines(DiagnosticSummary(transfers = mapOf("google_photos" to 1_234_000_000L)))
+        assertTrue("Downloads: Google Photos 1.2 GB" in lines, lines.toString())
+        assertEquals("999 B", formatBytes(999))
+        assertEquals("3.4 MB", formatBytes(3_400_000))
+    }
+
+    @Test
     fun anEmptySnapshotSaysNone() {
         val text = diagnosticsReportText(DiagnosticsSnapshot(), now = 1)
         assertTrue("Reconnects: none" in text && "Slow calls: none" in text && "Recent issues (0):\nnone" in text, text)
