@@ -150,7 +150,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         // Refresh the newest page and keep older pages already loaded.
         val latest = api.items(conversationId, limit = 50)
         val oldestLatest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
-        val older = items.filter { it.ts < oldestLatest && latest.none { l -> l.id == it.id } }
+        val latestIds = latest.mapTo(HashSet()) { it.id }
+        val older = items.filter { it.ts < oldestLatest && it.id !in latestIds }
         items = older + latest
     }
 
@@ -183,7 +184,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     opener.onLoaded(listState, counts, { items }, loadAnchors = { api.loadUnreadAnchors(counts) },
                         loadOlder = {
                             val older = if (items.isEmpty()) emptyList() else api.items(conversationId, beforeTs = items.first().ts, limit = 50)
-                            if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
+                            if (older.isEmpty()) hasOlder = false else items = withOlderPage(older, items)
                             older.isNotEmpty()
                         },
                         rowOf = { rowKeys.indexOf("unread") })
@@ -207,7 +208,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 loadingOlder = true
                 try {
                     val older = api.items(conversationId, beforeTs = items.first().ts, limit = 50)
-                    if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
+                    if (older.isEmpty()) hasOlder = false else items = withOlderPage(older, items)
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }
@@ -466,6 +467,32 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             val timeline = remember(items, timelineNetwork, firstUnreadId, seenPositions) {
                 chatTimelineRows(items, timelineNetwork, firstUnreadId, seenPositions)
             }
+            val currentOnOpenProfile by rememberUpdatedState(onOpenProfile)
+            // Remembered, so the message rows keep equal actions while typing or a streamed reply
+            // reruns the list's content, and skip recomposing.
+            val actions = remember(features, conversationId, profileId, api) { MessageActions(
+                features = features,
+                onReply = { editing = null; replyingTo = it },
+                onEdit = { replyingTo = null; editing = it; draft = it.editableText().orEmpty() },
+                onReact = { it, key -> scope.launch { error = toggleReaction(api, conversationId, it, key) } },
+                onDelete = { it -> scope.launch { error = runAction { api.deleteForEveryone(conversationId, it.nativeId) } } },
+                onQuoteTap = { nativeId ->
+                    // The quoted message's row by its key, whatever rows sit below it.
+                    val row = items.firstOrNull { it.nativeId == nativeId }?.let { rowKeys.indexOf(it.id) } ?: -1
+                    if (row >= 0) scope.launch { listState.animateScrollToItem(row) }
+                },
+                onSender = { ident -> scope.launch { try { currentOnOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
+                onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to, profileId) } } },
+                onDeleteForMe = { it -> scope.launch { error = runAction {
+                    api.deleteForMe(conversationId, it.nativeId, failedOnly = it.fromMe && it.sendStatus == "failed")
+                } } },
+                retry = { api.retryChatSend(it, profileId); reloadLatest() },
+                onMarkUnread = { it ->
+                    reading.markUnread(conversationId, scope, { error = it }, opener::apply) {
+                        UnreadAction(it.id, api.markUnreadFrom(conversationId, it.nativeId))
+                    }
+                },
+            ) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
@@ -486,35 +513,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         pendingSends.startEdit(m)
                     }
                 }
-                val actions = MessageActions(
-                    features = features,
-                    onReply = { editing = null; replyingTo = it },
-                    onEdit = { replyingTo = null; editing = it; draft = it.editableText().orEmpty() },
-                    onReact = { it, key -> scope.launch { error = toggleReaction(api, conversationId, it, key) } },
-                    onDelete = { it -> scope.launch { error = runAction { api.deleteForEveryone(conversationId, it.nativeId) } } },
-                    onQuoteTap = { nativeId ->
-                        // The quoted message's row by its key, whatever rows sit below it.
-                        val row = items.firstOrNull { it.nativeId == nativeId }?.let { rowKeys.indexOf(it.id) } ?: -1
-                        if (row >= 0) scope.launch { listState.animateScrollToItem(row) }
-                    },
-                    onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
-                    onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to, profileId) } } },
-                    onDeleteForMe = { it -> scope.launch { error = runAction {
-                        api.deleteForMe(conversationId, it.nativeId, failedOnly = it.fromMe && it.sendStatus == "failed")
-                    } } },
-                    retry = { api.retryChatSend(it, profileId); reloadLatest() },
-                    onMarkUnread = { it ->
-                        reading.markUnread(conversationId, scope, { error = it }, opener::apply) {
-                            UnreadAction(it.id, api.markUnreadFrom(conversationId, it.nativeId))
-                        }
-                    },
-                )
                 val albums = timeline.albums
                 val runs = timeline.runs
                 val deliveryTail = timeline.deliveryTail
                 val readers = timeline.readers
                 items.asReversed().forEach { item ->
-                    item(key = item.id) { Column(searchHighlightModifier(item.id == searchHighlight)) {
+                    item(key = item.id, contentType = item.kind) { Column(searchHighlightModifier(item.id == searchHighlight)) {
                         // A tracking chat or trip gathers the emails and texts themselves (tracking.md "What is in a chat").
                         item.via?.let { TrackingViaLabel(it, onOpenConversation) }
                         val system = item.systemLine()
