@@ -115,6 +115,24 @@ before a transaction applies the changes. The result contains `status` (`applied
 `unchanged` or `own_device`) and the number of settings `changed`. Changed preferences
 emit `prefs.changed` with `origin: "settings_exchange"` after commit. The host manages folder permissions, reads and writes.
 
+### Sign-in files
+
+These Core methods implement [sign-ins between devices](data-exports.md#sign-ins-between-devices).
+`file` is the sign-in file's bytes, base64-encoded in JSON. Answers carry networks, account IDs,
+labels and statuses, never a secret value.
+
+- `logins.export` takes `passphrase` and `archive_digest`, the SHA-256 of the archive written in
+  the same export. It returns `file`, `export_id`, `expires_ms`, the `copied` count and the other
+  accounts counted by treatment. It reads the phone's secrets and changes nothing.
+- `logins.preview` takes `file`, `passphrase` and `archive_digest`, the digest of the archive the
+  user just reviewed. It returns `export_id`, `expires_ms` and `items`, each with `network`,
+  `account`, `label`, `kind`, `treatment` and `status` (`new` or `exists`).
+- `logins.restore` takes the same parameters, verifies and saves each copied sign-in, and
+  returns `results` (`connected`, `exists` or `failed` with a `reason`), the `checklist` and
+  whether the file is now `consumed`.
+- `logins.checklist` returns the saved checklist; `logins.checklist_dismiss` takes `network` and
+  `account` and removes one row. A row's `status` is `done` once an account of its network exists.
+
 ### Import into the current library
 
 The macOS host applies a reviewed portable archive to its running Core. The host validates the

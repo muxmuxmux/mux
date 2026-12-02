@@ -85,6 +85,52 @@ file for selection and confirmation. Folder checks leave the current library unc
 
 Google Photos Takeout remains under its own account.
 
+## Sign-ins between devices
+
+A Mux archive never carries sign-ins. To set up the Mac with the phone's accounts, the export can
+also write a separate **sign-in file** (`.muxlogins`). It is opt-in for each export and is never
+part of a scheduled backup. Before writing it, the export warns that anyone with the file and its
+passphrase can use the mail passwords, tokens and keys inside. The user chooses a passphrase of
+at least 12 characters, separate from the archive's recovery code.
+
+The phone stays the primary device. Nothing in the export or import signs the phone out, unlinks
+a device, or revokes or refreshes a credential the phone uses. Each account type has one of four
+treatments:
+
+| Treatment | Accounts | On the Mac |
+|---|---|---|
+| **Copy** | Gmail app passwords; IMAP and POP3 logins with their SMTP settings; GitHub tokens; the GitHub and Outlook OAuth client IDs; the Telegram `api_id` and `api_hash`; tracking service keys; the Safe Browsing and Giphy keys | Restored after the same check a manual sign-in runs: Gmail, IMAP and POP3 sign in to the server and SMTP authenticates; GitHub confirms the token still names the same login. A value that fails its check is reported and not saved. |
+| **Link this Mac** | Telegram, Signal, WhatsApp, Messenger, Instagram, Google Chat, Slack, Discord, X, LinkedIn, Reddit, Matrix, XMPP, IRC | The Mac signs in as a new, separate device or session. Telegram, Signal and WhatsApp offer a QR code to scan with the phone's own app. The phone's session stays as it is. |
+| **Sign in again** | Outlook, Mux AI's ChatGPT sign-in, Steam | These refresh tokens rotate or are bound to one session, so a copy would sign one device out when the other refreshes. The Mac signs in on its own; the Outlook client ID is copied so this is one step. |
+| **Stays on the phone** | Google Messages, LINE, Android SMS and call log, device contacts and calendars | Google Messages keeps one active web session and LINE one desktop-class slot, so a second Mux would take it from the phone. The others are phone system sources. |
+
+Device identities never leave the device: KDE Connect, LocalSend and bitchat pair the Mac as its
+own device, and the Matrix store key belongs to one install. Provider browser sessions for data
+exports and Google Photos Takeout stay on the phone. Mux AI endpoint keys and calendar
+subscription links are copied in a later release.
+
+The sign-in file is encrypted on its own, with a key derived from the passphrase by Argon2id
+(3 passes, 64 MiB, 4 lanes, a random 16-byte salt) and XChaCha20-Poly1305. The authenticated
+header records a random export ID, when the file was made, when it expires, and the digest of the
+exact archive written in the same export. The file expires 24 hours after export. The Mac accepts
+it only together with that archive, only before it expires, and only once: it records each
+imported export ID and refuses the same file again. A restore in which no account could be verified, for example
+while offline, does not use up the file. The expiry and the single use are enforced by
+Mux, not by the encryption, so the passphrase remains the protection for a copied file.
+
+On Mac, **Import Mux archive** offers **Add sign-ins** after the archive has been verified. The
+user picks the sign-in file and enters the passphrase. A wrong passphrase, an altered file, an
+expired or already-used file, and a file from another export each have their own message and
+change nothing. The preview lists accounts by network and treatment, without any secret value.
+Confirming restores the Copy accounts one at a time, each verified before it is saved and
+connected. An account already on the Mac is left unchanged and reported. The Mac then shows
+**Finish setting up this Mac**: one row per Link or Sign-in account, each opening that network's
+normal sign-in on the Mac. Messenger and Instagram rows say to link them on different days
+(see [safety](safety.md#rules)). Rows for accounts that stay on the phone explain why.
+
+Contacts, message history and Graph come from the archive's existing current-library import.
+Neither the sign-in file nor its values appear in logs, diagnostics or feedback reports.
+
 ## Mux settings between devices
 
 Choose distinct **Import folder** and **Export folder** directories for each device.

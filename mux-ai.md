@@ -211,6 +211,9 @@ OpenAI API key or another OpenAI-compatible endpoint.
 - None of these values ever go in the database, the settings, the log, crash reports, the portable
   backup or a chat transcript. Errors that reach the log carry only the error code and the
   provider's message.
+- The opt-in [sign-in file](data-exports.md#sign-ins-between-devices) never copies a ChatGPT
+  sign-in: its refresh token is single-use, so a copy would sign one device out at the next
+  refresh. The other device signs in again.
 
 ### Failure modes
 
