@@ -9,9 +9,9 @@
 
 go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc  https://github.com/mautrix/whatsapp
 # Telegram story updates, poll results, group read ticks, paid reactions skipped instead of
-# failing a message's reaction sync, groups' and channels' theme and wallpaper colours, and phone call states (mux/incoming-calls, a signed merge of
+# failing a message's reaction sync, groups', channels' and DMs' theme and wallpaper colours, and phone call states (mux/incoming-calls, a signed merge of
 # mux/chat-customizations), forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
-github.com/muxmuxmux/telegram  v0.2611.1-0.20261202194737-0953881e3087  0953881e308767b42caa5fd3d8666933fc4de581  https://github.com/muxmuxmux/telegram
+github.com/muxmuxmux/telegram  v0.2611.1-0.20261202195431-4023a7746bf7  4023a7746bf7e3a7141eec777cc1b5985edd7d71  https://github.com/muxmuxmux/telegram
 # Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics,
 # the received contact presence observer, contact username, phone, email and work fields on ghost profiles,
 # Messenger thread cutovers persisted only when changed, in batched transactions,

@@ -213,6 +213,8 @@ github.com/muxmuxmux/telegram v0.2611.1-0.20261202193455-af95b491cf58 h1:ThQC2bn
 github.com/muxmuxmux/telegram v0.2611.1-0.20261202193455-af95b491cf58/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
 github.com/muxmuxmux/telegram v0.2611.1-0.20261202194737-0953881e3087 h1:4ixo9aeXP2H3O7cWbMRHN5CkBif0cM3wS7qWa/ZRgIs=
 github.com/muxmuxmux/telegram v0.2611.1-0.20261202194737-0953881e3087/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
+github.com/muxmuxmux/telegram v0.2611.1-0.20261202195431-4023a7746bf7 h1:uWlC+aW2rvFjxIIyeCaxkE20MwBQyAPrIquWAcQDgw4=
+github.com/muxmuxmux/telegram v0.2611.1-0.20261202195431-4023a7746bf7/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
 github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb h1:PgVsp6rvenXQ7rVx+O9oUn9Hi9rT+3IvUwGe6vHCxW4=
 github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb/go.mod h1:7bSNKjsZzOREvFBr4sCJ08lwSDJUB+4PVx1y9JF5UMY=
 github.com/nyaruka/phonenumbers v1.8.1 h1:2K9YMQuv1dCGqjjzB1DwmdCe89khT4KPBQb2CxAMMlU=
