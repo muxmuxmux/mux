@@ -206,7 +206,7 @@ func mediaContent(p *mediaParams, size int64) (*event.MessageEventContent, bool,
 			waveform = []int{}
 		}
 		content.MSC1767Audio = &event.MSC1767Audio{Duration: p.DurationMS, Waveform: waveform}
-		content.Body = "Voice message.ogg"
+		content.Body = voiceNoteBody(p.Mime)
 	case "audio":
 		content.MsgType = event.MsgAudio
 	case "file":
@@ -220,6 +220,15 @@ func mediaContent(p *mediaParams, size int64) (*event.MessageEventContent, bool,
 		return nil, false, fmt.Errorf("unknown media kind %q", p.Kind)
 	}
 	return content, sticker, nil
+}
+
+// voiceNoteBody names a recorded voice note by its container: AAC in MP4 where the chat takes only
+// that (chat-networks.md "Sending media"), Ogg Opus otherwise.
+func voiceNoteBody(mime string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(mime)), "audio/mp4") {
+		return "Voice message.m4a"
+	}
+	return "Voice message.ogg"
 }
 
 // checkMedia applies bridgev2's own checks before anything is stored, so a file the network would

@@ -3,8 +3,10 @@
 The mux assistant is added from **Accounts → Add account → mux**. It is a regular mux network
 (`muxai`) with one contact, **mux**, and one ordinary conversation, also named **mux**. That
 conversation sorts, mutes, archives and counts unread like any other chat. The assistant reads the
-user's mux data through private in-process tools and proposes actions the user approves in that
-chat. It never sends a message by itself.
+user's mux data through private in-process tools and carries out the actions the user asks for,
+under the user's approval settings: by default each change waits for the user's approval in that
+chat. The mux contact uses the smiling Pocket TV avatar
+in the hub, chat header, contact profile and Android notifications.
 
 **Name.** The assistant's name is lowercase **mux**, the brand. The contact, the chat title and the
 network name in pickers are exactly "mux", and the assistant calls itself mux. Other surfaces say
@@ -62,10 +64,12 @@ in the mux assistant chat changes that account's model for the next turn. A turn
 account's own model and never sends an empty model. A ChatGPT account with no saved model uses
 the first model its plan lists and saves it.
 
-The composer shows the current account and model, with the account menu above the field. A
-**model** icon button in the composer toolbar opens the same model dropdown for the selected
-account: the provider's list, its status with **Retry**, and **Custom model id…**. Picking a model
-saves it as that account's model (`muxai.set_model`). A change applies to the next turn. When a
+The composer shows neither the account nor the model. The mux chat's **⋯** menu has
+**Account**, which lists the configured accounts and selects one (`muxai.select`), and **Model**,
+which opens the same model dropdown for the selected account: the provider's list, its status with
+**Retry**, and **Custom model id…**. Picking a model saves it as that account's model
+(`muxai.set_model`). A change applies to the next turn. Each reply's **Info** names the account
+and model that wrote it. When a
 provider refuses a request, the chat card shows the provider's own reason with the HTTP status,
 error code and parameter, for example "The provider refused the request: <reason> (HTTP 400,
 unsupported_parameter, max_output_tokens)". A running turn keeps its account until it completes or
@@ -227,6 +231,9 @@ OpenAI API key or another OpenAI-compatible endpoint.
 - None of these values ever go in the database, the settings, the log, crash reports, the portable
   backup or a chat transcript. Errors that reach the log carry only the error code and the
   provider's message.
+- The opt-in [sign-in file](data-exports.md#sign-ins-between-devices) never copies a ChatGPT
+  sign-in: its refresh token is single-use, so a copy would sign one device out at the next
+  refresh. The other device signs in again.
 
 ### Failure modes
 
@@ -254,7 +261,8 @@ OpenAI API key or another OpenAI-compatible endpoint.
 The mux assistant conversation is ordinary: it appears in the hub, the Chats rail and search inside mux,
 with read state, mute, archive and notifications. It holds:
 
-- the user's messages, typed in its composer;
+- the user's messages, typed in its composer or sent by tapping a
+  [suggested reply](suggested-replies.md#where-learned-suggestions-appear);
 - assistant replies, streamed as they arrive; each records its account, model and usage, shown in
   the reply's long-press **Info**;
 - the files, photos and locations the user attaches (see [Attachments](#attachments));
@@ -265,6 +273,14 @@ with read state, mute, archive and notifications. It holds:
 - **usage cards**, **rule cards** and **rule run cards**.
 
 A **Stop** control cancels a running turn. A **Rules** entry in the chat menu opens the rule list.
+
+### Talk mode
+
+The mux chat supports Talk mode like any chat (see [talk-mode.md](talk-mode.md)): the user holds
+to speak, the release sends the transcript as a normal turn, and the reply is read aloud as it
+streams, sentence by sentence, or once it is complete (a Talk setting). Approval and tool cards are
+not read; approvals still need a tap in the timeline. The hub's optional floating mux button can
+open this chat directly in Talk mode.
 
 ### Attachments
 
@@ -363,8 +379,10 @@ The mux assistant calls two private in-process registries with the same `List(ct
 `Invoke(ctx, principal, name, args, approval)` surface as the MCP server's shared broker:
 
 - **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
-  eligible stories; local drafts; and review proposals for sends, calendar writes, chat actions and
-  rules.
+  eligible stories; local drafts; and action tools for sends, calendar writes, chat actions and
+  rules (`mux.send_message`, `mux.send_email`, `mux.chat_action`, `mux.message_action`,
+  `mux.calendar_create`, `mux.blast_send`). An action tool does the action itself; when the
+  user's approval settings ask, it waits for the approval card first.
 
   Email is found by sender, recipient, subject, keywords and dates (`mux.search_email`, see
   [mcp-server.md](mcp-server.md)). Keywords match the subject, the whole body of recent mail and
@@ -378,9 +396,12 @@ The mux assistant calls two private in-process registries with the same `List(ct
   sentence, the newest email for "latest", and at least three broader searches before saying
   nothing was found. Each answer names the email or message it used.
 - **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
-  turns, and only when the user's message asks for a device action. Each use is approved on the
-  device's own card, which names the provider and model that will receive the value; the mux assistant posts
-  no second card for it. Sensitive values reach the model for that turn only: history and
+  turns, and only when the user's own typed message asks for that capability. Intent is per
+  capability: "read this aloud" allows speech only, "set a timer" allows Clock only, and "where am
+  I" allows location only. Under the default Allow a requested tool runs without a card, including
+  location, clipboard, photos and contacts. A device call the user did not ask for is refused with
+  a note and no card. Under Ask each use is approved on the device's own card, which names the
+  provider and model that will receive the value; the mux assistant posts no second card for it. Sensitive values reach the model for that turn only: history and
   compaction keep a content-free receipt. When a turn ends or is cancelled, its pending device
   work stops.
 
@@ -396,12 +417,13 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
 | Group | Tools | Default |
 |---|---|---|
 | Read | Search and read chats, messages, mail, People, calendars, stories, Graph, drafts and Blasts | Allow |
+| Mux-only changes | Drafts, archive, reminders and saved Blast audiences: changes inside mux that send nothing | Allow |
 | Send messages and replies | Messages, email replies and new email, Blast sends | Ask |
-| Edit or organize | Archive, reminders, reactions, edits of the user's own messages, drafts, Blast audiences | Ask |
+| Reactions and edits | Reactions and edits of the user's own messages on the network | Ask |
 | Contacts | Creating, editing and merging contacts | Ask |
-| Delete | Deleting messages for everyone, drafts, contacts or chats | Ask |
+| Delete | Deleting messages for everyone, contacts or chats | Ask |
 | Calendar changes | Creating and changing events | Ask |
-| Phone tools | Location, clipboard, camera, photos, picked contacts, flashlight, Clock and speech | Ask |
+| Phone tools | Location, clipboard, camera, photos, picked contacts, flashlight, Clock and reading aloud | Allow |
 | Settings and accounts | Rules and other settings changes | Ask |
 
 - **Allow** runs the action without a card. **Ask** shows the approval card. **Never** removes the
@@ -415,8 +437,11 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
 - Allow never widens a turn's intent. An action the user's message did not ask for is still
   refused with a note, whatever the group's setting (see
   [Prompt-injection safety](#prompt-injection-safety)).
-- Device tools that only read coarse state the user turned on for the session (battery, network,
-  device) need no card under Ask; per-use device actions follow the Phone tools setting.
+- Phone tools run on the user's own device, so they are allowed by default. A device action whose
+  capability the user's own typed message asked for runs without a card, and Android's own
+  permission prompts still appear where Android requires them. The device's own consent card
+  appears only when the user sets Phone tools to Ask. Coarse device reads the user turned on for
+  the session (battery, network, device) never need a card.
 - Every action, allowed or approved, keeps its provenance, its untrusted-data labels and its audit
   entry. An allowed action is recorded as allowed by setting.
 - Each approval card offers **Allow once**, **Always allow** the card's group, which sets that
@@ -430,8 +455,11 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
   with no side effect.
 - An action outside the turn's intent scope gets no approval card (see
   [Prompt-injection safety](#prompt-injection-safety)).
-- A send proposal, once approved, opens the normal send review for that route. The user sends with
-  the normal send tap. The mux assistant never sends.
+- An approved send is sent at once through the normal send path for that route: **Allow once**
+  on a send card is the user's send tap for that exact message. The tool result tells the model
+  what actually happened (sent with its network and message ID, declined, expired or failed with
+  the reason), and the model reports only that outcome. It never says something was sent unless
+  the result says so.
 
 **Restricted results.** A tool may mark its result restricted (device values, anything derived from
 credentials). The model sees it for the rest of that turn only. History keeps a content-free
@@ -439,7 +467,12 @@ receipt, so it never reaches a later turn or a summary.
 
 ## Prompt-injection safety
 
-Only a composer submit in the mux assistant conversation is an instruction. Everything else is data:
+Only a composer submit in the mux assistant conversation is an instruction. A tapped suggested reply
+is a composer submit: the user chose its exact text, and it goes through the same send. Suggested
+replies come only from the user's own sent messages and pinned replies, never from the assistant's
+text or the data it quotes. Its ranking reads the assistant's last reply, though, so in this chat
+Core offers only phrases with no action words (those that would start a read-only turn), and each
+chip shows its whole text. Everything else is data:
 mail, messages from any network (the user's own messages elsewhere included), calendar text,
 stories, device input, tool output, compaction entries, host cards, and the files, photos and
 locations the user attaches.
@@ -459,7 +492,7 @@ locations the user attaches.
 - **Intent scope.** Before any model call, Core reads action words from the user's own composer
   text: replies and sends, drafts, calendar changes, rules and device actions. A prompt without
   them is read-only. When the model calls a draft, write or device tool outside the scope, Core
-  refuses the call before any proposal exists, so there is no approval card. A note the user
+  refuses the call before any approval exists, so there is no approval card. A note the user
   cannot act on appears in the chat instead: **mux wanted to <action>. Reply to ask for it if
   you want it.** The note names only the kind of action, never the call's arguments. The user's
   next message sets a new scope if they want it. Model output, tool data and compaction entries

@@ -12,6 +12,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
 internal object DataArchivePanel {
@@ -43,6 +47,21 @@ internal object DataArchivePanel {
     var restored by mutableStateOf(false)
         private set
 
+    /** Opt-in sign-in file (data-exports.md "Sign-ins between devices"); never part of a schedule. */
+    var includeLogins by mutableStateOf(false)
+    var passphrase by mutableStateOf("")
+    var passphraseConfirm by mutableStateOf("")
+    var loginsExpiresMs by mutableStateOf<Long?>(null)
+        private set
+    var loginsCopied by mutableStateOf(0)
+        private set
+    private var archiveDigest: String? = null
+
+    const val MinPassphrase = 12
+
+    val passphraseReady: Boolean
+        get() = passphrase.codePointCount(0, passphrase.length) >= MinPassphrase && passphrase == passphraseConfirm
+
     private fun directory(context: Context) = context.cacheDir.resolve("portable-data").apply {
         check(isDirectory || mkdirs())
     }
@@ -69,6 +88,12 @@ internal object DataArchivePanel {
         showCode = false
         written = false
         message = ""
+        includeLogins = false
+        passphrase = ""
+        passphraseConfirm = ""
+        loginsExpiresMs = null
+        loginsCopied = 0
+        archiveDigest = null
     }
 
     private fun clearInput() {
@@ -84,6 +109,7 @@ internal object DataArchivePanel {
 
     fun write(context: Context, uri: Uri?) {
         if (uri == null || screen != Screen.Export || written) return
+        if (includeLogins && !passphraseReady) return
         val protect = encrypted
         run("Writing and verifying archive…", "Could not verify the export. The selected file may be incomplete.") {
             val receipt = withContext(Dispatchers.IO) {
@@ -103,8 +129,34 @@ internal object DataArchivePanel {
                 }
             }
             code = receipt.recoveryCode.orEmpty()
+            archiveDigest = receipt.fingerprint.digest
             written = true
-            message = "Archive saved and verified."
+            message = if (includeLogins) "Archive saved and verified. Now save the sign-in file." else "Archive saved and verified."
+        }
+    }
+
+    /** Writes the sign-in file bound to the archive just written, then reads it back. */
+    fun writeLogins(context: Context, uri: Uri?) {
+        val digest = archiveDigest
+        if (uri == null || screen != Screen.Export || !written || !includeLogins || digest == null || loginsExpiresMs != null) return
+        if (!passphraseReady) return
+        val secret = passphrase
+        run("Writing sign-in file…", "Could not save the sign-in file. Try another location.") {
+            val result = AndroidCore.call("logins.export", buildJsonObject {
+                put("passphrase", secret)
+                put("archive_digest", digest)
+            }).jsonObject
+            val bytes = android.util.Base64.decode(result.getValue("file").jsonPrimitive.content, android.util.Base64.DEFAULT)
+            withContext(Dispatchers.IO) {
+                checkNotNull(context.contentResolver.openOutputStream(uri, "w")).use { it.write(bytes) }
+                val back = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() }
+                check(back.contentEquals(bytes))
+            }
+            loginsExpiresMs = result.getValue("expires_ms").jsonPrimitive.long
+            loginsCopied = result.getValue("copied").jsonPrimitive.content.toInt()
+            passphrase = ""
+            passphraseConfirm = ""
+            message = "Sign-in file saved and verified."
         }
     }
 

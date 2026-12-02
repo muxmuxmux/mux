@@ -516,6 +516,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
+		go c.readPersonPublicHandles(d)
 		return &personView{PersonDetail: d, NewChats: c.scopedNewChatOptions(ctx, d, p.ProfileID), DefaultChannel: def, DefaultRoutes: routes, UnlinkableIdentityIDs: unlinkable, Photo: photo, LogoVerified: verified}, ok, nil
 
 	case "person.set_photo":

@@ -144,7 +144,8 @@ internal object MetaReadyPickup {
     fun authorizeAppFile(web: WebView, raw: String): Pair<FileSelection, String?>? {
         val entry = bound[web] ?: return null
         val selected = entry.fileSelection ?: return null
-        if (entry.guide != AccountExportGuide.Instagram || entry.awaitingConfirmation ||
+        // Both Meta providers: Facebook's Download link otherwise leaves for its file host unarmed.
+        if (entry.guide == AccountExportGuide.LinkedIn || entry.awaitingConfirmation ||
             !selected.awaitingAppClick || !currentSelection(entry, selected)) return null
         val file = decodeMetaArchivePartGesture(raw, entry.guide, entry.name) ?: return null
         if (file.partIndex != selected.index || file.page != selected.page || file.page.url != web.url) return null
@@ -652,7 +653,7 @@ internal object MetaReadyPickup {
                                 // Associate the callback before the provider's synchronous click handler can run.
                                 entry.selectedPart = next
                                 entry.uncertainPart = next
-                                val token = entry.appFileToken.takeIf { visible && entry.guide == AccountExportGuide.Instagram }
+                                val token = entry.appFileToken.takeIf { visible && entry.guide != AccountExportGuide.LinkedIn }
                                 entry.fileSelection = FileSelection(entry, next, files, awaitingAppClick = token != null)
                                 entry.gestureRecovery.started(SystemClock.elapsedRealtime())
                                 if (entry.web.readyEvaluate(MetaArchiveParts.clickScript(policy, files, next, token)) != "true") {

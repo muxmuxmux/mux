@@ -23,6 +23,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
+internal enum class ImportOutcome { Imported, Failed, Stopped }
+
 internal enum class ExportRunPhase { SignIn, Ready, Running, Review, ImportReady, AwaitDownload, Waiting, AcceptRequest, Reconnect, Saving }
 
 internal class AccountExportRun(
@@ -70,6 +72,9 @@ internal class AccountExportRun(
     private var recoveryMessage: String? = null
     var lastImportIssue by mutableStateOf<String?>(null)
         private set
+    /** How the latest import or automation ended; null while one runs or before any finished. */
+    var outcome by mutableStateOf<ImportOutcome?>(null)
+        private set
     var uncertainHandoff by mutableStateOf(false)
         private set
     private var closed = false
@@ -88,6 +93,7 @@ internal class AccountExportRun(
      * a second tap, with the same acceptance and follow-up schedule as Save confirmed request.
      */
     fun requestNewExport(includeAllInformation: Boolean = false, createExport: Boolean = false) {
+        outcome = null
         if (!canReadPage() || !accountVerified() || phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) return
         run++
         acceptWhenConfirmed = createExport
@@ -140,6 +146,7 @@ internal class AccountExportRun(
         requestAuthorized = false
         acceptWhenConfirmed = false
         run++
+        outcome = ImportOutcome.Stopped
         review("Automation stopped. Continue on the provider page.")
         observe()
     }
@@ -184,6 +191,7 @@ internal class AccountExportRun(
 
     private fun saveVerified(page: PageSnapshot, manual: Boolean, selectionScript: String? = null) {
         lastImportIssue = null
+        outcome = null
         authorizeDownload()
         scope.launch {
             try {
@@ -206,11 +214,14 @@ internal class AccountExportRun(
                 uncertainHandoff = false
                 recoveryMessage = null
                 status = "The selected export was imported."
+                outcome = ImportOutcome.Imported
                 onImported()
                 observe()
             } catch (error: CancellationException) { throw error }
             catch (failure: ReadyArchiveFailure) {
                 lastImportIssue = failure.issue
+                // A missing file handoff waits for the user's next file tap; it is not an outcome.
+                outcome = ImportOutcome.Failed.takeIf { failure.issue != "link_timeout" }
                 uncertainHandoff = failure.issue == "link_timeout"
                 phase = if (failure.issue == "link_timeout") ExportRunPhase.AwaitDownload else ExportRunPhase.ImportReady
                 status = failure.guidance ?: if (failure.issue == "link_timeout") downloadNeeded else providerImportProblem(failure.issue)
@@ -222,6 +233,7 @@ internal class AccountExportRun(
                 providerExportLog(guide.network, "ready import stopped $issue " +
                     "stage=$importStage error=${error.javaClass.simpleName}")
                 lastImportIssue = issue
+                outcome = ImportOutcome.Failed
                 phase = ExportRunPhase.ImportReady
                 status = providerImportProblem(issue)
                 recoveryMessage = status

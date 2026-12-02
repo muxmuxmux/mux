@@ -523,55 +523,14 @@ private fun NoticeCard(v: MuxAICardView.Notice, onSettings: () -> Unit) {
 }
 
 /**
- * The composer's account picker and current model, with Stop while a turn runs (mux-ai.md
- * "Choosing a model"). The toolbar's model button changes the model. A change applies to the next
- * turn.
+ * Stop while a turn runs, and the chat's last error, above the field. The account and model are
+ * chosen from the chat's ⋯ menu (mux-ai.md "Choosing a model").
  */
 @Composable
 fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {
     val scope = rememberCoroutineScope()
-    val ps = chat.providers ?: return
-    var open by remember { mutableStateOf(false) }
-    fun select(p: MuxAIProvider) = scope.launch {
-        try {
-            api.muxAISelect(p.id, ""); chat.providers = api.muxAIProviders(); chat.error = null
-        } catch (e: Exception) {
-            e.rethrowCancellation(); chat.error = e.message
-        }
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            val cur = ps.current
-            Box(Modifier.weight(1f, fill = false)) {
-                Text(cur?.let { it.label.ifBlank { muxAIKindLabel(it.kind) } } ?: "Choose an account",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(onClickLabel = "Change mux assistant account") { open = true }.padding(vertical = 6.dp))
-                DropdownMenu(open, onDismissRequest = { open = false }) {
-                    for (p in ps.providers) {
-                        DropdownMenuItem(enabled = p.ready, text = {
-                            Column {
-                                Text(p.label.ifBlank { p.id })
-                                Text(if (p.ready) p.model.ifBlank { muxAIKindLabel(p.kind) } else "Sign in again",
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                        }, leadingIcon = { RadioButton(selected = p.id == ps.selected.providerId, onClick = null) }, onClick = {
-                            open = false
-                            if (p.id != ps.selected.providerId) select(p)
-                        })
-                    }
-                }
-            }
-            cur?.let { p ->
-                // The model icon button in the toolbar changes it (MuxAIModelButton).
-                val models = chat.models(p.id)
-                val model = p.model.ifBlank { models.current }
-                Text(" · " + (if (model.isBlank()) "Choose a model" else muxAIModelName(models.state.listed, model)),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            }
-        }
-        if (chat.stream.running) {
+    if (chat.stream.running) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = {
                 scope.launch {
                     try { api.muxAICancel() } catch (e: Exception) { e.rethrowCancellation(); chat.error = e.message }
@@ -582,6 +541,70 @@ fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {
     chat.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(horizontal = 12.dp)) }
 }
+
+/** The ⋯ menu's Account dialog: the configured accounts, selecting one for the next turn. */
+@Composable
+fun MuxAIAccountDialog(api: Api, chat: MuxAIChatState, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val ps = chat.providers
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Account") }, text = {
+        Column {
+            if (ps == null || ps.providers.isEmpty()) Text("No mux assistant accounts yet.")
+            for (p in ps?.providers.orEmpty()) {
+                val selected = p.id == ps?.selected?.providerId
+                Row(Modifier.fillMaxWidth().selectable(selected = selected, enabled = p.ready, role = Role.RadioButton, onClick = {
+                    scope.launch {
+                        try {
+                            if (!selected) api.muxAISelect(p.id, "")
+                            chat.providers = api.muxAIProviders(); chat.error = null; onDismiss()
+                        } catch (e: Exception) {
+                            e.rethrowCancellation(); chat.error = e.message
+                        }
+                    }
+                }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selected, onClick = null, enabled = p.ready)
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(muxAIAccountName(p))
+                        Text(muxAIAccountDetail(p), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
+}
+
+/** The ⋯ menu's Model dialog: the selected account's model dropdown. */
+@Composable
+fun MuxAIModelDialog(api: Api, chat: MuxAIChatState, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val p = muxAIMenuAccount(chat.providers)
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Model") }, text = {
+        Column {
+            if (p == null) {
+                Text("Choose an account first.")
+            } else {
+                Text(muxAIAccountName(p), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                MuxAIProviderModelPicker(api, p, eager = true, models = chat.models(p.id),
+                    onChanged = {
+                        scope.launch {
+                            try { chat.providers = api.muxAIProviders(); chat.error = null } catch (e: Exception) { e.rethrowCancellation(); chat.error = e.message }
+                        }
+                    },
+                    onError = { chat.error = it })
+            }
+        }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
+}
+
+/** An account's name in the Account dialog. */
+fun muxAIAccountName(p: MuxAIProvider): String = p.label.ifBlank { muxAIKindLabel(p.kind) }
+
+/** The Account dialog's second line: the account's model, its kind, or that it needs signing in. */
+fun muxAIAccountDetail(p: MuxAIProvider): String =
+    if (!p.ready) "Sign in again" else p.model.ifBlank { muxAIKindLabel(p.kind) }
 
 fun muxAIKindLabel(kind: String): String = when (kind) {
     "chatgpt" -> "ChatGPT"
@@ -758,6 +781,7 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
                 onClick = { act { api.muxAISelect(p.id, "") } }).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = selected, onClick = null, enabled = p.ready)
+                NetworkIcon(MuxAINetwork, 20)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.label.ifBlank { muxAIKindLabel(p.kind) })

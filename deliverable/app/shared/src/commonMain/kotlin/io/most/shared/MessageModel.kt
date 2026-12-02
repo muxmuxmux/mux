@@ -49,6 +49,10 @@ data class ChatFeatures(
     val networkBlocked: Boolean = false,
     val networkBlockReportSpam: Boolean = false,
     val chat: Boolean = false,
+    /** Whether channel.send delivers typed text here now: the composer's Send and a tapped suggested reply. */
+    val send: Boolean = false,
+    /** Why [send] is false, in words for the user. */
+    val sendReason: String = "",
     val showInIncognito: Boolean = false,
     /** Whether a previously opened incoming message still needs a receipt. */
     val receiptPending: Boolean = false,

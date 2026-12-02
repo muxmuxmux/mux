@@ -45,4 +45,16 @@ class CustomEmojiTest {
         assertEquals(3, out.getStringAnnotations(0, out.length).count { it.item.startsWith("mux-emoticon-") })
         assertEquals(text, withEmoticons(text, emptyList()).first)
     }
+
+    @Test
+    fun perMessageProfileNamesTheSender() {
+        val nick = Item(id = 3, payload = buildJsonObject {
+            put("com.beeper.per_message_profile", buildJsonObject { put("id", JsonPrimitive("g_1")); put("displayname", JsonPrimitive(" Captain ")) })
+        })
+        assertEquals("Captain", nick.perMessageName())
+        assertEquals(null, Item(id = 4).perMessageName())
+        assertEquals(null, Item(id = 5, payload = buildJsonObject {
+            put("com.beeper.per_message_profile", buildJsonObject { put("displayname", JsonPrimitive("")) })
+        }).perMessageName())
+    }
 }

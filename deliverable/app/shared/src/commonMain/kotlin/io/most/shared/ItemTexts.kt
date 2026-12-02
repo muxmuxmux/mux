@@ -234,6 +234,15 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         }
     }
 
+    /** The voice panel's live transcriber: the active model, under the same engine lock as voice notes. */
+    val liveTranscriber: LiveTranscriber = object : LiveTranscriber {
+        override val ready: Boolean get() = LanguageTools.speech.available && activeModel != null
+        override suspend fun transcribe(samples: FloatArray): String {
+            val model = activeModel ?: throw IllegalStateException("No speech model is installed")
+            return engineLock.withLock { LanguageTools.speech.transcribeSamples(samples, model, "auto") }.text.trim()
+        }
+    }
+
     /** An item waiting for the user to pick and download a speech model, with the language asked for. */
     var modelRequest by mutableStateOf<Pair<Long, String>?>(null)
 
