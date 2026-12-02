@@ -781,6 +781,10 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   top to bottom as `#RRGGBB`, `bubble_color`, `incoming_text_color`, `outgoing_text_color`,
   `label`), `use_network_theme` (false when the user turned the chat's theme off),
   `quick_reaction`, and `nicknames` from each member's identity ID to the nickname set in the chat;
+- `conversation.opened_look` (`conversation_id`) tells the core the user opened a direct chat. Where
+  the network offers a per-chat theme read (Telegram), the core reads it at most once a day per chat
+  under the network's profile-read pacing and answers `changed`. A paced or skipped read answers
+  `changed: false` without an error (see [chat-networks.md](chat-networks.md#telegram));
 - `channel.features` exposes `network_block`, `network_blocked`, and `network_block_report_spam`
   for the available direct-chat block controls. `chat.blocking` accepts `conversation_id`,
   `profile_id`, and an `action` of `block`, `unblock`, or `block_report_spam`. Core checks the exact

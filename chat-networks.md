@@ -304,8 +304,14 @@ cannot be fetched again from the network on demand, so they are not evictable ca
   of its message colours is the user's bubble colour. A channel's own wallpaper colours win over its
   theme. A wallpaper image or pattern is not downloaded.
 - A full chat read without a theme or wallpaper clears the stored one.
-- Direct chats keep the default look: their theme and wallpaper are in the user's full profile,
-  which the connector does not read, and mux adds no per-chat request for it.
+- A direct chat's theme and wallpaper are in the other user's full profile, which the connector
+  does not read. mux reads it with one `users.getFullUser` request only when the user opens that
+  direct chat in mux. It reads each person at most once a day per account: a stored look newer than
+  24 hours, or an attempt earlier in the session that failed, skips the request. The request never
+  runs during sync, backfill or in the background. It goes through the same pacing as the profile
+  bio read (one Telegram profile read at a time, at least 10 seconds apart, none during a flood
+  wait), and a refused or paced request leaves the chat as it is. The theme resolves through the
+  same catalogue as for groups, and the user's wallpaper colours win over the theme.
 - Peer name colours and emoji statuses stay in Telegram.
 
 ### Custom emoji per network
