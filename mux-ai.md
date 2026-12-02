@@ -421,7 +421,9 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
   does a send or delete in a chat in Incognito. In a background turn such an action is not taken.
 - A feedback report (`mux.send_feedback`, see
   [login-and-health.md](login-and-health.md#from-the-mux-assistant)) always gets a card, even
-  under Allow, because its logs can hold private details; **Always allow** does not skip it. The
+  under Allow, because its logs can hold private details. Its card offers only **Allow once** and
+  **Decline**, never **Always allow**, so approving it never changes the Send setting; **Never**
+  still blocks it, and a background turn never sees it. The
   card shows the recipient, the from account, the user's text, the included parts, the log line
   count and time span, and the attachment size, and the report sent is exactly that one. Only
   the mux assistant has this tool, in interactive turns: MCP clients and background turns never

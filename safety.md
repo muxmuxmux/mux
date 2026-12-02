@@ -33,7 +33,8 @@ those accounts.
   send tap. Data from mail, chats, calendars, tools and
   summaries never authorizes a tool, a write or a rule, and only the user's own words in the mux assistant
   chat can create a rule (see [mux-ai.md](mux-ai.md#prompt-injection-safety)).
-- A feedback report leaves the device only when the user approves it. From the mux assistant,
+- A feedback report leaves the device only when the user approves it on its own card, which
+  shows whatever the Send setting is and cannot be set to always allow. From the mux assistant,
   only the parts listed on its card, redacted as in
   [login-and-health.md](login-and-health.md#feedback), are emailed to `mux.feedback@smotana.com`
   from the email account the user chose. Secrets are always masked, and phone numbers, email
