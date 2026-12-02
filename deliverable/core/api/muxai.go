@@ -68,15 +68,6 @@ type muxAIState struct {
 	pending   map[string]*muxAIPending
 	estimator muxai.Estimator
 	broker    *toolbroker.Broker
-	// chatgpt returns the ChatGPT sign-in account for a provider ID; set by the ChatGPT
-	// sign-in API layer, which owns the account registry.
-	chatgpt func(id string) muxAIChatGPT
-}
-
-// muxAIChatGPT is the part of chatgptauth.Account inference uses.
-type muxAIChatGPT interface {
-	Token(ctx context.Context) (string, error)
-	HTTPClient() *http.Client
 }
 
 func endpointSecretKey(id string) string { return "muxai/endpoint/" + id }
@@ -176,11 +167,8 @@ func (c *Core) muxAIEndpoint(p muxAIProvider) (muxai.Provider, error) {
 		}
 		return &muxai.ChatCompletions{Label: p.Label, Endpoint: ep}, nil
 	case "chatgpt":
-		if c.muxai.chatgpt == nil {
-			return nil, errors.New("ChatGPT sign-in is unavailable in this build")
-		}
-		acct := c.muxai.chatgpt(p.ID)
-		if acct == nil {
+		acct, err := c.chatgptAccount(p.ID)
+		if err != nil || acct == nil {
 			return nil, errors.New("sign in with ChatGPT again")
 		}
 		return &muxai.Responses{Label: p.Label, Endpoint: muxai.Endpoint{BaseURL: "https://api.openai.com/v1",
@@ -500,8 +488,14 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 		if idx < 0 {
 			return nil, errors.New("no such Mux AI account")
 		}
-		if ps[idx].Kind == "endpoint" {
+		switch ps[idx].Kind {
+		case "endpoint":
 			_ = c.secrets.Delete(endpointSecretKey(p.ID))
+		case "chatgpt":
+			// Sign-out never blocks the delete; an unconfirmed revocation still removes it locally.
+			if acct, err := c.chatgptAccount(p.ID); err == nil && acct != nil {
+				_ = acct.SignOut(c.ctx)
+			}
 		}
 		ps = slices.Delete(ps, idx, idx+1)
 		if err := c.saveMuxAIProviders(ps); err != nil {
@@ -527,6 +521,8 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 	}
 	return nil, fmt.Errorf("unknown method %s", method)
 }
+
+func init() { chatgptAccountReady = (*Core).muxAIProviderReady }
 
 // muxAIProviderReady is called by the ChatGPT sign-in API when a sign-in for id succeeds. It
 // adds the provider account, or marks it ready again after Sign in again.
