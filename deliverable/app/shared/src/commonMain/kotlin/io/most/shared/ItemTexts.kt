@@ -86,6 +86,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         private set
     val conversationPrefs = mutableStateMapOf<Long, Map<String, String>>()
     private val conversationPrefLoads = mutableMapOf<Long, Job>()
+    private var globalPrefsLoad: Job? = null
 
     // ---- translation state (Translation.kt) ----
     /** item ID → translation languages whose models are missing; the bubble asks before downloading. */
@@ -129,10 +130,20 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         }
     }
 
+    /** Stays null after a failed load, so the next call retries. */
     fun loadGlobal() {
-        if (globalPrefs != null) return
-        globalPrefs = emptyMap()
-        scope.launch { try { globalPrefs = api.prefs() } catch (_: Exception) {} }
+        if (globalPrefs != null || globalPrefsLoad != null) return
+        val load = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                globalPrefs = api.prefs()
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+            } finally {
+                globalPrefsLoad = null
+            }
+        }
+        globalPrefsLoad = load
+        load.start()
     }
 
     fun loadConversation(conversationId: Long): Job? {
