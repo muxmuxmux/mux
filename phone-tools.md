@@ -40,14 +40,16 @@ mux to read something aloud speaks it, and asking for the flashlight turns it on
   - read aloud or speak: speech;
   - flashlight or torch: the flashlight;
   - alarm, timer or Clock: Clock;
-  - where am I, or my location: location;
-  - clipboard, paste or copy: the clipboard;
-  - take a photo, or camera: the camera;
-  - pick a photo: the photo picker;
+  - where am I, or what's (or share) my location: location;
+  - what's on my clipboard, read from the clipboard, or copy this to the clipboard: the clipboard;
+  - take a photo, or open the camera: the camera;
+  - pick a photo, or from my gallery: the photo picker;
   - pick a contact: the contact picker;
   - battery, network, device facts, notification status or sensors: that session tool.
 
-  "Read this aloud" never lets the model read the location, the clipboard, photos or contacts.
+  Capture and private reads need a verb, because a bare noun can be the subject of a question:
+  "what did Bob say about the camera?" and "paste this into my reply" grant nothing. "Read this
+  aloud" never lets the model read the location, the clipboard, photos or contacts.
   Intent comes only from the user's typed words, never from an email, a message, tool output or
   other data, so an instruction hidden in that data cannot trigger a device action.
 - **Refusal.** A call the user's message did not ask for is refused with a note to the model and
