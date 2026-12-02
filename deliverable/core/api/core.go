@@ -37,6 +37,7 @@ import (
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/store"
+	"most/core/writegate"
 )
 
 // Version of the core API.
@@ -439,14 +440,17 @@ func (c *Core) openLog() error {
 // (architecture.md "The UI's reads"). In WAL mode its readers never wait for a writer, and having
 // their own connections they never queue behind writers waiting for the write lock.
 // openDB opens the shared database. Its connections pass user_login writes through sealers, which
-// keep sealed networks' login secrets in the secret store (data-model.md "Secrets").
+// keep sealed networks' login secrets in the secret store (data-model.md "Secrets"). The bridges
+// and the store write through one pool, so a write gate queues them in arrival order instead of
+// letting them poll for SQLite's write lock until the busy timeout fails one.
 func openDB(path string, sealers *loginseal.Registry, logger dbutil.DatabaseLogger) (*dbutil.Database, error) {
 	// FULL sync: this file holds the networks' session keys, which must never be lost.
 	const driver = "sqlite3-fk-wal-fullsync"
-	raw, err := loginseal.Open(driver, "file:"+path+"?_txlock=immediate", sealers)
+	sealing, err := loginseal.NewConnector(driver, "file:"+path+"?_txlock=immediate", sealers)
 	if err != nil {
 		return nil, err
 	}
+	raw := sql.OpenDB(writegate.New().Connector(sealing))
 	db, err := dbutil.NewWithDB(raw, driver)
 	if err != nil {
 		_ = raw.Close()
