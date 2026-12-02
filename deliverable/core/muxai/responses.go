@@ -54,7 +54,7 @@ func (p *Responses) body(req Request) map[string]any {
 		body["tools"] = tools
 		body["parallel_tool_calls"] = false
 	}
-	if req.MaxOutput > 0 {
+	if req.MaxOutput > 0 && !p.Endpoint.SubscriptionPreview {
 		body["max_output_tokens"] = req.MaxOutput
 	}
 	return body

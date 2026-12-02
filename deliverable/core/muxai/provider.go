@@ -142,6 +142,9 @@ type Endpoint struct {
 	// OmitSystemRole: the provider rejects system-role items (ChatGPT sign-in), so instructions
 	// go only in the request's instruction field.
 	OmitSystemRole bool
+	// SubscriptionPreview: the ChatGPT sign-in preview rejects max_output_tokens, temperature,
+	// top_p, truncation, metadata, user and previous_response_id, so none is sent.
+	SubscriptionPreview bool
 	// Extra headers, never credentials.
 	Headers map[string]string
 }
