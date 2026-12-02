@@ -28,7 +28,7 @@ class NearbyPinStripOffscreenTest {
             override suspend fun call(method: String, params: JsonObject): Nothing = error("Unexpected call: $method")
         })
         val pin = Thread("person:1", title = "Alice", conversationIds = listOf(10))
-        val story = GraphStoryPerson(person = GraphPerson(2, "Bob"), networks = listOf("telegram"))
+        val story = GraphStoryPerson(person = GraphPerson(2, "Bob"), networks = listOf("telegram"), unseenTs = 1)
         val endpoint = NearbyEndpoint("bitchat", "bitchat:fixture", "peer", "Chris")
         val alreadyPinned = endpoint.copy(id = "other", label = "Alice", conversationId = 10)
         var pins by mutableStateOf(listOf(pin))

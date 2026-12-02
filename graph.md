@@ -448,8 +448,9 @@ sections are hidden.
   plays: a video's bar follows its playback position and length, and a photo or text story
   shows for five seconds. A video that is still loading does not move its bar. When a story
   ends, the viewer moves to that person's next story. After their last story, a viewer opened
-  from the hub's strip continues with the next person in the strip's order (pinned people with
-  stories, then the story tiles, then statuses) and closes after the last one. Opened from a
+  from the hub's strip continues with the next person in the strip's order (new story tiles, then statuses,
+  then viewed story tiles; a pinned person's pin opens their chat, so pins are not part of it)
+  and closes after the last one. Opened from a
   profile, a chat or a single person's ring, it closes after that person's last story.
 - Tapping the right side moves to the next story and tapping the left side to the previous
   one. At either end it crosses to the next or previous person when there is one. Holding

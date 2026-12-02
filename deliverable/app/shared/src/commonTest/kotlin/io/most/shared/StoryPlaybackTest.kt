@@ -30,26 +30,28 @@ class StoryPlaybackTest {
     }
 
     private val now = 1_000_000L
-    private fun person(id: Long, network: String, ts: Long, kind: String = "image", status: Boolean = false) =
-        GraphStoryPerson(GraphPerson(id, "Person $id"), listOf(network),
+    private fun person(id: Long, network: String, ts: Long, kind: String = "image", status: Boolean = false, viewed: Boolean = false) =
+        GraphStoryPerson(GraphPerson(id, "Person $id"), listOf(network), unseenTs = if (viewed) 0 else ts,
             preview = GraphStoryPreview(key = "k$id", kind = kind, ts = ts, status = status))
 
     @Test
-    fun theViewerFollowsTheStripPinsThenInterleavedStoriesThenStatuses() {
+    fun theViewerFollowsTheStripNewStoriesThenStatusesThenViewedStories() {
         val fbNew = person(1, "messenger", now - 1)
         val fbOld = person(2, "messenger", now - 5)
         val igNew = person(3, "instagram", now - 2)
         val waStatus = person(4, "whatsapp", now - 3, status = true)
         val discord = person(5, "discord", now - 4, kind = "discord_status")
         val pinnedIg = person(6, "instagram", now - 9)
+        val viewedTg = person(7, "telegram", now - 6, viewed = true)
         val pins = listOf(Thread("person:6", kind = "person", personId = 6))
-        val order = storyViewOrder(pins, listOf(fbNew, fbOld, igNew, waStatus, discord, pinnedIg))
-        assertEquals(listOf(6L, 1L, 3L, 2L, 4L), order.map { it.stripId })
-        assertEquals(1L, storyNeighbour(order, 6, 1)?.stripId)
+        val order = storyViewOrder(pins, listOf(fbNew, fbOld, viewedTg, igNew, waStatus, discord, pinnedIg))
+        // A pin opens the chat, so the pinned person is not in the strip viewer's order.
+        assertEquals(listOf(1L, 3L, 2L, 4L, 7L), order.map { it.stripId })
         assertEquals(3L, storyNeighbour(order, 1, 1)?.stripId)
-        assertEquals(6L, storyNeighbour(order, 1, -1)?.stripId)
-        assertNull(storyNeighbour(order, 4, 1))
-        assertNull(storyNeighbour(order, 6, -1))
+        assertEquals(7L, storyNeighbour(order, 4, 1)?.stripId)
+        assertNull(storyNeighbour(order, 1, -1))
+        assertNull(storyNeighbour(order, 7, 1))
+        assertNull(storyNeighbour(order, 6, 1))
         assertNull(storyNeighbour(order, 99, 1))
     }
 }

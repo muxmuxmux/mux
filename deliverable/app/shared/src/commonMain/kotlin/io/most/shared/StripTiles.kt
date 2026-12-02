@@ -75,8 +75,9 @@ internal fun interleaveStories(stories: List<GraphStoryPerson>): List<GraphStory
 }
 
 /**
- * The strip's tiles after the pins: stories, statuses, online people, then nearby endpoints. A
- * person appears once, in the first tier that has them, and a pinned person has no extra tile.
+ * The strip's tiles after the pins (views.md "Pinning"): new stories, statuses, online people,
+ * nearby endpoints, then viewed stories last. A person appears once, in the first tier that has
+ * them, and a pinned person has no extra tile, viewed or not.
  */
 internal fun stripTiles(
     pins: List<Thread>,
@@ -89,12 +90,16 @@ internal fun stripTiles(
     val seen = pinnedScopes.toMutableSet()
     val unpinned = unpinnedStoryPeople(stories, pinnedScopes)
     val out = ArrayList<StripTile>()
-    interleaveStories(unpinned.filter { !it.isStatus }).forEach { if (seen.add(it.stripId)) out += StripTile.Story(it) }
+    val (newStories, viewedStories) = unpinned.filter { !it.isStatus }.partition { it.unseenTs > 0 }
+    interleaveStories(newStories).forEach { if (seen.add(it.stripId)) out += StripTile.Story(it) }
     unpinned.filter { it.isStatus }.sortedByDescending { it.preview.ts }
         .forEach { if (seen.add(it.stripId)) out += StripTile.Status(it) }
+    // Viewed stories go last; hold their people so a later tier does not take them.
+    val viewed = interleaveStories(viewedStories).filter { seen.add(it.stripId) }
     steamPlaying.forEach { if (seen.add(it.personId)) out += StripTile.Playing(it) }
     online.forEach { if (seen.add(it.personId)) out += StripTile.Online(it) }
     nearbyEndpointTiles(endpoints, pins).forEach { out += StripTile.Nearby(it) }
+    viewed.forEach { out += StripTile.Story(it) }
     return out
 }
 

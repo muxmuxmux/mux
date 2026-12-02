@@ -35,13 +35,11 @@ internal fun storyBackward(index: Int, hasPreviousPerson: Boolean): StoryStep = 
 }
 
 /**
- * The people the strip's story viewer plays through, left to right (views.md "Pinning"): pinned
- * people with a story in pin order, then the story tiles, then statuses. Friend statuses open a
- * profile rather than the viewer, so they are skipped.
+ * The people the strip's story viewer plays through, left to right (views.md "Pinning"): the new
+ * story tiles, statuses, then the viewed story tiles. Pinned people open their chat, so they are
+ * not part of it. Friend statuses open a profile rather than the viewer, so they are skipped.
  */
 internal fun storyViewOrder(pins: List<Thread>, stories: List<GraphStoryPerson>): List<GraphStoryPerson> {
-    val byScope = stories.associateBy { it.stripId }
-    val pinned = pins.mapNotNull { byScope[it.personId ?: -it.conversationId] }
     val tiles = stripTiles(pins, stories, emptyList(), emptyList(), emptyList()).mapNotNull {
         when (it) {
             is StripTile.Story -> it.entry
@@ -50,7 +48,7 @@ internal fun storyViewOrder(pins: List<Thread>, stories: List<GraphStoryPerson>)
         }
     }
     val seen = HashSet<Long>()
-    return (pinned + tiles).filter { it.preview.key.isNotBlank() && !it.preview.isFriendStatus && seen.add(it.stripId) }
+    return tiles.filter { it.preview.key.isNotBlank() && !it.preview.isFriendStatus && seen.add(it.stripId) }
 }
 
 /** A story viewer opened from the strip: who is showing, the exact story if one was tapped, and the order. */

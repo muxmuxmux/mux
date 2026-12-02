@@ -968,14 +968,15 @@ The user pins the chats and groups they care about to the top of the hub.
     tap selects it instead.
   - The strip shows the active profile's pinned chats that match the current filters. A sidebar
     network view shows those chats as ordinary rows and keeps their saved pins.
-  - In the unfiltered hub the strip continues after the pins, in five tiers, left to right:
-    1. **Pins**, in the order the user set.
-    2. **Stories**: every other person with an active story or WhatsApp Status posted in the last
-       24 hours. Stories interleave across networks one tile at a time, round-robin. Within each
-       network, tiles go newest story first. A person belongs to the network of their newest story,
-       and networks take turns in the order of their own newest story. The story viewer plays
-       on through people in this left-to-right order, starting from the tile tapped (see
-       [graph.md](graph.md#stories-and-statuses)).
+  - In the unfiltered hub the strip continues after the pins, in six tiers, left to right:
+    1. **Pins**, in the order the user set. A pinned person stays in their pin position whether
+       their story is new or already viewed.
+    2. **New stories**: every other person with an unviewed active story or WhatsApp Status posted
+       in the last 24 hours. Stories interleave across networks one tile at a time, round-robin.
+       Within each network, tiles go newest story first. A person belongs to the network of their
+       newest story, and networks take turns in the order of their own newest story. The story
+       viewer plays on through people in the strip's left-to-right order, starting from the tile
+       tapped (see [graph.md](graph.md#stories-and-statuses)).
     3. **Statuses**: people with a current custom status. That means Discord or Slack custom text
        and emoji, Discord playing, listening or streaming, Steam **Playing <game>**, and a LINE
        status message. Newest update comes first, and Steam game activity follows.
@@ -983,13 +984,17 @@ The user pins the chats and groups they care about to the top of the hub.
        Idle, away, busy, do not disturb, invisible and offline people do not appear, on any network.
        Each tile shows a green dot and **Online**. Tapping it opens the contact profile.
     5. **Nearby**: available local peers and devices (below).
+    6. **Viewed stories**: unpinned people whose current stories are all viewed on this device,
+       interleaved the same way as new stories. They sit behind every other tile, nearby ones
+       included. Viewing a story moves that person here when the strip next refreshes.
 
     A person appears once, in the first tier that includes them. A pinned person gets no extra
-    tile. Their pin carries their story ring and preview, and the ring and preview open the story
-    while the name opens the chat. Viewed stories have a dimmer ring. A status or online tile
-    never carries a provider receipt. The strip uses the active profile's accounts and is absent
-    during selection, searching or filtering. With no pins, the row appears when any later tier
-    qualifies.
+    tile. Their pin shows their story ring and preview, but the whole pin opens the chat, even when
+    they have a story. Their stories stay reachable from the chat's avatar. The story viewer opened
+    from the strip plays only unpinned tiles. Viewed stories have a dimmer ring. A status or online
+    tile never carries a provider receipt. The strip uses the active profile's accounts and is
+    absent during selection, searching or filtering. With no pins, the row appears when any later
+    tier qualifies.
   - Nearby endpoints come from the live rosters of enabled Bitchat, LocalSend, Bonjour chat, and
     paired, connected KDE Connect devices in the active profile. The endpoint's name and network
     identify its tile. The exact conversation already represented by a pin has no second tile.

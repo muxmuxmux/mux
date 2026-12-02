@@ -5,8 +5,8 @@ import kotlin.test.assertEquals
 
 /** The pin strip's tiers (views.md "Pinning"). */
 class StripTilesTest {
-    private fun story(id: Long, network: String, ts: Long) = GraphStoryPerson(GraphPerson(id, "P$id"), listOf(network),
-        preview = GraphStoryPreview(key = "$network:$id", ts = ts, network = network))
+    private fun story(id: Long, network: String, ts: Long, viewed: Boolean = false) = GraphStoryPerson(GraphPerson(id, "P$id"), listOf(network),
+        unseenTs = if (viewed) 0 else ts, preview = GraphStoryPreview(key = "$network:$id", ts = ts, network = network))
 
     private fun status(id: Long, network: String, ts: Long, kind: String = "") = GraphStoryPerson(GraphPerson(id, "P$id"), listOf(network),
         preview = GraphStoryPreview(key = if (kind.isBlank()) "$network:$id" else "", kind = kind, ts = ts, network = network, status = true))
@@ -52,5 +52,42 @@ class StripTilesTest {
     fun aFriendStatusWithoutTheStatusFlagIsStillAStatus() {
         val line = GraphStoryPerson(GraphPerson(8, "Hana"), listOf("line"), preview = GraphStoryPreview(kind = "line_status", ts = 1))
         assertEquals(listOf<StripTile>(StripTile.Status(line)), stripTiles(emptyList(), listOf(line), emptyList(), emptyList(), emptyList()))
+    }
+
+    @Test
+    fun viewedStoriesGoBehindEverythingIncludingNearby() {
+        val newIg = story(1, "instagram", 300)
+        val newWa = story(2, "whatsapp", 200)
+        val seenWa = story(3, "whatsapp", 400, viewed = true)
+        val seenTg = story(4, "telegram", 350, viewed = true)
+        val seenWa2 = story(5, "whatsapp", 100, viewed = true)
+        val slack = status(6, "slack", 450)
+        val gina = OnlineContact(7, "Gina", networks = listOf("messenger"))
+        val seenAndOnline = OnlineContact(3, "P3", networks = listOf("whatsapp"))
+        val nearby = NearbyEndpoint("localsend", "wifi", "device", "Laptop")
+        val tiles = stripTiles(emptyList(), listOf(seenWa, newIg, seenTg, slack, newWa, seenWa2), emptyList(),
+            listOf(gina, seenAndOnline), listOf(nearby))
+        assertEquals(listOf<StripTile>(
+            StripTile.Story(newIg), StripTile.Story(newWa),
+            StripTile.Status(slack),
+            StripTile.Online(gina),
+            StripTile.Nearby(nearby),
+            // Viewed stories last, interleaved across networks like new ones; a person with a
+            // viewed story keeps that tile rather than moving to the online tier.
+            StripTile.Story(seenWa), StripTile.Story(seenTg), StripTile.Story(seenWa2),
+        ), tiles)
+    }
+
+    @Test
+    fun aPinnedPersonStaysInTheirPinWhetherTheirStoryIsNewOrViewed() {
+        val pins = listOf(Thread("person:1", kind = "person", personId = 1), Thread("person:2", kind = "person", personId = 2))
+        val pinnedNew = story(1, "whatsapp", 500)
+        val pinnedViewed = story(2, "instagram", 400, viewed = true)
+        val other = story(3, "telegram", 300, viewed = true)
+        val nearby = NearbyEndpoint("localsend", "wifi", "device", "Laptop")
+        val tiles = stripTiles(pins, listOf(pinnedViewed, pinnedNew, other), emptyList(), emptyList(), listOf(nearby))
+        assertEquals(listOf<StripTile>(StripTile.Nearby(nearby), StripTile.Story(other)), tiles)
+        assertEquals(listOf("person:1", "person:2", nearby.key, "story:3"),
+            pinStripPositions(pins.map { it.id }, emptyList(), tiles.map { it.key }).keys.toList())
     }
 }
