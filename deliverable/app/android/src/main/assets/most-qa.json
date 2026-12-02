@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-mux-ai-chatgpt-email-search",
+  "buildId": "android-20261202-mux-ai-chatgpt-email-search-profile-nav",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1131,6 +1131,11 @@
       "id": "mux-ai-email-search",
       "description": "Ask Mux AI for your latest email, then for an email from someone by first name: both find it and say which email they used.",
       "destination": "inbox"
+    },
+    {
+      "id": "merge-candidate-opens-profile",
+      "description": "Merge suggestion candidates open their profile, and people you looked up on LinkedIn can be messaged and show their details.",
+      "destination": "graph"
     }
   ]
 }
