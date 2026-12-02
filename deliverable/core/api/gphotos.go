@@ -52,6 +52,8 @@ type gphotosRuntime struct {
 	autoPending bool
 	// autoMu runs one look at new exports at a time.
 	autoMu sync.Mutex
+	// startupLooked is closed once the start's first look at new exports is done.
+	startupLooked chan struct{}
 }
 
 type gphotosJob struct {
@@ -327,10 +329,20 @@ func (c *Core) recoverGPhotos() {
 		}
 	}
 	c.gphotosResume()
+	looked := c.gphotosStartupLooked()
 	// Waited for at shutdown, so it never writes after the store closes.
 	c.sourcesWG.Add(1)
 	go func() {
 		defer c.sourcesWG.Done()
+		defer func() {
+			c.gphotos.mu.Lock()
+			defer c.gphotos.mu.Unlock()
+			select {
+			case <-looked: // a second start's look
+			default:
+				close(looked)
+			}
+		}()
 		c.gphotosAutoStart()
 	}()
 	c.gphotos.mu.Lock()
@@ -835,4 +847,14 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		return map[string]bool{"ok": true}, ok, nil
 	}
 	return nil, false, nil
+}
+
+// gphotosStartupLooked is closed once the start's first look at new exports is done.
+func (c *Core) gphotosStartupLooked() chan struct{} {
+	c.gphotos.mu.Lock()
+	defer c.gphotos.mu.Unlock()
+	if c.gphotos.startupLooked == nil {
+		c.gphotos.startupLooked = make(chan struct{})
+	}
+	return c.gphotos.startupLooked
 }

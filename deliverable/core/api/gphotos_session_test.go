@@ -109,6 +109,12 @@ func (e *sessionEnv) core() *Core {
 		e.t.Fatal(err)
 	}
 	e.t.Cleanup(c.Shutdown)
+	// The start's own look at new exports would otherwise race the test's session and email.
+	select {
+	case <-c.gphotosStartupLooked():
+	case <-time.After(30 * time.Second):
+		e.t.Fatal("the start's look at new exports did not finish")
+	}
 	return c
 }
 
