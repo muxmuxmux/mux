@@ -140,9 +140,20 @@ name, so a name never decides which one is the user's connection. When the user 
 a LinkedIn result, or opens a person or chat holding a LinkedIn member whom LinkedIn reports as a
 first-degree connection or whom the user looked up, mux reads that member's slug with one request
 to LinkedIn's profile endpoint, so the connection the user expects is recognized and namesakes
-stay separate. The request runs only for that explicit open, never during search, backfill or
+stay separate. That request runs only for the explicit open, never during search, backfill or
 sync. It counts against the
-account's lookup budget and follows its backoff. Its answer is remembered per member and account,
+account's lookup budget and follows its backoff.
+
+So that these links happen without a manual merge, mux also reads slugs in the background, for
+the only live LinkedIn records that could be the user's connections: those in an open merge
+suggestion with a person holding that account's imported connection, and members LinkedIn
+reports as first-degree. One request reads up to 10 members. Each account runs at most 4 such
+batches per local day, at least 30 minutes apart, so at most 40 members a day. A batch runs only
+while the account is logged in, connected for at least 15 minutes, past its initial sync and not
+in use for sending. Each batch also counts as one lookup against the account's budget and follows
+its backoff; a spent budget, cap or gap defers the batch to a later wake. When a slug equals the
+connection's profile URL slug, the records join and the suggestion disappears; a different slug
+leaves the suggestion, so a namesake is never merged. Its answer is remembered per member and account,
 so the same member is never requested again. A slug a chat participant already carries needs no
 request, and a slug that is only the member ID does not count. Both slugs are compared
 percent-decoded and without regard to case, a trailing slash or a regional host. Both must belong to
