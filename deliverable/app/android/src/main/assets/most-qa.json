@@ -1356,6 +1356,11 @@
       "id": "approval-always-allow",
       "description": "Approval cards offer Always allow for that kind of action",
       "destination": "settings"
+    },
+    {
+      "id": "chat-header-opens-profile",
+      "description": "Tapping a chat's picture or name opens their profile, where you can see their stories",
+      "destination": "inbox"
     }
   ]
 }
