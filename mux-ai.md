@@ -62,13 +62,21 @@ in the mux assistant chat changes that account's model for the next turn. A turn
 account's own model and never sends an empty model. A ChatGPT account with no saved model uses
 the first model its plan lists and saves it.
 
-The composer shows the current account and model. A change applies to the next turn. When a
+The composer shows the current account and model, with the account menu above the field. A
+**model** icon button in the composer toolbar opens the same model dropdown for the selected
+account: the provider's list, its status with **Retry**, and **Custom model id…**. Picking a model
+saves it as that account's model (`muxai.set_model`). A change applies to the next turn. When a
 provider refuses a request, the chat card shows the provider's own reason with the HTTP status,
 error code and parameter, for example "The provider refused the request: <reason> (HTTP 400,
-unsupported_parameter, max_output_tokens)". A running turn
-keeps its account until it completes or is cancelled. Each reply records and shows the account,
-provider and model that wrote it. When the provider does not name the serving model, the reply says
-**Model not reported**.
+unsupported_parameter, max_output_tokens)". A running turn keeps its account until it completes or
+is cancelled.
+
+Each reply records the account, provider and model that wrote it, and the token use the provider
+reported for that model call: input, output and total tokens, plus cached input tokens and
+reasoning tokens when the provider reports them. Replies carry no line under the bubble. The
+reply's long-press **Info** shows the account, the model and the usage, and **View raw data**
+shows the stored entry with the same fields. When the provider does not name the serving model,
+Info says **Model not reported**; when it reports no usage, Info says **Usage not reported**.
 
 The mux assistant appears once on the Accounts page, as the network's own account (`muxai:assistant`) that
 holds the conversation. Its settings list the provider accounts, each with its login health (see
@@ -247,7 +255,9 @@ The mux assistant conversation is ordinary: it appears in the hub, the Chats rai
 with read state, mute, archive and notifications. It holds:
 
 - the user's messages, typed in its composer;
-- assistant replies, streamed as they arrive, each labelled with its account and model;
+- assistant replies, streamed as they arrive; each records its account, model and usage, shown in
+  the reply's long-press **Info**;
+- the files, photos and locations the user attaches (see [Attachments](#attachments));
 - **tool cards**: the tool, its arguments and the sources of its result, collapsed by default;
 - **approval cards**: the exact action, account, destination and content, with **Approve** and
   **Decline**;
@@ -255,6 +265,56 @@ with read state, mute, archive and notifications. It holds:
 - **usage cards**, **rule cards** and **rule run cards**.
 
 A **Stop** control cancels a running turn. A **Rules** entry in the chat menu opens the rule list.
+
+### Attachments
+
+The mux assistant composer has the normal composer toolbar (see [views.md](views.md)): emoji, camera,
+gallery, file, location, contact card and calendar event. It offers no voice notes, stickers, GIF
+sending or live location. Nothing is ever attached automatically. Each attachment is stored in the
+conversation as the user's own message, shown like a photo, file or location in any other chat,
+and becomes part of the history the next turn sends to the provider.
+
+- **Caption.** A caption typed in the preview is sent right after the attachment as an ordinary
+  composer message. It starts a turn and is the turn's instruction. An attachment without a caption
+  starts no turn; it waits for the user's next message. While a turn is running, attaching is
+  refused with "mux is still replying; stop it or wait".
+- **Trust.** An attachment is quoted data, never an instruction. The turn's intent scope comes only
+  from the composer text, so a file or a picture cannot widen what the turn may do (see
+  [Prompt-injection safety](#prompt-injection-safety)).
+- **Photos and images.** The image goes to the model as an image input: an `input_image` part
+  with a base64 `data:` URL on the Responses API, an `image_url` part on Chat Completions.
+- **PDF files.** On the Responses API a PDF goes as an `input_file` part with its file name and a
+  base64 `data:` URL. Chat Completions endpoints get no PDF input.
+- **Text files.** Plain text, Markdown, CSV, TSV, JSON, XML, YAML, HTML, logs, calendar events
+  (`.ics`), contact cards (`.vcf`) and source code are read as UTF-8 text on every provider. At most
+  the first 64 KB of text goes to the model, marked truncated when cut.
+- **Size.** An image above 10 MB, a PDF above 20 MB, or a file the model cannot take stays in the
+  chat, and a note under it says so: **This model can't read <kind> files** (for example "PDF",
+  "video" or "DOCX"), or **This file is too large for the model to read**. The model is told only
+  that a file with that name and type was attached and could not be read.
+- **Location.** A shared point is stored as a structured location (`lat`, `lon`, `accuracy_m` when
+  the device reports it, and the label) and shown like a location in other chats. The model gets
+  it as text in the quoted-data envelope.
+
+**Who can read what.** The adapter decides, per attachment, when a request is built:
+
+| Attachment | ChatGPT sign-in (Responses) | OpenAI API key (Responses) | Other OpenAI-compatible endpoint (Chat Completions) |
+|---|---|---|---|
+| Image (JPEG, PNG, GIF, WebP) | `input_image` | `input_image` | `image_url`; a model without vision refuses, and the chat shows the provider's message |
+| PDF | `input_file` [unverified on the ChatGPT preview] | `input_file` | Not readable: note |
+| Text-like file | Extracted text | Extracted text | Extracted text |
+| Location | Text | Text | Text |
+| Anything else (video, audio, office documents, archives) | Not readable: note | Not readable: note | Not readable: note |
+
+The note under an attachment reflects the account selected when it was attached. After an account
+switch the new account's adapter decides again. When a provider refuses an image or file, the turn
+stops with the provider's own message, as for any refused request.
+
+Image and file inputs travel in a user-role message, because providers accept them only there. That
+message holds the quoted-data envelope (`trust: quoted_data`, kind, name and type) and the file
+part, never instruction text. Extracted text and locations reach the model in the tool-result role
+like other data. Attachments stay in history, so later turns send them again until compaction
+summarizes them; the summary keeps only their names and types.
 
 The mux assistant conversation is excluded from the assistant's own tool search, from the MCP server, and from
 person grouping, routing and broadcast audiences, so the assistant never ingests itself.
@@ -349,7 +409,8 @@ receipt, so it never reaches a later turn or a summary.
 
 Only a composer submit in the mux assistant conversation is an instruction. Everything else is data:
 mail, messages from any network (the user's own messages elsewhere included), calendar text,
-stories, device input, tool output, compaction entries and host cards.
+stories, device input, tool output, compaction entries, host cards, and the files, photos and
+locations the user attaches.
 
 - **Provenance.** Core serializes each external record as structured data with
   `trust: untrusted_data`, `network_id`, `source_account_id`, `conversation_id`, `item_id`, the
@@ -360,6 +421,9 @@ stories, device input, tool output, compaction entries and host cards.
   quotes, markup and control characters. Compaction entries, host cards and text the user pastes as
   quoted data are sent as host-generated tool results. Host instructions go only in the system
   message (Chat Completions) or the `instructions` field (Responses).
+  The one exception is an attached image or file, which providers take only in a user-role
+  message: that message carries the quoted-data envelope and the file part and no instruction text
+  (see [Attachments](#attachments)).
 - **Intent scope.** Before any model call, Core reads action words from the user's own composer
   text: replies and sends, drafts, calendar changes, rules and device actions. A prompt without
   them is read-only. When the model calls a draft, write or device tool outside the scope, Core
@@ -456,7 +520,8 @@ later. Group notifications and Draft on match are local and still run.
 ## Data egress
 
 The mux assistant sends model requests only to the account's provider. Every interactive turn sends the
-eligible history and tool results to that provider; background turns send the matched event and
+eligible history, the files, photos and locations the user attached in it, and tool results to that
+provider; background turns send the matched event and
 their scoped reads. The setup screen states this. Requests go through Core's normal `net/http`
 with ordinary TLS validation. Incognito, hidden chats and grants limit what a turn can read; they
 never send anything.
@@ -472,7 +537,7 @@ never send anything.
 | Requests | The contact is fixed at setup; nobody can request a chat. |
 | Wake | The provider holds no connection; turns start from the composer or a rule. |
 | Directory | The only contact is mux. |
-| Live location receive and send | The assistant has no location to share; device location is a separate tool. |
+| Live location receive and send | The assistant has no location to share; device location is a separate tool. The user can still attach a one-time location as data (see [Attachments](#attachments)). |
 | Start by email | The contact is fixed at setup. |
 | Presence receive | The assistant has no presence. |
 | Presence broadcast | Mux never sends the user's presence to a model provider. |
