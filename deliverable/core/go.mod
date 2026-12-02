@@ -145,7 +145,7 @@ replace go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.202612
 replace go.mau.fi/mautrix-telegram => github.com/muxmuxmux/telegram v0.2611.1-0.20261202022514-5846d299e680
 replace go.mau.fi/mautrix-signal => github.com/muxmuxmux/signal v0.2611.1-0.20261202023725-ee2526f92bb5
 
-replace go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202190520-4ead56dcada7
+replace go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202191727-1ce5a940f7db
 
 replace go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202122402-60a2c3bb4ce1
 
