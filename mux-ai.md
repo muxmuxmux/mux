@@ -15,7 +15,9 @@ A Mux AI provider account is a credential behind the one Mux AI contact. Adding 
 never adds a contact or a conversation. Setup offers two providers:
 
 - **Sign in with ChatGPT.** Mux's own OAuth login, described below.
-- **OpenAI-compatible endpoint.** A base URL, a bearer key and a model. The adapter speaks
+- **OpenAI-compatible endpoint.** A base URL, a bearer key if the server needs one, and a model. A
+  local server such as Ollama or LM Studio needs no key: none is stored and requests carry no
+  `Authorization` header. OpenAI itself (`api.openai.com`) requires a key. The adapter speaks
   OpenAI Chat Completions (`POST <base>/chat/completions`). An endpoint whose base URL is
   `https://api.openai.com/v1` uses the Responses API instead. The URL must be HTTPS, except for a
   loopback address (`127.0.0.1`, `::1`), which may use plain HTTP. OAuth for generic endpoints is a

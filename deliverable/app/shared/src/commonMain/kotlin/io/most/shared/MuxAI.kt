@@ -617,7 +617,7 @@ private fun EndpointForm(api: Api, onBack: () -> Unit, onAdded: () -> Unit) {
         OutlinedTextField(baseUrl, { baseUrl = it.trim() }, label = { Text("Base URL") }, singleLine = true,
             placeholder = { Text("https://example.com/v1") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(key, { key = it }, label = { Text("API key") }, singleLine = true,
+        OutlinedTextField(key, { key = it }, label = { Text("API key") }, supportingText = { Text("Leave empty for a local server such as Ollama or LM Studio") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
         MuxAIModelDropdown(models, model, modifier = Modifier.fillMaxWidth(),
@@ -626,7 +626,7 @@ private fun EndpointForm(api: Api, onBack: () -> Unit, onAdded: () -> Unit) {
             onRetry = { tries++ })
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            Button(enabled = !busy && baseUrl.isNotBlank() && model.isNotBlank() && key.isNotBlank(), onClick = {
+            Button(enabled = !busy && baseUrl.isNotBlank() && model.isNotBlank(), onClick = {
                 busy = true
                 scope.launch {
                     try {

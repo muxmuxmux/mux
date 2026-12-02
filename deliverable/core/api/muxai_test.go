@@ -453,3 +453,54 @@ func TestMuxAIChatGPTUsesThePlansModelAndShowsProviderErrors(t *testing.T) {
 		t.Fatalf("card %q", card)
 	}
 }
+
+// A local endpoint such as Ollama or LM Studio needs no key: none is stored and no request
+// carries an Authorization header. OpenAI itself still asks for one.
+func TestMuxAIKeylessLocalEndpoint(t *testing.T) {
+	c, _ := newBareCore(t)
+	var mu sync.Mutex
+	var auths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auths = append(auths, r.Header.Get("Authorization"))
+		mu.Unlock()
+		if strings.HasSuffix(r.URL.Path, "/models") {
+			fmt.Fprint(w, `{"data":[{"id":"llama-test","created":1}]}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		sseText("llama-test", "Hello from a local model.")(w)
+	}))
+	defer srv.Close()
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	call(t, c, "muxai.discover_models", map[string]string{"base_url": srv.URL + "/v1"})
+	var prov muxAIProvider
+	_ = json.Unmarshal(call(t, c, "muxai.add_endpoint", map[string]string{"label": "Local", "base_url": srv.URL + "/v1", "model": "llama-test"}), &prov)
+	if _, err := c.secrets.Get(endpointSecretKey(prov.ID)); err == nil {
+		t.Fatal("an empty key was stored")
+	}
+	call(t, c, "muxai.models", map[string]string{"id": prov.ID})
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Hi", "profile_id": "everything"})
+	until(t, "the reply", func() bool {
+		items := muxAIItems(t, c)
+		return len(items) == 2 && items[1].Kind == muxai.KindAssistant
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(auths) < 3 {
+		t.Fatalf("requests %d", len(auths))
+	}
+	for _, a := range auths {
+		if a != "" {
+			t.Fatal("a keyless endpoint got an Authorization header")
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"method": "muxai.add_endpoint", "params": map[string]string{
+		"base_url": "https://api.openai.com/v1", "model": "gpt-test"}})
+	if !strings.Contains(string(c.Call(raw)), "OpenAI API key") {
+		t.Fatal("OpenAI accepted without a key")
+	}
+}

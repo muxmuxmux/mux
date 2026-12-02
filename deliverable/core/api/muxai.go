@@ -19,6 +19,7 @@ import (
 	"most/core/muxai"
 	"most/core/networks"
 	"most/core/phonetools"
+	"most/core/secrets"
 	"most/core/store"
 	"most/core/toolbroker"
 )
@@ -308,8 +309,11 @@ func (c *Core) muxAIEndpoint(p muxAIProvider) (muxai.Provider, error) {
 		ep := muxai.Endpoint{BaseURL: p.BaseURL, Client: &http.Client{Timeout: muxAITurnTimeout},
 			Token: func(context.Context) (string, error) {
 				v, err := c.secrets.Get(key)
+				if errors.Is(err, secrets.ErrNotFound) {
+					return "", nil // a keyless local endpoint: no Authorization header
+				}
 				if err != nil {
-					return "", &muxai.ProviderError{Class: muxai.ErrAuth, Message: "the API key is missing"}
+					return "", &muxai.ProviderError{Class: muxai.ErrAuth, Message: "the API key is unavailable"}
 				}
 				return v, nil
 			}}
@@ -694,7 +698,7 @@ func (c *Core) muxAINetworkInfo() *NetworkInfo {
 		Capabilities: &caps,
 		Flows: []LoginFlow{
 			{ID: "chatgpt", Name: "Sign in with ChatGPT", Description: "Use your ChatGPT plan. Sign in in your browser."},
-			{ID: "endpoint", Name: "OpenAI-compatible endpoint", Description: "A base URL and an API key, then pick a model.",
+			{ID: "endpoint", Name: "OpenAI-compatible endpoint", Description: "A base URL, an API key if the server needs one, then pick a model.",
 				Recommended: true, Reason: "Works with OpenAI and compatible providers"},
 		}}
 }
@@ -732,8 +736,12 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Model) == "" {
-			return nil, errors.New("enter a model and an API key")
+		if strings.TrimSpace(p.Model) == "" {
+			return nil, errors.New("choose a model")
+		}
+		// Local servers such as Ollama or LM Studio need no key; OpenAI always does.
+		if u, err := url.Parse(base); err == nil && u.Host == "api.openai.com" && strings.TrimSpace(p.Key) == "" {
+			return nil, errors.New("enter your OpenAI API key")
 		}
 		prov := muxAIProvider{ID: newMuxAIProviderID(), Kind: "endpoint", Label: strings.TrimSpace(p.Label),
 			BaseURL: base, Model: strings.TrimSpace(p.Model), Ready: true, Created: time.Now().UnixMilli()}
@@ -742,8 +750,10 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 				prov.Label = u.Hostname()
 			}
 		}
-		if err := c.secrets.Put(endpointSecretKey(prov.ID), strings.TrimSpace(p.Key)); err != nil {
-			return nil, err
+		if k := strings.TrimSpace(p.Key); k != "" {
+			if err := c.secrets.Put(endpointSecretKey(prov.ID), k); err != nil {
+				return nil, err
+			}
 		}
 		ps, _ := c.muxAIProviders()
 		if err := c.saveMuxAIProviders(append(ps, prov)); err != nil {
