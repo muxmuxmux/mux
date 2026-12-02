@@ -275,7 +275,8 @@ default is Everything.
   saved in), `local` (the wall time asked for, `YYYY-MM-DDTHH:MM`), `next_local` (the next run's wall
   time in `zone`), `anchor` (`wall` or `instant`), `repeat` (absent for a one-time follow-up:
   `freq`, `by_day`, `by_hour`, `by_minute`, `until` and `count`), `context` (`conversation_ids`,
-  `item_ids` and `thread_ids`), `created_ts`, `last_run_ts`, `runs` and `state`.
+  `item_ids` and `thread_ids`), `created_ts`, `updated_ts`, `last_run_ts`, `runs`, `state`, `when`
+  (the host's words for the next run, as the cards say it) and, for a recurring one, `rrule`.
 - `muxai.followups.edit` takes `id` and any of `instruction`, `date` and `time`. The instruction is
   the user's text from the edit form. `date` (`YYYY-MM-DD`) and `time` (`HH:MM`) set a one-time
   follow-up's wall time in its own zone; for a recurring one, `time` sets its one time of day and
