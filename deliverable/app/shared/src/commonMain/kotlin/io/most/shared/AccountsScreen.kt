@@ -163,7 +163,9 @@ fun AccountsScreen(
                     icon = MenuGlyphs.Settings, onClick = onGlobalSettings)
             }
             item(key = "mux-account") {
-                SettingsRow("Mux", "Backup and settings outbox", icon = MuxLogo, iconTint = Color.Unspecified,
+                SettingsRow("Mux", "Backup and settings outbox",
+                    icon = if (NetworkLogos.colour) MuxLogo else networkGlyph(MuxAINetwork),
+                    iconTint = if (NetworkLogos.colour) Color.Unspecified else MaterialTheme.colorScheme.onSurface,
                     onClick = onMuxAccount)
             }
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
@@ -186,14 +188,14 @@ fun AccountsScreen(
             items(layout.imports, key = { "import:${it.owner.id}" }) { entry ->
                 val owner = entry.owner
                 if (entry.provider == GPhotosNetwork) {
-                    SettingsRow("Takeout import", entry.ownerLabel.orEmpty(), onClick = { open(owner) })
+                    AccountImportEntry("Takeout import", entry.ownerLabel, icon = { NetworkIcon(GPhotosNetwork, 20) }, onOpen = { open(owner) })
                 } else {
                     FileImportRow(api, owner, entry.provider, entry.ownerLabel) { importAccountId = owner.id }
                 }
             }
             item(key = "mux-import") {
                 AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
-                    icon = { Icon(MuxLogo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(20.dp)) },
+                    icon = { NetworkIcon(MuxAINetwork, 20) },
                     onOpen = onMuxImport)
             }
         }

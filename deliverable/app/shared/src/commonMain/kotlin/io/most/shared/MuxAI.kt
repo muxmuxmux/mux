@@ -758,6 +758,7 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
                 onClick = { act { api.muxAISelect(p.id, "") } }).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = selected, onClick = null, enabled = p.ready)
+                NetworkIcon(MuxAINetwork, 20)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.label.ifBlank { muxAIKindLabel(p.kind) })

@@ -16,6 +16,17 @@ class NetworkSpecsTest {
     private fun yes(f: (NetworkSpec) -> Feature): Set<String> = NetworkSpecs.filter { f(it).supported }.map { it.id }.toSet()
 
     @Test
+    fun everyNetworkAndAccountSourceHasAMonochromeMark() {
+        val sources = listOf(
+            "androidcontacts", "maccontacts", "qrcontacts", "androidcalendar", "maccalendar",
+            "gcal", "tracking", "email", "smtp", "emailsig", "marketplace", "fbexport", "igexport",
+        )
+        for (id in NetworkSpecs.map { it.id } + sources) {
+            assertNotEquals(Glyphs.Generic, networkGlyph(id), "$id has no monochrome icon")
+        }
+    }
+
+    @Test
     fun muxAiUsesTheMuxMarkAndBrandColour() {
         assertEquals(MuxNetworkMark, networkGlyph(MuxAINetwork))
         assertEquals(MuxTeal, networkSpec(MuxAINetwork)?.colour)
