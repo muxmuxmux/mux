@@ -84,4 +84,12 @@ class CallPreviewTest {
         assertEquals("Telegram group call · 1 h 5 min", callRowText(info("group", video = true, sec = 3900), "telegram", null, "now"))
         assertEquals("Group call · 4 min", callPreviewLine(CallPreview(state = "group", durationSec = 240)).text)
     }
+
+    @Test
+    fun hubPreviewsNameTheNetwork() {
+        assertEquals("Missed WhatsApp video call", callPreviewLine(CallPreview(state = "missed", video = true), "whatsapp").text)
+        assertEquals("Incoming Messenger voice call · 4 min", callPreviewLine(CallPreview(state = "ended", durationSec = 240), "messenger").text)
+        assertEquals("Outgoing phone call · 45 s", callPreviewLine(CallPreview(direction = "outgoing", durationSec = 45), PhoneNetwork).text)
+        assertEquals("Telegram group call", callPreviewLine(CallPreview(state = "group"), "telegram").text)
+    }
 }

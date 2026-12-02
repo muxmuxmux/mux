@@ -165,15 +165,23 @@ fun callDuration(seconds: Int): String = when {
 /** A hub row's preview of a call (views.md "Hub list"): the mark's arrow and glyph, its text, and whether it is missed. */
 data class CallPreviewLine(val arrow: String, val video: Boolean, val missed: Boolean, val text: String)
 
-fun callPreviewLine(call: CallPreview): CallPreviewLine {
-    val kind = if (call.video) "video call" else "call"
+fun callPreviewLine(call: CallPreview, network: String = ""): CallPreviewLine {
+    // With the row's network, the line names it as the timeline does: "Missed WhatsApp video call".
+    val where = when (network) {
+        "" -> ""
+        PhoneNetwork -> "phone "
+        else -> networkLabel(network) + " "
+    }
+    val kind = if (call.video) "video call" else if (where.isNotEmpty() && network != PhoneNetwork) "voice call" else "call"
+    val what = where + kind
     val text = when (call.state) {
-        "missed" -> "Missed $kind"
-        "rejected" -> "Declined $kind"
-        "blocked" -> "Blocked $kind"
+        "missed" -> "Missed $what"
+        "rejected" -> "Declined $what"
+        "blocked" -> "Blocked $what"
         "voicemail" -> "Voicemail"
-        "group" -> "Group call" + (if (call.durationSec > 0) " · " + callDuration(call.durationSec) else "")
-        else -> (if (call.direction == "outgoing") "Outgoing $kind" else "Incoming $kind") +
+        "group" -> (if (where.isEmpty()) "Group call" else where + "group call") +
+            (if (call.durationSec > 0) " · " + callDuration(call.durationSec) else "")
+        else -> (if (call.direction == "outgoing") "Outgoing $what" else "Incoming $what") +
             (if (call.durationSec > 0) " · " + callDuration(call.durationSec) else "")
     }
     return CallPreviewLine(callArrow(call.state, call.direction), call.video, callMissed(call.state), text)

@@ -213,9 +213,10 @@ The hub list is the first screen.
   later activity replaces it or the target or reaction is removed. A draft still takes precedence.
 - When a row's latest item is a call (the phone's call history, or a WhatsApp, Telegram, Messenger
   or other network's call), the preview line starts with the same call mark as the timeline's call
-  rows (see [Bubbles](#bubbles)), followed by "Incoming call" or "Outgoing call" with its length
-  when known ("Outgoing call · 4 min"), "Missed call", "Declined call", "Blocked call" or
-  "Voicemail"; a video call says "video call" ("Missed video call"). A missed, declined or blocked
+  rows (see [Bubbles](#bubbles)) and the network's icon, followed by the state and the network
+  ("Incoming WhatsApp voice call", "Outgoing phone call") with its length when known ("Outgoing
+  phone call · 4 min"), "Missed Messenger voice call", "Declined …", "Blocked …" or "Voicemail";
+  a video call says "video call" ("Missed WhatsApp video call"). A missed, declined or blocked
   call's mark and text are in the error colour. Lengths read "45 s", "4 min" or "1 h 5 min". A
   draft still replaces the preview.
 - The avatar's badge says where the row lives. A row on one network shows that network's icon, even
