@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 
 	"most/core/toolbroker"
 )
@@ -18,40 +17,6 @@ type BrokerRegistry struct {
 	Principal toolbroker.Principal
 	// Intent is the scope set the host passed to SetIntent for this turn.
 	Intent []toolbroker.Scope
-}
-
-// IntentWidener lets the loop admit one unrequested action to the registry's review, so its
-// approval card can say the user did not ask for it.
-type IntentWidener interface {
-	WidenIntent(action string) error
-}
-
-// WidenIntent adds one action scope to the broker session's intent.
-func (r *BrokerRegistry) WidenIntent(action string) error {
-	if action == "" {
-		return toolbroker.Errorf(toolbroker.ErrInvalidArgument, "no action")
-	}
-	for _, s := range r.Intent {
-		if string(s) == action {
-			return nil
-		}
-	}
-	add := []toolbroker.Scope{toolbroker.Scope(action)}
-	if !strings.Contains(action, ".") {
-		// A whole family: the call's own arguments pick the exact action scope.
-		add = nil
-		for _, s := range toolbroker.ActionScopes {
-			if strings.HasPrefix(string(s), action+".") {
-				add = append(add, s)
-			}
-		}
-	}
-	scopes := append(append([]toolbroker.Scope(nil), r.Intent...), add...)
-	if err := r.Broker.SetIntent(r.Principal, scopes); err != nil {
-		return err
-	}
-	r.Intent = scopes
-	return nil
 }
 
 // Proposer is implemented by registries whose approval tools create a reviewable proposal

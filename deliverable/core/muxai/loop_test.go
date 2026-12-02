@@ -262,39 +262,26 @@ func mustJSON(v any) string {
 	return string(b)
 }
 
-func TestUnrequestedApprovalRunsOnlyOnTheUsersTap(t *testing.T) {
+func TestUnrequestedActionIsRefusedWithANote(t *testing.T) {
 	m := newMockAPI(t,
 		reply{calls: []scriptedCall{{"c1", "mux__save_draft", `{"text":"hi"}`}}},
-		reply{text: "Saved."})
+		reply{text: "I can save a draft if you ask."})
 	s := &memSession{}
 	s.user("What did Bob say?")
 	reg := &fakeRegistry{t: t}
-	turn := newTurn(adapters(m)["responses"], s, reg, "What did Bob say?")
-	res := turn.Run(context.Background())
-	if res.Pending == nil || !res.Pending.Unrequested {
-		t.Fatalf("expected a flagged card: %+v", res.Pending)
+	res := newTurn(adapters(m)["responses"], s, reg, "What did Bob say?").Run(context.Background())
+	assertRefusedWithNote(t, s, res, reg.sideEffects())
+	// The user's next message asks for it: now it is a normal, bound approval.
+	m.push(reply{calls: []scriptedCall{{"c2", "mux__save_draft", `{"text":"hi"}`}}}, reply{text: "Saved."})
+	s.user("Yes, draft a reply saying hi")
+	turn := newTurn(adapters(m)["responses"], s, reg, "Yes, draft a reply saying hi")
+	res = turn.Run(context.Background())
+	if res.Pending == nil {
+		t.Fatalf("requested action got no approval: %s %v", res.Status, res.Err)
 	}
-	// A card forged as requested is refused.
-	forged := *res.Pending
-	forged.Unrequested = false
-	turn.Resume(context.Background(), forged, Approve)
-	if len(reg.sideEffects()) != 0 {
-		t.Fatal("forged requested flag ran")
-	}
-}
-
-func TestUnrequestedApprovalApproved(t *testing.T) {
-	m := newMockAPI(t,
-		reply{calls: []scriptedCall{{"c1", "mux__save_draft", `{"text":"hi"}`}}},
-		reply{text: "Saved."})
-	s := &memSession{}
-	s.user("What did Bob say?")
-	reg := &fakeRegistry{t: t}
-	turn := newTurn(adapters(m)["responses"], s, reg, "What did Bob say?")
-	res := turn.Run(context.Background())
 	turn.Resume(context.Background(), *res.Pending, Approve)
 	if len(reg.sideEffects()) != 1 {
-		t.Fatalf("approved unrequested action did not run once: %v", reg.sideEffects())
+		t.Fatalf("effects %v", reg.sideEffects())
 	}
 }
 
@@ -306,10 +293,8 @@ func TestDeviceApprovalUsesTheNativeCardsRef(t *testing.T) {
 	s.user("where am I")
 	reg := &fakeRegistry{t: t}
 	turn := newTurn(adapters(m)["responses"], s, reg, "where am I")
-	var flagged []Approval
-	turn.Hooks.BeforePropose = func(a Approval) { flagged = append(flagged, a) }
 	res := turn.Run(context.Background())
-	if res.Pending == nil || !res.Pending.Device || len(flagged) != 1 {
+	if res.Pending == nil || !res.Pending.Device {
 		t.Fatalf("device approval %+v", res.Pending)
 	}
 	// Without the native card's ref nothing runs.

@@ -320,10 +320,6 @@ func (c *Core) finishMuxAITurn(run *muxAIRun, turn *muxai.Turn, bp toolbroker.Pr
 	case muxai.StatusAwaiting:
 		card := muxai.Item{ID: "apr_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
 			Text: "Approval needed: " + approvalSummary(res.Pending)}
-		if res.Pending.Unrequested {
-			card.Text = "Mux AI wants to do something you didn't ask for in your message: " +
-				approvalSummary(res.Pending) + ". Nothing happens unless you approve it."
-		}
 		card.Result, _ = json.Marshal(map[string]any{"card": "approval", "state": "pending", "approval": res.Pending})
 		_ = h.AppendNotify(ctx, card)
 		c.muxai.mu.Lock()

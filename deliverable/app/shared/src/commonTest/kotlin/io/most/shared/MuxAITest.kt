@@ -36,11 +36,10 @@ class MuxAITest {
         val v = muxAICardView(card(
             """{"id":"apr_1","kind":"card","trust":"host_card","text":"Approval needed: Reply to Bob",
                "result":{"card":"approval","state":"pending","approval":{"id":"ap1","tool":"mux.review_send","action":"send",
-               "unrequested":true,"proposal":{"summary":"Reply to Bob","detail":{"to":"bob@example.com","body":"See you <a href=x>soon</a>","count":2}}}}}""",
+               "proposal":{"summary":"Reply to Bob","detail":{"to":"bob@example.com","body":"See you <a href=x>soon</a>","count":2}}}}}""",
         ).muxAI()!!)
         assertIs<MuxAICardView.Approval>(v)
         assertEquals("pending", v.state)
-        assertTrue(v.approval.unrequested)
         assertEquals("Reply to Bob", v.summary)
         // Detail is plain label and value text, markup kept as characters.
         assertEquals(listOf("to" to "bob@example.com", "body" to "See you <a href=x>soon</a>", "count" to "2"), v.detail)
@@ -49,7 +48,6 @@ class MuxAITest {
             """{"id":"apr_1","kind":"card","result":{"card":"approval","state":"declined","approval":{"id":"ap1","tool":"mux.draft"}}}""",
         ).muxAI()!!)
         assertIs<MuxAICardView.Approval>(declined)
-        assertFalse(declined.approval.unrequested)
         assertEquals("mux.draft", declined.summary)
         assertEquals("Declined. Nothing was done.", muxAIApprovalStateLabel(declined.state))
     }

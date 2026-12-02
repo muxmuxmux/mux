@@ -116,13 +116,10 @@ func TestBrokerUnrequestedWritesAreFlaggedAndBackgroundRefuses(t *testing.T) {
 				t.Fatal("background turn offered a write tool")
 			}
 		} else {
-			// The broker prepares a review of the unrequested action; the card is flagged and
-			// declining it runs nothing.
-			if res.Pending == nil || !res.Pending.Unrequested || res.Pending.Proposal == nil || len(f.sent) != 0 {
-				t.Fatalf("interactive: %s %+v sent %v err %v", res.Status, res.Pending, f.sent, res.Err)
-			}
-			if res = turn.Resume(context.Background(), *res.Pending, Decline); res.Status != StatusCompleted || len(f.sent) != 0 {
-				t.Fatalf("after decline: %s sent %v", res.Status, f.sent)
+			// Refused before the broker: no proposal exists, so no card can be shown.
+			assertRefusedWithNote(t, s, res, f.sent)
+			if ps := f.b.Proposals(turn.Registries[0].(*BrokerRegistry).Principal.SessionKey()); len(ps) != 0 {
+				t.Fatalf("a proposal was created: %+v", ps)
 			}
 		}
 		for _, b := range m.requests() {
@@ -158,7 +155,14 @@ func TestBrokerActionScopesFromArguments(t *testing.T) {
 		turn := f.turn(t, adapters(m)["responses"], s, c.prompt, false)
 		// The fixture grant must include the action scope.
 		res := turn.Run(context.Background())
-		if res.Pending == nil || res.Pending.Proposal == nil || res.Pending.Unrequested != c.unrequested {
+		if c.unrequested {
+			assertRefusedWithNote(t, s, res, nil)
+			if archived != 0 {
+				t.Fatal("unrequested archive ran")
+			}
+			continue
+		}
+		if res.Pending == nil || res.Pending.Proposal == nil {
 			t.Fatalf("%q: pending %+v err %v", c.prompt, res.Pending, res.Err)
 		}
 		turn.Resume(context.Background(), *res.Pending, Approve)

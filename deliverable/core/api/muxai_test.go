@@ -214,18 +214,14 @@ func TestMuxAIRuleFromChatDraftsOnMatch(t *testing.T) {
 	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID,
 		"text": "When mail from Alice arrives, draft a reply saying I'll get back to her", "profile_id": "everything"})
 	var approvalID string
-	var unrequested bool
 	until(t, "the rule proposal card", func() bool {
 		c.muxai.mu.Lock()
 		defer c.muxai.mu.Unlock()
-		for id, p := range c.muxai.pending {
-			approvalID, unrequested = id, p.approval.Unrequested
+		for id := range c.muxai.pending {
+			approvalID = id
 		}
 		return approvalID != "" && c.muxai.running == nil
 	})
-	if unrequested {
-		t.Fatal("a direct rule request was flagged unrequested")
-	}
 	call(t, c, "muxai.decide", map[string]string{"approval_id": approvalID, "decision": "approve"})
 	var rules []map[string]any
 	until(t, "the rule", func() bool {

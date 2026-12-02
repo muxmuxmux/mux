@@ -150,7 +150,6 @@ data class MuxAIApproval(
     val action: String = "",
     val account: String = "",
     val args: JsonElement? = null,
-    val unrequested: Boolean = false,
     val proposal: MuxAIProposal? = null,
 )
 
@@ -182,7 +181,6 @@ fun muxAIAttribution(it: MuxAIItem, providers: List<MuxAIProvider> = emptyList()
     return listOf(label, model).filter { s -> s.isNotBlank() }.joinToString(" · ")
 }
 
-const val MuxAIUnrequestedWarning = "Mux AI wants to do something you didn't ask for in your message."
 
 /** What a card shows, decided from its stored item alone. */
 sealed interface MuxAICardView {
@@ -403,11 +401,6 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
     var busy by remember(v.approval.id, v.state) { mutableStateOf(false) }
     var error by remember(v.approval.id) { mutableStateOf<String?>(null) }
     CardBox {
-        if (v.approval.unrequested) {
-            Text(MuxAIUnrequestedWarning, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp))
-                    .padding(8.dp))
-        }
         Text(v.summary, fontWeight = FontWeight.SemiBold)
         InertLines(v.detail)
         if (v.state == "pending") {

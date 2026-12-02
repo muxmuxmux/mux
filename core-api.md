@@ -161,9 +161,10 @@ The conversation's items carry the history entry in the payload's `muxai`: `id`,
 `call_id`, `tool`, `args`, `result` and `is_error`. Assistant items and rule run cards add
 `account_id`, `provider`, `model` and `model_withheld`. User and assistant entries are `message`
 items with `msgtype` and `body`; the rest are `muxai_card` items. A card's `result` names the card:
-`approval`, `error`, `usage`, `sign_in`, `not_eligible` or `rule_run`. An approval card adds `state`
+`approval`, `error`, `usage`, `sign_in`, `not_eligible`, `rule_run` or `unrequested` (the note
+that Mux AI wanted an action the user did not ask for; it has no controls). An approval card adds `state`
 (`pending`, `approved`, `declined` or `expired`) and `approval` with `id`, `tool`, `action`,
-`unrequested` and `proposal` (`summary` and `detail`). A rule run card adds `rule_id` and
+and `proposal` (`summary` and `detail`). A rule run card adds `rule_id` and
 `revision`.
 
 Events:

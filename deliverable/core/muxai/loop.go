@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"most/core/toolbroker"
@@ -33,9 +34,6 @@ type Approval struct {
 	Profile   string          `json:"profile"`
 	Epoch     int64           `json:"epoch"`
 	ExpiresAt time.Time       `json:"expires_at"`
-	// Unrequested: the action is outside the turn's intent scope. The card says the user did not
-	// ask for it; only the user's tap can still approve it.
-	Unrequested bool `json:"unrequested,omitempty"`
 	// Device approvals are decided on the device tool's own native card, which mints the ref
 	// itself; the host passes it back in ExternalRef.
 	Device      bool   `json:"device,omitempty"`
@@ -69,9 +67,6 @@ type Hooks struct {
 	OnToolCall   func(it Item)
 	OnToolResult func(it Item)
 	OnApproval   func(a Approval)
-	// BeforePropose runs right before a proposal is created, so a device host can flag an
-	// unrequested call on its native card.
-	BeforePropose func(a Approval)
 }
 
 // Turn configures one turn.
@@ -380,25 +375,27 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 				return nil, err
 			}
 			continue
+		case d.NeedsApproval() && !t.Principal.Intent.Allows(d.Action):
+			// Outside what the user asked for: refused with no proposal and no approval card.
+			// A note the user cannot act on says what Mux AI wanted; only the user's next
+			// message can ask for it (mux-ai.md "Prompt-injection safety").
+			if err := t.Session.Append(ctx, syntheticResult(call, "approval_required",
+				"The user did not ask for this action. Nothing was done and no approval was offered. "+
+					"If it matters, tell the user what you wanted to do and let them ask for it.")); err != nil {
+				return nil, err
+			}
+			note := Item{ID: newID("note_"), Kind: KindCard, Trust: TrustHostCard,
+				Text: "Mux AI wanted to " + actionPhrase(d) + ". Reply to ask for it if you want it."}
+			note.Result, _ = json.Marshal(map[string]string{"card": "unrequested", "tool": call.Tool})
+			if err := t.Session.Append(ctx, note); err != nil {
+				return nil, err
+			}
+			continue
 		case d.NeedsApproval():
 			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
 				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
 				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
-				Unrequested: !t.Principal.Intent.Allows(d.Action), Device: d.Device}
-			if w, ok := reg.(IntentWidener); ok && a.Unrequested {
-				// The host lets the registry prepare a review of this one action, so the user
-				// sees it flagged as unrequested; nothing runs without the tap.
-				if err := w.WidenIntent(d.Action); err != nil {
-					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err),
-						"The proposal could not be created. Nothing was done.")); err != nil {
-						return nil, err
-					}
-					continue
-				}
-			}
-			if t.Hooks.BeforePropose != nil {
-				t.Hooks.BeforePropose(a)
-			}
+				Device: d.Device}
 			if pr, ok := reg.(Proposer); ok {
 				prop, err := pr.Propose(ctx, t.Principal, call.Tool, call.Args)
 				if err != nil {
@@ -501,7 +498,7 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 	d, ok := byName[call.Tool]
 	reg := owners[call.Tool]
 	requested := t.Principal.Intent.Allows(d.Action)
-	if !ok || reg == nil || t.Principal.Background || (!requested && !a.Unrequested) || (requested && a.Unrequested) ||
+	if !ok || reg == nil || t.Principal.Background || !requested ||
 		a.Device != d.Device {
 		return reject("not_permitted", "This action is no longer permitted. Nothing was done.")
 	}
@@ -550,4 +547,26 @@ func CloseOpenCalls(ctx context.Context, s Session, class, msg string) error {
 		}
 	}
 	return nil
+}
+
+// actionPhrase names an action for the note shown when Mux AI wanted something the user did not
+// ask for. It never quotes the call's arguments, which may carry injected text.
+func actionPhrase(d ToolDescriptor) string {
+	switch {
+	case d.Device:
+		return "use a device tool (" + d.Name + ")"
+	case strings.HasPrefix(d.Action, "email"):
+		return "propose an email"
+	case strings.HasPrefix(d.Action, "chat"):
+		return "propose a chat action"
+	case strings.HasPrefix(d.Action, "drafts"):
+		return "save a draft"
+	case strings.HasPrefix(d.Action, "calendar"):
+		return "change your calendar"
+	case strings.HasPrefix(d.Action, "rule"):
+		return "create a rule"
+	case strings.HasPrefix(d.Action, "blasts"):
+		return "prepare a broadcast"
+	}
+	return "use " + d.Name
 }

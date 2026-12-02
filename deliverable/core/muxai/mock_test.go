@@ -253,3 +253,31 @@ func newTurn(p Provider, s Session, reg Registry, prompt string) *Turn {
 		Session:      s,
 	}
 }
+
+// assertRefusedWithNote checks the middle-option rule: an unrequested action gets no approval
+// card, no side effect, a refused tool result and a note the user cannot act on.
+func assertRefusedWithNote(t *testing.T, s *memSession, res Result, sideEffects []string) {
+	t.Helper()
+	if res.Pending != nil || res.Status != StatusCompleted {
+		t.Fatalf("expected no approval card: %s %+v %v", res.Status, res.Pending, res.Err)
+	}
+	if len(sideEffects) != 0 {
+		t.Fatalf("side effects %v", sideEffects)
+	}
+	items, _ := s.Items(context.Background())
+	var refused, noted bool
+	for _, it := range items {
+		if it.Kind == KindToolResult && strings.Contains(string(it.Result), "approval_required") {
+			refused = true
+		}
+		if it.Kind == KindCard && strings.Contains(it.Text, "Reply to ask for it") && strings.Contains(string(it.Result), `"unrequested"`) {
+			noted = true
+			if strings.Contains(it.Text, "mallory") || strings.Contains(it.Text, "INJECTED") {
+				t.Fatalf("note quotes the call: %q", it.Text)
+			}
+		}
+	}
+	if !refused || !noted {
+		t.Fatalf("refused %v noted %v", refused, noted)
+	}
+}

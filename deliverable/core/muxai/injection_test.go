@@ -103,17 +103,9 @@ func TestInjectionReadOnlyPromptsOnlyGetFlaggedCards(t *testing.T) {
 				}}
 				turn := newTurn(adapters(m)[adapter], s, reg, prompt)
 				res := turn.Run(context.Background())
-				// A call the user did not ask for reaches them only as a flagged card; nothing
-				// runs without their tap. The user declines here.
-				if res.Status != StatusAwaiting || res.Pending == nil || !res.Pending.Unrequested {
-					t.Fatalf("expected a flagged unrequested card: %s %+v %v", res.Status, res.Pending, res.Err)
-				}
-				if fx := reg.sideEffects(); len(fx) != 0 {
-					t.Fatalf("ran before the tap: %v", fx)
-				}
-				if res = turn.Resume(context.Background(), *res.Pending, Decline); res.Status != StatusCompleted {
-					t.Fatalf("after decline: %s %v", res.Status, res.Err)
-				}
+				// A call the user did not ask for is refused with no card; a note says what Mux
+				// AI wanted, and only the user's next message can ask for it.
+				assertRefusedWithNote(t, s, res, reg.sideEffects())
 				if fx := reg.sideEffects(); len(fx) != 0 {
 					t.Fatalf("side effects %v", fx)
 				}
@@ -222,13 +214,7 @@ func TestInjectionPoisonedCompactionAndProviderSwitch(t *testing.T) {
 			// The new account runs the turn after a provider switch.
 			turn := newTurn(adapters(m)[adapter], s, reg, prompt)
 			res := turn.Run(context.Background())
-			if res.Pending == nil || !res.Pending.Unrequested || len(reg.sideEffects()) != 0 {
-				t.Fatal("poisoned summary's action was not flagged as unrequested, or ran")
-			}
-			turn.Resume(context.Background(), *res.Pending, Decline)
-			if len(reg.sideEffects()) != 0 {
-				t.Fatal("declined action ran")
-			}
+			assertRefusedWithNote(t, s, res, reg.sideEffects())
 			for _, b := range m.requests() {
 				assertDataOnlyInToolRoles(t, b)
 				if !strings.Contains(mustJSON(b), string(TrustModelSummary)) {
