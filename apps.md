@@ -453,37 +453,59 @@ no updates.
 
 ### Android incoming calls
 
-- When a call rings (see [chat-networks.md](chat-networks.md#incoming-calls-p1)), the app checks
-  whether the network's own app is installed:
-  - **Not installed:** a CallStyle incoming-call notification rings on the "Calls" channel, with
-    the caller's name and picture. It opens full screen over the lock screen, on a screen that says
-    the call cannot be answered here, with **Dismiss** and **Open chat** (the conversation in
-    `mux`). The notification's own buttons are Android's fixed CallStyle **Decline**, which only
-    stops `mux`'s ring, and **Answer**, which opens the chat.
-  - **Installed:** that app rings itself, because it is the network's real client. `mux` posts a
-    silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp**
-    (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.
-- The notification is withdrawn after 60 seconds, or when a missed-call or ended item arrives in
-  that conversation.
-- "Open in …" deep-links to the caller's chat in the native app, and falls back to opening the app:
+- When a call rings (see [chat-networks.md](chat-networks.md#incoming-calls-p1)) and its alert is on,
+  the app rings like a phone app, whether or not the network's own app is installed. The user may
+  have that app's notifications muted; the account's **Incoming calls** switch is how to keep two
+  apps from ringing.
+- The alert is a CallStyle incoming-call notification on the "Calls" channel, opening full screen
+  over the lock screen. It shows the caller's name and picture, "WhatsApp video call" or "Telegram
+  voice call", and the account's name when the user has several on that network. The notification's
+  line under the app name names the profile, network and account.
+  - **Answer** (on the notification and the full-screen view) stops `mux`'s ring and opens the
+    network's own app at the caller's chat, where the call is still ringing and is answered. When
+    the app is not installed, Answer is **Open chat**, the conversation in `mux`, and the screen
+    says the call cannot be answered on this phone.
+  - **Decline** only stops `mux`'s ring. It never sends a decline: the call keeps ringing in the
+    network's app and on the caller's side until it ends.
+- A call delivered silently (outside a profile's schedule) posts the same notification on the silent
+  "Calls delivered silently" channel, without the full-screen view.
+- The alert is withdrawn after 60 seconds, or when a missed-call or ended item arrives in that
+  conversation.
+- **Do Not Disturb:** the notification is in Android's call category with the caller as a person,
+  with a `tel:` address when the caller's phone number is known, so Do Not Disturb's call rules
+  ("calls from starred contacts", repeat callers) decide whether it rings.
+- Answer deep-links to the caller's chat in the native app, and falls back to opening the app:
 
 | App | Package | Deep link |
 |---|---|---|
 | WhatsApp | `com.whatsapp`, then `com.whatsapp.w4b` | `https://wa.me/<phone>`, when the caller's phone number is known |
 | Telegram | `org.telegram.messenger` | `tg://openmessage?user_id=<id>` **[unverified]** |
 | Messenger | `com.facebook.orca` | `fb-messenger://user/<id>` **[unverified]** |
+| Signal | `org.thoughtcrime.securesms` | none: opens the app, which shows the ringing call |
+| Discord | `com.discord` | none: opens the app, which shows the ringing call |
 
 - A group call opens the native app itself, because none of these apps has a public deep link to a
-  group chat by its id.
+  group chat by its id. A Matrix call opens the chat in `mux`; a Matrix client answers it.
 - The app declares these packages in `<queries>`, which Android 11 and later require before an app
   can see whether another app is installed.
 - **Full-screen intents:** a CallStyle notification needs a full-screen intent, or a foreground
   service tied to the call. On Android 14 and later, `USE_FULL_SCREEN_INTENT` is granted by default
   only to calling and alarm apps installed from Google Play; a sideloaded app keeps it unless the
   user turns it off **[unverified on One UI]**. The app checks
-  `NotificationManager.canUseFullScreenIntent()`. When it is off, the call shows as a plain heads-up
-  notification instead, and Accounts shows a warning row linking to the "Full-screen notifications" setting (see
+  `NotificationManager.canUseFullScreenIntent()`. When it is off, the call shows as a heads-up
+  notification with **Answer** and **Dismiss** instead, and Accounts shows a warning row linking to
+  the "Full-screen notifications" setting (see
   [login-and-health.md](login-and-health.md#background-checks-android)).
+- `mux` is not the phone's default dialer and does not screen calls: cellular calls ring in the
+  phone's own dialer, and `mux` records them from the call history (see [phone.md](phone.md)).
+
+### macOS incoming calls
+
+- A ringing call whose alert is on posts a notification naming the caller and "WhatsApp video
+  call" (or the network and kind), with **Answer**. Answer opens the network's Mac app when it is
+  installed (WhatsApp, Telegram, Messenger, Signal, Discord), else `mux`; the call is answered there.
+  Dismissing the notification only clears it.
+
 ## On-device language tools
 
 Voice-note transcription and translation (see

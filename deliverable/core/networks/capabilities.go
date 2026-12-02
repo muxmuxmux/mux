@@ -52,6 +52,9 @@ type Capabilities struct {
 	// PresenceBroadcast is whether mux ever sends the user's own presence on the network, always
 	// through presence.MayBroadcast (safety.md "Incognito and presence").
 	PresenceBroadcast Capability `json:"presence_broadcast"`
+	// IncomingCalls: whether a 1:1 call ringing on the network raises the incoming-call alert
+	// (chat-networks.md "Incoming calls"), or why the connector surfaces no ringing call.
+	IncomingCalls Capability `json:"incoming_calls"`
 	// ChatCustomization: which chat customizations (theme or colour, quick reaction, nicknames,
 	// custom emoji and stickers) reach mux, or why none do (chat-networks.md "Chat customizations").
 	ChatCustomization Capability `json:"chat_customization"`
@@ -94,7 +97,7 @@ const noPresenceBroadcast = "mux never sends the user's own presence on this net
 func (c Capabilities) fields() map[string]Capability {
 	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory,
 		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend, "start_by_email": c.StartByEmail, "realtime_custom_status": c.CustomStatus, "stories": c.Stories,
-		"presence_broadcast": c.PresenceBroadcast, "chat_customization": c.ChatCustomization}
+		"presence_broadcast": c.PresenceBroadcast, "incoming_calls": c.IncomingCalls, "chat_customization": c.ChatCustomization}
 }
 
 // BroadcastRefusal returns why broadcasts never send on a network, or "" when they may: a bridge
@@ -143,6 +146,7 @@ var IncomingMailCapabilities = Capabilities{
 	Stories:             No("no story viewer source in mux"),
 	PresenceReceive:     PresenceNone("email has no presence"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
+	IncomingCalls:       No("email has no calls"),
 	ChatCustomization:   No("email has no chat customizations"),
 }
 
@@ -159,6 +163,7 @@ var SteamCapabilities = Capabilities{
 	Stories:             No("no story viewer source in mux"),
 	PresenceReceive:     PresencePassive("persona state from the connected friends session; Online only"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
+	IncomingCalls:       No("Steam Friends voice chat is not bridged"),
 	ChatCustomization:   No("Steam Friends text carries no chat customizations"),
 }
 
@@ -174,6 +179,7 @@ var MacMessagesCapabilities = Capabilities{
 	Stories:             No("no story viewer source in mux"),
 	PresenceReceive:     PresenceNone("the Messages store carries no presence"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
+	IncomingCalls:       No("FaceTime calls ring on the Mac itself"),
 	ChatCustomization:   No("the Mac source imports plain message content"),
 }
 
@@ -194,6 +200,7 @@ var sourceCapabilities = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("SMS has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("the phone's dialer rings for phone calls"),
 		ChatCustomization:   No("SMS has no chat customizations"),
 	},
 }
@@ -212,6 +219,7 @@ var MuxAICapabilities = Capabilities{
 	Stories:             No("the assistant shares no stories"),
 	PresenceReceive:     PresenceNone("the assistant has no presence"),
 	PresenceBroadcast:   No("mux never sends the user's presence to a model provider"),
+	IncomingCalls:       No("the assistant never calls"),
 	ChatCustomization:   No("the assistant chat has mux's own look"),
 }
 
@@ -243,6 +251,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("statuses delivered to the linked account"),
 		PresenceReceive:     PresenceRequiresOwnBroadcast("WhatsApp delivers subscribed contacts' presence only while the user is available, and not when their own Last seen and online privacy hides them"),
 		PresenceBroadcast:   Yes("available while the app is in the foreground outside Incognito, through presence.MayBroadcast"),
+		IncomingCalls:       Yes("CallOffer becomes a ringing call item; whatsmeow CallTerminate and CallAccept end it"),
 		ChatCustomization:   No("the per-chat wallpaper lives only in the history sync and the connector does not read it"),
 	},
 	"telegram": {
@@ -257,7 +266,8 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("stories from the linked account’s contacts"),
 		PresenceReceive:     PresencePassive("updateUserStatus on the existing session; userStatusOnline until it expires"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("the connector drops chat themes, wallpapers and peer colours; custom emoji are not rendered yet"),
+		IncomingCalls:       Yes("updatePhoneCall (requested) becomes a ringing call item for a 1:1 call"),
+		ChatCustomization:   Yes("custom and premium emoji in text and reactions; chat themes, wallpapers and peer colours stay in Telegram"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -271,6 +281,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("Stories from the linked account"),
 		PresenceReceive:     PresencePassive("LightSpeed contact presence rows on the existing socket [unverified status value]"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("Messenger's fb:call events are seen only as missed or ended; whether one arrives while a call rings is unverified, and the fork logs their types to find out"),
 		ChatCustomization:   Yes("theme, bubble colour, chat emoji and nicknames through the Meta fork's chatcustom observer"),
 	},
 	"instagram": {
@@ -285,6 +296,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("stories from the linked account"),
 		PresenceReceive:     PresenceNone("the Instagram connector receives no contact presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("Instagram delivers only a call record after a call ends, never a ringing call"),
 		ChatCustomization:   Yes("nicknames from thread info; the connector's thread query carries no theme or chat emoji"),
 	},
 	"gmessages": {
@@ -299,6 +311,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("SMS and RCS give the phone no contact presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("SMS and RCS carry no calls; the phone's dialer rings for phone calls"),
 		ChatCustomization:   No("Google Messages has no per-chat theme the connector exposes"),
 	},
 	"signal": {
@@ -313,6 +326,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("linked-device personal and group stories"),
 		PresenceReceive:     PresenceNone("Signal has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       Yes("a 1:1 call offer becomes a ringing call item with its type; the fork's hangups end it"),
 		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them"),
 	},
 	"linkedin": {
@@ -327,6 +341,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("the connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("LinkedIn messaging has no calls in the connector"),
 		ChatCustomization:   No("LinkedIn messaging has no chat customizations"),
 	},
 	"slack": {
@@ -341,7 +356,8 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("mux reads Slack custom status only; presence would need a subscription"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("workspace custom emoji are not rendered yet"),
+		IncomingCalls:       No("the connector maps no huddle ring event; a huddle shows only as a notice"),
+		ChatCustomization:   Yes("workspace custom emoji in text and reactions"),
 	},
 	"discord": {
 		GatewayFriendStatus: Yes("friend custom status, presence and activity from the linked session"),
@@ -356,7 +372,8 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresencePassive("friend PRESENCE_UPDATE on the linked gateway; online only"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("server emoji and stickers are not rendered yet"),
+		IncomingCalls:       Yes("mux reads the user gateway's CALL_CREATE and CALL_UPDATE ringing list for DMs and group DMs, and stops on CALL_UPDATE or CALL_DELETE"),
+		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -370,6 +387,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("Reddit chat has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("Reddit chat has no calls"),
 		ChatCustomization:   No("Reddit chat has no chat customizations"),
 	},
 	"x": {
@@ -384,6 +402,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("X DMs have no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("the connector drops X Chat call events"),
 		ChatCustomization:   No("X Chat has no chat customizations"),
 	},
 	"line": {
@@ -398,7 +417,8 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("the LINE connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("LINE stickers and reactions are not rendered yet"),
+		IncomingCalls:       No("the connector bridges only the call record after a 1:1 call, never a ringing call"),
+		ChatCustomization:   Yes("reactions as images with their shortcode; stickers as images"),
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
@@ -412,6 +432,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("the connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("the connector bridges only Meet links, never a ringing call"),
 		ChatCustomization:   No("custom emoji reactions are not rendered yet"),
 	},
 	"matrix": {
@@ -426,6 +447,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresencePassive("m.presence in sync, which stays offline; online until a newer presence or 30 minutes"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       Yes("m.call.invite and MatrixRTC ring notifications become a ringing call item (matrix.md)"),
 		ChatCustomization:   No("MSC2545 image packs are not read yet"),
 	},
 	"irc": {
@@ -440,6 +462,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("IRC has no contact presence in mux"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("IRC has no calls"),
 		ChatCustomization:   No("IRC has no chat customizations"),
 	},
 	"xmpp": {
@@ -454,6 +477,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceRequiresOwnBroadcast("the server sends roster contacts' presence only to a session that sent available presence, so none arrives in Incognito"),
 		PresenceBroadcast:   Yes("available presence outside Incognito, in the background too, because XMPP delivers messages only to an available session; none in Incognito, through presence.MayBroadcast"),
+		IncomingCalls:       No("the connector has no Jingle call support"),
 		ChatCustomization:   No("XMPP has no chat customizations"),
 	},
 	"bonjour": {
@@ -468,6 +492,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("a peer's mDNS record is shown as a nearby endpoint, not presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("Bonjour chat has no calls"),
 		ChatCustomization:   No("Bonjour chat has no chat customizations"),
 	},
 }

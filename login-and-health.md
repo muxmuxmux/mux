@@ -308,6 +308,10 @@ Each account has a settings screen with:
   notifications. Empty restores the network's name.
 - **Notifications:** **On** or **Muted** (no notifications from this account; messages still
   arrive), and a shortcut to the account's Android notification channel where it has one.
+- **Incoming calls** (accounts on a network that can ring, see the `incoming_calls` capability in
+  [networks.md](networks.md#capabilities)): a switch, on by default, that rings full screen when
+  someone calls this account (see [chat-networks.md](chat-networks.md#incoming-calls-p1)). It is
+  apart from **Notifications**: a muted account's calls still ring while it is on.
 - **Contacts sync**:
   - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
     use and **Remove synced contacts** (see [directory.md](directory.md#sync-modes) and
