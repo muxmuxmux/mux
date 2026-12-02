@@ -1632,8 +1632,11 @@ So `mux` keeps Telegram's connection itself:
 - How often the keepalive runs while the phone is unused is set by the wake policy (see
   [battery.md](battery.md)): 60 s while the phone is in use or charging, stretched up to 10 minutes
   with the screen off, at night, under Do Not Disturb or Battery Saver, or when a network is muted.
-  Past about 115 s Telegram's connection drops between checks and reconnects and catches up at the
-  next one (see [battery.md](battery.md#stretched-checks-and-telegram)).
+  Telegram's own check is never between 100 s and 5 minutes apart: such an interval becomes 100 s,
+  under its idle timeout, because a check just past the timeout would reconnect every time (see
+  [battery.md](battery.md#connection-check)). From 5 minutes on, Telegram's connection drops between
+  checks and reconnects and catches up at the next one (see
+  [battery.md](battery.md#stretched-checks-and-telegram)).
 - While the CPU sleeps, the keepalive needs a wake-up: it is part of the core's one shared
   timer, so on Android it is the same exact alarm that serves reminders and send later (see
   [apps.md](apps.md#reminders-and-alarms-android)). The alarm's broadcast keeps the phone awake until
