@@ -682,6 +682,19 @@ func (c *Core) handleBlasts(method string, params json.RawMessage) (any, error) 
 		c.wakeBroadcasts()
 		c.blastChanged(p.ID, false)
 		return c.Store.GetBroadcast(c.ctx, p.BroadcastID)
+	case "blast.recheck_route", "blast.cancel_route":
+		b, err := c.Store.GetBroadcast(c.ctx, p.BroadcastID)
+		if err != nil {
+			return nil, err
+		}
+		if p.ID <= 0 || b == nil || b.BlastGroupID != p.ID {
+			return nil, errors.New("no such Blast send")
+		}
+		if err := c.leaveRouteAttention(p.BroadcastID, p.RecipientID, method == "blast.recheck_route"); err != nil {
+			return nil, err
+		}
+		c.blastChanged(p.ID, false)
+		return c.Store.GetBroadcast(c.ctx, p.BroadcastID)
 	case "blast.discard_failed":
 		b, err := c.Store.GetBroadcast(c.ctx, p.BroadcastID)
 		if err != nil {

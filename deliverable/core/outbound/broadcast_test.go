@@ -642,8 +642,8 @@ func TestTransientReadinessErrorKeepsLaneQueued(t *testing.T) {
 	id := f.reviewedDispatch(t, "fixture-transient", alice)
 
 	next := f.step(t)
-	if r := f.recipients(t, id); r[0].Status != "queued" || r[0].Error != "" || sender.attempts != 0 {
-		t.Fatalf("a transient readiness error changed the lane: %+v, attempts %d", r[0], sender.attempts)
+	if r := f.recipients(t, id); r[0].Status != "waiting" || r[0].Error != WaitStorageBusy || sender.attempts != 0 {
+		t.Fatalf("a transient readiness error did not wait with its reason: %+v, attempts %d", r[0], sender.attempts)
 	}
 	if want := f.now.Add(OfflineRetry); !next.Equal(want) {
 		t.Fatalf("next = %v, want %v", next, want)
@@ -680,5 +680,224 @@ func TestRouteValidationErrorFailsLane(t *testing.T) {
 func TestCheckBackoffIsCapped(t *testing.T) {
 	if checkBackoff(1) != OfflineRetry || checkBackoff(2) != 2*OfflineRetry || checkBackoff(100) != MaxCheckRetry {
 		t.Fatal("unexpected backoff")
+	}
+}
+
+func TestTransientReadinessWaitReasonIsUserFacing(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	sender.readyErr["whatsapp:1"] = errors.New("disk I/O error: /data/fixture/most.db")
+	id := f.reviewedDispatch(t, "fixture-reason", alice)
+	f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "waiting" || r[0].Error != WaitCheckRoute {
+		t.Fatalf("waiting reason = %q (%s), want %q", r[0].Error, r[0].Status, WaitCheckRoute)
+	}
+	b, _ := f.st.GetBroadcast(context.Background(), id)
+	if b.Queued != 1 || b.Status == "done" {
+		t.Fatalf("a waiting lane is not pending: %+v", b)
+	}
+	// Going offline replaces the reason with the plain account wait.
+	sender.offline["whatsapp:1"] = true
+	f.now = f.now.Add(MaxCheckRetry)
+	f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "waiting" || r[0].Error != "" {
+		t.Fatalf("offline wait kept a stale reason: %+v", r[0])
+	}
+}
+
+// stallLane runs readiness checks until the lane leaves the transient backoff.
+func stallLane(t *testing.T, f *fixture, id int64, step time.Duration) int {
+	t.Helper()
+	for i := 1; i <= 50; i++ {
+		f.step(t)
+		if r := f.recipients(t, id); r[0].Status == "attention" {
+			return i
+		}
+		f.now = f.now.Add(step)
+	}
+	t.Fatal("the lane never needed attention")
+	return 0
+}
+
+func TestStalledReadinessNeedsAttentionAfterEightChecks(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	id := f.reviewedDispatch(t, "fixture-attention-count", alice)
+	// Each check runs as soon as its backoff allows.
+	for i := 0; i < 50; i++ {
+		f.step(t)
+		if r := f.recipients(t, id); r[0].Status == "attention" {
+			break
+		}
+		f.now = f.now.Add(checkBackoff(sender.checks["whatsapp:1"]))
+	}
+	r := f.recipients(t, id)
+	if r[0].Status != "attention" || sender.checks["whatsapp:1"] != AttentionChecks || r[0].Error != WaitStorageBusy || sender.attempts != 0 {
+		t.Fatalf("after %d checks: %+v, attempts %d", sender.checks["whatsapp:1"], r[0], sender.attempts)
+	}
+	b, _ := f.st.GetBroadcast(context.Background(), id)
+	if b.Attention != 1 || b.Failed != 0 || b.Queued != 0 || b.Status == "done" {
+		t.Fatalf("a lane that needs attention is miscounted: %+v", b)
+	}
+	// It is out of the queue: no more checks run on their own.
+	f.now = f.now.Add(time.Hour)
+	f.step(t)
+	if sender.checks["whatsapp:1"] != AttentionChecks {
+		t.Fatal("a lane that needs attention was checked again without Retry")
+	}
+}
+
+func TestStalledReadinessNeedsAttentionAfterThirtyMinutes(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	id := f.reviewedDispatch(t, "fixture-attention-time", alice)
+	stallLane(t, f, id, MaxCheckRetry)
+	if n := sender.checks["whatsapp:1"]; n >= AttentionChecks {
+		t.Fatalf("the time cap did not apply first: %d checks", n)
+	}
+}
+
+func TestNeedsAttentionRetryResumesAndCancelStops(t *testing.T) {
+	ctx := context.Background()
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	bob := f.accountConv(t, "whatsapp:2", "bob")
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	sender.readyErr["whatsapp:2"] = errors.New("database is locked")
+	id := f.reviewedDispatch(t, "fixture-attention-actions", alice, bob)
+	for i := 0; i < 60; i++ {
+		f.step(t)
+		r := f.recipients(t, id)
+		if r[0].Status == "attention" && r[1].Status == "attention" {
+			break
+		}
+		f.now = f.now.Add(MaxCheckRetry)
+	}
+	r := f.recipients(t, id)
+	if r[0].Status != "attention" || r[1].Status != "attention" {
+		t.Fatalf("setup: %s %s", r[0].Status, r[1].Status)
+	}
+	if err := f.st.RecheckRecipient(ctx, id, r[1].ID+1000); err == nil {
+		t.Fatal("rechecked a recipient outside the dispatch")
+	}
+
+	// Retry resets the backoff and reruns only the readiness check.
+	delete(sender.readyErr, "whatsapp:1")
+	if err := f.st.RecheckRecipient(ctx, id, r[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.RecheckRecipient(ctx, id, r[0].ID); err == nil {
+		t.Fatal("a queued recipient was rechecked twice")
+	}
+	f.now = f.now.Add(time.Second)
+	f.step(t)
+	if r = f.recipients(t, id); r[0].Status != "accepted" || sender.attempts != 1 {
+		t.Fatalf("retry did not resume the lane: %+v, attempts %d", r[0], sender.attempts)
+	}
+
+	// Retry while the check still fails starts a fresh backoff instead of needing attention at once.
+	if err := f.st.RecheckRecipient(ctx, id, r[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(time.Minute)
+	f.step(t)
+	if r = f.recipients(t, id); r[1].Status != "waiting" {
+		t.Fatalf("retry did not reset the backoff: %+v", r[1])
+	}
+	for i := 0; i < 60 && r[1].Status != "attention"; i++ {
+		f.now = f.now.Add(MaxCheckRetry)
+		f.step(t)
+		r = f.recipients(t, id)
+	}
+
+	// Cancel stops just that recipient; nothing is sent.
+	if err := f.st.CancelAttentionRecipient(ctx, id, r[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(time.Hour)
+	f.step(t)
+	if r = f.recipients(t, id); r[1].Status != "cancelled" || sender.attempts != 1 {
+		t.Fatalf("cancel did not stop the lane: %+v, attempts %d", r[1], sender.attempts)
+	}
+	if err := f.st.RecheckRecipient(ctx, id, r[1].ID); err == nil {
+		t.Fatal("a cancelled recipient was rechecked")
+	}
+}
+
+func TestCheckBackoffSurvivesRestart(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	bob := f.accountConv(t, "whatsapp:2", "bob")
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	sender.readyErr["whatsapp:2"] = errors.New("database is locked")
+	id := f.reviewedDispatch(t, "fixture-restart", alice)
+	for i := 0; i < 3; i++ {
+		f.step(t)
+		f.now = f.now.Add(checkBackoff(sender.checks["whatsapp:1"]))
+	}
+	if sender.checks["whatsapp:1"] != 3 {
+		t.Fatalf("setup checks = %d", sender.checks["whatsapp:1"])
+	}
+	restart := func() {
+		r := NewRunner(f.st, sender)
+		r.Now = func() time.Time { return f.now }
+		r.Delay = func() time.Duration { return 30 * time.Second }
+		f.r = r
+	}
+
+	// A new runner keeps the count: five more checks reach the cap of eight.
+	restart()
+	for i := 0; i < 20 && f.recipients(t, id)[0].Status != "attention"; i++ {
+		f.step(t)
+		f.now = f.now.Add(checkBackoff(sender.checks["whatsapp:1"]))
+		if i == 1 {
+			restart()
+		}
+	}
+	if r := f.recipients(t, id); r[0].Status != "attention" || sender.checks["whatsapp:1"] > AttentionChecks {
+		t.Fatalf("the count restarted: %s after %d checks", r[0].Status, sender.checks["whatsapp:1"])
+	}
+
+	// A new runner keeps the first-failure time: past 30 minutes the next check needs attention.
+	second := f.reviewedDispatch(t, "fixture-restart-time", bob)
+	f.step(t)
+	f.now = f.now.Add(AttentionAfter)
+	restart()
+	f.step(t)
+	if r := f.recipients(t, second); r[0].Status != "attention" || sender.checks["whatsapp:2"] != 2 {
+		t.Fatalf("the first-failure time restarted: %s after %d checks", r[0].Status, sender.checks["whatsapp:2"])
+	}
+	if saved, err := f.st.BlastChecks(context.Background()); err != nil || len(saved) != 0 {
+		t.Fatalf("lanes that need attention kept saved backoff: %v, %v", saved, err)
+	}
+}
+
+func TestRecheckClearsSavedBackoff(t *testing.T) {
+	ctx := context.Background()
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	id := f.reviewedDispatch(t, "fixture-recheck-saved", alice)
+	f.step(t)
+	lane := f.recipients(t, id)[0]
+	if err := f.st.SetBlastCheck(ctx, lane.ID, store.BlastCheck{Failures: 7, FirstTS: f.now.UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.MarkRecipientNeedsAttention(ctx, lane.ID, WaitStorageBusy); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.RecheckRecipient(ctx, id, lane.ID); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := f.st.BlastChecks(ctx); len(saved) != 0 {
+		t.Fatalf("Retry kept the old backoff: %v", saved)
+	}
+	f.r = NewRunner(f.st, sender)
+	f.r.Now = func() time.Time { return f.now }
+	f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "waiting" {
+		t.Fatalf("a fresh check after Retry needed attention at once: %+v", r[0])
 	}
 }

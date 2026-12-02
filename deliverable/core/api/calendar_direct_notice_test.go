@@ -146,4 +146,38 @@ func TestCalendarDirectNoticeRequiresSavedEventAndReplaysConfirmation(t *testing
 	if err := callErr(c, "broadcast.get", map[string]any{"broadcast_id": first.ID}); err == "" {
 		t.Fatal("ordinary broadcasts exposed a Calendar notice")
 	}
+
+	// A notice whose pre-send check stalled offers Retry and Cancel, scoped like Retry.
+	laneID := first.Recipients[0].ID
+	if err := callErr(c, "calendar.direct_notice_recheck", a); err == "" {
+		t.Fatal("rechecked a notice that does not need attention")
+	}
+	if err := c.Store.MarkRecipientNeedsAttention(c.ctx, laneID, "checking the route"); err != nil {
+		t.Fatal(err)
+	}
+	other := a
+	other.ProfileID = store.GlobalProfile
+	if err := callErr(c, "calendar.direct_notice_recheck", other); err != errCalendarNoticeUnavailable.Error() {
+		t.Fatalf("another profile rechecked the notice: %q", err)
+	}
+	var rechecked store.Broadcast
+	if err := json.Unmarshal(call(t, c, "calendar.direct_notice_recheck", a), &rechecked); err != nil {
+		t.Fatal(err)
+	}
+	if s := rechecked.Recipients[0].Status; s != "queued" && s != "waiting" {
+		t.Fatalf("recheck did not queue the notice: %s", s)
+	}
+	if err := c.Store.MarkRecipientNeedsAttention(c.ctx, laneID, "checking the route"); err != nil {
+		t.Fatal(err)
+	}
+	var cancelled store.Broadcast
+	if err := json.Unmarshal(call(t, c, "calendar.direct_notice_cancel", a), &cancelled); err != nil {
+		t.Fatal(err)
+	}
+	if cancelled.Recipients[0].Status != "cancelled" {
+		t.Fatalf("cancel did not stop the notice: %+v", cancelled.Recipients[0])
+	}
+	if err := callErr(c, "calendar.direct_notice_recheck", a); err == "" {
+		t.Fatal("rechecked a cancelled notice")
+	}
 }
