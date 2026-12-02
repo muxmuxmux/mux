@@ -454,7 +454,7 @@ private final class Host {
     /// Runs on the event queue.
     private func dropSubscriber(_ fd: Int32) {
         guard subscribers.remove(fd) != nil else { return }
-        lifecycleLog.info("desktop app disconnected; \(self.subscribers.count, privacy: .public) left")
+        lifecycleLog.notice("desktop app disconnected; \(self.subscribers.count, privacy: .public) left")
         if let watcher = subscriberWatchers.removeValue(forKey: fd) { watcher.cancel() } else { close(fd) }
         guard subscribers.isEmpty else { return }
         setAppVisible(false)
@@ -477,14 +477,14 @@ private final class Host {
     /// unless a window reconnects first (apps.md "macOS app"). Called on the event queue.
     private func stopWithoutApp() {
         let status = SMAppService.agent(plistName: launchAgent).status
-        lifecycleLog.info("no desktop app; login item status \(status.rawValue, privacy: .public)")
+        lifecycleLog.notice("no desktop app; login item status \(status.rawValue, privacy: .public)")
         guard status != .enabled else { return }
         events.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self else { return }
             let later = SMAppService.agent(plistName: launchAgent).status
-            lifecycleLog.info("self-stop check: subscribers \(self.subscribers.count, privacy: .public), login item status \(later.rawValue, privacy: .public)")
+            lifecycleLog.notice("self-stop check: subscribers \(self.subscribers.count, privacy: .public), login item status \(later.rawValue, privacy: .public)")
             guard self.subscribers.isEmpty, later != .enabled else { return }
-            lifecycleLog.info("stopping: no desktop app for 15 s")
+            lifecycleLog.notice("stopping: no desktop app for 15 s")
             kill(getpid(), SIGTERM)
             // If the main queue does not run the SIGTERM handler, stop from here so the host is
             // never left running alone (apps.md "macOS app").
@@ -805,7 +805,7 @@ private func run() throws {
     let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
     hostSocketPath = socket.path
     stop.setEventHandler {
-        lifecycleLog.info("SIGTERM: shutting down")
+        lifecycleLog.notice("SIGTERM: shutting down")
         hostShutdown()
     }
     stop.resume()
@@ -853,6 +853,6 @@ private func hostShutdown() -> Never {
     most_set_event_callback(nil)
     most_shutdown()
     if !hostSocketPath.isEmpty { unlink(hostSocketPath) }
-    lifecycleLog.info("exited")
+    lifecycleLog.notice("exited")
     exit(0)
 }
