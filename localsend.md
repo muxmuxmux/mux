@@ -153,6 +153,27 @@ from the LocalSend app.
 - Android supplies the Wi-Fi interface and IPv4 prefix from link properties, acquires its shared
   multicast lock while LocalSend runs, and rebinds multicast on link changes without restarting
   the transfer listener. Losing Wi-Fi clears nearby routes; durable chat history stays available.
+- **Self-healing:** LocalSend recovers without an app restart while it runs. The checks are
+  driven by events and cost no wake-ups while the app is in the background.
+  - The transfer listener and the discovery socket are supervised. If either stops with an error,
+    it is reopened, on the same listener port when possible. A changed port is announced at once.
+  - A network change is an event, not a poll. Android reports it from its Wi-Fi callbacks, and the
+    macOS Core follows the system's routing socket. The event rejoins multicast, clears nearby routes
+    when the addresses changed, announces again, probes the listener, and republishes the state.
+  - **On screen** (including the grace period), a check runs every 30 seconds. It probes the local
+    port and reopens the listener after two failed probes. It retries a failed reopen with
+    exponential backoff from 1 second to 1 minute. It asks Android for a missing Wi-Fi link. If no
+    announcement was heard for 10 minutes, it rejoins the group and announces again.
+  - **In the background** (Always mode), no timer runs. The same checks run on a network event,
+    when the app returns to the screen, and on the app's existing wake-ups at most every 15 minutes.
+    A failed reopen is retried at the next of those.
+  - **Off**, nothing runs: no timer, no socket and no watcher.
+  - Core keeps the last Android Wi-Fi link and applies it to every LocalSend start. Its state says
+    whether discovery has a link. Android applies every state it receives, even a repeated one. When
+    the app returns to the screen, Android reads LocalSend's state from Core, resends the link, and
+    holds the multicast lock again.
+  - Each failure, retry, recovery and network change is logged under the `localsend` network.
+    Logs never include addresses, aliases or fingerprints.
 - A device stays nearby for five minutes after it was last heard. Discovery diagnostics expose
   only the interface, announcement ages, nearby peer count, and whether a scan is in progress.
 - **Receiving:** `prepare-upload` holds the request open while the prompt waits. Accepting answers
@@ -191,6 +212,10 @@ The setup step and the account's settings state these before LocalSend is turned
 
 ## Tests
 
+- Self-healing tests replace the listener, the discovery socket, the network events and the
+  timers. They check that a failed listener or socket is reopened, a network event rejoins and
+  announces again, the 30-second check runs only on screen, the background polls nothing, a stopped
+  peer leaves no timer, and a new start reuses the last Android link.
 - Go tests run two in-process peers over loopback: discovery through an in-memory multicast bus
   and through the HTTP fallback, the register answer, an offer accepted and declined, a text
   message, a PIN required and given, a busy receiver, a checksum mismatch, a cancel, a fingerprint

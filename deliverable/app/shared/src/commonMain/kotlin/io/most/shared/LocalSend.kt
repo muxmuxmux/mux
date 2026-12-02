@@ -60,6 +60,8 @@ data class LocalSendStatus(
     val nearby: Int = 0,
     val running: Boolean = false,
     val scanning: Boolean = false,
+    /** Discovery has its Wi-Fi link; Android resends the link while a running core says false. */
+    val link: Boolean = true,
 )
 
 /** A device nearby. */
