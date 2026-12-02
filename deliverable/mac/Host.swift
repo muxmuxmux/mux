@@ -18,30 +18,7 @@ private let syntheticReads: Set<String> = [
 ]
 
 private enum HostError: Error {
-    case system(String, Int32), keychain(OSStatus), missingKey, badResponse
-}
-
-private func wrappingKey(at directory: URL) throws -> Data {
-    let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: service,
-        kSecAttrAccount as String: "core-wrapping-key",
-    ]
-    var item: CFTypeRef?
-    let status = SecItemCopyMatching(
-        query.merging([kSecReturnData as String: true]) { _, new in new } as CFDictionary, &item)
-    if status == errSecSuccess, let key = item as? Data, key.count == 32 { return key }
-    guard status == errSecItemNotFound else { throw HostError.keychain(status) }
-    // A missing key must not replace the key for an existing encrypted store.
-    let entries = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-    guard entries.allSatisfy({ $0 == "host.lock" }) else { throw HostError.missingKey }
-    var bytes = [UInt8](repeating: 0, count: 32)
-    let randomStatus = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-    guard randomStatus == errSecSuccess else { throw HostError.keychain(randomStatus) }
-    let key = Data(bytes)
-    let add = SecItemAdd(query.merging([kSecValueData as String: key]) { _, new in new } as CFDictionary, nil)
-    guard add == errSecSuccess else { throw HostError.keychain(add) }
-    return key
+    case system(String, Int32), keychain(OSStatus), badResponse
 }
 
 private func privateDirectory(_ url: URL) throws {
@@ -146,7 +123,11 @@ private final class Host {
         if synthetic {
             key = Data(repeating: 1, count: 32)
         } else {
-            key = try wrappingKey(at: data)
+            let item = SecretStoreKeychainItem(service: service)
+            key = try secretStoreKey(
+                lookup: item.lookup, add: item.add, random: secureRandomKey,
+                storeExists: FileManager.default.fileExists(atPath: data.appendingPathComponent("secrets.enc").path),
+                note: { fputs("mux host: \($0)\n", stderr) })
         }
         let config = try JSONSerialization.data(withJSONObject: [
             "data_dir": data.path,
