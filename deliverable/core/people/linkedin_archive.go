@@ -3,6 +3,7 @@ package people
 import (
 	"context"
 	"database/sql"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode"
@@ -138,6 +139,9 @@ func addLinkedInProfileLinks(ctx context.Context, db *sql.DB, snap *snapshot) er
 // "-" and "_", lowercased. A handle that is the member ID is not a public slug.
 func linkedInPublicSlug(handle, nativeID string) string {
 	handle = strings.TrimSpace(handle)
+	if decoded, err := url.PathUnescape(handle); err == nil {
+		handle = decoded
+	}
 	if handle == "" || len(handle) > 300 || strings.EqualFold(handle, nativeID) {
 		return ""
 	}

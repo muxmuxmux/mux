@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-mux-assistant-imports-calendar-icon",
+  "buildId": "android-20261202-order-out-for-delivery-live-update",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1401,6 +1401,16 @@
       "id": "telegram-screen-off-keepalive",
       "description": "Telegram stays connected with the screen off instead of reconnecting every few minutes",
       "destination": "settings"
+    },
+    {
+      "id": "order-out-for-delivery-live-update",
+      "description": "Show a Live Update when a shop says your order is out for delivery, even without a tracking number",
+      "destination": "inbox"
+    },
+    {
+      "id": "export-live-merge-suggested",
+      "description": "People you chat with on LinkedIn, Instagram or Messenger are now suggested for merging with the contact that holds their imported connection",
+      "destination": "graph"
     }
   ]
 }
