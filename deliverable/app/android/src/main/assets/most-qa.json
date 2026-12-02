@@ -1196,6 +1196,16 @@
       "id": "logs-search-share",
       "description": "Search and share logs, including the app's own log",
       "destination": "settings"
+    },
+    {
+      "id": "email-save-retry",
+      "description": "Retry emails that failed to save instead of skipping them",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-unreadable-placeholder",
+      "description": "Show unreadable emails as placeholders instead of stopping mail sync",
+      "destination": "inbox"
     }
   ]
 }
