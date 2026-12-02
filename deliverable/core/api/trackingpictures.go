@@ -194,8 +194,17 @@ func (c *Core) kickTrackingPictures() {
 		for {
 			c.trk.picturesAgain.Store(false)
 			c.fetchTrackingPictures(c.ctx)
-			if c.ctx.Err() != nil || !c.trk.picturesAgain.Load() {
+			if c.ctx.Err() != nil {
 				c.trk.pictures.Store(false)
+				return
+			}
+			if c.trk.picturesAgain.Load() {
+				continue
+			}
+			c.trk.pictures.Store(false)
+			// A kick between the check and the release found the pass still running and only set
+			// again: take the pass back for it, unless another run already has.
+			if !c.trk.picturesAgain.Load() || !c.trk.pictures.CompareAndSwap(false, true) {
 				return
 			}
 		}
