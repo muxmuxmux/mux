@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-exports-story-viewer-strip-cache",
+  "buildId": "android-20261202-import-autoselect-story-refresh",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1055,6 +1055,11 @@
     {
       "id": "export-create-request-fallback-and-facebook-download",
       "description": "Instagram and LinkedIn imports offer Create export / Request export when no export is ready; Facebook export downloads complete.",
+      "destination": "accounts"
+    },
+    {
+      "id": "import-single-account-autoselect",
+      "description": "Imports skip the account picker when you have only one account, and pick your linked profile on Instagram and Facebook's export page.",
       "destination": "accounts"
     }
   ]
