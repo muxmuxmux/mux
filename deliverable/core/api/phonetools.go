@@ -7,9 +7,9 @@ import (
 	"most/core/phonetools"
 )
 
-// PhoneTools returns the private phone.* registry. Only the in-process Mux AI engine uses it; no
-// listener or MCP server lists or invokes it (phone-tools.md).
-func (c *Core) PhoneTools() *phonetools.Registry { return c.phone }
+// PhoneTools returns the device that runs the broker's phone.* tools. The Mux AI engine sets its
+// egress and decision callbacks and cancels its sessions there (phone-tools.md).
+func (c *Core) PhoneTools() *phonetools.Device { return c.phone }
 
 // phoneHost serves the host-only phonetools.* calls the app's native code makes (core-api.md
 // "Phone tool bridge"). None of them is a tool, and none returns a tool result.
@@ -53,19 +53,6 @@ func (c *Core) phoneHost(method string, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return map[string]bool{"accepted": c.phone.DecideApproval(p.ProposalID, p.Approve)}, nil
-	case "phonetools.session.set":
-		p, err := parse[struct {
-			SessionID string `json:"session_id"`
-			Tool      string `json:"tool"`
-			Enabled   bool   `json:"enabled"`
-		}](params)
-		if err != nil {
-			return nil, err
-		}
-		if !c.phone.SetEnabled(p.SessionID, p.Tool, p.Enabled) {
-			return nil, fmt.Errorf("unknown session or not a session tool")
-		}
-		return nil, nil
 	}
 	return nil, fmt.Errorf("unknown method %q", method)
 }

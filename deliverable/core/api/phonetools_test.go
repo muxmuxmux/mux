@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"most/core/phonetools"
+	tb "most/core/toolbroker"
 )
 
 func phoneCall(t *testing.T, c *Core, method string, params any) Response {
@@ -57,43 +58,66 @@ func TestPhoneToolBridge(t *testing.T) {
 	if res := phoneCall(t, core, "phone.battery.get", map[string]any{}); res.OK {
 		t.Fatal("phone.battery.get answered as a Core method")
 	}
-	if res := phoneCall(t, core, "phonetools.host.capabilities", map[string]any{"tools": []string{"phone.battery.get", "phone.tts.speak"}}); !res.OK {
+	if res := phoneCall(t, core, "phonetools.host.capabilities", map[string]any{"tools": []string{"phone.battery.get", "phone.location.current"}}); !res.OK {
 		t.Fatal(res.Error)
 	}
 	phoneCall(t, core, "phonetools.host.state", map[string]any{"visible": true, "unlocked": true})
-	reg := core.PhoneTools()
-	p := reg.OpenSession("profile-a")
-	if res := phoneCall(t, core, "phonetools.session.set", map[string]any{"session_id": p.Session, "tool": "phone.battery.get", "enabled": true}); !res.OK {
-		t.Fatal(res.Error)
+	dev := core.PhoneTools()
+	dev.SetEgress(func(string) (phonetools.Egress, bool) {
+		return phonetools.Egress{Provider: "ExampleAI", Model: "example-1"}, true
+	})
+	decisions := make(chan phonetools.Decision, 4)
+	dev.OnDecision(func(d phonetools.Decision) { decisions <- d })
+	b := core.Broker()
+	scopes := []tb.Scope{"phone.battery", "phone.location"}
+	ai, err := b.Open(tb.Session{Source: tb.SourceMuxAI, ID: "s1", Grant: tb.Grant{Scopes: scopes}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if res := phoneCall(t, core, "phonetools.session.set", map[string]any{"session_id": p.Session, "tool": "phone.tts.speak", "enabled": true}); res.OK {
-		t.Fatal("per-use tool enabled for the session")
+	_ = b.SetIntent(ai, scopes)
+
+	// An MCP client of the same broker never sees phone tools.
+	mcp, err := b.Open(tb.Session{Source: tb.SourceMCPClient, ID: "c1", Grant: tb.Grant{Profiles: []string{"p"}, Scopes: tb.ReadScopes}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := b.List(context.Background(), mcp)
+	for _, d := range ds {
+		if strings.HasPrefix(d.Name, "phone.") {
+			t.Fatalf("MCP client listed %s", d.Name)
+		}
 	}
 
-	done := make(chan phonetools.Result, 1)
-	go func() { done <- reg.Invoke(context.Background(), p, "phone.battery.get", nil, "") }()
+	done := make(chan *tb.Result, 1)
+	go func() { done <- b.Invoke(context.Background(), ai, "phone.battery.get", nil, "") }()
 	req := nextEvent("phone.request")
 	res := phoneCall(t, core, "phonetools.host.complete", map[string]any{
 		"request_id": req["request_id"], "outcome": "ok", "result": map[string]any{"percent": 80, "charging": false}})
 	if !res.OK || res.Result.(map[string]any)["accepted"] != true {
 		t.Fatalf("complete = %+v", res)
 	}
-	if r := <-done; r.Outcome != phonetools.OK || r.Result["percent"] != int64(80) {
-		t.Fatalf("battery = %+v", r)
+	if r := <-done; r.Error != nil || !strings.Contains(string(r.Data), `"percent":80`) {
+		t.Fatalf("battery = %+v %s", r.Error, r.Data)
 	}
 
-	first := reg.Invoke(context.Background(), p, "phone.tts.speak", json.RawMessage(`{"text":"Hello Bob"}`), "")
+	first := b.Invoke(context.Background(), ai, "phone.location.current", nil, "")
 	ap := nextEvent("phone.approval")
-	if ap["proposal_id"] != first.ProposalID || ap["args"].(map[string]any)["text"] != "Hello Bob" {
+	if first.Proposal == nil || ap["proposal_id"] != first.Proposal.ID || !strings.Contains(ap["summary"].(string), "ExampleAI") {
 		t.Fatalf("approval = %+v", ap)
 	}
-	if res := phoneCall(t, core, "phonetools.approval.decide", map[string]any{"proposal_id": first.ProposalID, "approve": false}); res.Result.(map[string]any)["accepted"] != true {
+	if res := phoneCall(t, core, "phonetools.approval.decide", map[string]any{"proposal_id": first.Proposal.ID, "approve": true}); res.Result.(map[string]any)["accepted"] != true {
 		t.Fatalf("decide = %+v", res)
 	}
-	nextEvent("phone.approval.closed")
+	d := <-decisions
+	go func() { done <- b.Invoke(context.Background(), ai, "phone.location.current", nil, d.Ref) }()
+	req = nextEvent("phone.request")
+	phoneCall(t, core, "phonetools.host.complete", map[string]any{"request_id": req["request_id"], "outcome": "denied"})
+	if r := <-done; r.Error == nil || r.Error.Class != tb.ErrDenied {
+		t.Fatalf("declined send = %+v", r.Error)
+	}
 
 	phoneCall(t, core, "phonetools.host.state", map[string]any{"visible": false, "unlocked": true})
-	if r := reg.Invoke(context.Background(), p, "phone.tts.speak", json.RawMessage(`{"text":"Hello Bob"}`), ""); r.Outcome != phonetools.ForegroundRequired {
-		t.Fatalf("background = %s", r.Outcome)
+	if r := b.Invoke(context.Background(), ai, "phone.location.current", nil, ""); r.Error == nil || r.Error.Class != tb.ErrForegroundRequired {
+		t.Fatalf("background = %+v", r.Error)
 	}
 }

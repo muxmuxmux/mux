@@ -1,38 +1,30 @@
-// Package phonetools is the private phone.* tool registry for the on-device Mux AI agent
-// (phone-tools.md). It is reachable only in-process: no listener, socket, pipe or MCP server
-// lists or invokes it.
+// Package phonetools is the phone.* device tool catalog and the device dispatcher for the
+// on-device Mux AI agent (phone-tools.md). The tools live only in the shared broker's private
+// phone registry; no listener, socket, pipe or MCP server lists or invokes them.
 package phonetools
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
+	"strings"
 	"unicode/utf8"
 )
 
-// Consent is how a call is authorized (phone-tools.md "Consent").
-type Consent string
-
-const (
-	// ConsentSession tools run once the user enables them for the agent session.
-	ConsentSession Consent = "session"
-	// ConsentPerUse tools need the user's approval of each exact call.
-	ConsentPerUse Consent = "per_use"
-	// ConsentNone is used only for a call that stops an effect, such as turning the torch off.
-	ConsentNone Consent = "none"
-)
-
-// ResultClass says what a result may carry back to the agent (phone-tools.md "Results stay on
-// the device").
+// ResultClass says what a result may carry back to the agent (phone-tools.md "Results").
 type ResultClass string
 
 const (
 	// ResultCoarse results carry coarse device values.
 	ResultCoarse ResultClass = "coarse"
-	// ResultReceipt results are content-free: what happened plus coarse metadata.
+	// ResultReceipt results say what happened, with no content.
 	ResultReceipt ResultClass = "receipt"
+	// ResultValue results carry a sensitive value (a location, text, a contact field, images)
+	// that the user approved sending to the session's model.
+	ResultValue ResultClass = "value"
 )
 
 // field kinds a result value may have. Anything else is dropped before delivery.
@@ -45,6 +37,9 @@ const (
 	kindEnum
 	kindVersion
 	kindNumbers3
+	kindString
+	kindImages
+	kindCoord
 )
 
 type fieldSpec struct {
@@ -53,16 +48,26 @@ type fieldSpec struct {
 	enum     []string
 }
 
+// Image bounds for photo and camera results: the host sends downscaled JPEG re-encodes, which
+// carry no metadata.
+const (
+	MaxImages     = 3
+	MaxImageBytes = 1_500_000
+	MaxImageSide  = 2048
+)
+
 // Tool is one catalog entry.
 type Tool struct {
 	Name        string
+	Title       string
 	Description string
 	Schema      string
 	Class       ResultClass
+	// PerUse tools need the user's approval of each exact call; the others run once the user turns
+	// on their scope for the agent session.
+	PerUse bool
 	// Foreground tools need the app visible and unlocked for the whole call.
 	Foreground bool
-	// consent returns the consent class for canonical args.
-	consent func(args map[string]any) Consent
 	// parse validates raw args and returns their canonical form.
 	parse  func(raw json.RawMessage) (map[string]any, error)
 	result map[string]fieldSpec
@@ -73,8 +78,11 @@ type Tool struct {
 	fix func(args, result map[string]any)
 }
 
-// Consent returns the consent class for canonical args.
-func (t *Tool) Consent(args map[string]any) Consent { return t.consent(args) }
+// Scope is the broker grant scope the tool needs, such as "phone.location".
+func (t *Tool) Scope() string {
+	rest := strings.TrimPrefix(t.Name, "phone.")
+	return "phone." + rest[:strings.IndexByte(rest, '.')]
+}
 
 const defaultDeadlineMs = 10_000
 
@@ -87,8 +95,6 @@ var (
 	versionRe = regexp.MustCompile(`^[0-9A-Za-z.+_-]{1,32}$`)
 )
 
-func sessionConsent(map[string]any) Consent { return ConsentSession }
-func perUse(map[string]any) Consent         { return ConsentPerUse }
 func fixed(ms int64) func(map[string]any) int64 {
 	return func(map[string]any) int64 { return ms }
 }
@@ -116,6 +122,8 @@ func decodeObject(raw json.RawMessage, allowed []string) (map[string]any, error)
 	if dec.More() {
 		return nil, fmt.Errorf("arguments must be one JSON object")
 	}
+	// The broker's idempotency key is not a tool argument.
+	delete(m, "request_id")
 	for k := range m {
 		ok := false
 		for _, a := range allowed {
@@ -195,7 +203,6 @@ var catalog = []*Tool{
 		Description: "Battery percentage, whether it is charging and whether battery saver is on.",
 		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
 		Class:       ResultCoarse,
-		consent:     sessionConsent,
 		parse:       noArgs,
 		deadline:    fixed(defaultDeadlineMs),
 		result: map[string]fieldSpec{
@@ -210,7 +217,6 @@ var catalog = []*Tool{
 		Description: "Whether the device is connected, whether internet access is validated, whether the connection is metered, and the transport type. No addresses or network names.",
 		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
 		Class:       ResultCoarse,
-		consent:     sessionConsent,
 		parse:       noArgs,
 		deadline:    fixed(defaultDeadlineMs),
 		result: map[string]fieldSpec{
@@ -225,7 +231,6 @@ var catalog = []*Tool{
 		Description: "The platform, OS major version, broad form factor and app version. No identifiers, accounts or app list.",
 		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
 		Class:       ResultCoarse,
-		consent:     sessionConsent,
 		parse:       noArgs,
 		deadline:    fixed(defaultDeadlineMs),
 		result: map[string]fieldSpec{
@@ -240,7 +245,6 @@ var catalog = []*Tool{
 		Description: "Whether mux may post notifications. Nothing about any notification.",
 		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
 		Class:       ResultCoarse,
-		consent:     sessionConsent,
 		parse:       noArgs,
 		deadline:    fixed(defaultDeadlineMs),
 		result:      map[string]fieldSpec{"enabled": {kind: kindBool}},
@@ -251,7 +255,6 @@ var catalog = []*Tool{
 		Schema:      `{"type":"object","properties":{"kind":{"type":"string","enum":["accelerometer","gyroscope","light"]},"durationMs":{"type":"integer","minimum":50,"maximum":2000,"default":500},"rateHz":{"type":"integer","minimum":1,"maximum":20,"default":10}},"required":["kind"],"additionalProperties":false}`,
 		Class:       ResultCoarse,
 		Foreground:  true,
-		consent:     sessionConsent,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"kind", "durationMs", "rateHz"})
 			if err != nil {
@@ -285,11 +288,11 @@ var catalog = []*Tool{
 	},
 	{
 		Name:        "phone.location.current",
-		Description: "Takes one new location fix after the user approves, and shows it to the user in mux. Returns a receipt with the precision, accuracy and fix age, not the position.",
+		Description: "Takes one new location fix. The user approves the request, then sees the exact position and approves sending it to this session's model. Approximate positions are snapped to about 2 km.",
 		Schema:      `{"type":"object","properties":{"precision":{"type":"string","enum":["approximate","precise"],"default":"approximate"},"timeoutMs":{"type":"integer","minimum":1000,"maximum":15000,"default":10000}},"additionalProperties":false}`,
-		Class:       ResultReceipt,
+		Class:       ResultValue,
 		Foreground:  true,
-		consent:     perUse,
+		PerUse:      true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"precision", "timeoutMs"})
 			if err != nil {
@@ -311,23 +314,36 @@ var catalog = []*Tool{
 			"precision":  {kind: kindEnum, enum: []string{"approximate", "precise"}},
 			"accuracy_m": {kind: kindNumber, min: 0, max: 1e6},
 			"fix_age_ms": {kind: kindInt, min: 0, max: 86_400_000},
+			"latitude":   {kind: kindCoord, min: -90, max: 90},
+			"longitude":  {kind: kindCoord, min: -180, max: 180},
 		},
 		fix: func(args, res map[string]any) {
-			if args["precision"] == "approximate" {
+			if _, ok := res["latitude"]; !ok {
+				delete(res, "longitude")
+			}
+			if _, ok := res["longitude"]; !ok {
+				delete(res, "latitude")
+			}
+			if args["precision"] == "approximate" || res["precision"] != "precise" {
 				res["precision"] = "approximate"
 				if a, ok := res["accuracy_m"].(float64); !ok || a < ApproximateMinAccuracyM {
 					res["accuracy_m"] = float64(ApproximateMinAccuracyM)
+				}
+				for _, k := range []string{"latitude", "longitude"} {
+					if v, ok := res[k].(float64); ok {
+						res[k] = snapApproximate(v)
+					}
 				}
 			}
 		},
 	},
 	{
 		Name:        "phone.clipboard.paste_text",
-		Description: "Asks the user to paste text into mux, preview it and approve. The text stays on the device; returns a receipt with the character count.",
+		Description: "Asks the user to paste text into mux. The user sees the exact text and approves sending it to this session's model. Clips marked sensitive are refused.",
 		Schema:      `{"type":"object","properties":{"maxChars":{"type":"integer","minimum":1,"maximum":1024,"default":1024}},"additionalProperties":false}`,
-		Class:       ResultReceipt,
+		Class:       ResultValue,
 		Foreground:  true,
-		consent:     perUse,
+		PerUse:      true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"maxChars"})
 			if err != nil {
@@ -340,7 +356,20 @@ var catalog = []*Tool{
 			return map[string]any{"maxChars": n}, nil
 		},
 		deadline: fixed(interactiveDeadlineMs),
-		result:   map[string]fieldSpec{"chars": {kind: kindInt, min: 0, max: 1024}},
+		result: map[string]fieldSpec{
+			"text":  {kind: kindString, max: 1024},
+			"chars": {kind: kindInt, min: 0, max: 1024},
+		},
+		fix: func(args, res map[string]any) {
+			if t, ok := res["text"].(string); ok {
+				r := []rune(t)
+				if n := int(args["maxChars"].(int64)); len(r) > n {
+					r = r[:n]
+				}
+				res["text"] = string(r)
+				res["chars"] = int64(len(r))
+			}
+		},
 	},
 	{
 		Name:        "phone.clipboard.copy_text",
@@ -348,7 +377,7 @@ var catalog = []*Tool{
 		Schema:      `{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":1024}},"required":["text"],"additionalProperties":false}`,
 		Class:       ResultReceipt,
 		Foreground:  true,
-		consent:     perUse,
+		PerUse:      true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"text"})
 			if err != nil {
@@ -365,11 +394,11 @@ var catalog = []*Tool{
 	},
 	{
 		Name:        "phone.photo.pick",
-		Description: "Opens the system photo picker for still images. The photos stay on the device; returns a receipt with the number picked.",
+		Description: "Opens the system photo picker for still images. The user sees the picked photos and chooses whether to send them, downscaled and without metadata, to this session's model; otherwise only the count is returned.",
 		Schema:      `{"type":"object","properties":{"kind":{"type":"string","enum":["image"],"default":"image"},"maxItems":{"type":"integer","minimum":1,"maximum":3,"default":1}},"additionalProperties":false}`,
-		Class:       ResultReceipt,
+		Class:       ResultValue,
 		Foreground:  true,
-		consent:     perUse,
+		PerUse:      true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"kind", "maxItems"})
 			if err != nil {
@@ -386,15 +415,20 @@ var catalog = []*Tool{
 			return map[string]any{"kind": k, "maxItems": n}, nil
 		},
 		deadline: fixed(interactiveDeadlineMs),
-		result:   map[string]fieldSpec{"count": {kind: kindInt, min: 0, max: 3}},
+		result: map[string]fieldSpec{
+			"count":  {kind: kindInt, min: 0, max: MaxImages},
+			"sent":   {kind: kindBool},
+			"images": {kind: kindImages},
+		},
+		fix: fixImages,
 	},
 	{
 		Name:        "phone.camera.capture_photo",
-		Description: "Opens the camera so the user can take one photo. The photo stays on the device; returns a receipt.",
+		Description: "Opens the camera so the user can take one photo. The user sees it and chooses whether to send it, downscaled and without metadata, to this session's model; otherwise only a receipt is returned.",
 		Schema:      `{"type":"object","properties":{"facing":{"type":"string","enum":["back","front"],"default":"back"}},"additionalProperties":false}`,
-		Class:       ResultReceipt,
+		Class:       ResultValue,
 		Foreground:  true,
-		consent:     perUse,
+		PerUse:      true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"facing"})
 			if err != nil {
@@ -407,15 +441,20 @@ var catalog = []*Tool{
 			return map[string]any{"facing": f}, nil
 		},
 		deadline: fixed(interactiveDeadlineMs),
-		result:   map[string]fieldSpec{"captured": {kind: kindBool}},
+		result: map[string]fieldSpec{
+			"captured": {kind: kindBool},
+			"sent":     {kind: kindBool},
+			"images":   {kind: kindImages},
+		},
+		fix: fixImages,
 	},
 	{
 		Name:        "phone.contacts.pick",
-		Description: "Opens the system contact picker so the user can pick one contact's name, phone number or email, which mux shows to the user. Returns a receipt, not the value.",
+		Description: "Opens the system contact picker so the user can pick one contact's name, phone number or email. The user sees the value and approves sending it to this session's model.",
 		Schema:      `{"type":"object","properties":{"field":{"type":"string","enum":["name","phone","email"],"default":"name"}},"additionalProperties":false}`,
-		Class:       ResultReceipt,
+		Class:       ResultValue,
 		Foreground:  true,
-		consent:     perUse,
+		PerUse:      true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"field"})
 			if err != nil {
@@ -431,6 +470,7 @@ var catalog = []*Tool{
 		result: map[string]fieldSpec{
 			"picked": {kind: kindBool},
 			"field":  {kind: kindEnum, enum: []string{"name", "phone", "email"}},
+			"value":  {kind: kindString, max: 256},
 		},
 	},
 	{
@@ -439,39 +479,34 @@ var catalog = []*Tool{
 		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
 		Class:       ResultReceipt,
 		Foreground:  true,
-		consent:     perUse,
+		PerUse:      true,
 		parse:       noArgs,
 		deadline:    fixed(defaultDeadlineMs),
 		result:      map[string]fieldSpec{"opened": {kind: kindBool}},
 	},
 	{
-		Name:        "phone.flashlight.set",
-		Description: "Turns the flashlight on or off. It turns itself off after 30 seconds or when mux leaves the screen. Turning it on needs the user's approval.",
-		Schema:      `{"type":"object","properties":{"enabled":{"type":"boolean"}},"required":["enabled"],"additionalProperties":false}`,
+		Name:        "phone.flashlight.on",
+		Description: "Turns the flashlight on after the user approves. It turns itself off after 30 seconds, or when mux leaves the screen or the screen locks.",
+		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
 		Class:       ResultReceipt,
 		Foreground:  true,
-		consent: func(a map[string]any) Consent {
-			if a["enabled"] == true {
-				return ConsentPerUse
-			}
-			return ConsentNone
-		},
-		parse: func(raw json.RawMessage) (map[string]any, error) {
-			m, err := decodeObject(raw, []string{"enabled"})
-			if err != nil {
-				return nil, err
-			}
-			e, ok := m["enabled"].(bool)
-			if !ok {
-				return nil, fmt.Errorf("enabled must be true or false")
-			}
-			return map[string]any{"enabled": e}, nil
-		},
-		deadline: fixed(defaultDeadlineMs),
+		PerUse:      true,
+		parse:       noArgs,
+		deadline:    fixed(defaultDeadlineMs),
 		result: map[string]fieldSpec{
 			"enabled":     {kind: kindBool},
 			"auto_off_ms": {kind: kindInt, min: 0, max: FlashlightAutoOffMs},
 		},
+	},
+	{
+		Name:        "phone.flashlight.off",
+		Description: "Turns the flashlight off. Needs no approval.",
+		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
+		Class:       ResultReceipt,
+		Foreground:  true,
+		parse:       noArgs,
+		deadline:    fixed(defaultDeadlineMs),
+		result:      map[string]fieldSpec{"enabled": {kind: kindBool}},
 	},
 	{
 		Name:        "phone.tts.speak",
@@ -479,7 +514,7 @@ var catalog = []*Tool{
 		Schema:      `{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":500},"locale":{"type":"string"}},"required":["text"],"additionalProperties":false}`,
 		Class:       ResultReceipt,
 		Foreground:  true,
-		consent:     perUse,
+		PerUse:      true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"text", "locale"})
 			if err != nil {
@@ -504,8 +539,43 @@ var catalog = []*Tool{
 	},
 }
 
-// ApproximateMinAccuracyM is the least accuracy an approximate location receipt reports.
+// ApproximateMinAccuracyM is the least accuracy an approximate location reports.
 const ApproximateMinAccuracyM = 2000
+
+// approximateGrid is the approximate location grid in degrees (about 2 km of latitude).
+const approximateGrid = 0.02
+
+func snapApproximate(v float64) float64 {
+	return math.Round(math.Round(v/approximateGrid)*approximateGrid*100) / 100
+}
+
+// fixImages keeps images only when the user chose to send them.
+func fixImages(_, res map[string]any) {
+	if res["sent"] != true {
+		delete(res, "images")
+		res["sent"] = false
+	} else if _, ok := res["images"]; !ok {
+		res["sent"] = false
+	}
+}
+
+var titles = map[string]string{
+	"phone.battery.get":          "Battery state",
+	"phone.network.get":          "Network state",
+	"phone.device.get":           "Device facts",
+	"phone.notifications.status": "Notification status",
+	"phone.sensors.sample":       "Sensor sample",
+	"phone.location.current":     "Current location",
+	"phone.clipboard.paste_text": "Paste text",
+	"phone.clipboard.copy_text":  "Copy text",
+	"phone.photo.pick":           "Pick photos",
+	"phone.camera.capture_photo": "Take a photo",
+	"phone.contacts.pick":        "Pick a contact",
+	"phone.alarm.open_clock":     "Open Clock",
+	"phone.flashlight.on":        "Flashlight on",
+	"phone.flashlight.off":       "Flashlight off",
+	"phone.tts.speak":            "Speak text",
+}
 
 // FlashlightAutoOffMs is when the torch turns itself off.
 const FlashlightAutoOffMs = 30_000
@@ -513,6 +583,7 @@ const FlashlightAutoOffMs = 30_000
 var byName = func() map[string]*Tool {
 	m := make(map[string]*Tool, len(catalog))
 	for _, t := range catalog {
+		t.Title = titles[t.Name]
 		m[t.Name] = t
 	}
 	return m
@@ -587,6 +658,20 @@ func (s fieldSpec) accept(v any) (any, bool) {
 	case kindVersion:
 		str, ok := v.(string)
 		return str, ok && versionRe.MatchString(str)
+	case kindCoord:
+		f, ok := v.(float64)
+		if !ok || math.IsNaN(f) || f < s.min || f > s.max {
+			return nil, false
+		}
+		return math.Round(f*1e5) / 1e5, true
+	case kindString:
+		str, ok := v.(string)
+		if !ok || !utf8.ValidString(str) || utf8.RuneCountInString(str) > int(s.max) {
+			return nil, false
+		}
+		return str, true
+	case kindImages:
+		return acceptImages(v)
 	case kindNumbers3:
 		arr, ok := v.([]any)
 		if !ok || len(arr) == 0 || len(arr) > 3 {
@@ -603,4 +688,42 @@ func (s fieldSpec) accept(v any) (any, bool) {
 		return out, true
 	}
 	return nil, false
+}
+
+// acceptImages keeps at most MaxImages JPEG or PNG images of bounded size.
+func acceptImages(v any) (any, bool) {
+	arr, ok := v.([]any)
+	if !ok || len(arr) == 0 || len(arr) > MaxImages {
+		return nil, false
+	}
+	out := make([]map[string]any, 0, len(arr))
+	for _, x := range arr {
+		m, ok := x.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		mime, _ := m["mime"].(string)
+		data, _ := m["data"].(string)
+		w, _ := m["width"].(float64)
+		h, _ := m["height"].(float64)
+		if mime != "image/jpeg" && mime != "image/png" || w < 1 || h < 1 || w > MaxImageSide || h > MaxImageSide ||
+			base64.StdEncoding.DecodedLen(len(data)) > MaxImageBytes+3 {
+			return nil, false
+		}
+		raw, err := base64.StdEncoding.DecodeString(data)
+		// Re-encoded images carry no metadata; an Exif block means the host sent an original.
+		if err != nil || len(raw) == 0 || len(raw) > MaxImageBytes || !imageMagic(mime, raw) ||
+			bytes.Contains(raw[:min(len(raw), 65536)], []byte("Exif\x00\x00")) {
+			return nil, false
+		}
+		out = append(out, map[string]any{"mime": mime, "data": data, "width": int64(w), "height": int64(h)})
+	}
+	return out, true
+}
+
+func imageMagic(mime string, b []byte) bool {
+	if mime == "image/jpeg" {
+		return len(b) > 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff
+	}
+	return bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n"))
 }

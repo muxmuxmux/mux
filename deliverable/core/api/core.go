@@ -129,8 +129,8 @@ type Core struct {
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
 	liveLoc liveLocState
-	// phone is the private phone.* registry for the on-device agent (phone-tools.md).
-	phone     *phonetools.Registry
+	// phone runs the broker's private phone.* tools on the native host (phone-tools.md).
+	phone     *phonetools.Device
 	cfg       Config
 	log       zerolog.Logger
 	logFile   *closedSafeFile
@@ -356,6 +356,12 @@ func New(cfg Config) (*Core, error) {
 	}
 	c.reads = c.Store.Reader(c.readDB)
 	c.broker = c.newBroker()
+	if err := c.phone.Register(c.broker); err != nil {
+		c.closeDB()
+		c.closeLog()
+		return nil, err
+	}
+	c.AddBrokerObserver(c.phone.Observe)
 	if settings, err := c.Store.LogoSettings(c.ctx); err == nil {
 		c.logos.favicons = settings.Favicon
 	}
@@ -795,7 +801,6 @@ func (c *Core) shutdown() {
 	c.callsClosed = true
 	c.callMu.Unlock()
 	c.cancel()
-	c.phone.EndAllSessions()
 	c.callWG.Wait()
 	c.receiptWorkMu.Lock()
 	c.receiptWorkMu.Unlock()
