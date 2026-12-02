@@ -121,6 +121,31 @@ into Matrix events.
   10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,
   unless its login was rejected.
 
+### Messages that fail to store
+
+Gmail, Outlook and generic IMAP sync every mailbox they read (All Mail or the Inbox, Sent
+Items or the Sent mailbox) the same way. A message counts as synced only once it is stored or
+quarantined, and one message never stops the messages after it.
+
+- **Retry:** a message that fails to store for a transient reason, such as a database error or a
+  body the server did not return, goes on that mailbox's retry list in the account's source
+  state, with its UID, attempt count and error class. Later messages keep arriving. Each later
+  pass fetches it again once its backoff has passed: 1, 4, 16 and then 60 minutes after the
+  failure. A message the server returned without its body is fetched again on its own, the way a
+  large message is (see Attachments under [Rendering](#rendering)). A message gone from the
+  server leaves the list. A new UIDVALIDITY clears it.
+- **Unreadable messages:** a message that can never be read is quarantined at once: its MIME
+  does not parse, or its header exceeds the 256 KiB preview limit. A message that still fails on
+  its fifth attempt is quarantined too. Quarantine stores a placeholder `email` item titled
+  **Unreadable message** whose text notes the message's raw size. It goes into the account's
+  **Unreadable messages** conversation for that mailbox, one per mailbox. It keeps the message's
+  UID, flags and labels, so read state and the account's usual actions still apply to the
+  message on the server. No original is cached and it never notifies.
+- **Log:** a pass that leaves messages on a retry list warns once per error class, with the
+  account, the number of messages and the class (`store` or `missing`). A quarantined message
+  warns with the account, its UID and its raw size only. Neither names subjects, addresses or
+  message text.
+
 ### Lookback for Tracking
 
 When Tracking is turned on, and again on its **Scan again** (see
@@ -731,7 +756,9 @@ device from the message's own headers, subject and text. Nothing is fetched or s
 - IMAP follows Inbox by UID and UIDVALIDITY and reads the discovered Sent mailbox, if present.
   It uses IDLE where available and reconnects or polls when needed. Marking read or starred
   synchronizes those IMAP flags where the mailbox permits. A message already kept locally
-  stays available when it disappears from Inbox.
+  stays available when it disappears from Inbox. A message that cannot be stored is retried or
+  quarantined as described in [Messages that fail to store](#messages-that-fail-to-store), so
+  it never blocks the Inbox.
 - POP3 polls every five minutes and on wake. It requires UIDL to distinguish messages across
   sessions, keeps read and star state on this device, and leaves every message on the server.
   An initial sync brings in the newest 200 Inbox messages without arrival notifications.

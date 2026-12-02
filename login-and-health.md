@@ -425,6 +425,9 @@ from **Settings → Developer → Logs**, where a stuck login or a dropped conne
 - The visible entries can be copied as text, to share them for diagnosis.
 - On Android, the log also records each change of the phone's state: screen on or off, Doze, power
   saving, charging and the network type.
+- Email sync warns about messages it could not store yet, with the account, a count and the error
+  class, and about each quarantined unreadable message, with the account, its UID and its size
+  (see [email.md](email.md#messages-that-fail-to-store)).
 - The log never contains passwords, cookies, tokens or message text.
 
 ## Background checks (Android)
