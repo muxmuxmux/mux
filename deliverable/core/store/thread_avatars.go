@@ -82,7 +82,7 @@ func (s *Store) threadParticipantsInScope(ctx context.Context, conversationIDs [
 		for _, id := range batch {
 			args = append(args, id)
 		}
-		members, err := s.avatarMembers(ctx, `
+		rows, err := s.DB.QueryContext(ctx, `
 			SELECT c.id, COALESCE(p.id, -i.id),
 				COALESCE(CASE WHEN ? THEN NULLIF(p.display_name, '') END, NULLIF(i.display_name, ''),
 					CASE WHEN ? THEN i.native_id END, ''),
@@ -90,7 +90,8 @@ func (s *Store) threadParticipantsInScope(ctx context.Context, conversationIDs [
 					THEN `+emailSenderAvatarSQL+` ELSE p.avatar END, '') END, NULLIF(i.avatar, ''),
 					`+scopedContactAvatarSQL+`,
 					MAX(CASE WHEN it.kind = 'email' AND it.from_me = 0 AND ii.role = 'from'
-						AND it.sender_identity_id = i.id THEN `+selectedEmailSenderLogoSQL+` END), '')
+						AND it.sender_identity_id = i.id THEN `+selectedEmailSenderLogoSQL+` END), ''),
+				CASE WHEN MAX(it.kind = 'email') = 1 AND INSTR(i.native_id, '@') > 0 THEN LOWER(i.native_id) ELSE '' END
 			FROM most_conversation c
 			JOIN most_item it ON it.conversation_id = c.id AND it.account_id = c.account_id
 			LEFT JOIN most_item_identity ii ON it.kind = 'email' AND ii.item_id = it.id AND ii.role IN ('from', 'to', 'cc')
@@ -110,20 +111,86 @@ func (s *Store) threadParticipantsInScope(ctx context.Context, conversationIDs [
 		if err != nil {
 			return nil, err
 		}
-		for id, candidates := range members {
+		type candidate struct {
+			AvatarMember
+			address string
+		}
+		members := map[int64][]candidate{}
+		var order []int64
+		for rows.Next() {
+			var id int64
+			var m candidate
+			if err = rows.Scan(&id, &m.PersonID, &m.Name, &m.Avatar, &m.address); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if _, ok := members[id]; !ok {
+				order = append(order, id)
+			}
+			members[id] = append(members[id], m)
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
+		// A participant without a picture may show their domain's authenticated website icon.
+		type slot struct {
+			conv  int64
+			index int
+		}
+		var missing []slot
+		addresses := map[slot][]string{}
+		for _, id := range order {
 			var roster []AvatarMember
 			positions := map[int64]int{}
-			for _, candidate := range candidates {
-				if i, seen := positions[candidate.PersonID]; seen {
-					if roster[i].Avatar == "" && candidate.Avatar != "" {
-						roster[i].Avatar = candidate.Avatar
+			for _, c := range members[id] {
+				if i, seen := positions[c.PersonID]; seen {
+					if roster[i].Avatar == "" && c.Avatar != "" {
+						roster[i].Avatar = c.Avatar
+					}
+					if c.address != "" {
+						addresses[slot{id, i}] = append(addresses[slot{id, i}], c.address)
 					}
 				} else if limit == 0 || len(roster) < limit {
-					positions[candidate.PersonID] = len(roster)
-					roster = append(roster, candidate)
+					positions[c.PersonID] = len(roster)
+					if c.address != "" {
+						addresses[slot{id, len(roster)}] = append(addresses[slot{id, len(roster)}], c.address)
+					}
+					roster = append(roster, c.AvatarMember)
 				}
 			}
 			out[id] = roster
+			for i, m := range roster {
+				if m.Avatar == "" {
+					missing = append(missing, slot{id, i})
+				}
+			}
+		}
+		if len(missing) > 0 && s.ParticipantIcons != nil {
+			recipients := map[string]int64{}
+			for _, sl := range missing {
+				person := out[sl.conv][sl.index].PersonID
+				if person < 0 {
+					person = 0
+				}
+				for _, a := range addresses[sl] {
+					recipients[a] = person
+				}
+			}
+			if len(recipients) > 0 {
+				icons, err := s.ParticipantIcons(ctx, recipients)
+				if err != nil {
+					return nil, err
+				}
+				for _, sl := range missing {
+					for _, a := range addresses[sl] {
+						if icon := icons[a]; icon != "" {
+							out[sl.conv][sl.index].Avatar = icon
+							break
+						}
+					}
+				}
+			}
 		}
 	}
 	return out, nil

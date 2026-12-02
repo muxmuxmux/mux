@@ -167,3 +167,28 @@ func TestAuthOutcomes(t *testing.T) {
 		}
 	}
 }
+
+// TestDKIMAlignedOutcome (sender-logos.md "Authenticated senders"): without a DMARC result, a
+// passing DKIM signature aligned with the From domain authenticates website icons only.
+func TestDKIMAlignedOutcome(t *testing.T) {
+	for name, tc := range map[string]struct {
+		header, from, want string
+	}{
+		"header.i aligned": {"mx.google.com; dkim=pass header.i=@mail.shop.example header.s=s1 header.b=abc; spf=pass; dmarc=none",
+			"news@shop.example", OutcomeDKIMPass},
+		"header.d aligned, no dmarc": {"mx.google.com; dkim=pass (2048-bit key) header.d=shop.example", "news@mail.shop.example", OutcomeDKIMPass},
+		"other signer":               {"mx.google.com; dkim=pass header.i=@esp.example; dmarc=none", "news@shop.example", "none"},
+		"failing dkim":               {"mx.google.com; dkim=fail header.i=@shop.example; dmarc=none", "news@shop.example", "none"},
+		"dmarc fail wins":            {"mx.google.com; dkim=pass header.i=@shop.example; dmarc=fail header.from=shop.example", "news@shop.example", "fail"},
+		"dmarc pass wins":            {"mx.google.com; dkim=pass header.i=@shop.example; dmarc=pass header.from=shop.example", "news@shop.example", "pass"},
+		"untrusted server":           {"mx.attacker.example; dkim=pass header.d=shop.example", "news@shop.example", ""},
+		"public suffix signer":       {"mx.google.com; dkim=pass header.d=co.uk; dmarc=none", "news@shop.co.uk", "none"},
+	} {
+		if got := ParseAuthResults(tc.header).Outcome(Network, tc.from); got != tc.want {
+			t.Errorf("%s: outcome = %q, want %q", name, got, tc.want)
+		}
+	}
+	if a := ParseAuthResults("mx.google.com; dkim=pass header.i=@one.example; dkim=pass header.d=two.example; dkim=neutral header.d=three.example"); len(a.DKIM) != 2 || a.DKIM[0] != "one.example" || a.DKIM[1] != "two.example" {
+		t.Fatalf("dkim domains = %v", a.DKIM)
+	}
+}

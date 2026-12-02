@@ -337,3 +337,48 @@ func TestFaviconUsesConventionalPathAtBlockedRedirectDestination(t *testing.T) {
 		t.Fatalf("icon on the reached site was lost: %s", got.Status)
 	}
 }
+
+type recordingTransport struct {
+	base  http.RoundTripper
+	mu    sync.Mutex
+	hosts []string
+}
+
+func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.hosts = append(r.hosts, req.URL.Host)
+	r.mu.Unlock()
+	return r.base.RoundTrip(req)
+}
+
+// TestFaviconContactsOnlyTheSendersSite: the resolver reads icons from the sender domain's own
+// site and never asks a favicon service, which would learn who the user corresponds with.
+func TestFaviconContactsOnlyTheSendersSite(t *testing.T) {
+	site := newFakeSite(t, `<html><head><link rel="icon" sizes="128x128" href="/icon.png"></head></html>`,
+		map[string][]byte{"/icon.png": rectPNG(128, 128), "/favicon.ico": rectPNG(16, 16)})
+	client := site.srv.Client()
+	rec := &recordingTransport{base: client.Transport}
+	client.Transport = rec
+	f := &Fetcher{HTTP: client, SiteURL: func(string) string { return site.srv.URL + "/" }}
+	if r := f.Favicon(context.Background(), "shop.example"); r.Status != "ok" {
+		t.Fatalf("favicon = %+v", r)
+	}
+	own := strings.TrimPrefix(site.srv.URL, "https://")
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.hosts) == 0 {
+		t.Fatal("no request was made")
+	}
+	for _, host := range rec.hosts {
+		if host != own {
+			t.Fatalf("request to %q, want only the sender's own site %q", host, own)
+		}
+	}
+	site.mu.Lock()
+	defer site.mu.Unlock()
+	for _, r := range site.reqs {
+		if strings.Contains(r.URL.RawQuery, "shop.example") {
+			t.Fatalf("the domain was passed as a lookup parameter: %s", r.URL)
+		}
+	}
+}

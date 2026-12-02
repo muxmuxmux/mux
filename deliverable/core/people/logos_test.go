@@ -57,7 +57,15 @@ func TestSenderLogoPriority(t *testing.T) {
 	set("bank.example", store.LogoFavicon, "mxc://x/bank-icon", false)
 	set("mail.example", store.LogoFavicon, "mxc://x/mail-icon", false)
 	f.recompute()
-	// Website icons are off by default: no picture yet.
+	// Website icons are on by default for authenticated senders.
+	if got := f.person(bank).Avatar; got != "mxc://x/bank-icon" {
+		t.Fatalf("favicon default: avatar = %q", got)
+	}
+	// Turning them off is kept as an explicit choice.
+	if err := f.s.SetLogoSettings(ctx, store.LogoSettings{BIMI: true, Favicon: false}); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
 	if got := f.person(bank).Avatar; got != "" {
 		t.Fatalf("favicon off: avatar = %q", got)
 	}

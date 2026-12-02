@@ -3,6 +3,21 @@
   "buildId": "android-20261202-mux-ai-chatgpt-email-search-profile-nav",
   "items": [
     {
+      "id": "email-thread-participant-changes",
+      "description": "Email threads show participant changes once",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-thread-profile-participants",
+      "description": "Conversation profile lists email participants with addresses and roles",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-sender-website-icon",
+      "description": "Email conversations show the sender's website icon",
+      "destination": "inbox"
+    },
+    {
       "id": "chat-member-mention-picker",
       "description": "Mention group members with the @ picker",
       "destination": "inbox"

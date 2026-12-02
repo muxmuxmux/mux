@@ -34,9 +34,9 @@ import kotlinx.serialization.json.put
 // Sender logos (sender-logos.md): the switches in Settings → Privacy & security, a person's logo options in
 // Choose photo, and the verified mark.
 
-/** The two global switches: BIMI on and website icons off by default. */
+/** The two global switches, both on by default (sender-logos.md "Settings"). */
 @Serializable
-data class LogoSettings(val bimi: Boolean = true, val favicon: Boolean = false)
+data class LogoSettings(val bimi: Boolean = true, val favicon: Boolean = true)
 
 /** One sender logo the picker offers: its domain, its picture and, for BIMI, whether it is a VMC. */
 @Serializable
@@ -54,12 +54,13 @@ data class PersonLogoOptions(
 
 /** The website-icon risk note, in Settings and in the picker. */
 const val WEBSITE_ICON_RISK =
-    "Any website can use another company's logo as its icon; a lookalike domain could show a familiar logo. " +
-        "Only use this if you're comfortable with that."
+    "Any website can use another company's logo as its icon. Website icons are shown only for authenticated mail, " +
+        "and never for a domain that imitates one you already write to."
 
 /** Settings' line about when logos are looked up. */
 const val LOGO_LOOKUPS_NOTE =
-    "Sender logos require Gmail authentication. Website icons can also be used for recipients in saved email. Domains are checked at most once a day."
+    "Sender logos require Gmail authentication. Website icons also accept DKIM aligned with the sender's domain, " +
+        "and a recipient shows one only when their domain's mail is authenticated. Domains are checked at most once a day."
 
 suspend fun Api.logoSettings(): LogoSettings = client.request("logos.settings")
 

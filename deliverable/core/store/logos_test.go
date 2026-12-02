@@ -47,8 +47,24 @@ func TestSenderAuthLatest(t *testing.T) {
 	if st, _ = s.LoadAuthState(ctx); len(st.Senders) != 2 {
 		t.Fatalf("senders = %v", st.Senders)
 	}
-	// Settings: BIMI on and website icons off by default.
-	if ls, _ := s.LogoSettings(ctx); !ls.BIMI || ls.Favicon {
+	// Settings: BIMI and website icons on by default.
+	if ls, _ := s.LogoSettings(ctx); !ls.BIMI || !ls.Favicon {
 		t.Fatalf("defaults = %+v", ls)
+	}
+	// An earlier explicit "on" stays on; turning off is stored as "0" and survives.
+	if err := s.SetPref(ctx, "", PrefLogosFavicon, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if ls, _ := s.LogoSettings(ctx); !ls.Favicon {
+		t.Fatalf("prior on = %+v", ls)
+	}
+	if err := s.SetLogoSettings(ctx, LogoSettings{BIMI: true, Favicon: false}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Prefs(ctx, ""); p[PrefLogosFavicon] != "0" {
+		t.Fatalf("explicit off stored as %q", p[PrefLogosFavicon])
+	}
+	if ls, _ := s.LogoSettings(ctx); ls.Favicon || !ls.BIMI {
+		t.Fatalf("explicit off = %+v", ls)
 	}
 }

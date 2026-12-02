@@ -33,10 +33,10 @@ const (
 	logosPerPass = 20
 	logosSoon    = 2 * time.Minute
 	// logoBackfillMeta marks the one-time read of the cached messages' verdicts and bulk markers;
-	// logoBackfillDone is its value once done. A database read before bulk markers were kept is read
-	// again.
+	// logoBackfillDone is its value once done. A database read before bulk markers or aligned DKIM
+	// verdicts were kept is read again.
 	logoBackfillMeta = "logos.backfill"
-	logoBackfillDone = "2"
+	logoBackfillDone = "3"
 	// logoIconRulesMeta marks the one-time re-check after sender icon selection or rendering changes.
 	logoIconRulesMeta = "logos.icon_rules"
 	logoIconRulesDone = "5"

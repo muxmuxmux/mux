@@ -24,7 +24,14 @@ type AuthResult struct {
 	Domain string `json:"domain,omitempty"`
 	// Server is the authserv-id ("mx.google.com"), empty for Microsoft's header.
 	Server string `json:"server,omitempty"`
+	// DKIM lists the signing domains (header.d, or the domain of header.i) of passing DKIM results.
+	DKIM []string `json:"dkim,omitempty"`
 }
+
+// OutcomeDKIMPass is the kept verdict of a message whose From domain publishes no DMARC result but
+// carries a passing DKIM signature aligned with it. It counts for website icons only
+// (sender-logos.md "Authenticated senders").
+const OutcomeDKIMPass = "dkim_pass"
 
 // ParseAuthResults reads one Authentication-Results header value. Comments are dropped and each
 // method's result is read on its own, so a comment or another method's property never counts.
@@ -51,6 +58,12 @@ func ParseAuthResults(v string) AuthResult {
 			continue // "none", or junk
 		}
 		method, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(method)), "/")
+		if method == "dkim" && strings.EqualFold(unquote(result), "pass") {
+			if d := dkimDomain(toks[1:]); d != "" {
+				a.DKIM = append(a.DKIM, d)
+			}
+			continue
+		}
 		if method != "dmarc" || a.DMARC != "" {
 			continue
 		}
@@ -63,6 +76,26 @@ func ParseAuthResults(v string) AuthResult {
 		}
 	}
 	return a
+}
+
+// dkimDomain reads a DKIM result's signing domain: header.d, else the domain of header.i.
+func dkimDomain(props []string) string {
+	var identity string
+	for _, t := range props {
+		k, val, ok := strings.Cut(t, "=")
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "header.d":
+			return strings.ToLower(strings.TrimSuffix(unquote(val), "."))
+		case "header.i":
+			if _, d, ok := strings.Cut(unquote(val), "@"); ok {
+				identity = strings.ToLower(strings.TrimSuffix(d, "."))
+			}
+		}
+	}
+	return identity
 }
 
 // TopAuthResult reads the topmost Authentication-Results header of a raw message; a lower header
@@ -116,12 +149,36 @@ func (a AuthResult) Authenticated(network, fromAddr string) bool {
 	return a.DMARC == "pass" && a.Aligned(fromAddr) && a.trustedServer(network)
 }
 
+// DKIMAligned reports whether a passing DKIM signature's domain has the From address's
+// organisational domain (relaxed alignment). A public suffix never aligns.
+func (a AuthResult) DKIMAligned(fromAddr string) bool {
+	_, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(fromAddr)), "@")
+	if !ok {
+		return false
+	}
+	from, err := publicsuffix.EffectiveTLDPlusOne(strings.TrimSuffix(domain, "."))
+	if err != nil {
+		return false
+	}
+	for _, d := range a.DKIM {
+		if org, err := publicsuffix.EffectiveTLDPlusOne(d); err == nil && org == from {
+			return true
+		}
+	}
+	return false
+}
+
 // Outcome is the verdict as kept per sender (sender-logos.md): "pass" when Authenticated,
-// "unaligned" for a pass about another domain, the dmarc result itself ("fail", "none", …), or ""
-// when the provider's server gave no verdict.
+// "unaligned" for a pass about another domain, the dmarc result itself ("fail", "none", …),
+// OutcomeDKIMPass when there is no DMARC result or "none" but a passing DKIM signature aligned with
+// the From domain, or "" when the provider's server gave no verdict.
 func (a AuthResult) Outcome(network, fromAddr string) string {
 	switch {
-	case a.DMARC == "" || !a.trustedServer(network):
+	case !a.trustedServer(network):
+		return ""
+	case (a.DMARC == "" || a.DMARC == "none") && a.DKIMAligned(fromAddr):
+		return OutcomeDKIMPass
+	case a.DMARC == "":
 		return ""
 	case a.DMARC == "pass" && !a.Aligned(fromAddr):
 		return "unaligned"

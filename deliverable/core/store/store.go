@@ -23,6 +23,10 @@ type Store struct {
 	fts5               bool
 	readTx             *sql.Tx
 	githubCommentLocks sync.Map
+	// ParticipantIcons returns the cached website icons that email thread participants without a
+	// picture may show, by lowercased address (sender-logos.md "Website icons"). recipients maps
+	// each address to its person ID, 0 without one. Nil shows initials.
+	ParticipantIcons func(ctx context.Context, recipients map[string]int64) (map[string]string, error)
 }
 
 // Hooks lets the core react to store writes without the writers knowing about people/ or the API.
@@ -62,7 +66,7 @@ func New(db *sql.DB) *Store {
 // on (architecture.md "The UI's reads"). Call it after Upgrade. Writes through it fail, and it
 // fires no hooks.
 func (s *Store) Reader(db *sql.DB) *Store {
-	return &Store{DB: db, fts5: s.fts5}
+	return &Store{DB: db, fts5: s.fts5, ParticipantIcons: s.ParticipantIcons}
 }
 
 type readQueryer interface {

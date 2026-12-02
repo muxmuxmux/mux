@@ -194,7 +194,7 @@ func (e *Engine) RecipientWebsiteDomains(ctx context.Context, recipients map[str
 		case domain == "" || personID < 0:
 			continue
 		case personID == 0:
-			if state.DomainPersons[domain] == 0 && unknown[domain] == 1 {
+			if state.DomainPersons[domain] == 0 && unknown[domain] == 1 && state.RecipientIconAllowed([]string{address}, domain) {
 				out[address] = domain
 			}
 		default:
