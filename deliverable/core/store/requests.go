@@ -15,7 +15,7 @@ import (
 // Request kinds stored in most_request.
 const (
 	RequestFriend     = "friend"      // a Discord friend request
-	RequestChat       = "chat"        // a Reddit chat request
+	RequestChat       = "chat"        // a Reddit chat request or a Matrix room invitation
 	RequestRepoInvite = "repo_invite" // a GitHub repository invitation
 	RequestOrgInvite  = "org_invite"  // a GitHub organization invitation
 )

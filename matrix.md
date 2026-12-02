@@ -107,8 +107,10 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
   waits up to 30 seconds for news, so an idle account costs one small request every 30 seconds and
   messages arrive at once.
 - The filter asks for the last 20 events of each room on the first sync, lazy-loaded members,
-  `m.presence` events, and only the `m.direct` account data. Sync requests use `set_presence=offline`
-  so this polling does not mark the Mux client online.
+  `m.presence` events, and only the `m.direct` and `m.push_rules` account data (each room's own
+  account data, its tags and unread mark, comes with the room). Sync requests use
+  `set_presence=offline` so this polling does not mark the Mux client online. Sync only reads:
+  `mux` sends no receipt, typing notice or account data because of anything a sync brought.
 - A Matrix direct chat can show the status text its homeserver sent for the other participant.
   Mux keeps status text for the receiving account and a known direct chat only. A presence event
   without status text clears the prior text. Mux does not record online activity or last-seen time
@@ -134,8 +136,26 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 - **Large rooms start muted:** a group with more than 20 members starts muted on this device, so
   public rooms don't notify; the user can unmute it. The network setting **Mute large rooms by
   default** (on) turns this off.
-- **Invites** stay on the server: `mux` neither accepts nor declines them. An invite accepted in
-  another client appears like any other room.
+- **Mutes from other clients.** A room the account muted in another client (Element's "Mute": a
+  room push rule, or an override rule matching only that `room_id`, that does not notify) is muted
+  in `mux` too; removing that rule unmutes it. `mux` applies only changes to the account's
+  `m.push_rules`: the first sync applies the rooms muted there and unmutes nothing, and later syncs
+  apply only rooms whose rule appeared or went away. So a large room muted by default, or a chat
+  the user muted or unmuted in `mux`, keeps that choice until the rule for that room changes.
+  `mux` never writes push rules.
+- **Tags and unread marks from other clients.** A room tagged Favourite (`m.favourite`) is pinned
+  in `mux`; removing the tag unpins it. A room marked unread (`m.marked_unread`, or the older
+  `com.famedly.marked_unread`) is marked unread; clearing the mark marks it read. As with mutes,
+  the first sync applies only favourites and unread marks that are set, and later syncs apply only
+  changes, so a pin or unread mark set in `mux` stays until the room's tag or mark changes in
+  another client. Low priority (`m.lowpriority`) is not reflected: `mux` has no low-priority
+  state for a chat. `mux` never writes tags or unread marks.
+- **Invites** are read-only requests (see [requests.md](requests.md#what-each-network-offers)).
+  Each pending invite in the sync becomes a row in **Requests** with the inviter, the room's name
+  when the invite carries it, and **Open in app**, a `matrix.to` link that opens the room in
+  Element or another Matrix client. `mux` never accepts, declines, joins or leaves: the user
+  answers the invite in another client. An invite accepted there appears like any other room;
+  accepted or declined, its request leaves Requests at the next read.
 - **Identities** are Matrix users keyed by their Matrix ID, named by their display name, with their
   avatar. They carry no phone or email keys, so they join persons only by a name suggestion or a
   manual merge (see [people.md](people.md#merge-rules)). `mux` never queries an identity server.
@@ -155,6 +175,8 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 | Live locations (MSC3489 beacons, stable and unstable names) | yes, moving in the chat and on the Map | yes, on the user's Share (see [location-sharing.md](location-sharing.md#matrix)) |
 | Typing | yes | yes, unless suppressed in Incognito |
 | Read receipts | others' receipts mark messages read | see below |
+| Polls (`m.poll.start`, and the unstable `org.matrix.msc3381.poll.start`) | the question, as "Poll: <question>"; votes and results are not shown yet | no |
+| Calls | call notices in the chat (see [Calls](#calls)) | no: `mux` never answers or joins a call |
 
 - Media is downloaded through the authenticated media API (client-server v1.11), falling back to
   the legacy media API on older servers. Encrypted attachments are decrypted on the phone. Files are
@@ -168,6 +190,26 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
   this room: its admins don't allow you to send messages", not the server's raw error.
 - `mux` creates no rooms, starts no chats, never joins, leaves, kicks, bans or reports, and hides
   those actions for Matrix.
+
+### Calls
+
+`mux` handles no call audio or video and never answers, declines or joins a call. Call signalling
+it receives becomes call items in the chat, as for the other networks (see
+[chat-networks.md](chat-networks.md#incoming-calls-p1)):
+
+- **1:1 calls** (`m.call.invite`, `m.call.answer`, `m.call.hangup`, `m.call.reject`). A live
+  invite from someone else, within its `lifetime` (60 seconds when it gives none), becomes an
+  "Incoming voice call" (or video, when the offer has video) item, which rings like other
+  networks' incoming calls. The call's end adds one item: "Missed voice call" when someone else
+  called and hung up before anyone answered, "Declined voice call" after a reject or when the
+  called side hung up without answering, and "Voice call ended" otherwise.
+- **Group calls** (MatrixRTC, Element Call). A live `m.rtc.notification` or the older
+  `m.call.notify` that asks to ring, from someone else and within its lifetime, becomes an
+  "Incoming video call" item. When the room's last `m.call.member` leaves, the call's end adds one
+  item: "Missed video call" when the call rang or notified and the user's own account never joined
+  it, "Video call ended" otherwise.
+- History fetched from the homeserver (a first sync, a gap, older history) shows only 1:1 calls'
+  ends, never ringing calls; a group call ends only from the live sync.
 
 ## End-to-end encryption
 
@@ -243,6 +285,7 @@ Both take effect the next time `mux` starts.
 - Removing the account only stops the client. `mux` never logs out its device or any other session
   (the device stays in the account's session list until the user removes it in another client),
   never deletes devices, and never changes the account's cross-signing or backup.
-- No automated sends; no invites accepted; no rooms joined or left.
+- No automated sends; no invites accepted or declined; no rooms joined or left; no calls answered
+  or joined.
 - Rooms on a homeserver with its own bridges (Beeper's, for example) can mirror chats `mux` already
   has through its own connectors; they are separate conversations, merged only as any other.

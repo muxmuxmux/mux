@@ -19,6 +19,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 )
 
@@ -58,6 +59,9 @@ type MatrixConnector struct {
 	OnLive func(LiveUpdate)
 	// OnProfileStatus receives the other user's plain status text from this login's sync.
 	OnProfileStatus func(*bridgev2.UserLogin, networkid.UserID, string)
+	// OnPollRelation, when set, receives poll responses (votes) and ends (results), live and from
+	// history, with the poll's chat (routePollRelation). mux keeps no votes or results itself.
+	OnPollRelation func(login *bridgev2.UserLogin, portal networkid.PortalKey, evt *event.Event)
 }
 
 var _ bridgev2.NetworkConnector = (*MatrixConnector)(nil)
@@ -124,6 +128,16 @@ type UserLoginMetadata struct {
 	BackupKeys    int                 `json:"backup_keys,omitempty"`
 	// Verified is set once the recovery key cross-signed this device.
 	Verified bool `json:"verified,omitempty"`
+	// Invites are the pending room invitations, read-only Requests (requests.md): they arrive in
+	// the sync, so they are kept until the room shows up joined or left.
+	Invites map[id.RoomID]*Invite `json:"invites,omitempty"`
+	// Favourites, MarkedUnread and PushMuted are the rooms another client tagged Favourite, marked
+	// unread or muted with a push rule, as last applied; only changes are applied again
+	// (matrix.md "Conversations"). PushRulesSeen is set once m.push_rules was read.
+	Favourites    map[id.RoomID]bool `json:"favourites,omitempty"`
+	MarkedUnread  map[id.RoomID]bool `json:"marked_unread,omitempty"`
+	PushMuted     map[id.RoomID]bool `json:"push_muted,omitempty"`
+	PushRulesSeen bool               `json:"push_rules_seen,omitempty"`
 }
 
 // MessageMetadata marks a message stored as a placeholder because its room key had not arrived:

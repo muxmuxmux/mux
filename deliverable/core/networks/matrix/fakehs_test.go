@@ -38,6 +38,7 @@ type fakeHS struct {
 	backupVer map[string]any
 	backup    map[string]map[string]any // room -> session -> data
 	sent      []map[string]any          // events clients sent, in order
+	writes    []string                  // the method and path of every authenticated non-GET request
 	readMarks []map[string]any
 	nextID    int
 
@@ -154,6 +155,9 @@ func (f *fakeHS) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, device := who[0], who[1]
+	if r.Method != http.MethodGet {
+		f.writes = append(f.writes, r.Method+" "+p)
+	}
 	segs := strings.Split(strings.TrimPrefix(p, "/_matrix/"), "/")
 	for i := range segs {
 		segs[i], _ = url.PathUnescape(segs[i])
