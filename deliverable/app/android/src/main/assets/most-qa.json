@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-email-participants-bughunt",
+  "buildId": "android-20261202-email-participants-bughunt-diagnostics",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1180,6 +1180,21 @@
     {
       "id": "tracking-after-interrupted-scan",
       "description": "Keep tracking new parcels after an interrupted first scan",
+      "destination": "settings"
+    },
+    {
+      "id": "diagnostics-menu",
+      "description": "Add Diagnostics to the menu with logs, performance and feedback",
+      "destination": "settings"
+    },
+    {
+      "id": "shake-feedback-report",
+      "description": "Shake the phone to email a feedback report with redacted logs",
+      "destination": "settings"
+    },
+    {
+      "id": "logs-search-share",
+      "description": "Search and share logs, including the app's own log",
       "destination": "settings"
     }
   ]
