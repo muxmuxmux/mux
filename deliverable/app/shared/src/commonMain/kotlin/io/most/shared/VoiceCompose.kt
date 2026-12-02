@@ -171,6 +171,34 @@ private fun joinText(a: String, b: String): String = when {
     else -> "$a $b"
 }
 
+/**
+ * Where a voice session's transcript sits in the composer's draft (views.md "Voice"): at the
+ * cursor the session started at, joined to the user's own text by a space, which is never replaced.
+ * [compose] puts a transcript in, [extract] reads it back after the user edited the draft, and
+ * [clear] takes out only the session's text.
+ */
+class DraftSplice(base: String, cursor: Int) {
+    val before: String = base.substring(0, cursor.coerceIn(0, base.length))
+    val after: String = base.substring(cursor.coerceIn(0, base.length))
+
+    private fun lead(t: String) = if (t.isBlank() || before.isEmpty() || before.last().isWhitespace()) "" else " "
+    private fun trail(t: String) = if (t.isBlank() || after.isEmpty() || after.first().isWhitespace()) "" else " "
+
+    fun compose(transcript: String): String {
+        val t = transcript.trim()
+        return before + lead(t) + t + trail(t) + after
+    }
+
+    /** The session's text inside [draft], or null when the user's own text around it changed. */
+    fun extract(draft: String): String? {
+        if (draft.length < before.length + after.length || !draft.startsWith(before) || !draft.endsWith(after)) return null
+        return draft.substring(before.length, draft.length - after.length).trim()
+    }
+
+    /** [draft] without the session's text: the user's own text as it was, when it is still intact. */
+    fun clear(draft: String): String = if (extract(draft) != null) before + after else draft
+}
+
 /** The live transcript's engine (apps.md "Transcription"). */
 interface LiveTranscriber {
     /** Whether a speech model is installed. */
@@ -221,13 +249,13 @@ class VoiceSession(
     private var transcribedUpTo = -1L
     private var file: PickedFile? = null
     private var passFailed = false
+    /** Bumped by an edit, so a pass that started before it is dropped. */
+    private var generation = 0
 
     val canSendVoice: Boolean
         get() = sendability is VoiceSendability.Yes && phase in setOf(VoicePhase.Recording, VoicePhase.Paused, VoicePhase.Stopped) && elapsedMs >= MIN_VOICE_MS
     val canSendText: Boolean
         get() = phase in setOf(VoicePhase.Recording, VoicePhase.Paused, VoicePhase.Stopped) && (transcript.isNotBlank() || (phase == VoicePhase.Recording && hasSpeechModel))
-    /** The transcript field takes edits only once nothing more is being heard. */
-    val editable: Boolean get() = phase == VoicePhase.Paused || phase == VoicePhase.Stopped
 
     fun start() {
         recorder.start((sendability as? VoiceSendability.Yes)?.format,
@@ -261,12 +289,13 @@ class VoiceSession(
         if (range.isEmpty()) return@launch
         transcribing = true
         passFailed = false
+        val gen = generation
         try {
             // Whisper drops input under a second, so a short last tail is padded with silence.
             val n = (range.last + 1 - range.first).toInt()
             val samples = recorder.speechSamples(range.first).copyOf(maxOf(n, VoicePcm.SPEECH_RATE))
             val text = transcriber.transcribe(samples)
-            if (phase == VoicePhase.Closed || edited) return@launch
+            if (phase == VoicePhase.Closed || gen != generation) return@launch
             window.heard(range, text)
             recorder.dropSpeechBefore(window.tailStart)
             transcribedUpTo = range.last + 1
@@ -283,7 +312,7 @@ class VoiceSession(
     /** Runs passes until every recorded sample is covered; used after the recording stopped. */
     private suspend fun finishTranscript() {
         pass?.join()
-        if (!transcriber.ready || edited) return
+        if (!transcriber.ready) return
         while (phase != VoicePhase.Closed) {
             val recorded = recorder.speechSampleCount
             if (recorded <= transcribedUpTo || recorded <= window.tailStart) break
@@ -304,12 +333,6 @@ class VoiceSession(
 
     fun resume() {
         if (phase != VoicePhase.Paused || limitReached) return
-        if (edited) {
-            window.replace(transcript, recorder.speechSampleCount)
-            recorder.dropSpeechBefore(window.tailStart)
-            transcribedUpTo = recorder.speechSampleCount
-            edited = false
-        }
         recorder.resume()
         phase = VoicePhase.Recording
     }
@@ -323,10 +346,18 @@ class VoiceSession(
         scope.launch { finishTranscript() }
     }
 
+    /**
+     * The user changed the session's text (in the panel or the composer): it becomes the settled
+     * transcript and new speech continues after it.
+     */
     fun edit(text: String) {
-        if (!editable) return
+        if (phase == VoicePhase.Closed || phase == VoicePhase.Sending || text == transcript) return
         transcript = text
         edited = true
+        generation++
+        window.replace(text, recorder.speechSampleCount)
+        recorder.dropSpeechBefore(window.tailStart)
+        transcribedUpTo = recorder.speechSampleCount
     }
 
     /** Clear asks first when there is more than 10 seconds of audio or an edited transcript. */
@@ -347,17 +378,23 @@ class VoiceSession(
         return f
     }
 
-    /** Stops if needed, finishes the transcript and returns the text to send, or null when empty. */
-    suspend fun takeText(): String? {
-        if (!canSendText) return null
+    /** Stops if needed and finishes the transcript; the panel is then sending or inserting it. */
+    suspend fun finish(): String {
         if (phase == VoicePhase.Recording || phase == VoicePhase.Paused) {
             elapsedMs = recorder.elapsedMs
             file = recorder.stop()
             phase = VoicePhase.Stopped
         }
+        if (phase != VoicePhase.Stopped) return transcript.trim()
         phase = VoicePhase.Sending
         finishTranscript()
-        return transcript.trim().takeIf { it.isNotEmpty() }
+        return transcript.trim()
+    }
+
+    /** [finish], for a composer without a draft of its own: the text to send, or null when empty. */
+    suspend fun takeText(): String? {
+        if (!canSendText) return null
+        return finish().takeIf { it.isNotEmpty() }
     }
 
     /** A send was refused: the panel stays open, stopped, with the same audio and text. */

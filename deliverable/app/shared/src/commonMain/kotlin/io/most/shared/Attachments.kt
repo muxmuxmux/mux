@@ -196,8 +196,6 @@ fun ComposerMediaButtons(
     val currentDestination by rememberUpdatedState(conversationId)
     val canSend = conversationId != null || startConversation != null
     val canAttach = canSend && media != null && media.offersAny
-    // Email and GitHub threads pass no media and get no voice panel (views.md "Voice").
-    val textChat = media != null
     @Suppress("NAME_SHADOWING") val media = media ?: MediaFeatures()
 
     LaunchedEffect(conversationId) {
@@ -208,15 +206,18 @@ fun ComposerMediaButtons(
     // The inline voice panel (views.md "Voice"). Switching the chat or the Send channel discards it.
     val recorder = rememberVoiceRecorder()
     var voice by remember { mutableStateOf<VoiceSession?>(null) }
+    var voiceDraft by remember { mutableStateOf<VoiceDraft?>(null) }
     var voiceModel by remember { mutableStateOf(false) }
-    val voiceHost = LocalComposerVoiceActive.current
+    // The composer's draft: the transcript goes in at the cursor and Send text is its Send.
+    val voiceHost = LocalComposerVoice.current
     val voiceOpen = voice?.let { it.phase != VoicePhase.Closed } == true
     LaunchedEffect(voiceOpen) {
-        voiceHost?.value = voiceOpen
+        voiceHost?.active?.value = voiceOpen
         if (!voiceOpen) {
             // A recording that could not start says why.
             voice?.error?.let { onError(it) }
             voice = null
+            voiceDraft = null
         }
     }
     LaunchedEffect(conversationId) {
@@ -226,7 +227,7 @@ fun ComposerMediaButtons(
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
             voice?.close()
-            voiceHost?.value = false
+            voiceHost?.active?.value = false
         }
     }
 
@@ -294,46 +295,77 @@ fun ComposerMediaButtons(
         if (platformCapabilities.deviceSources && k.containsKey("file")) add(Action(Glyphs.Contact, "Contact") { pick(PickSource.Contact) })
         if (platformCapabilities.deviceSources && k.containsKey("file")) add(Action(Glyphs.Event, "Event") { pending = Pending.Event })
     }
-    val mic = recorder.available && canSend && textChat
+    // The microphone is in every composer that can send text (views.md "Voice").
+    val mic = recorder.available && (voiceHost != null || canSend)
     // What didn't fit, for the "+" sheet; a plain holder, as writing state while composing would loop.
     val overflowHolder = remember { arrayOf<List<Any>>(emptyList()) }
     // Sends from the voice panel, only on the user's tap; the panel closes once the send is accepted.
-    fun sendFromPanel(session: VoiceSession, take: suspend () -> (suspend (Long) -> Unit)?) {
+    fun sendVoiceNote(session: VoiceSession) {
         if (!canSend || sending) return
         sending = true
         scope.launch {
-            val block = take()
-            if (block == null) {
+            val file = session.takeVoice()
+            if (file == null) {
                 sending = false
-                session.sendFailed(if (session.transcript.isBlank()) "Nothing to send yet" else "The recording was too short")
+                session.sendFailed("The recording was too short")
                 return@launch
             }
-            val err = runAction { block(conversationId ?: startConversation!!()) }
+            val err = runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) }
             sending = false
             if (err == null) {
+                // The voice note went instead of the text: only this recording's transcript leaves the draft.
+                voiceDraft?.clear()
                 session.close()
                 onSent()
             } else session.sendFailed(err)
         }
     }
 
+    // Send text (or Insert): the finished transcript stays in the composer's draft, after the
+    // user's own text, and goes through the composer's own Send (views.md "Voice").
+    fun sendTranscript(session: VoiceSession) {
+        if (sending) return
+        val host = voiceHost
+        val binding = voiceDraft
+        sending = true
+        scope.launch {
+            try {
+                if (host != null && binding != null) {
+                    binding.push(session.finish())
+                    // Let the composer recompose with the new draft before its Send reads it.
+                    androidx.compose.runtime.withFrameNanos {}
+                    androidx.compose.runtime.withFrameNanos {}
+                    session.close()
+                    if (host.draft().isNotBlank()) host.send?.invoke()
+                } else {
+                    val text = session.takeText()
+                    if (text == null) { session.sendFailed("Nothing to send yet"); return@launch }
+                    val err = runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) }
+                    if (err == null) { session.close(); onSent() } else session.sendFailed(err)
+                }
+            } finally {
+                sending = false
+            }
+        }
+    }
+
     val session = voice
+    val binding = voiceDraft
+    if (session != null && binding != null && voiceHost != null) BindVoiceDraft(binding, session, voiceHost)
     if (session != null && voiceOpen) VoicePanel(session, sending, voiceMaxDurationMs(media),
-        onSendVoice = {
-            sendFromPanel(session) {
-                val file = session.takeVoice() ?: return@sendFromPanel null
-                val block: suspend (Long) -> Unit = { conv -> api.sendMedia(conv, "voice", file, replyTo = replyTo(), profileId = profileId) }
-                block
-            }
+        textLabel = if (voiceHost != null && voiceHost.send == null) "Insert" else "Send text",
+        canSendText = if (voiceHost != null) {
+            (session.phase == VoicePhase.Recording && session.hasSpeechModel) || session.transcript.isNotBlank() ||
+                (voiceHost.send != null && voiceHost.draft().isNotBlank())
+        } else session.canSendText,
+        onSendVoice = { sendVoiceNote(session) },
+        onSendText = { sendTranscript(session) },
+        onGetModel = { voiceModel = true },
+        onClear = {
+            voiceDraft?.clear()
+            session.clear()
         },
-        onSendText = {
-            sendFromPanel(session) {
-                val text = session.takeText() ?: return@sendFromPanel null
-                val block: suspend (Long) -> Unit = { conv -> api.sendMessage(conv, text, replyTo(), profileId = profileId) }
-                block
-            }
-        },
-        onGetModel = { voiceModel = true })
+        showTranscript = voiceHost == null)
     else androidx.compose.foundation.layout.BoxWithConstraints {
         // Plain icons with at least 40 dp touch targets (views.md "Composer").
         val slot = 40.dp
@@ -357,8 +389,10 @@ fun ComposerMediaButtons(
             if (mic) tool(Glyphs.Mic, "Record voice") {
                 if (voice == null) {
                     onError(null)
-                    val session = VoiceSession(recorder, voiceSendability(media), voiceMaxDurationMs(media),
+                    val sendability = if (canSend) voiceSendability(media) else VoiceSendability.No("This chat doesn't take voice messages")
+                    val session = VoiceSession(recorder, sendability, voiceMaxDurationMs(media),
                         api.itemTextState.liveTranscriber, scope)
+                    voiceDraft = voiceHost?.let { VoiceDraft(it, session) }
                     voice = session
                     session.start()
                 }

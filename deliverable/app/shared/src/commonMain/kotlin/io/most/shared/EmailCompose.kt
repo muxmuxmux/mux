@@ -128,7 +128,17 @@ fun EmailComposeDialog(
     var to by remember { mutableStateOf(draft?.to?.joinToString(", ") ?: initialTo) }
     var cc by remember { mutableStateOf(draft?.cc?.joinToString(", ") ?: "") }
     var subject by remember { mutableStateOf(draft?.subject ?: "") }
-    var body by remember { mutableStateOf(draft?.body ?: "") }
+    // The body keeps its caret, so dictation adds at the cursor (views.md "Voice").
+    var bodyValue by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft?.body ?: "")) }
+    val body = bodyValue.text
+    val bodyVoice = remember {
+        ComposerVoiceHost(
+            draft = { bodyValue.text },
+            cursor = { bodyValue.selection.max },
+            setDraft = { bodyValue = androidx.compose.ui.text.input.TextFieldValue(it, androidx.compose.ui.text.TextRange(it.length)) },
+            send = null,
+        )
+    }
     var accountId by remember { mutableStateOf(draft?.accountId ?: initialAccountId) }
     // A new email is kept as a draft as it is typed; the core saves it to Gmail after a pause.
     var draftId by remember { mutableStateOf(draft?.id ?: "") }
@@ -184,7 +194,9 @@ fun EmailComposeDialog(
                     OutlinedTextField(cc, { cc = it }, label = { Text("Cc") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(subject, { subject = it }, label = { Text("Subject") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
-                OutlinedTextField(body, { body = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp))
+                OutlinedTextField(bodyValue, { bodyValue = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp))
+                // Dictation into the body only; the subject is never touched.
+                DictationControl(api, bodyVoice, "Voice notes can't be sent by email")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },

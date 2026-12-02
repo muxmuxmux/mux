@@ -49,12 +49,73 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.snapshotFlow
 
 /**
- * Set by the composer while its voice panel is open, so the composer hides its text field and Send
- * (views.md "Voice"): the panel takes their place.
+ * The composer's draft as the voice panel sees it (views.md "Voice"): the transcript goes into
+ * [draft] at [cursor], and Send text is the composer's own Send ([send]), so replies, mentions,
+ * email bodies and send modes work as typed. A null [send] makes the button **Insert**. [active]
+ * is set while the panel is open, so the composer hides its own toolbar row and Send.
  */
-val LocalComposerVoiceActive = compositionLocalOf<MutableState<Boolean>?> { null }
+class ComposerVoiceHost(
+    val draft: () -> String,
+    val cursor: () -> Int,
+    val setDraft: (String) -> Unit,
+    val send: (() -> Unit)?,
+    val active: MutableState<Boolean> = mutableStateOf(false),
+)
+
+val LocalComposerVoice = compositionLocalOf<ComposerVoiceHost?> { null }
+
+/**
+ * Keeps one session's transcript in a host's draft (views.md "Voice"): at the cursor it started
+ * at, added to the user's text and never replacing it. A user edit inside the transcript becomes
+ * the session's text; an edit to the user's own text around it starts a new insertion point at the
+ * end, so the earlier transcript stays as typed text.
+ */
+class VoiceDraft(private val host: ComposerVoiceHost, private val session: VoiceSession) {
+    var splice = DraftSplice(host.draft(), host.cursor())
+        private set
+    private var written: String? = host.draft()
+
+    /** Writes [transcript] into the draft, unless the draft already holds it. */
+    fun push(transcript: String) {
+        val now = host.draft()
+        if (splice.extract(now) == transcript.trim()) return
+        val next = splice.compose(transcript)
+        written = next
+        host.setDraft(next)
+    }
+
+    /** Takes in a change of the draft that did not come from [push]. */
+    fun pull(draft: String) {
+        if (draft == written) return
+        written = draft
+        val inside = splice.extract(draft)
+        if (inside != null) session.edit(inside)
+        else {
+            splice = DraftSplice(draft, draft.length)
+            session.edit("")
+        }
+    }
+
+    /** Takes the session's text out of the draft, leaving the user's own text. */
+    fun clear() {
+        val next = splice.clear(host.draft())
+        written = next
+        if (next != host.draft()) host.setDraft(next)
+    }
+}
+
+/** Runs [binding] while the panel is open: the transcript into the draft, and edits back. */
+@Composable
+internal fun BindVoiceDraft(binding: VoiceDraft, session: VoiceSession, host: ComposerVoiceHost) {
+    LaunchedEffect(binding) {
+        launch { snapshotFlow { session.transcript }.collect { binding.push(it) } }
+        snapshotFlow { host.draft() }.collect { binding.pull(it) }
+    }
+}
 
 internal fun formatVoiceDuration(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
@@ -68,9 +129,14 @@ internal fun VoicePanel(
     session: VoiceSession,
     sending: Boolean,
     maxDurationMs: Long,
+    textLabel: String,
+    canSendText: Boolean,
     onSendVoice: () -> Unit,
     onSendText: () -> Unit,
     onGetModel: () -> Unit,
+    onClear: () -> Unit,
+    /** Shown when the panel has no draft to write into; otherwise the transcript is in the composer. */
+    showTranscript: Boolean = false,
 ) {
     LaunchedEffect(session) {
         var n = 0
@@ -97,25 +163,24 @@ internal fun VoicePanel(
             Text("Stopped at this chat's limit of ${formatVoiceDuration(maxDurationMs)}.", style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
         }
-        Spacer(Modifier.height(4.dp))
-        when {
-            !session.hasSpeechModel && session.transcript.isBlank() -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("A transcript needs a speech model.", Modifier.weight(1f).padding(start = 4.dp),
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                TextButton(onClick = onGetModel) { Text("Get a speech model") }
-            }
-            session.editable -> RoundedField(session.transcript, session::edit, "Transcript", Modifier.fillMaxWidth())
-            else -> Text(
-                session.transcript.ifBlank { if (session.phase == VoicePhase.Sending) "Finishing transcript…" else "Listening…" },
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
-                    .background(colors.surfaceVariant).padding(horizontal = 16.dp, vertical = 11.dp),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (session.transcript.isBlank()) colors.onSurfaceVariant else colors.onSurface,
-            )
+        val status = when {
+            !session.hasSpeechModel -> null
+            session.phase == VoicePhase.Sending -> "Finishing transcript…"
+            session.transcribing && session.phase != VoicePhase.Recording -> "Finishing transcript…"
+            session.phase == VoicePhase.Recording -> if (session.transcript.isBlank()) "Listening…" else "Transcribing into the message…"
+            else -> null
         }
-        if (session.transcribing && session.phase != VoicePhase.Recording) {
-            Text("Finishing transcript…", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 2.dp))
+        if (!session.hasSpeechModel) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("A transcript needs a speech model.", Modifier.weight(1f).padding(start = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            TextButton(onClick = onGetModel) { Text("Get a speech model") }
+        }
+        if (showTranscript && session.transcript.isNotBlank()) {
+            Text(session.transcript, Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+                .background(colors.surfaceVariant).padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge)
+        }
+        status?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
         }
         session.error?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
@@ -133,9 +198,9 @@ internal fun VoicePanel(
                 else -> {}
             }
             if (session.phase == VoicePhase.Recording || session.phase == VoicePhase.Paused) control(Glyphs.Stop, "Stop") { session.stop() }
-            control(Glyphs.Discard, "Clear") { if (session.clearNeedsConfirmation) confirmClear = true else session.clear() }
+            control(Glyphs.Discard, "Clear") { if (session.clearNeedsConfirmation) confirmClear = true else onClear() }
             Spacer(Modifier.weight(1f))
-            FilledTonalButton(onClick = onSendText, enabled = session.canSendText && !sending) { Text("Send text") }
+            FilledTonalButton(onClick = onSendText, enabled = canSendText && !sending) { Text(textLabel) }
             val voiceReason = (session.sendability as? VoiceSendability.No)?.reason
             if (voiceReason == null) {
                 Button(onClick = onSendVoice, enabled = session.canSendVoice && !sending) { Text("Send voice") }
@@ -157,8 +222,8 @@ internal fun VoicePanel(
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("Clear the recording?") },
-        text = { Text("The audio and the transcript will be discarded.") },
-        confirmButton = { TextButton(onClick = { confirmClear = false; session.clear() }) { Text("Clear") } },
+        text = { Text("The audio and this recording's transcript will be discarded. Text you typed stays.") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; onClear() }) { Text("Clear") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Keep") } },
     )
 }
@@ -175,4 +240,54 @@ private fun LevelBars(levels: List<Int>, color: androidx.compose.ui.graphics.Col
             drawRoundRect(color, Offset(i * slot + (slot - bar) / 2, (size.height - h) / 2), Size(bar, h), CornerRadius(bar / 2))
         }
     }
+}
+
+/**
+ * The microphone for a text field that is not a chat composer, such as the email body (views.md
+ * "Voice"): the same panel, transcript only, with **Insert** instead of Send text.
+ */
+@Composable
+internal fun DictationControl(api: Api, host: ComposerVoiceHost, voiceReason: String) {
+    val recorder = rememberVoiceRecorder()
+    if (!recorder.available) return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var session by remember { mutableStateOf<VoiceSession?>(null) }
+    var binding by remember { mutableStateOf<VoiceDraft?>(null) }
+    var model by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { session?.close() } }
+    val open = session?.takeIf { it.phase != VoicePhase.Closed }
+    val b = binding
+    if (open == null || b == null) {
+        session?.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        TextButton(onClick = {
+            val n = VoiceSession(recorder, VoiceSendability.No(voiceReason), 30 * 60_000L, api.itemTextState.liveTranscriber, scope)
+            binding = VoiceDraft(host, n)
+            session = n
+            n.start()
+        }) {
+            Icon(Glyphs.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Dictate")
+        }
+    } else {
+        BindVoiceDraft(b, open, host)
+        VoicePanel(open, busy, 30 * 60_000L, textLabel = "Insert",
+            canSendText = open.transcript.isNotBlank() || (open.phase == VoicePhase.Recording && open.hasSpeechModel),
+            onSendVoice = {},
+            onSendText = {
+                busy = true
+                scope.launch {
+                    try {
+                        b.push(open.finish())
+                        open.close()
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+            onGetModel = { model = true },
+            onClear = { b.clear(); open.clear() })
+    }
+    if (model) SpeechModelDialog(api.itemTextState, onDismiss = { model = false }, onInstalled = { model = false })
 }
