@@ -248,6 +248,13 @@ nicknames.
 | Theme or chat colour | The chat screen's background takes a light wash of the theme's colours, as a gradient when the theme has several, and the user's own bubbles take its bubble colour. Text keeps at least 4.5:1 contrast against both. **Use network theme** in the chat menu turns it off for that chat (see [views.md](views.md#chat-menu)). mux downloads no theme background image. |
 | Quick reaction | The chat's own emoji (Messenger's replacement for 👍) takes the first place in that chat's quick-reaction row. A chat emoji that is only an image leaves the row unchanged. |
 | Nicknames | A nickname set in the chat names that person on their messages in that chat. The person's name elsewhere does not change. |
+| Custom emoji in reactions | A reaction whose key is an image (`mxc://`) shows that image in the reaction chip, sized like an emoji. It never shows the raw URI. Until the image loads, or when it cannot be decoded (an animated Lottie sticker), the chip shows the reaction's shortcode (`com.beeper.reaction.shortcode`, such as `:party:`), or ◻ without one. Animated images show their first frame. |
+| Custom emoji in text | An `<img data-mx-emoticon>` in a message's `formatted_body` replaces its alt text in the message, in order, with the image at text height. A translated or transcribed text keeps plain alt text. |
+
+Custom emoji images are the files the connector already uploaded with the event. They live in the
+blob store with other chat media, once per content hash, and Storage counts their bytes with
+retained media. The app keeps decoded images in its bounded in-memory image cache. Bridged images
+cannot be fetched again from the network on demand, so they are not evictable cache.
 
 ### Messenger and Instagram
 
@@ -267,6 +274,18 @@ nicknames.
   shows at the chat's next thread sync. That row's fields are not decoded **[unverified]**.
 - **Instagram** thread info carries nicknames, which mux shows. The thread query of mux's Instagram
   connector includes no theme or chat emoji, so Instagram chats keep the default look.
+
+### Custom emoji per network
+
+- **Telegram** custom and premium emoji arrive in text as `data-mx-emoticon` images and in reactions
+  as the emoji's image. A paid ⭐ reaction is skipped instead of failing the message's whole reaction
+  sync (our Telegram fork).
+- **Discord** server emoji, including animated ones, arrive in text and reactions the same way.
+- **Slack** workspace custom emoji arrive in reactions as images with their shortcode, and in text as
+  `data-mx-emoticon` images.
+- **LINE** reactions arrive as images with their shortcode.
+- **Google Chat** custom emoji reactions arrive as images where the connector uploads one
+  **[unverified]**.
 
 ## Sending media
 
@@ -1668,34 +1687,68 @@ Doze and reconnect at its maintenance windows.
 
 ## Incoming calls (P1)
 
-`mux` never handles call audio or video. When a call arrives through a bridge, it tells the user and
-hands the call off to the network's own app.
+`mux` never handles call audio or video. When a call arrives through a connector, `mux` rings like a
+phone app and hands the call off to the network's own app, so the user hears calls even with that
+app's own notifications muted.
 
-What the pinned connectors surface:
+What the pinned connectors surface (the per-network audit is the `IncomingCalls` capability, see
+[networks.md](networks.md#capabilities)):
 
 | Network | While it rings | After it ends |
 |---|---|---|
-| WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer | Nothing from the connector. `mux` listens to whatsmeow's `CallTerminate` and `CallAccept` itself |
-| Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
-| Messenger | Nothing: the connector does not surface ringing calls | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
+| WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer. The connector writes every 1:1 offer as voice; `mux` also listens to `CallOffer` and `CallOfferNotice` itself and, when the offer is for video (its `<video>` child **[unverified]**, or the notice's media), makes the ringing item and the alert a video call | Nothing from the connector. `mux` listens to whatsmeow's `CallAccept`, `CallReject` and `CallTerminate` itself |
+| Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action, which the fork tags with `most.call_state` `ringing` and `most.call_id` | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
+| Signal | A call offer becomes an "Incoming call" (or "Incoming video call") message with a call action; the `muxmuxmux` fork adds the offer's voice or video type, `most.call_state` `ringing` and `most.call_id` | The fork bridges every hangup with its type: "Call answered on another device" (ended), "Call declined on another device" (declined), busy (missed), or "Call ended". Whether a linked device receives the offer and the accepted hangup while the phone is online is **[unverified]** |
+| Messenger | Not seen yet. End-to-end encrypted chats deliver call signals as whatsmeow `fb:call` events; upstream mautrix-meta bridges only their `missed` and `ended` types, which is what Beeper shows. The `muxmuxmux` fork bridges those and treats an event type naming a start, ring or offer as ringing; it logs every call event's type at info, so a live call shows whether a ringing type exists **[unverified]**. Until one is seen, `incoming_calls` stays No and no account switch is offered | `fb:call` `missed` and `ended` (with the length) become "Missed voice call" and "Voice call ended" items, grouped by the call's `ParentID`; the encrypted call log (`RTC_*`) and the other chats' call log (`xma_rtc_*`) become call items too |
+| Instagram | Nothing | The fork marks the call record notice (`IG_VIDEO_CALL_XMAT`) as an ended or missed call item |
 | Google Messages | Not applicable | Not applicable |
 | Matrix | `m.call.invite`, and MatrixRTC `m.rtc.notification` or `m.call.notify` asking to ring, become an "Incoming call" item within the call's lifetime | `mux`'s own Matrix connector adds a missed, declined or ended item from `m.call.hangup`, `m.call.reject` and the last `m.call.member` leaving (see [matrix.md](matrix.md#calls)) |
+| Discord | `mux` reads the user gateway's raw `CALL_CREATE` and `CALL_UPDATE`: when a DM or group DM call's `ringing` list names the user, it adds an "Incoming call" item (voice; Discord does not say video while it rings) with `most.call_id` | The connector's call message stays an ordinary message. The ring stops when `CALL_UPDATE` no longer rings the user (answered once the user is in the call) or on `CALL_DELETE`. Whether a user-token session receives `CALL_CREATE` is **[unverified]** |
+| X | The `muxmuxmux` fork bridges X Chat's `AVCallStarted` as "Incoming voice call" or "Incoming video call" with `most.call_state` `ringing`. Whether it arrives while the call rings for the callee is **[unverified]**, so `incoming_calls` stays No | `AVCallMissed` and `AVCallEnded` (with the length) become missed and ended call items |
+| LINE | Nothing: LINE sends only the call's record afterwards | The connector's call record, with the length from its text ("Voice call (1m05s)"). It labels every unanswered call "Missed"; `mux` records one the user placed as an unanswered outgoing call instead |
+| Slack, Google Chat, Instagram | Nothing: no ring event in the pinned connectors (see the `incoming_calls` reasons) | Instagram's call notice |
 
 - These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
-  with the call's state (`ringing`, `missed`, `ended`, `rejected`) and type (`voice`, `video`).
-- A ringing call raises an incoming-call notification (see [apps.md](apps.md)). The ringing item
-  stays in the timeline as "Incoming voice call".
+  with the call's state (`ringing`, `missed`, `ended`, `rejected`, `group`) and type (`voice`, `video`).
+- A group voice or video chat that merely starts (Telegram's "Started a video chat") never rings,
+  because nobody is calling the user: it is stored with the state `group` and shows as "Telegram
+  group call", with its length once it ends. A group call that asks to ring the user (Matrix's
+  ring notification) does ring.
+- A ringing call raises an incoming-call alert (see [apps.md](apps.md#android-incoming-calls)). The
+  ringing item stays in the timeline as "Incoming WhatsApp voice call".
+- **Switches.** Alerts are on by default. Settings → Notifications → **Incoming calls** turns them
+  off everywhere, and each account's settings have **Incoming calls** for that account alone (see
+  [views.md](views.md#notification-settings)). A ringing call follows these switches, not the
+  chat's or the account's message mute: muting a chat or an account's messages does not silence
+  its calls. Profiles still apply: **Off** and timed mutes silence a call, and outside a schedule
+  a call is delivered silently (see "Profiles and notifications" above).
+- The alert says which network and account the call came to, voice or video, and who is calling.
+- The alert stops ringing when the call is answered elsewhere or ends: WhatsApp's `CallAccept`,
+  `CallReject` or `CallTerminate` for that call, Telegram's accepted or discarded `updatePhoneCall`
+  (through the `muxmuxmux` fork's call hook, matched by the ringing message's `most.call_id`), or
+  any network's missed, declined or ended call item in that conversation (Signal's hangups,
+  Messenger's `fb:call` end). Otherwise it stops after 60
+  seconds.
+- A call the user placed is never missed by them: when a connector labels the user's own call
+  missed (LINE's unanswered calls, Telegram's "Call missed" to the caller), `mux` records an
+  unanswered outgoing call.
 - A missed call adds a "Missed voice call" (or video) item to the timeline:
   - WhatsApp: when whatsmeow reports `CallTerminate` for a call that rang within the last two
-    minutes on that account and no `CallAccept` came first. Whether `CallAccept` reaches a linked
-    device when the phone's WhatsApp answers is **[unverified]**; until checked, a call answered on
+    minutes on that account and no `CallAccept` came first. A ringing item is matched to its offer
+    by the offer's time, so each call ends on its own call ID and two overlapping calls stay apart;
+    a ring whose offer was not seen ends with the account's next `CallTerminate`. A `CallReject`,
+    or a `CallTerminate` with reason `rejected_elsewhere` (declined in the WhatsApp app, seen in live
+    tests), records "Declined" instead; reason `accepted_elsewhere` records an ended call. Whether `CallAccept` and `CallReject` reach a linked device when the
+    phone's WhatsApp answers or declines is **[unverified]**; until checked, a call answered on
     another device may show as missed.
   - Telegram: from its "Call missed" notice.
-  - Messenger: from its missed-call log.
+  - Messenger: from its `fb:call` missed event or its missed-call log.
   - Matrix: when someone else's 1:1 call ends unanswered, or a ringing group call ends without the
     user's account joining it (see [matrix.md](matrix.md#calls)).
 - The caller's name and picture come from the person the caller's identity belongs to (see
   [people.md](people.md)).
+- Receiving a call and its alert send nothing to the network, so Incognito does not affect them
+  (see [safety.md](safety.md)).
 
 ## Cross-network group merging
 

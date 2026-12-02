@@ -10,6 +10,10 @@ those accounts.
   the in-call screen's buttons. It never blocks, delays or screens an emergency call. The phone
   call history and live call transcripts stay on the phone. **Call back** only opens the dial pad
   (see [phone.md](phone.md#default-phone-app)).
+- `mux` never answers, declines or joins a call on a chat network. An incoming-call alert's
+  **Answer** only opens the network's own app, and **Decline** only stops `mux`'s ring; nothing is
+  sent to the network, so Incognito does not change them (see [apps.md](apps.md#android-incoming-calls)).
+  `mux` does not take the call screening role.
 - `mux` never automates sends. Every message is sent by a human action, except throttled broadcasts,
   scheduled sends the user created (see [outbound.md](outbound.md)), and sends by the mux assistant or an MCP
   client in a group the user set to Allow (below). A suggested reply is sent only
