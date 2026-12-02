@@ -57,7 +57,8 @@ func TestHubAnsweredWhileWritersHoldThePool(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiters := make(chan struct{})
-	for range 8 {
+	n := c.db.RawDB.Stats().MaxOpenConnections - 1
+	for range n {
 		go func() {
 			defer func() { waiters <- struct{}{} }()
 			if tx, err := c.db.RawDB.BeginTx(ctx, nil); err == nil {
@@ -80,7 +81,7 @@ func TestHubAnsweredWhileWritersHoldThePool(t *testing.T) {
 		}
 	}
 	_ = holder.Rollback()
-	for range 8 {
+	for range n {
 		<-waiters
 	}
 }

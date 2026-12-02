@@ -486,10 +486,12 @@ func openDB(path string, sealers *loginseal.Registry, log zerolog.Logger) (*dbut
 		return nil, err
 	}
 	db.Owner, db.Log = "most", logger
-	// A writer waiting for the gate keeps the connection database/sql gave it, so the pool is
-	// larger than the one connection that writes at a time: a burst of waiting writers still leaves
-	// connections for the bridges' reads. Connections beyond the idle two close after the burst.
-	if err = db.Configure(dbutil.Config{PoolConfig: dbutil.PoolConfig{MaxOpenConns: 12, MaxIdleConns: 2}}); err != nil {
+	// A writer waiting for the gate keeps the connection database/sql gave it. If waiting writers
+	// held every connection, the gate's holder could not get one for a read outside its
+	// transaction, and nothing would move until their MaxWait ran out. The pool is therefore far
+	// larger than the handful of writers that wait at once after a start, which leaves connections
+	// for the holder and the bridges' reads. Connections beyond the idle four close after a burst.
+	if err = db.Configure(dbutil.Config{PoolConfig: dbutil.PoolConfig{MaxOpenConns: 32, MaxIdleConns: 4}}); err != nil {
 		_ = raw.Close()
 		return nil, err
 	}

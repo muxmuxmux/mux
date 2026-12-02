@@ -165,9 +165,11 @@ func (w *Writer) Apply(ctx context.Context, sidecars []Sidecar, medias []media) 
 			}
 			w.names[id] = true
 			var exists, n int
-			_ = w.st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity WHERE network = ? AND native_id = ?`, Network, id).Scan(&exists)
+			// On the transaction's connection: a pool read could wait behind writers queued for
+			// the write lock this transaction holds.
+			_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity WHERE network = ? AND native_id = ?`, Network, id).Scan(&exists)
 			if exists == 0 {
-				_ = w.st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity WHERE network = ? AND native_id LIKE 'unnamed/%'`, Network).Scan(&n)
+				_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity WHERE network = ? AND native_id LIKE 'unnamed/%'`, Network).Scan(&n)
 				w.unnamed++
 				entries = append(entries, store.DirectoryEntry{Network: Network, NativeID: id, Name: fmt.Sprintf("Unnamed person #%d", n+w.unnamed), Relation: Relation})
 				c.UnnamedIDs++
