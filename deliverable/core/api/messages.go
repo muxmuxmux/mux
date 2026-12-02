@@ -182,7 +182,7 @@ func (c *Core) features(convID int64) (*Features, error) {
 	}
 	if muxAIConversation(conv) {
 		if _, sel := c.muxAIProviders(); sel.ProviderID == "" {
-			f.UnavailableReason = "Add a Mux AI account to chat"
+			f.UnavailableReason = "Add a mux assistant account to chat"
 		}
 		return f, nil
 	}

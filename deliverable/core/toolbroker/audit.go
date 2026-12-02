@@ -118,7 +118,7 @@ const (
 )
 
 // Activity is one live-log event for the trusted host's activity view (the MCP client chat or
-// the Mux AI chat). Unlike audit entries it carries validated arguments and delivered results,
+// the mux assistant chat). Unlike audit entries it carries validated arguments and delivered results,
 // so the host must store it as sensitive, local-only data.
 type Activity struct {
 	Time       time.Time       `json:"time"`

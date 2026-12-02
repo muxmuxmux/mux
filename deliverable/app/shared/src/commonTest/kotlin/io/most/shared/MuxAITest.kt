@@ -10,11 +10,19 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Mux AI in the app (mux-ai.md): stored item payloads, cards, streaming and rules. */
+/** The mux assistant in the app (mux-ai.md): stored item payloads, cards, streaming and rules. */
 class MuxAITest {
     private fun obj(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
 
     private fun card(muxai: String) = Item(1, kind = MuxAICardKind, payload = obj("""{"muxai":$muxai}"""))
+
+    @Test
+    fun visibleNameIsMux() {
+        // mux-ai.md "Name": the contact, the chat and the network are named exactly "mux".
+        assertEquals("mux", MuxAIName)
+        assertEquals("mux", networkSpec(MuxAINetwork)?.label)
+        assertEquals("mux", networkLabel(MuxAINetwork))
+    }
 
     @Test
     fun assistantAttribution() {

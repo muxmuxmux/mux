@@ -16,12 +16,12 @@ import (
 	tb "most/core/toolbroker"
 )
 
-// MuxAINetwork is the Mux AI network's ID (mux-ai plan). Its chat is excluded from every MCP and
-// Mux AI tool query and route (mcp-server.md "Boundaries").
+// MuxAINetwork is the mux assistant network's ID (mux-ai plan). Its chat is excluded from every MCP and
+// mux assistant tool query and route (mcp-server.md "Boundaries").
 const MuxAINetwork = muxai.Network
 
 // mcpExcludedNetworks never appear in mux.* results: the phone's call history stays on the phone
-// (safety.md), and the Mux AI chat is excluded to prevent recursive ingestion.
+// (safety.md), and the mux assistant chat is excluded to prevent recursive ingestion.
 var mcpExcludedNetworks = []string{store.PhoneHistoryNetwork, MuxAINetwork}
 
 const mcpBodyMax = 4000

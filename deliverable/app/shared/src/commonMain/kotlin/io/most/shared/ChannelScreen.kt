@@ -115,7 +115,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val localSend = if (conv?.isLocalSendThread() == true) {
         rememberLocalSendChatState(api, conversationId, localSendProfile, active)
     } else LocalSendChatState()
-    // Mux AI's streamed reply, running turn and provider accounts (mux-ai.md "The conversation").
+    // The mux assistant's streamed reply, running turn and provider accounts (mux-ai.md "The conversation").
     val muxAI = if (conv?.network == MuxAINetwork) rememberMuxAIChat(api, conversationId) else null
     var muxAIRules by remember(conversationId) { mutableStateOf(false) }
     var muxAIAccounts by remember(conversationId) { mutableStateOf(false) }
@@ -597,7 +597,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             if (conv?.network in ReceiveOnlyEmailNetworks &&
                 LocalAccounts.current.none { it.id == conv?.accountId && it.outgoingSmtp }
             ) return@Column
-            // With no Mux AI account left, the composer offers to add one (mux-ai.md "Accounts and providers").
+            // With no mux assistant account left, the composer offers to add one (mux-ai.md "Accounts and providers").
             if (muxAI != null && muxAI.providers?.providers?.isEmpty() == true) {
                 MuxAINoAccount(onAdd = { muxAIAccounts = true })
                 return@Column
@@ -693,7 +693,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }
     if (muxAIAccounts) ModalBottomSheet(onDismissRequest = { muxAIAccounts = false }) {
         Column(Modifier.padding(bottom = 24.dp)) {
-            Text("Mux AI accounts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            Text("mux assistant accounts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             MuxAISettingsSection(api, onRules = { muxAIAccounts = false; muxAIRules = true })
         }
     }

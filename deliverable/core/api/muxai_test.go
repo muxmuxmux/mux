@@ -268,7 +268,7 @@ func TestMuxAIRuleFromChatDraftsOnMatch(t *testing.T) {
 	}
 }
 
-// The Mux AI chat never reaches a mux.* tool, for MCP clients or Mux AI itself (mux-ai.md "The
+// The mux assistant chat never reaches a mux.* tool, for MCP clients or the mux assistant itself (mux-ai.md "The
 // conversation").
 func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
 	f := newMCPFixture(t)
@@ -302,7 +302,7 @@ func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
 			raw, _ := json.Marshal(r)
 			if strings.Contains(string(raw), "SELF-INGEST-77") || strings.Contains(string(raw), muxai.ConversationNativeID) ||
 				strings.Contains(string(raw), `"network":"muxai"`) || strings.Contains(string(raw), `"network_id":"muxai"`) {
-				t.Errorf("%s returned the Mux AI chat", c.tool)
+				t.Errorf("%s returned the mux assistant chat", c.tool)
 			}
 		}
 	}
@@ -340,7 +340,7 @@ func TestMuxAIPhoneToolThroughTheNativeCard(t *testing.T) {
 	if s, _ := card["summary"].(string); !strings.Contains(s, "ExampleAI") || !strings.Contains(s, "example-1") {
 		t.Fatalf("card does not name the destination: %v", card["summary"])
 	}
-	// No generic Mux AI approval card for a phone tool, and the chat's approve path refuses it.
+	// No generic mux assistant approval card for a phone tool, and the chat's approve path refuses it.
 	for _, it := range muxAIItems(t, c) {
 		if it.Kind == muxai.KindCard && strings.HasPrefix(it.Text, "Approval needed") {
 			t.Fatal("generic card for a phone tool")

@@ -133,10 +133,10 @@ and `archive.current.items` with `profile_id`, `after` and `limit`. Conversation
 an optional live `conversation_id` for exact-scoped matches. Items take an
 `archive_conversation_id`. Read results carry a next cursor when more rows are available.
 
-### Mux AI ChatGPT sign-in
+### mux assistant ChatGPT sign-in
 
-These methods drive [Sign in with ChatGPT](mux-ai.md#chatgpt-sign-in) for a Mux AI provider account.
-Every method takes `account_id`, the Mux AI account the sign-in belongs to. It is at most 64
+These methods drive [Sign in with ChatGPT](mux-ai.md#chatgpt-sign-in) for a mux assistant provider account.
+Every method takes `account_id`, the mux assistant account the sign-in belongs to. It is at most 64
 letters, digits, `.`, `_`, `:` or `-`.
 
 - `muxai.chatgpt.begin` binds the loopback listener and returns `authorize_url` and
@@ -156,19 +156,19 @@ letters, digits, `.`, `_`, `:` or `-`.
   either way.
 
 The `account_id` is the provider ID `muxai.new_chatgpt` mints. After a successful `wait`, Core adds
-or re-readies that Mux AI provider, labelled with the email and plan. `muxai.remove` of a ChatGPT
+or re-readies that mux assistant provider, labelled with the email and plan. `muxai.remove` of a ChatGPT
 provider signs it out first.
 A `begin` that cannot bind a loopback port fails with "Another app is using the sign-in port. Close
 it and try again." Every change to an account's sign-in emits `muxai.chatgpt.changed` with
 `account_id`. No response or event carries a token.
 
-### Mux AI
+### mux assistant
 
-These methods serve the [Mux AI](mux-ai.md) conversation, its provider accounts and its rules.
-Sending in the Mux AI conversation uses the ordinary `channel.send`: Core stores the text as the
+These methods serve the [mux assistant](mux-ai.md) conversation, its provider accounts and its rules.
+Sending in the mux assistant conversation uses the ordinary `channel.send`: Core stores the text as the
 user's instruction and starts a turn. No response or event carries a credential.
 
-- `muxai.open` creates the Mux AI account and conversation when missing and returns
+- `muxai.open` creates the mux assistant account and conversation when missing and returns
   `conversation_id`.
 - `muxai.providers` returns `providers` and `selected`. Each provider has `id`, `kind` (`chatgpt` or
   `endpoint`), `label`, `base_url`, `model`, `ready` and `created_ts`. `selected` holds
@@ -200,7 +200,7 @@ The conversation's items carry the history entry in the payload's `muxai`: `id`,
 `account_id`, `provider`, `model` and `model_withheld`. User and assistant entries are `message`
 items with `msgtype` and `body`; the rest are `muxai_card` items. A card's `result` names the card:
 `approval`, `error`, `usage`, `sign_in`, `not_eligible`, `rule_run` or `unrequested` (the note
-that Mux AI wanted an action the user did not ask for; it has no controls). An approval card adds `state`
+that the mux assistant wanted an action the user did not ask for; it has no controls). An approval card adds `state`
 (`pending`, `approved`, `declined` or `expired`) and `approval` with `id`, `tool`, `action`,
 and `proposal` (`summary` and `detail`). A rule run card adds `rule_id` and
 `revision`.
