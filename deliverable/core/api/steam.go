@@ -398,18 +398,21 @@ func (c *Core) ingestSteamMessage(account string, msg steamMessage) (*store.Item
 	if !msg.Outgoing {
 		item.SenderIdentityID = &identity
 	}
-	inserted, err := c.Store.InsertItem(ctx, item, msg.Backfill)
+	// A live message from the friend is new: it counts as unread and notifies. History fetched at
+	// connect may already have been read elsewhere, so it does neither (steam.md).
+	live := !msg.Outgoing && !msg.Backfill
+	inserted, err := c.Store.InsertItem(ctx, item, live)
 	if err != nil {
 		return nil, err
 	}
 	if !inserted {
 		return c.Store.ItemByNativeID(ctx, native)
 	}
-	if !msg.Outgoing && !msg.Backfill {
+	if live {
 		// The friend's message ends their typing notice.
 		(*sink)(c).Typing(ctx, localmx.Typing{ConversationID: conv, IdentityID: identity})
 	}
-	(*sink)(c).ItemAdded(ctx, item, msg.Backfill)
+	(*sink)(c).ItemAdded(ctx, item, live)
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "hub.changed"})
 	return item, nil

@@ -485,13 +485,13 @@ func TestSteamPassiveFriendEvents(t *testing.T) {
 		t.Fatal("message did not clear typing")
 	}
 
-	invite := ingest(steamMessage{Peer: peer, Timestamp: 1700000020, Ordinal: 1, Kind: "game_invite", Game: "Fixture Quest", Backfill: true})
+	invite := ingest(steamMessage{Peer: peer, Timestamp: 1700000020, Ordinal: 1, Kind: "game_invite", Game: "Fixture Quest"})
 	var payload map[string]string
 	if err := json.Unmarshal(invite.Payload, &payload); err != nil || payload["msgtype"] != "m.notice" ||
 		invite.Summary != "Invited you to play Fixture Quest" {
 		t.Fatalf("game invite notice: %q %s %v", invite.Summary, invite.Payload, err)
 	}
-	// History copies count as unread here; live copies are counted by the existing ingest path.
+	// The two live messages are unread; the history copy is not.
 	if got := unread(conv); got != 2 {
 		t.Fatalf("unread before read sync = %d", got)
 	}
@@ -626,5 +626,65 @@ func TestSteamPassiveFriendEvents(t *testing.T) {
 	roster(map[string]string{})
 	if got := nickname(); got != "" {
 		t.Fatalf("removed nickname still shown: %q", got)
+	}
+}
+
+// TestSteamLiveMessagesUnreadAndNotify checks that a friend's live message counts as unread and
+// notifies, while history fetched at connect and the user's own messages do neither (steam.md).
+func TestSteamLiveMessagesUnreadAndNotify(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	added := make(chan map[string]any, 16)
+	c, err := New(Config{DataDir: t.TempDir(), Networks: []string{"none"}, SteamAndroid: true, SecretsKey: key,
+		OnEvent: func(raw []byte) {
+			var evt map[string]any
+			if json.Unmarshal(raw, &evt) == nil && evt["type"] == "item.added" {
+				select {
+				case added <- evt:
+				default:
+				}
+			}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	const account = "steam/76561197960265770"
+	const peer = "76561197960265771"
+	call(t, c, "steam.register", map[string]any{"id": account, "account": steamCredentials{"fixture", "fixture-only"}})
+	now := time.Now().Unix()
+	ingest := func(message steamMessage) (*store.Item, bool) {
+		t.Helper()
+		var saved []*store.Item
+		if err := json.Unmarshal(call(t, c, "steam.ingest", map[string]any{"id": account, "messages": []steamMessage{message}}), &saved); err != nil ||
+			len(saved) != 1 || saved[0] == nil {
+			t.Fatalf("message ingestion failed: %v", err)
+		}
+		select {
+		case evt := <-added:
+			return saved[0], evt["notify"] == true
+		case <-time.After(5 * time.Second):
+			t.Fatal("no item.added event")
+		}
+		return nil, false
+	}
+	unread := func(conv int64) int {
+		t.Helper()
+		got, err := c.Store.GetConversation(c.ctx, conv)
+		if err != nil || got == nil {
+			t.Fatal(err)
+		}
+		return got.UnreadCount
+	}
+	history, notified := ingest(steamMessage{Peer: peer, PeerName: "Bob", Timestamp: now - 60, Ordinal: 1, Text: "Earlier", Backfill: true})
+	if notified || unread(history.ConversationID) != 0 {
+		t.Fatalf("history: notify=%v unread=%d", notified, unread(history.ConversationID))
+	}
+	if _, notified = ingest(steamMessage{Peer: peer, Timestamp: now, Ordinal: 1, Text: "Hi", Outgoing: true}); notified ||
+		unread(history.ConversationID) != 0 {
+		t.Fatalf("own message: notify=%v unread=%d", notified, unread(history.ConversationID))
+	}
+	if _, notified = ingest(steamMessage{Peer: peer, Timestamp: now + 1, Ordinal: 1, Text: "Are you there?"}); !notified ||
+		unread(history.ConversationID) != 1 {
+		t.Fatalf("live message: notify=%v unread=%d", notified, unread(history.ConversationID))
 	}
 }
