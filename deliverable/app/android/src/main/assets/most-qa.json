@@ -1006,6 +1006,11 @@
       "id": "chat-state-sync",
       "description": "Chats pinned or archived in WhatsApp, Google Messages, Signal and other apps now sync into mux; Chat info shows topic, disappearing timer and admins-only.",
       "destination": "inbox"
+    },
+    {
+      "id": "mentions-polls-read-by",
+      "description": "Mentions now break through muted chats with an @ badge and a Mentions filter. Polls show live results in one bubble. Group chats show who read your messages on more networks.",
+      "destination": "inbox"
     }
   ]
 }
