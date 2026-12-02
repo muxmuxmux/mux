@@ -251,7 +251,7 @@ Go modules in the core (125)
 - go.mau.fi/mautrix-discord, v0.7.6-0.20261123104031-c0ade76546d2, AGPL-3.0, https://github.com/mautrix/discord
 - go.mau.fi/mautrix-gmessages, v0.2611.0, AGPL-3.0, https://github.com/mautrix/gmessages
 - go.mau.fi/mautrix-linkedin, v0.2611.0, AGPL-3.0, https://github.com/mautrix/linkedin
-- go.mau.fi/mautrix-meta (github.com/muxmuxmux/meta), v0.2611.1-0.20261201232448-a53a2f38d0c1, AGPL-3.0, https://github.com/muxmuxmux/meta
+- go.mau.fi/mautrix-meta (github.com/muxmuxmux/meta), v0.2611.1-0.20261202003615-40d9a54a2afa, AGPL-3.0, https://github.com/muxmuxmux/meta
 - go.mau.fi/mautrix-signal (github.com/muxmuxmux/signal), v0.2611.1-0.20261201170552-7bc611bf016e, AGPL-3.0, https://github.com/muxmuxmux/signal
 - go.mau.fi/mautrix-slack (github.com/muxmuxmux/slack), v0.2611.1-0.20261201170410-4347874199fe, AGPL-3.0, https://github.com/muxmuxmux/slack
 - go.mau.fi/mautrix-telegram (github.com/muxmuxmux/telegram), v0.2611.1-0.20261201170310-040aaeed0319, AGPL-3.0, https://github.com/muxmuxmux/telegram
