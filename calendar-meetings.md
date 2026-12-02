@@ -55,6 +55,11 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   A short timed event gives its title room at the current text size. Events whose visible
   blocks would collide use separate columns. The grid anchors each block at its start, and event
   details show the actual start and end. Month shows event colours, spanning events and overflow.
+- Event text in the calendar grids is never ellipsized. A timed block wraps its title onto as many
+  lines as fit in the block, then shows the time below it when room remains, and cuts off text at
+  the block's bottom and right edges. A short block shows as much of its first line as fits. The
+  one-line strips in the all-day row and Month cells keep a single line and cut it off at the right
+  edge.
 - The Calendar view reads the phone provider and visible calendar subscriptions for the dates on
   screen, including recurring instances. It can browse dates outside the separate inbox
   synchronization window. Search uses the

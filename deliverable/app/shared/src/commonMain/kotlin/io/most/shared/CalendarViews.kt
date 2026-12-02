@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
@@ -344,7 +345,7 @@ private fun CalendarStrip(
         Box(Modifier.width(2.dp).height(13.dp).background(accent))
         if (event.isDelivery) DeliveryGlyph(Modifier.padding(start = 2.dp))
         Text(event.label, modifier = Modifier.padding(horizontal = 2.dp),
-            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
             textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None)
     }
 }
@@ -603,10 +604,12 @@ internal fun CalendarTimeGrid(
     }
 }
 
+/** Text wraps to fill the block and is cut off at its edges, never ellipsized (calendar-meetings.md "Calendar view"). */
 @Composable
-private fun TimedEvent(
+internal fun TimedEvent(
     event: CalendarOccurrence, calendar: WorkspaceCalendar?, zone: String,
     width: Dp, showTime: Boolean, modifier: Modifier, onClick: () -> Unit,
+    onTitleLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val accent = calendarItemColor(event.calendarId, calendar)
     val timing = "${calendarTimeLabel(event.start, zone)}–${calendarTimeLabel(event.effectiveEnd, zone)}"
@@ -620,11 +623,10 @@ private fun TimedEvent(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (event.isDelivery) DeliveryGlyph()
                 Text(event.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Clip, onTextLayout = onTitleLayout,
                     textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None)
             }
-            if (showTime) Text(timing, style = MaterialTheme.typography.labelSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (showTime) Text(timing, style = MaterialTheme.typography.labelSmall, overflow = TextOverflow.Clip)
         }
     }
 }
