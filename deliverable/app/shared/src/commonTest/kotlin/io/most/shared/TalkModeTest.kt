@@ -225,4 +225,11 @@ class TalkModeTest {
         assertFalse(TalkLaunch.take(42))
         assertFalse(TalkLaunch.take(null))
     }
+
+    @Test
+    fun talkSettingsAreFoundAndOpen() {
+        assertTrue(searchSettings("push to talk").any { it.key == "talk" })
+        assertEquals(SettingsTarget.Open(Screen.TalkSettings), settingsRoute("talk"))
+        assertEquals("Talk mode", settingsRoute("talk")?.title())
+    }
 }
