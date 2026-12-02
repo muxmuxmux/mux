@@ -602,12 +602,14 @@ not apply to it; these rules do:
   send it by hand.
 - **Deletes.** A background turn never deletes. Delete tools are not offered to it, whatever the
   Delete setting.
-- **Rate limits.** At most 3 sends to one chat in an hour, 10 to one chat in a day, and 30 across
-  all chats in a day. A send over a limit is refused as rate-limited and is not retried. The same
-  limits apply to sends that run without a tap in an interactive turn or from an MCP client,
-  counted separately, and a send over them shows the approval card instead.
+- **Rate limits.** At most one send to a chat in 10 minutes and 20 across all chats in a rolling
+  day. Sends on WhatsApp and Messenger are also spaced at least a minute apart, the widest
+  broadcast throttle (see [outbound.md](outbound.md#ban-safety)). A send over a limit is refused as
+  rate-limited, with the time the next one may run, and is never retried. Interactive turns and
+  MCP clients never get these sends.
 - **Audit.** Every background send keeps its provenance and its audit entry, marked as sent without
-  a tap.
+  a tap. Its result names the network, chat and message, and whether the message can still be
+  deleted for everyone, so the run's report can offer Undo.
 
 ### Event path
 

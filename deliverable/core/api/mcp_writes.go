@@ -161,10 +161,14 @@ func (c *Core) executeSendMessage(ctx context.Context, call *tb.Call, _ *tb.Revi
 	if item != nil && item.SendStatus != "" {
 		status = item.SendStatus
 	}
-	data := map[string]any{"status": status, "chat_id": idStr(conv.ID),
+	data := map[string]any{"status": status, "chat_id": idStr(conv.ID), "network": conv.Network,
 		"note": "Queued is not delivered. Check mux_get_operation or the chat for the provider's result."}
 	if item != nil {
 		data["message_id"] = idStr(item.ID)
+	}
+	// Whether the sender can take it back with mux.message_action delete, for an Undo.
+	if feat, err := c.mcpFeatures(conv.ID); err == nil && feat != nil {
+		data["can_delete"] = feat.Delete
 	}
 	return r, r.SetData(data)
 }
@@ -412,9 +416,13 @@ func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
 			if err != nil {
 				return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the email was not sent")
 			}
-			data := map[string]any{"status": "queued", "note": "Queued is not delivered."}
+			data := map[string]any{"status": "queued", "note": "Queued is not delivered.", "can_delete": false}
+			if a, err := c.reads.GetAccount(ctx, e.AccountID); err == nil && a != nil {
+				data["network"] = a.Network
+			}
 			if it != nil {
 				data["message_id"] = idStr(it.ID)
+				data["chat_id"] = idStr(it.ConversationID)
 				if it.SendStatus != "" {
 					data["status"] = it.SendStatus
 				}

@@ -466,7 +466,7 @@ Beeper keeps running in parallel until the user decides to switch.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Meta account flags or bans | Losing an account | Human-like use, 2FA on, sessions added slowly. The only unattended sends are the user's own reply rules and scheduled follow-ups, which the user chose to allow on WhatsApp and Messenger, capped at 3 per chat an hour, 10 per chat a day and 30 a day |
+| Meta account flags or bans | Losing an account | Human-like use, 2FA on, sessions added slowly. The only unattended sends are the user's own reply rules and scheduled follow-ups, which the user chose to allow on WhatsApp and Messenger, capped at one per chat in 10 minutes and 20 a day, spaced a minute apart on Meta networks |
 | Android kills the service | Missed messages | Foreground service plus exemption, measured in Phase 0; FCM-hook relay as plan B |
 | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
 | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |
