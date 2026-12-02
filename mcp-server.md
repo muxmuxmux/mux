@@ -173,7 +173,11 @@ existing same-account, same-conversation [Incognito](outbound.md#incognito-mode)
 
 ## Client activity chats
 
-Mux creates one local chat per named client on its first authenticated initialization. Reconnects
+Mux creates one local chat per named client on its first authenticated initialization. The chat
+is a row in the Inbox's main list, sorted by its latest activity after the pinned rows, with an
+unread count of proposals waiting for review. The row's preview names only the last tool or state.
+Filtered views (networks, accounts, labels, Archive, Muted, Mentions and the rail's groups) do not
+show it, and it has no pin, label, archive or multi-select actions. Reconnects
 append to the same chat, and rotation keeps it. The chat shows the connection state and
 timestamped requests and responses. Each entry expands to show the tool name, validated arguments
 and the delivered result, plus approval, decline, expiry and execution status. Entries are

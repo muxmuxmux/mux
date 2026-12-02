@@ -251,6 +251,9 @@ val mcpActionScopes = listOf(
     "calendar.create" to "Propose events", "blasts.write" to "Propose Blast changes", "blasts.send" to "Propose Blast sends",
 )
 
+/** The Inbox row kind of an MCP client's chat; its thread ID is "mcp:<client ID>". */
+const val McpClientThreadKind = "mcp_client"
+
 /** Expiry choices in days; -1 never expires. */
 val mcpExpiryChoices = listOf(7 to "7 days", 30 to "30 days", 90 to "90 days", -1 to "Never")
 
