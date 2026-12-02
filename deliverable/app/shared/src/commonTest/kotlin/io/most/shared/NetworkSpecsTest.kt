@@ -16,6 +16,13 @@ class NetworkSpecsTest {
     private fun yes(f: (NetworkSpec) -> Feature): Set<String> = NetworkSpecs.filter { f(it).supported }.map { it.id }.toSet()
 
     @Test
+    fun muxAiUsesTheMuxMarkAndBrandColour() {
+        assertEquals(MuxNetworkMark, networkGlyph(MuxAINetwork))
+        assertEquals(MuxTeal, networkSpec(MuxAINetwork)?.colour)
+        assertEquals(MuxTeal, networkColours(MuxAINetwork)?.background)
+    }
+
+    @Test
     fun idsAreUniqueAndReasonsAreGiven() {
         assertEquals(NetworkSpecs.size, NetworkSpecsById.size, "a network is listed twice")
         for (s in NetworkSpecs) {
