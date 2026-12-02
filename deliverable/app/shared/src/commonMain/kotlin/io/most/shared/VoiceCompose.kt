@@ -220,6 +220,7 @@ class VoiceSession(
     private var pass: Job? = null
     private var transcribedUpTo = -1L
     private var file: PickedFile? = null
+    private var passFailed = false
 
     val canSendVoice: Boolean
         get() = sendability is VoiceSendability.Yes && phase in setOf(VoicePhase.Recording, VoicePhase.Paused, VoicePhase.Stopped) && elapsedMs >= MIN_VOICE_MS
@@ -259,6 +260,7 @@ class VoiceSession(
         val range = window.range(recorded)
         if (range.isEmpty()) return@launch
         transcribing = true
+        passFailed = false
         try {
             // Whisper drops input under a second, so a short last tail is padded with silence.
             val n = (range.last + 1 - range.first).toInt()
@@ -271,6 +273,7 @@ class VoiceSession(
             transcript = window.text
         } catch (e: Exception) {
             e.rethrowCancellation()
+            passFailed = true
             error = e.message ?: "Transcription failed"
         } finally {
             transcribing = false
@@ -287,7 +290,7 @@ class VoiceSession(
             val job = runPass(recorded)
             pass = job
             job.join()
-            if (error != null) break
+            if (passFailed) break
         }
     }
 
