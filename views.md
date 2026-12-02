@@ -1870,6 +1870,11 @@ circumference. In a crowded circle, finer details can give way to a colour for e
        tile shows "Loading…" until then, or "No icon" when the site has none. A risk note sits under
        the grid: "Any website can use another company's logo as its icon. Website icons are shown
        only for authenticated mail, and never for a domain that imitates one you already write to."
+       When the grid offers a brand logo, a note above it reads: "Brand logo: published by the
+       sender's domain and shown only when the email passes the domain's authentication checks. It
+       is the automatic picture; you can pick another one here." Automatic keeps the brand logo
+       ahead of the website icon; the website icon, Initials and the person's other pictures stay
+       available to pin.
   2. **Your photo**, while the current choice is a photo of the user's own.
   3. **Automatic**, which restores the default: the best available network picture, then a sender
      logo (see [sender-logos.md](sender-logos.md#picture-priority)), then the Google Photos

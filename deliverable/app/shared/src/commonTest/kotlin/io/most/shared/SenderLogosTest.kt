@@ -68,3 +68,24 @@ class SenderLogosTest {
         assertEquals(LogoSettings(bimi = true, favicon = false), o.settings)
     }
 }
+
+class SenderLogoAlternativesTest {
+    @Test
+    fun brandLogoIsOfferedWithTheWebsiteIconAndInitialsAsAlternatives() {
+        val options = PersonLogoOptions(
+            settings = LogoSettings(bimi = true, favicon = true),
+            bimi = LogoOption("shop.example", "mxc://x/bimi", verified = true, status = "ok"),
+            favicon = LogoOption("shop.example", "mxc://x/icon", status = "ok"),
+            faviconStatus = "eligible",
+        )
+        val tiles = personLogoTiles(options)
+        kotlin.test.assertEquals(listOf("Brand logo", "Website icon from shop.example", "Initials"), tiles.map { it.label })
+        kotlin.test.assertTrue(tiles.all { it.selectable })
+        kotlin.test.assertTrue(showsBrandLogoNote(options))
+        kotlin.test.assertTrue(BRAND_LOGO_NOTE.startsWith("Brand logo: published by the sender's domain"))
+        kotlin.test.assertTrue(!showsBrandLogoNote(options.copy(bimi = null)))
+        // Automatic stays among the choices, with the logos before it and Initials after it.
+        val keys = choosePhotoOptions(emptyList(), tiles, ownPhoto = false, googlePhotos = emptyList()).map { it.key }
+        kotlin.test.assertEquals(listOf(logoKey("bimi"), logoKey("favicon"), "auto", logoKey("initials")), keys)
+    }
+}
