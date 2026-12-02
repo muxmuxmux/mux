@@ -272,6 +272,18 @@ Everything the hub shows is stored on the device, so opening the app never waits
   and in one file in its private storage for a cold start. It keeps only the first screen (40
   rows) of the unfiltered hub (the remembered channel and profile apply, the filter chips do not),
   and replaces it as the hub refreshes, writing the file at most every few seconds.
+- The [pin strip](#pinning) also draws at once. The app keeps the strip it last showed per mux
+  profile, in memory and in one file in its private storage: the story and status tiles with each
+  person's name, cached avatar reference, network badges, ring state and the preview or status
+  text the strip shows. It keeps no story media and no online tier. When the core answers, the
+  live stories, statuses and online people replace the snapshot, and the file is rewritten.
+  - A launch shows only the snapshot of the remembered profile, never another profile's.
+  - Before drawing it drops every story past its stored expiry, or older than 24 hours when it
+    has none. A status past its expiry shows its stored after-expiry text, if any. Steam game
+    activity from a snapshot older than 15 minutes is dropped.
+  - Online people are never cached: the online tier appears only from live presence.
+  - Hiding a person from Graph removes them from every profile's snapshot at once. A live answer
+    reflects every other change to who may appear.
 - The first request after opening asks for that first screen only; the full list follows at once.
   The app decodes the hub's rows off the main thread.
 - The core answers the hub from the store as soon as the store is open, without waiting for any
