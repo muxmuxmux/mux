@@ -176,7 +176,8 @@ fun HubScreen(
     // The hub stays alive under other screens; this also survives Android stopping the app
     // (views.md "Opening screens").
     val listState = rememberLazyListState()
-    val railScopeRevision = chrome.railScopeRevision
+    // A rail selection or a profile switch is a new scope: the list and search start at the top.
+    val railScopeRevision = chrome.railScopeRevision + (profiles?.switches ?: 0)
     var resetRailScopeRevision by remember { mutableIntStateOf(railScopeRevision) }
     var loadedRailScopeRevision by remember { mutableIntStateOf(railScopeRevision) }
     LaunchedEffect(railScopeRevision) {
@@ -805,7 +806,8 @@ fun HubScreen(
                                     threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
                                     chatActions.RowItems(thread, dismiss)
                                     profileActions.MenuItem(thread.id, dismiss)
-                                })
+                                },
+                                scrollRevision = profiles?.switches ?: 0)
                         }
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
                         val rowContent: @Composable (Thread) -> Unit = { thread -> Column {
