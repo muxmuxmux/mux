@@ -239,7 +239,11 @@ The hub list is the first screen.
   unless the person pinned initials. The current
   profile limits which identity pictures are used. The account owner, blind recipients and deleted
   messages contribute no faces. The Hub, pins, thread search and email channel header show the
-  same participant picture. When the thread has no visible participants, it uses a generic mail avatar.
+  same participant picture. A thread whose messages have no participant identities builds its faces
+  from the From, To and Cc addresses of its visible messages, newest first, without the user's own
+  addresses. Each face uses its domain's eligible website icon, else initials. GitHub's own
+  notification addresses show the GitHub mark. Only a thread with no other address uses the generic
+  mail avatar.
 - GitHub issues, pull requests and discussions keep their thread title and use the same
   participant collage in the Hub, pins, thread search and chat header. Up to four other people
   come from locally stored, visible contributions on that exact thread and account. The opening
