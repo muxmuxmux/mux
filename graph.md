@@ -420,11 +420,11 @@ sections are hidden.
   while Graph is on. The profile shows a
   ring and one thumbnail per story, oldest first, with its source glyph and time. New stories get
   a bright ring and viewed stories stay available on the profile until they expire.
-- Pulling the Inbox down to open search also requests a refresh of the polled story trays,
+- Opening the app or returning it to the foreground requests a refresh of the polled story trays,
   currently Instagram and Messenger/Facebook. Each tray reads at most once per five minutes
-  from a pull, and the pull never bypasses a rate-limit deferral or a challenge stop. The pull
-  returns at once; new stories appear when a tray answers. Telegram stories keep their own
-  45-minute spacing and are not read by a pull.
+  from these requests and never bypasses a rate-limit deferral or a challenge stop. New stories
+  appear when a tray answers. Telegram stories keep their own 45-minute spacing and are not
+  read on open.
 - Discord friend status appears on the contact and chat profile. The unfiltered hub can show a
   recent Discord or LINE status preview when Graph is on. The strip preview carries only the
   custom text and emoji or the playing, listening or streaming activity. It never shows online,
@@ -452,7 +452,10 @@ sections are hidden.
 - The viewer plays cached photos and videos or shows text and captions. It distinguishes loading
   from unavailable media and keeps the original caption visible when playback fails. Returning
   to the foreground restores the current video's playback surface. A video counts as shown after
-  the active viewer renders a frame. For active WhatsApp videos on Android, failure diagnostics
+  the active viewer renders a frame or its playback position advances. While a video is starting,
+  the viewer shows that it is loading. When no frame arrives within ten seconds and the player
+  reports no error, it restarts the player once. It shows the video as unavailable only after a
+  player error or a second silent start. For active story videos on Android, failure diagnostics
   record only media classes, a file size bucket, cache and playback stages, and native player
   error codes when available. Showing a story updates its local viewed state and sends the
   supported read receipt in normal viewing.

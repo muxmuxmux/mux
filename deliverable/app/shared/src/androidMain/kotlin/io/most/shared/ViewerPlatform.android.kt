@@ -118,18 +118,31 @@ internal actual fun VideoPlayer(
                     }
                     lease[0] = ownership
                     setMediaController(controller)
+                    // Some devices never report the first rendered frame for a playing video, so an
+                    // advancing position also counts as shown (graph.md "Stories and statuses").
+                    var shown = false
+                    fun markShown() {
+                        if (shown || ownership?.active == false) return
+                        shown = true
+                        playback?.invoke(true)
+                        if (playWhenReady) presented?.invoke()
+                    }
+                    val progress = object : Runnable {
+                        override fun run() {
+                            if (shown || ownership?.active == false || !isAttachedToWindow) return
+                            if (isPlaying && currentPosition > 0) markShown() else postDelayed(this, 250)
+                        }
+                    }
                     setOnPreparedListener {
                         if (ownership?.active != false) {
                             if (!waitForFirstFrame) playback?.invoke(true)
                             if (playWhenReady) start()
+                            if (waitForFirstFrame) postDelayed(progress, 250)
                         }
                     }
                     if (waitForFirstFrame) setOnInfoListener { _, info, _ ->
                         val rendered = info == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START
-                        if (rendered && ownership?.active != false) {
-                            playback?.invoke(true)
-                            if (playWhenReady) presented?.invoke()
-                        }
+                        if (rendered) markShown()
                         rendered
                     }
                     setOnErrorListener { _, what, extra ->

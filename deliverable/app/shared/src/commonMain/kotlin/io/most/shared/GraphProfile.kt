@@ -614,6 +614,7 @@ private fun StoryVideoBody(
     var ready by remember(path) { mutableStateOf<Boolean?>(null) }
     var playerError by remember(path) { mutableStateOf<Pair<Int, Int>?>(null) }
     var diagnosed by remember(path) { mutableStateOf(false) }
+    var attempt by remember(path) { mutableStateOf(0) }
     if (active && ready == false && diagnosticMime != null && !diagnosed) {
         LaunchedEffect(path) {
             val error = playerError
@@ -624,16 +625,23 @@ private fun StoryVideoBody(
             diagnosed = true
         }
     }
-    LaunchedEffect(path, active) {
+    LaunchedEffect(path, active, attempt) {
         if (active && ready == null) {
             delay(10_000)
-            if (ready == null) ready = false
+            if (ready == null) when (storyVideoStall(attempt, playerError != null)) {
+                StoryVideoStall.Retry -> attempt++
+                StoryVideoStall.Unavailable -> ready = false
+            }
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (ready != false) VideoPlayer(path, Modifier.fillMaxSize(), onPlayback = { ready = it },
-            photoPlayback = videoPlayback, waitForFirstFrame = true, onPresented = onPresented, playing = active,
-            onPlayerError = { what, extra -> playerError = what to extra })
+        // A new attempt builds a fresh player for the same file.
+        if (ready != false) key(attempt) {
+            VideoPlayer(path, Modifier.fillMaxSize(), onPlayback = { ok ->
+                if (ok || storyVideoStall(attempt, playerError != null) == StoryVideoStall.Unavailable) ready = ok
+            }, photoPlayback = videoPlayback, waitForFirstFrame = true, onPresented = onPresented, playing = active,
+                onPlayerError = { what, extra -> playerError = what to extra })
+        }
         if (ready == null) Text("Loading video…", color = Color.White)
         if (ready == false) Text("Story video unavailable", color = Color.White)
     }
