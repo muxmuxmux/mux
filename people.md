@@ -210,6 +210,8 @@ calls, messages, contacts, account readiness or linked identities change.
   - in a network's own chat list (directory `chat` provenance);
   - a directory friend, connection or contact: a Facebook friend, a LinkedIn connection, a
     Telegram contact, an address-book entry;
+  - a LinkedIn chat participant whom LinkedIn reports as a first-degree connection of the user;
+    this counts as a connection like an imported one, and never as a key;
   - a face the user named in Google Photos (relation `photo`, see
     [google-photos.md](google-photos.md#people));
   - a GitHub participant who opened, commented on, or reviewed an issue or pull request where

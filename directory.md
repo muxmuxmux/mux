@@ -59,8 +59,9 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
 - Avatars of directory identities are fetched only when the identity is first shown, never during a
   pass.
 - Google Chat profile refresh uses the photo supplied by the connector inside the same bounded
-  refresh. LinkedIn has no connector profile lookup; its existing messaging updates supply live
-  photos. On every network, opening a current live-search result saves the avatar the same
+  refresh. LinkedIn has no connector profile refresh; its existing messaging updates supply live
+  photos. Opening a LinkedIn result reads only that member's public profile slug, once, under the
+  lookup budget (see [data-exports.md](data-exports.md#file-imports)). On every network, opening a current live-search result saves the avatar the same
   account's search already returned for it, so the person's chat, hub row and automatic picture
   show it even when they are not a contact yet. Saving the avatar shares the contact refresh
   cooldown. Viewing an archive-only
