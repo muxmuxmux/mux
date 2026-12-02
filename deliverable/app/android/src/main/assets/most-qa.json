@@ -1636,6 +1636,11 @@
       "id": "floating-mux-button",
       "description": "A floating mux button beside + opens mux chat or Talk mode",
       "destination": "settings"
+    },
+    {
+      "id": "mux-markdown-status",
+      "description": "mux replies render Markdown and show what mux is doing while it works",
+      "destination": "inbox"
     }
   ]
 }
