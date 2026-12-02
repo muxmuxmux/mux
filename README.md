@@ -38,6 +38,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
   merge and split.
 - [dedup.md](dedup.md): activities, the cross-source deduplication of events, meetings and invites.
 - [views.md](views.md): threads, the hub list, the person view and the channel view.
+- [talk-mode.md](talk-mode.md): hands-free Talk mode: hold to talk, replies read aloud.
 - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
   including Google Messages.
 - [steam.md](steam.md): Android Steam Friends direct messages and Steam Guard QR sign-in.

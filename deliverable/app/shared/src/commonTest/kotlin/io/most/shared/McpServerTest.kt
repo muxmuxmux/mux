@@ -22,7 +22,7 @@ class McpServerTest {
     @Test
     fun entriesAndProposalsDecodeFromCore() {
         val raw = MostJson.parseToJsonElement("""{"id":7,"client_id":"abc","time":"2026-12-01T10:00:00Z","kind":"proposal",
-            "proposal":{"operation_id":"op_1","tool":"mux_review_send_message","state":"pending","summary":"Send to Alice",
+            "proposal":{"operation_id":"op_1","tool":"mux_send_message","state":"pending","summary":"Send to Alice",
             "detail":{"to":"Alice"},"expires":"2026-12-01T10:10:00Z"},"status":"pending"}""")
         val e = MostJson.decodeFromJsonElement<McpEntry>(raw)
         assertEquals("op_1", e.proposal?.operationId)

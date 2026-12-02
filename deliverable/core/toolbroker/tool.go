@@ -22,7 +22,7 @@ type ApprovalMode int
 const (
 	// ApprovalNone runs immediately (reads).
 	ApprovalNone ApprovalMode = iota
-	// ApprovalAlways creates a proposal; only a host-minted approval ref executes it. Review tools
+	// ApprovalAlways creates a proposal; only a host-minted approval ref executes it. Action tools
 	// and per-use device tools use this.
 	ApprovalAlways
 	// ApprovalAgent runs immediately for an MCP client (inside its grant) but needs approval for
@@ -71,6 +71,9 @@ type Tool struct {
 	// Interactive tools need a foreground interactive session (device handlers); background
 	// sources never see them.
 	Interactive bool
+	// AlwaysCard shows the approval card even in a group the user set to Allow; Allow and
+	// "Always allow" never skip it (mux-ai.md "Tools and approvals": feedback reports).
+	AlwaysCard bool
 
 	// Group is the action group the user's approval settings decide for this tool. GroupOf, when
 	// set, names the group of a specific call (a message action that deletes is GroupDelete).

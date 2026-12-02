@@ -411,10 +411,7 @@ func (c *Core) ingestSteamMessage(account string, msg steamMessage) (*store.Item
 	if !inserted {
 		return c.Store.ItemByNativeID(ctx, native)
 	}
-	if live {
-		// The friend's message ends their typing notice.
-		(*sink)(c).Typing(ctx, localmx.Typing{ConversationID: conv, IdentityID: identity})
-	}
+	// ItemAdded ends the friend's typing notice for a live message.
 	(*sink)(c).ItemAdded(ctx, item, live)
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "hub.changed"})

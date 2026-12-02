@@ -76,6 +76,9 @@ func signalUsernameLink(username string, entropy, serverID []byte) string {
 	return "https://signal.me/#eu/" + base64.RawURLEncoding.EncodeToString(append(append([]byte{}, entropy...), serverID...))
 }
 
+// signalDisplaynameTemplate names a Signal contact.
+const signalDisplaynameTemplate = `{{or .Nickname .ContactName .ProfileName .PhoneNumber .Username "Unknown user"}}`
+
 func newSignal(s *Settings) (bridgev2.NetworkConnector, error) {
 	connector := &signal.SignalConnector{}
 	cfg, err := loadDefaults[signal.SignalConfig](connector)
@@ -85,8 +88,9 @@ func newSignal(s *Settings) (bridgev2.NetworkConnector, error) {
 	// Signal > Settings > Linked devices shows this name. Existing links keep the name they were
 	// created with.
 	cfg.DeviceName = deviceName(s)
-	// The phone's own contact names first, as for WhatsApp, then the Signal profile.
-	cfg.DisplaynameTemplate = `{{or .ContactName .ProfileName .PhoneNumber .Username "Unknown user"}}`
+	// The nickname the user set in Signal, then the phone's own contact names, as for WhatsApp,
+	// then the Signal profile (chat-networks.md "Signal").
+	cfg.DisplaynameTemplate = signalDisplaynameTemplate
 	cfg.UseContactAvatars = true
 	cfg.NumberInTopic = false
 	cfg.NoteToSelfAvatar = ""

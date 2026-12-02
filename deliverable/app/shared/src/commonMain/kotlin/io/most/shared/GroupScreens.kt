@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -244,6 +245,9 @@ fun GroupScreen(
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
                 }) return@Column
+            // A call row in a merged group opens its chat in the network's app (views.md "Bubbles").
+            val rowLinks = rememberOpenInApp(api, g?.conversations.orEmpty())
+            val callRowContext = remember(rowLinks) { CallRowContext(openInApp = rowLinks) }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer").
@@ -310,7 +314,7 @@ fun GroupScreen(
                         } else if (item.kind == "event") {
                             CalendarEventCard(item)
                         } else if (item.kind == "call") {
-                            CallRow(item, e.network)
+                            CompositionLocalProvider(LocalCallRowContext provides callRowContext) { CallRow(item, e.network) }
                         } else RevealRow(reveal, item.ts) {
                             GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource, onSender)
                         }
@@ -334,7 +338,8 @@ fun GroupScreen(
                     leading = {
                         ComposerMediaButtons(api, target.channel.id, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
-                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
+                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
+                            talkGroup = true)
                     },
                     onSchedule = { text, due, original -> pendingSends.schedule(target.channel.id, text, due, original) },
                     pending = pendingSends,

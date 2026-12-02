@@ -31,6 +31,9 @@ kotlin {
             implementation(compose.components.resources)
             api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+            // Lottie stickers and animated custom emoji (chat-networks.md "Animated emoji and
+            // stickers"). 2.0.2 is the last release built for Compose 1.9 and Kotlin 2.1.
+            implementation("io.github.alexzhirkevich:compottie:2.0.2")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

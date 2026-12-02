@@ -90,7 +90,13 @@ official app shows up twice on the computer, and that pairing both is fine.
 - Text, file shares and pings are recorded before dispatch. If the device is offline, the row
   shows **Failed** with the reason and **Retry**. Retry uses the same paired device and pinned
   certificate. An unconfirmed delivery remains visible without an automatic resend.
-- Device conversations have no read receipts, typing, reactions, edits or replies.
+- Text and pings show **Sent** once the packet is written to the device's link. KDE Connect
+  acknowledges no packet, so they never show **Delivered**.
+- A file shows **Delivered** when the device has fetched the whole payload and closed the payload
+  connection. Until then it shows **Sending**. A file whose bytes were all written but whose
+  connection did not close cleanly within 30 seconds shows **Sent**.
+- Device conversations have no read receipts, typing, reactions, edits or replies. The share plugin
+  sends nothing back when the computer shows or saves a share, so nothing proves it was seen.
 - Messages notify through a "KDE Connect messages" channel, like other networks.
 
 ## Identity

@@ -287,33 +287,6 @@ fun MuxAIProviderModelPicker(
         })
 }
 
-/** The composer's model button for the selected account, or null when there is none to pick for. */
-data class MuxAIModelButtonState(val provider: MuxAIProvider, val enabled: Boolean)
-
-/** The model button's state: shown for the selected account, enabled while it is signed in. */
-fun muxAIModelButtonState(providers: MuxAIProviders?): MuxAIModelButtonState? {
-    val p = providers?.current ?: return null
-    return MuxAIModelButtonState(p, enabled = p.ready)
-}
-
-/** The model button's spoken label: "Choose model, now gpt-test", or "Choose model". */
+/** The icon-style model picker's spoken label: "Choose model, now gpt-test", or "Choose model". */
 fun muxAIModelButtonLabel(model: String): String =
     if (model.isBlank()) "Choose model" else "Choose model, now $model"
-
-/**
- * The composer's model icon button (mux-ai.md "Choosing a model"): the selected account's model
- * dropdown. Picking saves that account's model for the next turn.
- */
-@Composable
-fun MuxAIModelButton(api: Api, chat: MuxAIChatState) {
-    val scope = rememberCoroutineScope()
-    val state = muxAIModelButtonState(chat.providers) ?: return
-    val p = state.provider
-    MuxAIProviderModelPicker(api, p, icon = true, eager = p.model.isBlank(), models = chat.models(p.id),
-        onChanged = {
-            scope.launch {
-                try { chat.providers = api.muxAIProviders(); chat.error = null } catch (e: Exception) { e.rethrowCancellation(); chat.error = e.message }
-            }
-        },
-        onError = { chat.error = it })
-}

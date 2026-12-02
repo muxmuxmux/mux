@@ -5,6 +5,7 @@ package networks
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 
 	linkedin "go.mau.fi/mautrix-linkedin/pkg/connector"
@@ -39,7 +40,7 @@ func init() {
 		}},
 		AdjustLoginStep: adjustLinkedInStep,
 		OwnHandle:       linkedInOwnHandle,
-		PublicHandle:    linkedInPublicHandle,
+		PublicHandles:   linkedInPublicHandles,
 		// Message requests (requests.md).
 		AcceptMessageRequest: LinkedInAcceptMessageRequest,
 	})
@@ -64,27 +65,41 @@ func linkedInOwnHandle(ctx context.Context, login *bridgev2.UserLogin) (OwnHandl
 	return OwnHandle{Username: linkedInSlug(p.MiniProfile.PublicIdentifier)}, nil
 }
 
-// linkedInPublicHandle reads one member's public profile slug with the login's own session, in
-// one request to LinkedIn's identity profiles endpoint. The slug is "" when LinkedIn has none.
-func linkedInPublicHandle(ctx context.Context, login *bridgev2.UserLogin, userID string) (string, error) {
+// linkedInPublicHandles reads members' public profile slugs with the login's own session, in one
+// request to LinkedIn's identity profiles endpoint. A member without a slug is absent.
+func linkedInPublicHandles(ctx context.Context, login *bridgev2.UserLogin, userIDs []string) (map[string]string, error) {
 	meta, ok := login.Metadata.(*linkedin.UserLoginMetadata)
 	if !ok || meta == nil || meta.Cookies == nil {
-		return "", errors.New("LinkedIn is not logged in")
+		return nil, errors.New("LinkedIn is not logged in")
 	}
 	c := linkedingo.NewClient(ctx, linkedingo.NewURN(string(login.ID)), meta.Cookies, meta.XLIPageInstance, meta.XLITrack, "", linkedingo.Handlers{})
 	if len(meta.BrowserHeaders) > 0 {
 		c.SetBrowserHeaders(meta.BrowserHeaders)
 	}
-	ids, err := c.GetPublicIdentifiers(ctx, []linkedingo.URN{linkedingo.NewURN(userID)})
-	if err != nil {
-		return "", err
+	urns := make([]linkedingo.URN, len(userIDs))
+	for i, id := range userIDs {
+		urns[i] = linkedingo.NewURN(id)
 	}
-	return linkedInSlug(ids[userID]), nil
+	ids, err := c.GetPublicIdentifiers(ctx, urns)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, id := range userIDs {
+		if slug := linkedInSlug(ids[id]); slug != "" {
+			out[id] = slug
+		}
+	}
+	return out, nil
 }
 
 // linkedInSlug keeps a public profile slug: letters, digits, "-" and "_", never a member URN.
 func linkedInSlug(s string) string {
 	s = strings.TrimSpace(s)
+	// A slug with non-ASCII letters can arrive percent-encoded, as in its profile URL.
+	if decoded, err := url.PathUnescape(s); err == nil {
+		s = decoded
+	}
 	if s == "" || strings.HasPrefix(s, "ACoA") || strings.HasPrefix(s, "urn:") {
 		return ""
 	}

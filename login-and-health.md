@@ -308,6 +308,10 @@ Each account has a settings screen with:
   notifications. Empty restores the network's name.
 - **Notifications:** **On** or **Muted** (no notifications from this account; messages still
   arrive), and a shortcut to the account's Android notification channel where it has one.
+- **Incoming calls** (accounts on a network that can ring, see the `incoming_calls` capability in
+  [networks.md](networks.md#capabilities)): a switch, on by default, that rings full screen when
+  someone calls this account (see [chat-networks.md](chat-networks.md#incoming-calls-p1)). It is
+  apart from **Notifications**: a muted account's calls still ring while it is on.
 - **Contacts sync**:
   - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
     use and **Remove synced contacts** (see [directory.md](directory.md#sync-modes) and
@@ -448,15 +452,20 @@ where a stuck login or a dropped connection can be diagnosed:
 
 ## Feedback
 
-Feedback is a report the user emails to `mux.feedback@smotana.com` themselves. mux never sends
-it, and never sends email on its own.
+Feedback is a report the user emails to `mux.feedback@smotana.com`. From the feedback sheet the
+user sends it from their own email app. From the mux assistant it is sent through the user's own
+email account only after the user approves its card (see
+[From the mux assistant](#from-the-mux-assistant)). mux never sends a report on its own.
 
 - **Opening it:** on Android, shaking the phone opens the feedback sheet from any screen. It
   also opens from **Diagnostics → Send feedback**. On the Mac it opens from **Help → Send
   Feedback…** in the menu bar and from Diagnostics.
-- **Shake:** two firm shakes within about a second. Shaking does nothing while the keyboard is
-  open, while a video plays, while the feedback sheet is already open, or within a few seconds
-  of the last shake. **Settings → Developer → Shake to send feedback**, on by default, turns
+- **Shake:** two firm shakes within about a second. mux listens for a shake only while its own
+  screen is in front and the phone's screen is on and unlocked: never in the background, never
+  while the screen is off or the lock screen shows, and never from the background service, so the
+  sheet never opens over the lock screen or later on its own. Shaking also does nothing while the
+  keyboard is open, while a video plays, while the feedback sheet is already open, or within a
+  few seconds of the last shake. **Settings → Developer → Shake to send feedback**, on by default, turns
   it off.
 - **The sheet** has a text box for what happened, and these choices:
   - **Screenshot**, the screen as it was just before the sheet opened, on by default when one
@@ -482,6 +491,40 @@ it, and never sends email on its own.
   is shown so the user can attach it themselves.
 - **Redaction:** passwords, tokens, cookies, session keys, API keys, authorization headers and
   similar secrets are always masked in every attached text file, whatever the toggle.
+
+### From the mux assistant
+
+The user can ask the mux assistant to send feedback, for example "send feedback that search is
+slow" or "report a bug: the inbox froze". The assistant uses `mux.send_feedback` (see
+[mux-ai.md](mux-ai.md#tools-and-approvals)), which only the mux assistant has: MCP clients and
+background turns never see it.
+
+- **Same report:** Core builds the same redacted report as the sheet, with the same choices and
+  defaults: recent logs, the diagnostics snapshot, device and OS, and network and account health
+  are on, and personal data is off. The app version is always included. The report holds
+  `report.txt` (the user's text, the version and what is included), `app.json`, and, when chosen,
+  `device.json`, `health.json`, `diagnostics.json` and `logs/core.log`. Core has no app log and no
+  screenshot, so `report.txt` says the app log is not included and the screenshot is listed as
+  unavailable. Device and OS hold what Core knows: the OS and architecture, and the power and
+  network state the app last reported.
+- **From the user's own account:** the report goes from one of the user's email accounts that can
+  send in the current profile, chosen by the user. If the user has not named one, or names one
+  that cannot send, nothing is sent and the assistant lists the accounts that can send so the user
+  picks one.
+- **Delivery:** the files are zipped under a `mux-feedback/` folder and attached to an email to
+  `mux.feedback@smotana.com` with the subject "mux feedback" unless the user gave another. It
+  goes through the normal email send path and outbox, like any email the user sends.
+- **Always a card:** the card names the recipient, the from account, the user's text, each
+  included part, the number of log lines and the time span they cover, and the attachment size,
+  for example "Send feedback to mux.feedback@smotana.com from alice@example.com · logs,
+  diagnostics, device, account health · 84 KB". Logs can hold private details, so this card
+  appears even when **Send messages and replies** is set to Allow, and **Always allow** does not
+  skip it. The report sent is exactly the one the card describes.
+- **Only when asked:** the user's own message must ask to send feedback, report a bug or a
+  problem, or send logs (see [mux-ai.md](mux-ai.md#prompt-injection-safety)). A message that only
+  mentions feedback, such as asking for feedback on a draft, does not.
+- **Outcome:** the assistant reports what happened: sent or queued, with the message ID (queued is
+  not delivered), declined, or not approved.
 
 ## Background checks (Android)
 

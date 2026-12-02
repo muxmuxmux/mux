@@ -53,6 +53,7 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 | `live_location_send` | **Share live location** is offered: a start, updates and a stop (see [location-sharing.md](location-sharing.md#sending)). Where it is not, chats that take locations offer **Send current location**. |
 | `start_by_email` | A scanned email address offers **Message on <network>** on Connect, and `connect.message` starts the 1:1 through the connector's `ResolveIdentifier` with the address (see [views.md](views.md#connect)). Only Google Chat's connector starts a DM from an email; no other pinned connector declares an email lookup. |
 | `presence_receive` | How others' online presence reaches mux: `passive` (the session receives it without any broadcast of ours), `requires_own_broadcast` (the network sends it only while we announce our own availability), or `no`. The reason names the source (see [chat-networks.md](chat-networks.md#contact-presence)). |
+| `incoming_calls` | A 1:1 call ringing on the network raises an incoming-call alert, or the reason it cannot: the connector surfaces no ringing call (see [chat-networks.md](chat-networks.md#incoming-calls-p1)). The account's **Incoming calls** switch is offered only where it is supported. |
 | `presence_broadcast` | Whether mux ever sends the user's own presence on the network. It is allowed only through `presence.MayBroadcast`, outside Incognito and in the foreground (see [safety.md](safety.md#incognito-and-presence)). |
 | `block` | **Block…** and **Unblock…** on a 1:1 chat reach the network (see [people.md](people.md#on-the-network)). |
 | `report_spam` | **Block and report…** files the network's spam report together with the block. |
@@ -84,6 +85,7 @@ the step is forgotten.
 | Core capabilities: broadcasts, requests, wake, directory, live location, start by email | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
 | Chat customizations: what the network's chats carry and what mux shows | `networks/capabilities.go` `ChatCustomization`; `NetworkSpecs.kt` `chatCustomization`; [chat customizations](chat-networks.md#chat-customizations) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppChatCustomizationFollowsTheCore` |
 | Declare presence: what is received passively, what requires broadcasting our own, and the Incognito behavior. Any send of presence, typing or receipts goes through `presence.MayBroadcast` | `networks/capabilities.go` `PresenceReceive`, `PresenceBroadcast`; `NetworkSpecs.kt` `presence`; [contact presence](chat-networks.md#contact-presence) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppPresenceFollowsTheCore`, `NetworkSpecsTest`, `TestPresenceGate` |
+| Typing: whether others' typing is received and whether the user's is sent; a send goes through `presence.MayBroadcast` | `networks/capabilities.go` `TypingReceive`, `TypingSend` (`typingWithoutRoomFeature` when the connector omits the room feature); [typing indicators](chat-networks.md#typing-indicators) | `TestEveryNetworkDeclaresEveryCapability`, `TestTypingWithoutRoomFeatureIsDeclared` |
 | App row: name, kind, colour, rail group, Connect code and scan, Call option, Incognito note, live card note | `NetworkSpecs.kt` | `TestAppNetworkSpecsListEveryNetwork`, `NetworkSpecsTest` |
 | Mark: the Simple Icons mark, or the app's own glyph | `BrandMarks.kt`, `Glyphs.kt` `networkGlyph` | `NetworkSpecsTest.everyNetworkHasItsNameColourMarkAndRailGroup` |
 | Icon colours: brand colour, backdrop, official mark | `NetworkColours.kt` `networkColours` | same |
@@ -91,6 +93,7 @@ the step is forgotten.
 | Connect code: the profile link built from a phone, username, ID or (Google Chat) email | `Connect.kt` `profileLink`, `views.md` "Connect" | `NetworkSpecsTest.connectCodesFollowTheSpecs` |
 | Connect scan: the network's profile links and invites | `Connect.kt` `parseWebLink`, `parseScan` | `NetworkSpecsTest.scannedLinksFollowTheSpecs` |
 | Message on <network> from a scan | `Connect.kt` `messageTargets` (`emailChatNetworks` for an email), core `connect.message` | `ConnectTest`, `TestAppEmailNetworksFollowTheCore` |
+| Incoming calls: whether a ringing call alerts, and the app Answer opens | `networks/capabilities.go` `IncomingCalls`; `NetworkSpecs.kt` `incomingCalls`; Android `Calls.kt` `nativeApps` | `TestEveryNetworkDeclaresEveryCapability`, `TestAppIncomingCallsFollowTheCore` |
 | Call option | `CallOptions.kt` `callApps` | `NetworkSpecsTest.callOptionsFollowTheSpecs` |
 | Notification channel and small icon | Android `Notifications.kt` (from `NetworkSpecs`), `NotificationIcons.kt` | review |
 | Account settings and network settings sections | `AccountSettings.kt`, `login-and-health.md` "Network settings" | review |
@@ -137,7 +140,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | Gmail, Outlook | Y | N (email chip) | N (mailto) | – | – | Y | Y | Y (correspondents) |
 | IMAP, POP3 | Y | N (email chip) | N (mailto) | N (email only) | N | N (individual email only) | Y | Y (correspondents) |
 | GitHub | Y | Y | Y | Y | – | – | – | Y (people pass) |
-| Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
+| Phone (call history) | Y | N (phone chip) | N (tel) | – | N (its numbers are the Phone options: the dialer, or `mux`'s dial pad when it is the phone app) | – | – | – |
 | Phone SMS | Y | N (phone chip) | N (sms number) | N | N | N | N (device provider) | N |
 | mux | Y | N | N | N | N | N | N | N |
 
@@ -145,6 +148,20 @@ Message actions (replies, reactions, edits, deletes, typing, receipts, attachmen
 come from each connector's room features at run time (see
 [chat-networks.md](chat-networks.md#message-features)), so they need no table; the Open in app links
 come from the core with the conversation (see [requests.md](requests.md#open-in-app)).
+
+### Delivery and read on local device networks
+
+The local device networks have no server to confirm a send, so each states what its own protocol
+proves. `networks.LocalDelivery` (`deliverable/core/networks/delivery.go`) holds the same rows,
+checked by `TestLocalNetworksDeclareDeliveryAndRead`.
+
+| Network | Delivered | Seen |
+|---|---|---|
+| LocalSend | Yes: each `upload` answered with 200 (see [localsend.md](localsend.md#acknowledgement)) | Yes for a lone text message, answered only after a person's tap, and for files to a `mux` receiver; No for files to stock LocalSend, which may Quick Save |
+| KDE Connect | Yes for files: the device fetched the whole payload and closed the connection; No for text and pings, which have no acknowledgement (see [kdeconnect.md](kdeconnect.md#what-the-user-sees)) | No: the share and ping plugins send nothing back |
+| Bonjour | Yes: XEP-0184 receipts, when the peer's client sends them (see [xmpp.md](xmpp.md#bonjour-chat)) | Yes: XEP-0333 displayed markers, when the peer's client sends them |
+| Bitchat | Yes: Bitchat delivery receipts for private messages (see [bitchat.md](bitchat.md)) | Yes: Bitchat read receipts, unless the peer suppresses them |
+| Quick Share | No: `mux` never sends over Quick Share (see [nearby-share.md](nearby-share.md)) | No: nothing is sent |
 
 ## Known gaps
 

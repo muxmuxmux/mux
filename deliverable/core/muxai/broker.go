@@ -87,6 +87,8 @@ type Proposal struct {
 	Detail  json.RawMessage `json:"detail,omitempty"`
 	// Group is the action group, for the card's "Always allow" (mux-ai.md "Approval settings").
 	Group string `json:"group,omitempty"`
+	// AlwaysCard: the card always shows and offers no Always allow.
+	AlwaysCard bool `json:"always_card,omitempty"`
 }
 
 func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescriptor, error) {
@@ -118,7 +120,7 @@ func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescripto
 			td.Class = ClassWrite
 			if td.Action == "" && !td.Device {
 				// Tools whose action scope comes from the call's arguments
-				// (review_chat_action, review_message_action) belong to the chat family.
+				// (chat_action, message_action) belong to the chat family.
 				td.Action = IntentChat
 			}
 			if td.Action == string(toolbroker.ScopeDraftsWrite) {
@@ -150,7 +152,19 @@ func (r *BrokerRegistry) Invoke(ctx context.Context, _ Principal, name string, a
 	if a != nil {
 		ref = a.ID
 	}
-	res := r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), ref)
+	if ref != "" {
+		return convertResult(r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), ref)), nil
+	}
+	// The loop shows its own cards, so it never waits inside the broker. An allowed action that the
+	// safety gate still sends to a card comes back as a proposal, and the loop shows its card.
+	res := r.Broker.Propose(ctx, r.Principal, name, r.withProfile(name, args))
+	if res != nil && res.Proposal != nil {
+		pend := &Proposal{ID: res.Proposal.ID, Summary: res.Proposal.Summary, Group: string(res.Proposal.Group)}
+		if p, ok := r.Broker.Proposal(res.Proposal.ID); ok {
+			pend.Detail = p.Review.Detail
+		}
+		return ToolResult{Pending: pend}, nil
+	}
 	return convertResult(res), nil
 }
 
@@ -177,7 +191,7 @@ func convertResult(res *toolbroker.Result) ToolResult {
 }
 
 func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, args json.RawMessage) (Proposal, error) {
-	res := r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), "")
+	res := r.Broker.Propose(ctx, r.Principal, name, r.withProfile(name, args))
 	if res.Error != nil {
 		return Proposal{}, res.Error
 	}
@@ -188,8 +202,17 @@ func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, 
 	if !ok {
 		return Proposal{}, errors.New("the proposal is gone")
 	}
-	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(p.Group)}, nil
+	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(cardGroup(p)), AlwaysCard: p.AlwaysCard}, nil
 }
 
 func (r *BrokerRegistry) Approve(id string) (string, error) { return r.Broker.Approve(id) }
 func (r *BrokerRegistry) Decline(id string) error           { return r.Broker.Decline(id) }
+
+// cardGroup is the group the card may offer "Always allow" for: none for an AlwaysCard tool
+// (mux-ai.md "Approval settings").
+func cardGroup(p *toolbroker.Proposal) toolbroker.Group {
+	if p.AlwaysCard {
+		return ""
+	}
+	return p.Group
+}

@@ -232,6 +232,9 @@ internal fun MacArchiveDialog(archive: MacArchive, client: HostClient, onClose: 
                             "and ${result.count("items_added")} messages added.")
                         if (members + participants > 0) Text("$members memberships and $participants participant records added.")
                         if (graphAdded > 0) Text("$graphAdded Graph records added.")
+                        receipt?.text("digest")?.takeIf(String::isNotBlank)?.let { digest ->
+                            MacLoginsSection(client, digest, enabled = !busy)
+                        }
                     }
                     review != null -> {
                         Text("Import into ${review.text("profile_name").ifBlank { "Global" }} in this library.")

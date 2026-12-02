@@ -111,7 +111,11 @@ Emails and texts without markup are read by fixed rules, the same on every devic
   "Order number" or "Order no." (5 to 20 letters, digits and dashes, with at least one digit).
 - **Item names:** the quoted product in Amazon-style subjects (`Shipped: "Wool socks…" and 1 more
   item`), or the line after "Item:" or "Ordered:".
-- **Stage words:** "delivered" → Delivered; "out for delivery" → Out for delivery; "in transit",
+- **Stage words:** "delivered" → Delivered, except in a notice about the future: "will be
+  delivered", "to be delivered", "scheduled", "estimated delivery" or "expected delivery" make a bare
+  "delivered to" or "delivered today" not count, while "was delivered" and "has been delivered"
+  still do; "out for delivery", "arriving today", "will be delivered today" and "scheduled for
+  delivery today" → Out for delivery; "in transit",
   "on its way", "on the way" → In transit; "shipped", "has shipped", "dispatched" → Shipped; "order
   confirmation", "thanks for your order", "order received", "Ordered:" → Ordered; "delivery
   exception", "delivery attempt", "unable to deliver", "held at", "returned to sender" → Exception;
@@ -577,6 +581,7 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
 | Kind | Default | Starts | Ends |
 |---|---|---|---|
 | Delivery | on | the delivery is **Out for delivery**, or its expected day is today (the last day of a range) | **Delivered**, an **exception** or a cancellation, or the end of its day |
+| Order without a parcel | on (the Delivery switch) | as for a delivery, from the order's current parcel stage and expected day, when no parcel of its own is tracked (a shop's "out for delivery" email with no tracking number) | as for a delivery |
 | Flight | on | **check-in opens**: departure minus the airline's check-in window (see [Reminders](#reminders-and-notifications)); 4 hours before departure when the airline is not in `mux`'s table and no check-in link is known | **30 minutes after landing** (the actual, else the estimated, else the scheduled arrival), or a cancellation |
 | Ride | off | **60 minutes before a scheduled ride's pick-up** | the pick-up time, the driver on the way (**Arriving**), Completed or a cancellation |
 
@@ -586,6 +591,13 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
   ends quietly, while the chat and its card keep the stage. So a parcel whose delivered message
   never comes (no email or text says so, and no tracking service is set up) never keeps a
   notification overnight.
+- An order's **current parcel stage** is the stage of its newest dated delivery notice (ordered,
+  shipped, in transit, out for delivery, delivered, an exception). An order shipped in several boxes
+  without tracking numbers has one status, where Delivered outranks the rest, so a later box's
+  "out for delivery" day would otherwise show nothing once an earlier box was delivered; its Live
+  Update follows the current parcel stage instead. The order's own status is unchanged.
+- An order counts as a delivery only while no parcel of its own is tracked; once a parcel is, the
+  parcel's Live Update covers it, so the two never show at once.
 - **Trips** get no Live Update of their own: the flight's covers the trip. Stays, rentals, trains,
   buses, events and orders get none.
 - **Rides:** only rides booked ahead (Scheduled), never an on-demand ride. Once the driver is on

@@ -34,6 +34,10 @@ type mcpHost struct {
 	// emailSenders and sendEmail replace the verified senders and the compose path in tests.
 	emailSenders func(profileID string) ([]emailAccountInfo, error)
 	sendEmail    func(ctx context.Context, e *emailDetail) (*store.Item, error)
+	// sendFeedback replaces the feedback report's email send in tests.
+	sendFeedback func(ctx context.Context, accountID, subject string, rep *feedbackReport) (*store.Item, error)
+	// feedback holds built feedback reports between the card and the tap, by exact call.
+	feedback map[string]*feedbackReport
 	// messageAction replaces react, edit and delete in tests.
 	messageAction func(action string, convID int64, nativeID, value string) error
 	features      func(convID int64) (*Features, error)
