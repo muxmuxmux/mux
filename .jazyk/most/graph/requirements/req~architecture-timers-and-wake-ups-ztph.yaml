@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-ztph
+statement: 'Because the timer loop''s clock stops while the device sleeps, the core rereads the wall clock at every device report (`device.state`: waking, screen on, unlock, network, Doze exit), when the app shows, and whenever a schedule changes, and runs whatever came due meanwhile.'
+entities:
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    Its clock stops while the
+      device sleeps, so the core reads the wall clock again at every device report (`device.state`:
+      waking, screen on, unlock, network, Doze exit), when the app shows, and whenever a schedule
+      changes, and runs whatever came due meanwhile.

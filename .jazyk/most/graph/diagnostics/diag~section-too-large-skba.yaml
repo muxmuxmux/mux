@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - localsend.md#/localsend-nearby-file-sharing/protocol
-message: localsend.md#/localsend-nearby-file-sharing/protocol is 6183 chars (cap 6000); split the section
+message: localsend.md#/localsend-nearby-file-sharing/protocol is 6245 chars (cap 6000); split the section

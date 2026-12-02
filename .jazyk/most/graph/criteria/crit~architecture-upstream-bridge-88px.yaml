@@ -9,3 +9,4 @@ provenance:
     from:
     - req:architecture-upstream-bridge-xhsx
     reasoning: Location of adaptations.
+stale: true
