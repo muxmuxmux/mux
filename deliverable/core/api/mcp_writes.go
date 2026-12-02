@@ -15,7 +15,7 @@ import (
 	tb "most/core/toolbroker"
 )
 
-// Reviewed writes (mcp-server.md "Reviewed writes"). A review tool's Prepare resolves the exact
+// Action tools (mcp-server.md "Actions and approvals"). An action tool's Prepare resolves the exact
 // route and content without side effects; Execute runs only after the user's fresh approval in
 // Mux, through the same send path as the composer.
 
@@ -179,7 +179,7 @@ func networkTitle(network string) string {
 
 func (c *Core) registerMuxChatActionTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.chat_action", Group: tb.GroupOrganize, Title: "Archive or remind",
+		Name: "mux.chat_action", Group: tb.GroupLocal, Title: "Archive or remind",
 		Description: "Archives, unarchives or sets a reminder on a chat in Mux. These are Mux's own chat states, " +
 			"not provider actions." +
 			" If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",

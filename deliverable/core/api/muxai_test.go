@@ -320,6 +320,8 @@ func TestMuxAIPhoneToolThroughTheNativeCard(t *testing.T) {
 	}
 	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
 	call(t, c, "muxai.add_endpoint", map[string]string{"label": "ExampleAI", "base_url": srv.URL + "/v1", "model": "example-1", "key": "sk-test"})
+	// The native card is the path under test: phone tools set to Ask in the user's settings.
+	call(t, c, "approval.policy.set", map[string]any{"group": "phone", "decision": "ask"})
 	call(t, c, "phonetools.host.capabilities", map[string]any{"tools": []string{"phone.location.current"}})
 	call(t, c, "phonetools.host.state", map[string]any{"visible": true, "unlocked": true})
 	script.replies = append(script.replies,
