@@ -228,7 +228,7 @@ history is the only state; the loop reloads it before every model call.
 4. The reply streams into the chat. Tool calls run in order. A read tool runs at once. A draft,
    write or device tool posts an approval card and the turn waits.
 5. The turn ends when the model replies without a tool call, the user stops it, or it reaches its
-   limit of 12 model calls.
+   limit of 20 model calls, enough to broaden a search several times.
 
 Cancelling writes a synthetic **cancelled** result for every unanswered call, keeps the partial
 reply marked **(cancelled)**, and never runs those calls later. An empty reply is retried once.
@@ -260,6 +260,18 @@ Mux AI calls two private in-process registries with the same `List(ctx, principa
 - **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
   eligible stories; local drafts; and review proposals for sends, calendar writes, chat actions and
   rules.
+
+  Email is found by sender, recipient, subject, keywords and dates (`mux.search_email`, see
+  [mcp-server.md](mcp-server.md)). Keywords match the subject, the whole body of recent mail and
+  the first part of every body, and the sender's and recipients' names and addresses. A request
+  with no filter lists the newest email, and Gmail-style operators become filters. Results are
+  short previews with the IDs to open the full email.
+
+  The turn's profile is the profile the user wrote in. Core fills it into every tool call, so the
+  model never chooses a profile and is not offered the profile list or the tool help. Mux AI's
+  instructions tell it how to search: people in `from` and `to`, a few keywords rather than a
+  sentence, the newest email for "latest", and at least three broader searches before saying
+  nothing was found. Each answer names the email or message it used.
 - **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
   turns, and only when the user's message asks for a device action. Each use is approved on the
   device's own card, which names the provider and model that will receive the value; Mux AI posts

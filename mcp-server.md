@@ -61,7 +61,7 @@ They create a proposal, and the user carries it out from Mux.
 | `get_chat` | chat_id | chats | Details, granted participant summary and route IDs |
 | `list_chat_members` | chat_id, page | chats + people | Scoped roster |
 | `list_messages` | chat_id, [time_range], page | messages | Local history, read without receipts |
-| `search_messages` | [query, account_ids, chat_ids, time_range], page | messages | Local results; needs a query or a bounded date range |
+| `search_messages` | [query, account_ids, chat_ids, time_range], page | messages | Local results for a few keywords; request words such as "the" or "email" are ignored, and when no message has every word, messages with some of them are returned and marked so |
 | `get_message` | chat_id, message_id | messages | One message and its permitted metadata |
 | `search_contacts` | query, [account_ids], page | people | Local identities and People |
 | `get_person` | person_id | people | Scoped identities and links |
@@ -72,7 +72,7 @@ They create a proposal, and the user carries it out from Mux.
 | `list_calendar_events` | calendar_ref, start, end, [query], page | calendar | Occurrences starting in a range of at most 92 days; attendee counts only |
 | `get_calendar_event` | calendar_ref, event_ref | calendar | One occurrence; attendee names and addresses only with the People grant |
 | `review_calendar_create` | calendar_ref, title, start, end, timezone, [all_day, location, notes] | calendar + calendar.create | Proposal: an event without guests on a writable synced calendar. On approval, the app's calendar adapter writes it and returns the provider's event ID; an unconfirmed write reports `unknown`. Guests and direct notices come later |
-| `search_email` | [query, account_ids, folders, time_range], page | email | Stored email; needs a query or a bounded date range |
+| `search_email` | [query, from, to, subject, account_ids, folders, time_range], page | email | Stored email, newest first. Every filter is optional; with none it lists the newest email. `from` and `to` match a name, address or domain; `query` keywords match the subject, the whole body and the sender and recipients; Gmail-style operators in `query` (`from:`, `to:`, `subject:`, `newer_than:7d`, `older_than:`, `after:`, `before:`, `in:`) become filters. Dates take RFC 3339 or `YYYY-MM-DD`. Hits are previews of up to 400 characters with the IDs `get_email` takes |
 | `get_email` | account_id, item_id | email | Local sanitized text and permitted headers; no remote images |
 | `list_attachments` | item_ref, page | the item's domain | Cached attachment metadata, without provider download links |
 | `download_attachment` | item_ref, attachment_id | the item's domain + attachments | Later phase: bounded cached content; no device paths or arbitrary URLs |

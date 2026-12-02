@@ -122,7 +122,8 @@ func (t *Turn) maxCalls() int {
 	case t.Principal.Background:
 		return 3
 	default:
-		return 12
+		// Searching takes several broadening steps before an answer.
+		return 20
 	}
 }
 

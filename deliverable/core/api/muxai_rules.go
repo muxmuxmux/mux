@@ -157,7 +157,7 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 	turn := &muxai.Turn{
 		Principal: muxai.Principal{Profile: req.Profile, Account: req.AccountID, TurnID: turnID, Epoch: 1, Background: true},
 		Provider:  provider, Model: ps[i].Model, Instructions: muxAIInstructions,
-		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp}},
+		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Profile: req.Profile}},
 		Session:    sess, MaxCalls: req.MaxCalls, MaxTokens: req.MaxTokens,
 	}
 	res := turn.Run(ctx)
