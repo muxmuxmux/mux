@@ -106,7 +106,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.Yes("https://t.me/<username>, https://t.me/+<number>"), connectScan = Feature.Yes("t.me, tg://resolve"),
         callApp = Feature.Yes("https://t.me/<username>, tg://openmessage?user_id="),
         liveLocation = Feature.Yes("the core reads Telegram's live location edits"), receiptNote = "Shows you online and your last seen while mux is connected.", stories = Feature.Yes("Stories from the linked account’s contacts"), presence = Presence.Passive("Online status from the existing session"), presenceBroadcast = NoOwnPresence,
-        chatCustomization = Feature.Yes("custom and premium emoji in text and reactions")),
+        chatCustomization = Feature.Yes("custom and premium emoji, and group and channel themes")),
     NetworkSpec("gmessages", "Messages", NetworkKind.Chat, Color(0xFF1A73E8), RailGroup.Chats,
         connectCode = Feature.No("reached by phone number: the phone chip is its code"),
         connectScan = Feature.No("phone numbers (tel:, sms:) offer Message on Messages"),

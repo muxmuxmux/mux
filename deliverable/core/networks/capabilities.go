@@ -257,7 +257,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("stories from the linked account’s contacts"),
 		PresenceReceive:     PresencePassive("updateUserStatus on the existing session; userStatusOnline until it expires"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   Yes("custom and premium emoji in text and reactions; chat themes, wallpapers and peer colours stay in Telegram"),
+		ChatCustomization:   Yes("custom and premium emoji in text and reactions; group and channel themes and wallpaper colours through the fork's ChatLookObserver"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),

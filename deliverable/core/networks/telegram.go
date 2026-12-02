@@ -81,6 +81,7 @@ func newTelegram(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = connector.ValidateConfig(); err != nil {
 		return nil, err
 	}
+	connector.ChatLookObserver = telegramLookObserver(s)
 	return &tgConnector{TelegramConnector: connector, presence: s.ContactPresence}, nil
 }
 
