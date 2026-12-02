@@ -33,6 +33,9 @@ func TestDiscordRegistered(t *testing.T) {
 	if !ok {
 		t.Fatalf("connector is %T", connector)
 	}
+	if got := dc.GetCapabilities().TypingRepeatInterval; got != discordTypingRepeat {
+		t.Errorf("Discord typing repeats every %v, want Discord's own %v", got, discordTypingRepeat)
+	}
 	cfg := dc.Config
 	if !cfg.ForbidDMingStrangersEnabled() || cfg.AllowDMingStrangersWhenUnimpeded || len(cfg.Guilds.BridgingGuildIDs) != 0 ||
 		cfg.LogWhenDroppingMessages || cfg.ReportScrubbedAccountStanding {

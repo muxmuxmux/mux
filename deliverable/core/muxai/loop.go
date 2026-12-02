@@ -469,7 +469,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			if pr, ok := reg.(Proposer); ok {
 				prop, err := pr.Propose(ctx, t.Principal, call.Tool, call.Args)
 				if err != nil {
-					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err), "The proposal could not be created. Nothing was done.")); err != nil {
+					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err), "The approval card could not be created. Nothing was sent or changed.")); err != nil {
 						return nil, err
 					}
 					continue
@@ -488,6 +488,29 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 				return nil, ctx.Err()
 			}
 			r = ToolResult{ErrorClass: "temporarily_unavailable"}
+		}
+		if r.Pending != nil {
+			// Allowed by the user's settings, but this one still needs their tap (a network that
+			// forbids automation, an Incognito chat): show the same card as an Ask action.
+			pr, _ := reg.(Proposer)
+			if t.Principal.Background || pr == nil {
+				if pr != nil {
+					_ = pr.Decline(r.Pending.ID)
+				}
+				if err := t.Session.Append(ctx, syntheticResult(call, "approval_required",
+					"This action needs the user's tap, so it was not done.")); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
+				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
+				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
+				Proposal: r.Pending}
+			if t.Hooks.OnApproval != nil {
+				t.Hooks.OnApproval(a)
+			}
+			return &a, nil
 		}
 		if err := t.storeResult(ctx, st, call, r); err != nil {
 			return nil, err
@@ -562,9 +585,9 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 	case a.TurnID != t.Principal.TurnID || a.Account != t.Principal.Account || a.Profile != t.Principal.Profile:
 		return reject("stale_review", "The approval does not match this turn. Nothing was done.")
 	case a.Epoch != t.Principal.Epoch:
-		return reject("stale_review", "Access changed since the review. Nothing was done.")
+		return reject("stale_review", "Access changed since the approval card was shown. Nothing was done.")
 	case a.Tool != call.Tool || a.ArgsHash != ArgsHash(call.Args):
-		return reject("stale_review", "The action changed since the review. Nothing was done.")
+		return reject("stale_review", "The action changed since the approval card was shown. Nothing was done.")
 	}
 	d, ok := byName[call.Tool]
 	reg := owners[call.Tool]
@@ -581,11 +604,11 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 		return reject("stale_review", "The device approval is missing. Nothing was done.")
 	case pr != nil:
 		if a.Proposal == nil {
-			return reject("stale_review", "The review is missing. Nothing was done.")
+			return reject("stale_review", "The approval is missing. Nothing was done.")
 		}
 		brokerRef, err := pr.Approve(a.Proposal.ID)
 		if err != nil {
-			return t.Session.Append(ctx, syntheticResult(*call, "stale_review", "The review is no longer valid. Nothing was done."))
+			return t.Session.Append(ctx, syntheticResult(*call, "stale_review", "The approval is no longer valid. Nothing was done."))
 		}
 		ref.ID = brokerRef
 	}
@@ -628,9 +651,9 @@ func actionPhrase(d ToolDescriptor) string {
 	case d.Device:
 		return "use a device tool (" + d.Name + ")"
 	case strings.HasPrefix(d.Action, "email"):
-		return "propose an email"
+		return "send an email"
 	case strings.HasPrefix(d.Action, "chat"):
-		return "propose a chat action"
+		return "send or change something in a chat"
 	case strings.HasPrefix(d.Action, "drafts"):
 		return "save a draft"
 	case strings.HasPrefix(d.Action, "calendar"):

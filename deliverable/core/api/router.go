@@ -195,8 +195,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "data.source_coverage", "data.source_records", "data.account_people":
 		return handleProviderData(ctx, c.reads, method, params)
 
+	case "logins.export", "logins.preview", "logins.restore", "logins.checklist", "logins.checklist_dismiss":
+		return c.handleLogins(method, params)
+
 	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel",
-		"muxai.models", "muxai.discover_models", "muxai.set_model":
+		"muxai.models", "muxai.discover_models", "muxai.set_model", "muxai.usage":
 		return c.handleMuxAI(method, params)
 
 	case "muxai.rules.list", "muxai.rules.pause", "muxai.rules.resume", "muxai.rules.delete", "muxai.rules.pause_all",
@@ -317,6 +320,17 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			members = []store.AvatarMember{}
 		}
 		return members, err
+
+	case "conversation.opened_look":
+		// The user opened a DM: read its theme where the network offers that (chat-networks.md "Telegram").
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		changed, err := c.openedChatLook(ctx, p.ConversationID)
+		return map[string]any{"changed": changed}, err
 
 	case "conversation.get":
 		p, err := parse[struct {
@@ -626,6 +640,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			return c.handleAndroidSMS(method, params)
 		}
 		if result, ok, err := c.handleCallLog(method, params); ok {
+			return result, err
+		}
+		if result, ok, err := c.handleCalls(method, params); ok {
 			return result, err
 		}
 		if result, ok, err := c.handleAccounts(method, params); ok {
