@@ -2,6 +2,7 @@ package gphotos
 
 import (
 	"context"
+	"fmt"
 	"testing"
 )
 
@@ -53,5 +54,59 @@ func TestMatchLocalCandidateStrength(t *testing.T) {
 				t.Errorf("saved match (%q, %q), want (%q, %q)", id, uri, tc.want.ID, tc.want.URI)
 			}
 		})
+	}
+}
+
+// TestMatchLocalRescanWritesOnlyChanges: a scan runs at every start, and matching the same phone
+// media again must not rewrite every saved link (each write holds the shared write lock).
+func TestMatchLocalRescanWritesOnlyChanges(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	for i := 0; i < 200; i++ {
+		if _, err := st.DB.Exec(`INSERT INTO most_gphotos_photo (photo_key, title, taken_ts, size, updated_ts)
+			VALUES (?, ?, ?, 100, 1)`, fmt.Sprintf("k%d", i), fmt.Sprintf("IMG_%04d.jpg", i), int64(i)*60000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	images := make([]LocalImage, 0, 200)
+	for i := 0; i < 200; i++ {
+		images = append(images, LocalImage{ID: fmt.Sprintf("i%d", i), URI: fmt.Sprintf("content://media/images/%d", i),
+			Name: fmt.Sprintf("IMG_%04d.jpg", i), Size: 100, Taken: int64(i) * 60000})
+	}
+	if _, err := st.DB.Exec(`CREATE TABLE photo_writes (n INTEGER NOT NULL);
+		INSERT INTO photo_writes VALUES (0);
+		CREATE TRIGGER count_photo_writes AFTER UPDATE ON most_gphotos_photo BEGIN UPDATE photo_writes SET n = n + 1; END`); err != nil {
+		t.Fatal(err)
+	}
+	writes := func() (n int) {
+		if err := st.DB.QueryRow(`SELECT n FROM photo_writes`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	if n, err := MatchLocal(ctx, st, images); err != nil || n != 200 {
+		t.Fatalf("first scan matched %d, %v", n, err)
+	}
+	if w := writes(); w != 200 {
+		t.Fatalf("first scan wrote %d links, want 200", w)
+	}
+	if n, err := MatchLocal(ctx, st, images); err != nil || n != 200 {
+		t.Fatalf("rescan matched %d, %v", n, err)
+	}
+	if w := writes(); w != 200 {
+		t.Fatalf("an unchanged rescan wrote %d more links", w-200)
+	}
+
+	// One image gone from the phone: only its photo's link is cleared.
+	if n, err := MatchLocal(ctx, st, images[1:]); err != nil || n != 199 {
+		t.Fatalf("scan without one image matched %d, %v", n, err)
+	}
+	if w := writes(); w != 201 {
+		t.Fatalf("losing one image wrote %d links, want 1", w-200)
+	}
+	var id, uri string
+	if err := st.DB.QueryRow(`SELECT local_id, local_uri FROM most_gphotos_photo WHERE photo_key = 'k0'`).Scan(&id, &uri); err != nil || id != "" || uri != "" {
+		t.Fatalf("the gone image's link is (%q, %q), %v", id, uri, err)
 	}
 }
