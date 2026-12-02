@@ -57,7 +57,12 @@ func TestMCPServerEndToEnd(t *testing.T) {
 		URL       string   `json:"url"`
 		Listening []string `json:"listening"`
 	}
-	_ = json.Unmarshal(rpcCall("mcp.set_active", map[string]any{"active": true}), &st)
+	c.mcpSetVisible(true)
+	deadline := time.Now().Add(5 * time.Second)
+	for st.URL == "" && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		_ = json.Unmarshal(rpcCall("mcp.status", nil), &st)
+	}
 	if st.URL == "" {
 		t.Fatalf("not listening: %+v", st)
 	}

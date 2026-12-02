@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -22,6 +23,12 @@ type mcpHost struct {
 	db        *mcpserver.DB
 	openErr   error
 	closed    bool
+	// visible is the app's on-screen state (app.visible); background is set while the host runs
+	// Background access (Android's ongoing notification, the running Mac app).
+	visible    bool
+	background bool
+	// availMu serializes availability changes so the last one wins.
+	availMu sync.Mutex
 }
 
 func (c *Core) mcpAuditSink() tb.AuditSink {
@@ -89,6 +96,39 @@ func (c *Core) mcpServer() (*mcpserver.Server, error) {
 	return srv, nil
 }
 
+// mcpAvailabilityChanged recomputes whether the server may serve: while the app is visible, or
+// with Background access while the host's background mode runs (mcp-server.md "Availability").
+// It opens the server state only when it already exists on disk.
+func (c *Core) mcpAvailabilityChanged() {
+	c.mcp.availMu.Lock()
+	defer c.mcp.availMu.Unlock()
+	c.mcp.mu.Lock()
+	srv, visible, bg, closed := c.mcp.server, c.mcp.visible, c.mcp.background, c.mcp.closed
+	c.mcp.mu.Unlock()
+	if closed {
+		return
+	}
+	if srv == nil {
+		if _, err := os.Stat(filepath.Join(c.cfg.DataDir, "mcp.db")); err != nil {
+			return
+		}
+		var err error
+		if srv, err = c.mcpServer(); err != nil {
+			return
+		}
+	}
+	cfg := srv.Config()
+	srv.SetActive(visible || (cfg.Availability == "background" && bg))
+}
+
+// mcpSetVisible records app.visible for the MCP server.
+func (c *Core) mcpSetVisible(visible bool) {
+	c.mcp.mu.Lock()
+	c.mcp.visible = visible
+	c.mcp.mu.Unlock()
+	go c.mcpAvailabilityChanged()
+}
+
 // closeMCP stops the listener and closes the server database (Core shutdown).
 func (c *Core) closeMCP() {
 	c.mcp.mu.Lock()
@@ -121,16 +161,23 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 		if err != nil {
 			return nil, true, err
 		}
-		st, err := srv.Apply(ctx, cfg)
-		return st, true, err
-	case "mcp.set_active":
+		if _, err := srv.Apply(ctx, cfg); err != nil {
+			return srv.Status(), true, err
+		}
+		c.mcpAvailabilityChanged()
+		return srv.Status(), true, nil
+	case "mcp.background":
 		p, err := parse[struct {
-			Active bool `json:"active"`
+			Running bool `json:"running"`
 		}](params)
 		if err != nil {
 			return nil, true, err
 		}
-		return srv.SetActive(p.Active), true, nil
+		c.mcp.mu.Lock()
+		c.mcp.background = p.Running
+		c.mcp.mu.Unlock()
+		c.mcpAvailabilityChanged()
+		return srv.Status(), true, nil
 	case "mcp.interfaces":
 		ifs, err := mcpserver.Interfaces()
 		return ifs, true, err

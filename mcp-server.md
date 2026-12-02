@@ -282,9 +282,10 @@ The trusted app manages the server through Core RPC methods. MCP clients cannot 
   `url`, `fingerprint` and any bind error.
 - `mcp.configure` takes `enabled`, `lan`, `interface`, `lan_address` and `availability`
   (`foreground` or `background`). LAN access needs a private address of the selected interface.
-- `mcp.set_active` takes `active`. The host sets it while the app is visible with the screen on
-  and unlocked, or while Background access runs. The server listens only while it is enabled and
-  active.
+- The server follows `app.visible`: with **While Mux is open** it serves only while the app is
+  visible. `mcp.background` takes `running`. The host sets it while Background access runs (the
+  Android ongoing notification, the awake Mac app). With **Background access** the server also
+  serves while it is set.
 - `mcp.interfaces` lists the eligible Wi-Fi interfaces with their addresses. Android hosts that
   cannot enumerate interfaces supply the Wi-Fi address from the platform instead.
 - `mcp.clients` lists the clients. `mcp.client.add` takes `name`, `expires_days` and `grant`, and
