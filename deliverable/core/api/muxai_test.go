@@ -310,6 +310,53 @@ func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
 
 // A Phone tool runs only through its own native card, names the turn's model destination, and
 // its sensitive value reaches the model for that turn only (mux-ai.md "Tools and approvals").
+// Under the default policy a device action the user asked for runs with no card.
+func TestMuxAIPhoneSpeaksWithoutACard(t *testing.T) {
+	c, events := newBareCore(t)
+	script := &muxAIScript{}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	call(t, c, "muxai.add_endpoint", map[string]string{"label": "ExampleAI", "base_url": srv.URL + "/v1", "model": "example-1", "key": "sk-test"})
+	call(t, c, "phonetools.host.capabilities", map[string]any{"tools": []string{"phone.tts.speak"}})
+	call(t, c, "phonetools.host.state", map[string]any{"visible": true, "unlocked": true})
+	script.replies = append(script.replies,
+		sseCall("example-1", "c1", "phone__tts__speak", `{"text":"Hello Alice"}`),
+		sseText("example-1", "Done."))
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Read aloud: Hello Alice", "profile_id": "everything"})
+
+	find := func(typ string) map[string]any {
+		for _, e := range events() {
+			if e["type"] == typ {
+				return e
+			}
+		}
+		return nil
+	}
+	until(t, "the device request", func() bool { return find("phone.request") != nil })
+	req := find("phone.request")
+	if req["tool"] != "phone.tts.speak" {
+		t.Fatalf("request = %v", req)
+	}
+	if find("phone.approval") != nil {
+		t.Fatal("a native approval card was shown under the default policy")
+	}
+	for _, it := range muxAIItems(t, c) {
+		if it.Kind == muxai.KindCard && strings.HasPrefix(it.Text, "Approval needed") {
+			t.Fatal("a mux assistant approval card was shown under the default policy")
+		}
+	}
+	call(t, c, "phonetools.host.complete", map[string]any{"request_id": req["request_id"], "outcome": "ok",
+		"result": json.RawMessage(`{"status":"spoken"}`)})
+	until(t, "the reply", func() bool {
+		items := muxAIItems(t, c)
+		return items[len(items)-1].Kind == muxai.KindAssistant
+	})
+}
+
 func TestMuxAIPhoneToolThroughTheNativeCard(t *testing.T) {
 	c, events := newBareCore(t)
 	script := &muxAIScript{}
@@ -322,6 +369,8 @@ func TestMuxAIPhoneToolThroughTheNativeCard(t *testing.T) {
 	call(t, c, "muxai.add_endpoint", map[string]string{"label": "ExampleAI", "base_url": srv.URL + "/v1", "model": "example-1", "key": "sk-test"})
 	call(t, c, "phonetools.host.capabilities", map[string]any{"tools": []string{"phone.location.current"}})
 	call(t, c, "phonetools.host.state", map[string]any{"visible": true, "unlocked": true})
+	// Phone tools default to Allow; Ask brings back the native card this test covers.
+	call(t, c, "approval.policy.set", map[string]any{"group": "phone", "decision": "ask"})
 	script.replies = append(script.replies,
 		sseCall("example-1", "c1", "phone__location__current", `{}`),
 		sseText("example-1", "You are near the office."))

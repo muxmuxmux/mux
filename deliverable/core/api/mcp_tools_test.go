@@ -881,7 +881,7 @@ func TestAssistantApprovalPolicyRPC(t *testing.T) {
 	}
 	got, err := call("approval.policy.get", nil)
 	pol, _ := got["policy"].(map[string]any)
-	if err != nil || pol["read"] != "allow" || pol["send"] != "ask" || pol["phone"] != "ask" || len(pol) != len(tb.Groups) {
+	if err != nil || pol["read"] != "allow" || pol["send"] != "ask" || pol["phone"] != "allow" || len(pol) != len(tb.Groups) {
 		t.Fatalf("defaults = %v %v", got, err)
 	}
 	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "allow"}); err != nil {

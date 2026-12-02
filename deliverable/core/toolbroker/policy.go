@@ -48,9 +48,11 @@ func (d Decision) Valid() bool { return d == DecisionAllow || d == DecisionAsk |
 // Policy maps groups to decisions. A missing group takes its default.
 type Policy map[Group]Decision
 
-// DefaultDecision is the default for a group: reading is allowed, every change asks.
+// DefaultDecision is the default for a group. Reading and the mux assistant's phone tools are
+// allowed; every other change asks. Phone tools still need the turn's intent, and MCP clients
+// never reach them (phone-tools.md "Consent").
 func DefaultDecision(g Group) Decision {
-	if g == GroupRead {
+	if g == GroupRead || g == GroupPhone {
 		return DecisionAllow
 	}
 	return DecisionAsk

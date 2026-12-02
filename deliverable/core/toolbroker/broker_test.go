@@ -426,7 +426,9 @@ func TestSensitiveResultsStayOutOfActivityAndOutcomes(t *testing.T) {
 			_ = out.SetData(map[string]float64{"lat": 45.42, "lng": -75.69})
 			return out, nil
 		}})
-	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "t1", Grant: Grant{Scopes: []Scope{"phone.location"}}})
+	// Ask keeps a stored proposal, whose outcome must not hold the value.
+	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "t1", Grant: Grant{Scopes: []Scope{"phone.location"},
+		Policy: Policy{GroupPhone: DecisionAsk}}})
 	_ = f.b.SetIntent(p, []Scope{"phone.location"})
 	r := f.b.Invoke(context.Background(), p, "phone.location.current", nil, "")
 	ref, _ := f.b.Approve(r.Proposal.ID)

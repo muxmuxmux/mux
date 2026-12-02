@@ -262,3 +262,21 @@ func TestDeriveIntent(t *testing.T) {
 		}
 	}
 }
+
+// Asking for a device action in the user's own words puts device tools in the turn's intent.
+func TestDeviceIntentWords(t *testing.T) {
+	for _, text := range []string{
+		"Read aloud my last email from Alice", "read it out loud", "Speak this: hello",
+		"turn on the flashlight", "set a timer for 5 minutes", "open the clock", "pick a photo",
+		"where am I?",
+	} {
+		if !DeriveIntent(text).Allows("phone.tts.speak") {
+			t.Errorf("%q is not a device request", text)
+		}
+	}
+	for _, text := range []string{"summarize my inbox", "what did Bob say yesterday?"} {
+		if DeriveIntent(text).Allows("phone.tts.speak") {
+			t.Errorf("%q became a device request", text)
+		}
+	}
+}

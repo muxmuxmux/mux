@@ -72,11 +72,13 @@ type card struct {
 }
 
 type request struct {
-	id       string
-	session  string
-	tool     *Tool
-	args     map[string]any
-	egress   *Egress
+	id      string
+	session string
+	tool    *Tool
+	args    map[string]any
+	egress  *Egress
+	// review asks the host to show a value and its destination before sending it.
+	review   bool
 	deadline time.Duration
 	timer    *time.Timer
 	done     chan devResult
@@ -260,7 +262,10 @@ func (d *Device) execute(ctx context.Context, t *Tool, c *tb.Call) (*tb.Result, 
 		}
 		egress = &e
 	}
-	r := d.dispatch(ctx, c.SessionID, t, args, egress)
+	// Under Allow (the default) the user's request is the consent: no card and no send review.
+	// Under Ask the user already allowed the call and also checks the value before it is sent.
+	review := t.Class == ResultValue && c.Grant.Policy.Decide(tb.GroupPhone) != tb.DecisionAllow
+	r := d.dispatch(ctx, c.SessionID, t, args, egress, review)
 	if r.outcome != OK {
 		return nil, tb.Errorf(tb.ErrorClass(r.outcome), "%s", r.message)
 	}
@@ -285,7 +290,7 @@ func carriesValue(data map[string]any) bool {
 }
 
 // dispatch queues a device request and waits for it to end.
-func (d *Device) dispatch(ctx context.Context, session string, t *Tool, args map[string]any, egress *Egress) devResult {
+func (d *Device) dispatch(ctx context.Context, session string, t *Tool, args map[string]any, egress *Egress, review bool) devResult {
 	d.mu.Lock()
 	if !d.caps[t.Name] {
 		d.unlock()
@@ -295,7 +300,7 @@ func (d *Device) dispatch(ctx context.Context, session string, t *Tool, args map
 		d.unlock()
 		return devResult{outcome: ForegroundRequired, message: "ask the user to open mux"}
 	}
-	q := &request{id: newID(), session: session, tool: t, args: args, egress: egress, done: make(chan devResult, 1)}
+	q := &request{id: newID(), session: session, tool: t, args: args, egress: egress, review: review, done: make(chan devResult, 1)}
 	q.deadline = time.Duration(t.deadline(args)) * time.Millisecond
 	if d.opts.Deadline > 0 {
 		q.deadline = d.opts.Deadline
@@ -341,6 +346,7 @@ func (d *Device) startLocked(q *request) {
 	}
 	if q.egress != nil {
 		evt["egress"] = q.egress
+		evt["review"] = q.review
 	}
 	d.out = append(d.out, evt)
 }

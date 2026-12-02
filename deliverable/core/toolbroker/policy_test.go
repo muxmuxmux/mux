@@ -7,11 +7,12 @@ import (
 	"testing"
 )
 
+// Reading and the mux assistant's phone tools are allowed by default; every other change asks.
 func TestDefaultPolicyAllowsReadsAndAsksForChanges(t *testing.T) {
 	var p Policy
 	for _, g := range Groups {
 		want := DecisionAsk
-		if g == GroupRead {
+		if g == GroupRead || g == GroupPhone {
 			want = DecisionAllow
 		}
 		if got := p.Decide(g); got != want {

@@ -34,7 +34,7 @@ var intentWords = []struct {
 	{IntentChat, regexp.MustCompile(`\b(send|reply|respond|forward|react|archive|remind me)\b`)},
 	{IntentEmail, regexp.MustCompile(`\b(send|reply|respond|forward)\b`)},
 	{IntentCalendar, regexp.MustCompile(`\b(schedule|book|reschedule|invite|add (it|this|that|an event|a meeting) to (my )?calendar|create (an |a )?(event|meeting))\b`)},
-	{IntentDevice, regexp.MustCompile(`\b(where am i|my (current )?location|clipboard|paste|copy (it|this|that)|take a (photo|picture)|camera|flashlight|torch|read (it|this|that) (aloud|out loud))\b`)},
+	{IntentDevice, regexp.MustCompile(`\b(where am i|my (current )?location|clipboard|paste|copy (it|this|that)|take a (photo|picture)|camera|flashlight|torch|aloud|out loud|speak|say (it|this|that)|(pick|choose) (a |some |my )?(photos?|pictures?|contact)|alarm|timer|open (the )?clock)\b`)},
 	{IntentRule, regexp.MustCompile(`\b(whenever|every time|each time|from now on|(create|make|add|set up|change|edit|update|pause|delete|remove) (a |an |my |the |that )?rules?|notify me|alert me|group (my )?notifications|when [^?]* (arrives|comes in|emails me|messages me|writes))\b`)},
 }
 
