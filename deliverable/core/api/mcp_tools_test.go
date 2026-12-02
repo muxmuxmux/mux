@@ -663,3 +663,38 @@ func TestMCPCalendarReadsAreBoundedAndScoped(t *testing.T) {
 		t.Fatal("event surfaced in message search")
 	}
 }
+
+func TestMCPStoryReadsAreLocalAndScoped(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	receipts := 0
+	f.c.receiptHook = func(int64) { receipts++ }
+	feed, _, _ := f.s.EnsureConversation(ctx, "!stories:mux.local", "signal:me", store.KindStoryFeed)
+	st := &store.Item{AccountID: "signal:me", ConversationID: feed, Kind: store.KindStory, NativeID: "$s1", SenderName: "Alice",
+		TS: time.Now().Add(-time.Hour).UnixMilli(), Summary: "Sunset at the crag"}
+	if _, err := f.s.InsertItem(ctx, st, false); err != nil {
+		t.Fatal(err)
+	}
+	old := &store.Item{AccountID: "signal:me", ConversationID: feed, Kind: store.KindStory, NativeID: "$s0",
+		TS: time.Now().Add(-72 * time.Hour).UnixMilli(), Summary: "old"}
+	_, _ = f.s.InsertItem(ctx, old, false)
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeStories}})
+	r := f.call(t, p, "mux.list_stories", map[string]any{"profile_id": store.GlobalProfile})
+	if r.Error != nil || len(r.Records) != 1 || r.Records[0].Body != "Sunset at the crag" || r.Records[0].Kind != "story" {
+		t.Fatalf("stories = %+v %v", r.Records, r.Error)
+	}
+	if g := f.call(t, p, "mux.get_story", map[string]any{"profile_id": store.GlobalProfile, "account_id": "signal:me", "story_id": idStr(st.ID)}); g.Error != nil {
+		t.Fatal(g.Error)
+	}
+	other := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"telegram:me"}, Scopes: []tb.Scope{tb.ScopeStories, tb.ScopeChats, tb.ScopeMessages}})
+	if x := f.call(t, other, "mux.list_stories", map[string]any{"profile_id": store.GlobalProfile}); len(x.Records) != 0 {
+		t.Fatal("story of another account listed")
+	}
+	all := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeMessages}})
+	if x := f.call(t, all, "mux.list_messages", map[string]any{"profile_id": store.GlobalProfile, "chat_id": idStr(feed)}); x.Error == nil {
+		t.Fatal("story feed readable as a chat")
+	}
+	if receipts != 0 {
+		t.Fatal("story read sent a receipt")
+	}
+}

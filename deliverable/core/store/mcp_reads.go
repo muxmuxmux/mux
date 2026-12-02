@@ -151,3 +151,29 @@ func (s *Store) PersonIdentities(ctx context.Context, personID int64) ([]*Identi
 	}
 	return out, rows.Err()
 }
+
+// StoryItems lists source stories newer than sinceTS from the private story feeds, newest first,
+// continuing before (beforeTS, beforeID). It is a local read: it sends no view receipt.
+func (s *Store) StoryItems(ctx context.Context, sinceTS, beforeTS, beforeID int64, limit int) ([]*Item, error) {
+	if beforeTS == 0 && beforeID == 0 {
+		beforeTS, beforeID = 1<<62, 1<<62
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
+		JOIN most_conversation c ON c.id = it.conversation_id
+		WHERE c.kind = 'story_feed' AND it.kind = 'story' AND it.relation_type = '' AND it.ts >= ?
+		AND (it.ts < ? OR (it.ts = ? AND it.id < ?))
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, sinceTS, beforeTS, beforeTS, beforeID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Item
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
