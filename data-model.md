@@ -359,7 +359,7 @@ The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, ne
   failed; `detail` says which); `blob` is the PNG's mxc URI in the blob store when `ok`; `verified`
   marks a VMC. `checked_ts` drives the daily cache.
 - Global preferences (see [Preferences](#preferences)): `logos.bimi` (`0` turns BIMI off; absent
-  means on) and `logos.favicon` (`1` turns website icons on; absent means off).
+  means on) and `logos.favicon` (`0` turns website icons off; absent or an earlier `1` means on).
 
 ## Email signatures
 

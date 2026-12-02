@@ -299,9 +299,12 @@ those accounts.
 - Sender logos (see [sender-logos.md](sender-logos.md)) make network lookups at most once a day per
   organisational domain. BIMI uses From addresses Gmail authenticated and follows the domain's
   `default._bimi` and `_dmarc` TXT records through the system resolver, then the logo and certificate
-  URLs the BIMI record names. Website icons are off by default. When enabled, the app can also check
-  a domain for a recipient actually visible in saved mail. Website requests start on the eligible
-  domain and only reach public HTTPS sites. No third-party favicon or logo service receives queries.
+  URLs the BIMI record names. Website icons are on by default and can be turned off. A website
+  icon appears only for mail authenticated by DMARC or by DKIM aligned with the From domain, and
+  never for a domain that imitates one the user already corresponds with, because any site can copy
+  a familiar logo. The app can also check an authenticated domain for a recipient actually visible
+  in saved mail. Website requests start on the eligible domain and only reach public HTTPS sites.
+  No third-party favicon or logo service receives queries.
   Requests use the domain alone and reveal to the resolver and host that the device knows the domain.
 - Tracking (see [tracking.md](tracking.md)) only reads emails and texts already on the device. It
   never replies, clicks a link or opens a tracking page by itself. Only an email that passes DMARC

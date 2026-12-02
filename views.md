@@ -234,7 +234,9 @@ The hub list is the first screen.
   chat. Each face uses the available local picture or the participant's initials. A sender's
   local picture follows [the sender logo priority](sender-logos.md#picture-priority): a contact
   or network photo, then the verified BIMI logo, then the domain's website icon while website
-  icons are on. The current
+  icons are on. Any face still without a picture, sender or recipient, uses its domain's cached
+  website icon under the same person, authentication and lookalike rules as the bubble header,
+  unless the person pinned initials. The current
   profile limits which identity pictures are used. The account owner, blind recipients and deleted
   messages contribute no faces. The Hub, pins, thread search and email channel header show the
   same participant picture. When the thread has no visible participants, it uses a generic mail avatar.
@@ -1833,12 +1835,12 @@ circumference. In a crowded circle, finer details can give way to a colour for e
        sender on it;
      - **Website icon from <domain>**, when the person has exactly one email domain, it is a
        candidate for the person (used by no other person, or the person is a brand sender on it,
-       see [sender-logos.md](sender-logos.md#the-domain-heuristic)) and it has an authenticated
-       sender. The icon is fetched when the screen opens, even while Settings' website icons are
+       see [sender-logos.md](sender-logos.md#the-domain-heuristic)), it has an authenticated
+       sender and it is no [lookalike](sender-logos.md#lookalike-domains). The icon is fetched when the screen opens, even while Settings' website icons are
        off (within the daily cache of [sender-logos.md](sender-logos.md#lookups-and-caching)); the
        tile shows "Loading…" until then, or "No icon" when the site has none. A risk note sits under
-       the grid: "Any website can use another company's logo as its icon; a lookalike domain could
-       show a familiar logo. Only use this if you're comfortable with that."
+       the grid: "Any website can use another company's logo as its icon. Website icons are shown
+       only for authenticated mail, and never for a domain that imitates one you already write to."
   2. **Your photo**, while the current choice is a photo of the user's own.
   3. **Automatic**, which restores the default: the best available network picture, then a sender
      logo (see [sender-logos.md](sender-logos.md#picture-priority)), then the Google Photos
@@ -2784,9 +2786,10 @@ The groups, in order, and what each page holds:
     by default, which lets order and parcel chats fetch their item pictures (see
     [shopping.md](shopping.md#chat-pictures)); and the **Sender logos** section (see
     [sender-logos.md](sender-logos.md#settings)): **Brand logos (BIMI)**, on by default; **Use
-    website icons for email contacts**, off by default, with its risk note. The page explains that
-    Gmail authentication is required for senders and that visible saved email can supply a
-    recipient icon. Each domain is checked at most once a day.
+    website icons for email contacts**, on by default, with its risk note. The page explains that
+    Gmail authentication is required for senders, that website icons also accept aligned DKIM and
+    that a recipient on an authenticated domain can show one. Each domain is checked at most once a
+    day.
   - *Elsewhere:* shortcuts to **One-time codes** (in Notifications), and, while those accounts
     exist, **Bitchat nickname and identity** and **LocalSend name and visibility**, which open the
     Bitchat and LocalSend accounts' own settings.
