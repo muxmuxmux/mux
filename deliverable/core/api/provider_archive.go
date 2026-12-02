@@ -78,6 +78,13 @@ func (c *Core) verifyMetaExportProfile(owner, evidence string) bool {
 	return subtle.ConstantTimeCompare([]byte(expected), []byte(evidence)) == 1
 }
 
+// facebookArchiveHost covers Facebook's front hosts, its bigzipfiles host and Meta's file CDNs.
+func facebookArchiveHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "facebook.com" || strings.HasSuffix(host, ".facebook.com") ||
+		strings.HasSuffix(host, ".fbcdn.net") || strings.HasSuffix(host, ".fbsbx.com")
+}
+
 func instagramArchiveHost(host string) bool {
 	host = strings.ToLower(host)
 	return host == "instagram.com" || strings.HasSuffix(host, ".instagram.com") ||
@@ -148,13 +155,22 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		return map[string]string{"issue": "link_origin"}, nil
 	}
 	hosts := archiveDownloadHosts(kind)
-	if p.ArchiveFD < 0 || p.ArchiveFD > 0 && (kind != fileimport.Instagram || p.InstagramDeliveryProfile == "") {
+	metaKind := kind == fileimport.Instagram || kind == fileimport.Facebook
+	if p.ArchiveFD < 0 || p.ArchiveFD > 0 && (!metaKind || p.InstagramDeliveryProfile == "") {
 		return map[string]string{"issue": "archive"}, nil
 	}
-	delivery := kind == fileimport.Instagram && p.InstagramDeliveryProfile != ""
+	// A Meta delivery is the browser-identical Android transfer. Facebook's is only ever an Android file.
+	delivery := metaKind && p.InstagramDeliveryProfile != ""
 	if delivery {
-		if !instagramArchiveHost(u.Hostname()) || strings.Contains(p.URL, "#") {
+		host := instagramArchiveHost(u.Hostname())
+		if kind == fileimport.Facebook {
+			host = facebookArchiveHost(u.Hostname())
+		}
+		if !host || strings.Contains(p.URL, "#") {
 			return map[string]string{"issue": "link_origin"}, nil
+		}
+		if kind == fileimport.Facebook && p.ArchiveFD == 0 {
+			return map[string]string{"issue": "archive"}, nil
 		}
 		if p.Cookie != "" || (p.ArchiveFD == 0 && c.cfg.InstagramArchiveCookies == nil) ||
 			!c.verifyMetaExportProfile(p.AccountID, p.InstagramDeliveryProfile) {

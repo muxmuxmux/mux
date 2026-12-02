@@ -25,11 +25,13 @@ private val navigationHeaderNames = listOf(
 
 private fun URI.origin(): String = URI(scheme, null, host, port, "/", null, null).toString()
 
-internal fun instagramArchiveRequestHeaders(signal: ArchiveDownloadSignal, target: URI, first: Boolean): Map<String, String> {
+internal fun instagramArchiveRequestHeaders(signal: ArchiveDownloadSignal, target: URI, first: Boolean,
+    guide: AccountExportGuide = AccountExportGuide.Instagram): Map<String, String> {
     val source = runCatching { URI(signal.navigationSource.orEmpty()) }.getOrNull()
-        ?.takeIf { exportPolicy(AccountExportGuide.Instagram).acceptsSetup(it.toString()) }
-        ?: URI(AccountExportGuide.Instagram.url)
+        ?.takeIf { exportPolicy(guide).acceptsSetup(it.toString()) }
+        ?: URI(guide.url)
     val host = target.host.lowercase()
+    val site = if (guide == AccountExportGuide.Facebook) "facebook.com" else "instagram.com"
     val request = linkedMapOf(
         "User-Agent" to signal.userAgent,
         "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
@@ -37,7 +39,7 @@ internal fun instagramArchiveRequestHeaders(signal: ArchiveDownloadSignal, targe
         "Sec-Fetch-Mode" to "navigate",
         "Sec-Fetch-Site" to when {
             source.origin() == target.origin() -> "same-origin"
-            host == "instagram.com" || host.endsWith(".instagram.com") -> "same-site"
+            host == site || host.endsWith(".$site") -> "same-site"
             else -> "cross-site"
         },
         "Sec-Fetch-User" to "?1",
@@ -50,19 +52,14 @@ internal fun instagramArchiveRequestHeaders(signal: ArchiveDownloadSignal, targe
         if (value.length > 4096 || value.any { it == '\r' || it == '\n' || it == '\u0000' }) continue
         if (name == "Referer") {
             val referrer = runCatching { URI(value) }.getOrNull() ?: continue
-            if (!isInstagramArchiveDelivery(referrer) || referrer.origin() != source.origin()) continue
+            if (!isMetaArchiveDelivery(guide, referrer) || referrer.origin() != source.origin()) continue
             request[name] = if (source.origin() == target.origin()) value else source.origin()
         } else request[name] = value
     }
     return request
 }
 
-private fun URI.hostClass(): String = when {
-    host.equals("bigzipfiles.instagram.com", true) -> "bigzipfiles"
-    host.endsWith(".fbcdn.net", true) -> "fbcdn"
-    host.endsWith(".cdninstagram.com", true) -> "cdninstagram"
-    else -> "instagram"
-}
+private fun URI.hostClass(): String = metaArchiveHostClass(this)
 
 private fun InputStream.archivePrefix(): ByteArray {
     val prefix = ByteArray(512)
@@ -98,21 +95,23 @@ internal fun instagramArchivePageMarkers(prefix: String): Pair<String, String> {
 
 internal suspend fun downloadInstagramArchive(
     cacheDir: File, profile: String, signal: ArchiveDownloadSignal,
+    guide: AccountExportGuide = AccountExportGuide.Instagram,
     ingest: suspend (Int) -> MetaReadyResult,
 ): MetaReadyResult = withContext(Dispatchers.IO) {
+    val signIn = metaArchiveSignInIssue(guide)
     var target = URI(signal.url)
     val jar = CookieManager.getInstance()
     try {
         for (hop in 0..9) {
             ensureActive()
-            if (!isInstagramArchiveDelivery(target)) return@withContext MetaReadyResult.Failure("link_origin")
-            if (providerBrowserRequiresLogin(AccountExportGuide.Instagram, target.toString()) ||
-                currentMetaSession(AccountExportGuide.Instagram)?.profile != profile)
-                return@withContext MetaReadyResult.Failure("instagram_archive_sign_in")
-            val headers = instagramArchiveRequestHeaders(signal, target, first = hop == 0)
+            if (!isMetaArchiveDelivery(guide, target)) return@withContext MetaReadyResult.Failure("link_origin")
+            if (providerBrowserRequiresLogin(guide, target.toString()) ||
+                currentMetaSession(guide)?.profile != profile)
+                return@withContext MetaReadyResult.Failure(signIn)
+            val headers = instagramArchiveRequestHeaders(signal, target, first = hop == 0, guide = guide)
             val cookies = jar.getCookie(target.toString()).orEmpty()
-            if (currentMetaSession(AccountExportGuide.Instagram)?.profile != profile)
-                return@withContext MetaReadyResult.Failure("instagram_archive_sign_in")
+            if (currentMetaSession(guide)?.profile != profile)
+                return@withContext MetaReadyResult.Failure(signIn)
             val connection = target.toURL().openConnection() as HttpURLConnection
             try {
                 connection.instanceFollowRedirects = false
@@ -135,14 +134,14 @@ internal suspend fun downloadInstagramArchive(
                 val setCookie = connection.headerFields.keys.any { it.equals("Set-Cookie", ignoreCase = true) }
                 val details = "host_class=${target.hostClass()} redirect_count=$hop status=$status media_class=$media " +
                     "set_cookie_presence=${if (setCookie) "present" else "absent"} cookie_count=$cookieCount request_headers=$sent"
-                Log.i(archiveTag, "instagram transfer response $details")
+                Log.i(archiveTag, "${guide.network} transfer response $details")
                 if (status in setOf(301, 302, 303, 307, 308)) {
                     val location = connection.getHeaderField("Location") ?: return@withContext MetaReadyResult.Failure("link_origin")
                     target = runCatching { target.resolve(location) }.getOrNull()
                         ?: return@withContext MetaReadyResult.Failure("link_origin")
                     continue
                 }
-                if (status == 401) return@withContext MetaReadyResult.Failure("instagram_archive_sign_in")
+                if (status == 401) return@withContext MetaReadyResult.Failure(signIn)
                 if (status in setOf(404, 410)) return@withContext MetaReadyResult.Failure("unavailable")
                 if (status != 200) return@withContext MetaReadyResult.Failure("download")
                 connection.inputStream.use { input ->
@@ -153,12 +152,12 @@ internal suspend fun downloadInstagramArchive(
                             (prefix[2] == 5.toByte() && prefix[3] == 6.toByte()))
                     val html = media == "html" || prefixText.startsWith("<html") || prefixText.startsWith("<!doctype html")
                     val (title, refresh) = if (html && !zip) instagramArchivePageMarkers(prefixText) else "none" to "none"
-                    Log.i(archiveTag, "instagram transfer body $details prefix_class=${if (zip) "zip" else if (html) "html" else "other"} " +
+                    Log.i(archiveTag, "${guide.network} transfer body $details prefix_class=${if (zip) "zip" else if (html) "html" else "other"} " +
                         "title_marker=$title refresh_marker=$refresh")
                     if (!zip) {
                         val issue = when {
-                            title in setOf("login", "checkpoint") || refresh in setOf("login", "checkpoint") -> "instagram_archive_sign_in"
-                            html -> "instagram_archive_html"
+                            title in setOf("login", "checkpoint") || refresh in setOf("login", "checkpoint") -> signIn
+                            html && guide == AccountExportGuide.Instagram -> "instagram_archive_html"
                             else -> "archive"
                         }
                         return@withContext MetaReadyResult.Failure(issue)
