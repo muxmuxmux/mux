@@ -243,7 +243,7 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 	bp, err := b.Open(toolbroker.Session{Source: toolbroker.SourceMuxAIBackground, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{f.Profile}, AllAccounts: true,
 			Scopes: append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...),
-			Policy: c.AssistantApprovalPolicy()}})
+			Policy: c.BackgroundApprovalPolicy()}})
 	if err != nil {
 		return followupTurn{status: muxai.StatusFailed, err: err}
 	}

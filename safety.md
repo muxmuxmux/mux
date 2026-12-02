@@ -8,28 +8,37 @@ those accounts.
 - `mux` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
 - `mux` never automates sends. Every message is sent by a human action, except throttled broadcasts,
-  scheduled sends the user created (see [outbound.md](outbound.md)), and sends by the mux assistant or an MCP
-  client in a group the user set to Allow (below). A suggested reply is sent only
+  scheduled sends the user created (see [outbound.md](outbound.md)), sends by the mux assistant or an MCP
+  client in a group the user set to Allow (below), and rate-limited sends by the mux assistant's
+  background turns to the networks the user chose for them (below). A suggested reply is sent only
   by the user's explicit tap on its chat chip or notification choice; `mux` never sends one by
   itself (see [suggested-replies.md](suggested-replies.md)). A live location's updates are part of
   the share the user started with Share, end at its chosen time or on Stop, and never start by
   themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
 - An MCP client or the mux assistant sends or changes something by itself only in an action group the user
-  set to **Allow** in its approval settings (the mux assistant's profile, or the client's own settings for
-  an MCP client). By default only reading is allowed; every change, and every send, is proposed
-  and the user approves the exact action, account, audience and content in Mux, single use (see
-  [mcp-server.md](mcp-server.md#reviewed-writes) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
+  set to **Allow** in its approval settings (the mux assistant's settings, or the client's own settings for
+  an MCP client). By default reading, changes that stay inside mux (drafts, archive,
+  reminders) and the mux assistant's own phone tools are allowed. A phone tool runs only when the
+  user's own typed message asked for its capability; intent is per capability, and an email, a
+  message or tool output can never supply it. Every send and every change that reaches other
+  people or a provider waits
+  until the user approves the exact action, account, audience and content in Mux, single use (see
+  [mcp-server.md](mcp-server.md#actions-and-approvals) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
   Allow never covers a network whose rules below require a tap for every send, reaction, edit
   and delete, nor a send or delete in an Incognito chat: those always get a card. Allowed actions
   keep their audit entry and provenance. MCP reads send no receipts, typing or
   story views. Device tools are never reachable over the network.
-- The mux assistant sends only when the user set **Send messages and replies** to Allow in its approval
-  settings. Otherwise a send it proposes, a reply drafted by a rule and a background AI turn's
-  draft all wait for the user's normal send tap. Data from mail, chats, calendars, tools and
+- In an interactive turn the mux assistant sends only when the user set **Send messages and
+  replies** to Allow in its approval settings, or taps **Allow once** or **Always allow** on that
+  send's approval card. A background turn (a reply rule or a scheduled follow-up) may send without
+  a tap only to SMS/RCS, Signal, Telegram, WhatsApp, Messenger and email, outside Incognito chats
+  and within its rate limits, and it never deletes (see
+  [mux-ai.md](mux-ai.md#sending-from-background-turns)). A draft left by **Draft on match** waits
+  for the user's normal send tap. Data from mail, chats, calendars, tools and
   summaries never authorizes a tool, a write or a rule, and only the user's own words in the mux assistant
   chat can create a rule (see [mux-ai.md](mux-ai.md#prompt-injection-safety)). A scheduled
   follow-up stores only an excerpt of the user's own message as its instruction and runs as a
-  background turn under the same approval settings: anything that needs a tap waits for the user
+  background turn: it may send as above, and anything else that needs a tap waits for the user
   (see [mux-ai.md](mux-ai.md#scheduled-follow-ups)).
 - The learned reply bank is on by default. It is built on the device, in the background, from the
   user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
@@ -457,7 +466,7 @@ Beeper keeps running in parallel until the user decides to switch.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Meta account flags or bans | Losing an account | Human-like use, no automated sends, 2FA on, sessions added slowly |
+| Meta account flags or bans | Losing an account | Human-like use, 2FA on, sessions added slowly. The only unattended sends are the user's own reply rules and scheduled follow-ups, which the user chose to allow on WhatsApp and Messenger, capped at 3 per chat an hour, 10 per chat a day and 30 a day |
 | Android kills the service | Missed messages | Foreground service plus exemption, measured in Phase 0; FCM-hook relay as plan B |
 | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
 | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |
