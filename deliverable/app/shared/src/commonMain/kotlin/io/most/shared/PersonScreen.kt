@@ -963,7 +963,9 @@ private fun PersonBubble(api: Api, item: Item, source: String, account: String?,
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
             }
         }) {
-            Column(
+            // Only emoji: large, with no bubble behind them (views.md "Jumbo emoji").
+            val jumbo = remember(item.id, item.summary, item.payload) { item.jumboParts() }
+            if (jumbo != null) JumboEmojiRow(api, jumbo) else Column(
                 Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
                     .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                     .padding(horizontal = 10.dp, vertical = 6.dp),

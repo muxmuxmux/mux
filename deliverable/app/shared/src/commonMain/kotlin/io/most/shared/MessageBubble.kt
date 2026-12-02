@@ -308,16 +308,22 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     val showDeleted = canRevealDeleted && item.redacted && item.hasDeletedContent && IncognitoState.privacy.keepDeletedMessages
     val shape = RoundedCornerShape(16.dp)
     val ownTheme = if (mine) themedOwnBubble(actions.features.networkTheme()) else null
+    // Only emoji: large, with no bubble behind them (views.md "Jumbo emoji").
+    val jumbo = remember(item.id, item.summary, item.payload, item.reply, hasMedia, cardUrl) {
+        if (album == null && !hasMedia && cardUrl == null) item.jumboParts() else null
+    }
     Box {
         // Own bubbles take the chat's network theme, with readable text (chat-networks.md "Chat customizations").
         CompositionLocalProvider(LocalContentColor provides (ownTheme?.second ?: LocalContentColor.current)) {
             Column(
-                (if (hasMedia) Modifier.width(260.dp)
+                if (jumbo != null) Modifier.sizeIn(maxWidth = 300.dp).then(messagePress)
+                else (if (hasMedia) Modifier.width(260.dp)
                     else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
                     .background(ownTheme?.first ?: if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                     .then(if (item.mentionsMe && !mine && !item.redacted) mentionBar(MaterialTheme.colorScheme.primary) else Modifier)
                     .then(if (photoHandlesPress) Modifier else messagePress),
             ) {
+                if (jumbo != null) JumboEmojiRow(api, jumbo) else {
                 item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
                 if (album != null) AlbumStack(api, album, onLongClick = showMenu)
                 else if (hasMedia) BubbleMedia(api, item, onLongClick = showMenu.takeIf { photoHandlesPress })
@@ -337,6 +343,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                         if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
                         if (cardUrl != null) CardLink(item, cardUrl)
                     }
+                }
                 }
                 val galleryStatus = if (savingAlbum) "Saving to gallery…" else galleryResult
                 galleryStatus?.let {
