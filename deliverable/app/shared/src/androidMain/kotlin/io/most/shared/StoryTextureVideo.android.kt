@@ -25,7 +25,10 @@ import java.io.FileInputStream
 internal fun StoryTextureVideo(
     path: String, modifier: Modifier, playing: Boolean, photoPlayback: PhotoVideoPlayback?,
     onPlayback: ((Boolean) -> Unit)?, onPresented: (() -> Unit)?, onPlayerError: ((Int, Int) -> Unit)?,
+    onProgress: ((Long, Long) -> Unit)? = null, onEnded: (() -> Unit)? = null,
 ) {
+    val progressed by rememberUpdatedState(onProgress)
+    val ended by rememberUpdatedState(onEnded)
     val playback by rememberUpdatedState(onPlayback)
     val presented by rememberUpdatedState(onPresented)
     val playerError by rememberUpdatedState(onPlayerError)
@@ -46,6 +49,9 @@ internal fun StoryTextureVideo(
                     playback?.invoke(false)
                 }
                 holder.wantsPlay = { playWhenReady }
+                holder.loop = onEnded == null
+                holder.onTick = { position, duration -> progressed?.invoke(position, duration) }
+                holder.onEnded = { ended?.invoke() }
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
                         holder.open(ctx, path, Surface(texture))
@@ -73,6 +79,9 @@ private class StoryTextureHolder {
     var onShown: () -> Unit = {}
     var onError: (Int, Int) -> Unit = { _, _ -> }
     var wantsPlay: () -> Boolean = { true }
+    var loop = true
+    var onTick: (Long, Long) -> Unit = { _, _ -> }
+    var onEnded: () -> Unit = {}
     private var player: MediaPlayer? = null
     private var surface: Surface? = null
     private var prepared = false
@@ -80,6 +89,16 @@ private class StoryTextureHolder {
     private var videoW = 0
     private var videoH = 0
     private val owned get() = lease?.active != false
+
+    // Reports the playback position for the story bar while this player owns playback.
+    private val ticker = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            if (!owned || !prepared) return
+            runCatching { onTick(p.currentPosition.toLong(), p.duration.toLong()) }
+            view?.postDelayed(this, 100)
+        }
+    }
 
     private val progress = object : Runnable {
         override fun run() {
@@ -99,7 +118,13 @@ private class StoryTextureHolder {
             if (isContentUri(path)) p.setDataSource(ctx, Uri.parse(path))
             else FileInputStream(File(path)).use { p.setDataSource(it.fd) }
             p.setSurface(target)
-            p.isLooping = true
+            p.isLooping = loop
+            p.setOnCompletionListener {
+                if (owned && !loop) {
+                    onTick(it.duration.toLong(), it.duration.toLong())
+                    onEnded()
+                }
+            }
             p.setOnVideoSizeChangedListener { _, w, h -> videoW = w; videoH = h; fit() }
             p.setOnInfoListener { _, what, _ ->
                 if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) markShown()
@@ -113,6 +138,7 @@ private class StoryTextureHolder {
                 prepared = true
                 if (owned && wantsPlay()) it.start()
                 view?.postDelayed(progress, 250)
+                view?.post(ticker)
             }
             p.prepareAsync()
         } catch (e: Exception) {
@@ -147,6 +173,7 @@ private class StoryTextureHolder {
 
     fun release() {
         view?.removeCallbacks(progress)
+        view?.removeCallbacks(ticker)
         player?.runCatching { reset(); release() }
         player = null
         prepared = false

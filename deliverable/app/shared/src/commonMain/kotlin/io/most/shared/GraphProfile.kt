@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.pager.HorizontalPager
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -318,6 +320,7 @@ private fun StoryThumb(api: Api, s: GraphStory) {
 @Composable
 fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String? = null,
     groupId: Long = 0, onOpenProfile: (Long) -> Unit, onDismiss: () -> Unit,
+    onNextPerson: (() -> Unit)? = null, onPreviousPerson: (() -> Unit)? = null,
 ) {
     val stories = rememberPersonStoryFeed(api, personId, groupId)
     val available = stories.orEmpty()
@@ -339,7 +342,7 @@ fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String
                 }) },
                 confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
         startKey != null -> StoryViewer(api, personId, name, available, available.indexOfFirst { it.key == startKey }.coerceAtLeast(0),
-            onOpenProfile = onOpenProfile, onDismiss = onDismiss)
+            onOpenProfile = onOpenProfile, onDismiss = onDismiss, onNextPerson = onNextPerson, onPreviousPerson = onPreviousPerson)
     }
 }
 
@@ -390,6 +393,7 @@ internal fun StoryAuthorHeading(name: String, time: String, modifier: Modifier =
 @Composable
 fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory>, start: Int,
     onOpenProfile: ((Long) -> Unit)? = null, onDismiss: () -> Unit,
+    onNextPerson: (() -> Unit)? = null, onPreviousPerson: (() -> Unit)? = null,
 ) {
     if (stories.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -415,6 +419,13 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
     var note by remember(settled?.key) { mutableStateOf<String?>(null) }
     var loadingStory by remember(settled?.key) { mutableStateOf(false) }
     val dismissDistance = with(LocalDensity.current) { 80.dp.toPx() }
+    // Playback of the current story (graph.md "Stories and statuses"): its bar, the still timer and holds.
+    var held by remember { mutableStateOf(false) }
+    var restart by remember { mutableStateOf(0) }
+    var shownKey by remember { mutableStateOf<String?>(null) }
+    var stillElapsed by remember(settled?.key, restart) { mutableStateOf(0L) }
+    var videoPosition by remember(settled?.key, restart) { mutableStateOf(0L) }
+    var videoDuration by remember(settled?.key, restart) { mutableStateOf(0L) }
     fun loadStory(story: GraphStory) {
         if (loadingStory) return
         loadingStory = true
@@ -450,11 +461,19 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
             }
         }
     }
-    fun go(next: Boolean) {
-        val target = pager.currentPage + if (next) 1 else -1
-        if (target in stories.indices) scope.launch { pager.animateScrollToPage(target) }
-        else if (next) onDismiss()
+    fun step(to: StoryStep) {
+        when (to) {
+            is StoryStep.Item -> if (to.index == pager.currentPage) restart++
+                else scope.launch { pager.animateScrollToPage(to.index) }
+            StoryStep.NextPerson -> onNextPerson?.invoke() ?: onDismiss()
+            StoryStep.PreviousPerson -> onPreviousPerson?.invoke()
+            StoryStep.Close -> onDismiss()
+        }
     }
+    fun go(next: Boolean) = step(
+        if (next) storyForward(pager.currentPage, stories.size, onNextPerson != null)
+        else storyBackward(pager.currentPage, onPreviousPerson != null),
+    )
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val window = LocalWindowInfo.current
         // Opening a Messenger or Instagram story loads its media from the provider (graph.md).
@@ -475,19 +494,55 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
             }
             if (automatic) requestReceipt(story, automatic = true)
         }
+        // A still story advances after its time on screen; held or unfocused time does not count.
+        val current = stories.getOrNull(pager.settledPage)
+        val stillShowing = current != null && current.kind != "video" && shownKey == current.key &&
+            !held && !pager.isScrollInProgress && (window.isWindowFocused || platformCapabilities.macSystemSources)
+        LaunchedEffect(current?.key, restart, stillShowing) {
+            if (!stillShowing) return@LaunchedEffect
+            while (stillElapsed < StoryStillMillis) {
+                delay(50)
+                stillElapsed += 50
+            }
+            go(next = true)
+        }
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(dismissDistance) {
             var dy = 0f
             detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy > dismissDistance) onDismiss() }) { _, delta -> dy += delta }
+        }.pointerInput(dismissDistance, onNextPerson, onPreviousPerson) {
+            // Swiping sideways moves between people; taps move between one person's stories.
+            var dx = 0f
+            detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
+                if (dx < -dismissDistance) step(StoryStep.NextPerson.takeIf { onNextPerson != null } ?: StoryStep.Close)
+                else if (dx > dismissDistance && onPreviousPerson != null) step(StoryStep.PreviousPerson)
+            }) { _, delta -> dx += delta }
         }) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), key = { stories[it].key }) { page ->
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { stories[it].key }, userScrollEnabled = false) { page ->
                 val story = stories[page]
                 Box(Modifier.fillMaxSize().background(if (story.kind == "text") storyColor(story) else Color.Black)
-                    .pointerInput(page, stories.size) { detectTapGestures { at -> go(at.x >= size.width * 0.3f) } },
+                    .pointerInput(page, stories.size) {
+                        detectTapGestures(
+                            onPress = {
+                                // Holding pauses the story and its bar until release.
+                                held = true
+                                try { tryAwaitRelease() } finally { held = false }
+                            },
+                            onTap = { at -> go(at.x >= size.width * 0.3f) },
+                        )
+                    },
                     contentAlignment = Alignment.Center) {
                     // Preserve the native video surface across changes in window focus.
                     val settledPage = page == pager.settledPage && !pager.isScrollInProgress
                     val visible = settledPage && window.isWindowFocused
-                    StoryBody(api, story, visible, videoPlayback, keepVideoMounted = settledPage) { onPresented(story) }
+                    key(if (settledPage) restart else 0) {
+                        StoryBody(api, story, visible && !held, videoPlayback, keepVideoMounted = settledPage,
+                            onProgress = { position, duration -> if (settledPage) { videoPosition = position; videoDuration = duration } },
+                            onEnded = { if (settledPage) go(next = true) },
+                        ) {
+                            onPresented(story)
+                            if (settledPage) shownKey = story.key
+                        }
+                    }
                 }
             }
             val s = stories.getOrNull(pager.currentPage) ?: return@Box
@@ -495,8 +550,14 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
             Column(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.45f)).padding(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
                     stories.indices.forEach { i ->
-                        Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp))
-                            .background(if (i <= pager.currentPage) Color.White else Color.White.copy(alpha = 0.35f)))
+                        val fill = when {
+                            i < pager.currentPage -> 1f
+                            i > pager.currentPage -> 0f
+                            else -> storyProgress(stories[i].kind, stillElapsed, videoPosition, videoDuration)
+                        }
+                        Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.35f))) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(Color.White))
+                        }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
@@ -557,7 +618,8 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
 @Composable
 internal fun StoryBody(
     api: Api, story: GraphStory, active: Boolean, videoPlayback: PhotoVideoPlayback,
-    keepVideoMounted: Boolean = active, onPresented: () -> Unit,
+    keepVideoMounted: Boolean = active, onProgress: ((Long, Long) -> Unit)? = null, onEnded: (() -> Unit)? = null,
+    onPresented: () -> Unit,
 ) {
     if (story.kind == "text") {
         Text(story.text.ifBlank { "Story text unavailable" }, color = Color.White, fontSize = 26.sp, textAlign = TextAlign.Center,
@@ -596,7 +658,7 @@ internal fun StoryBody(
         when {
             resolved == null -> Text("Loading story…", color = Color.White)
             story.kind == "video" && path != null -> if (keepVideoMounted) {
-                StoryVideoBody(path, active, videoPlayback, story.mime.takeIf { diagnoseVideo }, onPresented)
+                StoryVideoBody(path, active, videoPlayback, story.mime.takeIf { diagnoseVideo }, onProgress, onEnded, onPresented)
             }
             image != null -> {
                 Image(image, contentDescription = story.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
@@ -609,7 +671,8 @@ internal fun StoryBody(
 
 @Composable
 private fun StoryVideoBody(
-    path: String, active: Boolean, videoPlayback: PhotoVideoPlayback, diagnosticMime: String?, onPresented: () -> Unit,
+    path: String, active: Boolean, videoPlayback: PhotoVideoPlayback, diagnosticMime: String?,
+    onProgress: ((Long, Long) -> Unit)?, onEnded: (() -> Unit)?, onPresented: () -> Unit,
 ) {
     var ready by remember(path) { mutableStateOf<Boolean?>(null) }
     var playerError by remember(path) { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -640,7 +703,7 @@ private fun StoryVideoBody(
             VideoPlayer(path, Modifier.fillMaxSize(), onPlayback = { ok ->
                 if (ok || storyVideoStall(attempt, playerError != null) == StoryVideoStall.Unavailable) ready = ok
             }, photoPlayback = videoPlayback, waitForFirstFrame = true, onPresented = onPresented, playing = active,
-                onPlayerError = { what, extra -> playerError = what to extra })
+                onPlayerError = { what, extra -> playerError = what to extra }, onProgress = onProgress, onEnded = onEnded)
         }
         if (ready == null) Text("Loading video…", color = Color.White)
         if (ready == false) Text("Story video unavailable", color = Color.White)
