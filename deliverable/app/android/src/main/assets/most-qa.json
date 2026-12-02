@@ -1066,6 +1066,11 @@
       "id": "story-ring-behind-network-badge",
       "description": "Story rings no longer cover the network icons on avatars.",
       "destination": "graph"
+    },
+    {
+      "id": "linkedin-profile-links-connections",
+      "description": "LinkedIn profiles you open now merge with, or are suggested for, the matching person from your LinkedIn connections.",
+      "destination": "graph"
     }
   ]
 }
