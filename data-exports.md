@@ -137,12 +137,15 @@ A live LinkedIn identity also joins an imported connection when its public profi
 `<slug>` of `linkedin.com/in/<slug>`, equals the slug of the connection's profile URL. LinkedIn's
 search results do not include the slug, and LinkedIn often returns several members with the same
 name, so a name never decides which one is the user's connection. When the user explicitly opens
-a LinkedIn result, mux reads that one member's slug with one request to LinkedIn's profile
-endpoint, so the connection the user expects is recognized and namesakes stay separate. The
-request runs only for that tap, never during search, backfill or sync. It counts against the
+a LinkedIn result, or opens a person or chat holding a LinkedIn member whom LinkedIn reports as a
+first-degree connection or whom the user looked up, mux reads that member's slug with one request
+to LinkedIn's profile endpoint, so the connection the user expects is recognized and namesakes
+stay separate. The request runs only for that explicit open, never during search, backfill or
+sync. It counts against the
 account's lookup budget and follows its backoff. Its answer is remembered per member and account,
 so the same member is never requested again. A slug a chat participant already carries needs no
-request, and a slug that is only the member ID does not count. Both must belong to
+request, and a slug that is only the member ID does not count. Both slugs are compared
+percent-decoded and without regard to case, a trailing slash or a regional host. Both must belong to
 the same LinkedIn account: the live identity to that account, the connection to that account's
 import. The link needs exactly one live identity and exactly one imported connection with the
 slug in that account; a slug shared by more stays unlinked. Like every key, it never re-links a

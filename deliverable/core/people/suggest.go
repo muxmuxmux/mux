@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"most/core/store"
 )
 
 // Suggestion proposes merging two persons that look like the same person (people.md).
@@ -193,7 +195,7 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 				if !id.dirOnly {
 					c.hasChat = true
 				}
-				c.networks[id.Ref.Network] = true
+				c.networks[suggestionNetwork(id.Ref)] = true
 				c.relation = max(c.relation, id.relation)
 			}
 			for _, k := range id.Keys {
@@ -607,4 +609,15 @@ func sameSuggestions(a, b []*Suggestion) bool {
 		}
 	}
 	return true
+}
+
+// suggestionNetwork is the network an identity counts as for the rule that suggested persons share
+// no network (people.md "Suggestions"). An imported export record counts as its export, not as the
+// live network it is filed under, so a person holding only a LinkedIn connection from an export can
+// still be suggested against the live LinkedIn record of the same person.
+func suggestionNetwork(ref Ref) string {
+	if store.IsLinkedInArchiveIdentity(ref.Network, ref.NativeID) {
+		return store.LinkedInExportNetwork
+	}
+	return ref.Network
 }
