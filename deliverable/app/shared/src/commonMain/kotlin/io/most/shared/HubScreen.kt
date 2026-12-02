@@ -1145,9 +1145,18 @@ internal fun HubThreadRowContent(
                     Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(end = 4.dp).size(14.dp))
                 }
+                // Someone typing replaces the preview until they stop; a draft still wins (views.md "Hub list").
+                val typingIds = remember(thread.conversationIds, thread.conversationId) {
+                    (thread.conversationIds + thread.conversationId).filter { it != 0L }.distinct()
+                }
+                val typing by rememberTypingLabel(api.typingStore, typingIds, isGroup = thread.kind == "group")
+                val showTyping = typing != null && thread.draft.isBlank()
                 // A call shows its mark and its direction, state and length (views.md "Hub list").
-                val call = thread.previewCall?.takeIf { thread.draft.isBlank() }?.let { callPreviewLine(it) }
-                if (call != null) {
+                val call = thread.previewCall?.takeIf { thread.draft.isBlank() && !showTyping }?.let { callPreviewLine(it) }
+                if (showTyping) {
+                    Text(typing.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                } else if (call != null) {
                     CallMark(call.arrow, call.video, call.missed)
                     Spacer(Modifier.width(4.dp))
                     Text(call.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,

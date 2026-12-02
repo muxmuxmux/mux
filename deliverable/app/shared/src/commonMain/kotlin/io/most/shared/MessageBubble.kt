@@ -38,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -67,9 +66,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -576,45 +573,6 @@ fun ComposeContextBar(title: String, text: String, onClose: () -> Unit) {
         }
         CloseIconButton(onClose, description = "Cancel")
     }
-}
-
-/** Who is typing in a conversation, from the core's typing events; entries expire on their timeout. */
-@Composable
-fun rememberTypers(api: Api, conversationId: Long): List<String> {
-    val typers = remember(conversationId) { mutableStateMapOf<Long, Pair<String, Long>>() }
-    LaunchedEffect(conversationId) {
-        launch {
-            api.client.events.collect { evt ->
-                if (evt.type() != "typing" || evt.long("conversation_id") != conversationId) return@collect
-                val who = evt.long("identity_id") ?: return@collect
-                val typing = (evt["typing"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
-                val timeout = (evt.long("timeout_ms") ?: 0L).coerceIn(1_000L, 30_000L)
-                val name = (evt["sender_name"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-                if (typing) typers[who] = name to nowMillis() + timeout else typers.remove(who)
-            }
-        }
-        // Sleeps until the next entry expires, and not at all while nobody is typing.
-        snapshotFlow { typers.values.minOfOrNull { it.second } }.collectLatest { next ->
-            if (next == null) return@collectLatest
-            delay((next - nowMillis()).coerceAtLeast(0L) + 1)
-            val now = nowMillis()
-            typers.entries.filter { it.value.second < now }.forEach { typers.remove(it.key) }
-        }
-    }
-    return typers.values.map { it.first }
-}
-
-/** "typing…" in a 1:1, "Nadja is typing…" in a group. */
-@Composable
-fun TypingLine(names: List<String>, isGroup: Boolean) {
-    if (names.isEmpty()) return
-    val text = when {
-        !isGroup -> "typing…"
-        names.size == 1 -> "${names[0].ifBlank { "Someone" }} is typing…"
-        else -> "${names.size} people are typing…"
-    }
-    Text(text, style = MaterialTheme.typography.labelMedium, fontStyle = FontStyle.Italic,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
 }
 
 /**
