@@ -160,6 +160,18 @@ sections:
       [roadmap.md](roadmap.md) lists every source and feature with its priority.
     hash: ce40a3bc7d5f03ce
 coverage:
+  /mux:
+    state: covered
+    note: Product sentence req:readme-4rth; list/grouping req:readme-s1tk; person timeline req:readme-1dec; website/downloads req:readme-73zc; on-device connections req:readme-vymg; no server/homeserver req:readme-2wmj; per-device fetching req:readme-wy1q.
+    claimedBy: g63
+  /mux/goals:
+    state: covered
+    note: Hub list req:readme-goals-53yt; person view req:readme-goals-p97b; no duplicates req:readme-goals-cpae; local storage req:readme-goals-mysn and same model req:readme-goals-h671; Beeper merging parity req:readme-goals-shm7.
+    claimedBy: g63
+  /mux/non-goals:
+    state: covered
+    note: No backend/relay req:readme-non-goals-tg0k; never default SMS app req:chat-networks-google-messages-13kw; no automated/bulk sending req:readme-non-goals-kjz6.
+    claimedBy: g63
   /mux/priorities:
     state: covered
     note: 'Lead-in and bullets: "Every most feature carries a priority", "P1 features are the MVP", "P3 features are built only if wanted" (P2 value carried in the lead-in requirement). The roadmap.md link line is navigation.'

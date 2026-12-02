@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/network-marks
-  quote: |-
-    Instagram's and Telegram's official gradients are taken
-    from the same files.
+  quote: Instagram's and Telegram's gradients are taken from their official brand files.

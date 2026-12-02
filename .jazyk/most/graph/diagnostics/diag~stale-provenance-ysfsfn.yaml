@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:safety-rules-6j6c
 message: req:safety-rules-6j6c's quote no longer locates in safety.md#/account-safety/rules
+lifecycle: resolved

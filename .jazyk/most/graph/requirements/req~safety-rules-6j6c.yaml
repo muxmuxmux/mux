@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/rules
-  quote: '`most` never creates cloud resources such as GCP projects, OAuth clients, Microsoft Entra app'
+  quote: '`mux` never creates cloud resources such as GCP projects, OAuth clients, Microsoft Entra app'

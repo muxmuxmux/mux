@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:apps-network-marks-th4t
 message: req:apps-network-marks-th4t's quote no longer locates in apps.md#/apps/network-marks
+lifecycle: resolved
