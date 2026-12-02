@@ -1881,6 +1881,9 @@ circumference. In a crowded circle, finer details can give way to a colour for e
        tile shows "Loading…" until then, or "No icon" when the site has none. A risk note sits under
        the grid: "Any website can use another company's logo as its icon. Website icons are shown
        only for authenticated mail, and never for a domain that imitates one you already write to."
+       While the person's automatic picture is a face cut from Google Photos, **Shuffle** under the
+       grid picks another photo of them for Automatic (see
+       [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)).
        When the grid offers a brand logo, a note above it reads: "Brand logo: published by the
        sender's domain and shown only when the email passes the domain's authentication checks. It
        is the automatic picture; you can pick another one here." Automatic keeps the brand logo

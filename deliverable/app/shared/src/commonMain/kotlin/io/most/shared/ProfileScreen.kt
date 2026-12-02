@@ -657,6 +657,12 @@ private fun ProfileChoosePhoto(api: Api, p: PersonDetail, onReload: () -> Unit, 
         onDismiss = onDismiss,
         logoTiles = personLogoTiles(logoOptions), riskNote = showsWebsiteIconRisk(logoOptions),
         brandLogoNote = showsBrandLogoNote(logoOptions),
+        onShuffle = automaticAvatar(p.avatar, chosen = p.photo != null, identities = p.identities).let { auto ->
+            val facesNow = GPhotosHook.facesNow
+            if (facesNow != null && canShuffleGooglePhotosFace(auto, p.identities)) {
+                { if (api.gphotosShuffleFace(p.id)) facesNow(); onReload() }
+            } else null
+        },
         googlePhotos = googlePhotos, automatic = automaticAvatar(p.avatar, chosen = p.photo != null, identities = p.identities))
 }
 

@@ -223,6 +223,7 @@ class MainActivity : ComponentActivity() {
             else requestGooglePhotosMedia()
         }
         io.most.shared.GPhotosHook.requestMediaAccess = { requestGooglePhotosMedia() }
+        io.most.shared.GPhotosHook.facesNow = { GooglePhotos.facesNow(this) }
         io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
         io.most.shared.GPhotosHook.notificationsAccess.value = notificationsGranted()
         io.most.shared.GPhotosHook.requestOptionalSetupPermissions = { done ->
