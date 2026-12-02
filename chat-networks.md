@@ -145,7 +145,27 @@ connector supports them; otherwise they stay on this device, and the UI says so.
   the error. A new message in a deleted chat starts it again.
 - Where the connector cannot delete a chat (some Telegram topics and channels), Delete chat removes
   it from this device only, and the confirmation says it stays on the network.
-- Archive is local and belongs to the hub (see [views.md](views.md)); it never reaches a network.
+- Archive belongs to the hub (see [views.md](views.md#archive)); archiving in `mux` never reaches a
+  network. A network's own pins and archives come in and act on the hub only when they change on the
+  network (see [views.md](views.md#network-pins-and-archives)). `mux` asks the connectors for
+  `m.favourite` (pinned) and `m.lowpriority` (archived) through bridgev2's `only_bridge_tags`, and
+  WhatsApp reports its archived chats as `m.lowpriority`.
+- A chat's mute on the network follows every change the connector reports, not only at creation
+  (bridgev2's `mute_only_on_create` stays off), except where a network section says otherwise.
+
+#### Chat state
+
+Room state that the connectors send but that is not a message is kept and shown in
+[Chat info](views.md#chat-info): the topic (`m.room.topic`), pinned messages (`m.room.pinned_events`),
+the disappearing timer (`com.beeper.disappearing_timer`) and admins-only sending (power levels whose
+`events_default` is above the default user level). This covers every bridgev2 network and the IRC
+topic, Matrix rooms and XMPP group chats. None of the pinned connectors sends a pinned-message list
+yet; their pins appear as pin notices in the timeline, and Chat info lists pins once a connector
+sends `m.room.pinned_events`.
+
+Group membership follows `m.room.member`: only a joined member is a participant of the
+conversation. Someone invited who has not joined, or who asked to join (`knock`), is not; one who
+leaves, is removed or is banned stops being one.
 
 #### Block and report spam
 
@@ -906,6 +926,12 @@ and [Signal Desktop receiver](https://github.com/signalapp/Signal-Desktop/blob/m
   key, so Signal identities auto-merge with WhatsApp, Google Messages and Telegram identities that
   share the number (see [people.md](people.md#merge-rules)). A Signal username is not a key. Names
   are the phone's contact name, else the Signal profile name, else the phone number or username.
+- **Chat state from linked-device sync:** Signal's storage service carries each chat's archive,
+  mute, marked-unread and pinned state. `mux`'s fork of the connector reads them on every storage
+  sync and reports them like other connectors: pinned and archived as network tags (see
+  [views.md](views.md#network-pins-and-archives)), mute as the chat's mute, and marked unread as
+  the chat's unread mark. Changes made in `mux` are not written back to Signal's storage service.
+  Group requests to join and pending invites are not participants (see [Chat state](#chat-state)).
 - **Capabilities** come from the connector: text with formatting, replies, reactions, edits,
   deletes, read receipts, typing, disappearing messages (shown with their timer), polls, voice
   messages, images, videos and files, 1:1 chats through `ResolveIdentifier`, and group creation.

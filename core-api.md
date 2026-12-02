@@ -124,6 +124,10 @@ The API answers at least these queries:
   the muted ones (`muted_only`)
 - a person timeline
 - a channel view of one conversation
+- a chat's room state for [Chat info](views.md#chat-info): `conversation.chat_state(conversation_id,
+  profile_id?)` returns `topic`, `disappearing` (`type`, `timer_ms`) or none, `admins_only`, and
+  `pinned` (newest first, each with `event_id`, and `item_id`, sender and summary when the message
+  is on this device)
 - full-text search over items and person names
 - people search (see [directory.md](directory.md#people-search)): one request returns the local
   Chats, People and Messages sections at once with a search ID; live network results arrive as

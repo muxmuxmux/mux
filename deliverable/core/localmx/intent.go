@@ -460,18 +460,7 @@ func (i *Intent) EnsureInvited(ctx context.Context, roomID id.RoomID, userID id.
 }
 
 func (i *Intent) TagRoom(ctx context.Context, roomID id.RoomID, tag event.RoomTag, isTagged bool) error {
-	if tag != event.RoomTagFavourite || i.c.isStoryRoom(roomID) {
-		return nil
-	}
-	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
-	if err != nil || convID == 0 {
-		return err
-	}
-	if err = i.c.Store.SetConversationPinned(ctx, convID, isTagged); err != nil {
-		return err
-	}
-	i.c.Sink.ConversationChanged(ctx, convID)
-	return nil
+	return i.c.applyNetworkTag(ctx, roomID, tag, isTagged)
 }
 
 func (i *Intent) MuteRoom(ctx context.Context, roomID id.RoomID, until time.Time) error {

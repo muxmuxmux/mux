@@ -693,7 +693,9 @@ func (c *Connector) applyMember(ctx context.Context, convID int64, userID id.Use
 	if err != nil {
 		return false, err
 	}
-	if membership == "leave" || membership == "ban" {
+	if membership != "" && membership != string(event.MembershipJoin) {
+		// Only a joined member is a participant: an invite not yet accepted or a request to join
+		// (knock) is not (chat-networks.md "Chat state").
 		return true, c.Store.RemoveConversationIdentity(ctx, convID, identityID)
 	}
 	if err = c.Store.AddConversationIdentity(ctx, convID, identityID); err != nil {

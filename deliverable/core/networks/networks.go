@@ -397,6 +397,9 @@ func BridgeConfig(commandPrefix string) *bridgeconfig.BridgeConfig {
 		KickMatrixUsers:           false,
 		EnableSendStateRequests:   false,
 		PhoneNumbersInProfile:     true,
+		// Network pins and archives reach mux as tags; mux applies only their changes (views.md
+		// "Network pins and archives").
+		OnlyBridgeTags: []event.RoomTag{event.RoomTagFavourite, event.RoomTagLowPriority},
 		Permissions: bridgeconfig.PermissionConfig{
 			"*": {SendEvents: true, Commands: false, Login: true, DoublePuppet: true, Admin: true},
 		},
