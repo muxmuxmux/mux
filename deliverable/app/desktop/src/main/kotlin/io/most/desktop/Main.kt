@@ -18,6 +18,7 @@ import io.most.shared.LocalMacEmailWindow
 import io.most.shared.MostTheme
 import io.most.shared.Screen
 import io.most.shared.StorageBackupHook
+import io.most.shared.type
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -125,6 +126,39 @@ private fun FrameWindowScope.CoreWindow(
         }
     }
 
+    // Phone tools for the on-device agent (phone-tools.md "Mac"), while the Core is reachable.
+    var phoneHost by remember { mutableStateOf<io.most.shared.PhoneToolsHost?>(null) }
+    LaunchedEffect(connected) {
+        if (!connected || executable == null) return@LaunchedEffect
+        val platform = MacPhonePlatform(client, window, this, MacPhonePlatform.hostTools(client))
+        val host = io.most.shared.PhoneToolsHost(client, platform, this)
+        fun follow() = host.setResumed(window.isFocused && window.extendedState and java.awt.Frame.ICONIFIED == 0)
+        val listener = object : java.awt.event.WindowAdapter() {
+            override fun windowGainedFocus(e: java.awt.event.WindowEvent) = follow()
+            override fun windowLostFocus(e: java.awt.event.WindowEvent) = follow()
+            override fun windowIconified(e: java.awt.event.WindowEvent) = follow()
+            override fun windowDeiconified(e: java.awt.event.WindowEvent) = follow()
+        }
+        window.addWindowFocusListener(listener)
+        window.addWindowListener(listener)
+        host.setUnlocked(true)
+        follow()
+        host.start()
+        phoneHost = host
+        launch {
+            client.events.collect { e ->
+                if (e.type() == "desktop.screen") host.setUnlocked(e["locked"] != kotlinx.serialization.json.JsonPrimitive(true))
+            }
+        }
+        try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            window.removeWindowFocusListener(listener)
+            window.removeWindowListener(listener)
+            phoneHost = null
+        }
+    }
+
     LaunchedEffect(systemSources, connected) {
         if (connected && systemSources != null) while (true) {
             systemSources.refresh()
@@ -202,6 +236,7 @@ private fun FrameWindowScope.CoreWindow(
         }
     }
     if (started) App(client, startScreen = startScreen)
+    phoneHost?.let { MostTheme { io.most.shared.PhoneToolsOverlay(it) } }
     else MostTheme {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(message) }
     }

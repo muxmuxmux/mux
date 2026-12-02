@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
                 Text("mux could not start: $startError")
             } else {
                 App(AndroidCore, qaChecklist = qaChecklist)
-                phoneToolsHost?.let { io.most.shared.PhoneToolsOverlay(it) }
+                phoneToolsHost?.let { io.most.shared.MostTheme { io.most.shared.PhoneToolsOverlay(it) } }
                 BackupRestoredDialog()
                 BackupScheduleDialog(applicationContext) {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(

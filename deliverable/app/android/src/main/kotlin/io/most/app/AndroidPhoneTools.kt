@@ -76,7 +76,8 @@ import kotlin.math.round
  * launchers register before the activity starts.
  */
 class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform {
-    private val app: Context = activity.applicationContext
+    // Read on use: this object is built with the activity, before it has a context.
+    private val app: Context get() = activity.applicationContext
     private var handoff: CompletableDeferred<Any?>? = null
     private var torch: Pair<String, Job>? = null
     private var host: PhoneToolsHost? = null
