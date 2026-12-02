@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"most/core/toolbroker"
 )
@@ -426,8 +427,10 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 					var te *toolbroker.Error
 					if errors.As(err, &te) && te.Class == toolbroker.ErrInvalidArgument && te.Message != "" {
 						// The host's own words about the arguments, so the model can fix the call or
-						// ask the user (mux.send_feedback lists the accounts that can send).
-						msg = "The approval card could not be created: " + te.Message + ". Nothing was sent or changed."
+						// ask the user (mux.send_feedback lists the accounts that can send). They reach
+						// the model, so invalid_argument messages must be host-written and never carry
+						// third-party content; the text is still flattened to one line and capped.
+						msg = "The approval card could not be created: " + hostErrorText(te.Message) + ". Nothing was sent or changed."
 					}
 					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err), msg)); err != nil {
 						return nil, err
@@ -624,4 +627,33 @@ func actionPhrase(d ToolDescriptor) string {
 		return "prepare a broadcast"
 	}
 	return "use " + d.Name
+}
+
+// hostErrorMax caps a host error message passed to the model.
+const hostErrorMax = 300
+
+// hostErrorText is a host error message as the model may see it: control characters and line breaks
+// become spaces, runs of spaces collapse, and the text is cut to hostErrorMax runes.
+func hostErrorText(s string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == 0x2028 || r == 0x2029 || unicode.IsSpace(r) {
+			if !space && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			space = true
+			continue
+		}
+		if unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r) {
+			continue
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if r := []rune(out); len(r) > hostErrorMax {
+		out = string(r[:hostErrorMax-1]) + "…"
+	}
+	return out
 }
