@@ -385,6 +385,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         io.most.shared.AppForeground.set(true)
+        BitchatRadio.screenChanged()
         if (mainOpened) PhoneContacts.refreshWriteAccess(this)
         if (!mainOpened) return
         lifecycleScope.launch { AccountExportFolders.scan(applicationContext, AndroidCore) }
@@ -405,6 +406,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         io.most.shared.AppForeground.set(false)
+        BitchatRadio.screenChanged()
         Notifications.appResumed = false
         AppDiagnostics.stopFrames(this)
         if (mainOpened) tellAppVisible(false)
