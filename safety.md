@@ -7,6 +7,10 @@ those accounts.
 
 - `mux` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
+- `mux` never answers, declines or joins a call on any network. An incoming-call alert's **Answer**
+  only opens the network's own app, and **Decline** only stops `mux`'s ring; nothing is sent to the
+  network, so Incognito does not change them (see [apps.md](apps.md#android-incoming-calls)). `mux`
+  does not take the default phone app or call screening roles.
 - `mux` never automates sends. Every message is sent by a human action, except throttled broadcasts and
   scheduled sends the user created (see [outbound.md](outbound.md)). A suggested reply is sent only
   by the user's explicit tap on its chat chip or notification choice; `mux` never sends one by

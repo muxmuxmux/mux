@@ -218,3 +218,40 @@ func TestAppPresenceFollowsTheCore(t *testing.T) {
 		}
 	}
 }
+
+// The app's incomingCalls column agrees with the core's incoming_calls: the account's Incoming
+// calls switch is offered exactly where a ringing call can reach mux (networks.md).
+func TestAppIncomingCallsFollowTheCore(t *testing.T) {
+	raw, err := os.ReadFile("../../app/shared/src/commonMain/kotlin/io/most/shared/NetworkSpecs.kt")
+	if err != nil {
+		t.Skipf("no app sources beside the core: %v", err)
+	}
+	rows := regexp.MustCompile(`NetworkSpec\("([a-z0-9]+)"`).FindAllStringSubmatchIndex(string(raw), -1)
+	yes := regexp.MustCompile(`incomingCalls = Feature\.Yes`)
+	seen := 0
+	for i, m := range rows {
+		end := len(raw)
+		if i+1 < len(rows) {
+			end = rows[i+1][0]
+		}
+		id, row := string(raw[m[2]:m[3]]), string(raw[m[0]:end])
+		var caps Capabilities
+		if n, isNet := registry[id]; isNet {
+			caps = n.Caps
+		} else if c, isSource := sourceCapabilities[id]; isSource {
+			caps = c
+		} else {
+			if yes.MatchString(row) {
+				t.Errorf("%s: NetworkSpecs says incoming calls ring, but the core declares no capabilities for it", id)
+			}
+			continue
+		}
+		seen++
+		if app := yes.MatchString(row); app != caps.IncomingCalls.Supported {
+			t.Errorf("%s: NetworkSpecs incomingCalls Yes = %v, core incoming_calls = %v", id, app, caps.IncomingCalls.Supported)
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no NetworkSpecs rows matched a core network")
+	}
+}

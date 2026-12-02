@@ -26,8 +26,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
- * Incoming calls (apps.md, "Android incoming calls"). most never carries call audio: it rings and
- * hands the call off to the network's own app, or opens the chat when that app is not installed.
+ * Incoming calls (apps.md, "Android incoming calls"). most never carries call audio: it rings like a
+ * phone app, full screen, and Answer hands the call off to the network's own app, or opens the chat
+ * when that app is not installed. Decline only stops most's ring.
  */
 object Calls {
     const val CHANNEL_RING = "calls"
@@ -41,12 +42,13 @@ object Calls {
         "whatsapp" to listOf("com.whatsapp", "com.whatsapp.w4b"),
         "telegram" to listOf("org.telegram.messenger", "org.telegram.messenger.web"),
         "messenger" to listOf("com.facebook.orca"),
+        "signal" to listOf("org.thoughtcrime.securesms"),
     )
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL_RING, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Rings for calls when the network's own app is not on this phone"
+            description = "Rings full screen when someone calls you on a chat network"
             setSound(
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
@@ -54,8 +56,8 @@ object Calls {
             )
             enableVibration(true)
         })
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_SILENT, "Calls ringing in another app", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Shown while the network's own app rings for a call"
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_SILENT, "Calls delivered silently", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Calls outside a profile's schedule: shown, not heard"
             setSound(null, null)
         })
     }
@@ -76,6 +78,7 @@ object Calls {
         }
         val fromMe = (item["from_me"] as? JsonPrimitive)?.booleanOrNull == true
         val ts = item.long("ts") ?: 0
+        // The core folds the incoming-call switches into notify (chat-networks.md "Incoming calls").
         if (fromMe || evt["notify"] != JsonPrimitive(true) || System.currentTimeMillis() - ts > RING_MS ||
             !NotificationCategoryPolicy.allows(NoticeCategory.Chat, ts)) return true
         // Outside a profile's schedule a call is delivered silently: seen, not heard (chat-networks.md
@@ -84,14 +87,21 @@ object Calls {
         return true
     }
 
+    /** What the alert says the call is: "WhatsApp video call", "Telegram voice call". */
+    fun callWhat(network: String, video: Boolean) = "${networkLabel(network)} ${if (video) "video call" else "voice call"}"
+
     private fun ring(context: Context, convId: Long, conv: JsonObject, call: JsonObject, silent: Boolean = false, profile: String = "") {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val network = conv.str("network")
         val isGroup = conv.str("kind") != "dm"
         val name = call.str("caller_name").ifBlank { conv.str("title") }.ifBlank { "Unknown caller" }
         val video = call.str("type") == "video"
-        val what = "${networkLabel(network)} ${if (video) "video call" else "call"}"
+        val what = callWhat(network, video)
+        val account = call.str("account_label")
+        val phone = call.str("phone")
+        // A tel: URI lets Do Not Disturb's "calls from starred contacts" match the caller.
         val person = Person.Builder().setName(name).setImportant(true)
+            .apply { if (phone.isNotBlank()) setUri("tel:$phone") }
             .setIcon(Notifications.avatarIcon(context, call.str("caller_avatar"), network, name)).build()
         val openChat = PendingIntent.getActivity(
             context, notificationId(convId),
@@ -103,50 +113,38 @@ object Calls {
             Intent(context, CallDismissReceiver::class.java).setAction(ACTION_DISMISS).putExtra(Notifications.EXTRA_CONVERSATION, convId),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // Answer opens the network's app at the caller's chat, else the chat in most.
         val handoff = nativeIntent(context, network, isGroup, call)
+        val answer = if (handoff != null) PendingIntent.getActivity(context, notificationId(convId) + 1,
+            Intent(context, CallAnswerActivity::class.java).putExtra(Notifications.EXTRA_CONVERSATION, convId)
+                .putExtra(CallAnswerActivity.EXTRA_TARGET, handoff).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) else openChat
+        val answerLabel = if (handoff != null) "Answer in ${networkLabel(network)}" else "Open chat"
+        val text = if (handoff != null) "$what. Answer opens ${networkLabel(network)}."
+            else "$what. ${networkLabel(network)} is not on this phone; answer it on another device."
         val nm = NotificationManagerCompat.from(context)
-        val builder = if (handoff != null) {
-            // The network's app is installed and rings itself: a silent heads-up, so two apps do
-            // not ring at once.
-            val open = PendingIntent.getActivity(context, notificationId(convId) + 1, handoff,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            NotificationCompat.Builder(context, CHANNEL_SILENT)
-                .setContentTitle(name)
-                .setContentText("$what. Answer it in ${networkLabel(network)}.")
-                .addAction(0, "Open in ${networkLabel(network)}", open)
-                .addAction(0, "Dismiss", dismiss)
-                .setContentIntent(open)
-        } else if (silent) {
-            NotificationCompat.Builder(context, CHANNEL_SILENT)
-                .setContentTitle(name)
-                .setContentText("$what. ${networkLabel(network)} is not on this phone, so it cannot be answered here.")
-                .addAction(0, "Open chat", openChat)
-                .addAction(0, "Dismiss", dismiss)
-                .setContentIntent(openChat)
+        val builder = NotificationCompat.Builder(context, if (silent) CHANNEL_SILENT else CHANNEL_RING)
+            .setContentTitle(name)
+            .setContentText(text)
+            .setContentIntent(answer)
+        if (!silent && canUseFullScreenIntent(context)) {
+            val screen = PendingIntent.getActivity(
+                context, notificationId(convId) + 2,
+                Intent(context, IncomingCallActivity::class.java)
+                    .putExtra(Notifications.EXTRA_CONVERSATION, convId)
+                    .putExtra(Notifications.EXTRA_TITLE, conv.str("title"))
+                    .putExtra(IncomingCallActivity.EXTRA_CALLER, name)
+                    .putExtra(IncomingCallActivity.EXTRA_WHAT, listOf(what, account).filter { it.isNotBlank() }.joinToString(" · "))
+                    .putExtra(IncomingCallActivity.EXTRA_ANSWER_LABEL, answerLabel)
+                    .putExtra(IncomingCallActivity.EXTRA_HANDOFF, handoff)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            // CallStyle needs a full-screen intent: Decline stops most's ring, Answer hands off.
+            builder.setFullScreenIntent(screen, true)
+                .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, dismiss, answer).setIsVideo(video))
         } else {
-            val fullScreen = canUseFullScreenIntent(context)
-            val b = NotificationCompat.Builder(context, CHANNEL_RING)
-                .setContentTitle(name)
-                .setContentText("$what. ${networkLabel(network)} is not on this phone, so it cannot be answered here.")
-                .setContentIntent(openChat)
-            if (fullScreen) {
-                val screen = PendingIntent.getActivity(
-                    context, notificationId(convId) + 2,
-                    Intent(context, IncomingCallActivity::class.java)
-                        .putExtra(Notifications.EXTRA_CONVERSATION, convId)
-                        .putExtra(Notifications.EXTRA_TITLE, conv.str("title"))
-                        .putExtra(IncomingCallActivity.EXTRA_CALLER, name)
-                        .putExtra(IncomingCallActivity.EXTRA_WHAT, what)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                )
-                // CallStyle needs a full-screen intent. Its answer button opens the chat in most.
-                b.setFullScreenIntent(screen, true)
-                    .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, dismiss, openChat).setIsVideo(video))
-            } else {
-                b.addAction(0, "Open chat", openChat).addAction(0, "Dismiss", dismiss)
-            }
-            b
+            builder.addAction(0, answerLabel, answer).addAction(0, "Dismiss", dismiss)
         }
         builder.setSmallIcon(NotificationIcons.smallIcon(network))
             .noticeCategory(NoticeCategory.Chat)
@@ -155,7 +153,7 @@ object Calls {
             .addPerson(person)
             .setAutoCancel(true)
             .setTimeoutAfter(RING_MS)
-            .setSubText(listOf(profile, networkLabel(network)).filter { it.isNotBlank() }.joinToString(" · "))
+            .setSubText(listOf(profile, networkLabel(network), account).filter { it.isNotBlank() }.joinToString(" · "))
         try {
             if (NotificationCategoryPolicy.allows(NoticeCategory.Chat)) nm.notify(notificationId(convId), builder.build())
         } catch (e: Exception) {
@@ -163,7 +161,8 @@ object Calls {
             Log.w(TAG, "Call notification failed: ${e.javaClass.simpleName}")
             runCatching {
                 if (NotificationCategoryPolicy.allows(NoticeCategory.Chat)) {
-                    nm.notify(notificationId(convId), builder.setStyle(null).setFullScreenIntent(null, false).build())
+                    nm.notify(notificationId(convId), builder.setStyle(null).setFullScreenIntent(null, false)
+                        .addAction(0, answerLabel, answer).addAction(0, "Dismiss", dismiss).build())
                 }
             }
         }
@@ -193,6 +192,26 @@ object Calls {
 
     private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.content.orEmpty()
     private fun JsonObject.long(key: String) = (this[key] as? JsonPrimitive)?.longOrNull
+}
+
+/**
+ * Answer on an incoming-call notification: stops most's ring and opens the network's app, which
+ * rings and answers the call itself. Nothing is sent to the network.
+ */
+class CallAnswerActivity : android.app.Activity() {
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        val id = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0)
+        if (id != 0L) NotificationManagerCompat.from(this).cancel(Calls.notificationId(id))
+        @Suppress("DEPRECATION")
+        val target = intent.getParcelableExtra<Intent>(EXTRA_TARGET)
+        if (target != null) runCatching { startActivity(target) }.onFailure { Log.w("most", "Call handoff failed: ${it.javaClass.simpleName}") }
+        finish()
+    }
+
+    companion object {
+        const val EXTRA_TARGET = "io.most.app.CALL_TARGET"
+    }
 }
 
 /** Dismiss on an incoming-call notification: stops most's ring only; the call itself goes on. */

@@ -38,6 +38,7 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
     var reminders by remember { mutableStateOf<Boolean?>(null) }
     var missedCalls by remember { mutableStateOf<Boolean?>(null) }
     var tracking by remember { mutableStateOf<TrackingStatus?>(null) }
+    var callAlerts by remember { mutableStateOf<Boolean?>(null) }
     var categories by remember { mutableStateOf<NotificationCategories?>(null) }
     var changingCategory by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -45,6 +46,7 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
     val callLog = accounts.firstOrNull { it.network == "androidcalllog" }
     LaunchedEffect(api, calendar?.id, callLog?.id) {
         requestsNotify = runCatching { api.requests().notify }.getOrNull()
+        callAlerts = runCatching { api.callAlerts() }.getOrNull()
         graph = runCatching { api.graphStatus() }.getOrNull()
         replies = runCatching { api.replySettings() }.getOrNull()
         categories = runCatching { api.notificationCategories() }.getOrNull()
@@ -126,6 +128,14 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
     }
 
     SettingsHeader("What else notifies")
+    // Rings for calls on every network that can ring; each account has its own switch too
+    // (chat-networks.md "Incoming calls").
+    SettingsSwitchRow(settingsItem("incoming-calls").label,
+        "Rings full screen when someone calls you on WhatsApp, Telegram, Signal or Matrix; Answer opens the app",
+        callAlerts ?: true, enabled = callAlerts != null) { on ->
+        callAlerts = on
+        act { api.setCallAlerts(on) }
+    }
     SettingsSwitchRow(settingsItem("requests").label, "Message requests, friend requests and invitations",
         requestsNotify ?: true, enabled = requestsNotify != null) { on ->
         requestsNotify = on

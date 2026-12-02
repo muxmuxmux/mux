@@ -24,8 +24,9 @@ import androidx.core.app.NotificationManagerCompat
 import io.most.shared.MostTheme
 
 /**
- * The full-screen view of a ringing call whose network app is not on this phone (apps.md). most
- * cannot answer it: it shows who is calling and opens the chat or dismisses the ring.
+ * The full-screen view of a ringing call (apps.md "Android incoming calls"). most never carries the
+ * call: Answer opens the network's own app, which answers it, or the chat when that app is not on
+ * this phone. Decline only stops most's ring; nothing is sent to the network.
  */
 class IncomingCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,6 +37,9 @@ class IncomingCallActivity : ComponentActivity() {
         val title = intent.getStringExtra(Notifications.EXTRA_TITLE).orEmpty()
         val caller = intent.getStringExtra(EXTRA_CALLER).orEmpty()
         val what = intent.getStringExtra(EXTRA_WHAT).orEmpty()
+        val answerLabel = intent.getStringExtra(EXTRA_ANSWER_LABEL) ?: "Open chat"
+        @Suppress("DEPRECATION")
+        val handoff = intent.getParcelableExtra<Intent>(EXTRA_HANDOFF)
         fun stopRing() = NotificationManagerCompat.from(this).cancel(Calls.notificationId(convId))
         setContent {
             MostTheme {
@@ -49,19 +53,21 @@ class IncomingCallActivity : ComponentActivity() {
                         Text(what, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(16.dp))
                         Text(
-                            "mux cannot answer calls. Answer it on a device that has the network's app, or open the chat.",
+                            if (handoff != null) "Answer opens the app, where the call keeps ringing. Decline only stops mux ringing."
+                            else "The network's app is not on this phone: answer it on another device, or open the chat.",
                             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(32.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            OutlinedButton(onClick = { stopRing(); finish() }) { Text("Dismiss") }
+                            OutlinedButton(onClick = { stopRing(); finish() }) { Text(if (handoff != null) "Decline" else "Dismiss") }
                             Button(onClick = {
                                 stopRing()
-                                startActivity(
-                                    Notifications.conversationIntent(this@IncomingCallActivity, convId, title),
-                                )
+                                val target = handoff ?: Notifications.conversationIntent(this@IncomingCallActivity, convId, title)
+                                runCatching { startActivity(target) }.onFailure {
+                                    startActivity(Notifications.conversationIntent(this@IncomingCallActivity, convId, title))
+                                }
                                 finish()
-                            }) { Text("Open chat") }
+                            }) { Text(answerLabel) }
                         }
                     }
                 }
@@ -72,5 +78,7 @@ class IncomingCallActivity : ComponentActivity() {
     companion object {
         const val EXTRA_CALLER = "io.most.app.CALLER"
         const val EXTRA_WHAT = "io.most.app.CALL_WHAT"
+        const val EXTRA_ANSWER_LABEL = "io.most.app.CALL_ANSWER_LABEL"
+        const val EXTRA_HANDOFF = "io.most.app.CALL_HANDOFF"
     }
 }

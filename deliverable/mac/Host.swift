@@ -96,10 +96,58 @@ private func callABI(_ data: Data, _ call: (UnsafeMutablePointer<CChar>?) -> Uns
     }
 }
 
+/// Incoming calls on the Mac (apps.md "macOS incoming calls"): Answer opens the network's own Mac
+/// app, which answers the call; mux never answers or declines one.
+enum MacCalls {
+    static let category = "mux.call"
+    static let answer = "answer"
+    /// The network's Mac apps, first installed one wins.
+    static let apps: [String: [String]] = [
+        "whatsapp": ["net.whatsapp.WhatsApp"],
+        "telegram": ["ru.keepcoder.Telegram", "org.telegram.desktop"],
+        "messenger": ["com.facebook.archon"],
+        "signal": ["org.whispersystems.signal-desktop"],
+    ]
+    static let labels = ["whatsapp": "WhatsApp", "telegram": "Telegram", "messenger": "Messenger",
+                         "signal": "Signal", "matrix": "Matrix", "instagram": "Instagram"]
+
+    static func appURL(network: String) -> URL? {
+        for id in apps[network] ?? [] {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return url }
+        }
+        return nil
+    }
+
+    /// The notification for a ringing call whose alert is on, or nil for any other event.
+    static func content(for event: [String: Any]) -> UNMutableNotificationContent? {
+        guard let call = event["call"] as? [String: Any], call["state"] as? String == "ringing",
+              let conv = event["conversation"] as? [String: Any] else { return nil }
+        let network = conv["network"] as? String ?? ""
+        let label = labels[network] ?? network.capitalized
+        let kind = call["type"] as? String == "video" ? "video call" : "voice call"
+        let content = UNMutableNotificationContent()
+        let caller = (call["caller_name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Incoming call"
+        content.title = caller
+        content.body = ([label + " " + kind, call["account_label"] as? String ?? ""].filter { !$0.isEmpty })
+            .joined(separator: " · ")
+        content.categoryIdentifier = category
+        content.userInfo = ["network": network]
+        content.sound = .default
+        return content
+    }
+}
+
 private final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        NSWorkspace.shared.open(Bundle.main.bundleURL)
+        let content = response.notification.request.content
+        if content.categoryIdentifier == MacCalls.category,
+           response.actionIdentifier == MacCalls.answer || response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let network = content.userInfo["network"] as? String, let app = MacCalls.appURL(network: network) {
+            NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+        } else if response.actionIdentifier != UNNotificationDismissActionIdentifier {
+            NSWorkspace.shared.open(Bundle.main.bundleURL)
+        }
         completionHandler()
     }
 
@@ -185,6 +233,10 @@ private final class Host {
               result["ok"] as? Bool == true else { throw HostError.badResponse }
         if (!synthetic || notificationProbe == "notifications"), Bundle.main.bundleIdentifier == "io.most.desktop" {
             notificationCenter = muxNotificationCenter(notifications)
+            notificationCenter?.setNotificationCategories([UNNotificationCategory(
+                identifier: MacCalls.category,
+                actions: [UNNotificationAction(identifier: MacCalls.answer, title: "Answer", options: [.foreground])],
+                intentIdentifiers: [], options: [.customDismissAction])])
         }
         if !synthetic && notificationCenter == nil {
             fputs("mux host: native notifications unavailable\n", stderr)
@@ -513,6 +565,13 @@ private final class Host {
                   event["notify"] as? Bool == true, event["system_allowed"] as? Bool != false,
                   let item = event["item"] as? [String: Any], item["from_me"] as? Bool != true,
                   let itemID = item["id"] as? Int else { return }
+            if item["kind"] as? String == "call", let content = MacCalls.content(for: event) {
+                // A ringing call (apps.md "macOS incoming calls"); a missed call notifies as a message.
+                DispatchQueue.main.async {
+                    notificationCenter.add(UNNotificationRequest(identifier: "call-\(itemID)", content: content, trigger: nil))
+                }
+                return
+            }
             let content = UNMutableNotificationContent()
             content.title = "mux"
             content.body = item["kind"] as? String == "reaction_activity" ? "New reaction" : "New message"

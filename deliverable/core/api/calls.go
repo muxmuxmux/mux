@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,52 @@ type CallDetails struct {
 	NetworkUserID string `json:"network_user_id,omitempty"`
 	// Phone is the caller's phone number, E.164, when known (WhatsApp deep links).
 	Phone string `json:"phone,omitempty"`
+	// AccountID and AccountLabel name the account the call came to, for the alert and the
+	// timeline (chat-networks.md "Incoming calls"): the user's label, else the network's name for it.
+	AccountID    string `json:"account_id,omitempty"`
+	AccountLabel string `json:"account_label,omitempty"`
+	// Alert is whether a ringing call raises the incoming-call alert: the global switch and the
+	// account's are on and the call is someone else's.
+	Alert bool `json:"alert,omitempty"`
+}
+
+// callAlertsKey holds "off" when the global incoming-call alerts switch is off; on by default.
+const callAlertsKey = "calls.alerts"
+
+func (c *Core) callAlertsOn(ctx context.Context) bool {
+	v, _ := c.Store.Meta(ctx, callAlertsKey)
+	return v != "off"
+}
+
+// callAlertFor reports whether a ringing call on this account alerts: both switches are on.
+func (c *Core) callAlertFor(ctx context.Context, accountID string) bool {
+	return c.callAlertsOn(ctx) && !c.accountPrefs(ctx, accountID).CallAlertsOff
+}
+
+// handleCalls answers calls.settings and calls.set_settings, the global incoming-call alerts switch.
+func (c *Core) handleCalls(method string, params json.RawMessage) (result any, ok bool, err error) {
+	switch method {
+	case "calls.settings":
+		return map[string]any{"alerts": c.callAlertsOn(c.ctx)}, true, nil
+	case "calls.set_settings":
+		p, err := parse[struct {
+			Alerts *bool `json:"alerts"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if p.Alerts != nil {
+			v := "on"
+			if !*p.Alerts {
+				v = "off"
+			}
+			if err := c.Store.SetMeta(c.ctx, callAlertsKey, v); err != nil {
+				return nil, true, err
+			}
+		}
+		return map[string]any{"alerts": c.callAlertsOn(c.ctx)}, true, nil
+	}
+	return nil, false, nil
 }
 
 // ringWindow is how long after a WhatsApp ring a CallTerminate still belongs to it.
@@ -46,7 +93,14 @@ func (c *Core) callDetails(ctx context.Context, it *store.Item, conv *store.Conv
 	if info == nil {
 		return nil
 	}
-	d := &CallDetails{CallInfo: *info, CallerName: it.SenderName}
+	d := &CallDetails{CallInfo: *info, CallerName: it.SenderName, AccountID: it.AccountID}
+	if acc, err := c.Store.GetAccount(ctx, it.AccountID); err == nil && acc != nil {
+		d.AccountLabel = strings.TrimSpace(c.accountPrefs(ctx, acc.ID).Label)
+		if d.AccountLabel == "" {
+			d.AccountLabel = acc.RemoteName
+		}
+	}
+	d.Alert = d.State == "ringing" && !it.FromMe && c.callAlertFor(ctx, it.AccountID)
 	if conv != nil && conv.Kind != "dm" {
 		d.CallerName = conv.Title
 	}

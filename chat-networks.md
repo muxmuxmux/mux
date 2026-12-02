@@ -1620,23 +1620,37 @@ Doze and reconnect at its maintenance windows.
 
 ## Incoming calls (P1)
 
-`mux` never handles call audio or video. When a call arrives through a bridge, it tells the user and
-hands the call off to the network's own app.
+`mux` never handles call audio or video. When a call arrives through a connector, `mux` rings like a
+phone app and hands the call off to the network's own app, so the user hears calls even with that
+app's own notifications muted.
 
-What the pinned connectors surface:
+What the pinned connectors surface (the per-network audit is the `IncomingCalls` capability, see
+[networks.md](networks.md#capabilities)):
 
 | Network | While it rings | After it ends |
 |---|---|---|
 | WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer | Nothing from the connector. `mux` listens to whatsmeow's `CallTerminate` and `CallAccept` itself |
 | Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
-| Messenger | Nothing: the connector does not surface ringing calls | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
+| Signal | A call offer becomes an "Incoming call" message with a call action | A "Call ended" notice |
+| Messenger | Nothing yet: the connector drops the end-to-end encrypted chats' call events | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
 | Google Messages | Not applicable | Not applicable |
 | Matrix | `m.call.invite`, and MatrixRTC `m.rtc.notification` or `m.call.notify` asking to ring, become an "Incoming call" item within the call's lifetime | `mux`'s own Matrix connector adds a missed, declined or ended item from `m.call.hangup`, `m.call.reject` and the last `m.call.member` leaving (see [matrix.md](matrix.md#calls)) |
 
 - These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
-  with the call's state (`ringing`, `missed`, `ended`, `rejected`) and type (`voice`, `video`).
-- A ringing call raises an incoming-call notification (see [apps.md](apps.md)). The ringing item
-  stays in the timeline as "Incoming voice call".
+  with the call's state (`ringing`, `missed`, `ended`, `rejected`, `group`) and type (`voice`, `video`).
+- A group voice or video chat that merely starts (Telegram's "Started a video chat") never rings,
+  because nobody is calling the user: it is stored with the state `group` and shows as "Telegram
+  group call", with its length once it ends. A group call that asks to ring the user (Matrix's
+  ring notification) does ring.
+- A ringing call raises an incoming-call alert (see [apps.md](apps.md#android-incoming-calls)). The
+  ringing item stays in the timeline as "Incoming WhatsApp voice call".
+- **Switches.** Alerts are on by default. Settings → Notifications → **Incoming calls** turns them
+  off everywhere, and each account's settings have **Incoming calls** for that account alone (see
+  [views.md](views.md#notification-settings)). A ringing call follows these switches, not the
+  chat's or the account's message mute: muting a chat or an account's messages does not silence
+  its calls. Profiles still apply: **Off** and timed mutes silence a call, and outside a schedule
+  a call is delivered silently (see "Profiles and notifications" above).
+- The alert says which network and account the call came to, voice or video, and who is calling.
 - A missed call adds a "Missed voice call" (or video) item to the timeline:
   - WhatsApp: when whatsmeow reports `CallTerminate` for a call that rang within the last two
     minutes on that account and no `CallAccept` came first. Whether `CallAccept` reaches a linked
@@ -1648,6 +1662,8 @@ What the pinned connectors surface:
     user's account joining it (see [matrix.md](matrix.md#calls)).
 - The caller's name and picture come from the person the caller's identity belongs to (see
   [people.md](people.md)).
+- Receiving a call and its alert send nothing to the network, so Incognito does not affect them
+  (see [safety.md](safety.md)).
 
 ## Cross-network group merging
 
