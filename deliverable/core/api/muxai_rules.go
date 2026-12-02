@@ -68,14 +68,8 @@ func (c *Core) muxAIProviderHealth(ctx context.Context, accountID string) muxrul
 	if i < 0 || !ps[i].Ready {
 		return muxrules.HealthSignedOut
 	}
-	if ps[i].Kind == "chatgpt" {
-		acct, err := c.chatgptAccount(accountID)
-		if err != nil || acct == nil {
-			return muxrules.HealthSignedOut
-		}
-		if st, err := acct.Status(); err != nil || !st.SignedIn || st.NeedsSignIn {
-			return muxrules.HealthSignedOut
-		}
+	if ps[i].Kind == "chatgpt" && (c.muxai.chatgpt == nil || c.muxai.chatgpt(accountID) == nil) {
+		return muxrules.HealthSignedOut
 	}
 	return muxrules.HealthOK
 }
