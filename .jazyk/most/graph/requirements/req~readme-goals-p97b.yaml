@@ -15,7 +15,7 @@ edges:
   type: association
 sources:
 - doc: README.md
-  section: /most/goals
+  section: /mux/goals
   quote: |-
     - A person-centric view: one person's WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,
       events and meetings in one timeline, with each per-channel conversation still reachable.

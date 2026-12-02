@@ -10,7 +10,7 @@ definition: The timeline of everything involving one person across every network
 parent: ent:ui
 mentions:
 - doc: README.md
-  section: /most/goals
+  section: /mux/goals
   quote: 'A person-centric view: one person''s WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,'
 - doc: apps.md
   section: /apps/shared-ui

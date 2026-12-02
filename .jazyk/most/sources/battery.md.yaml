@@ -8,12 +8,12 @@ sections:
     raw: |
       # Battery
 
-      Every wake-up of a sleeping phone costs battery. `most` keeps its wake-ups in one place, the **wake
+      Every wake-up of a sleeping phone costs battery. `mux` keeps its wake-ups in one place, the **wake
       policy**, a pure function in the core (`deliverable/core/wakepolicy`). It reads what the phone and
       the user are doing and decides how often each kind of background work may wake the phone, with a
       reason for each decision. Settings → Battery & background shows the policy, its inputs, every background feature
       and a history of recent wake-ups.
-    hash: 2160dac982418a0f
+    hash: f03c43652425d2d8
   /battery/alarms-on-android:
     title: Alarms on Android
     kind: heading
@@ -80,7 +80,7 @@ sections:
       | App open | `app.visible` | `app.visible` |
       | Screen on, and since when it is off | `ACTION_SCREEN_ON` / `OFF`, `PowerManager.isInteractive` | Display sleep notifications |
       | Last unlock | `ACTION_USER_PRESENT` (reported with reason `unlock`) | Session unlock notification |
-      | Do Not Disturb | `NotificationManager.getCurrentInterruptionFilter`, and whether a message channel of `most` may bypass it | Focus state, when readable |
+      | Do Not Disturb | `NotificationManager.getCurrentInterruptionFilter`, and whether a message channel of `mux` may bypass it | Focus state, when readable |
       | Battery Saver | `PowerManager.isPowerSaveMode` | Low Power Mode |
       | Charging, battery level | `BatteryManager.isCharging`, `BATTERY_PROPERTY_CAPACITY` | IOKit power source |
       | Doze | `PowerManager.isDeviceIdleMode` | Not applicable |
@@ -93,7 +93,7 @@ sections:
       The core records when the screen went off and the last unlock itself, from the reports' changes and
       reasons. After a core start, the screen-off time counts from the start and the last unlock is
       unknown until the next one.
-    hash: 26007125745391fe
+    hash: adcc79662a175223
   /battery/kinds-of-wake-up:
     title: Kinds of wake-up
     kind: heading
@@ -219,7 +219,7 @@ sections:
          - Bitchat (Bluetooth, its run mode);
          - LocalSend, KDE Connect and Bonjour (the Wi-Fi multicast lock, run mode);
          - Quick Share arrivals (the folder observer and its 15-minute scan);
-         - IRC direct connections (open while `most` is open, or Always);
+         - IRC direct connections (open while `mux` is open, or Always);
          - Matrix sync (the 30-second long-poll);
          - Email (IMAP IDLE);
          - Graph's Telegram stories (every 45 min) and birthdays (every 7 h);
@@ -250,7 +250,7 @@ sections:
       4. **System:** the background checks (see
          [login-and-health.md](login-and-health.md#background-checks-android)) with their state, passing
          ones included: the battery exemption, Samsung's Never sleeping apps and the rest.
-    hash: 795668cf285a0130
+    hash: 1a362ba4c79a778e
   /battery/stretched-checks-and-telegram:
     title: Stretched checks and Telegram
     kind: heading
@@ -317,7 +317,7 @@ sections:
       | 9 | Last use over 2 h ago | ×4 | Screen off for 3 h → ×4 |
       | 10 | Night | ×2 | Night (23:00–07:00) → ×2 |
       | 11 | Quiet hours | ×2 | Quiet hours → ×2 |
-      | 12 | Do Not Disturb on, and no message channel of `most` may bypass it | ×2 | Do Not Disturb on → ×2 |
+      | 12 | Do Not Disturb on, and no message channel of `mux` may bypass it | ×2 | Do Not Disturb on → ×2 |
       | 13 | Battery Saver on | ×4 | Battery Saver on → ×4 |
       | 14 | Battery at 15 % or less | ×2 | Battery 12 % → ×2 |
       | 15 | Doze | ×2 | Doze → ×2 |
@@ -336,7 +336,7 @@ sections:
       - The shared UI's tests read the policy's own decisions for a few input combinations from a fixture
         file the Go tests generate (`go test ./wakepolicy -update`) and fail on when it is stale, so the
         page and the policy cannot drift apart.
-    hash: 528b0714121772e6
+    hash: 8b2ef7c44a7b8cdd
   /battery/the-policy/exact-schedules:
     title: Exact schedules
     kind: heading
@@ -364,13 +364,9 @@ sections:
 
       A poll pass runs every poll that is due. GitHub's own timer waits for the next allowed pass the same
       way. A poll that waits runs on the next allowed pass; nothing is skipped. The time of the last poll
-      pass is kept, so a restart of `most` does not start a pass before the 30 minutes are up.
-    hash: 3b995a05285c347c
+      pass is kept, so a restart of `mux` does not start a pass before the 30 minutes are up.
+    hash: a593131807a43115
 coverage:
-  /battery:
-    state: covered
-    note: Opening sentence (wake-ups cost battery) is motivation; req:battery-axc2 (wake policy in core), req:battery-29pa (policy decides per kind with reason), req:battery-zt84 (Settings screen shows policy).
-    claimedBy: g4
   /battery/alarms-on-android:
     state: covered
     note: 'Each bullet extracted: exact alarm (4fpx), inexact alarm (5rp8), 4/7 timing (ysxb), counting from last check (fz0k), One UI unverified (qnmw), exact before inexact (hqdh), early check (yf6e), announcements (41x1), single alarm (mb7h), wake policy log (pvjm), device state log (fn2r), timers.next exact (bhgs), Doze limits (r48j).'
@@ -379,10 +375,6 @@ coverage:
     state: covered
     note: Bullets req:battery-core-api-g4qe, -nn0c, -wkq0, -3e9y, -dpz6.
     claimedBy: g20
-  /battery/inputs:
-    state: covered
-    note: 'Lead-in: req:battery-inputs-2j3g. Table rows: 41k0, z2st, y0y3, 6p4c, x79x, yqq7, 8kn1, mqxk, 9aye, 83kf, 2n17, kq56. Closing paragraph: 2ky3, 9f63. Table header and separator lines state nothing beyond the rows.'
-    claimedBy: g10
   /battery/kinds-of-wake-up:
     state: covered
     note: req:battery-kinds-of-wake-up-0dpe (three kinds), -ga91 (exact schedules), -dy9c (connection check), -wmtp (polls).
@@ -411,15 +403,7 @@ coverage:
     state: covered
     note: 'Evaluation triggers: req:battery-the-policy-z8ns; ordered rule table: req:battery-the-policy-j6b0. The rules themselves live in the child sections.'
     claimedBy: g10
-  /battery/the-policy/connection-check:
-    state: covered
-    note: Table rows 1-17 carried by req:battery-connection-check-b8tn, s5ss, at70, syef, a97s, t93z, f68q, a3h9, 99c2, avxa, 3zka, gg0n, 4g4f, p9xf, c114, kkv9, ctak; factor multiplication by txgc (with example criterion); muted-network bullet by etde, 4xbc, vt26; inactive signals by hcf3, 4c56; fixture tests by 93zt.
-    claimedBy: g15
   /battery/the-policy/exact-schedules:
     state: covered
     note: Always-on-time sentence by req:battery-exact-schedules-qaqr; Tracking's reminders by 1fkd.
-    claimedBy: g15
-  /battery/the-policy/polls:
-    state: covered
-    note: Table rows by req:battery-polls-pf3c, 2mpt, r2bf; poll pass behavior by ztv8, 3gts, 02he; persisted last-pass time by nh60.
     claimedBy: g15

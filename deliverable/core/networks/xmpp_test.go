@@ -141,7 +141,7 @@ func TestXMPPRefusesUntrustedTLS(t *testing.T) {
 	if err = br.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { br.StopWithTimeout(5 * time.Second) })
+	t.Cleanup(func() { br.StopWithTimeout(testBridgeStopTimeout) })
 
 	addr, handshook := fakeTLSServer(t)
 	user, err := br.GetUserByMXID(ctx, localmx.OwnerMXID)

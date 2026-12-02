@@ -233,8 +233,12 @@ rules of WhatsApp's pending messages (see
 [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)): silent, not unread,
 not the preview. The connector waits for the key, asks the user's other devices and the sender for
 it, and looks in the key backup when it has the backup key. When the key arrives, the placeholder is
-replaced in place by the real message, which then counts as a new message. A key that never comes
-leaves the placeholder.
+replaced in place by the real message, which then counts as a new message. A key that arrives
+before its placeholder, edit or reaction is stored still finds it: the connector looks again a few
+times over about fifteen seconds. A session is looked for once per ten minutes; if asking for it
+fails, the next message of the session asks again. Edits and reactions held for a key are dropped
+after an hour, and at most 50 per session and 500 sessions are held. A key that never comes leaves
+the placeholder.
 
 ### Verification and key backup
 

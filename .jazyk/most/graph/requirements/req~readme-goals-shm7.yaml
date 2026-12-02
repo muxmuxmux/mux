@@ -7,5 +7,5 @@ entities:
 - ent:person
 sources:
 - doc: README.md
-  section: /most/goals
-  quote: '- `most` at least matches Beeper''s cross-network merging of one person''s chats.'
+  section: /mux/goals
+  quote: '- `mux` at least matches Beeper''s cross-network merging of one person''s chats.'

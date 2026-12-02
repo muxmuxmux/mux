@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"time"
 
@@ -55,7 +56,28 @@ const (
 	OfflineRetry = 30 * time.Second
 	// MaxCheckRetry caps the backoff after readiness checks that failed for a transient reason.
 	MaxCheckRetry = 10 * time.Minute
+	// A reviewed recipient needs attention after this many transient readiness failures, or
+	// this long after the first one, whichever comes first.
+	AttentionChecks = 8
+	AttentionAfter  = 30 * time.Minute
 )
+
+// User-facing reasons for a reviewed recipient waiting on a transient readiness failure.
+const (
+	WaitStorageBusy = "the app's storage is busy"
+	WaitCheckRoute  = "checking the route"
+)
+
+// waitReason is a short reason for a transient readiness error; raw errors stay out of the UI.
+func waitReason(err error) string {
+	msg := strings.ToLower(err.Error())
+	for _, busy := range []string{"database is locked", "database table is locked", "sqlite_busy", "busy"} {
+		if strings.Contains(msg, busy) {
+			return WaitStorageBusy
+		}
+	}
+	return WaitCheckRoute
+}
 
 // MetaNetworks are the networks with Meta's bulk-send detection.
 var MetaNetworks = map[string]bool{"whatsapp": true, "messenger": true, "instagram": true}
@@ -85,7 +107,16 @@ type Runner struct {
 
 type checkRetry struct {
 	failures int
+	first    time.Time
 	at       time.Time
+}
+
+// forgetCheck drops a recipient's readiness-check backoff, in memory and in the store.
+func (r *Runner) forgetCheck(ctx context.Context, id int64) {
+	if _, ok := r.checks[id]; ok {
+		delete(r.checks, id)
+		_ = r.Store.ClearBlastCheck(ctx, id)
+	}
 }
 
 // checkBackoff is the wait after the given number of consecutive transient readiness failures.
@@ -120,7 +151,15 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 		r.nextAt, r.inited = map[string]time.Time{}, map[string]bool{}
 	}
 	if r.checks == nil {
-		r.checks = map[int64]checkRetry{}
+		// The backoff and its caps continue across restarts.
+		saved, err := r.Store.BlastChecks(ctx)
+		if err != nil {
+			return time.Time{}, err
+		}
+		r.checks = make(map[int64]checkRetry, len(saved))
+		for id, c := range saved {
+			r.checks[id] = checkRetry{failures: c.Failures, first: time.UnixMilli(c.FirstTS), at: time.UnixMilli(c.NextTS)}
+		}
 	}
 	queued, err := r.Store.QueuedRecipients(ctx)
 	if err != nil || len(queued) == 0 {
@@ -138,7 +177,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 	}
 	for id := range r.checks {
 		if !live[id] {
-			delete(r.checks, id)
+			r.forgetCheck(ctx, id)
 		}
 	}
 	tried := map[[2]string]bool{} // network and account lanes that had their turn this step
@@ -221,18 +260,35 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			if frozen {
 				switch {
 				case errors.Is(err, ErrOffline):
-					delete(r.checks, rc.ID)
+					r.forgetCheck(ctx, rc.ID)
 					err = r.Store.MarkSavedRecipientWaiting(ctx, rc.ID)
 				case errors.Is(err, ErrRouteUnavailable):
-					delete(r.checks, rc.ID)
+					r.forgetCheck(ctx, rc.ID)
 					err = r.Store.FailRecipient(ctx, rc.ID, ErrRouteUnavailable.Error())
 				default:
 					// Nothing has been handed to a provider yet, so checking again later
-					// cannot duplicate a send. The lane stays queued with a growing backoff.
+					// cannot duplicate a send. The lane waits with a growing backoff, then
+					// needs the user's attention.
 					c := r.checks[rc.ID]
 					c.failures++
+					if c.first.IsZero() {
+						c.first = now
+					}
 					c.at = now.Add(checkBackoff(c.failures))
 					r.checks[rc.ID] = c
+					// Persisting is best effort: the lane still waits in memory if it fails.
+					_ = r.Store.SetBlastCheck(ctx, rc.ID, store.BlastCheck{Failures: c.failures,
+						FirstTS: c.first.UnixMilli(), NextTS: c.at.UnixMilli()})
+					reason := waitReason(err)
+					if c.failures >= AttentionChecks || now.Sub(c.first) >= AttentionAfter {
+						if r.Store.MarkRecipientNeedsAttention(ctx, rc.ID, reason) == nil {
+							r.forgetCheck(ctx, rc.ID)
+							continue
+						}
+					} else {
+						// The status is informative; a failed write leaves the lane pending.
+						_ = r.Store.MarkRecipientCheckWaiting(ctx, rc.ID, reason)
+					}
 					retry, err = c.at, nil
 				}
 				if err != nil {
@@ -242,7 +298,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			later(retry)
 			continue
 		}
-		delete(r.checks, rc.ID)
+		r.forgetCheck(ctx, rc.ID)
 		ok, err := r.Store.MarkRecipientSending(ctx, rc.ID)
 		if err != nil {
 			return next, err

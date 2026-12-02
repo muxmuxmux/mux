@@ -22,6 +22,12 @@ class MacLifecycleTest {
     }
 
     @Test
+    fun aQuittingWindowNeverStartsAnotherHost() {
+        // The quit stops the host, which drops the window's connection: that must not respawn it.
+        assertFalse(MacLifecycle.relaunchDue(lastLaunchMs = 0, nowMs = 60_000, paused = false, quitting = true))
+    }
+
+    @Test
     fun aQuitNeverWaitsLongEnoughToHoldUpLogout() {
         // macOS gives apps several seconds at logout; the stop wait stays well inside that.
         assertTrue(MacLifecycle.STOP_WAIT_MS <= 2_000)

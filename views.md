@@ -755,7 +755,8 @@ scrolling page.
 
 ### Network branding
 
-Network identity is shown by each network's icon:
+Network identity is shown by each network's icon. Mux AI uses the mux mark in both styles,
+with a white mark on mux teal (#17645A) in colour mode.
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
@@ -1298,6 +1299,8 @@ Membership is decided per conversation:
 | Search | The profile. **All** searches across profiles (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New chat and new Blast audiences | Search and route checks use the active profile |
+| Person view, contact profile, its shared groups and All activity | Only the profile's conversations |
+| Forward and Send receipts now | Only chats in the profile |
 | Broadcasts history | Global history |
 | Notifications | Each profile's own settings (see [Profile notifications](#profile-notifications)), never the active profile |
 
@@ -1394,6 +1397,8 @@ into one chat.
   and 1:1 events and meetings, collapsed by activity and sorted by `ts`.
 - It never shows group chats, group email threads or group events. Those are in the contact
   profile's shared groups and in [All activity](#all-activity).
+- When the person was merged into another one or no longer exists, the view closes. Any other
+  failure to load it keeps the view open with the error and a **Retry** action.
 
 ### Opening a person
 
@@ -1725,6 +1730,9 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat. It is one calm page: a compact header with a few actions, everything else in one ⋮ menu,
 and a short, fixed list of titled sections.
+
+It closes when the person was merged into another one or no longer exists. Any other failure to load
+it, from the core or the connection to it, keeps the page open with the error and a **Retry** action.
 
 ### Header
 

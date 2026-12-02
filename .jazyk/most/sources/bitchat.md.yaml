@@ -8,14 +8,14 @@ sections:
     raw: |
       # Bitchat (nearby mesh)
 
-      `most` is a native peer on the [Bitchat](https://github.com/permissionlesstech/bitchat) Bluetooth
-      Low Energy mesh. Phones nearby that run Bitchat (iOS or Android) or `most` exchange public and
+      `mux` is a native peer on the [Bitchat](https://github.com/permissionlesstech/bitchat) Bluetooth
+      Low Energy mesh. Phones nearby that run Bitchat (iOS or Android) or `mux` exchange public and
       private messages without internet, accounts or servers. The user asked for it, so it is **P1**,
       built beside the MVP (see [roadmap.md](roadmap.md#pulled-forward)).
 
       Bitchat is **opt-in and off by default**. Nothing touches the radio until the user turns it on in
       Accounts.
-    hash: d99b032c4f670717
+    hash: efd5b6e12b75a572
   /bitchat-nearby-mesh/battery:
     title: Battery
     kind: heading
@@ -25,11 +25,12 @@ sections:
       ## Battery
 
       - Bitchat is off by default, and the default mode runs the radio only while the app is open.
-      - Scanning is duty-cycled: 5 seconds on, 10 seconds off in Always mode, and continuous while the
-        app is on screen. Advertising uses the low-power mode in the background.
+      - Scanning is continuous only while the app is on screen. Otherwise, in Always mode and in the
+        grace period after leaving the app, it is duty-cycled: 5 seconds on, 10 seconds off. Advertising
+        uses the low-power mode whenever the app is not on screen.
       - At most 6 links are kept; a peer's frames are only processed, never logged.
       - The battery cost of Always mode is measured on the test phone before it is recommended.
-    hash: 0e7559e0f052eeb8
+    hash: bb261f01e9e87bd1
   /bitchat-nearby-mesh/identity:
     title: Identity
     kind: heading
@@ -73,13 +74,13 @@ sections:
       ## Phase 2 (not built)
 
       - Couriers (store-and-forward carriers). Their sealed envelopes use Noise X, which has **no forward
-        secrecy**: a compromised recipient key exposes undelivered mail. `most` relays courier packets
+        secrecy**: a compromised recipient key exposes undelivered mail. `mux` relays courier packets
         but neither deposits nor carries them.
       - The Nostr fallback for mutual favourites, which needs Bitchat's own envelope format.
       - Gossip sync of public history, source routing, favourites, verification by QR code.
       - Files, images and voice, Wi-Fi Aware, and location (geohash) channels.
       - The macOS peer over CoreBluetooth in the Swift helper.
-    hash: 9dac237aa1ed0cae
+    hash: 03478001ee9d2b30
   /bitchat-nearby-mesh/privacy:
     title: Privacy
     kind: heading
@@ -105,7 +106,7 @@ sections:
     raw: |
       ## Protocol
 
-      `most` follows the Bitchat protocol whitepaper v2.0 and is written from the whitepaper and the
+      `mux` follows the Bitchat protocol whitepaper v2.0 and is written from the whitepaper and the
       public-domain (Unlicense) iOS code. Nothing is copied from the GPL-3.0 Android app; its published
       test vectors are only used as data.
 
@@ -132,7 +133,7 @@ sections:
         each with an 8-byte fragment ID, index, total and the original type. Each node reassembles them
         (at most 128 assemblies, 30 seconds each, 1 MiB), and fragments relay on their own.
       - **Presence:** a signed announcement carries the nickname, the Noise and signing public keys and
-        the direct neighbours. `most` announces when a link comes up and every 15–30 seconds while it has
+        the direct neighbours. `mux` announces when a link comes up and every 15–30 seconds while it has
         links, and sends a signed leave when Bitchat is turned off. A peer stays in range for 60 seconds
         after its last announcement. An announcement whose sender ID is not derived from its Noise key,
         or whose signature fails, is ignored; a signing key, once seen for a fingerprint, is pinned.
@@ -146,9 +147,10 @@ sections:
         sent as several messages.
       - **Outbox:** a private message to a peer without a session waits in the outbox (100 per peer,
         24 hours) and is re-sent when the peer is heard again, until a delivery or read receipt arrives.
-        After 8 attempts or 24 hours it is marked failed. The outbox is the store's pending messages, so
-        it survives a restart.
-    hash: c11e00b9ddd032e6
+        After eight attempts or 24 hours with no receipt, it is marked **Unconfirmed**. The outbox survives
+        a restart. A message submitted while this device's Bitchat account is off stays in its chat as a
+        definite failure and can be retried on that same account and destination once it is back on.
+    hash: 4c5f369f4e5d1a63
   /bitchat-nearby-mesh/tests:
     title: Tests
     kind: heading
@@ -159,9 +161,11 @@ sections:
 
       - Go unit tests check the codec against the published golden vectors: the courier envelope, its
         recipient tag, the signing pre-image and an Ed25519 signature over it.
-      - An in-memory mesh of `most` nodes, with no Bluetooth, checks the Noise handshake, a private message
+      - An in-memory mesh of `mux` nodes, with no Bluetooth, checks the Noise handshake, a private message
         with its receipts, relay through a third node, and deduplication.
-    hash: d0f86ede297911fb
+
+      A signed announcement with a changed nickname updates the nearby entry, existing DM title and automatic contact name under the same peer ID. Custom contact names and prior messages are preserved.
+    hash: c8b9806c197b9758
   /bitchat-nearby-mesh/what-the-user-sees:
     title: What the user sees
     kind: heading
@@ -180,7 +184,7 @@ sections:
         nickname, how many peers are in range, the peer ID and **Forget identity**, with the same privacy
         and battery notes. They can be changed there at any time.
       - **Modes:**
-        - **Only while the app is open** (the default): the radio runs while `most` is on screen, and for
+        - **Only while the app is open** (the default): the radio runs while `mux` is on screen, and for
           the grace period after it leaves the screen (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)).
         - **Always**: the radio runs in the foreground service, with duty-cycled scanning.
       - Once on, Bitchat is one account (network `bitchat`) named after the user's nickname.
@@ -194,17 +198,10 @@ sections:
         of every Bitchat conversation.
       - Messages notify through a "Bitchat messages" channel, like other networks.
       - Sent private messages show sent, delivered and read, from Bitchat's delivery and read receipts.
-        Opening a DM sends read receipts unless Incognito is on.
-    hash: 190ffcdf4ccc8b05
+        Opening a DM sends read receipts unless Incognito suppresses them. A delivered post can
+        release earlier receipts in that DM.
+    hash: 79456e9135a1818b
 coverage:
-  /bitchat-nearby-mesh:
-    state: covered
-    note: 'All five sentences extracted: native peer; nearby exchange without internet; P1 beside MVP; opt-in off by default; radio untouched until turned on in Accounts.'
-    claimedBy: g108
-  /bitchat-nearby-mesh/battery:
-    state: covered
-    note: Off by default and default mode (z66k), scan duty cycle (gr3b), low-power advertising (tgsm), at most 6 links (4ryc), frames never logged (j9bm), battery measurement before recommending Always mode (mke2).
-    claimedBy: g2
   /bitchat-nearby-mesh/identity:
     state: covered
     note: 'Every sentence extracted: new local identity keys (r6rg), secret store only (bhmc), unrelated to other accounts (9gdy), peer ID derivation and stability (93yn), nickname limit and clear text (1hwv), off keeps identity and conversations (mfrw), removal deletes conversations, keys only on Forget identity (svpk).'
@@ -213,23 +210,7 @@ coverage:
     state: covered
     note: Android 12+ Bluetooth permissions (zt11), Android 10/11 fine location (qyw3), no permission before the switch (zyk9), connectedDevice foreground service type (cx3a).
     claimedBy: g2
-  /bitchat-nearby-mesh/phase-2-not-built:
-    state: covered
-    note: Bullets -> req:bitchat-phase-2-not-built-g8vd (couriers, relay-only), -x7sh (Nostr fallback), -tee8 (gossip/routing/favourites/QR), -vxcn (files/voice/Wi-Fi Aware/geohash), -abmk (macOS CoreBluetooth peer in Swift helper).
-    claimedBy: g3
   /bitchat-nearby-mesh/privacy:
     state: covered
     note: Lead-in -> req:bitchat-privacy-5kyp; bullets -> req:bitchat-privacy-tf4b (service UUID), req:bitchat-privacy-875k (stable peer ID), req:bitchat-privacy-dx99 (public chat), req:bitchat-privacy-d927 (private message metadata).
     claimedBy: g3
-  /bitchat-nearby-mesh/protocol:
-    state: covered
-    note: 'Every sentence and bullet extracted: intro (9s3w, vp37), Transport (y9t4, jyzt, 5g6s), Packets (6407, a3kf), Signatures (70s0, c6q9), Padding (1jy1), Compression (vjd5, x397), Relay (89d6, 1523, wg0x, 3xhm), Fragments (ytgy, drpa), Presence (a054, 4whe, 6v19, xdqn), Private sessions (3b62, 44tb, j0vt, g2t8), Private payloads (ps9n, a4hs), Outbox (n9ex, kcdj, r98a).'
-    claimedBy: g2
-  /bitchat-nearby-mesh/tests:
-    state: covered
-    note: Bullet 1 -> req:bitchat-tests-96ac (codec golden vectors); bullet 2 -> req:bitchat-tests-as75 (in-memory mesh).
-    claimedBy: g3
-  /bitchat-nearby-mesh/what-the-user-sees:
-    state: covered
-    note: 'Each bullet extracted: Accounts row/setup (f1dp), Add permissions (97zb), at most one account (9b71), settings page (hq4c), Modes lead-in via its two items: only while open (y37z) and Always (rj71), one account named after nickname (a9st), public mesh chat (mhpg), private DMs/peer identity (n4f0), nickname claim/fingerprint (awge), Nearby indicator (ebjr), notification channel (svpn), receipts (hny8).'
-    claimedBy: g108

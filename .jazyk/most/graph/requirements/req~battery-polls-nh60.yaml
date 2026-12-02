@@ -10,4 +10,4 @@ sources:
   section: /battery/the-policy/polls
   quote: |-
     The time of the last poll
-    pass is kept, so a restart of `most` does not start a pass before the 30 minutes are up.
+    pass is kept, so a restart of `mux` does not start a pass before the 30 minutes are up.

@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-notifications
-  quote: Each custom profile's notifications stack under their own **summary**, titled with the profile's name; Global's stack as before.
+  quote: Each custom profile's notifications stack under their own **summary**, with the profile in the header.

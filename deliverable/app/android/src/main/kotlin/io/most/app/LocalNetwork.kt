@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import io.most.shared.LanStatus
+import io.most.shared.LocalSendStatus
 import io.most.shared.MostJson
 import io.most.shared.lanWanted
 import kotlinx.serialization.json.JsonObject
@@ -86,23 +87,43 @@ object LocalNetwork {
         refresh()
     }
 
-    /** Holds LocalSend's multicast share and supplies the link after the peer starts. */
-    fun setLocalSendRunning(context: Context, running: Boolean) {
+    /**
+     * Holds LocalSend's multicast share and supplies the link after the peer starts. Every state is
+     * applied, repeated ones too (localsend.md "Self-healing"): a lost lock is acquired again, and
+     * the link is sent again when the core says its peer has none, for example after it restarted
+     * while an event was dropped.
+     */
+    fun setLocalSendRunning(context: Context, running: Boolean, coreHasLink: Boolean = true) {
         init(context)
         h.post {
-            if (localSendRunning == running) return@post
+            if (localSendRunning != running) Log.i(TAG, "LocalSend running=$running")
             localSendRunning = running
             MulticastLocks.hold(app, "localsend", running)
-            if (!running) localSendLink = null
+            if (!running || !coreHasLink) localSendLink = null
             updateLocalSend()
         }
     }
 
+    /**
+     * On screen again: reads LocalSend's state from the core rather than trusting the last event,
+     * holds the lock, resends the link (the core ignores an unchanged one) and announces.
+     */
     fun resumeLocalSend(context: Context) {
         init(context)
         h.post {
+            runCatching {
+                MostJson.decodeFromJsonElement<LocalSendStatus>(AndroidCore.callBlocking("localsend.status", JsonObject(emptyMap())))
+            }.getOrNull()?.let { st ->
+                if (localSendRunning != st.running) Log.i(TAG, "LocalSend running=${st.running} (resynced)")
+                localSendRunning = st.running
+                if (!st.running) {
+                    MulticastLocks.hold(app, "localsend", false)
+                    localSendLink = null
+                }
+            }
             if (!localSendRunning) return@post
             MulticastLocks.hold(app, "localsend", true)
+            localSendLink = null
             updateLocalSend()
             runCatching { AndroidCore.callBlocking("localsend.resume", JsonObject(emptyMap())) }
         }

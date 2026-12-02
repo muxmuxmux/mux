@@ -67,20 +67,23 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
     val nets = emptyList<String>()
     val netsNow by rememberUpdatedState(nets)
     val scope = rememberCoroutineScope()
+    // All activity follows the active profile (views.md "What a profile scopes").
+    val profileId = LocalProfiles.current?.scopeId
+    val profileNow by rememberUpdatedState(profileId)
 
-    LaunchedEffect(personId) {
+    LaunchedEffect(personId, profileId) {
         try {
-            val p = api.person(personId)
+            val p = api.person(personId, profileId ?: "")
             name = p.displayName
-            entries = api.activity(personId, TimelineQuery(networks = nets))
+            entries = api.activity(personId, TimelineQuery(networks = nets), profileId)
             hasOlder = true
         } catch (e: Exception) { e.rethrowCancellation();
             error = e.message
         }
     }
-    LaunchedEffect(personId, chatSearch.open) {
+    LaunchedEffect(personId, profileId, chatSearch.open) {
         if (chatSearch.open) {
-            networks = try { api.activityNetworks(personId) }
+            networks = try { api.activityNetworks(personId, profileId) }
             catch (e: Exception) { e.rethrowCancellation(); emptyList() }
         }
     }
@@ -90,7 +93,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                 loading = true
                 try {
                     val asked = netsNow
-                    val older = api.activity(personId, TimelineQuery(networks = asked, beforeTs = entries.first().ts))
+                    val older = api.activity(personId, TimelineQuery(networks = asked, beforeTs = entries.first().ts), profileNow)
                     if (older.isEmpty()) hasOlder = false
                     // A page asked under another network filter never mixes into this one.
                     else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
@@ -122,14 +125,14 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             if (chatSearch.open && ChatSearchPanel(
                     api, chatSearch, "Search activity", networks, nets,
-                    modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q -> api.activity(personId, q) },
+                    modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q -> api.activity(personId, q, profileId) },
                 ) { result ->
                     val hit = result.item ?: return@ChatSearchPanel
                     val isCurrent = chatSearch.claimPick()
                     scope.launch {
                         try {
                             val since = rowKeys.version
-                            val page = entries.takeIf { rows -> rows.any { it.item?.id == hit.id } } ?: jumpPage(hit, { q -> api.activity(personId, q) }, nets)
+                            val page = entries.takeIf { rows -> rows.any { it.item?.id == hit.id } } ?: jumpPage(hit, { q -> api.activity(personId, q, profileId) }, nets)
                             if (!isCurrent() || page.none { it.item?.let { item -> item.id == hit.id && !item.redacted } == true }) return@launch
                             entries = page
                             hasOlder = true

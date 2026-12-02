@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/network-marks
-  quote: |-
-    The app
-    icon is `most`'s own bridge logo.
+  quote: The app icon is mux's own mark.

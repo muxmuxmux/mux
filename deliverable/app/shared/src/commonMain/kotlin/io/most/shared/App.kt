@@ -169,18 +169,6 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     fun push(s: Screen) { stack.push(s) }
     fun pop() { stack.pop() }
     fun replace(s: Screen) { stack.replace(s) }
-    // Opening a person: their person view while there is a way to message them, else their
-    // profile, so a person known only from Google Photos never lands on an empty chat (views.md).
-    val navScope = androidx.compose.runtime.rememberCoroutineScope()
-    fun openPerson(id: Long, replaceTop: Boolean = false, fromSplitHub: Boolean = false) {
-        navScope.launch {
-            val screen = try {
-                personEntryScreen(api.person(id), try { api.emailAddresses(id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() })
-            } catch (e: Exception) { e.rethrowCancellation(); Screen.Person(id) }
-            if (replaceTop) replace(screen) else stack.openHubConversation(screen, fromSplitHub)
-        }
-    }
-
     val developerFlags = rememberDeveloperFlags(api)
     val visibleUpdates = developerFlags.whatsNew(qaChecklist)
     val accounts = rememberAccounts(api)
@@ -193,6 +181,19 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
+    // Opening a person: their person view while there is a way to message them in the active
+    // profile, else their profile, so a person known only from Google Photos never lands on an
+    // empty chat (views.md).
+    val navScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun openPerson(id: Long, replaceTop: Boolean = false, fromSplitHub: Boolean = false) {
+        val profileId = profiles.scopeId ?: EverythingProfileId
+        navScope.launch {
+            val screen = try {
+                personEntryScreen(api.person(id, profileId), try { api.emailAddresses(id, profileId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() })
+            } catch (e: Exception) { e.rethrowCancellation(); Screen.Person(id) }
+            if (replaceTop) replace(screen) else stack.openHubConversation(screen, fromSplitHub)
+        }
+    }
     // Graph (graph.md): its rail entry and settings show only while the core says it is on.
     val graph = rememberGraphState(api, profiles.scopeId) { profiles.loaded }
     // The colour or one-colour network icons, as last chosen (views.md "Network branding").

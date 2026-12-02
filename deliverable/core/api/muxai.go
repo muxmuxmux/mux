@@ -19,6 +19,7 @@ import (
 	"most/core/muxai"
 	"most/core/networks"
 	"most/core/phonetools"
+	"most/core/secrets"
 	"most/core/store"
 	"most/core/toolbroker"
 )
@@ -30,6 +31,8 @@ const (
 	muxAIProvidersMeta = "muxai.providers"
 	muxAISelectedMeta  = "muxai.selected"
 	muxAITurnTimeout   = 10 * time.Minute
+	// muxAIModelsTimeout bounds one model list request.
+	muxAIModelsTimeout = 20 * time.Second
 )
 
 // muxAIProvider is one provider account: credentials behind the Mux AI contact, never a contact.
@@ -44,6 +47,8 @@ type muxAIProvider struct {
 	Created int64  `json:"created_ts"`
 }
 
+// muxAISelection names the account for the next turn. Model mirrors that account's own model
+// for display; the provider's Model is the one source of truth.
 type muxAISelection struct {
 	ProviderID string `json:"provider_id"`
 	Model      string `json:"model"`
@@ -85,19 +90,16 @@ type muxAIChatGPT interface {
 	Models(ctx context.Context) ([]chatgptauth.Model, error)
 }
 
-// muxAIModel returns the model a turn sends: the selection, else the provider's own model, else
-// for a ChatGPT sign-in the first model its plan lists, which is then saved as the provider's
-// model. A request never carries an empty model.
-func (c *Core) muxAIModel(ctx context.Context, prov *muxAIProvider, selected string) (string, error) {
-	if m := strings.TrimSpace(selected); m != "" {
-		return m, nil
-	}
+// muxAIModel returns the model a turn sends: the provider's own model, else for a ChatGPT sign-in
+// the first model its plan lists, which is then saved as the provider's model. A request never
+// carries an empty model.
+func (c *Core) muxAIModel(ctx context.Context, prov *muxAIProvider) (string, error) {
 	if m := strings.TrimSpace(prov.Model); m != "" {
 		return m, nil
 	}
 	if prov.Kind == "chatgpt" && c.muxai.chatgpt != nil {
 		if acct := c.muxai.chatgpt(prov.ID); acct != nil {
-			lctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			lctx, cancel := context.WithTimeout(ctx, muxAIModelsTimeout)
 			defer cancel()
 			models, err := acct.Models(lctx)
 			if err != nil {
@@ -120,6 +122,94 @@ func (c *Core) setMuxAIProviderModel(id, model string) {
 		}
 	}
 	_ = c.saveMuxAIProviders(ps)
+}
+
+// setMuxAIModel saves model as provider id's model, used from the next turn.
+func (c *Core) setMuxAIModel(id, model string) error {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return errors.New("choose a model")
+	}
+	ps, _ := c.muxAIProviders()
+	i := slices.IndexFunc(ps, func(x muxAIProvider) bool { return x.ID == id })
+	if i < 0 {
+		return errors.New("no such Mux AI account")
+	}
+	ps[i].Model = model
+	if err := c.saveMuxAIProviders(ps); err != nil {
+		return err
+	}
+	c.publishNetwork(muxai.Network)
+	return nil
+}
+
+// muxAIModels lists the models provider id can use (mux-ai.md "Choosing a model") and its current
+// model: the saved one, else the first listed.
+func (c *Core) muxAIModels(ctx context.Context, id string) ([]muxai.ModelInfo, string, error) {
+	ps, _ := c.muxAIProviders()
+	i := slices.IndexFunc(ps, func(x muxAIProvider) bool { return x.ID == id })
+	if i < 0 {
+		return nil, "", errors.New("no such Mux AI account")
+	}
+	prov := ps[i]
+	lctx, cancel := context.WithTimeout(ctx, muxAIModelsTimeout)
+	defer cancel()
+	var models []muxai.ModelInfo
+	switch prov.Kind {
+	case "chatgpt":
+		var acct muxAIChatGPT
+		if c.muxai.chatgpt != nil {
+			acct = c.muxai.chatgpt(prov.ID)
+		}
+		if acct == nil {
+			return nil, prov.Model, errors.New("sign in with ChatGPT again to list its models")
+		}
+		list, err := acct.Models(lctx)
+		if err != nil {
+			return nil, prov.Model, fmt.Errorf("the ChatGPT model list is unavailable: %w", err)
+		}
+		for _, m := range list {
+			models = append(models, muxai.ModelInfo{ID: m.Slug, Name: m.DisplayName})
+		}
+	case "endpoint":
+		key, err := c.secrets.Get(endpointSecretKey(prov.ID))
+		if err != nil {
+			key = ""
+		}
+		models, _, err = muxai.DiscoverModels(lctx, &http.Client{Timeout: muxAIModelsTimeout}, prov.BaseURL, key)
+		if err != nil {
+			return nil, prov.Model, modelListError(err, key)
+		}
+	default:
+		return nil, "", fmt.Errorf("unknown provider kind %q", prov.Kind)
+	}
+	current := strings.TrimSpace(prov.Model)
+	if current == "" && len(models) > 0 {
+		current = models[0].ID
+	}
+	return models, current, nil
+}
+
+// modelListError words a failed model list with the provider's own message, status and code. A
+// provider that echoes the key in its message gets it redacted.
+func modelListError(err error, key string) error {
+	var pe *muxai.ProviderError
+	if !errors.As(err, &pe) {
+		return err
+	}
+	text := pe.Message
+	if k := strings.TrimSpace(key); len(k) >= 4 {
+		text = strings.ReplaceAll(text, k, "[key]")
+	}
+	msg := "The provider did not list its models: " + text
+	if pe.Status != 0 {
+		msg += fmt.Sprintf(" (HTTP %d", pe.Status)
+		if pe.Code != "" {
+			msg += ", " + pe.Code
+		}
+		msg += ")"
+	}
+	return errors.New(msg)
 }
 
 func endpointSecretKey(id string) string { return "muxai/endpoint/" + id }
@@ -167,14 +257,21 @@ func (c *Core) muxAIProviders() ([]muxAIProvider, muxAISelection) {
 	if raw, err := c.Store.Meta(c.ctx, muxAISelectedMeta); err == nil && raw != "" {
 		_ = json.Unmarshal([]byte(raw), &sel)
 	}
-	if !slices.ContainsFunc(ps, func(p muxAIProvider) bool { return p.ID == sel.ProviderID && p.Ready }) {
-		sel = muxAISelection{}
-		for _, p := range ps {
-			if p.Ready {
-				sel = muxAISelection{ProviderID: p.ID, Model: p.Model}
-				break
-			}
+	idx := slices.IndexFunc(ps, func(p muxAIProvider) bool { return p.ID == sel.ProviderID && p.Ready })
+	if idx >= 0 && strings.TrimSpace(sel.Model) != "" && sel.Model != ps[idx].Model {
+		// A model saved on the selection by an earlier version moves onto its provider once.
+		ps[idx].Model = strings.TrimSpace(sel.Model)
+		if c.saveMuxAIProviders(ps) == nil {
+			raw, _ := json.Marshal(muxAISelection{ProviderID: sel.ProviderID})
+			_ = c.Store.SetMeta(c.ctx, muxAISelectedMeta, string(raw))
 		}
+	}
+	if idx < 0 {
+		idx = slices.IndexFunc(ps, func(p muxAIProvider) bool { return p.Ready })
+	}
+	sel = muxAISelection{}
+	if idx >= 0 {
+		sel = muxAISelection{ProviderID: ps[idx].ID, Model: ps[idx].Model}
 	}
 	return ps, sel
 }
@@ -212,8 +309,11 @@ func (c *Core) muxAIEndpoint(p muxAIProvider) (muxai.Provider, error) {
 		ep := muxai.Endpoint{BaseURL: p.BaseURL, Client: &http.Client{Timeout: muxAITurnTimeout},
 			Token: func(context.Context) (string, error) {
 				v, err := c.secrets.Get(key)
+				if errors.Is(err, secrets.ErrNotFound) {
+					return "", nil // a keyless local endpoint: no Authorization header
+				}
 				if err != nil {
-					return "", &muxai.ProviderError{Class: muxai.ErrAuth, Message: "the API key is missing"}
+					return "", &muxai.ProviderError{Class: muxai.ErrAuth, Message: "the API key is unavailable"}
 				}
 				return v, nil
 			}}
@@ -272,7 +372,7 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	if err != nil {
 		return nil, err
 	}
-	model, err := c.muxAIModel(c.ctx, prov, sel.Model)
+	model, err := c.muxAIModel(c.ctx, prov)
 	if err != nil {
 		return nil, err
 	}
@@ -605,7 +705,7 @@ func (c *Core) muxAINetworkInfo() *NetworkInfo {
 		Capabilities: &caps,
 		Flows: []LoginFlow{
 			{ID: "chatgpt", Name: "Sign in with ChatGPT", Description: "Use your ChatGPT plan. Sign in in your browser."},
-			{ID: "endpoint", Name: "OpenAI-compatible endpoint", Description: "A base URL, a model and an API key.",
+			{ID: "endpoint", Name: "OpenAI-compatible endpoint", Description: "A base URL, an API key if the server needs one, then pick a model.",
 				Recommended: true, Reason: "Works with OpenAI and compatible providers"},
 		}}
 }
@@ -643,8 +743,12 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Model) == "" {
-			return nil, errors.New("enter a model and an API key")
+		if strings.TrimSpace(p.Model) == "" {
+			return nil, errors.New("choose a model")
+		}
+		// Local servers such as Ollama or LM Studio need no key; OpenAI always does.
+		if u, err := url.Parse(base); err == nil && u.Host == "api.openai.com" && strings.TrimSpace(p.Key) == "" {
+			return nil, errors.New("enter your OpenAI API key")
 		}
 		prov := muxAIProvider{ID: newMuxAIProviderID(), Kind: "endpoint", Label: strings.TrimSpace(p.Label),
 			BaseURL: base, Model: strings.TrimSpace(p.Model), Ready: true, Created: time.Now().UnixMilli()}
@@ -653,8 +757,10 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 				prov.Label = u.Hostname()
 			}
 		}
-		if err := c.secrets.Put(endpointSecretKey(prov.ID), strings.TrimSpace(p.Key)); err != nil {
-			return nil, err
+		if k := strings.TrimSpace(p.Key); k != "" {
+			if err := c.secrets.Put(endpointSecretKey(prov.ID), k); err != nil {
+				return nil, err
+			}
 		}
 		ps, _ := c.muxAIProviders()
 		if err := c.saveMuxAIProviders(append(ps, prov)); err != nil {
@@ -695,8 +801,40 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 		if !slices.ContainsFunc(ps, func(x muxAIProvider) bool { return x.ID == p.ID && x.Ready }) {
 			return nil, errors.New("no such Mux AI account")
 		}
-		raw, _ := json.Marshal(muxAISelection{ProviderID: p.ID, Model: strings.TrimSpace(p.Model)})
+		if strings.TrimSpace(p.Model) != "" {
+			if err := c.setMuxAIModel(p.ID, p.Model); err != nil {
+				return nil, err
+			}
+		}
+		raw, _ := json.Marshal(muxAISelection{ProviderID: p.ID})
 		return nil, c.Store.SetMeta(c.ctx, muxAISelectedMeta, string(raw))
+	case "muxai.set_model":
+		return nil, c.setMuxAIModel(p.ID, p.Model)
+	case "muxai.models":
+		models, current, err := c.muxAIModels(c.ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if models == nil {
+			models = []muxai.ModelInfo{}
+		}
+		return map[string]any{"models": models, "current": current}, nil
+	case "muxai.discover_models":
+		// The key is used for this one request only: never stored, logged or returned.
+		base, err := validEndpointURL(p.BaseURL)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(c.ctx, muxAIModelsTimeout)
+		defer cancel()
+		models, base, err := muxai.DiscoverModels(ctx, &http.Client{Timeout: muxAIModelsTimeout}, base, p.Key)
+		if err != nil {
+			return nil, modelListError(err, p.Key)
+		}
+		if models == nil {
+			models = []muxai.ModelInfo{}
+		}
+		return map[string]any{"models": models, "base_url": base}, nil
 	case "muxai.decide":
 		if p.Decision != "approve" && p.Decision != "decline" {
 			return nil, errors.New("decision must be approve or decline")

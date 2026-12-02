@@ -9,7 +9,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/ml-kit
-  quote: |-
-    ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the
-      Google data-transport library. `most` removes that library's upload service from the app's
-      manifest, so these metrics are not sent.
+  quote: ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the Google data-transport library. `mux` removes that library's upload service from the app's manifest, so these metrics are not sent.

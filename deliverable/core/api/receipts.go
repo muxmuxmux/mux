@@ -111,13 +111,22 @@ func (c *Core) receiptsDisabled() bool {
 	return c.cfg.SendReadReceipts != nil && !*c.cfg.SendReadReceipts
 }
 
-func (c *Core) sendReceiptNow(convID int64) error {
+func (c *Core) sendReceiptNow(convID int64, profileID string) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil {
 		return err
 	}
 	if !store.IncognitoEligible(conv) {
 		return errors.New("no receipt is available for this conversation")
+	}
+	if profileID != "" && profileID != store.EverythingProfile {
+		membership, err := c.Store.LoadMembership(c.ctx)
+		if err != nil {
+			return err
+		}
+		if !membership.In(conv, profileID) {
+			return errors.New("this conversation is outside the profile")
+		}
 	}
 	p, err := c.Store.WithheldReceipt(c.ctx, conv)
 	if err != nil {
@@ -327,7 +336,7 @@ func (c *Core) handleReceipts(method string, params json.RawMessage) (result any
 			return nil, true, err
 		}
 		if method == "channel.send_receipt" {
-			return nil, true, c.sendReceiptNow(p.ConversationID)
+			return nil, true, c.sendReceiptNow(p.ConversationID, p.ProfileID)
 		}
 		if p.Show == nil {
 			return nil, true, errors.New("show is required")

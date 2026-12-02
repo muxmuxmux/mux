@@ -13,5 +13,5 @@ sources:
 - doc: bitchat.md
   section: /bitchat-nearby-mesh/protocol
   quote: |-
-    `most` follows the Bitchat protocol whitepaper v2.0 and is written from the whitepaper and the
+    `mux` follows the Bitchat protocol whitepaper v2.0 and is written from the whitepaper and the
     public-domain (Unlicense) iOS code.

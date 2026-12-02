@@ -7,4 +7,6 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1/event-card
-  quote: '- the calendar''s colour as a small mark, with the calendar''s name;'
+  quote: |-
+    A card shows the title (struck through when cancelled), the date and time or **All day**, the
+    calendar name and colour, and **Join** when a current meeting has a link.

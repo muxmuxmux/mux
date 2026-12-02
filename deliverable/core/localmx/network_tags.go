@@ -31,8 +31,8 @@ func (c *Connector) networkTagOf(ctx context.Context, roomID string) (event.Room
 	return v.Tag, true, nil
 }
 
-// applyNetworkTag records a room's network tag (bridgev2's TagRoom: one tag at a time, "" for none)
-// and applies a change of it to the thread's pin and archive.
+// applyNetworkTag applies a change of a room's network tag (bridgev2's TagRoom: one tag at a time,
+// "" for none) to the thread's pin and archive, then records the tag.
 func (c *Connector) applyNetworkTag(ctx context.Context, roomID id.RoomID, tag event.RoomTag, isTagged bool) error {
 	if c.isStoryRoom(roomID) {
 		return nil
@@ -59,10 +59,6 @@ func (c *Connector) applyNetworkTag(ctx context.Context, roomID id.RoomID, tag e
 	}
 	if known && next == prev {
 		return nil
-	}
-	raw, _ := json.Marshal(networkTag{Tag: next})
-	if err = c.Store.PutState(ctx, &store.StateEvent{RoomID: string(roomID), Type: networkTagType, Sender: OwnerMXID.String(), Content: raw, TS: time.Now().UnixMilli()}); err != nil {
-		return err
 	}
 	if err = c.Store.SetConversationPinned(ctx, convID, next == event.RoomTagFavourite); err != nil {
 		return err
@@ -113,6 +109,12 @@ func (c *Connector) applyNetworkTag(ctx context.Context, roomID id.RoomID, tag e
 	if err != nil {
 		return err
 	}
+	// The tag is recorded only once the change applied, so a failed apply is tried again on the
+	// next sync rather than taken as already seen.
+	raw, _ := json.Marshal(networkTag{Tag: next})
+	if err = c.Store.PutState(ctx, &store.StateEvent{RoomID: string(roomID), Type: networkTagType, Sender: OwnerMXID.String(), Content: raw, TS: time.Now().UnixMilli()}); err != nil {
+		return err
+	}
 	c.Sink.ConversationChanged(ctx, convID)
 	return nil
 }
@@ -147,24 +149,46 @@ func (c *Connector) otherTagged(ctx context.Context, threadID, roomID string, ta
 // "Signal"). For such a network only a change acts, so a mute or read made in mux stays.
 func (c *Connector) snapshotsChatState() bool { return c.Network == "signal" }
 
-// networkFlagChanged records a snapshot flag ("mute" or "unread") for a room and reports whether
-// it should be applied: a change of the stored value, or a first value that is set.
-func (c *Connector) networkFlagChanged(ctx context.Context, roomID id.RoomID, flag string, value bool) (bool, error) {
+// networkFlagChanged reports whether a snapshot flag ("mute" or "unread") for a room should be
+// applied: a change of the stored value, or a first value that is set. record stores the new value
+// and is nil when it is already stored; call it after a successful apply (or right away when there
+// is nothing to apply), so a failed apply is tried again on the next snapshot.
+func (c *Connector) networkFlagChanged(ctx context.Context, roomID id.RoomID, flag string, value bool) (apply bool, record func(context.Context) error, err error) {
 	typ := "fi.mau.mux.network_" + flag
 	st, err := c.Store.GetState(ctx, string(roomID), typ, "")
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	var prev struct {
 		On bool `json:"on"`
 	}
 	known := st != nil && json.Unmarshal(st.Content, &prev) == nil
 	if known && prev.On == value {
-		return false, nil
+		return false, nil, nil
 	}
 	raw, _ := json.Marshal(map[string]bool{"on": value})
-	if err = c.Store.PutState(ctx, &store.StateEvent{RoomID: string(roomID), Type: typ, Sender: OwnerMXID.String(), Content: raw, TS: time.Now().UnixMilli()}); err != nil {
+	record = func(ctx context.Context) error {
+		return c.Store.PutState(ctx, &store.StateEvent{RoomID: string(roomID), Type: typ, Sender: OwnerMXID.String(), Content: raw, TS: time.Now().UnixMilli()})
+	}
+	return known || value, record, nil
+}
+
+// applyNetworkFlag applies a room's snapshot flag through set when it changed (see
+// networkFlagChanged), and records it only after set succeeded.
+func (c *Connector) applyNetworkFlag(ctx context.Context, roomID id.RoomID, flag string, value bool, set func() error) (bool, error) {
+	apply, record, err := c.networkFlagChanged(ctx, roomID, flag, value)
+	if err != nil {
 		return false, err
 	}
-	return known || value, nil
+	if apply {
+		if err = set(); err != nil {
+			return false, err
+		}
+	}
+	if record != nil {
+		if err = record(ctx); err != nil {
+			return apply, err
+		}
+	}
+	return apply, nil
 }

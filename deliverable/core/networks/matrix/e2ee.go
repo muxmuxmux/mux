@@ -31,13 +31,41 @@ var (
 	ErrWrongRecoveryKey = errors.New("that recovery key doesn't match this account")
 )
 
+// Bounds of the key bookkeeping (matrix.md "Messages waiting for their key").
+const (
+	// requestTTL is how long a session counts as already looked for; after it, a new event of the
+	// session looks again.
+	requestTTL = 10 * time.Minute
+	// waitingTTL drops an edit or reaction whose key never came.
+	waitingTTL = time.Hour
+	// maxWaitingPerSession and maxWaitingSessions cap the edits and reactions held in memory.
+	maxWaitingPerSession = 50
+	maxWaitingSessions   = 500
+)
+
+// defaultRetryDelays are the waits before a key that arrived finds its message again, when the
+// placeholder or edit was not stored yet the first time.
+var defaultRetryDelays = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
+
+// waitingEvent is an encrypted edit or reaction held until its key arrives.
+type waitingEvent struct {
+	evt   *event.Event
+	since time.Time
+}
+
 // e2eeState is the client's bookkeeping around the crypto machine.
 type e2eeState struct {
 	mu sync.Mutex
-	// requested marks sessions whose key was already looked for in this run.
-	requested map[id.SessionID]bool
+	// requested marks sessions whose key is being looked for in this run, with when the search began.
+	requested map[id.SessionID]time.Time
+	// retrying marks sessions whose waiting messages are being retried right now.
+	retrying map[id.SessionID]bool
 	// waiting holds encrypted edits and reactions until their key arrives.
-	waiting map[id.SessionID][]*event.Event
+	waiting map[id.SessionID][]waitingEvent
+	// retryDelays are the waits between retries of a pending session that found nothing.
+	retryDelays []time.Duration
+	// now is the clock (tests replace it).
+	now func() time.Time
 	// spaces marks rooms that are spaces.
 	spaces map[id.RoomID]bool
 	// backupKey and backupVersion read the key backup once the recovery key unlocked it.
@@ -48,23 +76,121 @@ type e2eeState struct {
 }
 
 func (s *e2eeState) init() {
-	s.requested = map[id.SessionID]bool{}
-	s.waiting = map[id.SessionID][]*event.Event{}
+	s.requested = map[id.SessionID]time.Time{}
+	s.retrying = map[id.SessionID]bool{}
+	s.waiting = map[id.SessionID][]waitingEvent{}
 	s.spaces = map[id.RoomID]bool{}
+	s.retryDelays = defaultRetryDelays
+	s.now = time.Now
 }
 
+// request marks a session as looked for and reports whether this is the first look within
+// requestTTL.
+func (s *e2eeState) request(session id.SessionID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if at, ok := s.requested[session]; ok && now.Sub(at) < requestTTL {
+		return false
+	}
+	for sess, at := range s.requested {
+		if now.Sub(at) >= requestTTL {
+			delete(s.requested, sess)
+		}
+	}
+	s.requested[session] = now
+	return true
+}
+
+// forget stops looking for a session's key, so a later event of it looks again.
+func (s *e2eeState) forget(session id.SessionID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.requested, session)
+}
+
+// later holds an edit or reaction until its key arrives, dropping expired ones and keeping within
+// the caps.
 func (s *e2eeState) later(session id.SessionID, evt *event.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.waiting[session] = append(s.waiting[session], evt)
+	now := s.now()
+	for sess, evts := range s.waiting {
+		kept := evts[:0]
+		for _, w := range evts {
+			if now.Sub(w.since) < waitingTTL {
+				kept = append(kept, w)
+			}
+		}
+		if len(kept) == 0 {
+			delete(s.waiting, sess)
+		} else {
+			s.waiting[sess] = kept
+		}
+	}
+	evts := s.waiting[session]
+	if evts == nil && len(s.waiting) >= maxWaitingSessions {
+		// Make room by dropping the session that has waited longest.
+		var oldest id.SessionID
+		var oldestAt time.Time
+		for sess, ws := range s.waiting {
+			if oldest == "" || ws[0].since.Before(oldestAt) {
+				oldest, oldestAt = sess, ws[0].since
+			}
+		}
+		delete(s.waiting, oldest)
+	}
+	if len(evts) >= maxWaitingPerSession {
+		evts = evts[1:]
+	}
+	s.waiting[session] = append(evts, waitingEvent{evt: evt, since: now})
 }
 
 func (s *e2eeState) takeWaiting(session id.SessionID) []*event.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	evts := s.waiting[session]
+	ws := s.waiting[session]
 	delete(s.waiting, session)
+	evts := make([]*event.Event, 0, len(ws))
+	for _, w := range ws {
+		evts = append(evts, w.evt)
+	}
 	return evts
+}
+
+// retryPending runs pass, which retries what waited for a session that just got its key and
+// reports how much it found. A pending session whose messages were not stored yet (the key raced
+// them) is tried again after each of the retry delays until something is found. Afterwards the
+// session is no longer looked for. Only one retry of a session runs at a time.
+func (s *e2eeState) retryPending(ctx context.Context, session id.SessionID, pass func() int) {
+	s.mu.Lock()
+	if s.retrying[session] {
+		s.mu.Unlock()
+		return
+	}
+	s.retrying[session] = true
+	_, pending := s.requested[session]
+	delays := s.retryDelays
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.retrying, session)
+		delete(s.requested, session)
+		s.mu.Unlock()
+	}()
+	if pass() > 0 || !pending {
+		return
+	}
+	for _, d := range delays {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(d):
+		}
+		if pass() > 0 {
+			return
+		}
+	}
 }
 
 func (s *e2eeState) markSpace(room id.RoomID) {
@@ -211,24 +337,27 @@ func (c *MatrixClient) prepareSend(ctx context.Context, roomID id.RoomID) (bool,
 }
 
 // findKey looks for a missing room key once per session: in the key backup when it is unlocked,
-// else from the user's other devices and the sender after a short wait.
+// else from the user's other devices and the sender after a short wait. The session counts as
+// looked for until its key arrives, the request fails or requestTTL passes.
 func (c *MatrixClient) findKey(evt *event.Event) {
 	enc, _ := evt.Content.Parsed.(*event.EncryptedEventContent)
 	mach := c.machine()
 	if enc == nil || mach == nil {
 		return
 	}
-	c.e2ee.mu.Lock()
-	seen := c.e2ee.requested[enc.SessionID]
-	c.e2ee.requested[enc.SessionID] = true
-	c.e2ee.mu.Unlock()
-	if seen {
+	if !c.e2ee.request(enc.SessionID) {
 		return
 	}
 	roomID, sender, deviceID := evt.RoomID, evt.Sender, enc.DeviceID
 	go func() {
 		ctx, cancel := context.WithTimeout(c.log.WithContext(context.Background()), time.Minute)
 		defer cancel()
+		if sess, err := mach.CryptoStore.GetGroupSession(ctx, roomID, enc.SessionID); err == nil && sess != nil {
+			// The key arrived between the failed decryption and this search, before the session was
+			// pending: its own retry found nothing, so retry now.
+			c.retrySession(ctx, roomID, enc.SessionID)
+			return
+		}
 		if c.fromBackup(ctx, roomID, enc.SessionID) {
 			return
 		}
@@ -242,6 +371,7 @@ func (c *MatrixClient) findKey(evt *event.Event) {
 			sender: {deviceID}, c.ownID(): {"*"},
 		})
 		if err != nil {
+			c.e2ee.forget(enc.SessionID)
 			c.log.Warn().Err(err).Str("session_id", enc.SessionID.String()).Msg("Failed to request a room key")
 		}
 	}()
@@ -278,9 +408,15 @@ func (c *MatrixClient) sessionReceived(ctx context.Context, roomID id.RoomID, se
 
 // retrySession decrypts what waited for one session: placeholders stored in the bridge's message
 // table, replaced in place, and edits and reactions held in memory. An empty room looks in every
-// room.
+// room. A pending session that finds nothing yet is retried shortly (see retryPending).
 func (c *MatrixClient) retrySession(ctx context.Context, roomID id.RoomID, session id.SessionID) {
-	for _, evt := range c.e2ee.takeWaiting(session) {
+	c.e2ee.retryPending(ctx, session, func() int { return c.retrySessionOnce(ctx, roomID, session) })
+}
+
+// retrySessionOnce is one pass of retrySession and reports how many events it found.
+func (c *MatrixClient) retrySessionOnce(ctx context.Context, roomID id.RoomID, session id.SessionID) int {
+	waiting := c.e2ee.takeWaiting(session)
+	for _, evt := range waiting {
 		c.handleTimelineEvent(ctx, c.portalKey(evt.RoomID), evt)
 	}
 	br := c.mc.br
@@ -289,7 +425,7 @@ func (c *MatrixClient) retrySession(ctx context.Context, roomID id.RoomID, sessi
 		br.ID, c.login.ID, string(roomID), string(session))
 	if err != nil {
 		c.log.Warn().Err(err).Msg("Failed to look up messages waiting for a key")
-		return
+		return len(waiting)
 	}
 	type pending struct {
 		id   networkid.MessageID
@@ -328,6 +464,7 @@ func (c *MatrixClient) retrySession(ctx context.Context, roomID id.RoomID, sessi
 			ConvertEditFunc: c.convertLateDecrypt,
 		})
 	}
+	return len(waiting) + len(found)
 }
 
 // retryAllPending tries every placeholder of this login again, after a backup restore.

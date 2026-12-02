@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-818q
+rule: stale-provenance
+severity: warning
+subjects:
+- req:apps-ml-kit-9cr2
+message: req:apps-ml-kit-9cr2's quote no longer locates in apps.md#/apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/ml-kit
+lifecycle: resolved

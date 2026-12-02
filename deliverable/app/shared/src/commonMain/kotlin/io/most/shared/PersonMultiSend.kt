@@ -201,6 +201,15 @@ internal suspend fun Api.retryPersonMultiSend(personId: Long, profileId: String,
         put("recipient_id", recipientId)
     })
 
+/** Retry the readiness check of a route that needs attention, or cancel just that route. */
+internal suspend fun Api.leavePersonMultiSendAttention(personId: Long, profileId: String, id: Long, recipientId: Long, recheck: Boolean): PersonMultiSend =
+    client.request(if (recheck) "person.multi_send_recheck" else "person.multi_send_cancel", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+        put("id", id)
+        put("recipient_id", recipientId)
+    })
+
 internal suspend fun Api.discardPersonMultiSend(personId: Long, profileId: String, id: Long, recipientId: Long) {
     client.call("person.multi_send_discard", buildJsonObject {
         put("person_id", personId)
@@ -280,6 +289,7 @@ internal fun personMultiRouteLabel(route: PersonMultiSendRoute): DeliveryLabel =
     route.status == "failed" || route.itemStatus == "failed" -> DeliveryLabel.Failed
     route.status == "uncertain" -> DeliveryLabel.Unconfirmed
     route.status == "cancelled" -> DeliveryLabel.Stopped
+    route.status == "attention" -> DeliveryLabel.NeedsAttention
     route.itemStatus == "retrying" -> DeliveryLabel.Retrying
     route.isEmail && route.itemStatus in setOf("read", "delivered") -> DeliveryLabel.Sent
     route.itemStatus == "read" -> DeliveryLabel.Seen
@@ -297,6 +307,7 @@ internal fun personMultiSendSummary(routes: List<PersonMultiSendRoute>, totalRou
     val failed = labels.count { it == DeliveryLabel.Failed }
     val pending = labels.any { it == DeliveryLabel.Sending || it == DeliveryLabel.Waiting || it == DeliveryLabel.Retrying }
     val unconfirmed = labels.count { it == DeliveryLabel.Unconfirmed }
+    val attention = labels.count { it == DeliveryLabel.NeedsAttention }
     return buildString {
         if (highest == null && pending) append("Sending")
         // The compact footer omits routes represented by a reader avatar.
@@ -314,13 +325,17 @@ internal fun personMultiSendSummary(routes: List<PersonMultiSendRoute>, totalRou
             if (isNotEmpty()) append(" · ")
             append("$unconfirmed unconfirmed")
         }
+        if (attention > 0) {
+            if (isNotEmpty()) append(" · ")
+            append("$attention need attention")
+        }
     }
 }
 
 internal fun personMultiDeliveryGroups(routes: List<PersonMultiSendRoute>): List<Pair<DeliveryLabel, List<PersonMultiSendRoute>>> {
     val groups = routes.groupBy(::personMultiRouteLabel)
     val statuses = personMultiAcknowledged + listOf(
-        DeliveryLabel.Failed, DeliveryLabel.Unconfirmed, DeliveryLabel.Retrying,
+        DeliveryLabel.Failed, DeliveryLabel.NeedsAttention, DeliveryLabel.Unconfirmed, DeliveryLabel.Retrying,
         DeliveryLabel.Sending, DeliveryLabel.Waiting, DeliveryLabel.Stopped,
     )
     return statuses.mapNotNull { status -> groups[status]?.let { status to it } }
@@ -498,6 +513,7 @@ internal fun PersonMultiSendBubble(
     onDiscard: (PersonMultiSendRoute) -> Unit,
     showDelivery: Boolean,
     readers: List<GroupReadPosition>,
+    onAttention: (PersonMultiSendRoute, Boolean) -> Unit = { _, _ -> },
 ) {
     var expanded by rememberSaveable(dispatch.id) { mutableStateOf(false) }
     var menu by remember(dispatch.id) { mutableStateOf(false) }
@@ -523,6 +539,7 @@ internal fun PersonMultiSendBubble(
                     statusFooter = {
                         if (statusRoutes.isNotEmpty() && (showDelivery || showDetails)) PersonMultiDeliveryFooter(
                             statusRoutes, dispatch.routes.size, showDetails, { expanded = it }, selectRoute, onRetry,
+                            onAttention,
                         )
                     },
                     sourceAtTop = true,
@@ -590,6 +607,7 @@ private fun PersonMultiDeliveryFooter(
     onExpand: (Boolean) -> Unit,
     selectRoute: (PersonMultiSendRoute) -> (() -> Unit)?,
     onRetry: (PersonMultiSendRoute) -> Unit,
+    onAttention: (PersonMultiSendRoute, Boolean) -> Unit = { _, _ -> },
 ) {
     val toggle = Modifier.clickable(
         role = Role.Button,
@@ -611,7 +629,10 @@ private fun PersonMultiDeliveryFooter(
                         }
                     }
                     for (route in statusRoutes.filter { it.error.isNotBlank() }) {
-                        Text("${networkLabel(route.network)}: ${messageSendError(route.network, route.error)}",
+                        val reason = if (status == DeliveryLabel.Waiting || status == DeliveryLabel.NeedsAttention) {
+                            deliveryLabelWithReason(status, route.error)
+                        } else messageSendError(route.network, route.error)
+                        Text("${networkLabel(route.network)}: $reason",
                             style = MaterialTheme.typography.labelSmall, color = status.tone.color())
                     }
                 }
@@ -626,6 +647,15 @@ private fun PersonMultiDeliveryFooter(
             FlowRow(horizontalArrangement = Arrangement.End) {
                 for (route in routes.filter { it.canRetry }) {
                     TextButton(onClick = { onRetry(route) }) { Text("Retry on ${networkLabel(route.network)}") }
+                }
+            }
+        }
+        if (routes.any { it.status == "attention" }) {
+            FlowRow(horizontalArrangement = Arrangement.End) {
+                for (route in routes.filter { it.status == "attention" }) {
+                    val network = networkLabel(route.network)
+                    TextButton(onClick = { onAttention(route, true) }) { Text("Retry on $network") }
+                    TextButton(onClick = { onAttention(route, false) }) { Text("Cancel on $network") }
                 }
             }
         }

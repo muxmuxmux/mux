@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -443,45 +445,51 @@ private fun NoticeCard(v: MuxAICardView.Notice, onSettings: () -> Unit) {
 }
 
 /**
- * The composer's account and model picker with Stop while a turn runs (mux-ai.md "Accounts and
- * providers"). A change applies to the next turn.
+ * The composer's account picker and model dropdown, with Stop while a turn runs (mux-ai.md
+ * "Choosing a model"). A change applies to the next turn.
  */
 @Composable
 fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {
     val scope = rememberCoroutineScope()
     val ps = chat.providers ?: return
     var open by remember { mutableStateOf(false) }
-    var editingModel by remember { mutableStateOf<MuxAIProvider?>(null) }
-    fun select(p: MuxAIProvider, model: String) = scope.launch {
+    fun reload() = scope.launch {
+        try { chat.providers = api.muxAIProviders(); chat.error = null } catch (e: Exception) { e.rethrowCancellation(); chat.error = e.message }
+    }
+    fun select(p: MuxAIProvider) = scope.launch {
         try {
-            api.muxAISelect(p.id, model); chat.providers = api.muxAIProviders(); chat.error = null
+            api.muxAISelect(p.id, ""); chat.providers = api.muxAIProviders(); chat.error = null
         } catch (e: Exception) {
             e.rethrowCancellation(); chat.error = e.message
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             val cur = ps.current
-            Text(cur?.let { listOf(it.label, ps.selected.model.ifBlank { it.model }).filter { s -> s.isNotBlank() }.joinToString(" · ") } ?: "Choose an account",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(onClickLabel = "Change Mux AI account or model") { open = true }.padding(vertical = 6.dp))
-            DropdownMenu(open, onDismissRequest = { open = false }) {
-                for (p in ps.providers) {
-                    DropdownMenuItem(enabled = p.ready, text = {
-                        Column {
-                            Text(p.label.ifBlank { p.id })
-                            Text(if (p.ready) p.model.ifBlank { muxAIKindLabel(p.kind) } else "Sign in again",
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }, leadingIcon = { RadioButton(selected = p.id == ps.selected.providerId, onClick = null) }, onClick = {
-                        open = false
-                        select(p, if (p.id == ps.selected.providerId) ps.selected.model else p.model)
-                    })
+            Box(Modifier.weight(1f, fill = false)) {
+                Text(cur?.let { it.label.ifBlank { muxAIKindLabel(it.kind) } } ?: "Choose an account",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(onClickLabel = "Change Mux AI account") { open = true }.padding(vertical = 6.dp))
+                DropdownMenu(open, onDismissRequest = { open = false }) {
+                    for (p in ps.providers) {
+                        DropdownMenuItem(enabled = p.ready, text = {
+                            Column {
+                                Text(p.label.ifBlank { p.id })
+                                Text(if (p.ready) p.model.ifBlank { muxAIKindLabel(p.kind) } else "Sign in again",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }, leadingIcon = { RadioButton(selected = p.id == ps.selected.providerId, onClick = null) }, onClick = {
+                            open = false
+                            if (p.id != ps.selected.providerId) select(p)
+                        })
+                    }
                 }
-                cur?.let { p ->
-                    DropdownMenuItem(text = { Text("Model…") }, onClick = { open = false; editingModel = p })
-                }
+            }
+            cur?.let { p ->
+                Text(" · ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MuxAIProviderModelPicker(api, p, onChanged = { reload() }, onError = { chat.error = it },
+                    modifier = Modifier.weight(1f, fill = false), compact = true, eager = p.model.isBlank())
             }
         }
         if (chat.stream.running) {
@@ -494,17 +502,6 @@ fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {
     }
     chat.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(horizontal = 12.dp)) }
-    editingModel?.let { p ->
-        var model by remember(p.id) { mutableStateOf(ps.selected.model.ifBlank { p.model }) }
-        AlertDialog(onDismissRequest = { editingModel = null },
-            title = { Text("Model") },
-            text = {
-                OutlinedTextField(model, { model = it }, singleLine = true, label = { Text("Model for ${p.label}") },
-                    supportingText = { Text("Leave empty for the account's default.") })
-            },
-            confirmButton = { TextButton(onClick = { editingModel = null; select(p, model.trim()) }) { Text("Use") } },
-            dismissButton = { TextButton(onClick = { editingModel = null }) { Text("Cancel") } })
-    }
 }
 
 fun muxAIKindLabel(kind: String): String = when (kind) {
@@ -567,7 +564,7 @@ fun MuxAISetup(api: Api, onAdded: (Long) -> Unit) {
                     }
                 }
             })
-            SettingsRow("OpenAI-compatible endpoint", "A base URL, a model and an API key.",
+            SettingsRow("OpenAI-compatible endpoint", "A base URL and an API key, then pick a model.",
                 onClick = { step = MuxAISetupStep.Endpoint })
         }
         MuxAISetupStep.ChatGpt -> chatgptId?.let { id ->
@@ -579,32 +576,61 @@ fun MuxAISetup(api: Api, onAdded: (Long) -> Unit) {
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }
 
+/**
+ * The endpoint form (mux-ai.md "Choosing a model"): once the base URL and key settle, the
+ * provider's models fill the dropdown. The base URL that answered is the one saved.
+ */
 @Composable
 private fun EndpointForm(api: Api, onBack: () -> Unit, onAdded: () -> Unit) {
     val scope = rememberCoroutineScope()
     var label by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
+    var customModel by remember { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
+    var models by remember { mutableStateOf<MuxAIModelsState>(MuxAIModelsState.Idle) }
+    var listedBase by remember { mutableStateOf("") }
+    var tries by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(baseUrl, key, tries) {
+        listedBase = ""
+        if (!muxAIDiscoverable(baseUrl)) {
+            models = models.after(MuxAIModelsEvent.Cleared)
+            return@LaunchedEffect
+        }
+        delay(MuxAIDiscoverDebounceMs)
+        models = models.after(MuxAIModelsEvent.Started)
+        try {
+            val list = api.muxAIDiscoverModels(baseUrl.trim(), key.trim())
+            listedBase = list.baseUrl
+            models = models.after(MuxAIModelsEvent.Listed(list.models))
+            model = muxAIPickAfterList(models.listed, model, customModel)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            models = models.after(MuxAIModelsEvent.Failed(e.message))
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(label, { label = it }, label = { Text("Label") }, singleLine = true,
             supportingText = { Text("Optional. Shown under each reply.") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(baseUrl, { baseUrl = it.trim() }, label = { Text("Base URL") }, singleLine = true,
             placeholder = { Text("https://example.com/v1") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(key, { key = it }, label = { Text("API key") }, singleLine = true,
+        OutlinedTextField(key, { key = it }, label = { Text("API key") }, supportingText = { Text("Leave empty for a local server such as Ollama or LM Studio") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+        MuxAIModelDropdown(models, model, modifier = Modifier.fillMaxWidth(),
+            idleHint = "Enter the base URL to list its models.",
+            onSelect = { m -> customModel = models.listed.none { it.id == m }; model = m },
+            onRetry = { tries++ })
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            Button(enabled = !busy && baseUrl.isNotBlank() && model.isNotBlank() && key.isNotBlank(), onClick = {
+            Button(enabled = !busy && baseUrl.isNotBlank() && model.isNotBlank(), onClick = {
                 busy = true
                 scope.launch {
                     try {
-                        api.muxAIAddEndpoint(label.trim(), baseUrl.trim(), model.trim(), key.trim())
+                        api.muxAIAddEndpoint(label.trim(), listedBase.ifBlank { baseUrl.trim() }, model.trim(), key.trim())
                         key = ""; error = null
                         onAdded()
                     } catch (e: Exception) {
@@ -649,7 +675,7 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
         for (p in list) {
             val selected = p.id == ps?.selected?.providerId
             Row(Modifier.fillMaxWidth().selectable(selected = selected, enabled = p.ready, role = Role.RadioButton,
-                onClick = { act { api.muxAISelect(p.id, p.model) } }).padding(horizontal = 16.dp, vertical = 8.dp),
+                onClick = { act { api.muxAISelect(p.id, "") } }).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = selected, onClick = null, enabled = p.ready)
                 Spacer(Modifier.width(8.dp))
@@ -662,6 +688,8 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
                 if (p.kind == "chatgpt" && !p.ready) TextButton(onClick = { signingIn = p.id }) { Text("Sign in again") }
                 TextButton(onClick = { removing = p }) { Text("Remove") }
             }
+            if (p.ready) MuxAIProviderModelPicker(api, p, onChanged = { act { } }, onError = { error = it },
+                modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 8.dp))
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 16.dp)) }

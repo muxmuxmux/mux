@@ -72,7 +72,7 @@ func New(db *sql.DB) *Store {
 // on (architecture.md "The UI's reads"). Call it after Upgrade. Writes through it fail, and it
 // fires no hooks.
 func (s *Store) Reader(db *sql.DB) *Store {
-	return &Store{DB: db, fts5: s.fts5, mentions: s.mentions, ParticipantIcons: s.ParticipantIcons, HeaderParticipants: s.HeaderParticipants}
+	return &Store{DB: db, fts5: s.fts5, ParticipantIcons: s.ParticipantIcons, HeaderParticipants: s.HeaderParticipants, mentions: s.mentions}
 }
 
 type readQueryer interface {

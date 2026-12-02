@@ -649,3 +649,48 @@ func TestLocalSendRefusedConnectionIsARetryableFailure(t *testing.T) {
 		t.Fatalf("refused send: status %q, retry %v, error %q", item.SendStatus, item.CanRetrySend, item.SendError)
 	}
 }
+
+// A peer restarted after the app left and returned the screen keeps the Wi-Fi link Android
+// already reported, even if Android does not send it again (localsend.md "Self-healing").
+func TestLocalSendRestartReusesAndroidLink(t *testing.T) {
+	c, _ := newBareCore(t)
+	bus := localsend.NewMemoryBus()
+	c.localsend.mu.Lock()
+	c.localsend.options = func(o *localsend.Options) {
+		o.ListenAddr = "127.0.0.1:0"
+		o.Multicast = bus.Join("127.0.0.1")
+		o.ManagedLink = true
+		o.ScanHosts = func() []string { return nil }
+	}
+	c.localsend.mu.Unlock()
+	call(t, c, "localsend.configure", map[string]any{"enabled": true, "alias": "Alice's most"})
+	call(t, c, "app.visible", map[string]any{"visible": true})
+	if st := localsendStatusOf(t, c); !st.Running || st.Link {
+		t.Fatalf("running without a link: %+v", st)
+	}
+	call(t, c, "localsend.link", map[string]any{"interface": "fixture0", "index": 1, "network": 7, "ipv4": "192.0.2.10/24"})
+	if st := localsendStatusOf(t, c); !st.Link {
+		t.Fatalf("link not applied: %+v", st)
+	}
+	c.localsendSetVisible(false)
+	if st := localsendStatusOf(t, c); st.Running {
+		t.Fatalf("still running off screen: %+v", st)
+	}
+	c.localsendSetVisible(true)
+	st := localsendStatusOf(t, c)
+	if !st.Running || !st.Link {
+		t.Fatalf("restarted peer lost the Wi-Fi link: %+v", st)
+	}
+	var disc localsend.DiscoveryStatus
+	_ = json.Unmarshal(call(t, c, "localsend.discovery", nil), &disc)
+	if disc.Interface != "fixture0" {
+		t.Fatalf("restarted peer discovery: %+v", disc)
+	}
+	// Losing Wi-Fi is remembered too, so a later start waits for the next link.
+	call(t, c, "localsend.link", map[string]any{})
+	c.localsendSetVisible(false)
+	c.localsendSetVisible(true)
+	if st := localsendStatusOf(t, c); st.Link {
+		t.Fatalf("restarted with a lost link: %+v", st)
+	}
+}

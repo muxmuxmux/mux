@@ -10,4 +10,4 @@ sources:
   section: /calendar-and-meetings/google-calendar-api-deferred
   quote: |-
     `gcal` is worth building only for a Google account that is on neither the phone nor the Mac,
-    or for RSVP from `most`.
+    or for RSVP from `mux`.

@@ -79,7 +79,7 @@ class TimelineActions internal constructor(
             onDelete = { act { api.deleteForEveryone(conv, it.nativeId) } },
             onQuoteTap = {},
             onSender = onSender,
-            onForward = { it, to -> act { api.forward(it.nativeId, to) } },
+            onForward = { it, to -> act { api.forward(it.nativeId, to, profileId) } },
             onDeleteForMe = { act { api.deleteForMe(conv, it.nativeId, failedOnly = it.fromMe && it.sendStatus == "failed") } },
             retry = { api.retryChatSend(it, profileId) },
             onMarkUnread = { msg ->

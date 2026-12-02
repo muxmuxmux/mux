@@ -138,7 +138,7 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 	if err != nil {
 		return muxrules.BackgroundResult{}, err
 	}
-	model, err := c.muxAIModel(ctx, &ps[i], "")
+	model, err := c.muxAIModel(ctx, &ps[i])
 	if err != nil {
 		return muxrules.BackgroundResult{}, err
 	}

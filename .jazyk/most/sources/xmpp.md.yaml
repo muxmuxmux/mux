@@ -8,11 +8,11 @@ sections:
     raw: |
       # XMPP and Bonjour chat
 
-      `most` speaks XMPP twice: as a client of the user's own XMPP (Jabber) accounts, and as a serverless
+      `mux` speaks XMPP twice: as a client of the user's own XMPP (Jabber) accounts, and as a serverless
       Bonjour chat peer on the local network (link-local XMPP, XEP-0174). Both are **P1** at the user's
       request (see [roadmap.md](roadmap.md#pulled-forward)), and both are built on the same XMPP stack:
       mellium.im/xmpp and the stanza types of the XMPP connector.
-    hash: 7ca1675ec0f5e0e7
+    hash: 628271d215a635c8
   /xmpp-and-bonjour-chat/bonjour-chat:
     title: Bonjour chat
     kind: heading
@@ -38,7 +38,7 @@ sections:
         **[unverified exact version]**. Pidgin 2 still ships its Bonjour protocol (with Avahi on Linux and
         Apple's Bonjour service on Windows), and Adium's last release (1.5.10.4) still has one
         **[unverified on current macOS]**. Few people run either now.
-      - **Verdict:** almost nobody is reachable this way, which `most` says on the setup step. It is built
+      - **Verdict:** almost nobody is reachable this way, which `mux` says on the setup step. It is built
         anyway because it is cheap on top of the XMPP stack: under two thousand lines, no new module, and no
         account, server or cloud setup.
       - **Android:** feasible. Multicast needs a `WifiManager.MulticastLock` and the
@@ -47,7 +47,7 @@ sections:
         Wi-Fi interface and its addresses. Sharing port 5353 with Android's own mDNS responder through
         `SO_REUSEADDR` and `SO_REUSEPORT` is **[unverified on the test phone]**; without it Bonjour can
         browse but not advertise, and the log says so.
-    hash: e74b6a34766899df
+    hash: ee15be75ff016872
   /xmpp-and-bonjour-chat/bonjour-chat/privacy:
     title: Privacy
     kind: heading
@@ -58,10 +58,10 @@ sections:
 
       The setup step states these before Bonjour is turned on:
 
-      - Everyone on the Wi-Fi can see the chosen name, this phone's address and that it runs `most`.
+      - Everyone on the Wi-Fi can see the chosen name, this phone's address and that it runs `mux`.
       - Messages travel unencrypted over the local network, and a peer's name is only a claim: anyone on
         the network can advertise any name.
-    hash: bc1b9ab53ac135ca
+    hash: c510a5b6e071252a
   /xmpp-and-bonjour-chat/bonjour-chat/protocol:
     title: Protocol
     kind: heading
@@ -73,9 +73,11 @@ sections:
       - **This device's instance** is `<name>@most-<6 hex>`: the name in lowercase letters, digits and
         dashes, and a random host label made once. Its records are the PTR of `_presence._tcp.local.`,
         the SRV (the listening port, host `most-<hex>.local.`), the TXT (`txtvers=1`, `1st`, `last`,
-        `nick`, `status=avail`, `msg`, `port.p2pj`, `node=most`, `ver`) and the A records of the Wi-Fi
+        `nick`, `status`, `msg`, `port.p2pj`, `node=most`, `ver`) and the A records of the Wi-Fi
         addresses. TTLs are 120 seconds for the SRV and A records and 75 minutes for the others.
-      - **mDNS** is `most`'s own small responder and browser on golang.org/x/net's DNS codec and multicast
+        `status` is `avail`, or `away` in Incognito; turning Incognito on or off announces the changed
+        record at once (see [Incognito and presence](safety.md#incognito-and-presence)).
+      - **mDNS** is `mux`'s own small responder and browser on golang.org/x/net's DNS codec and multicast
         sockets, for this one service. The Go mDNS libraries (hashicorp/mdns, grandcat/zeroconf) list
         interfaces through netlink, which Android refuses. It announces at once, after 1 and 3 seconds,
         queries for `_presence._tcp` at the same times and then every minute, asks for a peer's missing SRV,
@@ -83,17 +85,17 @@ sections:
         unicast answers when asked, and legacy unicast answers to one-shot queries from other ports), drops
         peers whose records expire, and sends a goodbye (TTL 0) when it stops. It does not probe for name
         conflicts; the random host label makes one unlikely. IPv4 only.
-      - **Streams:** a peer that connects sends its stream header; `most` answers with its own (and empty
+      - **Streams:** a peer that connects sends its stream header; `mux` answers with its own (and empty
         stream features when the peer speaks XMPP 1.0). A peer is known by its header's `from` when that
-        names a peer seen on mDNS, else by its address when only one peer is there. `most` opens a stream
+        names a peer seen on mDNS, else by its address when only one peer is there. `mux` opens a stream
         itself when it writes first, and both sides send on whichever stream is open. One stanza is capped
         at 256 KiB; a stream idle for 10 minutes closes.
       - **Stanzas** are the XMPP connector's own types: text messages (with `/me` as an emote), delivery
-        receipts (XEP-0184, answered when asked), chat markers (XEP-0333), typing (XEP-0085, sent only on an
+        receipts (XEP-0184, answered when asked outside Incognito), chat markers (XEP-0333), typing (XEP-0085, sent only on an
         open stream), corrections (XEP-0308) and reactions (XEP-0444). Pidgin's XHTML-IM copy and legacy
         `jabber:x:event` elements are ignored. Files, images and group chats are not supported.
       - Read markers and typing follow the receipt policy, as on every network.
-    hash: 9d47a8eaa9897a9e
+    hash: ce18e813cb3b29de
   /xmpp-and-bonjour-chat/bonjour-chat/running-only-while-it-is-needed:
     title: Running only while it is needed
     kind: heading
@@ -110,12 +112,12 @@ sections:
         (`lan.link`). Otherwise it takes the link away and releases the lock.
       - With the link, the connector listens on a free TCP port, advertises and browses. Without it,
         Bonjour sends its goodbye, closes every stream and the listener, and the account reads "Paused until
-        most is open on Wi-Fi".
-      - **Battery:** the default mode costs nothing while `most` is closed. Always mode keeps the multicast
+        mux is open on Wi-Fi".
+      - **Battery:** the default mode costs nothing while `mux` is closed. Always mode keeps the multicast
         lock held in the background, which keeps the Wi-Fi radio receiving multicast traffic; its cost is
         measured on the test phone before it is recommended.
       - On macOS the same `lan.link` call will come from the Mac app (later).
-    hash: 62ed942984597719
+    hash: c06d85987934e2f2
   /xmpp-and-bonjour-chat/bonjour-chat/what-the-user-sees:
     title: What the user sees
     kind: heading
@@ -126,7 +128,7 @@ sections:
 
       - **Accounts** lists Bonjour under **Add a network**. Its setup step explains what it reaches, its
         privacy cost and its battery cost (below), then asks for the name people on the Wi-Fi will see (up
-        to 32 characters) and **When**: **Only while most is open** (the default) or **Always, also in the
+        to 32 characters) and **When**: **Only while mux is open** (the default) or **Always, also in the
         background**.
       - Bonjour has at most one account, `bonjour:local`, named by that name. Setting it up again changes
         the name or the mode and keeps this device's instance name.
@@ -140,9 +142,9 @@ sections:
       - **Icon:** with colour icons on, Bonjour shows Apple's Bonjour mark, a bitmap the project owner
         supplied, bundled unaltered on white (Wikipedia lists the file as non-free; its source and checksum
         are in `deliverable/deps.lock` and NOTICE). The one-colour icons and the notification icon keep
-        `most`'s own glyph, a speech bubble with two radio arcs. Its network colour is amber #F57C00, clear
+        `mux`'s own glyph, a speech bubble with two radio arcs. Its network colour is amber #F57C00, clear
         of Reddit's orange.
-    hash: dec72eed49b3a4f0
+    hash: e61ea1797a177689
   /xmpp-and-bonjour-chat/follow-ups:
     title: Follow-ups
     kind: heading
@@ -152,9 +154,9 @@ sections:
       ## Follow-ups
 
       - OMEMO, once a maintained Go implementation of both OMEMO 0.3 and v2 exists.
-      - XEP-0198 resumption, group chats joined from `most`, presence.
+      - XEP-0198 resumption, group chats joined from `mux`, presence.
       - Bonjour on macOS through the Mac app, IPv6, and file transfer.
-    hash: e1295a2dd1afcb21
+    hash: 7f624c478cb5986e
   /xmpp-and-bonjour-chat/tests:
     title: Tests
     kind: heading
@@ -207,7 +209,7 @@ sections:
     raw: |
       ### Encryption (OMEMO)
 
-      `most` ships XMPP **unencrypted between the server and `most`**, and says so on the login step:
+      `mux` ships XMPP **unencrypted between the server and `mux`**, and says so on the login step:
 
       - OMEMO-encrypted messages (`eu.siacs.conversations.axolotl`, `urn:xmpp:omemo:2`) and OpenPGP
         messages are not decrypted. Each shows a notice to read it in the user's XMPP app.
@@ -215,10 +217,10 @@ sections:
         2023-08; meszmate/xmpp-go's `crypto/omemo` (OMEMO v2) and jim-ww/omemo-go (v0.1.4) are young and
         unaudited, and most clients (Conversations, Monal, Gajim) still speak legacy OMEMO 0.3, so both
         versions would be needed **[unverified interoperability]**. libomemo-c through cgo is GPL-3 C code
-        **[unverified licence fit]**. `most` hand-rolls no cryptography.
+        **[unverified licence fit]**. `mux` hand-rolls no cryptography.
       - OMEMO is a follow-up (see [Follow-ups](#follow-ups)). It needs a maintained Go library, a device
         list and bundle publication over PEP, and trust UI.
-    hash: d1699d9c12c7fb65
+    hash: fa1a9c56d1cf5533
   /xmpp-and-bonjour-chat/xmpp/login:
     title: Login
     kind: heading
@@ -232,8 +234,8 @@ sections:
 
       - The step asks for the XMPP address (`user@example.org`), the password, and an optional server
         address (`host:port` for STARTTLS or `tls://host:port` for direct TLS) for servers without DNS SRV
-        records. Its instructions say that `most` connects as one more client of the account and that
-        messages are not end-to-end encrypted in `most`.
+        records. Its instructions say that `mux` connects as one more client of the account and that
+        messages are not end-to-end encrypted in `mux`.
       - The connector finds the server through `_xmpps-client._tcp` and `_xmpp-client._tcp` SRV records,
         else the domain on port 5222. TLS is mandatory, and the certificate must match the JID's domain
         under the system's roots; there is no plaintext or unverified fallback. Authentication is SASL
@@ -243,9 +245,9 @@ sections:
       - The account is `xmpp:<bare JID>`, named by the JID. Several accounts work at once. The password is
         kept in the login's metadata in the core's database, like other connectors' session tokens, and is
         sent only to the server during SASL; it is never logged.
-      - `most` binds its own resource, `most.<random>`, so the user's other clients see it as one more
-        device. Removing the account in `most` never changes anything on the server.
-    hash: 2bdd1fac67ed7a0d
+      - `mux` binds its own resource, `most.<random>`, so the user's other clients see it as one more
+        device. Removing the account in `mux` never changes anything on the server.
+    hash: efa299e335747894
   /xmpp-and-bonjour-chat/xmpp/receipts-typing-and-incognito:
     title: Receipts, typing and Incognito
     kind: heading
@@ -255,11 +257,25 @@ sections:
       ### Receipts, typing and Incognito
 
       - Read markers and typing go out only when `localmx` hands them to the connector, which follows the
-        receipt policy (see [chat-networks.md](chat-networks.md#incognito)): never in Incognito, read
-        markers only with **Mark as read** in Manual.
-      - Delivery receipts (XEP-0184) are answered when a contact asks, in every mode, as WhatsApp's
-        delivery ticks are: they say a message arrived, not that it was read.
-    hash: 6a8af8bc13272d9d
+        receipt and typing controls. A confirmed post can release its earlier read marker while
+        Incognito is active. See [Incognito](chat-networks.md#incognito).
+      - Delivery receipts (XEP-0184) are answered when a contact asks, except in Incognito or in a chat
+        kept in Incognito (see [Incognito and presence](safety.md#incognito-and-presence)).
+      - Outside Incognito the session sends available presence and joins the bookmarked group chats,
+        in the background too: the server delivers 1:1 messages only to an available session. Roster
+        contacts' presence then feeds the online tier (see
+        [Contact presence](chat-networks.md#contact-presence)).
+      - In Incognito the session is quiet. It sends no presence, joins no group chats and answers no
+        receipt requests. Where the server advertises XEP-0186, the session sends the invisible command
+        (`probe='false'`), so the server routes 1:1 messages to it without broadcasting presence.
+        Otherwise the server keeps new 1:1 messages for later. In both cases `mux` reads the account's
+        archive and each bookmarked room's archive (MAM) every minute; without invisibility messages
+        arrive up to a minute late. A room without MAM delivers nothing until Incognito ends. Turning
+        Incognito on or off replaces the session. Ending the old one tells contacts and joined rooms
+        the user went offline or left; the new one catches up from the archives as after a reconnect.
+      - The `mux` fork of the connector (`github.com/muxmuxmux/mautrix-xmpp`) adds the quiet session,
+        the receipt gate and contact presence. Everything else is upstream v0.2.1.
+    hash: 5a3588e9b57d9da1
   /xmpp-and-bonjour-chat/xmpp/what-is-bridged:
     title: What is bridged
     kind: heading
@@ -290,10 +306,10 @@ sections:
         manual merge (see [people.md](people.md#merge-rules)).
       - XEP-0198 session resumption is not done: a reconnect binds a new session, re-sends unacknowledged
         messages and catches up from MAM. Without MAM on the server there is no history and no catch-up.
-      - Not bridged: group private messages, joining or creating group chats from `most`, presence and
-        status, answering subscription requests, PEP avatars, voice or video (Jingle), and XEP-0080 user
+      - Not bridged: group private messages, joining or creating group chats from `mux`, contacts'
+        status text, answering subscription requests, PEP avatars, voice or video (Jingle), and XEP-0080 user
         location in either direction (see [location-sharing.md](location-sharing.md#xmpp)).
-    hash: 3cf1b7d8fefbf1fb
+    hash: e4918dc98a4d73be
   /xmpp-and-bonjour-chat/xmpp/what-the-user-needs-to-log-in:
     title: What the user needs to log in
     kind: heading
@@ -315,11 +331,11 @@ sections:
 
       | Option | Verdict |
       |---|---|
-      | **keplersj/mautrix-xmpp** (bridgev2, MIT, v0.2.1, 2026-11-12) | **Chosen.** A bridgev2 connector on mellium.im/xmpp v0.23.0 that covers every XEP `most` needs (below), builds unmodified on the release set's mautrix-go v0.33.0, and is tested upstream against Prosody. `most` embeds it like the other connectors and adapts only its config |
-      | A connector of `most`'s own on mellium.im/xmpp | More code for the same features; kept for if the community connector stalls |
+      | **keplersj/mautrix-xmpp** (bridgev2, MIT, v0.2.1, 2026-11-12) | **Chosen.** A bridgev2 connector on mellium.im/xmpp v0.23.0 that covers every XEP `mux` needs (below), builds unmodified on the release set's mautrix-go v0.33.0, and is tested upstream against Prosody. `mux` embeds it like the other connectors and adapts only its config |
+      | A connector of `mux`'s own on mellium.im/xmpp | More code for the same features; kept for if the community connector stalls |
       | xmppo/go-xmpp (BSD-3) | A single client file with no IQ correlation and no MUC, MAM or bookmark helpers |
 
       mautrix-xmpp is a young, single-maintainer project (first release 2026-10-20) **[unverified long-term
       maintenance]**. It is pinned in `deliverable/deps.lock` and moved only with its own build and tests.
       mellium.im/xmpp (BSD-2) is maintained and fixes security issues in its releases.
-    hash: e4f0727d29e91ee0
+    hash: 65f9a0e1a6c1fa6f

@@ -357,7 +357,7 @@ fun ComposerMediaButtons(
             onCancel = { recorder.cancel(); pending = null })
         Pending.Emoji -> EmojiPickerDialog(api = api, allowed = emptyList(), onPick = { onInsertText(it) }, onDismiss = { pending = null },
             stickers = if (!canSend) null else StickerSource(api, media,
-                onSendItem = { item -> send { api.forward(item.nativeId, it) } },
+                onSendItem = { item -> send { api.forward(item.nativeId, it, profileId) } },
                 onSendGif = { g ->
                     send { conv ->
                         val path = services.download(g.mp4Url, "giphy-${g.id}.mp4") ?: throw IllegalStateException("The GIF did not download")
