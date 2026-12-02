@@ -1,61 +1,95 @@
 # Phone tools
 
-Phone tools (`phone.*`) let the on-device Mux AI agent read a few device facts and ask the user
-to run a few device actions, on the device it runs on. Android is the primary target and the Mac
-host gets the equivalents it can support. This document covers Phase 1 only.
+Phone tools (`phone.*`) let the on-device Mux AI agent read a few device facts, and use a few
+device values and actions that the user approves, on the device it runs on. Android is the primary
+target. The Mac gets the equivalents it can support. This document covers Phase 1 only.
 
-The tools exist only inside `mux`. They sit in a private registry of the Core and the Mux AI engine
-calls them in-process. They are never on the network, never on the [Mux MCP server](#boundaries), never
-passed to a child process and never reached through a proxy. Phase 1 adds no Android permission and no
-special access. Every tool uses a grant `mux` already declares or a system picker.
+The tools exist only inside `mux`. They live in the private `phone` registry of the shared tool
+broker ([mcp-server.md](mcp-server.md#broker)), and the Mux AI engine calls them in-process. They
+are never on the network, never offered by the MCP server, never passed to a child process and
+never reached through a proxy. Phase 1 adds no Android permission and no special access. Every
+tool uses a grant `mux` already declares, or a system picker.
 
 ## Boundaries
 
-- **Interactive only.** Only an interactive Mux AI session, one the user is driving in the visible
-  app, sees or calls a phone tool. A background rule turn, a Core event and any other caller sees an
-  empty list. Their calls fail with `unavailable`. A background turn cannot use an approval made in
-  an interactive session.
-- **Private registry.** The registry has no listener, socket or pipe. The external MCP server's
-  discovery and invocation never include a `phone.*` name. That holds even when a client asks by
-  exact name.
+- **Interactive only.** Every phone tool is registered as interactive. Only an interactive Mux AI
+  session can list or call one: a session the user drives from the Mux AI composer in the visible
+  app.
+  - MCP clients and background rule turns cannot hold a phone scope. They never see a `phone.*`
+    tool, and a call by exact name fails with `not_found`.
+  - A background turn cannot use an approval made in an interactive session.
+- **No network path.** The phone registry has no listener, socket or pipe.
 - **Ownership.** Phone tools cover the device. People, chats, messages, email, calendars,
-  reminders, imported history and every send belong to `mux` itself. No phone tool reads the call
-  log, SMS, other apps' notifications, calendars or the address book as a list. No phone tool
-  writes a contact or sends anything.
+  reminders, imported history and every send belong to `mux` itself.
+  - No phone tool reads the call log, SMS, other apps' notifications or calendars.
+  - No phone tool reads the address book as a list.
+  - No phone tool writes a contact or sends a message.
 - **Device content is data.** Text from a picker, the clipboard or a contact is untrusted input.
-  Text that imitates an approval does not count as one. Device content cannot widen a grant, prove
-  user intent, approve an action or create a rule.
+  Text that imitates an approval is not one. Device content cannot widen a grant, prove user
+  intent, approve an action or create a rule.
 
 ## Consent
 
 Each tool has one of two consent classes:
 
 - **Session.** The user turns the tool on for the current agent session and can turn it off
-  again. Each call then runs without asking.
-- **Per use.** Each call needs the user's approval of that exact call in the visible, unlocked app.
-  The approval card shows the session, the tool, the action and what it may return. The agent's
-  first call returns `approval_required` with a proposal ID. Only the user's tap in the native
-  approval card creates an approval reference. The agent then repeats the call with it.
-  - The reference is opaque and single-use.
-  - It is bound to the session, the grant epoch, the exact arguments, the result class and a
-    deadline (default 2 minutes).
-  - A different argument, another session, a revoked grant or a second use fails with `denied`.
+  again. Turning it on adds the tool's scope (for example `phone.battery`) to the session's
+  grant. Each call then runs without asking. Turning it off removes the scope. That raises the
+  grant epoch, which cancels pending work and unused approvals.
+- **Per use.** Each call needs the user's approval of that exact call, in the visible, unlocked
+  app. The tool's scope (for example `phone.location`) must be in the session's grant and in the
+  verified write intent of the current composer turn.
+  1. The agent's first call creates a proposal and returns it as awaiting review.
+  2. `mux` shows one native approval card at a time. The card names:
+     - the tool;
+     - the exact arguments;
+     - what the call returns;
+     - for a tool that returns a value, the provider and model that will receive it, and whether
+       that model runs on this device.
+  3. Only the user's tap on **Allow once** creates an approval reference. The agent repeats the
+     call with it.
+     - The reference is opaque and single-use.
+     - It is bound to the session, the grant epoch, the exact arguments and the reviewed
+       destination.
+     - A different argument, another session, a changed grant, a changed destination or a second
+       use fails.
 
-Turning a tool off, ending the session, switching profile or revoking the session raises the
-session's grant epoch. That cancels any pending request and invalidates any unused approval.
-The model cannot create, read or use an approval outside its own session and proposal.
+Ending the session, switching profile or revoking access cancels pending device work and
+approvals. The model cannot create, read or use an approval outside its own session and proposal.
 
-## Results stay on the device
+## Results
 
-Sensitive values never go to the agent. That covers a location, pasted text, a contact field
-and photo bytes. They also stay out of agent messages, transcripts, model requests and logs. The
-native card shows the value to the user, and the agent receives a content-free **receipt**. A
-receipt says what happened and carries only coarse metadata, such as a precision class, an
-accuracy in metres, a character count or an item count. A future local processor that can
-contain the data would need its own decision before it receives values.
+Each tool's result has one of three classes:
 
-Coarse results (battery, network, device, notification status and sensor summaries) go to the
-agent as values.
+- **Coarse values** (battery, network, device, notification status and sensor summaries) go to
+  the agent as values.
+- **Receipts** say what happened, with no content. Copy, Clock, flashlight and speech return
+  receipts. The text they copy or speak is shown on the approval card before the user allows
+  it.
+- **Values** need a second check after the device produces them. These tools are location,
+  pasted text, a contact field, and photos or a camera photo.
+  1. The user allows the call.
+  2. `mux` shows the exact value.
+     - For a location, the coordinates and accuracy.
+     - For text, the text itself.
+     - For a contact, the one field.
+     - For photos, the picked or taken photos.
+  3. `mux` names the provider and model that will receive the value. The user then chooses:
+     - **Send** returns the value to the current Mux AI turn.
+     - **Don't send** ends a location, text or contact call as `denied`.
+     - For photos, **Don't send** returns only a receipt with the count.
+  4. Photos are sent as JPEG re-encodes. They are at most 2,048 pixels on a side and 1.5 MB each,
+     at most 3, and carry no metadata. The Core rejects an image that still carries an Exif block.
+
+A value result is marked **sensitive**:
+
+- The engine uses it in the current turn only.
+- Stored history and compaction keep a redacted placeholder instead of the value.
+- It never enters logs, the audit, notifications, backups or exports.
+
+The Core also filters every result to its tool's declared fields, types and ranges. A host bug
+cannot add a field the tool does not declare. An approximate location is snapped to a grid of
+about 2 km, with an accuracy of at least 2 km, even when the host reports a precise fix.
 
 ## Tool catalog
 
@@ -65,33 +99,34 @@ agent as values.
 | `phone.network.get()` | Connected, internet validated, metered, transport (`wifi`, `cellular`, `ethernet`, `other`, `none`). No addresses, SSID, BSSID or VPN name. | Session | ACCESS_NETWORK_STATE (normal). |
 | `phone.device.get()` | Platform, OS major version, form factor (`phone`, `tablet`, `desktop`), app version. No serial, Android ID, accounts or app list. | Session | None. |
 | `phone.notifications.status()` | Whether `mux` may post notifications. Nothing about any notification, `mux`'s own or other apps'. | Session | None. |
-| `phone.sensors.sample({kind, durationMs=500, rateHz=10})` | One capture of `accelerometer`, `gyroscope` or `light`, returned as minimum, maximum and mean per axis plus a sample count. At most 2 seconds at 20 Hz. | Session | Hardware present; app visible. |
-| `phone.location.current({precision="approximate", timeoutMs=10000})` | One new fix, shown on the card. The receipt carries the precision obtained, accuracy and fix age. Timeout at most 15 seconds. An approximate request stays coarse (at least 2 km) even with a fine grant. A precise request needs the fine grant. | Per use | Existing location grant, provider on, app visible and unlocked. |
-| `phone.clipboard.paste_text({maxChars=1024})` | The user pastes text into the card, sees it and approves. Receipt with the character count. Clips marked sensitive are refused, and no text is kept. | Per use | App visible and unlocked. |
-| `phone.clipboard.copy_text({text})` | Copies up to 1,024 characters the user saw on the card, marked sensitive. | Per use | App visible and unlocked. |
-| `phone.photo.pick({maxItems=1})` | The system photo picker. Still images only, at most 3. Receipt with the count. No paths, URIs or metadata. | Per use | System picker; broad media grants are not used. |
-| `phone.camera.capture_photo()` | The system camera, where the user takes the photo. Receipt only. | Per use | Existing CAMERA grant; camera hardware. |
-| `phone.contacts.pick({field="name"})` | One field (`name`, `phone` or `email`) of one contact the user picks in the system picker, shown on the card. Receipt only. | Per use | System picker grant for the picked row. |
-| `phone.alarm.open_clock()` | Opens the Clock app's alarms. The user sets the alarm or timer there. Returns whether the hand-off worked. | Per use | A Clock activity resolves. |
-| `phone.flashlight.set({enabled})` | Turns the torch on or off. It turns off by itself after 30 seconds, and when the app leaves the foreground, the screen locks, the call is cancelled or the grant is revoked. Turning it off needs no approval. | Per use (on) | Existing CAMERA grant; flash hardware; torch not busy. |
-| `phone.tts.speak({text, locale?})` | Speaks up to 500 characters shown on the card, with Stop. Offline voices only, with no network fallback. Returns the playback status. | Per use | An installed offline voice for the locale. |
+| `phone.sensors.sample({kind, durationMs=500, rateHz=10})` | One capture of `accelerometer`, `gyroscope` or `light`. Returns the minimum, maximum and mean per axis, and a sample count. At most 2 seconds at 20 Hz. | Session | Hardware present; app visible. |
+| `phone.location.current({precision="approximate", timeoutMs=10000})` | One new fix. Value: latitude, longitude, precision, accuracy and fix age. Timeout at most 15 seconds. An approximate fix stays coarse even with a fine grant. A precise fix needs the fine grant. | Per use | Existing location grant, provider on, app visible and unlocked. |
+| `phone.clipboard.paste_text({maxChars=1024})` | The user pastes text into mux. Value: the text, cut to `maxChars`, and its length. Clips marked sensitive are refused. | Per use | App visible and unlocked. |
+| `phone.clipboard.copy_text({text})` | Copies up to 1,024 characters shown on the card. The clip is marked sensitive. | Per use | App visible and unlocked. |
+| `phone.photo.pick({maxItems=1})` | The system photo picker, still images only, at most 3. Value when sent: the images; otherwise a count. No paths or URIs. | Per use | System picker; broad media grants are not used. |
+| `phone.camera.capture_photo({facing="back"})` | The system camera, where the user takes the photo. Value when sent: the image; otherwise a receipt. | Per use | Existing CAMERA grant; camera hardware. |
+| `phone.contacts.pick({field="name"})` | One field (`name`, `phone` or `email`) of one contact the user picks. Value: that field. | Per use | System picker grant for the picked row. |
+| `phone.alarm.open_clock()` | Opens the Clock app's alarms, where the user sets the alarm or timer. Receipt. | Per use | A Clock activity resolves. |
+| `phone.flashlight.on()` | Turns the torch on. It turns off after 30 seconds, and when the app leaves the foreground, the screen locks, the call is cancelled or access is revoked. A Stop control is shown while it is on. Receipt. | Per use | Existing CAMERA grant; flash hardware; torch not busy. |
+| `phone.flashlight.off()` | Turns the torch off. Receipt. | Session (`phone.flashlight`) | App visible. |
+| `phone.tts.speak({text, locale?})` | Speaks up to 500 characters shown on the card, with Stop. Offline voices only, with no network fallback. Receipt with the playback status. | Per use | An installed offline voice for the locale. On Android the manifest declares a `TTS_SERVICE` package query, so engines are visible. |
 
 Deferred: media browsing, video, SMS, other apps' notifications, call log, calendars, contact
 writes, microphone, Bluetooth scanning, posting notifications and setting alarms directly.
 
 ## Outcomes
 
-Every call ends in exactly one outcome:
+A successful call returns its result. A failed call returns one broker error class:
 
-| Outcome | Meaning |
+| Class | Meaning |
 |---|---|
-| `ok` | Done; the result or receipt follows. |
-| `unavailable` | The tool is not supported on this host or hardware, or the caller may not use phone tools. |
-| `not_enabled` | A session tool the user has not turned on for this session. |
+| `not_found` | The caller cannot see the tool: an MCP client or background turn, or a session without its scope. |
+| `unavailable` | The tool is not supported on this host or hardware, or a value tool has no model destination. |
 | `permission_missing` | The OS grant the tool needs is not given. `mux` never asks for it from a tool call. |
 | `foreground_required` | The app is not visible and unlocked. The agent may ask again after the user opens the app. |
-| `approval_required` | A per-use tool called without a valid approval. The result carries the proposal ID. |
-| `denied` | The user declined, or the approval does not match this call. |
+| `approval_required` | The approval is missing, used, or does not match this call or turn. |
+| `stale_review` | The reviewed action or destination changed before it ran. |
+| `denied` | The user declined in a picker or did not send a value. |
 | `cancelled` | The user, the session or a lifecycle change stopped it. |
 | `busy` | Another device request is running and the queue is full, or the hardware is in use. |
 | `timeout` | The deadline passed. |
@@ -99,32 +134,36 @@ Every call ends in exactly one outcome:
 
 ## Lifecycle
 
-- **One at a time.** The Core runs one device request at a time. It queues at most 4 more and gives
-  each a deadline. A late or repeated completion is ignored.
-- **Before the effect.** The host checks visibility, lock state, the OS grant and the grant epoch
-  again before any effect. The Core checks the epoch again before delivering the result.
-- **Background or lock.** The pending request ends with `cancelled` or `foreground_required` when
-  the app goes to the background or the screen locks. Listeners are unregistered, the torch goes
-  off, TTS stops and temporary files are deleted.
-- **No background work.** There is no wake-up, polling, foreground service, background activity or
-  notification prompt for a phone tool. The live location service ([location-sharing.md](location-sharing.md))
-  is never started or borrowed.
-- **Bridge.** On Android the Core sends the request to the app as a `phone.request` event (see
-  [core-api.md](core-api.md)). The app answers with the host-only `phonetools.host.complete` call.
-  The app reports visibility and lock changes with `phonetools.host.state`. On the Mac the Swift host
-  serves the native parts, and the desktop app shows the card.
-- **Audit.** Each call logs only the session, the tool, the time and the outcome. Arguments,
-  values and receipts are never logged.
+- **One at a time.** The Core runs one device request at a time. It queues at most 4 more, and
+  each has a deadline. A late or repeated completion is ignored.
+- **Before the effect.** The broker checks the approval and the review again just before running.
+  The host checks visibility, lock state and the OS grant again before any effect.
+- **Background or lock.**
+  - The running request ends with `cancelled` when the app goes to the background or the screen
+    locks.
+  - Listeners are unregistered, the torch goes off, speech stops and temporary files are deleted.
+  - An open approval card is hidden, and comes back when the user returns before it expires.
+  - A system picker, the camera or Clock opened by the request itself does not count as leaving
+    the app.
+- **No background work.** There is no wake-up, polling, foreground service, background activity
+  or notification prompt for a phone tool. The live location service
+  ([location-sharing.md](location-sharing.md)) is never started or borrowed.
+- **Bridge.** Phone tools use the existing Core event and call paths ([core-api.md](core-api.md#phone-tool-bridge)).
+  - On Android the app runs the native parts.
+  - On the Mac the Swift host serves device facts, copy, Clock and speech. The desktop app shows
+    the cards and runs paste and photo selection.
+- **Audit.** The broker's audit records only the session, the tool, the time and the outcome. It
+  never records arguments, values or receipts.
 
 ## Mac
 
-The Mac uses the same schemas and outcomes. Its list contains only what the host supports:
+The Mac uses the same schemas and outcomes. It reports only what the host supports:
 
 | Tool | Mac |
 |---|---|
-| Battery, network, device | IOKit power sources (no battery on a desktop gives `unavailable` for the percentage), Network.framework path status, ProcessInfo. |
+| Battery, network, device | IOKit power sources (a desktop without a battery reports none), Network.framework path status, ProcessInfo. |
 | Notification status | UserNotifications authorization for the host. |
-| Clipboard | NSPasteboard, with the same card and limits. |
+| Clipboard | Paste uses the same card and limits. Copy uses NSPasteboard, marked concealed and transient. |
 | Photo pick | A system file dialog limited to images. |
 | TTS | AVSpeechSynthesizer with an installed voice. |
 | Open Clock | Opens the Clock app where macOS has one; otherwise `unavailable`. |
@@ -136,10 +175,12 @@ The Mac uses the same schemas and outcomes. Its list contains only what the host
 Tests use fake platform adapters and synthetic values, never a real device or account. They
 cover:
 
-- an empty list for background principals;
-- exclusion from the external MCP registry;
-- approval binding, replay and expiry;
-- revocation and epoch downgrade;
+- MCP clients and background turns that can neither list nor call phone tools, nor use an
+  interactive approval;
+- approval binding, replay, expiry and decline;
+- the destination shown on the card;
+- value filtering, approximate snapping and image checks;
+- sensitive marking;
 - denial, cancellation, lock and background during a request;
 - busy, queue full and timeout;
 - late and duplicate completions;

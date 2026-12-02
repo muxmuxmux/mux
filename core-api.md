@@ -78,18 +78,28 @@ and receives the usual `item.changed` update for its reaction chip.
 
 The [phone tools](phone-tools.md) use the existing call and event paths. They add no C ABI function.
 
-- **`phone.approval`** asks the host to show the approval card for a per-use proposal. It carries
-  `proposal_id`, `session_id`, `tool`, `args` and `expires_at`. **`phone.approval.closed`**
-  removes the card.
-- **`phone.request`** asks the host to run one tool. It carries `request_id`, `tool`, `args`,
-  `deadline_ms` and `result_class`. **`phone.cancel`** with a `request_id` and a reason tells the
-  host to stop that request and release what it holds.
-- The host answers through calls that only the app's own native code makes. They are not part of
-  any tool registry:
+- **`phone.approval`** asks the host to show the approval card for one broker proposal. It
+  carries:
+  - `proposal_id`, `session_id`, `tool`, `title` and the exact `args`;
+  - the broker review's `summary` and `detail`, which name the destination provider and model for
+    a value tool;
+  - `result_class` and `expires_at`.
+
+  **`phone.approval.closed`** removes the card.
+- **`phone.request`** asks the host to run one tool. It carries `request_id`, `session_id`, `tool`,
+  `args`, `deadline_ms` and `result_class`. A value tool's request also carries `egress`
+  (`provider`, `model`, `on_device`), which the host shows when it asks the user to send the
+  value.
+
+  **`phone.cancel`** with a `request_id` and a reason tells the host to stop that request and
+  release what it holds.
+- The host answers through calls that only the app's own native code makes. None of them is a
+  tool:
   - `phonetools.host.complete` takes `request_id`, `outcome` and an optional `result`;
   - `phonetools.host.state` takes `visible` and `unlocked`;
   - `phonetools.host.capabilities` takes the tool names this host supports;
-  - `phonetools.approval.decide` takes `proposal_id` and `approve`.
+  - `phonetools.approval.decide` takes `proposal_id` and `approve`, and approves or declines the
+    proposal in the broker.
 - The Core ignores a completion for an unknown, finished or expired request.
 
 ### Settings exchange
