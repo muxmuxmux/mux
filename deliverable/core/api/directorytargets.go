@@ -209,6 +209,11 @@ func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind 
 			if u, ok := strings.CutPrefix(id, "twitter:"); ok && u != "" && e.Extra["handle"] == "" {
 				e.Extra["handle"] = u
 			}
+			// LinkedIn reports a member's public profile slug as linkedin-public:<slug>
+			// (data-exports.md "File imports").
+			if u, ok := strings.CutPrefix(id, "linkedin-public:"); ok && u != "" && t.network == "linkedin" && e.Extra["handle"] == "" {
+				e.Extra["handle"] = u
+			}
 		}
 		if kind == "directory" {
 			e.Relation = relationOf[t.network]

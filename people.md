@@ -92,7 +92,8 @@ The rules apply in this order:
    GitHub people pass (see [github.md](github.md#matching)): GitHub names are free text.
    LinkedIn connection, Facebook friends and Instagram follower exports also stay out of contact-card
    full-name matching. Linking a LinkedIn connection to a live LinkedIn account can use the verified
-   archived conversation evidence described in [data-exports.md](data-exports.md#file-imports). An Instagram export entry can link by username to a unique known Instagram
+   archived conversation evidence or the exact public profile slug described in
+   [data-exports.md](data-exports.md#file-imports). An Instagram export entry can link by username to a unique known Instagram
    handle. A current Facebook friend may link to a Messenger identity when the
    exact full name occurs once among current imported Facebook friends and once among Messenger
    identities. This name link respects splits and dismissed suggestions like other name links.
@@ -250,7 +251,12 @@ Suggestions treat directory identities as networks, but not as chats:
   the match is too weak and is not suggested.
 - A person shows at most 3 open suggestions, the highest ranked.
 - Identities known only from a live search or a lookup (`search` or `lookup` provenance) are
-  never suggested.
+  never suggested, with one exception. A LinkedIn profile the user opened (`lookup` provenance)
+  is suggested against the known person that holds the user's LinkedIn connection from the same
+  account's export when their full names, of at least two words, are exactly equal after
+  normalization, and exactly one imported connection in that account has the name. The reason
+  reads "Same name as their LinkedIn connection". It ranks below every other suggestion, including
+  similar spellings and pictures, and splits and dismissals still apply.
 
 Suggestions are ranked, highest first, by:
 
