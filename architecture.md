@@ -101,6 +101,12 @@ the exact alarm:
   the device wakes. A poll that came due while the phone slept runs at the next of these.
 - A wake-up runs only the work that is due. A keepalive pass checks connections and nothing else,
   so it never kicks a poll early.
+- The timer loop sleeps until the next due time; it does not poll. Its clock stops while the
+  device sleeps, so the core reads the wall clock again at every device report (`device.state`:
+  waking, screen on, unlock, network, Doze exit), when the app shows, and whenever a schedule
+  changes, and runs whatever came due meanwhile. Android's exact alarm wakes it on time while the
+  phone sleeps, and the Mac reports its wake from sleep. A wait never exceeds 15 minutes, as a
+  backstop for a wake that sent no report.
 - The core logs the owner of the next exact wake-up at debug level.
 - How often the connection keepalive wakes the phone, and whether polls run at keepalive passes, is
   decided by the wake policy (see [battery.md](battery.md)): from 60 s up to a cap of 10 minutes,

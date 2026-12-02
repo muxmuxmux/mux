@@ -57,6 +57,8 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 	if p.BatteryPct != nil {
 		c.diag.Battery(*p.BatteryPct, st.Charging, st.ScreenOn)
 	}
+	// Every report may follow a sleep that stopped the timer loop's clock: read the wall clock again.
+	c.wakeReminderLoop()
 	// The screen turning off starts the nearby grace like leaving the app does.
 	c.noteScreen(st.ScreenOn)
 	if changed || policyChanged {

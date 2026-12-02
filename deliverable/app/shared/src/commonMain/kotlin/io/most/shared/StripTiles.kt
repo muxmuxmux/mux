@@ -119,6 +119,7 @@ internal fun rememberOnlinePeople(api: Api, profileId: String?, visible: Boolean
         }
         refresh.trySend(Unit)
         for (update in refresh) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
             contacts = try {
                 api.client.request<List<OnlineContact>>("presence.online", buildJsonObject {
                     put("profile_id", profileId ?: EverythingProfileId)

@@ -72,6 +72,12 @@ object BitchatRadio {
 
     @Volatile private var status = BitchatStatus()
     @Volatile private var appVisible = false
+    /**
+     * Whether mux is on screen now. [appVisible] also covers the grace after leaving the screen;
+     * the radio keeps running then, but scans and advertises as in the background (bitchat.md
+     * "Battery": continuous scanning only while the app is on screen).
+     */
+    private val onScreen: Boolean get() = appVisible && io.most.shared.AppForeground.visible.value
     private var running = false
     private var runningVisible = false
     private var lastConnectedDevice = false
@@ -154,6 +160,12 @@ object BitchatRadio {
         h.post { update() }
     }
 
+    /** mux came on screen or left it: retune scanning and advertising if the radio runs. */
+    fun screenChanged() {
+        if (!::app.isInitialized) return
+        h.post { update() }
+    }
+
     /** A bitchat.tx event: one frame for one link. */
     fun onTx(evt: JsonObject) {
         val link = (evt["link"] as? JsonPrimitive)?.content ?: return
@@ -169,9 +181,9 @@ object BitchatRadio {
         val want = status.enabled && granted(app) && adapter()?.isEnabled == true && (status.mode == "always" || appVisible)
         if (want && !running) start()
         else if (!want && running) stop()
-        else if (want && runningVisible != appVisible) {
+        else if (want && runningVisible != onScreen) {
             // Retune advertising and scanning for the foreground or the background.
-            runningVisible = appVisible
+            runningVisible = onScreen
             stopAdvertising(); startAdvertising()
             h.removeCallbacks(dutyCycle)
             stopScan(); startScan()
@@ -181,7 +193,7 @@ object BitchatRadio {
     private fun start() {
         adapter() ?: return
         running = true
-        runningVisible = appVisible
+        runningVisible = onScreen
         Log.i(TAG, "Bitchat radio on")
         openServer()
         startAdvertising()
@@ -477,7 +489,7 @@ object BitchatRadio {
         val adv = adapter()?.bluetoothLeAdvertiser ?: return
         if (advertising) return
         val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(if (appVisible) AdvertiseSettings.ADVERTISE_MODE_BALANCED else AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
+            .setAdvertiseMode(if (onScreen) AdvertiseSettings.ADVERTISE_MODE_BALANCED else AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
             .setConnectable(true).setTimeout(0).build()
         // Only the service UUID: no device name, so the advertisement carries nothing personal.
@@ -529,7 +541,7 @@ object BitchatRadio {
         if (scanning) return
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
         val settings = ScanSettings.Builder()
-            .setScanMode(if (appVisible) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED).build()
+            .setScanMode(if (onScreen) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED).build()
         try {
             scanner.startScan(listOf(filter), settings, scanCallback)
             scanning = true
@@ -538,7 +550,7 @@ object BitchatRadio {
             return
         }
         // On screen it scans continuously; in the background it duty-cycles.
-        if (!appVisible) h.postDelayed(dutyCycle, SCAN_ON_MS)
+        if (!onScreen) h.postDelayed(dutyCycle, SCAN_ON_MS)
     }
 
     private fun stopScan() {

@@ -525,6 +525,8 @@ func (c *Core) closeDB() {
 }
 
 func (c *Core) closeLog() {
+	// Issues recorded from here on stay in memory: the data directory may be going away.
+	c.diag.Close()
 	if c.logFile != nil {
 		_ = c.logFile.Close()
 	}

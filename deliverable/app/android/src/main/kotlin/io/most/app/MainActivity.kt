@@ -26,14 +26,18 @@ import io.most.shared.App
 import io.most.shared.AppNavigation
 import io.most.shared.CallHistoryHook
 import io.most.shared.requestBatteryExemption
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var mainOpened = false
     private val settingsExchange = SettingsExchangeActivity(this)
     // Phone tools for the on-device agent (phone-tools.md); its launchers register before start.
     private val phoneTools = AndroidPhoneTools(this)
-    private var phoneToolsHost: io.most.shared.PhoneToolsHost? = null
+    private var phoneToolsHost by mutableStateOf<io.most.shared.PhoneToolsHost?>(null)
+    /** Why the core could not start, shown instead of the app; null while it opens or once open. */
+    private var coreStartError by mutableStateOf<String?>(null)
     private val backupFolder = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val intent = result.data
         BackupSchedulePanel.select(intent?.data, intent?.flags ?: 0)
@@ -170,140 +174,127 @@ class MainActivity : ComponentActivity() {
         mainOpened = true
         PortableBackup.code = ""
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val startError = try {
-            AndroidCore.ensureStarted(this, allowFresh = true)
-            null
-        } catch (e: Exception) {
-            e.message ?: "core failed to start"
-        }
-        MostService.start(this)
-        firstRunPrompts()
-        if (startError == null) {
-            settingsExchange.bind()
-            phoneToolsHost = phoneTools.start()
-            McpAndroid.install(applicationContext)
-            io.most.shared.StorageBackupHook.export = { DataArchivePanel.open(DataArchivePanel.Screen.Export) }
-            io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
-            BackupSchedulePanel.ensureRegistration(applicationContext)
-            io.most.shared.StorageBackupHook.importData = { DataArchivePanel.open(DataArchivePanel.Screen.Import) }
-            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                Notifications.appResumed = true
-                tellAppVisible(true)
-            }
-            io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
-            io.most.shared.PhoneContactsHook.requestWrite = { contactsWritePermission.launch(Manifest.permission.WRITE_CONTACTS) }
-            PhoneContacts.start(this)
-            if (CallHistory.available(this)) {
-                io.most.shared.CallHistoryHook.request = {
-                    callLogAskedAt = android.os.SystemClock.elapsedRealtime()
-                    callLogPermission.launch(android.Manifest.permission.READ_CALL_LOG)
-                }
-                CallHistory.start(this)
-            }
-            io.most.shared.CallHistoryHook.openAppSettings = {
-                runCatching {
-                    startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        android.net.Uri.parse("package:$packageName")))
-                }
-            }
-            if (PhoneSms.available(this)) {
-                io.most.shared.PhoneSmsHook.request = {
-                    if (PhoneSms.granted(this)) PhoneSms.refresh(this, enable = true)
-                    else smsPermission.launch(Manifest.permission.READ_SMS)
-                }
-                io.most.shared.PhoneSmsHook.openAppSettings = CallHistoryHook.openAppSettings
-                PhoneSms.refresh(this)
-            }
-            io.most.shared.ArrivalsHook.chooseFolder = { runCatching { arrivalsFolder.launch(Arrivals.initialUri()) } }
-            io.most.shared.ArrivalsHook.openNotificationAccess = { Arrivals.openNotificationAccess(this) }
-            io.most.shared.ArrivalsHook.openAppSettings = io.most.shared.CallHistoryHook.openAppSettings
-            io.most.shared.ArrivalsHook.stop = { Arrivals.stop(this) }
-            io.most.shared.ArrivalsHook.showInFiles = { Arrivals.showInFiles(this) }
-            Arrivals.start(this)
-            io.most.shared.GPhotosHook.chooseFolder = { runCatching { gphotosFolder.launch(GooglePhotos.initialUri()) } }
-            io.most.shared.GPhotosHook.pickFile = {
-                runCatching { gphotosFile.launch(arrayOf("application/zip", "application/gzip", "application/x-gzip", "application/x-gtar", "application/x-compressed-tar", "application/octet-stream")) }
-            }
-            io.most.shared.GPhotosHook.scanNow = { GooglePhotos.scanNow(force = true) }
-            io.most.shared.GPhotosHook.stopFolder = { GooglePhotos.stopFolder(this) }
-            io.most.shared.GPhotosHook.openExport = { links, exportId -> GooglePhotos.openExport(this, links, exportId) }
-            io.most.shared.GPhotosHook.matchPhotos = {
-                if (GooglePhotos.mediaGranted(this)) GooglePhotos.matchPhotos(this)
-                else requestGooglePhotosMedia()
-            }
-            io.most.shared.GPhotosHook.requestMediaAccess = { requestGooglePhotosMedia() }
-            io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
-            io.most.shared.GPhotosHook.notificationsAccess.value = notificationsGranted()
-            io.most.shared.GPhotosHook.requestOptionalSetupPermissions = { done ->
-                setupPermissionsDone = done
-                if (io.most.shared.GPhotosHook.libraryAccess.value.images != io.most.shared.MediaScope.Unavailable &&
-                    !GooglePhotos.locationGranted(this)) setupLocation.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION)
-                else askSetupNotifications()
-            }
-            io.most.shared.GPhotosHook.requestLocation = { runCatching { photoLocation.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION) } }
-            io.most.shared.GPhotosHook.openGooglePhotosPeople = {
-                // The Google Photos app's People page through its App Link, else the site.
-                val uri = android.net.Uri.parse("https://photos.google.com/people")
-                val app = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.photos")
-                if (runCatching { startActivity(app) }.isFailure) runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
-            }
-            // The chat status bars' expanded, seen and dismissed choices survive a restart (views.md "Chat status bar").
-            run {
-                val sp = getSharedPreferences("status_bars", MODE_PRIVATE)
-                io.most.shared.StatusBarMemory.load(
-                    sp.getStringSet("expanded", emptySet()).orEmpty().associate { it.substringBeforeLast('=') to (it.substringAfterLast('=') == "1") },
-                    sp.getStringSet("seen", emptySet()).orEmpty(), sp.getStringSet("dismissed", emptySet()).orEmpty())
-                io.most.shared.StatusBarMemory.persist = { expanded, seen, dismissed ->
-                    sp.edit().putStringSet("expanded", expanded.map { (k, v) -> k + "=" + (if (v) "1" else "0") }.toSet())
-                        .putStringSet("seen", seen).putStringSet("dismissed", dismissed).apply()
-                }
-            }
-            io.most.shared.GPhotosHook.openSetup = {
-                startActivity(android.content.Intent(this, TakeoutBrowserActivity::class.java)
-                    .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))
-                    .putExtra(TakeoutBrowserActivity.EXTRA_SETUP, true))
-            }
-            io.most.shared.AccountExportBrowserHook.open = { guide, accountId, accountName, mode ->
-                AccountExportBrowserActivity.open(this, guide, accountId, accountName, mode)
-            }
-            io.most.shared.AccountExportBrowserHook.forgetSetup = { guide, accountId ->
-                if (guide == io.most.shared.AccountExportGuide.LinkedIn) LinkedInDeferredExports.forget(applicationContext, accountId)
-                else MetaMonthlyExports.forget(applicationContext, accountId, guide)
-            }
-            GooglePhotos.start(this)
-            GooglePhotos.matchDaily(this)
-            CalendarWorkspaceAndroid.connect(this)
-            io.most.shared.CalendarHook.request = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
-            io.most.shared.CalendarHook.requestWrite = { result ->
-                if (checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    result(true)
-                } else if (calendarWriteResult != null) {
-                    result(false)
-                } else {
-                    calendarWriteResult = result
-                    calendarWritePermission.launch(Manifest.permission.WRITE_CALENDAR)
-                }
-            }
-            PhoneCalendar.start(this)
-            // Contacts' street addresses, only while Find exact addresses on the map is on (graph.md "Exact addresses").
-            ExactAddresses.start(this)
-            // LocalSend needs no runtime permission (localsend.md "Protocol").
-            io.most.shared.LocalSendHook.available = true
-            io.most.shared.KdeConnectHook.available = true
-            io.most.shared.BitchatHook.requestPermissions = { onResult ->
-                if (BitchatRadio.granted(this)) onResult(true)
-                else {
-                    bitchatResult = onResult
-                    bitchatPermissions.launch(BitchatRadio.permissions())
-                }
+        // Hooks the screens use; none of them needs the core. Some are read while composing (the
+        // Calendar channel), so they are in place before the first frame.
+        settingsExchange.bind()
+        McpAndroid.install(applicationContext)
+        CalendarWorkspaceAndroid.connect(this)
+        io.most.shared.StorageBackupHook.export = { DataArchivePanel.open(DataArchivePanel.Screen.Export) }
+        io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
+        io.most.shared.StorageBackupHook.importData = { DataArchivePanel.open(DataArchivePanel.Screen.Import) }
+        io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
+        io.most.shared.PhoneContactsHook.requestWrite = { contactsWritePermission.launch(Manifest.permission.WRITE_CONTACTS) }
+        if (CallHistory.available(this)) {
+            io.most.shared.CallHistoryHook.request = {
+                callLogAskedAt = android.os.SystemClock.elapsedRealtime()
+                callLogPermission.launch(android.Manifest.permission.READ_CALL_LOG)
             }
         }
-        // A cold start from a notification opens its conversation (or profile hub).
-        if (startError == null) route(intent)
-        // Files or text shared from another app open "Send with LocalSend" (localsend.md "Sending").
-        if (startError == null && savedInstanceState == null) LocalSendAndroid.onShareIntent(this, intent)
-        val qaChecklist = if (startError == null) loadQaChecklist(this) else null
+        io.most.shared.CallHistoryHook.openAppSettings = {
+            runCatching {
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:$packageName")))
+            }
+        }
+        if (PhoneSms.available(this)) {
+            io.most.shared.PhoneSmsHook.request = {
+                if (PhoneSms.granted(this)) PhoneSms.refresh(this, enable = true)
+                else smsPermission.launch(Manifest.permission.READ_SMS)
+            }
+            io.most.shared.PhoneSmsHook.openAppSettings = CallHistoryHook.openAppSettings
+        }
+        io.most.shared.ArrivalsHook.chooseFolder = { runCatching { arrivalsFolder.launch(Arrivals.initialUri()) } }
+        io.most.shared.ArrivalsHook.openNotificationAccess = { Arrivals.openNotificationAccess(this) }
+        io.most.shared.ArrivalsHook.openAppSettings = io.most.shared.CallHistoryHook.openAppSettings
+        io.most.shared.ArrivalsHook.stop = { Arrivals.stop(this) }
+        io.most.shared.ArrivalsHook.showInFiles = { Arrivals.showInFiles(this) }
+        io.most.shared.GPhotosHook.chooseFolder = { runCatching { gphotosFolder.launch(GooglePhotos.initialUri()) } }
+        io.most.shared.GPhotosHook.pickFile = {
+            runCatching { gphotosFile.launch(arrayOf("application/zip", "application/gzip", "application/x-gzip", "application/x-gtar", "application/x-compressed-tar", "application/octet-stream")) }
+        }
+        io.most.shared.GPhotosHook.scanNow = { GooglePhotos.scanNow(force = true) }
+        io.most.shared.GPhotosHook.stopFolder = { GooglePhotos.stopFolder(this) }
+        io.most.shared.GPhotosHook.openExport = { links, exportId -> GooglePhotos.openExport(this, links, exportId) }
+        io.most.shared.GPhotosHook.matchPhotos = {
+            if (GooglePhotos.mediaGranted(this)) GooglePhotos.matchPhotos(this)
+            else requestGooglePhotosMedia()
+        }
+        io.most.shared.GPhotosHook.requestMediaAccess = { requestGooglePhotosMedia() }
+        io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
+        io.most.shared.GPhotosHook.notificationsAccess.value = notificationsGranted()
+        io.most.shared.GPhotosHook.requestOptionalSetupPermissions = { done ->
+            setupPermissionsDone = done
+            if (io.most.shared.GPhotosHook.libraryAccess.value.images != io.most.shared.MediaScope.Unavailable &&
+                !GooglePhotos.locationGranted(this)) setupLocation.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION)
+            else askSetupNotifications()
+        }
+        io.most.shared.GPhotosHook.requestLocation = { runCatching { photoLocation.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION) } }
+        io.most.shared.GPhotosHook.openGooglePhotosPeople = {
+            // The Google Photos app's People page through its App Link, else the site.
+            val uri = android.net.Uri.parse("https://photos.google.com/people")
+            val app = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.photos")
+            if (runCatching { startActivity(app) }.isFailure) runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+        }
+        // The chat status bars' expanded, seen and dismissed choices survive a restart (views.md "Chat status bar").
+        run {
+            val sp = getSharedPreferences("status_bars", MODE_PRIVATE)
+            io.most.shared.StatusBarMemory.load(
+                sp.getStringSet("expanded", emptySet()).orEmpty().associate { it.substringBeforeLast('=') to (it.substringAfterLast('=') == "1") },
+                sp.getStringSet("seen", emptySet()).orEmpty(), sp.getStringSet("dismissed", emptySet()).orEmpty())
+            io.most.shared.StatusBarMemory.persist = { expanded, seen, dismissed ->
+                sp.edit().putStringSet("expanded", expanded.map { (k, v) -> k + "=" + (if (v) "1" else "0") }.toSet())
+                    .putStringSet("seen", seen).putStringSet("dismissed", dismissed).apply()
+            }
+        }
+        io.most.shared.GPhotosHook.openSetup = {
+            startActivity(android.content.Intent(this, TakeoutBrowserActivity::class.java)
+                .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))
+                .putExtra(TakeoutBrowserActivity.EXTRA_SETUP, true))
+        }
+        io.most.shared.AccountExportBrowserHook.open = { guide, accountId, accountName, mode ->
+            AccountExportBrowserActivity.open(this, guide, accountId, accountName, mode)
+        }
+        io.most.shared.AccountExportBrowserHook.forgetSetup = { guide, accountId ->
+            if (guide == io.most.shared.AccountExportGuide.LinkedIn) LinkedInDeferredExports.forget(applicationContext, accountId)
+            else MetaMonthlyExports.forget(applicationContext, accountId, guide)
+        }
+        io.most.shared.CalendarHook.request = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
+        io.most.shared.CalendarHook.requestWrite = { result ->
+            if (checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                result(true)
+            } else if (calendarWriteResult != null) {
+                result(false)
+            } else {
+                calendarWriteResult = result
+                calendarWritePermission.launch(Manifest.permission.WRITE_CALENDAR)
+            }
+        }
+        // LocalSend needs no runtime permission (localsend.md "Protocol").
+        io.most.shared.LocalSendHook.available = true
+        io.most.shared.KdeConnectHook.available = true
+        io.most.shared.BitchatHook.requestPermissions = { onResult ->
+            if (BitchatRadio.granted(this)) onResult(true)
+            else {
+                bitchatResult = onResult
+                bitchatPermissions.launch(BitchatRadio.permissions())
+            }
+        }
+        val qaChecklist = loadQaChecklist(this)
+        // The core opens off the main thread, so the hub paints its snapshot meanwhile; calls to the
+        // core wait for the open (views.md "Opening the app").
+        lifecycleScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                try {
+                    AndroidCore.ensureStarted(this@MainActivity, allowFresh = true)
+                    null
+                } catch (e: Exception) {
+                    e.message ?: "core failed to start"
+                }
+            }
+            coreStarted(error, savedInstanceState)
+        }
         setContent {
+            val startError = coreStartError
             if (startError != null) {
                 Text("mux could not start: $startError")
             } else {
@@ -332,6 +323,36 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** The core opened (or failed to): start what needs it, then route a notification's tap. */
+    private fun coreStarted(startError: String?, savedInstanceState: Bundle?) {
+        if (isDestroyed) return
+        MostService.start(this)
+        firstRunPrompts()
+        if (startError != null) {
+            coreStartError = startError
+            return
+        }
+        phoneToolsHost = phoneTools.start()
+        BackupSchedulePanel.ensureRegistration(applicationContext)
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            Notifications.appResumed = true
+            tellAppVisible(true)
+        }
+        PhoneContacts.start(this)
+        if (CallHistory.available(this)) CallHistory.start(this)
+        if (PhoneSms.available(this)) PhoneSms.refresh(this)
+        Arrivals.start(this)
+        GooglePhotos.start(this)
+        GooglePhotos.matchDaily(this)
+        PhoneCalendar.start(this)
+        // Contacts' street addresses, only while Find exact addresses on the map is on (graph.md "Exact addresses").
+        ExactAddresses.start(this)
+        // A cold start from a notification opens its conversation (or profile hub).
+        route(intent)
+        // Files or text shared from another app open "Send with LocalSend" (localsend.md "Sending").
+        if (savedInstanceState == null) LocalSendAndroid.onShareIntent(this, intent)
     }
 
     @Composable
@@ -365,6 +386,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         io.most.shared.AppForeground.set(true)
+        BitchatRadio.screenChanged()
         if (mainOpened) PhoneContacts.refreshWriteAccess(this)
         if (!mainOpened) return
         lifecycleScope.launch { AccountExportFolders.scan(applicationContext, AndroidCore) }
@@ -385,6 +407,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         io.most.shared.AppForeground.set(false)
+        BitchatRadio.screenChanged()
         Notifications.appResumed = false
         AppDiagnostics.stopFrames(this)
         if (mainOpened) tellAppVisible(false)

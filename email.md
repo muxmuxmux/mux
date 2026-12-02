@@ -798,7 +798,11 @@ device from the message's own headers, subject and text. Nothing is fetched or s
   or delete mail on the server and are excluded from broadcasts. Removing the account removes
   its local copy and both sign-ins.
 - IMAP follows Inbox by UID and UIDVALIDITY and reads the discovered Sent mailbox, if present.
-  It uses IDLE where available and reconnects or polls when needed. Marking read or starred
+  It uses IDLE where available and reconnects when needed. A server without IDLE is checked every
+  minute while the app is open, the screen is on, or the wake policy keeps 60 s (Instant,
+  charging); otherwise at the wake policy's connection interval, or every 5 minutes when no chat
+  connection needs a check, and never less often than every 5 minutes, so new mail is at most
+  5 minutes late. A device wake checks it at once. Marking read or starred
   synchronizes those IMAP flags where the mailbox permits. A message already kept locally
   stays available when it disappears from Inbox. A message that cannot be stored is retried or
   quarantined as described in [Messages that fail to store](#messages-that-fail-to-store), so

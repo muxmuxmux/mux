@@ -109,8 +109,9 @@ on in Always mode and the Bluetooth permissions are granted.
 ## Battery
 
 - Bitchat is off by default, and the default mode runs the radio only while the app is open.
-- Scanning is duty-cycled: 5 seconds on, 10 seconds off in Always mode, and continuous while the
-  app is on screen. Advertising uses the low-power mode in the background.
+- Scanning is continuous only while the app is on screen. Otherwise, in Always mode and in the
+  grace period after leaving the app, it is duty-cycled: 5 seconds on, 10 seconds off. Advertising
+  uses the low-power mode whenever the app is not on screen.
 - At most 6 links are kept; a peer's frames are only processed, never logged.
 - The battery cost of Always mode is measured on the test phone before it is recommended.
 

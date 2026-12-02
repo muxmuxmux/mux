@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 54
+const schemaVersion = 55
 
 const providerFactRevisionVersion = 47
 
@@ -1110,6 +1110,13 @@ CREATE TABLE IF NOT EXISTS most_native_send (
 `,
 	// v54: Mux AI rules, claims, budgets and the run log, device-local (mux-ai.md "Rules").
 	MuxAIRulesSchema,
+	// v55: indexes for the wake policy's per-account mute check, the hub's unread mentions, and
+	// recent stickers and type-only search, which scanned every conversation or item.
+	`
+CREATE INDEX IF NOT EXISTS most_conversation_account_idx ON most_conversation(account_id, muted);
+CREATE INDEX IF NOT EXISTS most_conversation_unread_idx ON most_conversation(unread_count) WHERE unread_count > 0;
+CREATE INDEX IF NOT EXISTS most_item_ts_idx ON most_item(ts, id) WHERE relation_type = '';
+`,
 }
 
 // MuxAIRulesSchema is the Mux AI rules tables. muxrules.Schema must stay identical

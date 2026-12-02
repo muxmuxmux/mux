@@ -293,6 +293,13 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - Online people are never cached: the online tier appears only from live presence.
   - Hiding a person from Graph removes them from every profile's snapshot at once. A live answer
     reflects every other change to who may appear.
+- On Android the core opens off the main thread, so the first frame never waits for it: the hub
+  and the pin strip draw their snapshots while it opens, and every request the screens make waits
+  for the open rather than failing. Notifications and the background service start once it is
+  open.
+- While the app is in the background, the hub, the rail's counts, profiles, the pin strip's
+  online, Steam and nearby tiles, and Graph do not read the core. Changes that arrive meanwhile
+  are read once when the app shows again.
 - The first request after opening asks for that first screen only; the full list follows at once.
   The app decodes the hub's rows off the main thread.
 - The core answers the hub from the store as soon as the store is open, without waiting for any

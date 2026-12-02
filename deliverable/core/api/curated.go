@@ -357,10 +357,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 
 // remindersChanged wakes the timer loop and tells the UI and the platform's alarm.
 func (c *Core) remindersChanged() {
-	select {
-	case c.reminderWake <- struct{}{}:
-	default:
-	}
+	c.wakeReminderLoop()
 	c.publishHubChanged()
 	c.publishNextTimer()
 }
@@ -519,6 +516,8 @@ func (c *Core) nextLoopDue() (int64, error) {
 // publishNextTimer tells the platform when to wake the core next, so Android can set its alarm
 // (apps.md "Reminders and alarms"). 0 means nothing is scheduled.
 func (c *Core) publishNextTimer() {
+	// Whatever moved the platform's alarm moves the timer loop's wait too.
+	c.wakeReminderLoop()
 	next, exact, err := c.nextWake()
 	if err != nil {
 		return
@@ -575,17 +574,38 @@ func (c *Core) runDue(reason string) []string {
 	return ran
 }
 
-// reminderLoop fires reminders at their time. Monotonic timers stop while a phone sleeps, so it
-// also re-checks the wall clock every minute; on Android an exact alarm calls timers.tick as well.
+// reminderBackstop bounds one wait of the timer loop. The loop sleeps until the next schedule is
+// due; the monotonic clock a Go timer runs on stops while the device sleeps, so every wake signal
+// (device.state, app.visible, a change of a schedule) re-arms it, Android's exact alarm calls
+// timers.tick at the due time, and this backstop catches a wake that sent no signal.
+const reminderBackstop = 15 * time.Minute
+
+// reminderWait is how long the timer loop sleeps at now with next (Unix ms, 0 for nothing) due.
+func reminderWait(now time.Time, next int64) time.Duration {
+	if next <= 0 {
+		return reminderBackstop
+	}
+	return min(reminderBackstop, max(0, time.UnixMilli(next).Sub(now)))
+}
+
+// wakeReminderLoop makes the timer loop read the wall clock and its schedules again now.
+func (c *Core) wakeReminderLoop() {
+	select {
+	case c.reminderWake <- struct{}{}:
+	default:
+	}
+}
+
+// reminderLoop fires reminders at their time: it waits for the next due schedule rather than
+// polling (see reminderBackstop).
 func (c *Core) reminderLoop() {
 	defer c.peopleWG.Done()
-	const recheck = time.Minute
 	for {
-		wait := recheck
-		if next, err := c.nextLoopDue(); err == nil && next > 0 {
-			wait = min(recheck, max(0, time.UnixMilli(next).Sub(c.now())))
+		var next int64
+		if n, err := c.nextLoopDue(); err == nil {
+			next = n
 		}
-		timer := time.NewTimer(wait)
+		timer := time.NewTimer(reminderWait(c.now(), next))
 		select {
 		case <-c.ctx.Done():
 			timer.Stop()

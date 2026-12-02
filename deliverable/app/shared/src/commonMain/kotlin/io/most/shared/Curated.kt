@@ -272,6 +272,7 @@ fun rememberRailCounts(api: Api, profileId: String?): androidx.compose.runtime.S
             it.type() == TrackingChangedEvent) refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
             val snoozed = runCatching { api.threads(HubFilter(snoozedOnly = true, profileId = profileId)).size }
                 .getOrElse { counts.value.snoozed }
             val scheduled = runCatching { api.scheduledList(profileId).count { it.status == "pending" } }.getOrElse { counts.value.scheduled }

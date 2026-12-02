@@ -122,6 +122,7 @@ type Recorder struct {
 	stretch   *stretch
 	drainOff  *Drain
 	drainOn   *Drain
+	closed    bool
 }
 
 // New opens the recorder in dir (the logs directory), reading back the issues kept there. now is
@@ -183,7 +184,7 @@ func (r *Recorder) add(is Issue) {
 	if len(r.issues) > MaxIssues {
 		r.issues = append(r.issues[:0:0], r.issues[len(r.issues)-MaxIssues:]...)
 	}
-	if r.dir == "" {
+	if r.dir == "" || r.closed {
 		return
 	}
 	line, err := json.Marshal(is)
@@ -425,4 +426,14 @@ func (r *Recorder) Clear() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// Close stops writing the file; issues recorded afterwards stay in memory only.
+func (r *Recorder) Close() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.closed = true
+	r.mu.Unlock()
 }

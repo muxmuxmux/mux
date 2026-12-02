@@ -231,6 +231,7 @@ fun HubScreen(
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
             try {
                 val effective = effectiveFilter
                 // The first answer asks for one screen of rows, which the core and the app turn
