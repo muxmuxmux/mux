@@ -218,6 +218,9 @@ The hub list is the first screen.
   "Voicemail"; a video call says "video call" ("Missed video call"). A missed, declined or blocked
   call's mark and text are in the error colour. Lengths read "45 s", "4 min" or "1 h 5 min". A
   draft still replaces the preview.
+- While someone is typing in one of a row's conversations, its preview reads "typing…" in the
+  accent colour ("Alice is typing…" for a group, "recording…" for a voice note), until they stop,
+  send, or the indicator times out. A draft still replaces the preview.
 - The avatar's badge says where the row lives. A row on one network shows that network's icon, even
   with several conversations there. A row that spans several networks shows a **network cluster**
   (see "Avatar badges" in [Network branding](#network-branding)). The badges leave the picture
@@ -1400,6 +1403,8 @@ into one chat.
   profile's shared groups and in [All activity](#all-activity).
 - When the person was merged into another one or no longer exists, the view closes. Any other
   failure to load it keeps the view open with the error and a **Retry** action.
+- While the person is typing in any of their 1:1 chats, the view shows the same typing bubble as
+  the [channel view](#channel-view).
 
 ### Opening a person
 
@@ -2062,8 +2067,12 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   view-once message, shows as a small centred line of muted text without a bubble, sender or
   actions (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)).
 - A message deleted for everyone shows "Message deleted" in italics in the bubble.
-- While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
-  newest message, until they stop or the indicator times out.
+- While someone in the chat is typing, a bubble with three animated dots shows under the newest
+  message, with "typing…" in a 1:1, "Nadja is typing…", "Nadja and Ivo are typing…" or "Nadja, Ivo
+  and 2 others are typing…" in a group, and "recording…" when the network says they are recording a
+  voice note. It goes away when they stop, when their message arrives, or when the network's
+  indicator times out without a refresh (a few seconds; each network sets its own). Typing is never
+  stored. The hub row and the person view show the same state.
 - If receipts are suppressed and the Incognito bar is enabled, the composer offers
   **Send receipts now**. The action applies to the eligible Incognito conversations in view.
   While sending it reads "Sending…", and reports the result.
@@ -2364,7 +2373,10 @@ them. The core reads them from the chat's stored room state (see
   message the provider reports as read. An aggregate group status or delivery alone gives no
   avatar. Reader pictures use the contact photo when available, then the network photo or initials.
 - When the chat's settings allow it, typing in the composer sends "typing" at most every few
-  seconds and "stopped" after a pause or when the message is sent.
+  seconds and "stopped" after a pause or when the message is sent. It never goes out while
+  Incognito suppresses typing (see [safety.md](safety.md#incognito-and-presence)), in a pending
+  request, or on a network whose Typing capability is No (see
+  [chat-networks.md](chat-networks.md#typing-indicators)).
 
 ## Voice notes and translation
 
