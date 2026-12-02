@@ -275,8 +275,9 @@ private fun LocalRow(
                 thread != null -> { _: Long -> onOpenThread(thread) }
                 else -> onOpenContactChat
             }
-            val menu: (@Composable (() -> Unit) -> Unit)? = if (saved) {
-                { dismiss -> savedContactMenu(person, r.contactActionThread, dismiss) }
+            // Every person result's long-press has Hide and Forget…; a saved contact's also opens or edits it.
+            val menu: (@Composable (() -> Unit) -> Unit)? = if (saved || !person.isSelf) {
+                { dismiss -> savedContactMenu(person, if (saved) r.contactActionThread else null, dismiss) }
             } else null
             PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), open, onOpenChannel,
                 openDirectly = true, menuItems = menu)

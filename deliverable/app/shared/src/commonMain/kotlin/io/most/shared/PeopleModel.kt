@@ -46,6 +46,8 @@ data class Thread(
     val pinPosition: Int = 0,
     val draft: String = "",
     val archived: Boolean = false,
+    /** The person is blocked in mux (people.md "Block in mux"). */
+    val blocked: Boolean = false,
     val reminder: ReminderInfo? = null,
     /** The thread's pending send-later messages, for the row's clock mark (views.md "Hub list"). */
     val scheduled: Int = 0,

@@ -299,6 +299,8 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 SettingsSection.GooglePhotos -> GooglePhotosPage(api)
                 // The user's own identities (people.md "Marking yourself").
                 SettingsSection.MyAddresses -> MyAddressesPage(api)
+                // Hidden and blocked people (people.md "Hiding, blocking and forgetting").
+                SettingsSection.HiddenPeople -> HiddenAndBlockedPage(api) { nav.open(Screen.Profile(it)) }
                 // Tracking's settings (tracking.md "What the user sees").
                 SettingsSection.Storage -> StorageSettings(
                     onModels = { nav.open(Screen.VoiceSettings) },
@@ -374,6 +376,7 @@ private fun PeopleAndContactsPage(api: Api, nav: SettingsNav) {
     }, value = suggestions?.takeIf { it > 0 }?.toString())
     SettingsLinkRow("search-everyone", nav, "Find anyone across your networks and contacts")
     SettingsLinkRow("my-addresses", nav, "Your own addresses and aliases, so they never show as someone else")
+    SettingsLinkRow("hidden-people", nav, "People you hid or blocked in mux, to undo")
     // Contact settings (views.md "Contact settings"): phone contacts, live search and each account's directory.
     SettingsHeader("Contacts")
     PhoneContactsCard()

@@ -302,6 +302,16 @@ fun HubScreen(
         }
     }
     val chatActions = rememberChatActions(api) { refresh.trySend(Unit) }
+    // Hide and Forget… on person rows and person search results (views.md "Person actions").
+    val personActions = remember(api, scope) {
+        PersonActions(api, scope, notify = { message, undo ->
+            refresh.trySend(Unit)
+            scope.launch {
+                val result = snackbar.showSnackbar(message, actionLabel = if (undo != null) "Undo" else null, duration = SnackbarDuration.Short)
+                if (result == SnackbarResult.ActionPerformed) { undo?.invoke(); refresh.trySend(Unit) }
+            }
+        })
+    }
 
     // Search and filters stay hidden until the user pulls the list down or asks for search (views.md).
     val search = chrome.search
@@ -738,13 +748,16 @@ fun HubScreen(
                             },
                             onOpenProfile = onOpenProfile,
                             savedContactMenu = { person, thread, dismiss ->
-                                MenuItem("Open profile", Glyphs.Contact, { dismiss(); onOpenProfile(person.id) })
-                                MenuItem("Edit contact", MenuGlyphs.Edit, { dismiss(); onEditPerson(person.id) })
+                                if (person.isSavedSearchContact) {
+                                    MenuItem("Open profile", Glyphs.Contact, { dismiss(); onOpenProfile(person.id) })
+                                    MenuItem("Edit contact", MenuGlyphs.Edit, { dismiss(); onEditPerson(person.id) })
+                                }
                                 if (thread != null) {
                                     ThreadPinMenuItem(api, scope, threadId = thread.id, dismiss = dismiss)
                                     threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
                                     chatActions.RowItems(thread, dismiss)
                                 }
+                                if (!person.isSelf) personActions.QuickItems(person.id, person.displayName, dismiss)
                             },
                             onOpenConversation = onOpenConversation,
                             onOpenChannel = { id, _ -> scope.launch {
@@ -823,6 +836,7 @@ fun HubScreen(
                                     threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
                                     chatActions.RowItems(thread, dismiss)
                                     profileActions.MenuItem(thread.id, dismiss)
+                                    if (thread.kind == "person") thread.personId?.let { personActions.QuickItems(it, thread.title, dismiss) }
                                 },
                                 scrollRevision = profiles?.switches ?: 0)
                         }
@@ -847,6 +861,7 @@ fun HubScreen(
                                     threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
                                     chatActions.RowItems(thread, dismiss)
                                     profileActions.MenuItem(thread.id, dismiss)
+                                    if (thread.kind == "person") thread.personId?.let { personActions.QuickItems(it, thread.title, dismiss) }
                                 },
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
@@ -886,6 +901,7 @@ fun HubScreen(
     }
     threadActions.Dialogs()
     chatActions.Dialogs()
+    personActions.Dialog()
     profileActions.Dialogs()
     bulkDialog?.let { d ->
         val rows = d.rows

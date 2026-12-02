@@ -439,6 +439,16 @@ fun PersonScreen(
         .filter { it.kind == "dm" && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds) }
         .map { it.id }.toSet())
     val pendingSends = rememberPendingSends(api, shownChannels.map { it.id }.toSet())
+    // Hide, Block in mux and Forget in the chat header's menu (views.md "Person actions").
+    val personActions = remember(api, scope, personId) {
+        PersonActions(api, scope, notify = { message, undo ->
+            scope.launch {
+                val result = pendingSends.snackbar.showSnackbar(message, actionLabel = if (undo != null) "Undo" else null)
+                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) undo?.invoke()
+            }
+        }, onForgotten = { onBack() })
+    }
+    personActions.Dialog()
     fun pickReply(next: ReplyTarget) {
         honorSteamSelection = false
         honorEmailSelection = false
@@ -501,6 +511,10 @@ fun PersonScreen(
                             (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
                         }, dismiss)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
+                        if (!p.isSelf && p.id > 0) {
+                            androidx.compose.material3.HorizontalDivider()
+                            personActions.MenuItems(p.id, p.displayName, p.networks, dismiss)
+                        }
                     })
                 }
             },

@@ -239,6 +239,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
 
     // Pending scheduled messages of this chat (views.md "Pending scheduled messages").
     val pendingSends = rememberPendingSends(api, setOf(conversationId))
+    // Hide, Block in mux and Forget for a 1:1 chat's person (views.md "Person actions").
+    val personActions = remember(api, scope, conversationId) {
+        PersonActions(api, scope, notify = { message, undo ->
+            scope.launch {
+                val result = pendingSends.snackbar.showSnackbar(message, actionLabel = if (undo != null) "Undo" else null)
+                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) undo?.invoke()
+            }
+        }, onForgotten = { onBack() })
+    }
+    personActions.Dialog()
     var selectedScheduledId by rememberSaveable(conversationId, scheduledId) { mutableStateOf(scheduledId) }
     var scheduledPanel by remember { mutableStateOf<ScheduledSend?>(null) }
     LaunchedEffect(api, conversationId, selectedScheduledId) {
@@ -428,6 +438,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 dismiss()
                                 showLinkedInArchive = true
                             })
+                        }
+                        val person = callee
+                        if (dmPerson != null && person != null && !person.isSelf) {
+                            androidx.compose.material3.HorizontalDivider()
+                            personActions.MenuItems(dmPerson, person.displayName, person.networks, dismiss)
                         }
                     })
                 EmailThreadMenu(api, conv, onBack, onMarkedUnread = opener::apply, extra = { dismiss ->
