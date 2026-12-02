@@ -1346,6 +1346,16 @@
       "id": "gphotos-battery-pause",
       "description": "Google Photos imports pause while Battery Saver is on or the battery is low, and resume on their own",
       "destination": "accounts"
+    },
+    {
+      "id": "approval-settings-groups",
+      "description": "Choose which mux assistant and MCP client actions need your approval",
+      "destination": "settings"
+    },
+    {
+      "id": "approval-always-allow",
+      "description": "Approval cards offer Always allow for that kind of action",
+      "destination": "settings"
     }
   ]
 }
