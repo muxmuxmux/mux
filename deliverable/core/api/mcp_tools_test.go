@@ -714,3 +714,28 @@ func TestMCPGraphNeedsAllAccounts(t *testing.T) {
 		t.Fatalf("Graph off = %+v", x.Error)
 	}
 }
+
+func TestMCPBlastSendNeedsEveryMemberInScope(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	tk, _ := f.s.ThreadKeyFor(ctx, "c:"+idStr(f.group))
+	ck, _ := f.s.ConversationKey(ctx, f.group)
+	gid, err := f.s.SaveBlastGroup(ctx, 0, 0, "Crew", []store.BlastMember{{ThreadKey: tk, ConversationKey: ck}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := 0
+	f.c.mcp.sendBlast = func(int64, string) (int64, error) { sent++; return 5, nil }
+	limited := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsSend}})
+	r := f.call(t, limited, "mux.review_blast_send", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(gid), "expected_revision": 1, "body": "Climb at 6?"})
+	if r.Proposal != nil || r.Error == nil || sent != 0 {
+		t.Fatalf("out-of-scope Blast proposed: %+v", r)
+	}
+	all := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsSend}})
+	if x := f.call(t, all, "mux.review_blast_send", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(gid), "expected_revision": 9, "body": "x"}); x.Error == nil || x.Error.Class != tb.ErrStaleReview {
+		t.Fatalf("stale revision = %+v", x.Error)
+	}
+	if sent != 0 {
+		t.Fatal("sent without approval")
+	}
+}

@@ -2,6 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
 
 	"most/core/store"
 	tb "most/core/toolbroker"
@@ -164,4 +168,154 @@ func (c *Core) mcpGetBlast(ctx context.Context, call *tb.Call) (*tb.Result, erro
 			Sender: &tb.Sender{Name: names[i]}})
 	}
 	return r, r.SetData(map[string]any{"blast_id": idStr(group.ID), "members": members})
+}
+
+// ---- reviewed Blast sends ----
+
+// mcpSendBlast previews and sends a Blast through the composer's reviewed path; tests replace it.
+func (c *Core) mcpSendBlast(groupID int64, body string) (int64, error) {
+	c.mcp.mu.Lock()
+	f := c.mcp.sendBlast
+	c.mcp.mu.Unlock()
+	if f != nil {
+		return f(groupID, body)
+	}
+	pv, err := c.previewBlast(blastPreviewParams{ID: groupID, Body: body})
+	if err != nil {
+		return 0, err
+	}
+	if !pv.CanSend || pv.ReviewID == "" {
+		return 0, errors.New("the Blast cannot be sent now")
+	}
+	b, err := c.sendReviewedBlast(blastActionParams{ID: groupID, ReviewID: pv.ReviewID})
+	if err != nil || b == nil {
+		return 0, err
+	}
+	return b.ID, nil
+}
+
+type blastSendRecipient struct {
+	Name      string `json:"name"`
+	Network   string `json:"network"`
+	AccountID string `json:"account_id"`
+	ChatID    string `json:"chat_id,omitempty"`
+	Text      string `json:"text"`
+}
+
+type blastSendDetail struct {
+	Action     string               `json:"action"`
+	BlastID    string               `json:"blast_id"`
+	Blast      string               `json:"blast"`
+	Revision   int64                `json:"revision"`
+	Body       string               `json:"body"`
+	Recipients []blastSendRecipient `json:"recipients"`
+	Warnings   []string             `json:"warnings,omitempty"`
+	Seconds    int                  `json:"estimated_seconds"`
+}
+
+func (c *Core) registerMuxBlastWriteTools(b *tb.Broker) {
+	b.MustRegister(tb.RegistryMux, tb.Tool{
+		Name: "mux.review_blast_send", Title: "Propose a Blast send",
+		Description: "Proposes sending one message to every member of a saved Blast, at the Blast's expected_revision. " +
+			"Every member must be inside this client's access. Sends are throttled with the usual ban-safety limits, " +
+			"and nothing is sent until the user approves it.",
+		Scopes:      []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsSend},
+		Approval:    tb.ApprovalAlways,
+		Annotations: tb.Annotations{OpenWorld: true},
+		Input: schema(pProfile+`,"blast_id":{"type":"string"},"expected_revision":{"type":"integer"},"body":{"type":"string","minLength":1},`+
+			`"request_id":{"type":"string"}`, "profile_id", "blast_id", "expected_revision", "body"),
+		Prepare: func(ctx context.Context, call *tb.Call) (*tb.Review, error) {
+			d, err := c.resolveBlastSend(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			raw, _ := json.Marshal(d)
+			return &tb.Review{Summary: "Send a Blast to " + strconv.Itoa(len(d.Recipients)) + " chats", Detail: raw, ResultClass: "send_status"}, nil
+		},
+		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
+			if !call.Approved {
+				return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+			}
+			d, err := c.resolveBlastSend(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			id, _ := parseID(d.BlastID, "Blast")
+			bid, err := c.mcpSendBlast(id, d.Body)
+			if err != nil {
+				return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the Blast was not sent")
+			}
+			r := &tb.Result{}
+			return r, r.SetData(map[string]any{"status": "queued", "broadcast_id": idStr(bid),
+				"note": "Sends go out over time under the throttles; queued is not delivered."})
+		},
+	})
+}
+
+func (c *Core) resolveBlastSend(ctx context.Context, call *tb.Call) (*blastSendDetail, error) {
+	var in struct {
+		ProfileID        string `json:"profile_id"`
+		BlastID          string `json:"blast_id"`
+		ExpectedRevision int64  `json:"expected_revision"`
+		Body             string `json:"body"`
+		RequestID        string `json:"request_id"`
+	}
+	if err := call.Decode(&in); err != nil {
+		return nil, err
+	}
+	body := strings.TrimSpace(in.Body)
+	if body == "" || len([]rune(body)) > mcpMessageMax {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "body must be 1 to %d characters", mcpMessageMax)
+	}
+	id, err := parseID(in.BlastID, "Blast")
+	if err != nil {
+		return nil, err
+	}
+	s, err := c.mcpScopeFor(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	group, err := c.readBlastGroup(id)
+	if err != nil || group == nil {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such Blast")
+	}
+	if group.ProfileID != "" && call.Profile != store.EverythingProfile && group.ProfileID != call.Profile {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such Blast")
+	}
+	if group.Revision != in.ExpectedRevision {
+		return nil, tb.Errorf(tb.ErrStaleReview, "the Blast changed; read it again")
+	}
+	rows, lanes, err := c.blastMemberRows(group, nil, nil)
+	if err != nil {
+		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "Blasts are unavailable")
+	}
+	pv := &blastPreview{broadcastPreview: broadcastPreview{Recipients: rows, Warnings: []string{}}, AvailableTokens: []string{}}
+	if err := c.resolveBlastTexts(body, rows, lanes, pv); err != nil {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "the message cannot be used for this Blast")
+	}
+	summarizeBroadcastPreview(&pv.broadcastPreview)
+	d := &blastSendDetail{Action: "send_blast", BlastID: idStr(group.ID), Blast: group.Name, Revision: group.Revision,
+		Body: body, Warnings: pv.Warnings, Seconds: pv.EstimatedSeconds}
+	for i, row := range rows {
+		lane := lanes[i]
+		if !row.Eligible || lane == nil {
+			return nil, tb.Errorf(tb.ErrUnsupported, "a member of this Blast cannot receive it now; review the Blast in Mux")
+		}
+		// Every destination must be inside the client's grant, or the proposal would reach beyond it.
+		rec := blastSendRecipient{Name: row.Name, Network: lane.Network, AccountID: lane.FrozenAccountID, Text: row.Text}
+		if lane.AddressRoute == "" {
+			cv, err := c.reads.GetConversation(ctx, lane.ConversationID)
+			if err != nil || cv == nil || !s.route(cv) {
+				return nil, tb.Errorf(tb.ErrUnsupported, "this Blast includes chats outside this client's access")
+			}
+			rec.ChatID, rec.AccountID = idStr(cv.ID), cv.AccountID
+		} else if lane.FrozenAccountID == "" || !call.AccountAllowed(lane.Network, lane.FrozenAccountID) {
+			return nil, tb.Errorf(tb.ErrUnsupported, "this Blast includes chats outside this client's access")
+		}
+		d.Recipients = append(d.Recipients, rec)
+	}
+	if len(d.Recipients) == 0 {
+		return nil, tb.Errorf(tb.ErrUnsupported, "this Blast has no members")
+	}
+	return d, nil
 }

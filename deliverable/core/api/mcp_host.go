@@ -37,6 +37,7 @@ type mcpHost struct {
 	// messageAction replaces react, edit and delete in tests.
 	messageAction func(action string, convID int64, nativeID, value string) error
 	features      func(convID int64) (*Features, error)
+	sendBlast     func(groupID int64, body string) (int64, error)
 	// availMu serializes availability changes so the last one wins.
 	availMu sync.Mutex
 }
