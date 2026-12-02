@@ -95,9 +95,11 @@ internal actual fun VideoPlayer(
     onPresented: (() -> Unit)?,
     playing: Boolean,
     onPlayerError: ((Int, Int) -> Unit)?,
+    onProgress: ((Long, Long) -> Unit)?,
+    onEnded: (() -> Unit)?,
 ) {
     if (waitForFirstFrame) {
-        StoryTextureVideo(path, modifier, playing, photoPlayback, onPlayback, onPresented, onPlayerError)
+        StoryTextureVideo(path, modifier, playing, photoPlayback, onPlayback, onPresented, onPlayerError, onProgress, onEnded)
         return
     }
     val playback by androidx.compose.runtime.rememberUpdatedState(onPlayback)

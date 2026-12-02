@@ -33,6 +33,8 @@ internal expect fun VideoPlayer(
     onPresented: (() -> Unit)? = null,
     playing: Boolean = true,
     onPlayerError: ((Int, Int) -> Unit)? = null,
+    onProgress: ((positionMs: Long, durationMs: Long) -> Unit)? = null,
+    onEnded: (() -> Unit)? = null,
 )
 
 /** The number of pages of a PDF, or 0 when it cannot be read. */

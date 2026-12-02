@@ -442,9 +442,20 @@ sections are hidden.
   profile’s Slack accounts and has no provider seen receipt. GitHub status comes from the active
   profile's GitHub accounts while the GitHub people source is on, counts as posted at GitHub's
   update time, and has no provider seen receipt (see [github.md](github.md#profiles-and-pictures)). A tile or ring opens the viewer at the
-  first unviewed story. A preview or thumbnail opens its exact story. Swiping or using the
-  navigation controls moves through that person's stories. Tap the author's name to close the
-  viewer and open their contact profile. If the viewer opened from that profile, it returns to
+  first unviewed story. A preview or thumbnail opens its exact story. Tap the author's name to close the
+  viewer and open their contact profile.
+- The viewer plays a person's stories in order. One bar per story along the top fills as it
+  plays: a video's bar follows its playback position and length, and a photo or text story
+  shows for five seconds. A video that is still loading does not move its bar. When a story
+  ends, the viewer moves to that person's next story. After their last story, a viewer opened
+  from the hub's strip continues with the next person in the strip's order (pinned people with
+  stories, then the story tiles, then statuses) and closes after the last one. Opened from a
+  profile, a chat or a single person's ring, it closes after that person's last story.
+- Tapping the right side moves to the next story and tapping the left side to the previous
+  one. At either end it crosses to the next or previous person when there is one. Holding
+  pauses the story and its bar until release. Swiping left or right moves to the next or
+  previous person, and swiping down closes the viewer. The arrow buttons do the same as taps.
+  Each story shown still marks itself viewed and sends its receipt under the rules below. If the viewer opened from that profile, it returns to
   the same profile. Back then follows the normal app navigation.
 - The unfiltered hub appends current Steam game activity after pinned chats and recent stories.
   A tile names the friend and shows **Playing <game>** or **In game** while Steam supplies an app

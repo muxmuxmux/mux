@@ -328,10 +328,18 @@ fun HubScreen(
             }
         }
     }
-    var storyViewer by remember(profileId) { mutableStateOf<Pair<GraphStoryPerson, String?>?>(null) }
-    storyViewer?.let { (entry, storyKey) ->
-        PersonStoryViewer(api, entry.person.id, entry.person.name, storyKey, groupId = entry.groupId,
-            onOpenProfile = onOpenProfile, onDismiss = { storyViewer = null })
+    var storyViewer by remember(profileId) { mutableStateOf<StripStoryOpen?>(null) }
+    storyViewer?.let { open ->
+        val entry = open.entry
+        // The viewer plays on through the strip's people in order (graph.md "Stories and statuses").
+        val next = storyNeighbour(open.order, entry.stripId, 1)
+        val previous = storyNeighbour(open.order, entry.stripId, -1)
+        key(entry.stripId) {
+            PersonStoryViewer(api, entry.person.id, entry.person.name, open.key, groupId = entry.groupId,
+                onOpenProfile = onOpenProfile, onDismiss = { storyViewer = null },
+                onNextPerson = next?.let { { storyViewer = open.copy(entry = it, key = null) } },
+                onPreviousPerson = previous?.let { { storyViewer = open.copy(entry = it, key = null) } })
+        }
     }
     val focus = remember { FocusRequester() }
     // While the rail offers Graph, its page's data and first pictures are fetched in the
@@ -781,7 +789,7 @@ fun HubScreen(
                                 stories = stripStories,
                                 onOpenStory = { entry, key ->
                                     if (entry.preview.isFriendStatus) onOpenProfile(entry.person.id)
-                                    else storyViewer = entry to key
+                                    else storyViewer = StripStoryOpen(entry, key, storyViewOrder(pins, stripStories))
                                 },
                                 endpoints = stripNearby,
                                 steamPlaying = stripSteam,

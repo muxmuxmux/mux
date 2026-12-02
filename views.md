@@ -958,7 +958,9 @@ The user pins the chats and groups they care about to the top of the hub.
     2. **Stories**: every other person with an active story or WhatsApp Status posted in the last
        24 hours. Stories interleave across networks one tile at a time, round-robin. Within each
        network, tiles go newest story first. A person belongs to the network of their newest story,
-       and networks take turns in the order of their own newest story.
+       and networks take turns in the order of their own newest story. The story viewer plays
+       on through people in this left-to-right order, starting from the tile tapped (see
+       [graph.md](graph.md#stories-and-statuses)).
     3. **Statuses**: people with a current custom status. That means Discord or Slack custom text
        and emoji, Discord playing, listening or streaming, Steam **Playing <game>**, and a LINE
        status message. Newest update comes first, and Steam game activity follows.
