@@ -46,10 +46,12 @@ var deviceWords = []struct {
 	{"phone.tts", regexp.MustCompile(`\b(aloud|out loud|speak (it|this|that|them))\b`)},
 	{"phone.flashlight", regexp.MustCompile(`\b(flashlight|torch)\b`)},
 	{"phone.alarm", regexp.MustCompile(`\b(alarm|timer|open (the )?clock|clock app)\b`)},
-	{"phone.location", regexp.MustCompile(`\b(where am i|(my|our) (current |exact )?location|where i am)\b`)},
-	{"phone.clipboard", regexp.MustCompile(`\b(clipboard|paste|copy (it|this|that))\b`)},
-	{"phone.camera", regexp.MustCompile(`\b(take (a |my )?(photo|picture|selfie)|camera)\b`)},
-	{"phone.photo", regexp.MustCompile(`\b((pick|choose|select) (a |some |my |the )?(photos?|pictures?|images?)|from my (gallery|photos))\b`)},
+	// Capture and private reads need a verb: a bare noun ("the camera", "my location") can be the
+	// subject of a question about content, and under Allow the words are the whole gate.
+	{"phone.location", regexp.MustCompile(`\b(where am i|where i am|what'?s my (current |exact )?location|(share|send|get|find|tell me) my (current |exact )?location|my current location)\b`)},
+	{"phone.clipboard", regexp.MustCompile(`\b((what'?s|what is|read|check|show|get) (in |on )?(my |the )?clipboard|from (my |the )?clipboard|paste (it|what i copied)|copy (it|this|that) to (my |the )?clipboard)\b`)},
+	{"phone.camera", regexp.MustCompile(`\b((take|snap) (a |my )?(photo|picture|selfie)|open (the )?camera)\b`)},
+	{"phone.photo", regexp.MustCompile(`\b((pick|choose|select) (a |some |my |the )?(photos?|pictures?|images?)|from my gallery)\b`)},
 	{"phone.contacts", regexp.MustCompile(`\b(pick|choose|select) (a |one )?contact\b`)},
 	{"phone.battery", regexp.MustCompile(`\bbattery\b`)},
 	{"phone.network", regexp.MustCompile(`\b(network|wi-?fi|mobile data|am i online|internet connection)\b`)},
@@ -85,7 +87,11 @@ func (s IntentScope) Allows(action string) bool {
 		return false
 	}
 	family, rest, _ := strings.Cut(action, ".")
-	if family == "phone" || family == "mac" {
+	if family == "mac" {
+		// Mac device tools register under phone.*; no mac.* action is ever allowed.
+		return false
+	}
+	if family == "phone" {
 		// A device tool ("phone.tts.speak") or scope ("phone.tts") is allowed only by its own
 		// capability, never by another device word.
 		capability, _, _ := strings.Cut(rest, ".")

@@ -277,6 +277,13 @@ func TestDeviceIntentIsPerCapability(t *testing.T) {
 		"set a timer for 5 minutes":           {"phone.alarm.open_clock"},
 		"where am I?":                         {"phone.location.current"},
 		"paste what's on my clipboard":        {"phone.clipboard.paste_text", "phone.clipboard.copy_text"},
+		"read from my clipboard":              {"phone.clipboard.paste_text", "phone.clipboard.copy_text"},
+		"what's my current location?":         {"phone.location.current"},
+		"open the camera":                     {"phone.camera.capture_photo"},
+		"what did Bob say about the camera?":  nil,
+		"paste this into my reply to Alice":   nil,
+		"what's a clipboard manager?":         nil,
+		"change my location in my bio":        nil,
 		"take a photo":                        {"phone.camera.capture_photo"},
 		"pick a photo from my gallery":        {"phone.photo.pick"},
 		"choose a contact":                    {"phone.contacts.pick"},
@@ -291,6 +298,12 @@ func TestDeviceIntentIsPerCapability(t *testing.T) {
 			if got := s.Allows(tool); got != slices.Contains(want, tool) {
 				t.Errorf("%q allows %s = %v", text, tool, got)
 			}
+		}
+	}
+	// Mac device tools register as phone.*; a mac.* action is never allowed.
+	for _, text := range []string{"read this aloud", "read from my clipboard"} {
+		if DeriveIntent(text).Allows("mac.clipboard.paste_text") {
+			t.Errorf("%q allows mac.clipboard.paste_text", text)
 		}
 	}
 	// "Read this aloud" grants speech and nothing that reads a private value.
