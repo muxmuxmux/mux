@@ -37,6 +37,7 @@ import (
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/store"
+	"most/core/toolbroker"
 )
 
 // Version of the core API.
@@ -180,6 +181,10 @@ type Core struct {
 	receiptWorkMu   sync.Mutex
 	receiptWork     sync.WaitGroup
 
+	// broker is the shared tool broker for MCP clients, Mux AI and device tools (mcp-server.md).
+	broker *toolbroker.Broker
+	mcp    mcpHost
+
 	device    deviceTracker
 	keepalive keepaliveState
 	battery   batteryState
@@ -316,6 +321,8 @@ func New(cfg Config) (*Core, error) {
 		reminderWake:  make(chan struct{}, 1),
 		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
+	// Mux AI reaches ChatGPT sign-ins through the registry that owns their refresh lock.
+	c.muxai.chatgpt = c.chatgptForInference
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
@@ -351,6 +358,7 @@ func New(cfg Config) (*Core, error) {
 		return nil, fmt.Errorf("open read pool: %w", err)
 	}
 	c.reads = c.Store.Reader(c.readDB)
+	c.broker = c.newBroker()
 	if settings, err := c.Store.LogoSettings(c.ctx); err == nil {
 		c.logos.favicons = settings.Favicon
 	}
@@ -789,6 +797,7 @@ func (c *Core) shutdown() {
 	c.callMu.Lock()
 	c.callsClosed = true
 	c.callMu.Unlock()
+	c.closeMCP()
 	c.cancel()
 	c.callWG.Wait()
 	c.receiptWorkMu.Lock()

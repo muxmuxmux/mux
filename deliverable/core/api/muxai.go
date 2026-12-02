@@ -68,6 +68,15 @@ type muxAIState struct {
 	pending   map[string]*muxAIPending
 	estimator muxai.Estimator
 	broker    *toolbroker.Broker
+	// chatgpt returns the inference handle of a signed-in ChatGPT provider, or nil when there is
+	// no sign-in or it needs Sign in again. The ChatGPT sign-in registry owns the refresh lock.
+	chatgpt func(id string) muxAIChatGPT
+}
+
+// muxAIChatGPT is the part of a ChatGPT sign-in that inference uses.
+type muxAIChatGPT interface {
+	Token(ctx context.Context) (string, error)
+	HTTPClient() *http.Client
 }
 
 func endpointSecretKey(id string) string { return "muxai/endpoint/" + id }
@@ -78,9 +87,12 @@ func newMuxAIProviderID() string {
 	return muxai.Network + ":" + hex.EncodeToString(b)
 }
 
-// muxAIBroker is the tool broker Mux AI turns use. The Core-wide broker is shared with the MCP
-// server and Phone tools; until it is wired here, Mux AI gets an empty private one.
+// muxAIBroker is the Core-wide tool broker shared with the MCP server and Phone tools. Tests that
+// build a Core without it get a private one.
 func (c *Core) muxAIBroker() *toolbroker.Broker {
+	if c.broker != nil {
+		return c.broker
+	}
 	s := &c.muxai
 	if s.broker == nil {
 		s.broker = toolbroker.New(toolbroker.Options{})
@@ -167,8 +179,11 @@ func (c *Core) muxAIEndpoint(p muxAIProvider) (muxai.Provider, error) {
 		}
 		return &muxai.ChatCompletions{Label: p.Label, Endpoint: ep}, nil
 	case "chatgpt":
-		acct, err := c.chatgptAccount(p.ID)
-		if err != nil || acct == nil {
+		var acct muxAIChatGPT
+		if c.muxai.chatgpt != nil {
+			acct = c.muxai.chatgpt(p.ID)
+		}
+		if acct == nil {
 			return nil, errors.New("sign in with ChatGPT again")
 		}
 		return &muxai.Responses{Label: p.Label, Endpoint: muxai.Endpoint{BaseURL: "https://api.openai.com/v1",
@@ -495,13 +510,13 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 		if idx < 0 {
 			return nil, errors.New("no such Mux AI account")
 		}
-		switch ps[idx].Kind {
-		case "endpoint":
+		if ps[idx].Kind == "endpoint" {
 			_ = c.secrets.Delete(endpointSecretKey(p.ID))
-		case "chatgpt":
-			// Sign-out never blocks the delete; an unconfirmed revocation still removes it locally.
-			if acct, err := c.chatgptAccount(p.ID); err == nil && acct != nil {
-				_ = acct.SignOut(c.ctx)
+		}
+		if ps[idx].Kind == "chatgpt" {
+			// Revokes at OpenAI when it can; the local tokens are deleted either way.
+			if err := c.chatgptSignOut(c.ctx, p.ID); err != nil {
+				return nil, err
 			}
 		}
 		ps = slices.Delete(ps, idx, idx+1)

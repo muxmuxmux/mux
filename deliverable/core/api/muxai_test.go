@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"most/core/muxai"
 	"most/core/store"
 	"most/core/toolbroker"
+	tb "most/core/toolbroker"
 )
 
 // muxAIScript serves an OpenAI-compatible Chat Completions stream from scripted replies. All
@@ -247,5 +249,45 @@ func TestMuxAIRuleFromChatDraftsOnMatch(t *testing.T) {
 	_ = c.Store.DB.QueryRow(`SELECT COALESCE(group_concat(decision || action_status || event_ref), '') FROM most_muxai_run_log`).Scan(&dump)
 	if dump == "" || strings.Contains(dump, "SYNTHETIC-BODY-91") {
 		t.Fatalf("run log %q", dump)
+	}
+}
+
+// The Mux AI chat never reaches a mux.* tool, for MCP clients or Mux AI itself (mux-ai.md "The
+// conversation").
+func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	conv, err := muxai.EnsureHost(ctx, f.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &muxai.History{Store: f.s, ConvID: conv}
+	_ = h.Append(ctx, muxai.Item{ID: "u1", Kind: muxai.KindUser, Trust: muxai.TrustUserInstruction, Text: "lunch SELF-INGEST-77"})
+	_ = h.Append(ctx, muxai.Item{ID: "a1", Kind: muxai.KindAssistant, Trust: muxai.TrustModelOutput, Text: "lunch reply SELF-INGEST-77"})
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: allRead}
+	mcp := f.open(t, g)
+	ai, err := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-x", Grant: g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []tb.Principal{mcp, ai} {
+		for _, c := range []struct {
+			tool string
+			args map[string]any
+		}{
+			{"mux.search", map[string]any{"query": "lunch"}},
+			{"mux.search_chats", map[string]any{}},
+			{"mux.search_messages", map[string]any{"query": "lunch"}},
+			{"mux.list_messages", map[string]any{"chat_id": strconv.FormatInt(conv, 10)}},
+			{"mux.get_chat", map[string]any{"chat_id": strconv.FormatInt(conv, 10)}},
+		} {
+			c.args["profile_id"] = store.GlobalProfile
+			r := f.call(t, p, c.tool, c.args)
+			raw, _ := json.Marshal(r)
+			if strings.Contains(string(raw), "SELF-INGEST-77") || strings.Contains(string(raw), muxai.ConversationNativeID) ||
+				strings.Contains(string(raw), `"network":"muxai"`) || strings.Contains(string(raw), `"network_id":"muxai"`) {
+				t.Errorf("%s returned the Mux AI chat", c.tool)
+			}
+		}
 	}
 }

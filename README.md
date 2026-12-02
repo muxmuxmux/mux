@@ -96,6 +96,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
   ChatGPT sign-in or an OpenAI-compatible key, private Mux tools with approvals in the chat,
   prompt-injection rules, and device-local event rules with background turns.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
+- [mcp-server.md](mcp-server.md): the optional Mux MCP server: scoped tools for MCP clients over
+  local HTTPS, reviewed writes, client activity chats and the shared tool broker.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 
 ## Priorities

@@ -150,3 +150,55 @@ func TestChatGPTSignInAPIRejectsBadAccountID(t *testing.T) {
 		t.Fatalf("an invalid account_id was accepted")
 	}
 }
+
+// TestChatGPTProviderLifecycle signs in through a Mux AI-minted provider ID, then checks that the
+// provider is added, inference gets the account, and muxai.remove revokes the sign-in.
+func TestChatGPTProviderLifecycle(t *testing.T) {
+	srv, revoked := fakeChatGPTIssuer(t)
+	testChatGPT = &chatgptauth.Config{Issuer: srv.URL, APIBase: srv.URL + "/v1", Ports: []int{0},
+		Timeout: 10 * time.Second, HTTPClient: srv.Client()}
+	t.Cleanup(func() { testChatGPT = nil })
+	c, _ := newBareCore(t)
+
+	var minted struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.new_chatgpt", map[string]any{}), &minted)
+	acct := map[string]any{"account_id": minted.ID}
+	if c.muxai.chatgpt(minted.ID) != nil {
+		t.Fatalf("inference got an account before sign-in")
+	}
+	var begun struct {
+		AuthorizeURL string `json:"authorize_url"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.chatgpt.begin", acct), &begun)
+	go func() {
+		if resp, err := http.Get(begun.AuthorizeURL); err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		}
+	}()
+	var out chatgptOutcome
+	_ = json.Unmarshal(call(t, c, "muxai.chatgpt.wait", acct), &out)
+	if out.Outcome != "signed_in" {
+		t.Fatalf("wait = %+v", out)
+	}
+	ps, _ := c.muxAIProviders()
+	if len(ps) != 1 || ps[0].ID != minted.ID || ps[0].Kind != "chatgpt" || !ps[0].Ready || ps[0].Label != "alice@example.com" {
+		t.Fatalf("providers = %+v", ps)
+	}
+	if c.muxai.chatgpt(minted.ID) == nil {
+		t.Fatalf("inference did not get the signed-in account")
+	}
+
+	call(t, c, "muxai.remove", map[string]any{"id": minted.ID})
+	if len(*revoked) != 1 {
+		t.Fatalf("remove did not revoke: %v", *revoked)
+	}
+	if c.muxai.chatgpt(minted.ID) != nil {
+		t.Fatalf("inference still has the account after remove")
+	}
+	if ps, _ := c.muxAIProviders(); len(ps) != 0 {
+		t.Fatalf("provider survived remove: %+v", ps)
+	}
+}

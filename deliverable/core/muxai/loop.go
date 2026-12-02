@@ -36,6 +36,10 @@ type Approval struct {
 	// Unrequested: the action is outside the turn's intent scope. The card says the user did not
 	// ask for it; only the user's tap can still approve it.
 	Unrequested bool `json:"unrequested,omitempty"`
+	// Device approvals are decided on the device tool's own native card, which mints the ref
+	// itself; the host passes it back in ExternalRef.
+	Device      bool   `json:"device,omitempty"`
+	ExternalRef string `json:"-"`
 	// Proposal is the registry's reviewable proposal, when the registry creates one.
 	Proposal *Proposal `json:"proposal,omitempty"`
 }
@@ -65,6 +69,9 @@ type Hooks struct {
 	OnToolCall   func(it Item)
 	OnToolResult func(it Item)
 	OnApproval   func(a Approval)
+	// BeforePropose runs right before a proposal is created, so a device host can flag an
+	// unrequested call on its native card.
+	BeforePropose func(a Approval)
 }
 
 // Turn configures one turn.
@@ -377,7 +384,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
 				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
 				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
-				Unrequested: !t.Principal.Intent.Allows(d.Action)}
+				Unrequested: !t.Principal.Intent.Allows(d.Action), Device: d.Device}
 			if w, ok := reg.(IntentWidener); ok && a.Unrequested {
 				// The host lets the registry prepare a review of this one action, so the user
 				// sees it flagged as unrequested; nothing runs without the tap.
@@ -388,6 +395,9 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 					}
 					continue
 				}
+			}
+			if t.Hooks.BeforePropose != nil {
+				t.Hooks.BeforePropose(a)
 			}
 			if pr, ok := reg.(Proposer); ok {
 				prop, err := pr.Propose(ctx, t.Principal, call.Tool, call.Args)
@@ -471,7 +481,7 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 	}
 	pr, _ := owners[call.Tool].(Proposer)
 	reject := func(class, msg string) error {
-		if pr != nil && a.Proposal != nil {
+		if pr != nil && a.Proposal != nil && !a.Device {
 			_ = pr.Decline(a.Proposal.ID)
 		}
 		return t.Session.Append(ctx, syntheticResult(*call, class, msg))
@@ -491,11 +501,17 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 	d, ok := byName[call.Tool]
 	reg := owners[call.Tool]
 	requested := t.Principal.Intent.Allows(d.Action)
-	if !ok || reg == nil || t.Principal.Background || (!requested && !a.Unrequested) || (requested && a.Unrequested) {
+	if !ok || reg == nil || t.Principal.Background || (!requested && !a.Unrequested) || (requested && a.Unrequested) ||
+		a.Device != d.Device {
 		return reject("not_permitted", "This action is no longer permitted. Nothing was done.")
 	}
 	ref := ApprovalRef{ID: a.ID, ArgsHash: a.ArgsHash}
-	if pr != nil {
+	switch {
+	case a.Device && a.ExternalRef != "":
+		ref.ID = a.ExternalRef
+	case a.Device:
+		return reject("stale_review", "The device approval is missing. Nothing was done.")
+	case pr != nil:
 		if a.Proposal == nil {
 			return reject("stale_review", "The review is missing. Nothing was done.")
 		}

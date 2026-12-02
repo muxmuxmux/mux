@@ -127,7 +127,9 @@ letters, digits, `.`, `_`, `:` or `-`.
   `revoked`, which is false when OpenAI did not confirm the revocation. The local delete happens
   either way.
 
-After a successful `wait`, Core saves the Mux AI account row with a label of the email and plan.
+The `account_id` is the provider ID `muxai.new_chatgpt` mints. After a successful `wait`, Core adds
+or re-readies that Mux AI provider, labelled with the email and plan. `muxai.remove` of a ChatGPT
+provider signs it out first.
 A `begin` that cannot bind a loopback port fails with "Another app is using the sign-in port. Close
 it and try again." Every change to an account's sign-in emits `muxai.chatgpt.changed` with
 `account_id`. No response or event carries a token.

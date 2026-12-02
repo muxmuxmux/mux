@@ -217,7 +217,9 @@ func TestRestrictedResultsStayOutOfHistory(t *testing.T) {
 	if res.Pending == nil {
 		t.Fatalf("device tools need per-use approval: %s %v", res.Status, res.Err)
 	}
-	if res = turn.Resume(context.Background(), *res.Pending, Approve); res.Status != StatusCompleted {
+	a := *res.Pending
+	a.ExternalRef = "native-card-ref" // minted by the device's own approval card
+	if res = turn.Resume(context.Background(), a, Approve); res.Status != StatusCompleted {
 		t.Fatal(res.Err)
 	}
 	items, _ := s.Items(context.Background())
@@ -293,5 +295,26 @@ func TestUnrequestedApprovalApproved(t *testing.T) {
 	turn.Resume(context.Background(), *res.Pending, Approve)
 	if len(reg.sideEffects()) != 1 {
 		t.Fatalf("approved unrequested action did not run once: %v", reg.sideEffects())
+	}
+}
+
+func TestDeviceApprovalUsesTheNativeCardsRef(t *testing.T) {
+	m := newMockAPI(t,
+		reply{calls: []scriptedCall{{"c1", "phone__current_location", `{}`}}},
+		reply{text: "Near the office."})
+	s := &memSession{}
+	s.user("where am I")
+	reg := &fakeRegistry{t: t}
+	turn := newTurn(adapters(m)["responses"], s, reg, "where am I")
+	var flagged []Approval
+	turn.Hooks.BeforePropose = func(a Approval) { flagged = append(flagged, a) }
+	res := turn.Run(context.Background())
+	if res.Pending == nil || !res.Pending.Device || len(flagged) != 1 {
+		t.Fatalf("device approval %+v", res.Pending)
+	}
+	// Without the native card's ref nothing runs.
+	turn.Resume(context.Background(), *res.Pending, Approve)
+	if r := s.last(KindToolResult); r == nil || !r.Synthetic {
+		t.Fatal("device call ran without a native ref")
 	}
 }

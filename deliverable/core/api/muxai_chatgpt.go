@@ -16,9 +16,43 @@ var testChatGPT *chatgptauth.Config
 
 var chatgptAccountID = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 
-// chatgptAccountReady saves the Mux AI account row once its ChatGPT sign-in succeeds, with the
-// label shown on the Accounts page. The Mux AI network sets it to (*Core).muxAIAccountReady.
-var chatgptAccountReady = func(c *Core, ctx context.Context, accountID, label string) error { return nil }
+// chatgptAccountReady adds or re-readies the Mux AI provider once its ChatGPT sign-in succeeds,
+// with the label shown on the Accounts page. Tests replace it.
+var chatgptAccountReady = (*Core).muxAIProviderReady
+
+// chatgptForInference is the Mux AI engine's view of the registry: the signed-in account for a
+// provider ID, or nil when it has none or needs Sign in again.
+func (c *Core) chatgptForInference(id string) muxAIChatGPT {
+	a, err := c.chatgptAccount(id)
+	if err != nil {
+		return nil
+	}
+	if s, err := a.Status(); err != nil || !s.SignedIn {
+		return nil
+	}
+	return a
+}
+
+// chatgptSignOut revokes and deletes a provider's ChatGPT sign-in when Mux AI removes it. A
+// revocation OpenAI did not confirm does not block the removal.
+func (c *Core) chatgptSignOut(ctx context.Context, id string) error {
+	a, err := c.chatgptAccount(id)
+	if err != nil {
+		return err
+	}
+	r := &c.chatgpt
+	r.mu.Lock()
+	pend := r.pending[id]
+	r.mu.Unlock()
+	if pend != nil {
+		pend.Cancel()
+	}
+	if err := a.SignOut(ctx); err != nil && !errors.Is(err, chatgptauth.ErrRevokeUnconfirmed) {
+		return err
+	}
+	c.publish(map[string]any{"type": "muxai.chatgpt.changed", "account_id": id})
+	return nil
+}
 
 // chatgptRegistry holds one chatgptauth.Account per Mux AI account, so sign-in and inference
 // share its refresh lock (mux-ai.md "Refresh").

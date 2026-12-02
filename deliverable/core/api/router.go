@@ -558,6 +558,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		return map[string]string{"path": path}, nil
 
 	default:
+		if result, ok, err := c.handleMCP(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleMessages(method, params); ok {
 			return result, err
 		}
