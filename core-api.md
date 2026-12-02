@@ -179,7 +179,17 @@ user's instruction and starts a turn. No response or event carries a credential.
   provider is saved when that sign-in succeeds.
 - `muxai.remove` takes `id`. It deletes the provider's credentials, revoking a ChatGPT sign-in
   first, and returns the remaining providers.
-- `muxai.select` takes `id` and `model` and sets the account and model for the next turn.
+- `muxai.select` takes `id` and an optional `model` and sets the account for the next turn. A
+  non-empty `model` becomes that account's model. `selected.model` always reports the selected
+  account's own model.
+- `muxai.models` takes `id` and returns `models` (each `id` and `name`) and `current`, the
+  account's saved model or else the first listed. The list is described in
+  [Choosing a model](mux-ai.md#choosing-a-model). A failure returns the provider's own message.
+- `muxai.discover_models` takes `base_url` and an optional `key` for the add form. It returns
+  `models` and the normalized `base_url` to save, trying `<base>/v1/models` after a 404. The key is
+  used only for that request and is never stored or logged.
+- `muxai.set_model` takes `id` and a non-empty `model` and saves it as that account's model for the
+  next turn.
 - `muxai.decide` takes `approval_id` and `decision` (`approve` or `decline`) from an approval card.
   An approved or declined card resumes its turn.
 - `muxai.cancel` stops the running turn.

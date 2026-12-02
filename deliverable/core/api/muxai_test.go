@@ -370,8 +370,9 @@ func TestMuxAIPhoneToolThroughTheNativeCard(t *testing.T) {
 // fakeChatGPT stands in for a signed-in ChatGPT account: a fake token, a client that sends
 // api.openai.com requests to the test server, and the plan's model list.
 type fakeChatGPT struct {
-	srv    *httptest.Server
-	models []chatgptauth.Model
+	srv       *httptest.Server
+	models    []chatgptauth.Model
+	modelsErr error
 }
 
 type rewriteTransport struct{ target string }
@@ -387,7 +388,9 @@ func (f *fakeChatGPT) Token(context.Context) (string, error) { return "sk-test",
 func (f *fakeChatGPT) HTTPClient() *http.Client {
 	return &http.Client{Transport: rewriteTransport{f.srv.URL}}
 }
-func (f *fakeChatGPT) Models(context.Context) ([]chatgptauth.Model, error) { return f.models, nil }
+func (f *fakeChatGPT) Models(context.Context) ([]chatgptauth.Model, error) {
+	return f.models, f.modelsErr
+}
 
 func TestMuxAIChatGPTUsesThePlansModelAndShowsProviderErrors(t *testing.T) {
 	c, _ := newBareCore(t)

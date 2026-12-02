@@ -15,7 +15,7 @@ A Mux AI provider account is a credential behind the one Mux AI contact. Adding 
 never adds a contact or a conversation. Setup offers two providers:
 
 - **Sign in with ChatGPT.** Mux's own OAuth login, described below.
-- **OpenAI-compatible endpoint.** A base URL, a model name and a bearer key. The adapter speaks
+- **OpenAI-compatible endpoint.** A base URL, a bearer key and a model. The adapter speaks
   OpenAI Chat Completions (`POST <base>/chat/completions`). An endpoint whose base URL is
   `https://api.openai.com/v1` uses the Responses API instead. The URL must be HTTPS, except for a
   loopback address (`127.0.0.1`, `::1`), which may use plain HTTP. OAuth for generic endpoints is a
@@ -23,6 +23,34 @@ never adds a contact or a conversation. Setup offers two providers:
 
 There is no Claude subscription option. Mux runs no vendor runtime as a child process and hands no
 tool pipe to one.
+
+### Choosing a model
+
+Every provider account has its own model, chosen from a dropdown of the models the provider
+lists. The user never has to type a model name. The list's last entry, **Custom model id…**, is
+the only free-text path, for when the list cannot be loaded or lacks the model.
+
+- **ChatGPT sign-in.** The list is the account's plan models (`GET /models`, entries with
+  visibility `list`), shown by display name. The dropdown preselects the account's saved model,
+  else the first listed model. Mux keeps no built-in model list.
+- **OpenAI API key** (base URL host `api.openai.com`). The list comes from `GET /v1/models`, keeping
+  only models that can chat: ids containing `embedding`, `tts`, `whisper`, `dall-e`, `moderation`,
+  `transcribe`, `audio`, `realtime`, `image`, `search`, `davinci` or `babbage` are left out. The
+  newest come first: ids starting with `gpt-` or `o` before the rest, each group by creation time,
+  newest first.
+- **Other OpenAI-compatible endpoints.** The list is the provider's `GET <base>/models` in the
+  provider's order.
+
+While adding an endpoint, Mux discovers its models about 600 ms after the base URL and key stop
+changing, then fills the dropdown. If `<base>/models` returns 404 and the base URL's path has no
+`/v1`, Mux tries `<base>/v1/models` and saves the base URL with `/v1`. A trailing slash is dropped.
+The key is used only for that request until the account is saved. The dropdown shows loading, the
+provider's own error message, or "No models listed", each with **Retry**.
+
+The choice is saved on the provider account and survives restarts. Picking a model in settings or
+in the Mux AI chat changes that account's model for the next turn. A turn always uses the selected
+account's own model and never sends an empty model. A ChatGPT account with no saved model uses
+the first model its plan lists and saves it.
 
 The composer shows the current account and model. A change applies to the next turn. When a
 provider refuses a request, the chat card shows the provider's own reason with the HTTP status,
