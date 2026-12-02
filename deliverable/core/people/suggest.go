@@ -76,6 +76,17 @@ func nameWordsAll(name string) []string {
 // suggest finds pairs of persons on different networks, with no shared key, whose names are similar:
 // every word of one name appears in the other. Self, split-apart and dismissed pairs are skipped.
 func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans []*personPlan, excluded map[int64]bool, strict bool) []*Suggestion {
+	// Hidden and blocked people never take part in a suggestion (people.md "Hide").
+	if concealed, err := e.s.ConcealedPersonIDs(ctx); err == nil && len(concealed) > 0 {
+		merged := make(map[int64]bool, len(excluded)+len(concealed))
+		for id := range excluded {
+			merged[id] = excluded[id]
+		}
+		for id := range concealed {
+			merged[id] = true
+		}
+		excluded = merged
+	}
 	type cand struct {
 		plan      *personPlan
 		networks  map[string]bool

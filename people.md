@@ -589,6 +589,98 @@ decides.
   evidence survives recomputation.
 - Suggestions are re-evaluated whenever group membership, person grouping or the group ops change.
 
+## Hiding, blocking and forgetting
+
+A person the user does not want around can be hidden, blocked in mux or forgotten. These are mux-side
+actions: none of them tells a network anything. Network-side actions (block, report and delete on
+the network) are separate, explicit taps per conversation (see
+[chat-networks.md](chat-networks.md#block-and-report-spam)). Archive and Mute keep working as before
+(see [views.md](views.md#archive)). A wrong merge is undone with **Unlink** or the
+[Edit screen](views.md#edit-screen), not with these actions.
+
+### Marks
+
+- Hide and Block in mux are marks on the person's identities, kept in the user-curated table
+  `person_mark(network, native_id, mark, ts)`, where `mark` is `hidden` or `blocked` (see
+  [data-model.md](data-model.md#person-marks)). Like the merge-op log, they name identities by
+  `(network, native_id)`, so they follow the person through merges and splits.
+- Marking a person marks every identity it holds at that moment. A person is hidden while any of its
+  identities is hidden, and blocked while any is blocked. A blocked person is also treated as hidden.
+- Undoing a mark (**Unhide**, **Unblock**) removes it from every identity of the person. A split
+  keeps the mark on both parts, and each part can be undone on its own.
+- The user's own person (`is_self`) and identities of the user's own accounts can't be marked.
+
+### Hide
+
+Hide takes a person out of view without changing anything about their conversations.
+
+- A hidden person is left out of: hub search and every other people search (the New chat picker,
+  Merge with…, Connect matching), the hub's person rows whose last activity is from before the hide,
+  Graph and Map (the person and their links), stories and statuses, merge suggestions and
+  suggestion cards, Keep in touch, and the directory's "Not in contacts" requests.
+- A new message from a hidden person still arrives, notifies and brings the thread back to the hub
+  as usual. The person stays hidden everywhere else. Hide is for people the user does not want to
+  browse. To stop hearing from someone, use **Block in mux**.
+- Opening the person (from a notification, a group sender or the Hidden list) still works. Their
+  profile shows "Hidden" under the name with **Unhide**.
+- Group conversations are not hidden. A hidden person still shows as a sender in a group.
+
+### Block in mux
+
+Block in mux silences a person on this device. The networks are not told: they still deliver the
+person's messages, and the person sees no change. To block on the network as well, use the
+network's **Block…** (see [chat-networks.md](chat-networks.md#block-and-report-spam)).
+
+- Messages from a blocked person, in their 1:1 conversations, are stored but never notify and do not
+  count as unread. The person's threads are archived when blocked and stay archived: a new
+  message does not unarchive them. Their calls neither notify nor ring.
+- In groups, a blocked person's messages are stored and shown, but never notify, even when they
+  mention the user.
+- Block in mux changes nothing on the network. Opening a blocked person's chat behaves like opening
+  any chat, including its usual read receipts.
+- A blocked person is left out of everything a hidden person is left out of.
+- **Unblock** removes the mark. The messages that arrived while blocked stay, read and archived.
+
+### Forget
+
+Forget removes what mux learned about a person only by searching or looking them up, such as a
+stranger who shares a name with someone the user knows. Data mux did not learn by searching is
+never deleted silently.
+
+- **Removable:** for each identity of the person, its `search` and `lookup` provenance (see
+  [directory.md](directory.md#provenance)), the cached profile from those lookups (the identity's
+  extra profile fields and avatar), its Graph observations and links, and its merge suggestions.
+- **Kept, and named in the confirmation:** contact cards, directory rows (`directory` provenance:
+  address books, friends, connections, workspace members), `email` provenance, data from file
+  imports and archives, and the user's own identities. An identity with any of these stays.
+- **Chat history:** the confirmation lists the person's 1:1 conversations with their message counts
+  and offers **Also delete chat history on this device**, off by default. When it is on, those
+  conversations and their items are deleted from this device only, never on the network. Group
+  conversations are never deleted. When it is off, identities with a conversation stay with their
+  history.
+- An identity left with no provenance, no conversation and no item is deleted (see
+  [directory.md](directory.md#provenance)). Whatever Forget cannot remove stays and is hidden, so
+  the confirmation's "Kept" list is what still appears under Hidden people.
+- Each forgotten identity is remembered in `forgotten_identity(network, native_id, ts)`. A later
+  live search leaves the forgotten identity out of its results and stores nothing about it, so
+  searching the same name again finds only the others. An explicit lookup (a typed phone number or
+  username), a chat the network delivers or a new message from them stores them again and clears
+  the remembered entry.
+- The merge-op log is append-only and keeps ops that name forgotten identities, so an identity that
+  comes back rejoins its manual grouping.
+- Forget can't be undone. The confirmation says so and shows exactly what is removed and kept.
+
+### Where the actions are
+
+The contact profile's ⋮ menu and the chat header's ⋯ menu hold them (see
+[views.md](views.md#person-actions)). A hub row's or search result's long-press menu offers Hide and
+Forget…. **Settings → People & contacts → Hidden and blocked** lists marked people, with Unhide and
+Unblock.
+
+An assistant or MCP client can propose these actions only through the approval policy (see
+[safety.md](safety.md#rules)): Hide, Unhide, Block in mux and Unblock are **Contacts** actions,
+and Forget is a **Delete** action.
+
 ## Profiles
 
 A person can be a member of a profile (see [views.md](views.md#profiles)). The membership names one

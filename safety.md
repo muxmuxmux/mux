@@ -40,6 +40,15 @@ those accounts.
   each new session raises checkpoint risk. With WhatsApp and Messenger already linked, Instagram is
   added alone, days after the last of them, and left alone for days before the next Meta session.
 - 2FA stays on for Meta accounts, and usage stays human-like.
+- Hide, Block in mux and Forget never reach a network (see
+  [people.md](people.md#hiding-blocking-and-forgetting)). Each network-side action on a person
+  (block, unblock, report, delete or leave a chat, remove a connection) is one explicit tap on one
+  conversation of one account, after a confirmation naming its effect on that network. `mux` never
+  runs one by itself, never batches them and never repeats one whose result is uncertain. They are
+  logged in the person's action history. For an MCP client or the mux assistant, Hide, Unhide, Block
+  in mux and Unblock are **Contacts** actions, and Forget and every network-side action are
+  **Delete** actions. A network-side action always gets an approval card, even in a group set to
+  Allow.
 - `mux` never logs out or unlinks other sessions, especially on Telegram, which also carries the
   user's VocalCord notifications.
 - LinkedIn is logged in only by the user, with email and password or through its cookie step in

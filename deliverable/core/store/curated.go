@@ -582,6 +582,10 @@ func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
 	if err != nil {
 		return err
 	}
+	marks, err := s.PersonMarks(ctx)
+	if err != nil {
+		return err
+	}
 	for _, t := range threads {
 		t.Labels = labels[t.ID]
 		for _, c := range t.ConversationIDs {
@@ -592,6 +596,17 @@ func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
 		}
 		if ts, ok := archived[t.ID]; ok && t.LastActivityTS <= ts {
 			t.Archived = true
+		}
+		if t.PersonID != nil && t.Kind == "person" {
+			// people.md "Hiding, blocking and forgetting": a blocked person's thread stays archived
+			// and silent; a hidden one is left out until a message after the hide.
+			if m, ok := marks[*t.PersonID]; ok {
+				if m.Blocked {
+					t.Blocked, t.Archived, t.UnreadCount, t.UnreadMention = true, true, 0, false
+				} else if m.Hidden && t.LastActivityTS <= m.HiddenTS {
+					t.Hidden = true
+				}
+			}
 		}
 		if r, ok := reminders[t.ID]; ok {
 			// A new message brings a snoozed thread back early, still marked; it fires at its time

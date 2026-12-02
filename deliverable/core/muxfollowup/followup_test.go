@@ -421,9 +421,9 @@ func TestInstructionIsBoundToTheUsersWords(t *testing.T) {
 	}
 }
 
-// The v56 migration creates exactly this package's table.
+// The v57 migration creates exactly this package's table.
 func TestStoreMigrationMatchesSchema(t *testing.T) {
 	if store.MuxAIFollowupsSchema != Schema {
-		t.Fatal("store.MuxAIFollowupsSchema differs from muxfollowup.Schema; keep the v56 migration and the package in step")
+		t.Fatal("store.MuxAIFollowupsSchema differs from muxfollowup.Schema; keep the v57 migration and the package in step")
 	}
 }

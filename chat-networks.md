@@ -211,6 +211,10 @@ leaves, is removed or is banned stops being one.
 
 #### Block and report spam
 
+Blocking on a network is separate from **Block in mux**, which only silences a person on this device
+(see [people.md](people.md#hiding-blocking-and-forgetting)). Each network-side action below is
+logged in the person's action history (see [data-model.md](data-model.md#person-marks)).
+
 In a direct chat, the header menu can block or unblock the exact other account on WhatsApp,
 Telegram, or paired Google Messages. The connector must be signed in on the account that owns
 that chat in the active profile. The same person’s chats on other accounts stay as they are. Mux

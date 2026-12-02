@@ -57,6 +57,10 @@ type Thread struct {
 	Draft    string    `json:"draft,omitempty"`
 	Archived bool      `json:"archived,omitempty"`
 	Reminder *Reminder `json:"reminder,omitempty"`
+	// Hidden marks a hidden person's thread with no activity since the hide; Blocked a person
+	// blocked in mux (people.md "Hiding, blocking and forgetting").
+	Hidden  bool `json:"hidden,omitempty"`
+	Blocked bool `json:"blocked,omitempty"`
 	// Scheduled counts the thread's pending send-later messages, for the row's clock mark.
 	Scheduled int     `json:"scheduled,omitempty"`
 	Labels    []int64 `json:"labels,omitempty"`
@@ -387,6 +391,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	}
 	out := make([]*Thread, 0, len(order))
 	for _, t := range order {
+		if t.Hidden {
+			continue
+		}
 		if f.SnoozedOnly {
 			// A snoozed chat is listed whether it is hidden until its time or came back early.
 			if t.Reminder == nil || t.Reminder.DueTS == 0 || t.Reminder.FiredTS != 0 {

@@ -3,6 +3,8 @@ package io.most.shared
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -162,6 +164,18 @@ internal fun ProfileScreen(
     // Graph's facts, for the summary line and which sections can show.
     var facts by remember(personId, profileId) { mutableStateOf<List<GraphFact>>(emptyList()) }
     val scope = rememberCoroutineScope()
+    // Hide, Block in mux and Forget (views.md "Person actions").
+    val personActions = remember(api, scope) {
+        PersonActions(api, scope, notify = { message, undo ->
+            scope.launch {
+                val result = snackbar.showSnackbar(message, actionLabel = if (undo != null) "Undo" else null)
+                if (result == SnackbarResult.ActionPerformed) undo?.invoke()
+            }
+        }, onForgotten = { onBack() })
+    }
+    val marks by produceState<PersonMarks?>(null, personId, personActions.revision) {
+        value = try { api.personMarks(personId) } catch (e: Exception) { e.rethrowCancellation(); null }
+    }
 
     suspend fun load() {
         val p = try { api.person(personId, profileId) } catch (e: Exception) {
@@ -294,7 +308,9 @@ internal fun ProfileScreen(
                         canMarkSelf = p.identities.any { !it.isNearbyDeviceIdentity() },
                         selfMarked = otherSelfMarks.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
                     ))
-                    ProfileMenuButton(menu) { a ->
+                    ProfileMenuButton(menu, extra = if (p.isSelf) null else { dismiss ->
+                        personActions.MenuItems(p.id, p.displayName, p.networks, dismiss)
+                    }) { a ->
                         val chatIds = p.channels.filter { it.network !in EmailNetworks }.map { it.id }
                         when (a) {
                             ProfileAction.Pin -> act { api.pin(p.threadId) }
@@ -406,6 +422,17 @@ internal fun ProfileScreen(
                             onMessage = { onMessage(p.id) }, starred = keep?.starred, starEnabled = !changingKeep,
                             onStar = { on -> changeKeep { api.graphStar(p.id, on) } },
                         )
+                        marks?.takeIf { (it.hidden || it.blocked) && !p.isSelf }?.let { m ->
+                            // A hidden or blocked person says so under the header, with its undo (views.md "Profile menu").
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (m.blocked) "Blocked in mux" else "Hidden", style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(onClick = { if (m.blocked) personActions.unblock(p.id) else personActions.unhide(p.id) }) {
+                                    Text(if (m.blocked) "Unblock" else "Unhide")
+                                }
+                            }
+                        }
                         error?.let {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f, fill = false))
@@ -505,6 +532,7 @@ internal fun ProfileScreen(
         }
     }
     threadActions.Dialogs()
+    personActions.Dialog()
 
     if (p != null && translating && p.channels.isNotEmpty()) {
         ContactTranslationDialog(api, p.channels.map { it.id }, inferredLanguage?.code, onDismiss = { translating = false })
@@ -530,7 +558,12 @@ internal fun ProfileScreen(
 
 /** The header's ⋮ menu: the [groups] of [profileMenu], between dividers, every item with its icon. */
 @Composable
-private fun ProfileMenuButton(groups: List<List<ProfileAction>>, onAction: (ProfileAction) -> Unit) {
+private fun ProfileMenuButton(
+    groups: List<List<ProfileAction>>,
+    /** The person actions, last, under their own titles (views.md "Person actions"). */
+    extra: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    onAction: (ProfileAction) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp)) }
@@ -538,6 +571,10 @@ private fun ProfileMenuButton(groups: List<List<ProfileAction>>, onAction: (Prof
             groups.forEachIndexed { i, group ->
                 if (i > 0) HorizontalDivider()
                 for (a in group) MenuItem(a.label, profileActionIcon(a), onClick = { open = false; onAction(a) }, enabled = profileActionEnabled(a))
+            }
+            if (extra != null) {
+                HorizontalDivider()
+                extra { open = false }
             }
         }
     }

@@ -363,6 +363,34 @@ func (l *Live) store(ctx context.Context, t Target, origin string, entries []Ent
 	if len(entries) == 0 {
 		return []*Hit{}, nil
 	}
+	// Forgotten identities (people.md "Forget"): a live search leaves them out and stores nothing;
+	// an explicit lookup stores them again and clears the entry.
+	keys := make([]string, len(entries))
+	for i, e := range entries {
+		keys[i] = e.Network + "/" + e.NativeID
+	}
+	if origin == store.OriginLookup {
+		if err := l.Store.ClearForgotten(ctx, keys); err != nil {
+			return nil, err
+		}
+	} else {
+		forgotten, err := l.Store.ForgottenKeys(ctx, keys)
+		if err != nil {
+			return nil, err
+		}
+		if len(forgotten) > 0 {
+			kept := entries[:0:0]
+			for i, e := range entries {
+				if !forgotten[keys[i]] {
+					kept = append(kept, e)
+				}
+			}
+			entries = kept
+			if len(entries) == 0 {
+				return []*Hit{}, nil
+			}
+		}
+	}
 	des := make([]store.DirectoryEntry, len(entries))
 	for i, e := range entries {
 		des[i] = e.DirectoryEntry
@@ -435,8 +463,10 @@ func (l *Live) remember(accountID, query string, hits []*Hit, now time.Time) {
 func (l *Live) visibleHits(ctx context.Context, account, network string, hits []*Hit, exclude map[int64]bool) []*Hit {
 	out := []*Hit{}
 	var avatarIDs []int64
+	// Hidden and blocked people never appear in search (people.md "Hide").
+	concealed, _ := l.Store.ConcealedIdentityIDs(ctx)
 	for _, h := range hits {
-		if exclude[h.IdentityID] {
+		if exclude[h.IdentityID] || concealed[h.IdentityID] {
 			continue
 		}
 		// Cached hits remain immutable. Both scoring and avatar visibility are rebuilt per response.

@@ -824,6 +824,18 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   `profile_id`, and an `action` of `block`, `unblock`, or `block_report_spam`. Core checks the exact
   profile, conversation, provider recipient and signed-in account before it dispatches the action.
   It uses the connector’s result and never applies a local substitute for the provider action.
+- Person actions in mux (see [people.md](people.md#hiding-blocking-and-forgetting)), none of
+  which reaches a network: `person.marks` (`person_id`) returns `{hidden, hidden_ts, blocked,
+  blocked_ts}`; `person.mark` (`person_id`, `mark` of `hidden` or `blocked`, `on`) sets or undoes
+  a mark and returns the new marks; `person.marked` lists the Hidden and blocked entries
+  (`person_id`, `name`, `avatar`, `networks`, `identities` and the marks);
+  `person.unmark_identities` (`identities`, `mark`) undoes an entry whose identities belong to no
+  person; `person.forget_plan` (`person_id`) returns the identities with the `origins` Forget
+  removes or why each is `kept`, and the 1:1 `chats` with message counts; `person.forget`
+  (`person_id`, `delete_history`) runs it and returns `removed`, `kept`, `deleted_chats` and
+  `kept_hidden`; `person.actions` (`person_id`) lists the person's action history. A change
+  publishes `people.marks_changed` and refreshes the hub. Hub threads carry `hidden` and
+  `blocked`;
 - `channel.mention_candidates` accepts `conversation_id` and `profile_id`. It returns
   `[{id,name,handle?,avatar?}]` for joined people in that exact conversation and account,
   with an optional saved provider handle and local avatar. The IDs are opaque and usable only

@@ -44,6 +44,13 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	if conv.Network == "gmessages" && it.Kind == "message" && it.RelationType == "" {
 		c.reconcileGoogleMessagesItem(ctx, it.NativeID)
 	}
+	// Block in mux: a blocked person's messages and calls never notify (people.md "Block in mux").
+	if notify && !it.FromMe && it.SenderIdentityID != nil {
+		if blocked, err := c.Store.IdentityBlocked(ctx, *it.SenderIdentityID); err == nil && blocked {
+			notify = false
+			it.MentionsMe = false
+		}
+	}
 	if notify && !it.FromMe {
 		// The mux assistant rules see committed live items only (mux-ai.md "Event path").
 		go c.muxAIEvaluate(it, conv, notify)

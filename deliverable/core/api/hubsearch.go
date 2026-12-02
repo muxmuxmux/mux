@@ -95,6 +95,14 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		in.now = time.Now().UnixMilli()
 	}
 	fq := people.Fold(in.query)
+	// A blocked person's archived thread never appears in search (people.md "Block in mux").
+	visible := in.threads[:0:0]
+	for _, t := range in.threads {
+		if !t.Blocked {
+			visible = append(visible, t)
+		}
+	}
+	in.threads = visible
 	var rs []*ranked
 	var idx *graph.SearchIndex
 	if c.graph != nil {
@@ -118,8 +126,13 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 			}
 		}
 		hits := map[int64]personHit{}
+		// Hidden and blocked people never appear in search (people.md "Hide").
+		concealed, err := c.Store.ConcealedPersonIDs(ctx)
+		if err != nil {
+			return nil, err
+		}
 		offer := func(id int64, h personHit) {
-			if h.match <= 0 {
+			if h.match <= 0 || concealed[id] {
 				return
 			}
 			if old, ok := hits[id]; !ok || h.better(old) {
