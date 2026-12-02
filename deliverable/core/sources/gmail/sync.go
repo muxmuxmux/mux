@@ -56,6 +56,10 @@ type Payload struct {
 	// AutoReply marks a received automatic reply, which never notifies (email.md "Auto-replies
 	// and out of office").
 	AutoReply bool `json:"auto_reply,omitempty"`
+	// Unreadable marks the placeholder of a quarantined message, and RawSize is that message's
+	// size on the server (email.md, Messages that fail to store).
+	Unreadable bool  `json:"unreadable,omitempty"`
+	RawSize    int64 `json:"raw_size,omitempty"`
 	// ViewHeights are the rendered heights the app measured, by part ("main" or "quoted") and
 	// remote-image choice, so a reopened thread lays out at once (email.md, Rendering).
 	ViewHeights map[string]ViewHeight `json:"view_heights,omitempty"`
@@ -293,27 +297,54 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 			return err
 		}
 	}
+	retry, err := a.loadRetry(ctx, "mail_retry", mb.UidValidity)
+	if err != nil {
+		return err
+	}
 	var fresh []*meta
+	var tried []uint32
+	fetched := map[uint32]bool{}
 	maxUID := uint32(last)
 	for _, m := range metas {
 		if m.uid == 0 || (!initial && m.uid <= uint32(last)) {
 			continue
 		}
 		maxUID = max(maxUID, m.uid)
+		fetched[m.uid] = true
+		tried = append(tried, m.uid)
 		if hasFlag(m.flags, imap.DraftFlag) || hasFlag(m.labels, `\Draft`) {
 			continue // drafts sync through the Drafts mailbox (email.md, Drafts), never as emails
 		}
 		fresh = append(fresh, m)
 	}
+	// Messages an earlier pass could not store are fetched again once their backoff has passed
+	// (email.md, Messages that fail to store).
+	now := time.Now()
+	due, retried, err := a.retryMetas(c, retry, now, inboxLabel, fetched)
+	if err != nil {
+		return err
+	}
+	tried = append(tried, due...)
+	fresh = append(fresh, retried...)
 	touched := map[int64]bool{}
 	if len(fresh) > 0 {
 		if initial {
 			a.setState(ctx, "BACKFILLING", "")
 		}
-		if err = a.storeNew(ctx, c, fresh, initial, mb.UidValidity, touched); err != nil {
+		failures, err := a.storeNew(ctx, c, fresh, initial, mb.UidValidity, touched, retry.attempts())
+		if err != nil {
 			return err
 		}
+		a.warnFailures(failures)
+		retry.record(tried, failures, now)
+	} else {
+		retry.record(tried, nil, now)
 	}
+	// The retry list is saved before the checkpoint moves past the messages on it.
+	if err = a.saveRetry(ctx, retry); err != nil {
+		return err
+	}
+	a.retryAt = retry.next()
 	if maxUID > uint32(last) || (initial && a.opts.Provider.Network == IMAPNetwork) {
 		if err = st.SetSourceState(ctx, a.opts.AccountID, "last_uid", strconv.FormatUint(uint64(maxUID), 10)); err != nil {
 			return err
@@ -567,15 +598,18 @@ func (a *Account) savePayload(ctx context.Context, it *store.Item, p *Payload) e
 }
 
 // storeNew downloads and stores messages not stored yet; ones already stored (a reply sent from
-// most, or a renumbered mailbox) only get their server fields.
-func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, initial bool, validity uint32, touched map[int64]bool) error {
+// most, or a renumbered mailbox) only get their server fields. A message that cannot be stored never
+// stops the others: an unreadable one, or one on its last attempt (attempts counts the earlier
+// failures by UID), is quarantined, and the rest are returned to be retried (email.md, Messages
+// that fail to store). The error is a connection or context failure.
+func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, initial bool, validity uint32, touched map[int64]bool, attempts map[uint32]int) ([]storeFailure, error) {
 	st := a.opts.Store
 	var small, selective, known []*meta
 	for _, m := range ms {
 		m.mailbox = c.Mailbox().Name
 		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, validity))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		switch {
 		case it != nil:
@@ -587,11 +621,29 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 		}
 	}
 	if err := a.applyKnown(ctx, known, validity, touched); err != nil {
-		return err
+		return nil, err
 	}
 	// Within each fetch mode, preserve the order of native arrivals.
 	sort.Slice(small, func(i, j int) bool { return small[i].uid < small[j].uid })
-	sort.Slice(selective, func(i, j int) bool { return selective[i].uid < selective[j].uid })
+	var failures []storeFailure
+	fail := func(m *meta, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		class := failureClass(err)
+		if permanentFailure(class) || attempts[m.uid]+1 >= maxStoreAttempts {
+			qerr := a.quarantine(ctx, m, validity, touched)
+			if qerr == nil {
+				return nil
+			}
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+			class = failStore
+		}
+		failures = append(failures, storeFailure{uid: m.uid, class: class})
+		return nil
+	}
 	save := func(m *meta, raw []byte, compact *compactMessage) error {
 		var convID int64
 		var err error
@@ -601,18 +653,16 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 			convID, err = a.storeCompactMessage(ctx, m, compact, initial, validity)
 		}
 		if err != nil {
-			if a.opts.Provider.Network == IMAPNetwork {
-				return err
-			}
-			a.log.Warn().Err(err).Uint32("uid", m.uid).Msg("Failed to store an email")
-		} else if convID != 0 {
+			return fail(m, err)
+		}
+		if convID != 0 {
 			touched[convID] = true
 		}
 		return nil
 	}
 	for start := 0; start < len(small); start += bodyBatch {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 		batch := small[start:min(start+bodyBatch, len(small))]
 		byUID := map[uint32][]byte{}
@@ -639,35 +689,42 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 			}
 		}
 		if err := errors.Join(<-errc, readErr); err != nil {
-			return fmt.Errorf("fetch bodies: %w", err)
+			return nil, fmt.Errorf("fetch bodies: %w", err)
 		}
 		for _, m := range batch {
-			if raw, ok := byUID[m.uid]; ok {
-				if len(raw) > maxOriginalWire || len(raw) < int(m.size) {
-					selective = append(selective, m)
-					continue
-				}
-				if err := save(m, raw, nil); err != nil {
-					return err
-				}
+			raw, ok := byUID[m.uid]
+			// A body the server left out is fetched again on its own, like a large message.
+			if !ok || len(raw) > maxOriginalWire || len(raw) < int(m.size) {
+				selective = append(selective, m)
+				continue
+			}
+			if err := save(m, raw, nil); err != nil {
+				return nil, err
 			}
 		}
 	}
+	sort.Slice(selective, func(i, j int) bool { return selective[i].uid < selective[j].uid })
 	for _, m := range selective {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 		preview, err := fetchCompactMessage(c, m.uid)
-		if err != nil {
-			return fmt.Errorf("fetch email preview: %w", err)
+		var unreadableErr *unreadableError
+		switch {
+		case errors.As(err, &unreadableErr):
+			err = fail(m, err)
+		case err != nil:
+			return nil, fmt.Errorf("fetch email preview: %w", err)
+		case preview == nil:
+			err = fail(m, errMissingBody)
+		default:
+			err = save(m, nil, preview)
 		}
-		if preview != nil {
-			if err := save(m, nil, preview); err != nil {
-				return err
-			}
+		if err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return failures, nil
 }
 
 func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, touched map[int64]bool) error {
@@ -810,7 +867,7 @@ func (a *Account) isMe(addr string) bool {
 func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncated, initial bool, validity uint32) (int64, error) {
 	parsed, err := Parse(raw)
 	if err != nil {
-		return 0, fmt.Errorf("parse: %w", err)
+		return 0, unreadable(failParse, err)
 	}
 	return a.storeParsedMessage(ctx, m, parsed, raw, truncated, initial, false, validity)
 }
@@ -818,7 +875,7 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 func (a *Account) storeCompactMessage(ctx context.Context, m *meta, preview *compactMessage, initial bool, validity uint32) (int64, error) {
 	parsed, err := parseMIME(preview.raw)
 	if err != nil {
-		return 0, fmt.Errorf("parse preview: %w", err)
+		return 0, unreadable(failParse, err)
 	}
 	parsed.Attachments = preview.attachments
 	return a.storeParsedMessage(ctx, m, parsed, preview.raw, preview.truncated, initial, true, validity)
