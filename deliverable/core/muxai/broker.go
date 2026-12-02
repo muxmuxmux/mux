@@ -118,7 +118,7 @@ func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescripto
 			td.Class = ClassWrite
 			if td.Action == "" && !td.Device {
 				// Tools whose action scope comes from the call's arguments
-				// (review_chat_action, review_message_action) belong to the chat family.
+				// (chat_action, message_action) belong to the chat family.
 				td.Action = IntentChat
 			}
 			if td.Action == string(toolbroker.ScopeDraftsWrite) {
@@ -150,7 +150,17 @@ func (r *BrokerRegistry) Invoke(ctx context.Context, _ Principal, name string, a
 	if a != nil {
 		ref = a.ID
 	}
-	res := r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), ref)
+	if ref != "" {
+		return convertResult(r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), ref)), nil
+	}
+	// The loop shows its own cards, so it never waits inside the broker. An allowed action that the
+	// safety gate still sends to a card comes back as a proposal: the loop has no card for it yet,
+	// so it is withdrawn and the model is told the user must approve it.
+	res := r.Broker.Propose(ctx, r.Principal, name, r.withProfile(name, args))
+	if res != nil && res.Proposal != nil {
+		_ = r.Broker.Decline(res.Proposal.ID)
+		return ToolResult{ErrorClass: string(toolbroker.ErrApprovalRequired)}, nil
+	}
 	return convertResult(res), nil
 }
 
@@ -177,7 +187,7 @@ func convertResult(res *toolbroker.Result) ToolResult {
 }
 
 func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, args json.RawMessage) (Proposal, error) {
-	res := r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), "")
+	res := r.Broker.Propose(ctx, r.Principal, name, r.withProfile(name, args))
 	if res.Error != nil {
 		return Proposal{}, res.Error
 	}

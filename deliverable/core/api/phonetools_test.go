@@ -91,7 +91,7 @@ func TestPhoneToolBridge(t *testing.T) {
 	}
 
 	done := make(chan *tb.Result, 1)
-	go func() { done <- b.Invoke(context.Background(), ai, "phone.battery.get", nil, "") }()
+	go func() { done <- b.Propose(context.Background(), ai, "phone.battery.get", nil) }()
 	req := nextEvent("phone.request")
 	res := phoneCall(t, core, "phonetools.host.complete", map[string]any{
 		"request_id": req["request_id"], "outcome": "ok", "result": map[string]any{"percent": 80, "charging": false}})
@@ -102,7 +102,7 @@ func TestPhoneToolBridge(t *testing.T) {
 		t.Fatalf("battery = %+v %s", r.Error, r.Data)
 	}
 
-	first := b.Invoke(context.Background(), ai, "phone.location.current", nil, "")
+	first := b.Propose(context.Background(), ai, "phone.location.current", nil)
 	ap := nextEvent("phone.approval")
 	if first.Proposal == nil || ap["proposal_id"] != first.Proposal.ID || !strings.Contains(ap["summary"].(string), "ExampleAI") {
 		t.Fatalf("approval = %+v", ap)
@@ -119,7 +119,7 @@ func TestPhoneToolBridge(t *testing.T) {
 	}
 
 	phoneCall(t, core, "phonetools.host.state", map[string]any{"visible": false, "unlocked": true})
-	if r := b.Invoke(context.Background(), ai, "phone.location.current", nil, ""); r.Error == nil || r.Error.Class != tb.ErrForegroundRequired {
+	if r := b.Propose(context.Background(), ai, "phone.location.current", nil); r.Error == nil || r.Error.Class != tb.ErrForegroundRequired {
 		t.Fatalf("background = %+v", r.Error)
 	}
 }

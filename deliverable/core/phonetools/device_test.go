@@ -111,7 +111,11 @@ func setupPolicy(t *testing.T, opts Options, policy tb.Policy, scopes ...tb.Scop
 	return &fixture{t: t, b: b, d: d, h: h, ai: ai, audit: audit}
 }
 
+// invoke follows the mux assistant's loop: a first call proposes and returns, the resume carries the ref.
 func (f *fixture) invoke(name, args, ref string) *tb.Result {
+	if ref == "" {
+		return f.b.Propose(context.Background(), f.ai, name, json.RawMessage(args))
+	}
 	return f.b.Invoke(context.Background(), f.ai, name, json.RawMessage(args), ref)
 }
 
@@ -203,7 +207,7 @@ func TestMCPAndBackgroundCannotReachPhoneTools(t *testing.T) {
 			}
 		}
 		for _, name := range Names() {
-			r := f.b.Invoke(context.Background(), p, name, json.RawMessage(`{"enabled":true,"text":"hi","kind":"light"}`), "")
+			r := f.b.Propose(context.Background(), p, name, json.RawMessage(`{"enabled":true,"text":"hi","kind":"light"}`))
 			if r.Error == nil || r.Error.Class != tb.ErrNotFound {
 				t.Fatalf("%s reached: %+v", name, r.Error)
 			}
