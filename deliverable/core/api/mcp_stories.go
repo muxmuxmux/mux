@@ -16,13 +16,13 @@ const mcpStoryWindow = 48 * time.Hour
 
 func (c *Core) registerMuxStoryReadTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.list_stories", Title: "List stories", Scopes: []tb.Scope{tb.ScopeStories}, Annotations: readOnly,
+		Name: "mux.list_stories", Group: tb.GroupRead, Title: "List stories", Scopes: []tb.Scope{tb.ScopeStories}, Annotations: readOnly,
 		Description: "Lists stories and statuses cached on this device from the last 48 hours, newest first. Reading sends no view receipt.",
 		Input:       schema(pProfile+`,`+pAccounts+`,"person_id":{"type":"string"},`+pPage, "profile_id"),
 		Run:         c.mcpListStories,
 	})
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.get_story", Title: "Get story", Scopes: []tb.Scope{tb.ScopeStories}, Annotations: readOnly,
+		Name: "mux.get_story", Group: tb.GroupRead, Title: "Get story", Scopes: []tb.Scope{tb.ScopeStories}, Annotations: readOnly,
 		Description: "Returns one cached story's metadata and caption. Media is not returned. Reading sends no view receipt.",
 		Input:       schema(pProfile+`,"account_id":{"type":"string"},"story_id":{"type":"string"}`, "profile_id", "account_id", "story_id"),
 		Run:         c.mcpGetStory,

@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-3yey
+statement: The Swift host is the single Core owner for the Mac store.
+entities:
+- ent:swift-host
+- ent:core
+edges:
+- a: ent:swift-host
+  b: ent:core
+  type: dependency
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: The Swift host is the single Core owner for the Mac store.

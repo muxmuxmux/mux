@@ -163,8 +163,8 @@ github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c h1:bZbUL0POipP
 github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c/go.mod h1:ATQaN5n/cY4rxHFSsp4UOB1cxf4gdtreFt5NXmlVTmc=
 github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881 h1:vV2tYYcdoBvuDWX+nf62tlfAhaR41JhoQ5/x6T++pqI=
 github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881/go.mod h1:eN7lowcNWkjpwyEnPipJK+1eRAKopsuOHjXgaNA7uJA=
-github.com/muxmuxmux/linkedin v0.2611.1-0.20261202122402-60a2c3bb4ce1 h1:B2v4bGolMpHMUej8zrgg6k+PymhlHmG14jismTcAlCM=
-github.com/muxmuxmux/linkedin v0.2611.1-0.20261202122402-60a2c3bb4ce1/go.mod h1:umU3uQyrs2BN1EQ7gIujgPLOMFi9tTKN1ofMYRQSq1Q=
+github.com/muxmuxmux/linkedin v0.2611.1-0.20261202174305-fe935a0e060b h1:0wYcpR5BrWCxta/PTfaYHAsZPP2ISBZ50dUUWVStxI8=
+github.com/muxmuxmux/linkedin v0.2611.1-0.20261202174305-fe935a0e060b/go.mod h1:umU3uQyrs2BN1EQ7gIujgPLOMFi9tTKN1ofMYRQSq1Q=
 github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202023956-029fc43f3ea1 h1:7JgDBRV/eR/i02jJV3/PoETaUJvbCHwElFPK3gcYSHc=
 github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202023956-029fc43f3ea1/go.mod h1:u9nh+jicn06qLT7DcznhgLfeooDf8J/qXJkYt2m4QZY=
 github.com/muxmuxmux/meta v0.2611.1-0.20261201232448-a53a2f38d0c1 h1:rl6eCvRymcNx3IT6cOpb77uQXE1xG05hVxK+WLM15x0=
@@ -177,6 +177,8 @@ github.com/muxmuxmux/meta v0.2611.1-0.20261202021752-3fb133caa07d h1:IRLZInaig+U
 github.com/muxmuxmux/meta v0.2611.1-0.20261202021752-3fb133caa07d/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
 github.com/muxmuxmux/meta v0.2611.1-0.20261202150130-34adcfa18128 h1:rj/rEXAhVIhAhnm/VMfJhHeCKnIgY1ut8PQ1cwFYW68=
 github.com/muxmuxmux/meta v0.2611.1-0.20261202150130-34adcfa18128/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
+github.com/muxmuxmux/meta v0.2611.1-0.20261202173644-c44e0b0d2b3c h1:nntyNyCO/gDMDQmXjSNhg+CYaENQGCAZxS5HJ7Oo4aA=
+github.com/muxmuxmux/meta v0.2611.1-0.20261202173644-c44e0b0d2b3c/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
 github.com/muxmuxmux/signal v0.2611.1-0.20261201170552-7bc611bf016e h1:+d9Vm7hliaKGp3ip8jwGcNKy14SAZWvT9G4uLM6HWVc=
 github.com/muxmuxmux/signal v0.2611.1-0.20261201170552-7bc611bf016e/go.mod h1:QhRdzCuWNMyumN/c//s9N5YJloUQP+sQ8Jwi33QCUUg=
 github.com/muxmuxmux/signal v0.2611.1-0.20261202022110-b05f98f9ca1e h1:XTw5P8MK6gYGhzo7Zy5amQNprLT69S8RXekrIuFd6zo=

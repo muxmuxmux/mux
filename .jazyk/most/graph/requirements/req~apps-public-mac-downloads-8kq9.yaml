@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-public-mac-downloads-8kq9
+statement: The verified ZIP and checksum are published to the public repository alongside the approved matching source distribution and licensing information, and the website then links that release.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/public-mac-downloads
+  quote: |-
+    Publish the verified ZIP and checksum to the public repository alongside
+    the approved matching source distribution and licensing information, then link that release
+    from the website.

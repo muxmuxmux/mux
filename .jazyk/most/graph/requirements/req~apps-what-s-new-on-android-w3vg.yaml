@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-what-s-new-on-android-w3vg
+statement: Each delivered APK sets a fresh `buildId` in `deliverable/app/android/src/main/assets/most-qa.json`.
+entities:
+- ent:android-app
+- ent:what-s-new
+sources:
+- doc: apps.md
+  section: /apps/android-app/what-s-new-on-android
+  quote: |-
+    Set a fresh `buildId` for each delivered APK in
+    `deliverable/app/android/src/main/assets/most-qa.json`.

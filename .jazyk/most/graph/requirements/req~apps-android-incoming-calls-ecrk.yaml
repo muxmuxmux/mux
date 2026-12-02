@@ -1,10 +1,13 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-android-incoming-calls-ecrk
-statement: When the network's own app is installed, `most` posts a silent heads-up notification instead of ringing, with **Open in WhatsApp** (or Telegram, Messenger) and **Dismiss**, and answering happens in that app.
+statement: When the network's own app is installed, `mux` posts a silent heads-up notification instead of ringing, so two apps do not ring at once, with **Open in WhatsApp** (or Telegram, Messenger) and **Dismiss**, and answering happens in that app.
 entities:
 - ent:android-app
 sources:
 - doc: apps.md
   section: /apps/android-app/android-incoming-calls
   quote: '`mux` posts a silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp** (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.'
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: '**Installed:** that app rings itself, because it is the network''s real client. `mux` posts a silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp** (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.'

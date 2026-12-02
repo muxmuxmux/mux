@@ -10,16 +10,18 @@ import (
 type AuditEvent string
 
 const (
-	AuditCall        AuditEvent = "call"
-	AuditProposal    AuditEvent = "proposal"
-	AuditApproved    AuditEvent = "approved"
-	AuditDeclined    AuditEvent = "declined"
-	AuditExpired     AuditEvent = "expired"
-	AuditExecuted    AuditEvent = "executed"
-	AuditGrantChange AuditEvent = "grant_change"
-	AuditOpened      AuditEvent = "opened"
-	AuditRevoked     AuditEvent = "revoked"
-	AuditAuthFailure AuditEvent = "auth_failure"
+	AuditCall     AuditEvent = "call"
+	AuditProposal AuditEvent = "proposal"
+	AuditApproved AuditEvent = "approved"
+	AuditDeclined AuditEvent = "declined"
+	AuditExpired  AuditEvent = "expired"
+	AuditExecuted AuditEvent = "executed"
+	// AuditAutoApproved is a change carried out without a card because its group is set to Allow.
+	AuditAutoApproved AuditEvent = "auto_approved"
+	AuditGrantChange  AuditEvent = "grant_change"
+	AuditOpened       AuditEvent = "opened"
+	AuditRevoked      AuditEvent = "revoked"
+	AuditAuthFailure  AuditEvent = "auth_failure"
 )
 
 // AuditEntry is metadata only: no message content, search terms, people's identifiers,
@@ -118,7 +120,7 @@ const (
 )
 
 // Activity is one live-log event for the trusted host's activity view (the MCP client chat or
-// the Mux AI chat). Unlike audit entries it carries validated arguments and delivered results,
+// the mux assistant chat). Unlike audit entries it carries validated arguments and delivered results,
 // so the host must store it as sensitive, local-only data.
 type Activity struct {
 	Time       time.Time       `json:"time"`

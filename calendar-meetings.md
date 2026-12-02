@@ -69,7 +69,9 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - Calendar includes **Delivery estimates** from Tracking in every view and in search. An estimate
   with a date and no window appears above the timed grid on that date. A provider-supplied start
   and end appear in the timed grid, using the displayed time zone. The package marker distinguishes
-  estimates from events. They show without access to a phone calendar.
+  estimates from events. It is a small icon inline at the start of the title's first line, in
+  grid blocks, all-day and Month bars, Schedule and the estimate's page, and wraps with the title.
+  It never takes its own row or a column that narrows the title. They show without access to a phone calendar.
 - Open an estimate for its current shipment status, expected date or window, tracking numbers
   when known, and a link to the source message when available in the profile. Back keeps the current
   Calendar date and scroll. Estimates have no guest, alert, edit or move actions. Reading and

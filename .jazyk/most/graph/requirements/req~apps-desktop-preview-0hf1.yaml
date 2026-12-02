@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-0hf1
+statement: On the Mac, Google Chat offers the existing explicit paste sign-in flow.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Google Chat offers the existing explicit paste flow.

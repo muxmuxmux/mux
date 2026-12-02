@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-android-notifications-h873
-statement: The Mark read action marks the conversation read on its network and dismisses the notification.
+statement: The Mark read action clears the conversation's local read mark and dismisses the notification.
 entities:
 - ent:android-app
 - ent:conversation

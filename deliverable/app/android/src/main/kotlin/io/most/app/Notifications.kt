@@ -114,7 +114,7 @@ object Notifications {
         /** An email's sender, subject and body, for the email layout (email.md "Notifications"). */
         val email: io.most.shared.EmailNotificationLine? = null,
         val blast: BlastNotice? = null,
-        /** The item, so a Mux AI rule can fold its notification into a group (mux-ai.md "Rules"). */
+        /** The item, so a mux assistant rule can fold its notification into a group (mux-ai.md "Rules"). */
         val itemId: Long = 0,
     )
     private val history = HashMap<Long, ArrayDeque<Line>>()
@@ -322,7 +322,7 @@ object Notifications {
         val picture = NotificationMedia.pictureFor(context, item)
         val line = Line(item.summary.ifBlank { "New message" }, item.ts, item.senderName.ifBlank { conv.title }, senderKey, senderAvatar, picture,
             email = io.most.shared.emailNotificationLine(item, conv.title), blast = blast, itemId = item.id)
-        // A Mux AI rule already claimed this item: it goes to the rule's group, never its own notification.
+        // A mux assistant rule already claimed this item: it goes to the rule's group, never its own notification.
         val ruleGroup = if (held) null else synchronized(this) { pendingRuleGroups.remove(item.id) }
         if (ruleGroup != null) {
             addToRuleGroup(context, ruleGroup, conv, line, category, ownerOf(evt))
@@ -522,7 +522,7 @@ object Notifications {
         forgetInRuleGroups(context, conversationId)
     }
 
-    // Mux AI rule groups (mux-ai.md "Rules"): a Group notifications rule folds each matched item's
+    // The mux assistant rule groups (mux-ai.md "Rules"): a Group notifications rule folds each matched item's
     // notification into one notification per account or conversation, keyed by the event's key, with
     // its unread count. Only an item that notified on its own is folded, so mute, quiet hours and
     // categories apply as usual, and the item is never shown twice.
@@ -643,7 +643,7 @@ object Notifications {
             .setOnlyAlertOnce(!alert)
             .setSilent(!alert)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setSubText(listOf(g.owner.headerBadge, "Grouped by a Mux AI rule").filter { it.isNotBlank() }.joinToString(" · "))
+            .setSubText(listOf(g.owner.headerBadge, "Grouped by a mux assistant rule").filter { it.isNotBlank() }.joinToString(" · "))
             .setWhen(g.lines.last().second.ts)
             .build()
         try {

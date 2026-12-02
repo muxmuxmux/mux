@@ -199,7 +199,7 @@ internal fun UnifiedSearchResults(
             items(entries, key = { it.key }) { row ->
                 when (row) {
                     is SearchRow.MediaStrip -> MediaStrip(api, row.results.mapNotNull { it.message?.item })
-                    is SearchRow.Live -> LiveHitRow(api, row.hit, onOpenChannel, onOpenPerson)
+                    is SearchRow.Live -> LiveHitRow(api, row.hit, onOpenPerson)
                     is SearchRow.Local -> LocalRow(api, row.result, onOpenThread,
                         onOpenContactChat, onOpenProfile, onOpenChannel, openItem, savedContactMenu)
                 }

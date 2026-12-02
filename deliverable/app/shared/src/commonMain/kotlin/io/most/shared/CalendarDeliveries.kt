@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -121,8 +120,8 @@ private fun CalendarDeliveryDetails(estimate: CalendarDeliveryEstimate, zone: St
     val accent = MaterialTheme.colorScheme.tertiary
     Column(Modifier.widthIn(max = 684.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(Glyphs.Parcel, contentDescription = null, tint = accent)
-        Text(estimate.title, style = MaterialTheme.typography.headlineSmall)
+        Text(calendarDeliveryTitle(estimate.title, delivery = true), inlineContent = calendarDeliveryIcon(accent),
+            style = MaterialTheme.typography.headlineSmall)
         Text(date, style = MaterialTheme.typography.titleMedium)
         Text(if (estimate.allDay) "Time to be confirmed" else time, style = MaterialTheme.typography.bodyMedium)
         Text(estimate.status, color = accent, style = MaterialTheme.typography.labelLarge)

@@ -282,6 +282,47 @@ func TestWifiLostMidPart(t *testing.T) {
 	}
 }
 
+// TestLowBatteryMidPart: a part pauses while the battery is low (whatever the Wi-Fi only setting),
+// says it waits for the battery, and resumes with Range when the battery is fine again.
+func TestLowBatteryMidPart(t *testing.T) {
+	f := &fakeServer{data: bigLibrary(t), ranges: true}
+	f.delay.Store(int64(5 * time.Millisecond))
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	d, net := newDownloader(t)
+	d.WifiOnly = func() bool { return false }
+	var state atomic.Value
+	state.Store("")
+	d.Progress = func(p *Part) { state.Store(p.State + "|" + p.Error) }
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := d.Download(context.Background(), request(srv.URL, "takeout-b-001.tgz"))
+		done <- err
+	}()
+	waitFor(t, "bytes sent", func() bool { return f.sent.Load() > 100_000 })
+	net.SetBattery(true)
+	waitFor(t, "waiting for battery", func() bool { return state.Load() == StateWaiting+"|"+WaitingBattery })
+	time.Sleep(100 * time.Millisecond)
+	if f.hits.Load() != 1 {
+		t.Errorf("%d requests while the battery is low", f.hits.Load())
+	}
+	// A metered network does not hold it with Wi-Fi only off.
+	net.Set(true)
+	f.delay.Store(0)
+	net.SetBattery(false)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("never resumed")
+	}
+	if f.ranged.Load() != 1 {
+		t.Errorf("ranged %d", f.ranged.Load())
+	}
+}
+
 // TestAppRestartMidDownload: an app that stops mid-part leaves its row reading; at the next start
 // the part waits for a new sign-in, and the new download reads it with no duplicate rows.
 func TestAppRestartMidDownload(t *testing.T) {

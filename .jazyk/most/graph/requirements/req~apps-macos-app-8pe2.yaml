@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-8pe2
+statement: On macOS, Finder, the Dock and the app switcher show the white mux launcher mark on a teal tile with transparent padding.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: Finder, the Dock and the app switcher show the white mux launcher mark on a teal tile with transparent padding.

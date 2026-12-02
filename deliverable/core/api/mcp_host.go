@@ -19,7 +19,7 @@ import (
 type mcpHost struct {
 	mu    sync.Mutex
 	audit *tb.MemoryAudit
-	// observers receive broker activity: the MCP server's client chats and Mux AI.
+	// observers receive broker activity: the MCP server's client chats and the mux assistant.
 	observers []func(tb.Activity)
 	server    *mcpserver.Server
 	db        *mcpserver.DB
@@ -238,6 +238,13 @@ func (c *Core) closeMCP() {
 	}
 }
 
+// mcpPolicyView is a client's effective policy for every group MCP offers (no phone tools).
+func mcpPolicyView(p tb.Policy) tb.Policy {
+	full := p.Full()
+	delete(full, tb.GroupPhone)
+	return full
+}
+
 // handleMCP serves the trusted app's mcp.* methods. MCP clients never reach Core RPC.
 func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, error) {
 	if !strings.HasPrefix(method, "mcp.") {
@@ -340,6 +347,8 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 	case "mcp.proposal.approve", "mcp.proposal.decline":
 		p, err := parse[struct {
 			OperationID string `json:"operation_id"`
+			// Always also sets the proposal's group to Allow for this client.
+			Always bool `json:"always"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -347,8 +356,26 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 		if method == "mcp.proposal.decline" {
 			return nil, true, srv.DeclineProposal(p.OperationID)
 		}
+		if p.Always {
+			res, err := srv.ApproveAndAllowGroup(context.WithoutCancel(ctx), p.OperationID)
+			return res, true, err
+		}
 		res, err := srv.ApproveProposal(context.WithoutCancel(ctx), p.OperationID)
 		return res, true, err
+	case "mcp.client.policy":
+		p, err := parse[struct {
+			ID       string      `json:"id"`
+			Group    tb.Group    `json:"group"`
+			Decision tb.Decision `json:"decision"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		cl, err := srv.SetClientPolicy(ctx, p.ID, p.Group, p.Decision)
+		if err != nil {
+			return nil, true, err
+		}
+		return map[string]any{"client": cl, "policy": mcpPolicyView(cl.Grant.Policy)}, true, nil
 	case "mcp.oauth.pending":
 		return srv.PendingOAuth(), true, nil
 	case "mcp.oauth.decide":

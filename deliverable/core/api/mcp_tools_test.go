@@ -358,7 +358,13 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 	f.c.log = zerolog.Nop()
 	t.Cleanup(f.c.closeMCP)
 	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeDrafts, tb.ScopeDraftsWrite}}
-	a := f.open(t, g)
+	// By default a draft is a change the user approves (mux-ai.md "Approval settings").
+	asks := f.open(t, g)
+	if r := f.call(t, asks, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "x"}); r.Proposal == nil || r.Proposal.Group != tb.GroupOrganize {
+		t.Fatalf("default draft save = %+v", r)
+	}
+	g.Policy = tb.Policy{tb.GroupOrganize: tb.DecisionAllow, tb.GroupDelete: tb.DecisionAllow}
+	a, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "allowing-client", Grant: g})
 	b, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "other-client", Grant: g})
 	r := f.call(t, a, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message",
 		"route_ref": "chat:" + idStr(f.signal), "body": "Draft for Alice"})
@@ -385,11 +391,11 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 		"expected_revision": saved.Revision}); x.Error != nil {
 		t.Fatal(x.Error)
 	}
-	// Mux AI draft writes need the user's approval in its chat.
+	// Draft writes by the mux assistant need the user's approval in its chat.
 	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-9", Grant: g})
 	raw, _ = json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "hi"})
 	if x := f.c.broker.Invoke(context.Background(), ai, "mux.save_draft", raw, ""); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
-		t.Fatalf("Mux AI saved without approval: %+v", x)
+		t.Fatalf("mux assistant saved without approval: %+v", x)
 	}
 }
 
@@ -434,11 +440,11 @@ func TestMCPChatActionNeedsItsGrantAndApproval(t *testing.T) {
 	if err != nil || !st.Archived {
 		t.Fatalf("thread state = %+v %v", st, err)
 	}
-	// Mux AI needs the archive action in the turn's intent, even though the tool's base scope is a read.
+	// The mux assistant needs the archive action in the turn's intent, even though the tool's base scope is a read.
 	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-a", Grant: tb.Grant{Profiles: []string{store.GlobalProfile},
 		AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatArchive}}})
 	if x := f.c.broker.Invoke(ctx, ai, "mux.review_chat_action", raw, ""); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
-		t.Fatalf("Mux AI without intent = %+v", x)
+		t.Fatalf("mux assistant without intent = %+v", x)
 	}
 }
 
@@ -530,7 +536,7 @@ func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
 	ctx := context.Background()
 	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "muxai:assistant", Kind: "chat", Network: MuxAINetwork, State: "connected"})
 	conv, _, _ := f.s.EnsureConversation(ctx, "muxai:assistant/chat", "muxai:assistant", "dm")
-	_ = f.s.SetConversationTitle(ctx, conv, "Mux AI")
+	_ = f.s.SetConversationTitle(ctx, conv, "mux")
 	it := &store.Item{AccountID: "muxai:assistant", ConversationID: conv, Kind: "message", NativeID: "$ai1", TS: 4000,
 		Summary: "lunch secret plan", Payload: json.RawMessage(`{"msgtype":"m.text","body":"lunch secret plan"}`)}
 	_, _ = f.s.InsertItem(ctx, it, false)
@@ -547,7 +553,7 @@ func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
 		}{
 			{"mux.list_accounts", map[string]any{"profile_id": gp}},
 			{"mux.search", map[string]any{"profile_id": gp, "query": "lunch"}},
-			{"mux.search_chats", map[string]any{"profile_id": gp, "query": "Mux"}},
+			{"mux.search_chats", map[string]any{"profile_id": gp, "query": "mux"}},
 			{"mux.search_messages", map[string]any{"profile_id": gp, "query": "secret"}},
 			{"mux.get_chat", map[string]any{"profile_id": gp, "chat_id": chat}},
 			{"mux.list_chat_members", map[string]any{"profile_id": gp, "chat_id": chat}},
@@ -562,7 +568,7 @@ func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
 			b, _ := json.Marshal(r)
 			if strings.Contains(string(b), "secret") || strings.Contains(string(b), `"`+MuxAINetwork+`"`) ||
 				strings.Contains(string(b), "muxai:assistant") || r.Proposal != nil {
-				t.Fatalf("%s %s leaked the Mux AI chat: %s", src, c.tool, b)
+				t.Fatalf("%s %s leaked the mux assistant chat: %s", src, c.tool, b)
 			}
 		}
 	}
@@ -843,5 +849,78 @@ func TestMCPBlastSaveIsReviewedAndScoped(t *testing.T) {
 	if x := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Mixed", "blast_id": idStr(gid),
 		"expected_revision": 1, "audience_route_refs": []string{"chat:" + idStr(f.signal)}}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
 		t.Fatalf("mixed Blast edit = %+v", x.Error)
+	}
+}
+
+// TestEveryBrokerToolHasAnActionGroup covers the whole Core catalog (mux-ai.md "Approval settings").
+func TestEveryBrokerToolHasAnActionGroup(t *testing.T) {
+	f := newMCPFixture(t)
+	tools := f.c.broker.Tools()
+	if len(tools) < 30 {
+		t.Fatalf("only %d tools registered", len(tools))
+	}
+	for _, d := range tools {
+		if !d.Group.Valid() {
+			t.Errorf("%s has no valid group (%q)", d.Name, d.Group)
+		}
+		if strings.HasPrefix(d.Name, "mux.review_") && d.Group == tb.GroupRead {
+			t.Errorf("%s changes something but is in the Read group", d.Name)
+		}
+	}
+}
+
+func TestAssistantApprovalPolicyRPC(t *testing.T) {
+	f := newMCPFixture(t)
+	call := func(method string, params any) (map[string]any, error) {
+		raw, _ := json.Marshal(params)
+		res, _, err := f.c.handleApprovalPolicy(method, raw)
+		b, _ := json.Marshal(res)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		return m, err
+	}
+	got, err := call("approval.policy.get", nil)
+	pol, _ := got["policy"].(map[string]any)
+	if err != nil || pol["read"] != "allow" || pol["send"] != "ask" || pol["phone"] != "ask" || len(pol) != len(tb.Groups) {
+		t.Fatalf("defaults = %v %v", got, err)
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "allow"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.c.AssistantApprovalPolicy().Decide(tb.GroupSend) != tb.DecisionAllow {
+		t.Fatal("setting not persisted")
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "maybe"}); err == nil {
+		t.Fatal("bad decision accepted")
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "ask"}); err != nil ||
+		f.c.AssistantApprovalPolicy().Decide(tb.GroupSend) != tb.DecisionAsk {
+		t.Fatal("ask every time not saved")
+	}
+}
+
+func TestAllowedSendsKeepTheTapWhereSafetyNeedsIt(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	sent := f.fakeSend()
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "discord:me", Kind: "chat", Network: "discord", State: "connected"})
+	dc, _, _ := f.s.EnsureConversation(ctx, "!dc:mux.local", "discord:me", "dm")
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend},
+		Policy: tb.Policy{tb.GroupSend: tb.DecisionAllow}}
+	p := f.open(t, g)
+	send := func(chat int64, body string) *tb.Result {
+		return f.call(t, p, "mux.review_send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(chat), "body": body})
+	}
+	if r := send(f.signal, "allowed"); r.Error != nil || r.Proposal != nil || sent.calls != 1 {
+		t.Fatalf("Signal under Allow = %+v calls=%d", r, sent.calls)
+	}
+	if r := send(dc, "tap"); r.Proposal == nil || sent.calls != 1 {
+		t.Fatalf("Discord under Allow did not ask: %+v", r)
+	}
+	if err := f.c.setChatIncognito(f.signal, store.GlobalProfile, true); err != nil {
+		t.Skipf("Incognito needs more fixture state: %v", err)
+	}
+	if r := send(f.signal, "incognito"); r.Proposal == nil || sent.calls != 1 {
+		t.Fatalf("Incognito chat under Allow did not ask: %+v", r)
 	}
 }

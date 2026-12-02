@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-android-notifications-qk3m
-statement: A code notification's actions are Copy <code>, Why? and Not a code; Why? and Not a code open most at the code's source view, and Not a code shows the rule choices.
+statement: A code notification's actions are Copy <code> and Not a code.
 entities:
 - ent:android-app
 sources:

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-app-identity-kbjt
+statement: Existing storage paths, notification routes and backup formats remain compatible across the app identity change.
+entities:
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/app-identity
+  quote: Existing storage paths, notification routes and backup formats remain compatible.

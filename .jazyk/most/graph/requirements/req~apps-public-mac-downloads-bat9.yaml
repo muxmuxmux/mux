@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-public-mac-downloads-bat9
+statement: The release packaging script signs the app, bundled runtime and helpers with Developer ID, uses Apple notarization, staples the app, and rechecks the extracted public ZIP.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/public-mac-downloads
+  quote: |-
+    It signs the app, bundled runtime and helpers with Developer
+    ID, uses Apple notarization, staples the app, and rechecks the extracted public ZIP.

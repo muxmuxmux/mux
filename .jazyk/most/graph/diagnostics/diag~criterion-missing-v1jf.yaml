@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:criterion-missing-v1jf
+rule: criterion-missing
+severity: warning
+subjects:
+- req:apps-what-s-new-on-android-ecdb
+message: req:apps-what-s-new-on-android-ecdb has no acceptance criterion; bind waits for one (derive-criteria writes them)

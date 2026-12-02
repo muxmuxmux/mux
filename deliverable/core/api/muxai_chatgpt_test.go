@@ -151,7 +151,7 @@ func TestChatGPTSignInAPIRejectsBadAccountID(t *testing.T) {
 	}
 }
 
-// TestChatGPTProviderLifecycle signs in through a Mux AI-minted provider ID, then checks that the
+// TestChatGPTProviderLifecycle signs in through a mux assistant-minted provider ID, then checks that the
 // provider is added, inference gets the account, and muxai.remove revokes the sign-in.
 func TestChatGPTProviderLifecycle(t *testing.T) {
 	srv, revoked := fakeChatGPTIssuer(t)

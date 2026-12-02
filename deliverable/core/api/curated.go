@@ -168,7 +168,9 @@ type threadState struct {
 
 func (c *Core) threadState(tid string) (*threadState, error) {
 	st := &threadState{ThreadID: tid}
-	t, err := c.Store.GetThread(c.ctx, tid)
+	// The read pool: a chat opening never queues behind writers waiting for the write gate
+	// (architecture.md "The UI's reads").
+	t, err := c.reads.GetThread(c.ctx, tid)
 	if err != nil {
 		return nil, err
 	}

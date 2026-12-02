@@ -262,3 +262,109 @@ func TestStoppedNodeHoldsNoTimer(t *testing.T) {
 		t.Fatalf("%d timers alive after stop", live)
 	}
 }
+
+// durationTimers counts the timers made for one duration.
+type durationTimers struct {
+	all        timerCounter
+	d          time.Duration
+	made, live atomic.Int32
+}
+
+func (dt *durationTimers) new(d time.Duration) Timer {
+	t := dt.all.new(d)
+	if d != dt.d {
+		return t
+	}
+	dt.made.Add(1)
+	dt.live.Add(1)
+	return &durationTimer{Timer: t, dt: dt}
+}
+
+type durationTimer struct {
+	Timer
+	dt   *durationTimers
+	once sync.Once
+}
+
+func (t *durationTimer) Stop() bool {
+	s := t.Timer.Stop()
+	t.once.Do(func() { t.dt.live.Add(-1) })
+	return s
+}
+
+func TestAnnouncementTimerRunsOnlyOnScreen(t *testing.T) {
+	timers := &durationTimers{d: announceEvery}
+	phone := newSupervisedPeer(t, func(o *Options) {
+		o.Foreground = true
+		o.NewTimer = timers.new
+	})
+	waitFor(t, "the 5-minute announcement timer on screen", func() bool { return timers.live.Load() == 1 })
+	phone.SetForeground(false)
+	waitFor(t, "the announcement timer released", func() bool { return timers.live.Load() == 0 })
+	made := timers.made.Load()
+	phone.Maintain()
+	phone.NetworkChanged()
+	time.Sleep(40 * time.Millisecond)
+	if timers.made.Load() != made || timers.live.Load() != 0 {
+		t.Fatalf("an announcement timer ran in the background: made %d, live %d", timers.made.Load()-made, timers.live.Load())
+	}
+	phone.SetForeground(true)
+	waitFor(t, "the timer back on screen", func() bool { return timers.live.Load() == 1 })
+}
+
+func TestBackgroundStartHasNoAnnouncementTimer(t *testing.T) {
+	timers := &durationTimers{d: announceEvery}
+	newSupervisedPeer(t, func(o *Options) { o.NewTimer = timers.new })
+	time.Sleep(40 * time.Millisecond)
+	if timers.made.Load() != 0 {
+		t.Fatalf("%d announcement timers in the background", timers.made.Load())
+	}
+}
+
+func TestBackgroundWakeAnnouncesAtMostEvery15WallMinutes(t *testing.T) {
+	observer, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer observer.Close()
+	var clock atomic.Value
+	clock.Store(time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC))
+	advance := func(d time.Duration) { clock.Store(clock.Load().(time.Time).Add(d)) }
+	phone := newSupervisedPeer(t, func(o *Options) {
+		o.Addresses = []string{observer.LocalAddr().String()}
+		o.Now = func() time.Time { return clock.Load().(time.Time) }
+	})
+	read := func(wait time.Duration) bool {
+		buf := make([]byte, 64<<10)
+		_ = observer.SetReadDeadline(time.Now().Add(wait))
+		_, _, err := observer.ReadFrom(buf)
+		return err == nil
+	}
+	if !read(time.Second) {
+		t.Fatal("no announcement at start")
+	}
+	phone.Maintain()
+	if !read(time.Second) {
+		t.Fatal("the first background wake-up did not announce")
+	}
+	advance(14 * time.Minute)
+	phone.Maintain()
+	if read(80 * time.Millisecond) {
+		t.Fatal("a wake-up announced within 15 minutes")
+	}
+	// The phone slept: 15 wall-clock minutes passed though almost no time ran in the process.
+	advance(time.Minute)
+	phone.Maintain()
+	if !read(time.Second) {
+		t.Fatal("a wake-up 15 wall-clock minutes later did not announce")
+	}
+	phone.Maintain()
+	if read(80 * time.Millisecond) {
+		t.Fatal("a second wake-up at the same time announced")
+	}
+	// A network event announces whatever the wake-up throttle says.
+	phone.NetworkChanged()
+	if !read(time.Second) {
+		t.Fatal("no announcement after a background network event")
+	}
+}

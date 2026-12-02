@@ -30,6 +30,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -165,7 +167,9 @@ internal fun MessageRow(
 ) {
     val mine = item.fromMe
     val source = groupSenderNetwork(item, network)
-    val name = item.senderName.ifBlank { senderAvatar?.name.orEmpty().ifBlank { directName } }.ifBlank { "Unknown sender" }
+    // A nickname set in this chat names the member here (chat-networks.md "Chat customizations").
+    val name = actions.features.nicknameOf(item.senderIdentityId)
+        ?: item.senderName.ifBlank { senderAvatar?.name.orEmpty().ifBlank { directName } }.ifBlank { "Unknown sender" }
     val onSender = actions.onSender
     val sender = item.senderIdentityId
     val openProfile = if (sender != null && senderAvatar?.personId?.let { it > 0 } == true && onSender != null) {
@@ -302,38 +306,42 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     val cardUrl = actions.features.openUrl.takeIf { item.isCard() && !item.redacted && it.isNotBlank() }
     val showDeleted = canRevealDeleted && item.redacted && item.hasDeletedContent && IncognitoState.privacy.keepDeletedMessages
     val shape = RoundedCornerShape(16.dp)
+    val ownTheme = if (mine) themedOwnBubble(actions.features.networkTheme()) else null
     Box {
-        Column(
-            (if (hasMedia) Modifier.width(260.dp)
-                else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
-                .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                .then(if (item.mentionsMe && !mine && !item.redacted) mentionBar(MaterialTheme.colorScheme.primary) else Modifier)
-                .then(if (photoHandlesPress) Modifier else messagePress),
-        ) {
-            item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
-            if (album != null) AlbumStack(api, album, onLongClick = showMenu)
-            else if (hasMedia) BubbleMedia(api, item, onLongClick = showMenu.takeIf { photoHandlesPress })
-            if (item.geoPoint() != null && !item.redacted) item.live?.let { LiveLocationBubble(api, item, it) } ?: LocationPreview(item)
-            if (item.isEventFile()) EventFileCard(api, item)
-            if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
-            // An arrival's file stays in its folder, so it keeps the plain file chip (nearby-share.md).
-            if (item.hasFileChip()) { if (item.isArrival()) FileChip(api, item) else DocumentCard(api, item) }
-            if (item.isArrival() && !item.redacted) ArrivalActions(item)
-            val poll = item.poll?.takeIf { !item.redacted && album == null }
-            if (poll != null) PollCard(poll)
-            else if (messageBubbleHasBody(hasMedia, captionItem.caption(), cardUrl != null, showDeleted)) {
-                val footerPress = if (photoHandlesPress) Modifier.fillMaxWidth().then(messagePress) else Modifier
-                Column(footerPress.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    BubbleText(captionItem, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
-                    if (showDeleted) DeletedMessageAction(api, item)
-                    if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
-                    if (cardUrl != null) CardLink(item, cardUrl)
+        // Own bubbles take the chat's network theme, with readable text (chat-networks.md "Chat customizations").
+        CompositionLocalProvider(LocalContentColor provides (ownTheme?.second ?: LocalContentColor.current)) {
+            Column(
+                (if (hasMedia) Modifier.width(260.dp)
+                    else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
+                    .background(ownTheme?.first ?: if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                    .then(if (item.mentionsMe && !mine && !item.redacted) mentionBar(MaterialTheme.colorScheme.primary) else Modifier)
+                    .then(if (photoHandlesPress) Modifier else messagePress),
+            ) {
+                item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
+                if (album != null) AlbumStack(api, album, onLongClick = showMenu)
+                else if (hasMedia) BubbleMedia(api, item, onLongClick = showMenu.takeIf { photoHandlesPress })
+                if (item.geoPoint() != null && !item.redacted) item.live?.let { LiveLocationBubble(api, item, it) } ?: LocationPreview(item)
+                if (item.isEventFile()) EventFileCard(api, item)
+                if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
+                // An arrival's file stays in its folder, so it keeps the plain file chip (nearby-share.md).
+                if (item.hasFileChip()) { if (item.isArrival()) FileChip(api, item) else DocumentCard(api, item) }
+                if (item.isArrival() && !item.redacted) ArrivalActions(item)
+                val poll = item.poll?.takeIf { !item.redacted && album == null }
+                if (poll != null) PollCard(poll)
+                else if (messageBubbleHasBody(hasMedia, captionItem.caption(), cardUrl != null, showDeleted)) {
+                    val footerPress = if (photoHandlesPress) Modifier.fillMaxWidth().then(messagePress) else Modifier
+                    Column(footerPress.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        BubbleText(captionItem, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
+                        if (showDeleted) DeletedMessageAction(api, item)
+                        if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
+                        if (cardUrl != null) CardLink(item, cardUrl)
+                    }
                 }
-            }
-            val galleryStatus = if (savingAlbum) "Saving to gallery…" else galleryResult
-            galleryStatus?.let {
-                Text(it, style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                val galleryStatus = if (savingAlbum) "Saving to gallery…" else galleryResult
+                galleryStatus?.let {
+                    Text(it, style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                }
             }
         }
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
@@ -391,7 +399,11 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     if (forwarding) {
         ForwardDialog(api, onPick = { t -> forwarding = false; actions.onForward?.invoke(item, t.conversationId) }, onDismiss = { forwarding = false })
     }
-    if (info) MessageInfoDialog(item, onDismiss = { info = false }, extra = { LanguageInfoLines(api, item) })
+    if (info) MessageInfoDialog(item, onDismiss = { info = false }, extra = {
+        LanguageInfoLines(api, item)
+        // A mux assistant reply's account, model and usage (mux-ai.md "Choosing a model").
+        MuxAIInfoLines(item)
+    })
     if (raw) RawDataDialog(item) { raw = false }
     if (reactionPicker) {
         EmojiPickerDialog(api = api, allowed = actions.features.allowedReactions, keepOpen = false,
@@ -480,7 +492,7 @@ private fun MessageMenu(
     val sent = item.sendStatus != "pending" && item.sendStatus != "failed" && item.kind == "message"
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (f.react && sent && !item.redacted) {
-            val offered = if (f.allowedReactions.isEmpty()) QuickReactions else QuickReactions.filter { it in f.allowedReactions }
+            val offered = quickReactionsFor(f)
             Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 for (key in offered) {
                     val own = item.reactions.any { it.key == key && it.fromMe }

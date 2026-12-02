@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-ykjp
+statement: The local updater stages the verified bundle while mux is open and waits for both the app and its helper to exit before atomically swapping `/Applications/mux.app`.
+entities:
+- ent:local-updater
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    It stages the verified bundle while mux is open and waits for both the app and its helper
+    to exit before atomically swapping `/Applications/mux.app`.

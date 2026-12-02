@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-tyq8
+statement: Without Launch at Login, neither mux nor the login-item helper runs without the other on macOS.
+entities:
+- ent:login-item-helper
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: Without it, neither runs without the other

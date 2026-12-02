@@ -1,4 +1,4 @@
-// Package muxrules is the Mux AI rules engine (mux-ai.md "Rules"). A rule is a typed, approved
+// Package muxrules is the mux assistant rules engine (mux-ai.md "Rules"). A rule is a typed, approved
 // revision of conditions over a fixed allowlist of event fields and a short list of local actions:
 // group notifications, a draft on match, or a background AI turn that posts a card or a draft.
 // Nothing in this package sends a message, and nothing in it runs a script, a regular expression
@@ -126,7 +126,7 @@ type DraftOnMatch struct {
 	Body string `json:"body"`
 }
 
-// BackgroundTurn runs a read-only Mux AI turn on the named provider account that posts a summary
+// BackgroundTurn runs a read-only mux assistant turn on the named provider account that posts a summary
 // card or a local draft.
 type BackgroundTurn struct {
 	AccountID string `json:"account_id"`

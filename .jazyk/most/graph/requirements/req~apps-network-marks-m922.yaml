@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-network-marks-m922
+statement: The shared UI tints the network marks with the current theme, and Android notification icons use the same mark geometry as a white mask.
+entities:
+- ent:ui
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/network-marks
+  quote: The shared UI tints the marks with the current theme and Android notification icons use the same geometry as a white mask.

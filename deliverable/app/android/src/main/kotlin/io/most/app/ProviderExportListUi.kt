@@ -87,6 +87,7 @@ internal fun ProviderSavedImports(receipts: List<ProviderBrowserReceipt>, issue:
                 receipt.importedAt > 0 -> "Imported ${Instant.ofEpochMilli(receipt.importedAt).atZone(ZoneId.systemDefault()).toLocalDate()}"
                 receipt.state == "partial" && receipt.completedParts > 0 -> "Partial · ${receipt.completedParts} of ${receipt.partCount} files verified"
                 receipt.state == "partial" -> "Not yet imported"
+                receipt.state == "superseded" -> "Not imported · Replaced by a later attempt"
                 else -> receipt.state.replaceFirstChar(Char::uppercase)
             }
             Text("${receipt.requested ?: "Export date unavailable"} · $state", style = MaterialTheme.typography.bodySmall)

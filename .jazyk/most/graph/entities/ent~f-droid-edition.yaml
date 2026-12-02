@@ -1,0 +1,6 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:f-droid-edition
+name: F-Droid Edition
+definition: The F-Droid build of the Android app, sharing its on-device inbox and application ID with FOSS-only components.
+parent: ent:android-app

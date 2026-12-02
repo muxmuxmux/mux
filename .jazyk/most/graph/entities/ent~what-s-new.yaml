@@ -1,0 +1,6 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:what-s-new
+name: What's New
+definition: The opt-in page in More that lists pending updates of the delivered build, read from the packaged QA manifest.
+parent: ent:android-app
