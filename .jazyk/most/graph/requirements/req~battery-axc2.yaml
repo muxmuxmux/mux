@@ -14,5 +14,5 @@ sources:
 - doc: battery.md
   section: /battery
   quote: |-
-    `most` keeps its wake-ups in one place, the **wake
+    `mux` keeps its wake-ups in one place, the **wake
     policy**, a pure function in the core (`deliverable/core/wakepolicy`).

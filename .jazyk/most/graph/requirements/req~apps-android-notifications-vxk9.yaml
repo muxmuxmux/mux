@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-notifications
-  quote: 'In Incognito or Manual mode its label says what replying reveals: "Reply · sends a read receipt" (Manual) or "Reply · marks read on WhatsApp" (Incognito, on WhatsApp, Signal and Instagram).'
+  quote: In Incognito, the Reply action says **Reply · sends a read receipt** when the connector supports receipts.

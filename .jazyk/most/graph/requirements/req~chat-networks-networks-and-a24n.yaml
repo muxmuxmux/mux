@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/networks-and-priorities
-  quote: '| **P1** | IRC | `most`''s own `irc` connector (ergochat/irc-go) | Direct servers (Libera.Chat, OFTC, any other) or the user''s bouncer (soju, ZNC); P1 at the user''s request. See [irc.md](irc.md) |'
+  quote: '| **P1** | IRC | `mux`''s own `irc` connector (ergochat/irc-go) | Direct servers (Libera.Chat, OFTC, any other) or the user''s bouncer (soju, ZNC); P1 at the user''s request. See [irc.md](irc.md) |'

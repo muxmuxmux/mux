@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-da9j
+rule: stale-provenance
+severity: warning
+subjects:
+- req:apps-macos-app-z4qs
+message: req:apps-macos-app-z4qs's quote no longer locates in apps.md#/apps/macos-app
+lifecycle: resolved

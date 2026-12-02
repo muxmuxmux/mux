@@ -9,5 +9,5 @@ sources:
 - doc: safety.md
   section: /account-safety/rules
   quote: |-
-    - `most` never logs out or unlinks other sessions, especially on Telegram, which also carries the
+    - `mux` never logs out or unlinks other sessions, especially on Telegram, which also carries the
       user's VocalCord notifications.

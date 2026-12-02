@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: The receipt is for the newest message someone else sent
+  quote: Only the latest owed position is kept.

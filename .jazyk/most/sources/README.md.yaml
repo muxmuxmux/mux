@@ -1,26 +1,28 @@
 # Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
 # yaml-language-server: $schema=https://jazyk.org/schemas/source.json
 sections:
-  /most:
-    title: most
+  /mux:
+    title: mux
     kind: root
     order: 0
     raw: |
-      # most
+      # mux
 
-      *most* (Slovak for "bridge") is a personal unified inbox for Android and macOS. Chats, several email
+      *mux* is a personal unified inbox for Android and macOS. Chats, several email
       accounts, address books, calendars and Zoom meetings appear in one list, grouped by **person**, like
       the BlackBerry Hub. Clicking a person shows everything that involves them, across every network, in
       one timeline.
 
-      Every connection runs on the device. There is no `most` server and no Matrix homeserver. Each device
+      Website and downloads are at [getmux.app](https://getmux.app).
+
+      Every connection runs on the device. There is no `mux` server and no Matrix homeserver. Each device
       fetches from every source itself, the way Beeper's on-device mode does.
-    hash: 2d3682a21d3c9103
-  /most/documents:
+    hash: 83354c46f59717c0
+  /mux/documents:
     title: Documents
     kind: heading
     order: 2
-    parent: /most
+    parent: /mux
     raw: |
       ## Documents
 
@@ -35,6 +37,7 @@ sections:
       - [views.md](views.md): threads, the hub list, the person view and the channel view.
       - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
         including Google Messages.
+      - [steam.md](steam.md): Android Steam Friends direct messages and Steam Guard QR sign-in.
       - [networks.md](networks.md): every network's surfaces and capabilities, the two tables that
         declare them, the checklist for adding a network, the audit and its known gaps.
       - [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3.
@@ -70,8 +73,11 @@ sections:
         battery cost of a live connection.
       - [login-and-health.md](login-and-health.md): login flows and per-account health.
       - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
+      - [website.md](website.md) describes the public website, downloads and hosting.
       - [battery.md](battery.md): the wake policy (how often the phone wakes, and why), Settings → Battery &
         background and the wake history.
+      - [diagnostics.md](diagnostics.md): the on-device health recorder (slow calls, slow frames, crashes,
+        reconnects, battery drain) and Settings → Developer → Performance & battery.
       - [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,
         shown on each person's profile (stories and statuses, facts, life events, connections), as
         birthday notifications, and on a world map.
@@ -85,14 +91,21 @@ sections:
       - [sync.md](sync.md): syncing user-curated state between devices.
       - [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
         suspicious links and the optional Google Safe Browsing check.
+      - [mux-ai.md](mux-ai.md): Mux AI, the assistant added as an account: one contact and one chat,
+        ChatGPT sign-in or an OpenAI-compatible key, private Mux tools with approvals in the chat,
+        prompt-injection rules, and device-local event rules with background turns.
+      - [phone-tools.md](phone-tools.md): device facts and user-approved device actions for the on-device
+        Mux AI agent, through a private registry that never reaches the network.
       - [safety.md](safety.md): account safety, session limits and running beside Beeper.
+      - [mcp-server.md](mcp-server.md): the optional Mux MCP server: scoped tools for MCP clients over
+        local HTTPS, reviewed writes, client activity chats and the shared tool broker.
       - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
-    hash: d21f2d227474a05c
-  /most/goals:
+    hash: 5601578b92b99485
+  /mux/goals:
     title: Goals
     kind: heading
     order: 0
-    parent: /most
+    parent: /mux
     raw: |
       ## Goals
 
@@ -103,38 +116,38 @@ sections:
       - No duplicates across sources. A calendar event, its Zoom meeting and the invitation email are one
         item.
       - Everything is stored locally on each device, and the model behaves the same on Android and macOS.
-      - `most` at least matches Beeper's cross-network merging of one person's chats.
-    hash: cb6b0e68258680dd
-  /most/license:
+      - `mux` at least matches Beeper's cross-network merging of one person's chats.
+    hash: 3fa6915bb6c38c88
+  /mux/license:
     title: License
     kind: heading
     order: 4
-    parent: /most
+    parent: /mux
     raw: |-
       ## License
 
-      `most` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.
+      `mux` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.
       mautrix-go and whatsmeow are MPL-2.0, and beeper/platform-imessage is MIT; all are compatible.
       Settings → About links the source code and lists every bundled component with its licence (see
       [views.md](views.md#about)); `deliverable/NOTICE` holds the same list in text.
-    hash: b7c7ecd4a6227649
-  /most/non-goals:
+    hash: a58092d407dce22d
+  /mux/non-goals:
     title: Non-goals
     kind: heading
     order: 1
-    parent: /most
+    parent: /mux
     raw: |
       ## Non-goals
 
       - No hosted backend and no relay in v1.
-      - `most` never becomes Android's default SMS app.
+      - `mux` never becomes Android's default SMS app.
       - No automated or bulk sending outside the throttled, user-initiated broadcast feature.
-    hash: d63f281abfbdb286
-  /most/priorities:
+    hash: a3bdb0ec140bbed1
+  /mux/priorities:
     title: Priorities
     kind: heading
     order: 3
-    parent: /most
+    parent: /mux
     raw: |
       ## Priorities
 
@@ -147,23 +160,19 @@ sections:
       [roadmap.md](roadmap.md) lists every source and feature with its priority.
     hash: ce40a3bc7d5f03ce
 coverage:
-  /most:
+  /mux:
     state: covered
-    note: readme-4rth, readme-s1tk, readme-1dec, readme-vymg, readme-2wmj, readme-wy1q.
-    claimedBy: g3
-  /most/goals:
+    note: Product sentence req:readme-4rth; list/grouping req:readme-s1tk; person timeline req:readme-1dec; website/downloads req:readme-73zc; on-device connections req:readme-vymg; no server/homeserver req:readme-2wmj; per-device fetching req:readme-wy1q.
+    claimedBy: g63
+  /mux/goals:
     state: covered
-    note: Hub list goal revised in req:readme-goals-53yt (added lines "One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and, later, calendar events and meetings."); person view req:readme-goals-p97b; no duplicates req:readme-goals-cpae; local storage req:readme-goals-mysn; same model on Android and macOS req:readme-goals-h671; Beeper parity req:readme-goals-shm7.
-    claimedBy: g95
-  /most/license:
+    note: Hub list req:readme-goals-53yt; person view req:readme-goals-p97b; no duplicates req:readme-goals-cpae; local storage req:readme-goals-mysn and same model req:readme-goals-h671; Beeper merging parity req:readme-goals-shm7.
+    claimedBy: g63
+  /mux/non-goals:
     state: covered
-    note: 'AGPL-3.0 req:readme-license-mb02; compatible library licences req:readme-license-k8tc; added lines: Settings → About links source and lists components with licences req:readme-license-8mmz; `deliverable/NOTICE` holds the same list req:readme-license-by4k.'
-    claimedBy: g95
-  /most/non-goals:
-    state: covered
-    note: 'Hosted backend/relay bullet: req:readme-non-goals-tg0k; default SMS app bullet: req:chat-networks-google-messages-13kw; added broadcast bullet: req:readme-non-goals-kjz6 (revised from ''blast'' to ''broadcast'' with fresh quote).'
-    claimedBy: g104
-  /most/priorities:
+    note: No backend/relay req:readme-non-goals-tg0k; never default SMS app req:chat-networks-google-messages-13kw; no automated/bulk sending req:readme-non-goals-kjz6.
+    claimedBy: g63
+  /mux/priorities:
     state: covered
     note: 'Lead-in and bullets: "Every most feature carries a priority", "P1 features are the MVP", "P3 features are built only if wanted" (P2 value carried in the lead-in requirement). The roadmap.md link line is navigation.'
     claimedBy: g4

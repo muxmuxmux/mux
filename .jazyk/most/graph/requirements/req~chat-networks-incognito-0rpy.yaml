@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: 'Nothing is ever sent automatically in Incognito or Manual mode: no receipt and no typing, except for what the networks below send on their own.'
+  quote: The suppressions apply while Incognito is active, including when opening a chat from a notification.

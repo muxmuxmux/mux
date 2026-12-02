@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: '**Telegram** shows "online" and "last seen" from any active session, regardless of receipts.'
+  quote: A provider may still show independent presence, such as Telegram's online and last seen information, while the session is connected.

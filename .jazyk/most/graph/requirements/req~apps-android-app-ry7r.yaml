@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app
-  quote: Legacy and round launcher PNGs come from the `most-icon` PNGs, for launchers without adaptive icons.
+  quote: Legacy and round launcher assets and the notification icon use the same mark.

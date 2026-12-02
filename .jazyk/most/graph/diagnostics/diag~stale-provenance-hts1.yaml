@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-hts1
+rule: stale-provenance
+severity: warning
+subjects:
+- req:chat-networks-chat-actions-s533
+message: req:chat-networks-chat-actions-s533's quote no longer locates in chat-networks.md#/chat-networks/chat-actions
+lifecycle: resolved

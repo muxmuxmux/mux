@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: '**Send read receipt now**, from the chat''s banner, sends a receipt for that chat once, whatever the mode. It is always an explicit tap.'
+  quote: '**Send receipts now** explicitly sends the latest covered receipt for the open chat.'

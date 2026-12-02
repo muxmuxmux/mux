@@ -6,5 +6,8 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/non-goals
+  section: /mux/non-goals
   quote: No automated or bulk sending outside the throttled, user-initiated broadcast feature.
+- doc: README.md
+  section: /mux/non-goals
+  quote: '- No automated or bulk sending outside the throttled, user-initiated broadcast feature.'

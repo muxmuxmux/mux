@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/starting-chats-and-groups
-  quote: Reddit starts no chats or groups in `most` (see [Reddit](#reddit-p1)).
+  quote: Reddit starts no chats or groups in `mux` (see [Reddit](#reddit-p1)).

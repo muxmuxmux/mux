@@ -9,4 +9,7 @@ entities:
 sources:
 - doc: views.md
   section: /views/search
-  quote: Full-text search uses the FTS5 index over item summaries, stripped bodies and person names.
+  quote: |-
+    Full-text search uses the FTS5 index over item summaries, stripped bodies, voice-note transcripts
+    (see [Voice notes and translation](#voice-notes-and-translation)), person names, and identity
+    names and handles.

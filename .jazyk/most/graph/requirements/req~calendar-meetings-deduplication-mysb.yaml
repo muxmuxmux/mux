@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1/deduplication
-  quote: |-
-    The event
-    card shows the other sources of its activity as chips ("Invite · Gmail");
+  quote: The event page shows related sources visible in the active profile as chips

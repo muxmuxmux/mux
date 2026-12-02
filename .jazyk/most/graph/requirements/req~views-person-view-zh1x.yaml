@@ -12,5 +12,5 @@ sources:
 - doc: views.md
   section: /views/person-view
   quote: |-
-    Clicking a person opens the person view. It shows every item involving any of the person's
-    identities, collapsed by activity and sorted by `ts`.
+    Clicking a person opens the person view: the person's 1:1 conversation across every network, merged
+    into one chat.

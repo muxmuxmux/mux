@@ -11,7 +11,12 @@ edges:
   type: composition
 sources:
 - doc: README.md
-  section: /most/goals
+  section: /mux/goals
   quote: |-
     One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and,
+      later, calendar events and meetings.
+- doc: README.md
+  section: /mux/goals
+  quote: |-
+    - One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and,
       later, calendar events and meetings.

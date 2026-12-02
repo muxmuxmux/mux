@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: battery.md
   section: /battery/the-policy/connection-check
-  quote: '| 12 | Do Not Disturb on, and no message channel of `most` may bypass it | ×2 | Do Not Disturb on → ×2 |'
+  quote: '| 12 | Do Not Disturb on, and no message channel of `mux` may bypass it | ×2 | Do Not Disturb on → ×2 |'

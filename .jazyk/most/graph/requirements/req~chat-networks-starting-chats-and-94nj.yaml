@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/starting-chats-and-groups
-  quote: '**Groups** go through `GroupCreatingNetworkAPI.CreateGroup`, via `provisionutil.CreateGroup`, with the group type `group`.'
+  quote: '**Groups** go through `GroupCreatingNetworkAPI.CreateGroup`, via `provisionutil.CreateGroup`.'

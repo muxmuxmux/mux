@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-n5ys
+rule: stale-provenance
+severity: warning
+subjects:
+- req:data-model-storage-layout-3d88
+message: req:data-model-storage-layout-3d88's quote no longer locates in data-model.md#/data-model/storage-layout
+lifecycle: resolved

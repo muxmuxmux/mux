@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - views.md#/views/hub-list/network-branding
-message: views.md#/views/hub-list/network-branding is 6193 chars (cap 6000); split the section
+message: views.md#/views/hub-list/network-branding is 6551 chars (cap 6000); split the section

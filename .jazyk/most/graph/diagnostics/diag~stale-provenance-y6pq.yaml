@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:views-search-w029
 message: req:views-search-w029's quote no longer locates in views.md#/views/search
+lifecycle: resolved

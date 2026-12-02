@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/networks-and-priorities
-  quote: '| **P1** | Bonjour chat (link-local XMPP) | `most`''s own `bonjour` connector | mDNS and direct streams on the Wi-Fi, only while the app is open by default; P1 at the user''s request. See [xmpp.md](xmpp.md#bonjour-chat) |'
+  quote: '| **P1** | Bonjour chat (link-local XMPP) | `mux`''s own `bonjour` connector | mDNS and direct streams on the Wi-Fi, only while the app is open by default; P1 at the user''s request. See [xmpp.md](xmpp.md#bonjour-chat) |'

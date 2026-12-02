@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/starting-chats-and-groups
-  quote: '`most` starts 1:1 chats and creates groups only when the user taps the action that does it'
+  quote: '`mux` starts 1:1 chats and creates groups only when the user taps the action that does it'

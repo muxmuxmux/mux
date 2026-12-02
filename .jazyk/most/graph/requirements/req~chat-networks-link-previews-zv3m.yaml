@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/sending-media/link-previews
-  quote: |-
-    Even when it is on, nothing is fetched in chats whose receipt mode is Incognito or Manual, or in
-      Bitchat chats.
+  quote: Fetching stays off while Incognito is active and in Bitchat chats.

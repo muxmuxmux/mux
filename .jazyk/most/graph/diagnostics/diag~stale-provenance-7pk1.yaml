@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-7pk1
+rule: stale-provenance
+severity: warning
+subjects:
+- req:core-api-c-abi-c7mm
+message: req:core-api-c-abi-c7mm's quote no longer locates in core-api.md#/core-api/c-abi
+lifecycle: resolved

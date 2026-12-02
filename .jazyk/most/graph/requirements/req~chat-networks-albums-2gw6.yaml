@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/sending-media/albums
-  quote: |-
-    So `most` groups them itself: at least two photos or videos in a row in one conversation, from one
-    sender, each within 60 seconds of the one before, with no other message between them.
+  quote: 'So `mux` groups them itself: at least two photos or videos in a row in one conversation, from one sender, each within 60 seconds of the one before, with no other message between them.'

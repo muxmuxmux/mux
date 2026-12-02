@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/running-beside-beeper
-  quote: '- WhatsApp: Beeper, `most` on the Mac and `most` on the phone use 3 of the 4 linked-device slots.'
+  quote: '- WhatsApp: Beeper, `mux` on the Mac and `mux` on the phone use 3 of the 4 linked-device slots.'

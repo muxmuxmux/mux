@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/message-features
-  quote: |-
-    Telegram
-      reports them only in 1:1 chats, and Google Messages groups only approximately.
+  quote: Telegram names the reader only in 1:1 chats.

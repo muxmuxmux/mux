@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/reminders-and-alarms-android
-  quote: After a reboot or an app update, a receiver for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` starts the service; the service asks the core for its next due time and sets the alarm, and the core fires at once what came due while the phone was off.
+  quote: After a reboot or an app update, a receiver for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` starts the service; the service asks the core for its next due time and sets the alarm, and the core fires what came due while the phone was off.

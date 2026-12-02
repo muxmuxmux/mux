@@ -7,7 +7,7 @@ entities:
 - ent:person
 sources:
 - doc: README.md
-  section: /most
+  section: /mux
   quote: |-
     Chats, several email
     accounts, address books, calendars and Zoom meetings appear in one list, grouped by **person**, like

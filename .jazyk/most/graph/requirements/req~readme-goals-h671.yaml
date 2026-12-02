@@ -6,5 +6,8 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/goals
+  section: /mux/goals
   quote: the model behaves the same on Android and macOS.
+- doc: README.md
+  section: /mux/goals
+  quote: '- Everything is stored locally on each device, and the model behaves the same on Android and macOS.'

@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-85r6
+rule: unjustified-fact
+severity: error
+subjects:
+- req:imessage-0z4j
+message: 'req:imessage-0z4j is unjustified: its quote names imessage.md#/imessage-p2-macos-only, which no longer exists'
+lifecycle: resolved

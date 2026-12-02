@@ -12,7 +12,7 @@ edges:
   type: composition
 sources:
 - doc: calendar-meetings.md
-  section: /calendar-and-meetings/phone-calendar-on-macos-p2
+  section: /calendar-and-meetings/calendar-on-macos
   quote: |-
-    The Mac app reads the macOS Calendar store through EventKit as the `maccalendar` network, the same
-    way and with the same behaviour as the Android source.
+    **Mac Calendar** in Accounts reads calendars already available in the Mac's Calendar app through
+    EventKit, using the `maccalendar` network and requiring no separate provider sign-in.

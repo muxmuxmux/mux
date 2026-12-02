@@ -9,5 +9,5 @@ sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1/event-card
   quote: |-
-    - **Join** when it has a meeting link, the source chips of its activity, and **Open in calendar**,
-      which opens the event in the phone's calendar app.
+    A card shows the title (struck through when cancelled), the date and time or **All day**, the
+    calendar name and colour, and **Join** when a current meeting has a link.

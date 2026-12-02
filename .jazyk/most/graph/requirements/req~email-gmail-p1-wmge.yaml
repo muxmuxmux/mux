@@ -11,4 +11,5 @@ sources:
   section: /email/gmail-p1/login
   quote: |-
     - **Calendar invites:** `text/calendar` parts are indexed as activity keys (see
-      [dedup.md](dedup.md)). Once the matching event exists, the invitation email is hidden from the hub.
+      [dedup.md](dedup.md)). A meeting request shows its details and response actions in the email.
+      If the matching event hides the invitation from the hub, its details still offer the response.

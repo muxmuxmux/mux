@@ -6,7 +6,7 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/goals
+  section: /mux/goals
   quote: |-
     - No duplicates across sources. A calendar event, its Zoom meeting and the invitation email are one
       item.
