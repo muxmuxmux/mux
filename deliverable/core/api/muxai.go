@@ -868,6 +868,12 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 	case "muxai.cancel":
 		c.muxAICancel()
 		return nil, nil
+	case "muxai.usage":
+		h, err := c.muxAIHistory()
+		if err != nil {
+			return nil, err
+		}
+		return h.Stats(c.ctx)
 	}
 	return nil, fmt.Errorf("unknown method %s", method)
 }
