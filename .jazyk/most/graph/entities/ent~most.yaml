@@ -6,3 +6,7 @@ not_about:
 - req:outbound-incognito-mode-0e6t
 definition: A personal, on-device unified inbox for Android and macOS that groups chats, email, contacts, calendars and meetings by person.
 stereotype: system
+mentions:
+- doc: architecture.md
+  section: /architecture/upstream-bridge-code
+  quote: '- The mautrix network connectors stay byte-for-byte upstream. `mux` never modifies bridge code.'

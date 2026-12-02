@@ -1,11 +1,11 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:architecture-upstream-bridge-05wh
-statement: The mautrix network connectors stay byte-for-byte upstream, and most never modifies bridge code.
+statement: The mautrix network connectors stay byte-for-byte upstream, and mux never modifies bridge code.
 entities:
 - ent:bridge-connectors
 - ent:most
 sources:
 - doc: architecture.md
   section: /architecture/upstream-bridge-code
-  quote: '- The mautrix network connectors stay byte-for-byte upstream. `mux` never modifies bridge code.'
+  quote: The mautrix network connectors stay byte-for-byte upstream. `mux` never modifies bridge code.

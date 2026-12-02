@@ -46,9 +46,12 @@ sections:
       - Avatars of directory identities are fetched only when the identity is first shown, never during a
         pass.
       - Google Chat profile refresh uses the photo supplied by the connector inside the same bounded
-        refresh. LinkedIn has no connector profile lookup. Its existing messaging updates supply live
-        photos, and choosing a current live-search result can use the avatar the same account already
-        returned. Saving the avatar shares the contact refresh cooldown. Viewing an archive-only
+        refresh. LinkedIn has no connector profile refresh; its existing messaging updates supply live
+        photos. Opening a LinkedIn result reads only that member's public profile slug, once, under the
+        lookup budget (see [data-exports.md](data-exports.md#file-imports)). On every network, opening a current live-search result saves the avatar the same
+        account's search already returned for it, so the person's chat, hub row and automatic picture
+        show it even when they are not a contact yet. Saving the avatar shares the contact refresh
+        cooldown. Viewing an archive-only
         contact or browsing Graph does not request an avatar. A saved bridge photo can be shown again
         from its existing local file. Search can show a temporary thumbnail under the limits below.
       - Large Slack workspaces: above 2,000 members, a pass keeps only members the user shares a
@@ -61,7 +64,7 @@ sections:
       - Google Chat has no directory sync and no live search: its connector lists no contacts and has no
         user search (see [chat-networks.md](chat-networks.md#google-chat-p1)). Google Chat users become
         identities, with their email, as their chats sync.
-    hash: 3bc5e124fc9f521b
+    hash: 6303586f3414bea7
   /contact-directories-and-people-search/file-imports:
     title: File imports
     kind: heading
