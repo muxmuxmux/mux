@@ -73,7 +73,7 @@ object Calls {
         val state = call.str("state")
         if (state != "ringing") {
             // Missed, ended or declined: the ring is over. A missed call still notifies as a message.
-            NotificationManagerCompat.from(context).cancel(notificationId(convId))
+            stop(context, convId)
             return false
         }
         val fromMe = (item["from_me"] as? JsonPrimitive)?.booleanOrNull == true
@@ -87,7 +87,18 @@ object Calls {
         return true
     }
 
-    /** What the alert says the call is: "WhatsApp video call", "Telegram voice call". */
+    /**
+     * Stops a conversation's ring: the call was answered elsewhere or is over (core-api.md
+     * "call.stopped"). Withdraws the notification and closes the full-screen view.
+     */
+    fun stop(context: Context, convId: Long) {
+        NotificationManagerCompat.from(context).cancel(notificationId(convId))
+        context.sendBroadcast(Intent(ACTION_STOPPED).setPackage(context.packageName).putExtra(Notifications.EXTRA_CONVERSATION, convId))
+    }
+
+    const val ACTION_STOPPED = "io.most.app.CALL_STOPPED"
+
+        /** What the alert says the call is: "WhatsApp video call", "Telegram voice call". */
     fun callWhat(network: String, video: Boolean) = "${networkLabel(network)} ${if (video) "video call" else "voice call"}"
 
     private fun ring(context: Context, convId: Long, conv: JsonObject, call: JsonObject, silent: Boolean = false, profile: String = "") {

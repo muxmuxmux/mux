@@ -41,6 +41,15 @@ class IncomingCallActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         val handoff = intent.getParcelableExtra<Intent>(EXTRA_HANDOFF)
         fun stopRing() = NotificationManagerCompat.from(this).cancel(Calls.notificationId(convId))
+        // The call was answered elsewhere or ended: nothing is ringing any more.
+        stopped = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) {
+                if (intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0) == convId) finish()
+            }
+        }.also {
+            androidx.core.content.ContextCompat.registerReceiver(this, it, android.content.IntentFilter(Calls.ACTION_STOPPED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
         setContent {
             MostTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -73,6 +82,13 @@ class IncomingCallActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private var stopped: android.content.BroadcastReceiver? = null
+
+    override fun onDestroy() {
+        stopped?.let { runCatching { unregisterReceiver(it) } }
+        super.onDestroy()
     }
 
     companion object {

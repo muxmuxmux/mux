@@ -250,3 +250,70 @@ func TestWhatsAppOffersAndOverlappingCalls(t *testing.T) {
 		t.Errorf("call A: %v", missed)
 	}
 }
+
+// A ringing call answered in another session or ended stops ringing: the core emits call.stopped
+// for its conversation (core-api.md). Telegram matches by the ringing message's most.call_id;
+// WhatsApp by the offer's call ID.
+func TestCallStoppedWhenAnsweredElsewhere(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	core, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"whatsapp", "telegram"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	var mu sync.Mutex
+	var stopped []map[string]any
+	core.SetEventHandler(func(data []byte) {
+		var m map[string]any
+		if json.Unmarshal(data, &m) == nil && m["type"] == "call.stopped" {
+			mu.Lock()
+			stopped = append(stopped, m)
+			mu.Unlock()
+		}
+	})
+	ctx := core.ctx
+	ring := func(account, network, room, native, payload string, at time.Time) int64 {
+		t.Helper()
+		if err := core.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: network}); err != nil {
+			t.Fatal(err)
+		}
+		convID, _, err := core.Store.EnsureConversation(ctx, room, account, "dm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		it := &store.Item{AccountID: account, ConversationID: convID, Kind: "call", NativeID: native, EventType: "m.room.message",
+			TS: at.UnixMilli(), Summary: "Incoming voice call", Payload: json.RawMessage(payload)}
+		if _, err := core.Store.InsertItem(ctx, it, true); err != nil {
+			t.Fatal(err)
+		}
+		(*sink)(core).ItemAdded(ctx, it, true)
+		return convID
+	}
+	now := time.Now().Truncate(time.Millisecond)
+	tgConv := ring("telegram:5550101", "telegram", "!telegram.a:most.local", "$t",
+		`{"msgtype":"m.notice","body":"Started a call","most.call_state":"ringing","most.call_id":"tg:77","com.beeper.action_message":{"type":"call","call_type":"voice"}}`, now)
+	tgLogin := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: networkid.UserLoginID("5550101")}}
+	core.onCallEvent(networks.CallEvent{Network: "telegram", Login: tgLogin, Kind: "answered", CallID: "tg:99", TS: time.Now()})
+	core.onCallEvent(networks.CallEvent{Network: "telegram", Login: tgLogin, Kind: "answered", CallID: "tg:77", TS: time.Now()})
+	core.onCallEvent(networks.CallEvent{Network: "telegram", Login: tgLogin, Kind: "ended", CallID: "tg:77", TS: time.Now()})
+
+	waLogin := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: networkid.UserLoginID("4210003")}}
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: waLogin, Kind: "offer", CallID: "CW", TS: now})
+	waConv := ring("whatsapp:4210003", "whatsapp", "!whatsapp.w:most.local", "$w",
+		`{"msgtype":"m.text","body":"Incoming call. Use the WhatsApp app to answer.","com.beeper.action_message":{"type":"call"}}`, now)
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: waLogin, Kind: "accept", CallID: "CW", TS: time.Now()})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(stopped) != 2 {
+		t.Fatalf("want one stop per call (another call's ID stops nothing, and once is enough), got %v", stopped)
+	}
+	if int64(stopped[0]["conversation_id"].(float64)) != tgConv || stopped[0]["state"] != "answered" {
+		t.Errorf("telegram: %v", stopped[0])
+	}
+	if int64(stopped[1]["conversation_id"].(float64)) != waConv || stopped[1]["state"] != "answered" {
+		t.Errorf("whatsapp: %v", stopped[1])
+	}
+}

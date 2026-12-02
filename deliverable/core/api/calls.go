@@ -101,6 +101,43 @@ type callTracker struct {
 	// seen has the call ID "".
 	rings  map[string]*pendingRing
 	offers map[string][]waOffer // by account ID
+	// live is every network's ringing call with a known call ID, by account and call ID: the
+	// conversation whose alert stops when the call is answered elsewhere or ends.
+	live map[string]int64
+}
+
+// callIDOf is the call ID a connector put on a ringing call message (most.call_id), or "".
+func callIDOf(payload []byte) string {
+	var v struct {
+		ID string `json:"most.call_id"`
+	}
+	_ = json.Unmarshal(payload, &v)
+	return v.ID
+}
+
+// noteRinging remembers a ringing call by its call ID, so it can stop ringing.
+func (c *Core) noteRinging(accountID, callID string, convID int64) {
+	if callID == "" {
+		return
+	}
+	c.calls.mu.Lock()
+	defer c.calls.mu.Unlock()
+	if c.calls.live == nil {
+		c.calls.live = map[string]int64{}
+	}
+	c.calls.live[ringKey(accountID, callID)] = convID
+}
+
+// stopRinging tells the app a call stopped ringing: answered elsewhere ("answered"), or over.
+func (c *Core) stopRinging(accountID, callID, state string) {
+	c.calls.mu.Lock()
+	key := ringKey(accountID, callID)
+	convID, ok := c.calls.live[key]
+	delete(c.calls.live, key)
+	c.calls.mu.Unlock()
+	if ok && callID != "" {
+		c.publish(map[string]any{"type": "call.stopped", "conversation_id": convID, "account_id": accountID, "state": state})
+	}
 }
 
 func ringKey(accountID, callID string) string { return accountID + "\x1f" + callID }
@@ -161,7 +198,11 @@ func (c *Core) callDetails(ctx context.Context, it *store.Item, conv *store.Conv
 // ring matched to its CallOffer takes the offer's call ID and, when the offer says so, video: the
 // connector writes every 1:1 offer as a voice call.
 func (c *Core) noteCall(ctx context.Context, it *store.Item, conv *store.Conversation, d *CallDetails) {
-	if conv == nil || conv.Network != "whatsapp" || it.FromMe || d.State != "ringing" {
+	if conv == nil || it.FromMe || d.State != "ringing" {
+		return
+	}
+	if conv.Network != "whatsapp" {
+		c.noteRinging(conv.AccountID, callIDOf(it.Payload), conv.ID)
 		return
 	}
 	c.calls.mu.Lock()
@@ -190,6 +231,7 @@ func (c *Core) noteCall(ctx context.Context, it *store.Item, conv *store.Convers
 		convID: conv.ID, itemID: it.ID, sender: it.SenderIdentityID, callType: d.Type, ts: ts,
 	}
 	c.calls.mu.Unlock()
+	c.noteRinging(conv.AccountID, callID, conv.ID)
 	if offer != nil && offer.video {
 		// The timeline's ringing row says video too (views.md "Bubbles").
 		var m map[string]any
@@ -213,6 +255,14 @@ func (c *Core) onCallEvent(e networks.CallEvent) {
 		return
 	}
 	accountID := localmx.AccountID(e.Network, e.Login.ID)
+	if e.Network != "whatsapp" {
+		// Another network's call answered in another session or ended: stop ringing. Its record
+		// comes from the network's own call message.
+		if e.Kind == "answered" || e.Kind == "ended" {
+			c.stopRinging(accountID, e.CallID, e.Kind)
+		}
+		return
+	}
 	c.calls.mu.Lock()
 	if e.Kind == "offer" {
 		if c.calls.offers == nil {
@@ -243,8 +293,10 @@ func (c *Core) onCallEvent(e networks.CallEvent) {
 	state := ""
 	switch e.Kind {
 	case "accept":
+		// Answered, on the phone or another device: the call goes on there, so stop ringing.
 		ring.accepted = true
 		c.calls.mu.Unlock()
+		c.stopRinging(accountID, e.CallID, "answered")
 		return
 	case "reject":
 		state = "rejected"
@@ -259,6 +311,7 @@ func (c *Core) onCallEvent(e networks.CallEvent) {
 	}
 	delete(c.calls.rings, key)
 	c.calls.mu.Unlock()
+	c.stopRinging(accountID, e.CallID, "ended")
 	c.log.Info().Str("network", e.Network).Str("reason", e.Reason).Str("state", state).Msg("Call ended")
 	c.addCallItem(accountID, ring, e.CallID, state, e.TS)
 }

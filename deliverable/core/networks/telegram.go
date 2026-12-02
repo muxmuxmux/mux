@@ -81,6 +81,11 @@ func newTelegram(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = connector.ValidateConfig(); err != nil {
 		return nil, err
 	}
+	// A ringing call answered in another session or ended stops ringing (chat-networks.md
+	// "Incoming calls"); its record still comes from the service message.
+	connector.CallUpdates = func(_ context.Context, login *bridgev2.UserLogin, callID, state string) {
+		emitCall(CallEvent{Network: "telegram", Login: login, Kind: state, CallID: callID, TS: time.Now()})
+	}
 	return &tgConnector{TelegramConnector: connector, presence: s.ContactPresence}, nil
 }
 

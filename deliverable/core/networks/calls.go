@@ -12,8 +12,10 @@ import (
 type CallEvent struct {
 	Network string
 	Login   *bridgev2.UserLogin
-	Kind    string // "offer", "accept", "reject" or "terminate"
-	CallID  string
+	// Kind is WhatsApp's "offer", "accept", "reject" or "terminate", or another network's
+	// "answered" or "ended" for a call that rang.
+	Kind   string
+	CallID string
 	// Video and Group describe an offer: a video call, a group call.
 	Video  bool
 	Group  bool
