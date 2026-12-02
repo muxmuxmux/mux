@@ -537,6 +537,14 @@ fun PersonScreen(
             val emailImages = rememberRemoteImages(if (typed) "email:$typedEmail" else "person:$personId")
             val moments = if (typed) emptyList() else rememberPersonMoments(api, personId)
             EmailImagesBanner(api, emailImages)
+            // What a call row's tap and menu open (views.md "Bubbles"): the person's call options and
+            // chats' Open in app links; Message points the composer at the call's chat.
+            val rowLinks = rememberOpenInApp(api, p?.channels.orEmpty())
+            val callRowContext = remember(p?.identities, rowLinks, shownChannels) {
+                CallRowContext(callOptions(p?.identities.orEmpty(), chatLinks = rowLinks), rowLinks) { call ->
+                    shownChannels.firstOrNull { it.id == call.conversationId }?.let { pickReply(ReplyTarget.Existing(it)) }
+                }
+            }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer").
@@ -639,7 +647,7 @@ fun PersonScreen(
                         } else if (item.kind == "event") {
                             CalendarEventCard(item)
                         } else if (item.kind == "call") {
-                            CallRow(item, e.network)
+                            CompositionLocalProvider(LocalCallRowContext provides callRowContext) { CallRow(item, e.network) }
                         } else RevealRow(reveal, item.ts) {
                             PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource)
                         }
