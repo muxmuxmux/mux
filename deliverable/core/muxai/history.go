@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,9 +39,22 @@ const (
 // payload is the stored item payload: an ordinary text body for the timeline, plus the
 // provider-neutral history item.
 type payload struct {
-	MsgType string `json:"msgtype,omitempty"`
-	Body    string `json:"body,omitempty"`
-	MuxAI   Item   `json:"muxai"`
+	MsgType  string       `json:"msgtype,omitempty"`
+	Body     string       `json:"body,omitempty"`
+	FileName string       `json:"filename,omitempty"`
+	URL      string       `json:"url,omitempty"`
+	Info     *payloadInfo `json:"info,omitempty"`
+	GeoURI   string       `json:"geo_uri,omitempty"`
+	MuxAI    Item         `json:"muxai"`
+}
+
+// payloadInfo is a file message's Matrix-style info, so an attachment renders like a photo or
+// file in any other chat.
+type payloadInfo struct {
+	MimeType string `json:"mimetype,omitempty"`
+	Size     int64  `json:"size,omitempty"`
+	Width    int    `json:"w,omitempty"`
+	Height   int    `json:"h,omitempty"`
 }
 
 // History is the Store-backed Session for the mux assistant conversation.
@@ -48,8 +63,10 @@ type History struct {
 	Sink  sources.Sink
 	// ConvID is the conversation, from EnsureHost.
 	ConvID int64
-	mu     sync.Mutex
-	now    func() time.Time
+	// BlobURI returns the content URI of a stored blob, for an attachment's timeline item.
+	BlobURI func(hash string) string
+	mu      sync.Mutex
+	now     func() time.Time
 }
 
 // EnsureHost creates the mux assistant account row and its conversation when missing and returns the
@@ -141,10 +158,15 @@ func (h *History) insert(ctx context.Context, it Item, notify bool) (*store.Item
 	if it.Kind == KindUser || it.Kind == KindAssistant {
 		kind, p.MsgType, p.Body, summary = StoreKindMessage, "m.text", it.Text, it.Text
 	}
+	blobRef := ""
+	if a := it.Attachment; a != nil && it.Kind == KindUser {
+		summary = h.attachmentPayload(&p, a)
+		blobRef = a.Blob
+	}
 	raw, _ := json.Marshal(p)
 	si := &store.Item{AccountID: HostAccountID, ConversationID: h.ConvID, Kind: kind,
 		NativeID: ConversationNativeID + "/" + it.ID, EventType: "m.room.message",
-		FromMe: it.Kind == KindUser, TS: ts, Summary: summary, Payload: raw}
+		FromMe: it.Kind == KindUser, TS: ts, Summary: summary, Payload: raw, BlobRef: blobRef}
 	_, err := h.Store.InsertItem(ctx, si, notify)
 	h.mu.Unlock()
 	if err != nil {
@@ -155,6 +177,39 @@ func (h *History) insert(ctx context.Context, it Item, notify bool) (*store.Item
 		h.Sink.ConversationChanged(ctx, h.ConvID)
 	}
 	return si, nil
+}
+
+// attachmentPayload fills an attachment's timeline fields like a photo, file or location message
+// in other chats and returns its one-line summary.
+func (h *History) attachmentPayload(p *payload, a *Attachment) string {
+	switch a.Kind {
+	case AttachLocation:
+		p.MsgType, p.Body = "m.location", "Location"
+		if a.Location != nil {
+			p.GeoURI = "geo:" + strconv.FormatFloat(a.Location.Lat, 'f', 6, 64) + "," +
+				strconv.FormatFloat(a.Location.Lon, 'f', 6, 64)
+			if l := strings.TrimSpace(a.Location.Label); l != "" {
+				p.Body = l
+			}
+		}
+		if p.Body == "Location" {
+			return "Location"
+		}
+		return "Location: " + p.Body
+	case AttachImage:
+		p.MsgType = "m.image"
+	default:
+		p.MsgType = "m.file"
+	}
+	p.Body, p.FileName = a.Name, a.Name
+	p.Info = &payloadInfo{MimeType: a.Mime, Size: a.Size, Width: a.Width, Height: a.Height}
+	if h.BlobURI != nil && a.Blob != "" {
+		p.URL = h.BlobURI(a.Blob)
+	}
+	if a.Kind == AttachImage {
+		return "Photo"
+	}
+	return "File: " + a.Name
 }
 
 // AppendNotify stores an item that counts as unread and notifies (an assistant reply that

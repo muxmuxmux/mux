@@ -242,7 +242,12 @@ func (c *Core) muxAIHistory() (*muxai.History, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &muxai.History{Store: c.Store, Sink: (*sink)(c), ConvID: convID}
+	h := &muxai.History{Store: c.Store, Sink: (*sink)(c), ConvID: convID, BlobURI: func(hash string) string {
+		if c.blobs == nil {
+			return ""
+		}
+		return string(c.blobs.URI(hash))
+	}}
 	c.expireMuxAIAfterRestart(h)
 	s.history = h
 	return s.history, nil
@@ -358,21 +363,7 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	if conv.ID != h.ConvID {
 		return nil, errors.New("not the mux assistant conversation")
 	}
-	ps, sel := c.muxAIProviders()
-	var prov *muxAIProvider
-	for i := range ps {
-		if ps[i].ID == sel.ProviderID {
-			prov = &ps[i]
-		}
-	}
-	if prov == nil {
-		return nil, errors.New("add a mux assistant account first")
-	}
-	provider, err := c.muxAIEndpoint(*prov)
-	if err != nil {
-		return nil, err
-	}
-	model, err := c.muxAIModel(c.ctx, prov)
+	prov, provider, model, err := c.muxAISelected()
 	if err != nil {
 		return nil, err
 	}
@@ -418,7 +409,8 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 		Provider:  provider, Model: model, Instructions: muxAIInstructions,
 		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Intent: intentScopes, Profile: profileID}},
 		Session:    h, Estimator: &s.estimator,
-		Eligible: func(it muxai.Item) bool { return !it.Hidden },
+		Eligible:       func(it muxai.Item) bool { return !it.Hidden },
+		LoadAttachment: c.muxAILoadAttachment,
 	}
 	c.wireMuxAIHooks(turn)
 	s.mu.Lock()
@@ -436,6 +428,38 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 		return nil, err
 	}
 	return stored, nil
+}
+
+// muxAISelectedAdapter resolves the selected provider account and its adapter.
+func (c *Core) muxAISelectedAdapter() (*muxAIProvider, muxai.Provider, error) {
+	ps, sel := c.muxAIProviders()
+	var prov *muxAIProvider
+	for i := range ps {
+		if ps[i].ID == sel.ProviderID {
+			prov = &ps[i]
+		}
+	}
+	if prov == nil {
+		return nil, nil, errors.New("add a mux assistant account first")
+	}
+	provider, err := c.muxAIEndpoint(*prov)
+	if err != nil {
+		return nil, nil, err
+	}
+	return prov, provider, nil
+}
+
+// muxAISelected resolves the selected provider account, its adapter and the model a turn sends.
+func (c *Core) muxAISelected() (*muxAIProvider, muxai.Provider, string, error) {
+	prov, provider, err := c.muxAISelectedAdapter()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	model, err := c.muxAIModel(c.ctx, prov)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return prov, provider, model, nil
 }
 
 func (c *Core) muxAIStoredItem(id string) (*store.Item, error) {

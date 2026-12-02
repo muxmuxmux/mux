@@ -184,6 +184,7 @@ func (c *Core) features(convID int64) (*Features, error) {
 		if _, sel := c.muxAIProviders(); sel.ProviderID == "" {
 			f.UnavailableReason = "Add a mux assistant account to chat"
 		}
+		f.Media = muxAIMedia()
 		return f, nil
 	}
 	r, err := c.chatRoom(convID)

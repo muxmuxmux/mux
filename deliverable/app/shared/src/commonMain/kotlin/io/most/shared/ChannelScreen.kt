@@ -545,9 +545,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             run = runs[item.id] ?: MessageRunPosition.Single,
                             deliveryItem = chatDeliveryItem(deliveryTail, item, albums),
                             readers = readers[item.id].orEmpty())
-                        if (muxAI != null && !item.fromMe && item.kind == "message") {
-                            MuxAIAttribution(item, muxAI.providers?.providers.orEmpty())
-                        }
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
@@ -635,11 +632,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 },
                 leading = {
                     if (editing == null) {
+                        // The mux assistant's model picker for the selected account (mux-ai.md "Choosing a model").
+                        if (muxAI != null) MuxAIModelButton(api, muxAI)
                         val threadWithoutFiles = conv?.kind == "email_thread" || conv?.network == "github"
                         ComposerMediaButtons(api, conversationId, composerMedia(features).takeUnless { threadWithoutFiles },
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
                             onSent = { replyingTo = null; scope.launch { reloadLatest(); toNewest() } },
-                            onError = { error = it })
+                            onError = { error = it }, captionLast = muxAI != null)
                     }
                 },
                 onSend = { mentions ->

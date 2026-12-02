@@ -39,6 +39,12 @@ func chatMessages(instructions string, items []Item, omitSystem bool) []map[stri
 			msgs = append(msgs, map[string]any{"role": "assistant", "content": nil, "tool_calls": calls})
 		case "result":
 			msgs = append(msgs, map[string]any{"role": "tool", "tool_call_id": m.callID, "content": m.output})
+		case "attachment":
+			// Only images reach Chat Completions as parts (AttachmentCaps).
+			msgs = append(msgs, map[string]any{"role": "user", "content": []map[string]any{
+				{"type": "text", "text": m.text},
+				{"type": "image_url", "image_url": map[string]any{"url": m.attach.dataURL()}},
+			}})
 		}
 	}
 	return msgs
@@ -98,8 +104,15 @@ func (p *ChatCompletions) Stream(ctx context.Context, req Request, emit func(Eve
 				FinishReason *string `json:"finish_reason"`
 			} `json:"choices"`
 			Usage *struct {
-				PromptTokens     int `json:"prompt_tokens"`
-				CompletionTokens int `json:"completion_tokens"`
+				PromptTokens        int `json:"prompt_tokens"`
+				CompletionTokens    int `json:"completion_tokens"`
+				TotalTokens         int `json:"total_tokens"`
+				PromptTokensDetails struct {
+					CachedTokens int `json:"cached_tokens"`
+				} `json:"prompt_tokens_details"`
+				CompletionTokensDetails struct {
+					ReasoningTokens int `json:"reasoning_tokens"`
+				} `json:"completion_tokens_details"`
 			} `json:"usage"`
 			Error *struct {
 				Code    any    `json:"code"`
@@ -118,7 +131,14 @@ func (p *ChatCompletions) Stream(ctx context.Context, req Request, emit func(Eve
 			model = chunk.Model
 		}
 		if chunk.Usage != nil {
-			usage = Usage{InputTokens: chunk.Usage.PromptTokens, OutputTokens: chunk.Usage.CompletionTokens}
+			u := chunk.Usage
+			usage = Usage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens, TotalTokens: u.TotalTokens,
+				CachedTokens: u.PromptTokensDetails.CachedTokens, ReasoningTokens: u.CompletionTokensDetails.ReasoningTokens}
+			if usage.reported() {
+				usage = usage.withTotal()
+			} else {
+				usage = Usage{}
+			}
 		}
 		for _, c := range chunk.Choices {
 			if c.Delta.Content != "" {
