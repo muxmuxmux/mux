@@ -287,12 +287,15 @@ private fun EmailReader(
                         onClose()
                         AppNavigation.request(NavRequest.Profile(personId))
                     }
-                    EmailSenderRow(api, item, email, display, openContact) {
-                        EmailMetadataHeader(api, item, email, display, subject, onReport, openContact,
-                            onOpenExportImport = { id ->
-                                onClose()
-                                AppNavigation.request(NavRequest.EmailExportImport(id))
-                            })
+                    // The reader shows the message's full participant list, not the thread's changes.
+                    CompositionLocalProvider(LocalEmailThreadParticipants provides null) {
+                        EmailSenderRow(api, item, email, display, openContact) {
+                            EmailMetadataHeader(api, item, email, display, subject, onReport, openContact,
+                                onOpenExportImport = { id ->
+                                    onClose()
+                                    AppNavigation.request(NavRequest.EmailExportImport(id))
+                                })
+                        }
                     }
                 }
                 val rendered = prepared?.response?.rendered
