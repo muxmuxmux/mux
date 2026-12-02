@@ -459,11 +459,18 @@ suspend fun Api.timeline(personId: Long, beforeTs: Long = 0, limit: Int = 50): L
     timeline(personId, TimelineQuery(beforeTs = beforeTs, limit = limit))
 
 /** All activity (views.md): 1:1 items, the person's own group messages, and group emails and events. */
-suspend fun Api.activity(personId: Long, q: TimelineQuery = TimelineQuery()): List<TimelineEntry> =
-    client.request("person.activity", buildJsonObject { put("person_id", personId); putQuery(q) })
+suspend fun Api.activity(personId: Long, q: TimelineQuery = TimelineQuery(), profileId: String? = null): List<TimelineEntry> =
+    client.request("person.activity", buildJsonObject {
+        put("person_id", personId)
+        profileId?.let { put("profile_id", it) }
+        putQuery(q)
+    })
 
-suspend fun Api.personGroups(personId: Long): List<Conversation> =
-    client.request("person.groups", buildJsonObject { put("person_id", personId) })
+suspend fun Api.personGroups(personId: Long, profileId: String? = null): List<Conversation> =
+    client.request("person.groups", buildJsonObject {
+        put("person_id", personId)
+        profileId?.let { put("profile_id", it) }
+    })
 
 suspend fun Api.personOfIdentity(identityId: Long): Long =
     client.request<MergeResult>("person.of_identity", buildJsonObject { put("identity_id", identityId) }).personId
@@ -727,5 +734,8 @@ fun JsonObject.isPeopleEvent(): Boolean = type() == "hub.changed" || type() == "
 internal suspend fun Api.channelTimeline(conversationId: Long, q: TimelineQuery): List<Item> =
     client.request("channel.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })
 
-internal suspend fun Api.activityNetworks(personId: Long): List<String> =
-    client.request("person.activity_networks", buildJsonObject { put("person_id", personId) })
+internal suspend fun Api.activityNetworks(personId: Long, profileId: String? = null): List<String> =
+    client.request("person.activity_networks", buildJsonObject {
+        put("person_id", personId)
+        profileId?.let { put("profile_id", it) }
+    })

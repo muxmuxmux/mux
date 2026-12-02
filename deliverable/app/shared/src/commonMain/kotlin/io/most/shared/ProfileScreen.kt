@@ -202,10 +202,10 @@ internal fun ProfileScreen(
     val directChats = contactChannels.filter { it.network !in EmailNetworks }.map { it.id }.toSet()
     val contactIdentities = person?.identities.orEmpty().map { it.id }.toSet()
     val translation = LanguageTools.translation
-    var inferredLanguage by remember(api, personId, directChats, contactIdentities) {
+    var inferredLanguage by remember(api, personId, profileId, directChats, contactIdentities) {
         mutableStateOf<ContactLanguage?>(null)
     }
-    var identifyingLanguage by remember(api, personId, directChats, contactIdentities) {
+    var identifyingLanguage by remember(api, personId, profileId, directChats, contactIdentities) {
         mutableStateOf(directChats.isNotEmpty() && translation.available)
     }
     val contactConversationIds = contactChannels.map { it.id }
@@ -215,10 +215,10 @@ internal fun ProfileScreen(
     val chosenLanguage = contactConversationIds.firstNotNullOfOrNull {
         api.itemTextState.conversationPrefs[it]?.let(ContactTranslationSettings::from)?.theirLanguage
     }
-    LaunchedEffect(api, personId, directChats, contactIdentities, translation) {
+    LaunchedEffect(api, personId, profileId, directChats, contactIdentities, translation) {
         if (!identifyingLanguage) return@LaunchedEffect
         try {
-            val entries = api.timeline(personId, TimelineQuery(limit = 60))
+            val entries = api.timeline(personId, TimelineQuery(limit = 60), profileId)
             inferredLanguage = inferContactLanguage(entries, directChats, contactIdentities, nowMillis(), translation::identify)
         } catch (e: Exception) {
             e.rethrowCancellation()
