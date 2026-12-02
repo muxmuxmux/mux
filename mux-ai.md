@@ -603,10 +603,12 @@ not apply to it; these rules do:
 - **Deletes.** A background turn never deletes. Delete tools are not offered to it, whatever the
   Delete setting.
 - **Rate limits.** At most one send to a chat in 10 minutes and 20 across all chats in a rolling
-  day. Sends on WhatsApp and Messenger are also spaced at least a minute apart, the widest
-  broadcast throttle (see [outbound.md](outbound.md#ban-safety)). A send over a limit is refused as
-  rate-limited, with the time the next one may run, and is never retried. Interactive turns and
-  MCP clients never get these sends.
+  day. WhatsApp and Messenger keep human-like use ([safety.md](safety.md#rules),
+  [outbound.md](outbound.md#ban-safety)): background sends on each are at least 2 minutes apart and
+  at most 10 a day. A send over a limit is refused as rate-limited, with the time the next one may
+  run, and is never retried. The send times are kept on the device, so restarting mux or updating
+  the app does not reset the limits; if they cannot be read or saved, the send does not run.
+  Interactive turns and MCP clients never get these sends.
 - **Audit.** Every background send keeps its provenance and its audit entry, marked as sent without
   a tap. Its result names the network, chat and message, and whether the message can still be
   deleted for everyone, so the run's report can offer Undo.
