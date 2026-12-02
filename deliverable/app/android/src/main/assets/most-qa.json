@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-person-actions-followups-v57",
+  "buildId": "android-20261202-mux-rule-auto-send",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1675,6 +1675,11 @@
     {
       "id": "background-send-followups",
       "description": "Scheduled follow-ups can send on SMS, Signal, Telegram, WhatsApp, Messenger and email without a tap",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-rule-auto-send",
+      "description": "mux can send replies on its own from your rules and scheduled follow-ups",
       "destination": "inbox"
     }
   ]
