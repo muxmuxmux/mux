@@ -543,3 +543,52 @@ func TestDiscordStatusPreviewFollowsAccountExpiryAndClear(t *testing.T) {
 		t.Fatalf("cleared status remained visible: %+v, %v", rows, err)
 	}
 }
+
+func TestGitHubStatusStripFollowsAccountSourceAndExpiry(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	const account = "github:alice"
+	person := f.person("Bob", "engaged", "github/bob")
+	if err := f.st.UpsertAccount(f.ctx, &store.Account{ID: account, Network: "github", Kind: "code", LoginID: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.st.EnsureIdentity(f.ctx, "github", "bob", ""); err != nil {
+		t.Fatal(err)
+	}
+	ts := f.now.Add(-time.Hour).UnixMilli()
+	expire := f.now.Add(time.Hour).UnixMilli()
+	// An empty status with nothing stored writes nothing.
+	if changed, err := f.st.RecordProfileAbout(f.ctx, account, "github", []string{"bob"}, "", ts, 0); err != nil || changed {
+		t.Fatalf("empty status changed=%v: %v", changed, err)
+	}
+	if changed, err := f.st.RecordProfileAbout(f.ctx, account, "github", []string{"bob"}, "🌴 On vacation", ts, expire); err != nil || !changed {
+		t.Fatalf("status changed=%v: %v", changed, err)
+	}
+	rings, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{account: true})
+	if err != nil || len(rings) != 1 || rings[0].Person.ID != person || rings[0].Preview.Expires != expire || rings[0].Networks[0] != "github" {
+		t.Fatalf("rings %+v: %v", rings, err)
+	}
+	stories, err := f.g.PersonStoriesInAccounts(f.ctx, person, map[string]bool{account: true})
+	if err != nil || len(stories) != 1 || stories[0].Text != "🌴 On vacation" || stories[0].CanMarkSeen {
+		t.Fatalf("stories %+v: %v", stories, err)
+	}
+	if _, err := f.g.SeenTargetOf(f.ctx, stories[0].Key); err == nil {
+		t.Fatal("a GitHub status has a seen receipt target")
+	}
+	if scoped, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{"github:other": true}); err != nil || len(scoped) != 0 {
+		t.Fatalf("status leaked across accounts: %+v, %v", scoped, err)
+	}
+	if err := f.g.SetSourceOn(f.ctx, SourceGitHub, false); err != nil {
+		t.Fatal(err)
+	}
+	if rings, err := f.g.StoryPeople(f.ctx); err != nil || len(rings) != 0 {
+		t.Fatalf("status shown with the GitHub source off: %+v, %v", rings, err)
+	}
+	if err := f.g.SetSourceOn(f.ctx, SourceGitHub, true); err != nil {
+		t.Fatal(err)
+	}
+	f.now = time.UnixMilli(expire)
+	if rings, err := f.g.StoryPeople(f.ctx); err != nil || len(rings) != 0 {
+		t.Fatalf("expired status shown: %+v, %v", rings, err)
+	}
+}

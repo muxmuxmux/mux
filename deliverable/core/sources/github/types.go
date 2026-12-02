@@ -201,6 +201,9 @@ type ThreadState struct {
 	MentionedTeams    []string          `json:"mentioned_teams,omitempty"`
 	ReviewUsersKnown  bool              `json:"review_users_known,omitempty"`
 	RequestedTeams    []string          `json:"requested_teams,omitempty"`
+	// Notifications are a repository events conversation's notifications by ID (github.md
+	// "Repository events").
+	Notifications map[string]*RepoNotification `json:"notifications,omitempty"`
 }
 
 // ReasonLabel is GitHub's notification reason as a small label (github.md "Sync").

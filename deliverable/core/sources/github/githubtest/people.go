@@ -74,8 +74,18 @@ type Org struct {
 type Person struct {
 	Name, Email, Company, Location, Bio, Twitter, Website string
 	Social                                                []map[string]string
+	Pronouns                                              string
+	// Status is the user's status; nil answers null, as GitHub does without one.
+	Status *Status
 	// Avatar is the PNG served at the avatar URL; nil serves none.
 	Avatar []byte
+}
+
+// Status is a GitHub user status. ExpiresAt zero means none.
+type Status struct {
+	Emoji, EmojiHTML, Message string
+	Busy                      bool
+	ExpiresAt, UpdatedAt      time.Time
 }
 
 // PeopleData is the fake's people pass data; set it before the pass runs.
@@ -365,7 +375,15 @@ func (s *Server) servePeopleGraphQL(w http.ResponseWriter, body []byte) {
 			}
 			out["u"+m[1]] = map[string]any{"login": m[2], "name": p.Name, "email": p.Email, "avatarUrl": avatar, "company": p.Company,
 				"location": p.Location, "websiteUrl": p.Website, "bio": p.Bio, "twitterUsername": p.Twitter, "createdAt": "2015-03-01T00:00:00Z",
-				"socialAccounts": map[string]any{"nodes": social}}
+				"socialAccounts": map[string]any{"nodes": social}, "pronouns": p.Pronouns, "status": nil}
+			if st := p.Status; st != nil {
+				status := map[string]any{"emoji": st.Emoji, "emojiHTML": st.EmojiHTML, "message": st.Message,
+					"indicatesLimitedAvailability": st.Busy, "expiresAt": nil, "updatedAt": ts(st.UpdatedAt)}
+				if !st.ExpiresAt.IsZero() {
+					status["expiresAt"] = ts(st.ExpiresAt)
+				}
+				out["u"+m[1]].(map[string]any)["status"] = status
+			}
 		}
 		writeJSON(w, 200, map[string]any{"data": out})
 	default:
