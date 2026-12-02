@@ -114,6 +114,8 @@ object Notifications {
         /** An email's sender, subject and body, for the email layout (email.md "Notifications"). */
         val email: io.most.shared.EmailNotificationLine? = null,
         val blast: BlastNotice? = null,
+        /** The item, so a Mux AI rule can fold its notification into a group (mux-ai.md "Rules"). */
+        val itemId: Long = 0,
     )
     private val history = HashMap<Long, ArrayDeque<Line>>()
     private val conversations = HashMap<Long, Conversation>()
@@ -319,7 +321,13 @@ object Notifications {
         // Photos, stickers, GIFs and video frames show inline; voice notes and files keep their label.
         val picture = NotificationMedia.pictureFor(context, item)
         val line = Line(item.summary.ifBlank { "New message" }, item.ts, item.senderName.ifBlank { conv.title }, senderKey, senderAvatar, picture,
-            email = io.most.shared.emailNotificationLine(item, conv.title), blast = blast)
+            email = io.most.shared.emailNotificationLine(item, conv.title), blast = blast, itemId = item.id)
+        // A Mux AI rule already claimed this item: it goes to the rule's group, never its own notification.
+        val ruleGroup = if (held) null else synchronized(this) { pendingRuleGroups.remove(item.id) }
+        if (ruleGroup != null) {
+            addToRuleGroup(context, ruleGroup, conv, line, category, ownerOf(evt))
+            return
+        }
         synchronized(this) {
             categoriesByConversation[conv.id] = category
             if (held) {
@@ -511,6 +519,138 @@ object Notifications {
             history.remove(conversationId)
         }
         cancelChild(context, conversationId)
+        forgetInRuleGroups(context, conversationId)
+    }
+
+    // Mux AI rule groups (mux-ai.md "Rules"): a Group notifications rule folds each matched item's
+    // notification into one notification per account or conversation, keyed by the event's key, with
+    // its unread count. Only an item that notified on its own is folded, so mute, quiet hours and
+    // categories apply as usual, and the item is never shown twice.
+
+    private data class RuleGroupRef(val key: String, val windowMs: Long, val at: Long)
+    private data class RuleGroup(
+        val key: String, val windowMs: Long, var started: Long, val lines: ArrayDeque<Pair<Long, Line>>,
+        var conv: Conversation, var category: NoticeCategory?, var owner: NotificationProfile, var count: Int = 0,
+    )
+    private const val RULE_GROUP_KEY = "io.most.app.MUXAI_RULE."
+    private val ruleGroups = HashMap<String, RuleGroup>()
+    /** Rule groups for items whose item.added has not arrived yet. */
+    private val pendingRuleGroups = object : LinkedHashMap<Long, RuleGroupRef>(16, 0.75f) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, RuleGroupRef>?) = size > 64
+    }
+
+    private fun ruleGroupId(key: String) = 600_000 + (key.hashCode() and 0xffff)
+
+    fun onRuleGroup(context: Context, evt: JsonObject) {
+        fun str(k: String) = (evt[k] as? JsonPrimitive)?.content.orEmpty()
+        val key = str("key").ifBlank { return }
+        val itemId = str("item_id").toLongOrNull() ?: return
+        val conversationId = str("conversation_id").toLongOrNull() ?: return
+        val ref = RuleGroupRef(key, evt.long("window_ms") ?: 0L, System.currentTimeMillis())
+        val taken = synchronized(this) {
+            val lines = history[conversationId]
+            val line = lines?.firstOrNull { it.itemId == itemId }
+            if (lines == null || line == null) {
+                pendingRuleGroups[itemId] = ref
+                return
+            }
+            lines.remove(line)
+            Triple(line, conversations[conversationId], lines.none { it.sender != null })
+        }
+        val (line, conv, empty) = taken
+        if (empty) {
+            synchronized(this) { history.remove(conversationId) }
+            cancelChild(context, conversationId)
+        } else post(context, conversationId, alert = false, silent = true)
+        if (conv == null) return
+        val category = synchronized(this) { categoriesByConversation[conversationId] }
+        val owner = synchronized(this) { owners[conversationId] } ?: NotificationProfile.Default
+        addToRuleGroup(context, ref, conv, line, category, owner)
+    }
+
+    private fun addToRuleGroup(context: Context, ref: RuleGroupRef, conv: Conversation, line: Line, category: NoticeCategory?, owner: NotificationProfile) {
+        val now = System.currentTimeMillis()
+        val alert = synchronized(this) {
+            val g = ruleGroups.getOrPut(ref.key) { RuleGroup(ref.key, ref.windowMs, now, ArrayDeque(), conv, category, owner) }
+            // A new coalescing window alerts once; the rest of the window updates quietly.
+            val fresh = g.count == 0 || now - g.started > g.windowMs
+            if (fresh) g.started = now
+            g.lines.addLast(conv.id to line)
+            while (g.lines.size > MAX_LINES) g.lines.removeFirst()
+            g.count++
+            g.conv = conv; g.category = category; g.owner = owner
+            fresh
+        }
+        postRuleGroup(context, ref.key, alert)
+    }
+
+    private fun forgetInRuleGroups(context: Context, conversationId: Long) {
+        val changed = synchronized(this) {
+            ruleGroups.values.filter { g -> g.lines.any { it.first == conversationId } }.onEach { g ->
+                val before = g.lines.size
+                g.lines.removeAll { it.first == conversationId }
+                g.count = (g.count - (before - g.lines.size)).coerceAtLeast(g.lines.size)
+                if (g.lines.isEmpty()) g.count = 0
+            }.map { it.key }
+        }
+        for (key in changed) postRuleGroup(context, key, alert = false)
+    }
+
+    private fun postRuleGroup(context: Context, key: String, alert: Boolean) {
+        val nmc = NotificationManagerCompat.from(context)
+        val g = synchronized(this) { ruleGroups[key]?.let { it.copy(lines = ArrayDeque(it.lines)) } } ?: return
+        if (g.lines.isEmpty()) {
+            synchronized(this) { ruleGroups.remove(key) }
+            nmc.cancel(ruleGroupId(key))
+            return
+        }
+        if (!canPost(context) || !NotificationCategoryPolicy.allows(g.category)) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val conv = g.conv
+        val account = accountOf(conv)
+        val channel = if (account != null) ensureAccountChannel(nm, conv.network, account, g.owner) else ensureChannel(nm, conv.network, g.owner)
+        val conversationsIn = g.lines.map { it.first }.distinct()
+        val title = if (conversationsIn.size == 1) conv.title.ifBlank { networkLabel(conv.network) }
+            else networkLabel(conv.network) + (account?.let { " · " + accountName(it) } ?: "")
+        val countText = if (g.count == 1) "1 new message" else "${g.count} new messages"
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(title).setSummaryText(countText)
+        for ((_, l) in g.lines) style.addLine(listOfNotNull(l.sender, l.email?.subject ?: l.text).joinToString(": "))
+        val group = RULE_GROUP_KEY + key
+        // A secure lock screen that hides sensitive content shows only the count.
+        val public = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(NotificationIcons.smallIcon(conv.network))
+            .setContentTitle(networkLabel(conv.network))
+            .setContentText(countText)
+            .setGroup(group)
+            .build()
+        val target = g.lines.last().first
+        val open = PendingIntent.getActivity(context, ruleGroupId(key),
+            conversationIntent(context, target, if (conversationsIn.size == 1) conv.title else ""),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(context, channel)
+            .noticeCategory(g.category)
+            .setSmallIcon(NotificationIcons.smallIcon(conv.network))
+            .setContentTitle(title)
+            .setContentText(countText)
+            .setStyle(style)
+            .setNumber(g.count)
+            .setGroup(group)
+            .setGroupSummary(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(!alert)
+            .setSilent(!alert)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setSubText(listOf(g.owner.headerBadge, "Grouped by a Mux AI rule").filter { it.isNotBlank() }.joinToString(" · "))
+            .setWhen(g.lines.last().second.ts)
+            .build()
+        try {
+            nmc.notify(ruleGroupId(key), n)
+        } catch (e: SecurityException) {
+            // Permission revoked between the check and the post.
+        }
     }
 
     fun addOwnReply(context: Context, conversationId: Long, text: String) {

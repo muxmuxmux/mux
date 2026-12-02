@@ -111,6 +111,8 @@ fun HubScreen(
     onEditGroup: (Long) -> Unit,
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
+    /** The MCP server panel (mcp-server.md "Clients and grants"). */
+    onMcpServer: () -> Unit = {},
     /** Opens the merge suggestion cards (views.md "Top bar"). */
     onSuggestions: () -> Unit = {},
     /** Opens Connect (views.md "Connect"): the top bar's Connect button. */
@@ -614,6 +616,7 @@ fun HubScreen(
                         HubMenuItem.Accounts -> DropdownMenuItem(leadingIcon = menuIcon(SettingsGlyphs.Accounts),
                             text = { Text("Accounts") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
                             onClick = { overflow = false; leaveSearchFor(onAccounts) })
+                        HubMenuItem.McpServer -> McpServerMenuItem(api, scope, onOpen = { leaveSearchFor(onMcpServer) }, onDone = { overflow = false })
                         HubMenuItem.Settings -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), text = { Text("Settings") },
                             onClick = { overflow = false; leaveSearchFor(onSettings) })
                     }
@@ -1204,11 +1207,12 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
 }
 
 /** One item of the hub's top-bar "…" menu (views.md "Top bar"). */
-enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Accounts, Settings }
+enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Accounts, McpServer, Settings }
 
 /**
  * The hub's "…" menu, in order (views.md "Top bar"): Scheduled only while messages are scheduled,
- * Merge suggestions only while suggestion cards are open, Accounts always.
+ * Merge suggestions only while suggestion cards are open, Accounts always, then MCP server directly
+ * above Settings (mcp-server.md).
  */
 fun hubMenuItems(scheduledCount: Int, suggestionCount: Int): List<HubMenuItem> = buildList {
     add(HubMenuItem.Search)
@@ -1216,6 +1220,7 @@ fun hubMenuItems(scheduledCount: Int, suggestionCount: Int): List<HubMenuItem> =
     if (scheduledCount > 0) add(HubMenuItem.Scheduled)
     if (suggestionCount > 0) add(HubMenuItem.MergeSuggestions)
     add(HubMenuItem.Accounts)
+    add(HubMenuItem.McpServer)
     add(HubMenuItem.Settings)
 }
 

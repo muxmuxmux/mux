@@ -1,0 +1,366 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"most/core/muxai"
+	"most/core/store"
+	"most/core/toolbroker"
+	tb "most/core/toolbroker"
+)
+
+// muxAIScript serves an OpenAI-compatible Chat Completions stream from scripted replies. All
+// data is synthetic.
+type muxAIScript struct {
+	mu      sync.Mutex
+	replies []func(w http.ResponseWriter)
+	bodies  []string
+}
+
+func (s *muxAIScript) serve(w http.ResponseWriter, r *http.Request) {
+	buf := new(strings.Builder)
+	_, _ = fmt.Fprint(buf, r.Header.Get("Authorization"))
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	raw, _ := json.Marshal(body)
+	s.mu.Lock()
+	s.bodies = append(s.bodies, string(raw))
+	if len(s.replies) == 0 || buf.String() != "Bearer sk-test" {
+		s.mu.Unlock()
+		http.Error(w, `{"error":{"message":"no"}}`, 500)
+		return
+	}
+	f := s.replies[0]
+	s.replies = s.replies[1:]
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "text/event-stream")
+	f(w)
+}
+
+func sseText(model, text string) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		fmt.Fprintf(w, "data: {\"model\":%q,\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", model, text)
+		fmt.Fprintf(w, "data: {\"model\":%q,\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n", model)
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}
+}
+
+func sseCall(model, id, name, args string) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		fmt.Fprintf(w, "data: {\"model\":%q,\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":%q,\"function\":{\"name\":%q,\"arguments\":%q}}]}}]}\n\n", model, id, name, args)
+		fmt.Fprintf(w, "data: {\"model\":%q,\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n", model)
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}
+}
+
+func muxAIItems(t *testing.T, c *Core) []muxai.Item {
+	t.Helper()
+	items, err := c.muxai.history.Items(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return items
+}
+
+func TestMuxAIChatThroughTheCore(t *testing.T) {
+	c, events := newBareCore(t)
+	script := &muxAIScript{}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+
+	// Before an account exists the composer says so.
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	feats, _ := c.features(opened.ConversationID)
+	if feats.UnavailableReason == "" {
+		t.Fatal("composer available without an account")
+	}
+
+	// Plain HTTP is refused except on loopback; the test server is loopback.
+	raw, _ := json.Marshal(map[string]any{"method": "muxai.add_endpoint", "params": map[string]string{
+		"base_url": "http://example.com/v1", "model": "m", "key": "sk-test"}})
+	if !strings.Contains(string(c.Call(raw)), "HTTPS") {
+		t.Fatal("plain HTTP endpoint accepted")
+	}
+	call(t, c, "muxai.add_endpoint", map[string]string{"label": "Test", "base_url": srv.URL + "/v1", "model": "test-model", "key": "sk-test"})
+
+	script.replies = append(script.replies, sseText("test-model-2026", "Hello from the test model."))
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Hi", "profile_id": "everything"})
+	until(t, "the reply", func() bool {
+		items := muxAIItems(t, c)
+		return len(items) == 2 && items[1].Kind == muxai.KindAssistant
+	})
+	a := muxAIItems(t, c)[1]
+	if a.Text != "Hello from the test model." || a.Model != "test-model-2026" || a.Provider != "Test" {
+		t.Fatalf("reply %+v", a)
+	}
+	var sawDelta bool
+	for _, e := range events() {
+		if e["type"] == "muxai.delta" {
+			sawDelta = true
+		}
+	}
+	if !sawDelta {
+		t.Fatal("no streamed delta event")
+	}
+	if strings.Contains(strings.Join(script.bodies, ""), "sk-test") {
+		t.Fatal("API key in a request body")
+	}
+}
+
+func TestMuxAIApprovalCardThroughTheCore(t *testing.T) {
+	c, _ := newBareCore(t)
+	script := &muxAIScript{}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+	var sent []string
+	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.test_save_note", Description: "Save a local note (test).",
+		Scopes: []toolbroker.Scope{toolbroker.ScopeDraftsWrite}, Approval: toolbroker.ApprovalAgent,
+		Input: json.RawMessage(`{"type":"object"}`),
+		Run: func(ctx context.Context, cl *toolbroker.Call) (*toolbroker.Result, error) {
+			return nil, toolbroker.Errorf(toolbroker.ErrUnsupported, "mcp only")
+		},
+		Prepare: func(ctx context.Context, cl *toolbroker.Call) (*toolbroker.Review, error) {
+			return &toolbroker.Review{Summary: "Save a draft for Alice", Detail: cl.Args}, nil
+		},
+		Execute: func(ctx context.Context, cl *toolbroker.Call, r *toolbroker.Review) (*toolbroker.Result, error) {
+			sent = append(sent, string(r.Detail))
+			return &toolbroker.Result{}, nil
+		}})
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	call(t, c, "muxai.add_endpoint", map[string]string{"base_url": srv.URL + "/v1", "model": "m", "key": "sk-test"})
+	script.replies = append(script.replies,
+		sseCall("m", "c1", "mux__test_save_note", `{"profile_id":"everything","text":"See you at noon."}`),
+		sseText("m", "Draft saved."))
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID,
+		"text": "Draft a reply to Alice saying see you at noon", "profile_id": "everything"})
+
+	var approvalID string
+	until(t, "the approval card", func() bool {
+		c.muxai.mu.Lock()
+		defer c.muxai.mu.Unlock()
+		for id := range c.muxai.pending {
+			approvalID = id
+		}
+		return approvalID != "" && c.muxai.running == nil
+	})
+	if len(sent) != 0 {
+		t.Fatal("ran before approval")
+	}
+	call(t, c, "muxai.decide", map[string]string{"approval_id": approvalID, "decision": "approve"})
+	until(t, "the final reply", func() bool {
+		items := muxAIItems(t, c)
+		return items[len(items)-1].Kind == muxai.KindAssistant
+	})
+	if len(sent) != 1 || !strings.Contains(sent[0], "noon") {
+		t.Fatalf("executed %v", sent)
+	}
+	// The card shows the decision.
+	var card *muxai.Item
+	for _, it := range muxAIItems(t, c) {
+		if it.Kind == muxai.KindCard && strings.HasPrefix(it.Text, "Approval approved") {
+			it := it
+			card = &it
+		}
+	}
+	if card == nil {
+		t.Fatal("approval card not updated")
+	}
+	raw, _ := json.Marshal(map[string]any{"method": "muxai.decide", "params": map[string]string{"approval_id": approvalID, "decision": "approve"}})
+	if !strings.Contains(string(c.Call(raw)), "no longer open") {
+		t.Fatal("approval reused")
+	}
+}
+
+func TestMuxAIRuleFromChatDraftsOnMatch(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	script := &muxAIScript{}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+	// A synthetic mail account and thread with Alice.
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "gmail:test", Kind: "email", Network: "gmail", RemoteName: "me@example.com", State: "CONNECTED"}); err != nil {
+		t.Fatal(err)
+	}
+	convID, _, err := c.Store.EnsureConversation(ctx, "gmail:test/thread-1", "gmail:test", "email_thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, _, err := c.Store.EnsureIdentity(ctx, "email", "alice@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	call(t, c, "muxai.add_endpoint", map[string]string{"base_url": srv.URL + "/v1", "model": "m", "key": "sk-test"})
+	args := `{"profile_id":"everything","events":["incoming_mail"],"accounts":["gmail:test"],"when":{"field":"sender_address","value":"alice@example.com"},"actions":[{"draft_on_match":{"body":"Thanks, I will get back to you soon."}}]}`
+	script.replies = append(script.replies, sseCall("m", "c1", "mux__propose_rule", args), sseText("m", "Rule ready for your approval."))
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID,
+		"text": "When mail from Alice arrives, draft a reply saying I'll get back to her", "profile_id": "everything"})
+	var approvalID string
+	until(t, "the rule proposal card", func() bool {
+		c.muxai.mu.Lock()
+		defer c.muxai.mu.Unlock()
+		for id := range c.muxai.pending {
+			approvalID = id
+		}
+		return approvalID != "" && c.muxai.running == nil
+	})
+	call(t, c, "muxai.decide", map[string]string{"approval_id": approvalID, "decision": "approve"})
+	var rules []map[string]any
+	until(t, "the rule", func() bool {
+		_ = json.Unmarshal(call(t, c, "muxai.rules.list", map[string]string{"profile_id": "everything"}), &rules)
+		return len(rules) == 1
+	})
+
+	// A live mail from Alice: the rule drafts in that thread and logs a reference, never the text.
+	it := &store.Item{AccountID: "gmail:test", ConversationID: convID, Kind: "email", NativeID: "gmail:test/msg-1",
+		SenderIdentityID: &alice, TS: time.Now().UnixMilli(), Summary: "SYNTHETIC-BODY-91 lunch?", Payload: json.RawMessage(`{}`)}
+	if _, err := c.Store.InsertItem(ctx, it, true); err != nil {
+		t.Fatal(err)
+	}
+	(*sink)(c).ItemAdded(ctx, it, true)
+	key, _ := c.Store.ConversationKey(ctx, convID)
+	until(t, "the draft", func() bool {
+		d, err := c.Store.ComposerDraft(ctx, key)
+		return err == nil && strings.Contains(d.Text, "get back to you")
+	})
+	// The Rules list can test the rule against synthetic events without acting.
+	ruleID, _ := rules[0]["ID"].(string)
+	if ruleID == "" {
+		ruleID, _ = rules[0]["id"].(string)
+	}
+	var pv struct {
+		Matches bool `json:"matches"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.rules.preview", map[string]any{"id": ruleID, "event": map[string]any{
+		"type": "incoming_mail", "account_id": "gmail:test", "network": "gmail", "sender_address": "Alice@Example.com"}}), &pv)
+	if !pv.Matches {
+		t.Fatal("preview did not match Alice")
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.rules.preview", map[string]any{"id": ruleID, "event": map[string]any{
+		"type": "incoming_mail", "account_id": "gmail:test", "network": "gmail", "sender_address": "bob@example.com"}}), &pv)
+	if pv.Matches {
+		t.Fatal("preview matched Bob")
+	}
+	var dump string
+	_ = c.Store.DB.QueryRow(`SELECT COALESCE(group_concat(decision || action_status || event_ref), '') FROM most_muxai_run_log`).Scan(&dump)
+	if dump == "" || strings.Contains(dump, "SYNTHETIC-BODY-91") {
+		t.Fatalf("run log %q", dump)
+	}
+}
+
+// The Mux AI chat never reaches a mux.* tool, for MCP clients or Mux AI itself (mux-ai.md "The
+// conversation").
+func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	conv, err := muxai.EnsureHost(ctx, f.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &muxai.History{Store: f.s, ConvID: conv}
+	_ = h.Append(ctx, muxai.Item{ID: "u1", Kind: muxai.KindUser, Trust: muxai.TrustUserInstruction, Text: "lunch SELF-INGEST-77"})
+	_ = h.Append(ctx, muxai.Item{ID: "a1", Kind: muxai.KindAssistant, Trust: muxai.TrustModelOutput, Text: "lunch reply SELF-INGEST-77"})
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: allRead}
+	mcp := f.open(t, g)
+	ai, err := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-x", Grant: g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []tb.Principal{mcp, ai} {
+		for _, c := range []struct {
+			tool string
+			args map[string]any
+		}{
+			{"mux.search", map[string]any{"query": "lunch"}},
+			{"mux.search_chats", map[string]any{}},
+			{"mux.search_messages", map[string]any{"query": "lunch"}},
+			{"mux.list_messages", map[string]any{"chat_id": strconv.FormatInt(conv, 10)}},
+			{"mux.get_chat", map[string]any{"chat_id": strconv.FormatInt(conv, 10)}},
+		} {
+			c.args["profile_id"] = store.GlobalProfile
+			r := f.call(t, p, c.tool, c.args)
+			raw, _ := json.Marshal(r)
+			if strings.Contains(string(raw), "SELF-INGEST-77") || strings.Contains(string(raw), muxai.ConversationNativeID) ||
+				strings.Contains(string(raw), `"network":"muxai"`) || strings.Contains(string(raw), `"network_id":"muxai"`) {
+				t.Errorf("%s returned the Mux AI chat", c.tool)
+			}
+		}
+	}
+}
+
+// A Phone tool runs only through its own native card, names the turn's model destination, and
+// its sensitive value reaches the model for that turn only (mux-ai.md "Tools and approvals").
+func TestMuxAIPhoneToolThroughTheNativeCard(t *testing.T) {
+	c, events := newBareCore(t)
+	script := &muxAIScript{}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	call(t, c, "muxai.add_endpoint", map[string]string{"label": "ExampleAI", "base_url": srv.URL + "/v1", "model": "example-1", "key": "sk-test"})
+	call(t, c, "phonetools.host.capabilities", map[string]any{"tools": []string{"phone.location.current"}})
+	call(t, c, "phonetools.host.state", map[string]any{"visible": true, "unlocked": true})
+	script.replies = append(script.replies,
+		sseCall("example-1", "c1", "phone__location__current", `{}`),
+		sseText("example-1", "You are near the office."))
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Where am I right now?", "profile_id": "everything"})
+
+	find := func(typ string) map[string]any {
+		for _, e := range events() {
+			if e["type"] == typ {
+				return e
+			}
+		}
+		return nil
+	}
+	until(t, "the native approval card", func() bool { return find("phone.approval") != nil })
+	card := find("phone.approval")
+	if s, _ := card["summary"].(string); !strings.Contains(s, "ExampleAI") || !strings.Contains(s, "example-1") {
+		t.Fatalf("card does not name the destination: %v", card["summary"])
+	}
+	// No generic Mux AI approval card for a phone tool, and the chat's approve path refuses it.
+	for _, it := range muxAIItems(t, c) {
+		if it.Kind == muxai.KindCard && strings.HasPrefix(it.Text, "Approval needed") {
+			t.Fatal("generic card for a phone tool")
+		}
+	}
+	call(t, c, "phonetools.approval.decide", map[string]any{"proposal_id": card["proposal_id"], "approve": true})
+	until(t, "the device request", func() bool { return find("phone.request") != nil })
+	req := find("phone.request")
+	call(t, c, "phonetools.host.complete", map[string]any{"request_id": req["request_id"], "outcome": "ok",
+		"result": json.RawMessage(`{"precision":"approximate","accuracy_m":3000,"fix_age_ms":400,"latitude":45.42153,"longitude":-75.69719}`)})
+	until(t, "the reply", func() bool {
+		items := muxAIItems(t, c)
+		return items[len(items)-1].Kind == muxai.KindAssistant
+	})
+	script.mu.Lock()
+	bodies := strings.Join(script.bodies, "\n")
+	script.mu.Unlock()
+	if !strings.Contains(bodies, "45.42") {
+		t.Fatal("the model did not get the location within its turn")
+	}
+	raw, _ := json.Marshal(muxAIItems(t, c))
+	if strings.Contains(string(raw), "45.42") || strings.Contains(string(raw), "-75.7") {
+		t.Fatal("the location was stored in history")
+	}
+}

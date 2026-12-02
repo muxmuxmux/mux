@@ -47,6 +47,17 @@ class MostService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // The MCP notification's Stop, and Background access turned on or off (mcp-server.md).
+        when (intent?.action) {
+            McpAndroid.ACTION_STOP -> scope.launch(Dispatchers.IO) {
+                McpAndroid.stop(this@MostService)
+                refreshOngoing()
+            }
+            McpAndroid.ACTION_REFRESH -> scope.launch(Dispatchers.IO) {
+                McpAndroid.reportBackground(McpAndroid.backgroundWanted(this@MostService))
+                refreshOngoing()
+            }
+        }
         // Every start names its type: specialUse, plus connectedDevice while Bitchat runs in Always
         // mode (bitchat.md "Permissions"). Before Android 14 there is no specialUse constant, so the
         // manifest's declared types are named instead of passing none.
@@ -70,6 +81,14 @@ class MostService : Service() {
         }
         if (watcher == null) {
             watcher = DeviceWatcher(this, scope).also { it.start() }
+        }
+        if (intent?.action == null) {
+            val wanted = McpAndroid.backgroundWanted(this)
+            val resume = McpAndroid.resumeOnServiceStart(this)
+            if (wanted) scope.launch(Dispatchers.IO) {
+                McpAndroid.reportBackground(resume)
+                if (!resume) refreshOngoing()
+            }
         }
         // The phone calendar syncs while the service runs, not only while the app is open.
         PhoneCalendar.start(this)
@@ -100,6 +119,7 @@ class MostService : Service() {
                     when (evt.type()) {
                         "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
+                        "muxai.rule_group" -> Notifications.onRuleGroup(this@MostService, evt)
                         "blast.changed" -> Notifications.onBlastChanged(this@MostService, evt)
                         "broadcasts.changed", "person.multi_send_failures.changed", "people.changed" ->
                             multiSendFailureRefresh.trySend(Unit)
@@ -256,7 +276,7 @@ class MostService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return NotificationCompat.Builder(this, Notifications.CHANNEL_SERVICE)
+        val b = NotificationCompat.Builder(this, Notifications.CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("mux is connected")
             .setContentText("Keeping your chat networks connected on this device")
@@ -264,10 +284,26 @@ class MostService : Service() {
             .setContentIntent(open)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
+        if (McpAndroid.backgroundWanted(this)) {
+            // Background access (mcp-server.md "Availability"): the server stays reachable, with Stop.
+            val stop = PendingIntent.getService(this, 1, Intent(this, MostService::class.java).setAction(McpAndroid.ACTION_STOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.setContentText("MCP server is available to your clients")
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .addAction(0, "Stop MCP server", stop)
+        }
+        return b.build()
+    }
+
+    private fun refreshOngoing() {
+        runCatching {
+            androidx.core.app.NotificationManagerCompat.from(this).notify(Notifications.ONGOING_ID, ongoing())
+        }
     }
 
     override fun onDestroy() {
+        // The OS or the user stopped the service: Background access ends with it.
+        if (McpAndroid.backgroundWanted(this)) Thread { McpAndroid.reportBackground(false) }.start()
         LocalNetwork.setLocalSendRunning(this, false)
         watcher?.stop()
         PhoneSms.stop(this)

@@ -92,7 +92,14 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [sync.md](sync.md): syncing user-curated state between devices.
 - [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
   suspicious links and the optional Google Safe Browsing check.
+- [mux-ai.md](mux-ai.md): Mux AI, the assistant added as an account: one contact and one chat,
+  ChatGPT sign-in or an OpenAI-compatible key, private Mux tools with approvals in the chat,
+  prompt-injection rules, and device-local event rules with background turns.
+- [phone-tools.md](phone-tools.md): device facts and user-approved device actions for the on-device
+  Mux AI agent, through a private registry that never reaches the network.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
+- [mcp-server.md](mcp-server.md): the optional Mux MCP server: scoped tools for MCP clients over
+  local HTTPS, reviewed writes, client activity chats and the shared tool broker.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 
 ## Priorities

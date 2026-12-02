@@ -51,6 +51,8 @@ func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string) (*s
 	}
 	var item *store.Item
 	switch {
+	case muxAIConversation(conv):
+		return c.muxAISubmit(conv, profileID, text)
 	case kdeconnectConversation(conv):
 		item, err = c.sendDirectKDEText(conv, profileID, text)
 	case bitchatConversation(conv):

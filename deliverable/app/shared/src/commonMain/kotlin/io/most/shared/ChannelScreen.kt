@@ -115,6 +115,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val localSend = if (conv?.isLocalSendThread() == true) {
         rememberLocalSendChatState(api, conversationId, localSendProfile, active)
     } else LocalSendChatState()
+    // Mux AI's streamed reply, running turn and provider accounts (mux-ai.md "The conversation").
+    val muxAI = if (conv?.network == MuxAINetwork) rememberMuxAIChat(api, conversationId) else null
+    var muxAIRules by remember(conversationId) { mutableStateOf(false) }
+    var muxAIAccounts by remember(conversationId) { mutableStateOf(false) }
     val nearbyPerson by produceState<Long?>(null, api, conv?.takeIf { it.isNearbyDeviceThread() }?.id, profileId, active) {
         value = null
         if (!active || conv?.isNearbyDeviceThread() != true) return@produceState
@@ -399,6 +403,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             })
                             LocalSendTrustMenuItem(api, conversationId, onError = { error = it }, dismiss = dismiss)
                         }
+                        if (muxAI != null) {
+                            MenuItem("Rules", Glyphs.Layers, onClick = {
+                                dismiss()
+                                muxAIRules = true
+                            })
+                        }
                         chatActions.HeaderItems(conv, features, dismiss, opener::apply)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
                         TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })
@@ -460,6 +470,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             ) { keyedRows(rowKeys) {
                 val isGroup = conv?.kind != "dm"
                 item(key = "typing") { TypingLine(typers, isGroup) }
+                muxAI?.stream?.text?.takeIf { it.isNotEmpty() }?.let { streamed ->
+                    item(key = "muxai-stream") { MuxAIStreamingBubble(streamed) }
+                }
                 // Pending scheduled messages, after the newest message (views.md "Pending scheduled messages").
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
                     PendingSendBubbles(pendingSends, mapOf(conversationId to conv?.network.orEmpty())) { m ->
@@ -510,6 +523,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                         else if (item.kind == "event") CalendarEventCard(item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
+                        else if (item.kind == MuxAICardKind) MuxAICard(api, item, items, muxAI, onSettings = { muxAIAccounts = true })
                         // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
                         else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
@@ -526,6 +540,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             run = runs[item.id] ?: MessageRunPosition.Single,
                             deliveryItem = chatDeliveryItem(deliveryTail, item, albums),
                             readers = readers[item.id].orEmpty())
+                        if (muxAI != null && !item.fromMe && item.kind == "message") {
+                            MuxAIAttribution(item, muxAI.providers?.providers.orEmpty())
+                        }
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
@@ -575,6 +592,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             if (conv?.network in ReceiveOnlyEmailNetworks &&
                 LocalAccounts.current.none { it.id == conv?.accountId && it.outgoingSmtp }
             ) return@Column
+            // With no Mux AI account left, the composer offers to add one (mux-ai.md "Accounts and providers").
+            if (muxAI != null && muxAI.providers?.providers?.isEmpty() == true) {
+                MuxAINoAccount(onAdd = { muxAIAccounts = true })
+                return@Column
+            }
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             // Suggested replies above the composer while the last message is theirs (views.md "Composer").
@@ -587,11 +609,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 allowMentions = editing == null,
                 emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                 // Send later… and Translate… sit in the Send dropdown as modes (views.md "Composer").
-                onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread" && conv?.network != "steam") { text, due, original -> pendingSends.schedule(conversationId, text, due, original) } else null,
+                onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread" && conv?.network != "steam" && muxAI == null) { text, due, original -> pendingSends.schedule(conversationId, text, due, original) } else null,
                 pending = pendingSends,
-                translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" },
+                translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" && muxAI == null },
                 api = api, onSentInMode = { toNewest(); scope.launch { reloadLatest() } },
                 contextBar = {
+                    if (muxAI != null) MuxAIComposerBar(api, muxAI)
                     val turn = latestPersonReplyItem(items)
                     val activation = if (chipsShown && turn != null) ReplyChipActivation(channel, profileId, turn.id, turn.replyTurnHash()) else null
                     SendableReplyChips(api, replyChips, activation,
@@ -640,6 +663,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             },
                             onAccepted = { item ->
                                 error = null
+                                if (edit == null && mail == null) muxAI?.started()
                                 if (item != null && item.conversationId == conversationId && items.none { it.id == item.id }) {
                                     items = (items + item).sortedBy { it.ts }
                                 }
@@ -657,6 +681,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 })
         }
+        }
+    }
+    if (muxAIRules) ModalBottomSheet(onDismissRequest = { muxAIRules = false }) {
+        MuxAIRulesPanel(api, profileId, Modifier.padding(bottom = 24.dp))
+    }
+    if (muxAIAccounts) ModalBottomSheet(onDismissRequest = { muxAIAccounts = false }) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            Text("Mux AI accounts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            MuxAISettingsSection(api, onRules = { muxAIAccounts = false; muxAIRules = true })
         }
     }
     emailReport?.let { target ->

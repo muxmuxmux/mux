@@ -27,6 +27,8 @@ internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClie
         withTimeout(when (method) {
             "login.wait" -> 30 * 60_000L
             "desktop.archive.preview", "desktop.archive.apply" -> 16 * 60_000L
+            // Speech blocks until it ends; the request's own deadline bounds it.
+            "desktop.phone.run" -> 3 * 60_000L
             else -> 45_000L
         }) {
             runInterruptible(Dispatchers.IO) {

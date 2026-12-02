@@ -74,6 +74,34 @@ An eligible incoming reaction emits `item.added` with item kind `reaction_activi
 notification uses its summary and exact conversation ID. The target remains the timeline item
 and receives the usual `item.changed` update for its reaction chip.
 
+### Phone tool bridge
+
+The [phone tools](phone-tools.md) use the existing call and event paths. They add no C ABI function.
+
+- **`phone.approval`** asks the host to show the approval card for one broker proposal. It
+  carries:
+  - `proposal_id`, `session_id`, `tool`, `title` and the exact `args`;
+  - the broker review's `summary` and `detail`, which name the destination provider and model for
+    a value tool;
+  - `result_class` and `expires_at`.
+
+  **`phone.approval.closed`** removes the card.
+- **`phone.request`** asks the host to run one tool. It carries `request_id`, `session_id`, `tool`,
+  `args`, `deadline_ms` and `result_class`. A value tool's request also carries `egress`
+  (`provider`, `model`, `on_device`), which the host shows when it asks the user to send the
+  value.
+
+  **`phone.cancel`** with a `request_id` and a reason tells the host to stop that request and
+  release what it holds.
+- The host answers through calls that only the app's own native code makes. None of them is a
+  tool:
+  - `phonetools.host.complete` takes `request_id`, `outcome` and an optional `result`;
+  - `phonetools.host.state` takes `visible` and `unlocked`;
+  - `phonetools.host.capabilities` takes the tool names this host supports;
+  - `phonetools.approval.decide` takes `proposal_id` and `approve`, and approves or declines the
+    proposal in the broker.
+- The Core ignores a completion for an unknown, finished or expired request.
+
 ### Settings exchange
 
 `settings.exchange.export` returns `file_name` and `contents`, both empty when there are
@@ -104,6 +132,101 @@ The current-library reader exposes `archive.current.contacts`, `archive.current.
 and `archive.current.items` with `profile_id`, `after` and `limit`. Conversation lookup accepts
 an optional live `conversation_id` for exact-scoped matches. Items take an
 `archive_conversation_id`. Read results carry a next cursor when more rows are available.
+
+### Mux AI ChatGPT sign-in
+
+These methods drive [Sign in with ChatGPT](mux-ai.md#chatgpt-sign-in) for a Mux AI provider account.
+Every method takes `account_id`, the Mux AI account the sign-in belongs to. It is at most 64
+letters, digits, `.`, `_`, `:` or `-`.
+
+- `muxai.chatgpt.begin` binds the loopback listener and returns `authorize_url` and
+  `redirect_uri`. The host opens `authorize_url` in a Custom Tab on Android or the default browser
+  on the Mac, never in a WebView. A new `begin` for the same account cancels an unfinished
+  attempt.
+- `muxai.chatgpt.wait` blocks until the attempt ends. It returns `outcome`, which is one of:
+  - `signed_in`, with `email` and `plan`;
+  - `cancelled`;
+  - `timeout`;
+  - `denied` or `failed`, with the provider's `code` and `message` when it gave them.
+- `muxai.chatgpt.cancel` ends the running attempt. Its `wait` returns `cancelled`.
+- `muxai.chatgpt.status` returns `signed_in`, `needs_sign_in`, `email`, `plan` and `pending`. It
+  makes no network call.
+- `muxai.chatgpt.sign_out` revokes the sign-in at OpenAI and deletes it from the device. It returns
+  `revoked`, which is false when OpenAI did not confirm the revocation. The local delete happens
+  either way.
+
+The `account_id` is the provider ID `muxai.new_chatgpt` mints. After a successful `wait`, Core adds
+or re-readies that Mux AI provider, labelled with the email and plan. `muxai.remove` of a ChatGPT
+provider signs it out first.
+A `begin` that cannot bind a loopback port fails with "Another app is using the sign-in port. Close
+it and try again." Every change to an account's sign-in emits `muxai.chatgpt.changed` with
+`account_id`. No response or event carries a token.
+
+### Mux AI
+
+These methods serve the [Mux AI](mux-ai.md) conversation, its provider accounts and its rules.
+Sending in the Mux AI conversation uses the ordinary `channel.send`: Core stores the text as the
+user's instruction and starts a turn. No response or event carries a credential.
+
+- `muxai.open` creates the Mux AI account and conversation when missing and returns
+  `conversation_id`.
+- `muxai.providers` returns `providers` and `selected`. Each provider has `id`, `kind` (`chatgpt` or
+  `endpoint`), `label`, `base_url`, `model`, `ready` and `created_ts`. `selected` holds
+  `provider_id` and `model`.
+- `muxai.add_endpoint` takes `label`, `base_url`, `model` and `key` and returns the new provider.
+  The base URL must be HTTPS, or plain HTTP on a loopback address. The error says what to fix.
+- `muxai.new_chatgpt` returns a new provider `id` for the ChatGPT sign-in methods above. The
+  provider is saved when that sign-in succeeds.
+- `muxai.remove` takes `id`. It deletes the provider's credentials, revoking a ChatGPT sign-in
+  first, and returns the remaining providers.
+- `muxai.select` takes `id` and `model` and sets the account and model for the next turn.
+- `muxai.decide` takes `approval_id` and `decision` (`approve` or `decline`) from an approval card.
+  An approved or declined card resumes its turn.
+- `muxai.cancel` stops the running turn.
+
+The conversation's items carry the history entry in the payload's `muxai`: `id`, `kind` (`user`,
+`assistant`, `tool_call`, `tool_result`, `compaction` or `card`), `trust` and `text`. Tool items add
+`call_id`, `tool`, `args`, `result` and `is_error`. Assistant items and rule run cards add
+`account_id`, `provider`, `model` and `model_withheld`. User and assistant entries are `message`
+items with `msgtype` and `body`; the rest are `muxai_card` items. A card's `result` names the card:
+`approval`, `error`, `usage`, `sign_in`, `not_eligible`, `rule_run` or `unrequested` (the note
+that Mux AI wanted an action the user did not ask for; it has no controls). An approval card adds `state`
+(`pending`, `approved`, `declined` or `expired`) and `approval` with `id`, `tool`, `action`,
+and `proposal` (`summary` and `detail`). A rule run card adds `rule_id` and
+`revision`.
+
+Events:
+
+- `muxai.delta` carries `conversation_id`, `turn_id` and the next `text` of the reply while it
+  streams. The stored reply arrives as an ordinary `item.added`.
+- `muxai.turn` carries `conversation_id`, `turn_id`, `status` (`completed`, `awaiting_approval`,
+  `cancelled`, `failed` or `capped`), `provider`, `model` and `usage` when a turn stops.
+- `muxai.rule_group` carries `rule_id`, `profile_id`, `group_by`, `key`, `window_ms`,
+  `conversation_id` and `item_id`. The app folds that item's notification into one notification per
+  `key`.
+
+#### Rules
+
+Every rules method takes an optional `profile_id`; the default is Everything.
+
+- `muxai.rules.list` returns the rules. Each has `ID`, `Revision`, `State`, `Spec` (`events`,
+  `accounts`, `when`, `actions`, `limits`, `one_shot` and `expires_at`), `NextEligible`,
+  `LastOutcome`, `LastRun`, `Display` and `Hash`. `Display` is the state to show: `enabled`,
+  `paused`, `awaiting_approval`, `needs_approval`, `expired` or `completed`. `Hash` is the approval
+  hash of the current revision.
+- `muxai.rules.pause`, `muxai.rules.resume` and `muxai.rules.delete` take `id`.
+- `muxai.rules.pause_all` takes `paused`. `muxai.rules.paused` returns `paused`.
+- `muxai.rules.approve` takes `id`, `revision` and `approval_hash`, and enables that revision.
+- `muxai.rules.edit` takes `id` and `spec` (the same fields as a proposal). It returns `rule`, a new
+  revision awaiting approval that does not run until approved, and `review`, its approval card.
+- `muxai.rules.preview` takes `id` and a synthetic `event` (`type`, `account_id`,
+  `conversation_id`, `network`, `sender_address`, `sender_provider_id`, `time_ms`) and returns
+  `matches`. It claims nothing, reserves no budget and runs no action.
+- `muxai.rules.log` takes `limit` and returns the newest run log entries: `ID`, `Time`, `RuleID`,
+  `Revision`, `EventRef`, `Action`, `Decision`, `Status`, `Reason`, `Provider`, `Model` and
+  `Tokens`. `muxai.rules.clear_log` clears it.
+
+Rules and the run log stay on the device that created them.
 
 ### Required queries
 

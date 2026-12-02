@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 53
+const schemaVersion = 54
 
 const providerFactRevisionVersion = 47
 
@@ -1108,7 +1108,81 @@ CREATE TABLE IF NOT EXISTS most_native_send (
 	attempt    INTEGER NOT NULL DEFAULT 1
 );
 `,
+	// v54: Mux AI rules, claims, budgets and the run log, device-local (mux-ai.md "Rules").
+	MuxAIRulesSchema,
 }
+
+// MuxAIRulesSchema is the Mux AI rules tables. muxrules.Schema must stay identical
+// (TestStoreMigrationMatchesSchema). They are device-local: excluded from sync, the portable
+// backup, data exports and restore.
+const MuxAIRulesSchema = `
+CREATE TABLE IF NOT EXISTS most_muxai_rule (
+	id               TEXT PRIMARY KEY,
+	profile          TEXT NOT NULL,
+	revision         INTEGER NOT NULL,
+	state            TEXT NOT NULL,
+	spec             TEXT NOT NULL,
+	creating_turn    TEXT NOT NULL DEFAULT '',
+	approval_hash    TEXT NOT NULL DEFAULT '',
+	policy_version   INTEGER NOT NULL,
+	created_ts       INTEGER NOT NULL,
+	updated_ts       INTEGER NOT NULL,
+	next_eligible_ts INTEGER NOT NULL DEFAULT 0,
+	last_outcome     TEXT NOT NULL DEFAULT '',
+	last_run_ts      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS most_muxai_rule_profile_idx ON most_muxai_rule(profile, state);
+
+CREATE TABLE IF NOT EXISTS most_muxai_rule_claim (
+	rule_id    TEXT NOT NULL,
+	revision   INTEGER NOT NULL,
+	event_id   TEXT NOT NULL,
+	claimed_ts INTEGER NOT NULL,
+	UNIQUE (rule_id, revision, event_id)
+);
+CREATE INDEX IF NOT EXISTS most_muxai_rule_claim_ts_idx ON most_muxai_rule_claim(claimed_ts);
+
+CREATE TABLE IF NOT EXISTS most_muxai_item_action (
+	profile     TEXT NOT NULL,
+	event_id    TEXT NOT NULL,
+	action_kind TEXT NOT NULL,
+	rule_id     TEXT NOT NULL,
+	claimed_ts  INTEGER NOT NULL,
+	PRIMARY KEY (profile, event_id, action_kind)
+);
+CREATE INDEX IF NOT EXISTS most_muxai_item_action_ts_idx ON most_muxai_item_action(claimed_ts);
+
+CREATE TABLE IF NOT EXISTS most_muxai_run_log (
+	id            INTEGER PRIMARY KEY,
+	ts            INTEGER NOT NULL,
+	profile       TEXT NOT NULL,
+	rule_id       TEXT NOT NULL,
+	revision      INTEGER NOT NULL,
+	event_ref     TEXT NOT NULL,
+	action_kind   TEXT NOT NULL DEFAULT '',
+	decision      TEXT NOT NULL,
+	action_status TEXT NOT NULL,
+	reason        TEXT NOT NULL DEFAULT '',
+	provider      TEXT NOT NULL DEFAULT '',
+	model         TEXT NOT NULL DEFAULT '',
+	tokens        INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS most_muxai_run_log_ts_idx ON most_muxai_run_log(profile, ts);
+
+CREATE TABLE IF NOT EXISTS most_muxai_budget (
+	day    TEXT NOT NULL,
+	scope  TEXT NOT NULL,
+	key    TEXT NOT NULL,
+	runs   INTEGER NOT NULL DEFAULT 0,
+	tokens INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (day, scope, key)
+);
+
+CREATE TABLE IF NOT EXISTS most_muxai_rules_state (
+	profile TEXT PRIMARY KEY,
+	paused  INTEGER NOT NULL DEFAULT 0
+);
+`
 
 // curatedSchema holds user-curated state (views.md "Drafts", "Archive", "Reminders and snooze",
 // "Labels") and the blast tables (outbound.md).

@@ -35,8 +35,10 @@ import (
 	"most/core/networks"
 	"most/core/outbound"
 	"most/core/people"
+	"most/core/phonetools"
 	"most/core/secrets"
 	"most/core/store"
+	"most/core/toolbroker"
 )
 
 // Version of the core API.
@@ -113,6 +115,8 @@ type Core struct {
 	historyMu        sync.Mutex
 	historyRunning   bool
 	steamMu          sync.Mutex
+	muxai            muxAIState
+	muxaiRules       muxAIRulesState
 	steamRosterDirty atomic.Bool
 	steamPresence    sync.Map // account ID -> immutable map of friend ID to session persona
 	presenceMu       sync.Mutex
@@ -126,7 +130,9 @@ type Core struct {
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
-	liveLoc   liveLocState
+	liveLoc liveLocState
+	// phone runs the broker's private phone.* tools on the native host (phone-tools.md).
+	phone     *phonetools.Device
 	cfg       Config
 	log       zerolog.Logger
 	logFile   *closedSafeFile
@@ -177,6 +183,10 @@ type Core struct {
 	receiptLocks    [32]sync.Mutex
 	receiptWorkMu   sync.Mutex
 	receiptWork     sync.WaitGroup
+
+	// broker is the shared tool broker for MCP clients, Mux AI and device tools (mcp-server.md).
+	broker *toolbroker.Broker
+	mcp    mcpHost
 
 	device    deviceTracker
 	keepalive keepaliveState
@@ -275,6 +285,9 @@ type Core struct {
 	calendarNoticeReviews   calendarNoticeReviews
 	calendarAudienceReviews calendarAudienceReviews
 	personMultiSendReviews  personMultiSendReviews
+
+	// chatgpt holds Mux AI's ChatGPT sign-ins (mux-ai.md "ChatGPT sign-in").
+	chatgpt chatgptRegistry
 }
 
 // New opens the store and starts every configured network in the background.
@@ -311,6 +324,9 @@ func New(cfg Config) (*Core, error) {
 		reminderWake:  make(chan struct{}, 1),
 		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
+	// Mux AI reaches ChatGPT sign-ins through the registry that owns their refresh lock.
+	c.muxai.chatgpt = c.chatgptForInference
+	c.phone = phonetools.New(phonetools.Options{Emit: c.publish})
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
@@ -346,6 +362,13 @@ func New(cfg Config) (*Core, error) {
 		return nil, fmt.Errorf("open read pool: %w", err)
 	}
 	c.reads = c.Store.Reader(c.readDB)
+	c.broker = c.newBroker()
+	if err := c.phone.Register(c.broker); err != nil {
+		c.closeDB()
+		c.closeLog()
+		return nil, err
+	}
+	c.AddBrokerObserver(c.phone.Observe)
 	if settings, err := c.Store.LogoSettings(c.ctx); err == nil {
 		c.logos.favicons = settings.Favicon
 	}
@@ -784,6 +807,7 @@ func (c *Core) shutdown() {
 	c.callMu.Lock()
 	c.callsClosed = true
 	c.callMu.Unlock()
+	c.closeMCP()
 	c.cancel()
 	c.callWG.Wait()
 	c.receiptWorkMu.Lock()

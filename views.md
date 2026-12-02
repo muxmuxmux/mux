@@ -321,6 +321,9 @@ Everything the hub shows is stored on the device, so opening the app never waits
     [Accounts page](login-and-health.md#accounts-page) directly, the same screen as Settings →
     Accounts. While any account is [failing](#failing-accounts), it shows a red badge after its name
     with the number of failing accounts;
+  - **MCP server**, always, a toggle with a checkmark while the server is on. Turning it on
+    opens the server panel the first time. Its trailing arrow opens the panel (see
+    [mcp-server.md](mcp-server.md#clients-and-grants));
   - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot: red (the error colour) while any account is
   [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions
@@ -2788,7 +2791,7 @@ The groups, in order, and what each page holds:
 
 Storage reports file counts and measured file lengths for app-private data and cache roots, using
 a coloured segmented bar and labelled rows with the total. SQLite database, WAL and SHM files
-are included. A physical file is counted once even when several records or hard links refer to it.
+are included; the MCP server's `mcp.db` counts with the main database. A physical file is counted once even when several records or hard links refer to it.
 File lengths describe content on disk and may differ from filesystem allocation. The scan skips
 symbolic links and excludes the shared gallery, external originals and remote archives. It runs in
 the background, stops when the page closes, and can be refreshed. Show a warning when part of

@@ -124,6 +124,9 @@ func (c *Core) networkInfo(networkID string) *NetworkInfo {
 
 func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	ctx := c.ctx
+	if strings.HasPrefix(method, "phonetools.") {
+		return c.phoneHost(method, params)
+	}
 	switch method {
 	case "settings.exchange.export":
 		return c.Store.ExportSettingsExchange(ctx)
@@ -178,6 +181,13 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 	case "data.source_coverage", "data.source_records", "data.account_people":
 		return handleProviderData(ctx, c.reads, method, params)
+
+	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel":
+		return c.handleMuxAI(method, params)
+
+	case "muxai.rules.list", "muxai.rules.pause", "muxai.rules.resume", "muxai.rules.delete", "muxai.rules.pause_all",
+		"muxai.rules.paused", "muxai.rules.edit", "muxai.rules.preview", "muxai.rules.approve", "muxai.rules.log", "muxai.rules.clear_log":
+		return c.handleMuxAIRules(method, params)
 
 	case "networks.list":
 		return c.networkList(), nil
@@ -551,7 +561,13 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		return map[string]string{"path": path}, nil
 
 	default:
+		if result, ok, err := c.handleMCP(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleMessages(method, params); ok {
+			return result, err
+		}
+		if result, ok, err := c.handleChatGPT(method, params); ok {
 			return result, err
 		}
 		if result, ok, err := c.handleChatActions(method, params); ok {
@@ -767,7 +783,7 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		}
 		return it, err
 	}
-	if localsendConversation(conv) || bitchatConversation(conv) || kdeconnectConversation(conv) {
+	if localsendConversation(conv) || bitchatConversation(conv) || kdeconnectConversation(conv) || muxAIConversation(conv) {
 		return c.sendDirectText(convID, store.EverythingProfile, text, replyTo)
 	}
 	it, err := c.sendChatEvent(conv, localmx.TextEvent(id.RoomID(conv.NativeID), text, id.EventID(replyTo)))

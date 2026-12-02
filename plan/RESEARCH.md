@@ -266,3 +266,40 @@ Conclusion: Android's Geocoder only, behind an explicit opt-in that names Google
 (graph.md "Exact addresses"). The brief suggested Nominatim as a fallback, but its usage policy
 asks clients not to send personal data, which a contact's home address is, so there is no
 fallback; an address the Geocoder does not find stays at its city.
+
+<a id="mux-ai-engine"></a>
+## 10. Mux AI engine: oi-kit or a Go loop (2026-12-02)
+
+A Phase 0 spike measured Goose's oi-kit (`oi-kit-agent`, `oi-kit-providers`,
+`oi-kit-provider-types` and `oi-kit-context-management` at `0.1.0-alpha.16`) embedded beside
+libsignal-ffi, against mux's own Go loop in `core/muxai` (see [mux-ai.md](../mux-ai.md#engine-choice)).
+It used rustup 1.99.1, `cargo --locked`, NDK 27.1 `aarch64-linux-android29-clang` with 16 KB
+pages, and size-optimized release builds. The data was synthetic: a loopback Go mock server, with no
+keys and no real endpoints. The spike ran on the Mac and in Android cross-builds. It built no APK and
+used no phone.
+
+| Gate | Result | Evidence |
+|---|---|---|
+| APK increase of 8 MB or less | Pass | Stripped `libmuxagent.so`, arm64, for three variants: 6.24 MB with oi-kit's OpenAI provider (rustls, aws-lc, platform verifier); 4.61 MB with reqwest built without TLS; 3.75 MB when Go does the HTTP. The app stores `.so` files uncompressed. The signed APK delta is unmeasured. |
+| TLS without platform-verifier JNI | Fail for oi-kit's TLS; pass with HTTP in Go | Configuring roots still builds `rustls_platform_verifier::Verifier` (reqwest 0.13.5), which panics on Android without JNI initialization. oi-kit exposes no way to pass in a client or a webpki-only root store. A 75-line provider that uses oi-kit's request and stream formatters with Go doing the HTTP works for both Chat Completions and Responses. That variant keeps the API key out of Rust and drops the TLS stack. |
+| Shim of 800 lines or fewer for a full turn | Pass | A 570-line Rust shim plus a 43-line C header covers streaming, a Go-hosted tool through a C callback, approval yield and resume, cancellation mid-stream and mid-tool, and threshold compaction. Missing: Go HTTP cancellation, error-status mapping and a ChatGPT provider. |
+| alpha.15 → alpha.16 churn | Pass | `oi-kit-agent` and `oi-kit-context-management` are byte-identical between the two releases. Provider types changed only additively. |
+
+Linking: a separate `libmuxagent.so` (`DT_NEEDED` from `libmost.so`) links beside the static
+libsignal-ffi with no symbol overlap in either direction. Its `rust_eh_personality` and allocator
+shims are local. One wrapper staticlib fails with a duplicate `rust_eh_personality`, and the two
+archives use different rustc versions (1.98.1 and 1.99.1). On the Mac, signal handlers were the
+same before and after agent turns.
+
+Still unmeasured, on the S23: the signed APK delta, cold init, time to first token, peak RSS, the
+cost of each cgo callback, and loading `libmuxagent.so` from the APK.
+
+The Go loop, for comparison, is about 1,500 lines of Go including both provider adapters,
+compaction and the broker adapter. It adds no native library and runs on Core's existing
+`net/http`.
+
+**Decision (2026-12-02):** the user kept mux's own Go loop. It was already built and integrated,
+and it avoids a second runtime with no crash isolation, a native library, and an alpha dependency.
+oi-kit passed the gates only in the variant where Go does the HTTP, which leaves mux writing the
+provider, error mapping and policy code either way. The spike's shim, harness and binaries stay
+outside the repository. Reconsider oi-kit if it gains official C or Android bindings.

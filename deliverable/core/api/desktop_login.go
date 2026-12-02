@@ -31,6 +31,7 @@ var macLoginFlows = map[string][]string{
 	"linkedin":   {"password"},
 	"reddit":     {"browser"},
 	"slack":      {"token"},
+	"muxai":      {"chatgpt", "endpoint"},
 }
 
 func macBridgeNetworks() []string {
@@ -58,7 +59,7 @@ func (c *Core) networkList() []*NetworkInfo {
 			out = append(out, info)
 		}
 	}
-	out = append(out, c.gmailNetworkInfo(), c.outlookNetworkInfo(), genericMailNetworkInfo(gmail.IMAPNetwork), genericMailNetworkInfo(gmail.POP3Network), c.githubNetworkInfo())
+	out = append(out, c.gmailNetworkInfo(), c.outlookNetworkInfo(), genericMailNetworkInfo(gmail.IMAPNetwork), genericMailNetworkInfo(gmail.POP3Network), c.githubNetworkInfo(), c.muxAINetworkInfo())
 	if !c.cfg.MacHost {
 		return out
 	}

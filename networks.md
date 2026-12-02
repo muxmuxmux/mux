@@ -34,6 +34,11 @@ A per-network feature that is behaviour (what the core sends or refuses) belongs
 chats and groups) needs neither: the core passes it with the conversation (`channel.features`) or
 per network (`chat.capabilities`), see [core-api.md](core-api.md).
 
+MCP clients see each network only through the [Mux MCP server](mcp-server.md)'s scoped tools.
+`get_capabilities` reports the same `Capabilities` and connector features, and a network adds no
+MCP-specific declaration. Client activity chats and the Mux AI chat are local sources, outside every
+network's routes.
+
 ## Capabilities
 
 The core's capabilities, per network (`networks.list` → `capabilities`):
@@ -53,6 +58,10 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 ## Adding a network
 
 [Steam](steam.md) uses an on-device Android transport for Friends direct messages.
+
+[Mux AI](mux-ai.md) (`muxai`) is a network with one fixed contact and one conversation. Its rows
+in `NetworkSpecs.kt` and the core's capabilities declare every optional feature No, with the
+reasons in [mux-ai.md](mux-ai.md#network-declarations).
 
 Google Photos (`gphotos`, see [google-photos.md](google-photos.md)) has a `NetworkSpecs.kt` row
 (kind Photos, every feature No with its reason) but no row in the core's capabilities: it is not a
@@ -124,6 +133,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | GitHub | Y | Y | Y | Y | – | – | – | Y (people pass) |
 | Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
 | Phone SMS | Y | N (phone chip) | N (sms number) | N | N | N | N (device provider) | N |
+| Mux AI | Y | N | N | N | N | N | N | N |
 
 Message actions (replies, reactions, edits, deletes, typing, receipts, attachments, voice notes)
 come from each connector's room features at run time (see

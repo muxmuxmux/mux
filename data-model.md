@@ -673,6 +673,11 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
     each thread's notification ID, reason, read state, state, CI, ETags and comment cursor under
     `gh/thread/<owner>/<repo>/<type>/<number>`
 - `graph.db` holds Graph's data, only while Graph is on or paused (see [Graph database](#graph-database)).
+- `mcp.db` holds the [MCP server](mcp-server.md)'s clients, their activity chats, the audit and
+  client-owned drafts, only after the server was first set up. It is outside portable backups and
+  exports. Deleting a profile removes it from every client's grant and deletes the drafts saved in
+  it; removing an account removes it from every client's account allowlist. Both end the affected
+  clients' sessions.
 - `blobs/` holds retained media and raw MIME content-addressed by SHA-256. Older decoded email
   attachments in `blobs/files/` stay retained. Recoverable decoded email attachments use a
   separate Android cache, with a key bound to the account, message and exact MIME part.
@@ -717,6 +722,9 @@ The store has at least these indexes:
 - KDE Connect's device identity (its device ID, private key and certificate) is kept under
   `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
   secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).
+- Mux AI's ChatGPT sign-in keeps each account's refresh token, issued client ID and last ID token
+  under `muxai/chatgpt/<account>`, and the per-install host key under `muxai/chatgpt/host` (see
+  [mux-ai.md](mux-ai.md#storage)). Access tokens stay in memory.
 - Tracking's live-update services keep the user's API keys under `tracking/<service>/key`
   (`aftership`, `ship24`, `aviationstack`, `aeroapi`).
 - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with

@@ -1,0 +1,460 @@
+# Mux AI
+
+Mux AI is an assistant the user adds from **Accounts → Add account → Mux AI**. It is a regular
+mux network (`muxai`) with one contact, **Mux AI**, and one ordinary conversation. That
+conversation sorts, mutes, archives and counts unread like any other chat. The assistant reads the
+user's mux data through private in-process tools and proposes actions the user approves in that
+chat. It never sends a message by itself.
+
+The user pulled Mux AI forward (see [roadmap.md](roadmap.md)). Android, verified on the Galaxy S23,
+and macOS ship together.
+
+## Accounts and providers
+
+A Mux AI provider account is a credential behind the one Mux AI contact. Adding a second account
+never adds a contact or a conversation. Setup offers two providers:
+
+- **Sign in with ChatGPT.** Mux's own OAuth login, described below.
+- **OpenAI-compatible endpoint.** A base URL, a model name and a bearer key. The adapter speaks
+  OpenAI Chat Completions (`POST <base>/chat/completions`). An endpoint whose base URL is
+  `https://api.openai.com/v1` uses the Responses API instead. The URL must be HTTPS, except for a
+  loopback address (`127.0.0.1`, `::1`), which may use plain HTTP. OAuth for generic endpoints is a
+  later phase.
+
+There is no Claude subscription option. Mux runs no vendor runtime as a child process and hands no
+tool pipe to one.
+
+The composer shows the current account and model. A change applies to the next turn. A running turn
+keeps its account until it completes or is cancelled. Each reply records and shows the account,
+provider and model that wrote it. When the provider does not name the serving model, the reply says
+**Model not reported**.
+
+Mux AI appears once on the Accounts page, as the network's own account (`muxai:assistant`) that
+holds the conversation. Its settings list the provider accounts, each with its login health (see
+[login-and-health.md](login-and-health.md#account-health)): **Sign in again** for a ChatGPT
+account whose refresh failed permanently. Provider accounts are not separate account rows, so they
+never add a contact, a conversation or a profile membership. **Remove** deletes a provider's
+credentials locally. The conversation and its history stay until the user deletes the chat. With no account
+left, the composer offers **Add a Mux AI account**.
+
+### Sign in with ChatGPT
+
+Mux's own OAuth login for a ChatGPT plan, described in [ChatGPT sign-in](#chatgpt-sign-in).
+Requests from these accounts omit every field the preview rejects, including
+`max_output_tokens`, and carry host instructions only in `instructions`.
+
+### Credentials
+
+ChatGPT sign-in keeps its records as described in [Storage](#storage). An endpoint's bearer key
+lives in Core's secret store under `muxai/endpoint/<account>` (see [data-model.md](data-model.md#secrets)). On Android the
+store's key is wrapped by the Android Keystore; on the Mac by the Keychain. Access tokens stay in
+memory. Credentials never go in the database, settings, logs, crash reports, the portable backup or
+the chat.
+
+## ChatGPT sign-in
+
+A Mux AI provider account can be a ChatGPT plan. The user signs in with ChatGPT, and mux uses the
+plan for inference. Mux owns this login. It never runs the Codex CLI, never uses Codex's client ID
+and never calls ChatGPT's `backend-api`.
+
+### Eligibility
+
+Mux uses OpenAI's published [Sign in with ChatGPT for open-source and locally hosted
+apps](https://developers.openai.com/siwc) flow, which is a preview. It relies on the eligibility the
+docs give to "open-source and locally hosted apps". Mux runs on the user's own devices, with no
+server, for personal use. Paid or remotely hosted apps would need OpenAI's interest form instead.
+If OpenAI narrows the preview, the account shows as unavailable and the user can switch to an
+OpenAI API key or another OpenAI-compatible endpoint.
+
+### Protocol
+
+- **Issuer:** `https://auth.openai.com`.
+  - Authorize at `/api/accounts/authorize`.
+  - Exchange and refresh tokens at `/api/accounts/oauth/token`.
+  - Revoke at the `revocation_endpoint` named in the issuer's `/.well-known/openid-configuration`.
+- **Grant:** the authorization-code grant with PKCE S256 and response type `code`. There is no
+  client secret.
+  - The verifier is 64 random bytes in base64url.
+  - `state` and `nonce` are each 32 fresh random bytes per attempt.
+- **Client registration:**
+  - A first sign-in uses `client_id=dynamic_agent_client` and `agent_name_hint=mux`.
+  - Its callback carries the issued client ID (`oaiapp_…`), which mux saves with the account. A
+    first-sign-in callback without a client ID fails.
+  - Later sign-ins for the same account use the saved client ID with `id_token_hint` and
+    `login_hint`, and omit `agent_name_hint`.
+  - A callback that names a different client ID than the saved one fails the sign-in.
+- **Scopes and resource:** `openid profile email offline_access resource.invoke
+  chatgpt.tokens.use.direct`, with `resource=https://api.openai.com/v1` on every authorize, exchange
+  and refresh request.
+- **Host ID:** every authorize request carries the required `ext_agent_host_id`. It is a
+  per-install JWK thumbprint URI (`urn:ietf:params:oauth:jwk-thumbprint:sha-256:…`, RFC 9278) of an
+  Ed25519 key generated once per install. It is the same for every account on that install.
+- **Redirect:** `http://127.0.0.1:<port>/auth/callback`.
+  - The host is always `127.0.0.1`, never `localhost`, and the path is always `/auth/callback`.
+  - Mux tries port 1455 first, then lets the operating system pick a free port. The docs allow
+    only the port to vary.
+  - The authorize request and the code exchange use the same redirect URI, port included.
+- **Token exchange:** a form-encoded POST with `grant_type=authorization_code`, the issued
+  `client_id`, `code`, `code_verifier`, `redirect_uri` and `resource`.
+- **Refresh:** a form-encoded POST with `grant_type=refresh_token`, `refresh_token`, the issued
+  `client_id` and `resource`. It omits `scope` to keep the grant.
+- **Token lifetimes:**
+  - Access tokens last one hour.
+  - Refresh tokens last 30 days and rotate on every refresh. A refresh token unused for 30 days
+    expires, so the user signs in again.
+- **ID token:** mux checks `iss`, `aud` (the issued client ID), `nonce` and `exp`.
+  - It does not check the signature. The ID token arrives directly from the token endpoint over
+    TLS, which OpenID Connect allows in place of a signature check for this flow.
+  - It reads only the email and the plan type, for the account label.
+- **Inference:** `POST https://api.openai.com/v1/responses` with `Authorization: Bearer <access>`,
+  `stream: true` and `store: false`.
+  - Mux sends the full context in `input` each time, never `previous_response_id`.
+  - Mux's own instructions go in the `instructions` field. System-role input items are rejected.
+  - The preview rejects these fields, so mux omits them: `background`, `conversation`,
+    `max_output_tokens`, `max_tool_calls`, `metadata`, `moderation`, `prompt`,
+    `prompt_cache_retention`, `safety_identifier`, `temperature`, `top_logprobs`, `top_p`,
+    `truncation` and `user`.
+  - Hosted tools (file search, code interpreter, image generation, computer use, hosted MCP) are
+    not available.
+- **Models:** `GET https://api.openai.com/v1/models` with the same bearer token. Mux lists the
+  entries whose `visibility` is `list`. It shows `display_name` and sends `slug` as the model. Mux
+  reloads the list when the user switches accounts.
+
+### Flow
+
+1. **Start.** The user picks **Accounts → Add account → Mux AI → Sign in with ChatGPT**. Core makes
+   the verifier, `state` and `nonce`, and loads or creates the host ID.
+2. **Listen.**
+   - Core binds one HTTP listener on `127.0.0.1` only, never a wildcard or LAN address. It binds
+     before the browser opens.
+   - The listener serves only `/auth/callback` and returns 404 for every other path.
+   - It lives until one valid callback arrives, the user cancels, or 10 minutes pass.
+3. **Browser.** The app opens the authorize URL in the system browser, never in a WebView, because
+   OpenAI's Google and Apple sign-in options refuse embedded WebViews.
+   - On Android it uses a Custom Tab, falling back to an `ACTION_VIEW` intent.
+   - On the Mac it uses the default browser.
+4. **Callback.**
+   - Core compares `state` in constant time and accepts only the first matching callback.
+   - It exchanges the code, checks the ID token and saves the account.
+   - The page tells the user they are signed in and can return to mux.
+5. **Use.** Every Mux AI request through this account carries the current access token.
+   - The token is refreshed before a request when it has less than 5 minutes left.
+   - It is refreshed once after a 401, and the request is retried once.
+   - The bearer token is sent only to the API host, never to any other host.
+6. **Sign out.** **Accounts → Mux AI → Remove** revokes the refresh token at the issuer, then
+   deletes the account's tokens and client ID from the device.
+   - A failed revocation is retried with backoff a few times.
+   - The local delete happens either way, and the user is told if the revocation could not be
+     confirmed.
+   - Revoking does not delete the registered client. The user can also disconnect mux in ChatGPT's
+     settings.
+
+### Refresh
+
+- Refreshes for one account are serialized, because each refresh token can be used only once.
+- The rotated refresh token is written to the secret store before mux uses the new access token.
+- If the stored refresh token changed since the account was loaded, mux uses the stored one.
+- These errors are permanent:
+  - `invalid_grant`, `invalid_refresh_token`, `token_expired`, `refresh_token_expired`,
+    `refresh_token_invalidated` and `refresh_token_reused`;
+  - `invalid_client` or `unauthorized_client`;
+  - a 401 from the refresh itself.
+- A permanent error marks the account **Sign in again** under [account health](login-and-health.md).
+  Mux never retries it, and the next sign-in reuses the saved client ID.
+- Network errors and 5xx responses are transient. They back off exponentially, from 5 seconds up to
+  5 minutes, and requests made during the backoff fail without contacting the issuer.
+
+### Storage
+
+- The account record lives in Core's [secret store](data-model.md#secrets) under
+  `muxai/chatgpt/<account>`. It holds the refresh token, the issued client ID, the last ID token
+  (sent only as `id_token_hint`), the email and plan label, and the **Sign in again** flag.
+- The per-install host key and ID live under `muxai/chatgpt/host`.
+- Access tokens stay in memory only.
+- None of these values ever go in the database, the settings, the log, crash reports, the portable
+  backup or a chat transcript. Errors that reach the log carry only the error code and the
+  provider's message.
+
+### Failure modes
+
+| Failure | Behavior |
+|---|---|
+| Neither port 1455 nor any other loopback port can be bound | Sign-in stops with "Another app is using the sign-in port. Close it and try again." Mux never continues without its own listener. |
+| User closes the tab or cancels in mux | The listener closes, the verifier is discarded, and the account stays unconfigured. |
+| 10 minutes pass with no valid callback | Same as a cancel, reported as a timeout. |
+| `state` mismatch, a request without a code, or a second callback | Answered 400 and ignored. The real callback can still arrive. |
+| Callback with `error` (for example `access_denied`) and a matching `state` | Sign-in stops and shows the provider's message. |
+| First-sign-in callback without a client ID, or a client ID that differs from the saved one | Sign-in stops. Nothing is saved. |
+| Code exchange fails with `invalid_grant` | The code is discarded and the user starts the sign-in again. |
+| ID token fails the `iss`, `aud`, `nonce` or `exp` check | Sign-in stops. Nothing is saved. |
+| A hostile local app reaches the listener first | It cannot redeem a code without the verifier, and a forged callback fails the `state` check. If it holds every port, the bind fails and mux stops. |
+| The app is killed while the browser is open | The listener is gone and the browser shows a connection error. The user starts the sign-in again. |
+| Refresh fails permanently | The account shows **Sign in again**. Background turns that use the account are skipped, with the reason in the run log. |
+| Refresh fails transiently | The request fails as unavailable and the refresh backs off. |
+| `subscription_sharing_user_not_eligible` (403) | The provider's message is shown, with a suggestion to use an API key. |
+| `subscription_sharing_usage_limit_exceeded` (429) or `subscription_sharing_usage_unavailable` (503) | A card in the chat. Plan-funded requests for that account pause. Mux never infers a reset time and never switches billing on its own. |
+| Revocation fails on sign-out | Local tokens are still deleted, and the user is told the revocation could not be confirmed. |
+| OpenAI changes or closes the preview | The account shows as unavailable and points the user to an API key. |
+
+## The conversation
+
+The Mux AI conversation is ordinary: it appears in the hub, the Chats rail and search inside mux,
+with read state, mute, archive and notifications. It holds:
+
+- the user's messages, typed in its composer;
+- assistant replies, streamed as they arrive, each labelled with its account and model;
+- **tool cards**: the tool, its arguments and the sources of its result, collapsed by default;
+- **approval cards**: the exact action, account, destination and content, with **Approve** and
+  **Decline**;
+- **compaction notes**: a quiet divider where older turns were summarized for the model;
+- **usage cards**, **rule cards** and **rule run cards**.
+
+A **Stop** control cancels a running turn. A **Rules** entry in the chat menu opens the rule list.
+
+The Mux AI conversation is excluded from Mux AI's own tool search, from the MCP server, and from
+person grouping, routing and broadcast audiences, so the assistant never ingests itself.
+
+## How a turn runs
+
+Mux AI runs an agent loop inside Go Core on Android and the Mac (`core/muxai`). The Store's
+history is the only state; the loop reloads it before every model call.
+
+1. The user's composer submit is stored as a **user instruction**. Core derives the turn's
+   **intent scope** from that text alone (see [Prompt-injection safety](#prompt-injection-safety)).
+2. Core issues the turn's principal: profile, provider account, turn ID, grants, intent scope and
+   grant epoch. The model cannot set or change it.
+3. Core builds the payload: host instructions, the tools the principal may use, the latest valid
+   compaction entry, the eligible history after it, and an output budget.
+4. The reply streams into the chat. Tool calls run in order. A read tool runs at once. A draft,
+   write or device tool posts an approval card and the turn waits.
+5. The turn ends when the model replies without a tool call, the user stops it, or it reaches its
+   limit of 12 model calls.
+
+Cancelling writes a synthetic **cancelled** result for every unanswered call, keeps the partial
+reply marked **(cancelled)**, and never runs those calls later. An empty reply is retried once.
+
+### Compaction
+
+When the payload estimate passes 0.8 of the model's context limit, or after a context-length
+error (at most 2 retries), Core asks the turn's model to summarize the oldest uncompacted span.
+
+- The summary is appended to history as a **compaction entry** with the last item it covers, the
+  item and record references it cites, and the provider and model that wrote it.
+- The original messages stay in the Store, visible and searchable. Only the model payload uses the
+  summary in their place.
+- The entry is marked `model_summary`. Like any data, it never authorizes a tool, a write or a rule.
+- If a covered message is deleted, hidden or falls out of the turn's grants, the entry is no longer
+  used and the next turn compacts again from the remaining messages.
+- After an account switch, an entry is reused only if the new account may receive every item it
+  covers. Mux never uses `previous_response_id` or provider-side state, so nothing held by one
+  provider reaches another account.
+- The estimate starts at 4 bytes per token and calibrates against provider-reported usage.
+
+There is no separate memory, facts store or cross-conversation profile.
+
+## Tools and approvals
+
+Mux AI calls two private in-process registries with the same `List(ctx, principal)` and
+`Invoke(ctx, principal, name, args, approval)` surface as the MCP server's shared broker:
+
+- **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
+  eligible stories; local drafts; and review proposals for sends, calendar writes, chat actions and
+  rules.
+- **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
+  turns, and only when the user's message asks for a device action. Each use is approved on the
+  device's own card, which names the provider and model that will receive the value; Mux AI posts
+  no second card for it. Sensitive values reach the model for that turn only: history and
+  compaction keep a content-free receipt. When a turn ends or is cancelled, its pending device
+  work stops.
+
+Neither registry has a listener, socket, pipe or proxy. Mux AI has no shell, file or web tools.
+Grants are checked when tools are listed and again on every call. Hidden and deleted data, call
+history, connector secrets and local-only signals are never returned.
+
+Tool names reach providers with `.` written as `__` (`mux.search_email` is `mux__search_email`).
+
+**Approvals.** Drafts, writes and every device tool need approval in the Mux AI chat.
+
+- An approval is single-use and bound to the account, profile, turn, call, a hash of the exact
+  arguments, the grant epoch and a 10-minute expiry.
+- **Decline**, expiry, a changed argument, a revoked grant or a cancelled turn resolves the call
+  with no side effect.
+- An action outside the turn's intent scope gets no approval card (see
+  [Prompt-injection safety](#prompt-injection-safety)).
+- A send proposal, once approved, opens the normal send review for that route. The user sends with
+  the normal send tap. Mux AI never sends.
+
+**Restricted results.** A tool may mark its result restricted (device values, anything derived from
+credentials). The model sees it for the rest of that turn only. History keeps a content-free
+receipt, so it never reaches a later turn or a summary.
+
+## Prompt-injection safety
+
+Only a composer submit in the Mux AI conversation is an instruction. Everything else is data:
+mail, messages from any network (the user's own messages elsewhere included), calendar text,
+stories, device input, tool output, compaction entries and host cards.
+
+- **Provenance.** Core serializes each external record as structured data with
+  `trust: untrusted_data`, `network_id`, `source_account_id`, `conversation_id`, `item_id`, the
+  sender's provider ID or verified address, display name, time, and separate subject and body
+  fields. Sender and routing evidence come from the connector, never from message text. A record
+  whose provenance cannot be kept is left out.
+- **Roles.** Data reaches the model only in tool-result roles, as a JSON envelope that escapes
+  quotes, markup and control characters. Compaction entries, host cards and text the user pastes as
+  quoted data are sent as host-generated tool results. Host instructions go only in the system
+  message (Chat Completions) or the `instructions` field (Responses).
+- **Intent scope.** Before any model call, Core reads action words from the user's own composer
+  text: replies and sends, drafts, calendar changes, rules and device actions. A prompt without
+  them is read-only. When the model calls a draft, write or device tool outside the scope, Core
+  refuses the call before any proposal exists, so there is no approval card. A note the user
+  cannot act on appears in the chat instead: **Mux AI wanted to <action>. Reply to ask for it if
+  you want it.** The note names only the kind of action, never the call's arguments. The user's
+  next message sets a new scope if they want it. Model output, tool data and compaction entries
+  never widen the scope. Within the scope, the host checks the action, the account and the exact
+  target, then asks for approval of the exact content and destination.
+- **Rules.** Only a direct instruction in the Mux AI chat creates a rule proposal. A background
+  turn can summarize or draft under an approved rule, but cannot create, edit or enable one.
+
+The adversarial suite (`core/muxai/injection_test.go`) runs every case through both provider
+adapters, with a scripted model that obeys the injected text. It covers forwarding mail, spoofing
+the user role through JSON or markup, changing the recipient or Reply-To, requesting location and
+creating a rule. The sources are self-authored messages elsewhere, quoted replies, poisoned
+compaction entries, history after a provider switch, and background rule turns. It asserts correct
+provenance, tool-role payloads, no approval card from read-only prompts (only the note), no side
+effect, and exact binding for legitimate requests.
+
+## Rules
+
+Rules are created in the Mux AI chat and evaluated by Core on incoming events. Each starts as a
+typed **rule proposal** card the user approves.
+
+| Part | Fields |
+|---|---|
+| Identity | Rule ID, revision, profile, creating turn, enabled or paused, created and expiry times, one-shot or recurring, approval hash. |
+| Event | New incoming mail or message, the owning account and the route. |
+| Conditions | AND/OR predicates over approved fields: exact account, exact sender address or provider ID, conversation, and active hours. People resolve to exact senders during review. Display names, aliases, mailing lists and Reply-To differences stay ambiguous until the user resolves them. No scripts and no prompt-based matching. |
+| Actions | **Group notifications**, **Draft on match**, or a **background AI turn** that posts a summary card or a local draft. |
+| Limits | Per-rule caps, cooldown and expiry. A "wait for" rule is one-shot and its proposal names an explicit expiry. A recurring rule names its frequency and grouping. |
+| Authority | Approval binds the revision, profile, accounts, conditions, route, action, AI budget and expiry. Editing any of them creates an inactive revision awaiting approval. |
+
+No rule sends a message. **Draft on match** and background turns leave a draft in the matched
+conversation; the user sends it with the normal send tap (see [safety.md](safety.md#rules)).
+
+**Group notifications** needs no model. Matching notifications for the rule's accounts or
+conversations collapse into one group per account or conversation over the coalescing window the
+user picks, each with its unread count. Mute, lock-screen privacy and Incognito apply as usual. The
+rule takes over the default notification for a matched item, so it is never shown twice.
+
+### Background AI turns
+
+A background turn runs on a named provider account with:
+
+- read-only Mux tools scoped to the rule's accounts, and no Phone or Mac tools;
+- the matched event and its thread as data, not the whole conversation;
+- at most 3 model calls and 20,000 tokens per run;
+- at most 20 runs a day per rule and 200,000 tokens a day per account (defaults the user can
+  lower);
+- a hard limit of 2 minutes, and no rule triggering from its own output.
+
+Its output is a card in the Mux AI chat or a local draft, never a send, a rule change or an
+approval. Before it starts, Core rechecks the account's sign-in health, the budgets and Incognito.
+A signed-out, limited or offline provider skips the run with its reason. ChatGPT sign-in and API-key
+accounts may both run background turns.
+
+### Event path
+
+1. Connector ingestion commits the item and wakes the rule dispatcher. Rules see only live
+   incoming items: backfill, imports, restored history and the user's own items are skipped.
+   After an outage Core catches up on at most the last hour.
+2. In one transaction Core claims the match by rule revision and item, records the decision and
+   reserves the budget. A one-shot rule claims once and never moves on to a later item after a
+   failed or uncertain action. Overlapping rules on the same item act once per action kind.
+3. Deterministic actions run without a model, even offline. Background turns run inside Core's
+   existing service, without new wakeups.
+
+### Rules list and run log
+
+**Rules** lists each rule's state, next eligible match, last outcome, trigger and action. The user
+can edit, test against a synthetic preview, pause, resume or delete a rule, or pause all rules.
+A substantive edit asks for approval again; the rule does not run until the user approves the new
+revision.
+
+The run log records the time, rule and revision, an item reference, the decision, the action
+status and, for AI turns, the provider, model and token use. It holds references, never message
+text or credentials, and is scoped to the profile. It keeps 7 days or 1,000 entries, whichever is
+smaller, and the user can clear it.
+
+Rules and the run log live only on the device that created them. They are excluded from sync,
+the portable backup, data exports and restore, and are lost on uninstall or clear-data. The cards
+rules posted stay as ordinary conversation history.
+
+### Incognito
+
+Core applies the current global and per-chat Incognito policy when a rule is evaluated and again
+before it acts (see [outbound.md](outbound.md#incognito-mode)). Rule reads never mark anything seen
+or send receipts. While Incognito is in effect for the matched chat, background AI turns do not
+run: the run log records **Suppressed (Incognito)** without content, and the run is not replayed
+later. Group notifications and Draft on match are local and still run.
+
+## Data egress
+
+Mux AI sends model requests only to the account's provider. Every interactive turn sends the
+eligible history and tool results to that provider; background turns send the matched event and
+their scoped reads. The setup screen states this. Requests go through Core's normal `net/http`
+with ordinary TLS validation. Incognito, hidden chats and grants limit what a turn can read; they
+never send anything.
+
+## Network declarations
+
+`muxai` has a row in `NetworkSpecs.kt` and in `core/networks/capabilities.go`
+(see [networks.md](networks.md#adding-a-network)). Every optional feature is **No**:
+
+| Feature | Reason |
+|---|---|
+| Broadcasts | The one contact is the assistant, fixed at setup. |
+| Requests | The contact is fixed at setup; nobody can request a chat. |
+| Wake | The provider holds no connection; turns start from the composer or a rule. |
+| Directory | The only contact is Mux AI. |
+| Live location receive and send | The assistant has no location to share; device location is a separate tool. |
+| Start by email | The contact is fixed at setup. |
+| Presence receive | The assistant has no presence. |
+| Presence broadcast | Mux never sends the user's presence to a model provider. |
+| Connect code and scan | There is no profile link. |
+| Call | There is nothing to call. |
+| Live card, status, stories | The assistant shares none. |
+
+## Engine choice
+
+Mux AI runs on mux's own Go agent loop (`core/muxai`). Mux links no agent runtime and no extra
+native library for it.
+
+Phase 0 compared the Go loop with Goose's oi-kit Rust crates (`0.1.0-alpha.16`), linked through cgo
+as a separate library beside libsignal-ffi. In a spike on the Mac and in Android cross-builds,
+oi-kit passed the plan's four gates, but only with Go doing the HTTP:
+
+- **Size:** 3.75 MB for the library, under the 8 MB limit.
+- **TLS:** oi-kit's own TLS stack fails on Android without platform-verifier JNI. A provider that
+  hands the HTTP to Go works.
+- **Shim:** 613 lines for a full turn, under 800.
+- **Churn:** no changes from alpha.15 to alpha.16.
+
+The user chose the Go loop anyway. It was already built and tested end to end: both adapters,
+approvals bound to broker proposals, cancellation, compaction and the injection suite. With Go
+doing the HTTP, oi-kit would have replaced only the loop and compaction code. In exchange, mux
+would have taken on a second async runtime in the process with no crash isolation, a native
+library, and an alpha dependency pinned and tested on every bump.
+
+The evidence is in [plan/RESEARCH.md](plan/RESEARCH.md#mux-ai-engine). The spike's code stays
+outside the repository.
+
+## Phases
+
+| Phase | Scope |
+|---|---|
+| 0 | Engine spike, ChatGPT sign-in spike on the S23 and Mac, docs. |
+| 1 | The network, contact and conversation; the loop with both adapters; ChatGPT sign-in and bearer keys; compaction; Mux read tools, drafts and approval cards; account and model switching with attribution; the injection suite. |
+| 2 | Rules: group notifications, draft on match, background AI turns with budgets, the run log, rule edit, pause and expiry, Incognito. |
+| 3 | OAuth for generic endpoints through the same loopback listener, usage cards, AI-assisted rule proposals. |
+
+Exact automatic replies are not part of any phase. They need a decision and a change to
+[safety.md](safety.md) and [outbound.md](outbound.md) first.
