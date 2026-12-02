@@ -322,8 +322,8 @@ through the same login. Only active items from the provider tray and inbox
 appear on the corresponding person's story viewer. When a tray author has no
 known chat identity, Mux creates an Instagram profile from the provider user
 ID without offering a chat route. Normal person grouping rules apply. Mux keeps the provider's
-expiry and combines the provider seen state with local viewing. Instagram
-receipts are disabled, including while Incognito is on.
+expiry and combines the provider seen state with local viewing. When a story is presented, Mux marks it seen through the receiving Instagram account
+only if Incognito permits it. Each item gets one receipt attempt.
 
 The Notes inbox lookup reads the audience Instagram returned for that login.
 Mux skips unsupported or expired items and leaves cached Notes to expire if
