@@ -107,8 +107,10 @@ func (i *Intent) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.Even
 		if groupReadNetworks[i.c.Network] {
 			i.c.ObserveGroupReadPosition(ctx, roomID, eventID, i.ghost)
 		}
+		// The receipt reads up to its target message; ts is when it was read, which can be after
+		// later messages the reader has not seen. Without a stored target, ts is all there is.
 		upTo := ts.UnixMilli()
-		if it, err := i.c.Store.ItemByNativeID(ctx, string(eventID)); err == nil && it != nil && it.TS > upTo {
+		if it, err := i.c.Store.ItemByNativeID(ctx, string(eventID)); err == nil && it != nil {
 			upTo = it.TS
 		}
 		if ts.IsZero() && upTo <= 0 {
