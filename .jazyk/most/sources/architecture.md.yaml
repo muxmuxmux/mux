@@ -8,7 +8,7 @@ sections:
     raw: |
       # Architecture
 
-      `most` is one Go core, linked as a library into a thin UI on each platform. The core holds every
+      `mux` is one Go core, linked as a library into a thin UI on each platform. The core holds every
       connection, the local store and all logic. The UI only renders what the core returns and forwards
       user actions.
 
@@ -34,7 +34,7 @@ sections:
        macOS Swift helper → ingest: iMessage, Contacts.framework
        Android Kotlin     → ingest: ContactsContract, SMS read fallback (P3), NotificationListener (P3)
       ```
-    hash: c3baef452e8a028f
+    hash: 7abe4c0d373bdc0e
   /architecture/code-block-1:
     title: ''
     kind: code-block
@@ -213,13 +213,19 @@ sections:
         the device wakes. A poll that came due while the phone slept runs at the next of these.
       - A wake-up runs only the work that is due. A keepalive pass checks connections and nothing else,
         so it never kicks a poll early.
+      - The timer loop sleeps until the next due time; it does not poll. Its clock stops while the
+        device sleeps, so the core reads the wall clock again at every device report (`device.state`:
+        waking, screen on, unlock, network, Doze exit), when the app shows, and whenever a schedule
+        changes, and runs whatever came due meanwhile. Android's exact alarm wakes it on time while the
+        phone sleeps, and the Mac reports its wake from sleep. A wait never exceeds 15 minutes, as a
+        backstop for a wake that sent no report.
       - The core logs the owner of the next exact wake-up at debug level.
       - How often the connection keepalive wakes the phone, and whether polls run at keepalive passes, is
         decided by the wake policy (see [battery.md](battery.md)): from 60 s up to a cap of 10 minutes,
         depending on the screen, the last unlock, Do Not Disturb, night, Battery Saver, charging and
         muted networks. Exact schedules are never deferred. Each wake-up is recorded in an in-memory
         history that Settings → Battery & background shows.
-    hash: 2f29801c61d5f702
+    hash: 5a06a25697f403d2
   /architecture/two-ingestion-paths-into-one-store:
     title: Two ingestion paths into one store
     kind: heading
@@ -262,21 +268,13 @@ sections:
     raw: |
       ## Upstream bridge code
 
-      - The mautrix network connectors stay byte-for-byte upstream. `most` never modifies bridge code.
-      - Differences between upstream and what `most` needs are adapted in `localmx`.
-      - When `most` imports mautrix-meta as a library, its build adds the replace directive
+      - The mautrix network connectors stay byte-for-byte upstream. `mux` never modifies bridge code.
+      - Differences between upstream and what `mux` needs are adapted in `localmx`.
+      - When `mux` imports mautrix-meta as a library, its build adds the replace directive
         `github.com/imroc/req/v3` → `github.com/beeper/req/v3`, because replace directives in dependencies
         do not propagate.
-    hash: 6d4953ff41f9214d
+    hash: 1a45139bdb47bc44
 coverage:
-  /architecture:
-    state: covered
-    note: |-
-      Prose carried by req:architecture-gq3m, req:architecture-0e99 and req:architecture-fsgd. The overview diagram only illustrates components whose obligations other sections own, so these added lines state nothing new here:
-      "│ hub list · person timeline · channel view · login/merge           │" lists the UI screens specified in apps.md and views.md.
-      "│                       discord · instagram · linkedin · slack · …  │" lists bridge connectors, which networks.md and chat-networks.md specify.
-      "│  sources/    gmail · imap · pop3 · gcal · zoom ·                  │" and "│              github                                               │" list native sources, which req:architecture-components-08ze carries in the Components section.
-    claimedBy: g109
   /architecture/platform-helpers:
     state: covered
     note: One requirement per bullet (macOS Swift helper, Android Kotlin code).
@@ -306,10 +304,6 @@ coverage:
     state: covered
     note: 'Shared pool: req:architecture-the-ui-s-reads-rht3; first-screen reads on own read-only pool: -4q1q; WAL readers never wait, hub answered once store opens: -rw2h; search through read-only pool: -psdb. "After a start, bridges catching up fill it with writers waiting for SQLite''s single write lock." is the explanatory cause motivating the separate pool, carried by -4q1q/-rw2h, not a separate obligation.'
     claimedBy: g9
-  /architecture/the-go-core/timers-and-wake-ups:
-    state: covered
-    note: 'One timer loop: req:architecture-timers-and-wake-ups-8fz5; Android exact alarm, only due work sets it: -t79k; exact work list: -khfe; timers.next and inexact stretched keepalive: -5mcw; polls never set exact alarm: -t12w; polls run when awake: -42mr; wake-up runs only due work: -8bj5; debug log of next wake owner: -32gs; wake policy interval 60 s–10 min and inputs: -yxjq; exact never deferred: -a900; in-memory wake-up history shown in Settings: -p67e.'
-    claimedBy: g9
   /architecture/two-ingestion-paths-into-one-store:
     state: covered
     note: Lead-in, both numbered paths (two sentences each), and the closing paragraph each carried by a requirement.
@@ -318,7 +312,3 @@ coverage:
     state: covered
     note: Lead-in plus one requirement per operation bullet.
     claimedBy: g9
-  /architecture/upstream-bridge-code:
-    state: covered
-    note: One requirement per bullet.
-    claimedBy: g10

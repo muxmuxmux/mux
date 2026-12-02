@@ -10,5 +10,5 @@ sources:
 - doc: bitchat.md
   section: /bitchat-nearby-mesh/tests
   quote: |-
-    - An in-memory mesh of `most` nodes, with no Bluetooth, checks the Noise handshake, a private message
+    - An in-memory mesh of `mux` nodes, with no Bluetooth, checks the Noise handshake, a private message
       with its receipts, relay through a third node, and deduplication.

@@ -8,10 +8,10 @@ sections:
     raw: |
       # Phone call history (Android)
 
-      `most` shows the phone's own call history (cellular calls made and received in the phone's dialer)
-      in each person's timeline, beside their chats. It is P1, at the user's request. `most` never places
+      `mux` shows the phone's own call history (cellular calls made and received in the phone's dialer)
+      in each person's timeline, beside their chats. It is P1, at the user's request. `mux` never places
       a call; it only reads the history and offers to open the dialer.
-    hash: 3dae3263d89c6512
+    hash: c84826b4b39674a2
   /phone-call-history-android/access:
     title: Access
     kind: heading
@@ -27,11 +27,29 @@ sections:
         restoring access for the existing Phone account.
       - Android may treat call-log access as a restricted setting for an app that was not installed
         from a store **[unverified on One UI]**. When the permission is refused without its dialog ever
-        appearing, the Phone setup shows the steps to allow it: Settings → Apps → most → ⋮ → **Allow
+        appearing, the Phone setup shows the steps to allow it: Settings → Apps → mux → ⋮ → **Allow
         restricted settings**, then Permissions → **Call logs** → Allow.
       - When access is off, the account's badge says so and its card offers to turn it on again.
       - Everything stays on the phone. The call history is read locally and is never sent anywhere.
-    hash: f46eae508081038c
+    hash: 38223422b170af9e
+  /phone-call-history-android/calling-and-messaging-a-number:
+    title: Calling and messaging a number
+    kind: heading
+    order: 5
+    parent: /phone-call-history-android
+    raw: |
+      ## Calling and messaging a number
+
+      A saved number can be used for **Call** and **Message** regardless of whether it came from a
+      contact card, the call log, WhatsApp, or Google Messages. The Call action opens the device dialer
+      with the number filled in. New chat offers an in-app route through a connected Google Messages
+      account that can start chats by number. The connected sender must belong to the active profile.
+      Google Chat is a separate service that uses email addresses, and has no phone-number route.
+
+      New chat opens local history for a saved number when it exists. A new conversation requires an
+      eligible in-app sending account. The picker reports when none is available. Imported Android SMS
+      history retains **Open in app** as a separate system utility.
+    hash: 4ff09ad71613b36a
   /phone-call-history-android/calls-in-the-model:
     title: Calls in the model
     kind: heading
@@ -86,12 +104,12 @@ sections:
         [views.md](views.md#channel-rail)), and the filter panel a **Phone** network filter. Both filter
         the hub to the threads with phone calls: a number's own thread, and the people and merged threads
         whose calls are among their conversations. A person opened from there shows only their calls,
-        like any network filter (see [views.md](views.md#network-filter-and-search)).
-    hash: aaf3a5d01cd05b6e
+        like any network filter (see [views.md](views.md#search-in-conversation)).
+    hash: 223f957f3912bf52
   /phone-call-history-android/in-the-timelines:
     title: In the timelines
     kind: heading
-    order: 5
+    order: 6
     parent: /phone-call-history-android
     raw: |
       ## In the timelines
@@ -102,11 +120,14 @@ sections:
         the latest item.
       - Tapping a phone call row offers **Call back**, which opens the phone's dialer with the number
         filled in (`ACTION_DIAL`). The user places the call in the dialer.
-    hash: 8579cd3e20c3eb94
+      - If Android provides its blocked-number settings for the current user, that same dialog offers
+        **Manage blocked numbers**. It opens Android's list, where the user can enter the number and
+        manage the block. Mux leaves the list and its contents to Android.
+    hash: 5f84a569b9bfe4ca
   /phone-call-history-android/notifications:
     title: Notifications
     kind: heading
-    order: 6
+    order: 7
     parent: /phone-call-history-android
     raw: |-
       ## Notifications

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -164,6 +165,48 @@ func TestSidecarRanges(t *testing.T) {
 	}
 	if n := count(t, dr.Store, `SELECT COUNT(*) FROM most_gphotos_photo WHERE size = ?`, 64<<10); n != 300 {
 		t.Errorf("%d photos with their media size", n)
+	}
+}
+
+// TestStreamProgressWhileReading: a streamed part saves and reports its progress from the reading
+// goroutine (each batch) while the fetching goroutine moves its bytes; under -race every save
+// sees a consistent part and the callback gets its own copy.
+func TestStreamProgressWhileReading(t *testing.T) {
+	data := photoZip(t, 1600, 4<<10, 0)
+	z := &zipServer{data: data}
+	srv := httptest.NewServer(z)
+	defer srv.Close()
+	d, _ := newDownloader(t)
+	var mu sync.Mutex
+	var seen []*Part
+	batches := 0
+	d.Progress = func(p *Part) {
+		if p == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, p)
+		if p.State == StateReading && p.Sidecars > 0 {
+			batches++
+		}
+		if p.Size > 0 && p.Bytes > p.Size || p.Sidecars > 1600 || p.Fetched < 0 {
+			t.Errorf("inconsistent progress %+v", *p)
+		}
+	}
+	p, _, err := d.Download(context.Background(), request(srv.URL, "takeout-z-001.zip"))
+	if err != nil || p.State != StateDone || p.Mode != ModeStream || p.Sidecars != 1600 {
+		t.Fatalf("part %+v %v", p, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if batches < 3 {
+		t.Errorf("%d batches reported while reading, want at least 3", batches)
+	}
+	for _, s := range seen {
+		if s == p {
+			t.Fatal("progress got the live part, not a copy")
+		}
 	}
 }
 

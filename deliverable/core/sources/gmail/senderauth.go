@@ -29,7 +29,7 @@ func RecordSenderAuth(ctx context.Context, st *store.Store, raw []byte, fromAddr
 	if err := st.RecordSenderBulk(ctx, addr, IsBulk(raw), tsMS); err != nil {
 		return "", err
 	}
-	if outcome == "pass" {
+	if outcome == "pass" || outcome == OutcomeDKIMPass {
 		return orgDomain, nil
 	}
 	return "", nil

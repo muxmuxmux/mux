@@ -41,8 +41,11 @@ type IMAP struct {
 	dropNextAppend bool
 	blindSearches  int
 	partFetches    int
-	fetchItems     []string
-	stalled        bool
+	// omitBody leaves out that many whole-message and header sections of a UID's fetches, as a
+	// server that answers a FETCH without the literal asked for.
+	omitBody   map[uint32]int
+	fetchItems []string
+	stalled    bool
 	// Idling receives a value each time a client starts IDLE.
 	Idling chan struct{}
 	// NoIdle makes it a server without IMAP IDLE, which the client polls instead. Set it before
@@ -811,6 +814,17 @@ func (c *fakeConn) fetch(uid bool, set, items string) {
 				parts = append(parts, "X-GM-LABELS ("+strings.Join(ls, " ")+")")
 			case strings.HasPrefix(up, "BODY.PEEK[") || strings.HasPrefix(up, "BODY["):
 				section := up[strings.Index(up, "[")+1 : strings.Index(up, "]")]
+				if section == "" || section == "HEADER" {
+					c.f.mu.Lock()
+					omit := c.f.omitBody[m.UID] > 0
+					if omit {
+						c.f.omitBody[m.UID]--
+					}
+					c.f.mu.Unlock()
+					if omit {
+						continue
+					}
+				}
 				header, body := splitMessage(m.Raw)
 				var data []byte
 				respName := "BODY[" + section + "]"
@@ -1122,6 +1136,16 @@ func (f *IMAP) DropNextAppend() {
 }
 
 // BlindSearches makes the next n header searches find nothing.
+// OmitBody makes the next n whole-message or header sections fetched for uid go missing.
+func (f *IMAP) OmitBody(uid uint32, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.omitBody == nil {
+		f.omitBody = map[uint32]int{}
+	}
+	f.omitBody[uid] = n
+}
+
 func (f *IMAP) BlindSearches(n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

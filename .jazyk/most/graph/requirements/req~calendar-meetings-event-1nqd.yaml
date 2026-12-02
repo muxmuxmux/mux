@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders
-  quote: '**Event reminders** are off by default, because the phone''s calendar app already reminds.'
+  quote: '**Event reminders** are on by default for new and existing installs with no saved choice.'

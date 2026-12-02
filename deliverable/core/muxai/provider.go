@@ -72,6 +72,7 @@ type ProviderError struct {
 	Class    ErrorClass
 	Status   int
 	Code     string
+	Param    string
 	Message  string
 	ResetsAt string
 }
@@ -89,29 +90,51 @@ func IsClass(err error, c ErrorClass) bool {
 // classify maps an HTTP status and an OpenAI-style error body to a ProviderError.
 func classify(status int, body []byte) *ProviderError {
 	var env struct {
-		Error struct {
-			Message string `json:"message"`
-			Code    any    `json:"code"`
-			Type    string `json:"type"`
-		} `json:"error"`
-		ResetsAt any `json:"resets_at"`
+		Error    json.RawMessage `json:"error"`
+		Detail   any             `json:"detail"`
+		Message  string          `json:"message"`
+		ResetsAt any             `json:"resets_at"`
 	}
-	_ = json.Unmarshal(body, &env)
+	var inner struct {
+		Message string `json:"message"`
+		Code    any    `json:"code"`
+		Type    string `json:"type"`
+		Param   any    `json:"param"`
+	}
+	jsonBody := json.Unmarshal(body, &env) == nil
+	var str string
+	if json.Unmarshal(env.Error, &inner) != nil {
+		_ = json.Unmarshal(env.Error, &str) // {"error": "text"}
+	}
 	code := ""
-	if s, ok := env.Error.Code.(string); ok {
+	if s, ok := inner.Code.(string); ok {
 		code = s
 	}
 	if code == "" {
-		code = env.Error.Type
+		code = inner.Type
 	}
-	pe := &ProviderError{Status: status, Code: code, Message: env.Error.Message}
+	pe := &ProviderError{Status: status, Code: code, Message: inner.Message}
+	if p, ok := inner.Param.(string); ok {
+		pe.Param = p
+	}
 	if env.ResetsAt != nil {
 		pe.ResetsAt = fmt.Sprint(env.ResetsAt)
+	}
+	switch {
+	case pe.Message != "":
+	case str != "":
+		pe.Message = str
+	case env.Detail != nil:
+		pe.Message = detailText(env.Detail)
+	case env.Message != "":
+		pe.Message = env.Message
+	case !jsonBody && len(strings.TrimSpace(string(body))) > 0:
+		pe.Message = oneLine(string(body), 300)
 	}
 	if pe.Message == "" {
 		pe.Message = http.StatusText(status)
 	}
-	lc := strings.ToLower(code + " " + env.Error.Message)
+	lc := strings.ToLower(code + " " + pe.Message)
 	switch {
 	case code == "context_length_exceeded" || strings.Contains(lc, "context length") ||
 		strings.Contains(lc, "context_length") || strings.Contains(lc, "maximum context"):
@@ -205,4 +228,36 @@ func tokenError(err error) error {
 		return &ProviderError{Class: ErrUnavailable, Message: "the sign-in service is unavailable"}
 	}
 	return err
+}
+
+// detailText reads a FastAPI-style detail: a string, or a list of {msg, loc}.
+func detailText(d any) string {
+	switch v := d.(type) {
+	case string:
+		return v
+	case []any:
+		var parts []string
+		for _, e := range v {
+			if m, ok := e.(map[string]any); ok {
+				if msg, ok := m["msg"].(string); ok {
+					parts = append(parts, msg)
+				}
+			}
+		}
+		return strings.Join(parts, "; ")
+	case map[string]any:
+		if msg, ok := v["message"].(string); ok {
+			return msg
+		}
+	}
+	b, _ := json.Marshal(d)
+	return oneLine(string(b), 300)
+}
+
+func oneLine(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > max {
+		s = s[:max] + "…"
+	}
+	return s
 }

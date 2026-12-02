@@ -28,7 +28,15 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 ## macOS app
 
-- The Go core runs in a login-item helper, so connections survive closing the window.
+- The Go core runs in a login-item helper. Closing the window only hides it: mux keeps running
+  with its Dock icon, and the Dock icon or opening mux shows the window again. mux and the
+  helper quit together: Cmd-Q, the Dock's Quit, a quit sent to mux's bundle ID, logout, restart
+  and shutdown stop both. A quit is never cancelled, so logout and shutdown are never held up.
+  The helper is never an app of its own, so quit requests for mux always reach the app.
+- The one intended exception is **Launch at Login**: with it on, the helper keeps syncing after
+  mux quits. Without it, neither runs without the other: while mux runs it starts the helper
+  again whenever it cannot reach it, and the helper stops on its own shortly after mux
+  disappears without quitting.
 - A small Swift helper provides iMessage, Contacts.framework, the menu bar and the login item.
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
 - Notifications go through the Swift helper.
@@ -168,7 +176,8 @@ and Quick Share uses the opposing arrows from its launch mark. Bitchat uses the 
 from its public-domain app artwork. KDE Connect uses the standalone KDE gear. The shared UI
 tints the marks with the current theme and Android notification icons use the same geometry
 as a white mask. Colour network icons use the brand artwork where available (see
-[Network branding](views.md#network-branding)). Outlook's owner's marks are not in Simple Icons and its
+[Network branding](views.md#network-branding)). Instagram's and Telegram's gradients are taken
+from their official brand files. Outlook's owner's marks are not in Simple Icons and its
 official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `mux` is not
 affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
 icon is mux's own mark. `deliverable/NOTICE` records the sources, licences and this
@@ -188,9 +197,11 @@ disclaimer.
   below).
 - Signed Android APKs can be installed directly. All release channels use the same displayed name
   and launcher mark.
+- The app is sideloaded for personal use, so Play Store policy does not constrain it.
 - The C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`
   (see [chat-networks.md](chat-networks.md#building-connectors)).
-- The launcher icon shows the mux mark in white on a deep teal background.
+- The launcher icon shows the mux mark in white on a deep teal background. It shows no third-party
+  brand.
   - The adaptive icon has a vector foreground and a monochrome layer for themed icons.
   - Legacy and round launcher assets and the notification icon use the same mark.
 - Google Messages pairs on the phone only when gmessages runs there (see

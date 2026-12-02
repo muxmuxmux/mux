@@ -8,13 +8,13 @@ sections:
     raw: |
       # Networks
 
-      `most` reaches people on many networks: bridge networks run through mautrix bridgev2 connectors
+      `mux` reaches people on many networks: bridge networks run through mautrix bridgev2 connectors
       (see [chat-networks.md](chat-networks.md)), and sources the core runs itself (email, GitHub, the
       phone's call history, the nearby exchanges). Every network appears on many surfaces, and each
       surface either supports it or says why not. This document lists those surfaces, the one place each
       is declared, and the test that fails when a network is missing from it, so a new network can't
       quietly lack a feature the others have.
-    hash: 0a14fc206d526d9b
+    hash: b96abc00c9e79fb0
   /networks/adding-a-network:
     title: Adding a network
     kind: heading
@@ -23,9 +23,17 @@ sections:
     raw: |
       ## Adding a network
 
+      [Steam](steam.md) uses an on-device Android transport for Friends direct messages.
+
+      [Mux AI](mux-ai.md) (`muxai`) is a network with one fixed contact and one conversation. Its rows
+      in `NetworkSpecs.kt` and the core's capabilities declare every optional feature No, with the
+      reasons in [mux-ai.md](mux-ai.md#network-declarations).
+
       Google Photos (`gphotos`, see [google-photos.md](google-photos.md)) has a `NetworkSpecs.kt` row
       (kind Photos, every feature No with its reason) but no row in the core's capabilities: it is not a
-      connector network, has no chats, and keeps no sign-in.
+      connector network, has no chats, and keeps no sign-in. [Apple Photos](apps.md#macos-app)
+      likewise has no connector capabilities. It uses an explicit macOS Photos grant and displays
+      metadata and local previews through its own account.
 
       Do each step, or record why the network has no such feature. The test named in each row fails when
       the step is forgotten.
@@ -35,6 +43,7 @@ sections:
       | Docs: the network's own section or doc, linked from [README.md](README.md) and listed here | `chat-networks.md` or `<network>.md` | review |
       | Core registration, login flows, recommended flow | `deliverable/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
       | Core capabilities: broadcasts, requests, wake, directory, live location, start by email | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
+      | Declare presence: what is received passively, what requires broadcasting our own, and the Incognito behavior. Any send of presence, typing or receipts goes through `presence.MayBroadcast` | `networks/capabilities.go` `PresenceReceive`, `PresenceBroadcast`; `NetworkSpecs.kt` `presence`; [contact presence](chat-networks.md#contact-presence) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppPresenceFollowsTheCore`, `NetworkSpecsTest`, `TestPresenceGate` |
       | App row: name, kind, colour, rail group, Connect code and scan, Call option, Incognito note, live card note | `NetworkSpecs.kt` | `TestAppNetworkSpecsListEveryNetwork`, `NetworkSpecsTest` |
       | Mark: the Simple Icons mark, or the app's own glyph | `BrandMarks.kt`, `Glyphs.kt` `networkGlyph` | `NetworkSpecsTest.everyNetworkHasItsNameColourMarkAndRailGroup` |
       | Icon colours: brand colour, backdrop, official mark | `NetworkColours.kt` `networkColours` | same |
@@ -56,7 +65,7 @@ sections:
       | Secrets in logs: the network's cookie and token names (Meta, Google, LinkedIn, X, Slack, Reddit and GitHub are covered) | `api/redact.go` | `redact_test.go` `TestRedactNetworkSecrets` |
       | Backfill limits | the connector's config in `networks/<network>.go` | review |
       | Name in core errors for sources that are not bridge networks | `api/newchat.go` `networkDisplayName` | review |
-    hash: b938bb8349085e4b
+    hash: 2c4878cda1e4c30b
   /networks/audit:
     title: Audit
     kind: heading
@@ -92,16 +101,17 @@ sections:
       | LocalSend, KDE Connect | Y | N | N | – | N | N | – | – |
       | Quick Share | Y | N | N | – | N | – | – | – |
       | Gmail, Outlook | Y | N (email chip) | N (mailto) | – | – | Y | Y | Y (correspondents) |
-      | IMAP, POP3 | Y | N (email chip) | N (mailto) | N (email only) | N | N (receive only) | Y | Y (correspondents) |
+      | IMAP, POP3 | Y | N (email chip) | N (mailto) | N (email only) | N | N (individual email only) | Y | Y (correspondents) |
       | GitHub | Y | Y | Y | Y | – | – | – | Y (people pass) |
       | Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
       | Phone SMS | Y | N (phone chip) | N (sms number) | N | N | N | N (device provider) | N |
+      | Mux AI | Y | N | N | N | N | N | N | N |
 
       Message actions (replies, reactions, edits, deletes, typing, receipts, attachments, voice notes)
       come from each connector's room features at run time (see
       [chat-networks.md](chat-networks.md#message-features)), so they need no table; the Open in app links
       come from the core with the conversation (see [requests.md](requests.md#open-in-app)).
-    hash: 265a8c874d9670fe
+    hash: 3bc50d77a471b226
   /networks/capabilities:
     title: Capabilities
     kind: heading
@@ -121,7 +131,9 @@ sections:
       | `live_location_receive` | A received live location keeps moving in the chat and on the Map (see [location-sharing.md](location-sharing.md#what-each-connector-does)). |
       | `live_location_send` | **Share live location** is offered: a start, updates and a stop (see [location-sharing.md](location-sharing.md#sending)). Where it is not, chats that take locations offer **Send current location**. |
       | `start_by_email` | A scanned email address offers **Message on <network>** on Connect, and `connect.message` starts the 1:1 through the connector's `ResolveIdentifier` with the address (see [views.md](views.md#connect)). Only Google Chat's connector starts a DM from an email; no other pinned connector declares an email lookup. |
-    hash: 4bab4fdfd48122d2
+      | `presence_receive` | How others' online presence reaches mux: `passive` (the session receives it without any broadcast of ours), `requires_own_broadcast` (the network sends it only while we announce our own availability), or `no`. The reason names the source (see [chat-networks.md](chat-networks.md#contact-presence)). |
+      | `presence_broadcast` | Whether mux ever sends the user's own presence on the network. It is allowed only through `presence.MayBroadcast`, outside Incognito and in the foreground (see [safety.md](safety.md#incognito-and-presence)). |
+    hash: 6b1045eac9a818e6
   /networks/known-gaps:
     title: Known gaps
     kind: heading
@@ -133,11 +145,14 @@ sections:
       Found by the audit and not yet fixed:
 
       - **No network documents a link that starts a call.** Every app Call option opens the chat, whose
-        header calls in one tap; Google Chat and LINE have no chat link `most` can build, and LinkedIn,
+        header calls in one tap; Google Chat and LINE have no chat link `mux` can build, and LinkedIn,
         Reddit, IRC, XMPP and Bonjour have no calls (see [views.md](views.md#call)).
       - **A new group** is created through the first account that can create groups; only 1:1 chats let
         the user pick the account.
-    hash: df499f723bfeea81
+
+      The macOS iMessage source imports direct and group history. Its local source declares no broadcasts,
+      requests, connector wake, separate directory, live location receive or send, or start-by-email.
+    hash: 53e9ad349245d2f3
   /networks/the-two-tables:
     title: The two tables
     kind: heading
@@ -150,7 +165,7 @@ sections:
         per network with its ID, name, kind, accent colour, channel rail group, and every optional UI
         feature as `Feature.Yes(how)` or `Feature.No(reason)`: the Connect code, reading its scanned
         links, the Call option, the Incognito page's note, and what a live location card says where
-        most cannot follow one (`liveCard`). Every field is required, so a new row
+        mux cannot follow one (`liveCard`). Every field is required, so a new row
         decides each one. The name (`networkLabel`), colour (`networkColor`), the Incognito note and the
         order of a person's identities on their profile are read from it. `NetworkSpecsTest` checks
         every row against the tables that stay in their own files: the glyph, the icon colours, the rail
@@ -170,4 +185,9 @@ sections:
       `NetworkSpecs`. A feature read from the connector at run time (message actions, media, starting
       chats and groups) needs neither: the core passes it with the conversation (`channel.features`) or
       per network (`chat.capabilities`), see [core-api.md](core-api.md).
-    hash: e0c4c8749a3dcfdf
+
+      MCP clients see each network only through the [Mux MCP server](mcp-server.md)'s scoped tools.
+      `get_capabilities` reports the same `Capabilities` and connector features, and a network adds no
+      MCP-specific declaration. Client activity chats and the Mux AI chat are local sources, outside every
+      network's routes.
+    hash: 22a53c4dd1e8e83a

@@ -122,7 +122,8 @@ func (t *Turn) maxCalls() int {
 	case t.Principal.Background:
 		return 3
 	default:
-		return 12
+		// Searching takes several broadening steps before an answer.
+		return 20
 	}
 }
 
@@ -164,6 +165,11 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 	res := func(s Status, err error, pending *Approval) Result {
 		return Result{Status: s, Err: err, Pending: pending, Usage: st.usage, Calls: st.calls,
 			Provider: st.provider, Model: st.model}
+	}
+	if strings.TrimSpace(t.Model) == "" {
+		// A provider answers an empty model with a bare 400; say what is missing instead.
+		return res(StatusFailed, &ProviderError{Class: ErrBadRequest, Code: "model_missing",
+			Message: "No model is chosen for this Mux AI account. Choose one in its settings."}, nil)
 	}
 	if t.Estimator == nil {
 		t.Estimator = &Estimator{}

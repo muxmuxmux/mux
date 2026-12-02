@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
 	"time"
+
+	"github.com/rs/zerolog"
 
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -30,6 +33,12 @@ type Response struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// logCallPanic records a recovered API panic with the method and the goroutine stack, so the log
+// says where it happened. Neither holds request parameters or message text.
+func logCallPanic(log zerolog.Logger, method string, r any, stack []byte) {
+	log.Error().Str("method", method).Any("panic", r).Str("stack", string(stack)).Msg("Panic in API call")
+}
+
 // Call performs one JSON request and returns the JSON response. It never panics into the caller.
 func (c *Core) Call(reqJSON []byte) (out []byte) {
 	c.callMu.Lock()
@@ -40,13 +49,13 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 	c.callWG.Add(1)
 	c.callMu.Unlock()
 	defer c.callWG.Done()
+	var req Request
 	defer func() {
 		if r := recover(); r != nil {
-			c.log.Error().Any("panic", r).Msg("Panic in API call")
+			logCallPanic(c.log, req.Method, r, debug.Stack())
 			out, _ = json.Marshal(Response{Error: fmt.Sprintf("internal error: %v", r)})
 		}
 	}()
-	var req Request
 	if err := json.Unmarshal(reqJSON, &req); err != nil {
 		out, _ = json.Marshal(Response{Error: "invalid request: " + err.Error()})
 		return out
@@ -186,7 +195,8 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "data.source_coverage", "data.source_records", "data.account_people":
 		return handleProviderData(ctx, c.reads, method, params)
 
-	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel":
+	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel",
+		"muxai.models", "muxai.discover_models", "muxai.set_model":
 		return c.handleMuxAI(method, params)
 
 	case "muxai.rules.list", "muxai.rules.pause", "muxai.rules.resume", "muxai.rules.delete", "muxai.rules.pause_all",
@@ -866,9 +876,16 @@ func (c *Core) markRead(convID int64, auto bool) error {
 	}
 	c.clearFiredReminder(convID)
 	(*sink)(c).ConversationChanged(c.ctx, convID)
-	if !withhold && !c.receiptsDisabled() && p.ID != 0 {
-		if err := c.dispatchReadReceipt(conv, p, false); err != nil {
-			c.log.Debug().Err(err).Int64("conversation_id", convID).Msg("Could not send a read receipt")
+	if !withhold && !c.receiptsDisabled() {
+		if p.ID != 0 {
+			if err := c.dispatchReadReceipt(conv, p, false); err != nil {
+				c.readReceiptFailed(conv, p, err)
+				return nil
+			}
+		}
+		// A receipt owed from an earlier read goes out now, or is dropped when this read covers it.
+		if err := c.sendOwedReceipt(conv); err != nil {
+			c.log.Debug().Err(err).Int64("conversation_id", convID).Msg("Could not send an owed read receipt")
 		}
 	}
 	return nil

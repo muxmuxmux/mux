@@ -269,7 +269,7 @@ func startEnv(t *testing.T) *testEnv {
 	if err = br.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { br.StopWithTimeout(5 * time.Second) })
+	t.Cleanup(func() { br.StopWithTimeout(testBridgeStopTimeout) })
 	return &testEnv{br: br, st: st, bc: bc, bus: bus, incognito: incognito}
 }
 

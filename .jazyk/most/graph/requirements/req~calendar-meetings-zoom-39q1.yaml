@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/zoom-p2
-  quote: '`most` supports several Zoom accounts.'
+  quote: '`mux` supports several Zoom accounts.'

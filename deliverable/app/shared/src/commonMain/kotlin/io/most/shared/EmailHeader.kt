@@ -44,6 +44,8 @@ internal data class EmailDisplay(
     val contacts: Map<String, EmailHeaderContact> = emptyMap(),
     @SerialName("recipient_icons") val recipientIcons: Map<String, String> = emptyMap(),
     @SerialName("export_import") val exportImport: EmailExportImport? = null,
+    /** The message's header addresses that are the user's own. */
+    val self: List<String> = emptyList(),
 )
 
 internal suspend fun Api.emailDisplay(itemId: Long, profileId: String): EmailDisplay =
@@ -66,6 +68,22 @@ internal fun emailHeaderAddresses(item: Item, email: EmailPayload, bcc: List<Ema
         if (label == "Bcc" && !item.fromMe) continue
         val present = addresses.filter { it.displayAddress().isNotBlank() }
         if (present.isNotEmpty()) add(label to present)
+    }
+}
+
+/**
+ * The recipients a header lists, grouped under To, Cc and Bcc. Each address appears once, in its
+ * first role, and the user's own addresses only under Cc or Bcc (email.md "Thread participants").
+ */
+internal fun emailHeaderRoleGroups(item: Item, email: EmailPayload, bcc: List<EmailAddress>, self: Collection<String>): List<Pair<String, List<EmailAddress>>> {
+    val own = self.map { it.trim().lowercase() }.toSet()
+    val seen = mutableSetOf(email.from.addr.trim().lowercase())
+    return emailHeaderAddresses(item, email, bcc).drop(1).mapNotNull { (role, addresses) ->
+        val shown = addresses.filter { address ->
+            val key = address.addr.trim().lowercase()
+            (key.isBlank() || seen.add(key)) && !(role == "To" && key in own)
+        }
+        shown.takeIf { it.isNotEmpty() }?.let { role to it }
     }
 }
 
@@ -108,8 +126,9 @@ private data class EmailParticipant(
     val contact: EmailHeaderContact?,
     val addresses: List<Pair<String, EmailAddress>>,
     val websiteIcon: String,
+    val self: Boolean = false,
 ) {
-    val name: String get() = contact?.name.orEmpty().ifBlank { addresses.first().second.label }
+    val name: String get() = if (self) "You" else contact?.name.orEmpty().ifBlank { addresses.first().second.label }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -124,17 +143,21 @@ internal fun EmailMetadataHeader(
     onOpenContact: (Long) -> Unit = { AppNavigation.request(NavRequest.Profile(it)) },
     onOpenExportImport: (Long) -> Unit = { AppNavigation.request(NavRequest.EmailExportImport(it)) },
 ) {
-    val participants = remember(item, email, display) {
-        emailHeaderAddresses(item, email, display.bcc).drop(1)
-            .flatMap { (role, addresses) -> addresses.map { role to it } }
-            .groupBy { (_, address) ->
+    val own = remember(display.self) { display.self.map { it.trim().lowercase() }.toSet() }
+    val groups = remember(item, email, display) {
+        emailHeaderRoleGroups(item, email, display.bcc, display.self).map { (role, addresses) ->
+            role to addresses.groupBy { address ->
                 val key = address.addr.trim().lowercase()
                 display.contacts[key]?.let { "contact/${it.personId}" } ?: "address/${key.ifBlank { address.name }}"
-            }.values.map { addresses ->
-                val key = addresses.first().second.addr.trim().lowercase()
-                EmailParticipant(display.contacts[key], addresses.distinct(), display.recipientIcons[key].orEmpty())
+            }.values.map { list ->
+                val key = list.first().addr.trim().lowercase()
+                EmailParticipant(display.contacts[key], list.distinct().map { role to it }, display.recipientIcons[key].orEmpty(),
+                    self = key in own)
             }
+        }
     }
+    val shown = emailParticipantsShown(item, LocalEmailThreadParticipants.current)
+    val roster = LocalEmailThreadParticipants.current?.participants?.roster.orEmpty()
     var selected by remember(item.id) { mutableStateOf<EmailParticipant?>(null) }
     Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -146,17 +169,30 @@ internal fun EmailMetadataHeader(
         if (!item.fromMe && !item.redacted && display.exportImport != null) {
             TextButton(onClick = { onOpenExportImport(item.id) }) { Text("Open import") }
         }
-        if (participants.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (participant in participants) {
-                    Row(Modifier.clickable(onClickLabel = "Show email addresses") { selected = participant }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Avatar(participant.name, "", participant.contact?.avatar.orEmpty().ifBlank { participant.websiteIcon }, api, size = 20)
-                        Text(participant.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        when (shown) {
+            EmailParticipantsShown.Full -> if (groups.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for ((role, participants) in groups) {
+                        Text(role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp))
+                        for (participant in participants) {
+                            Row(Modifier.clickable(onClickLabel = "Show email addresses") { selected = participant }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Avatar(participant.name, "", participant.contact?.avatar.orEmpty().ifBlank { participant.websiteIcon }, api, size = 20)
+                                Text(participant.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                     }
                 }
             }
+            is EmailParticipantsShown.Changes -> EmailParticipantChanges(shown.point, display.contacts) { change ->
+                val key = change.addr.trim().lowercase()
+                val contact = if (change.self) null else display.contacts[key] ?: roster.firstOrNull { it.addr.trim().lowercase() == key }?.contact
+                selected = EmailParticipant(contact, listOf(emailRoleLabel(change.role) to EmailAddress(change.name, change.addr)), "",
+                    self = change.self)
+            }
+            EmailParticipantsShown.Unchanged -> Unit
         }
     }
     selected?.let { participant ->

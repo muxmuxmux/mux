@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/network-marks
-  quote: |-
-    The trademarks belong to their owners; `most` is not
-    affiliated with or endorsed by them, and uses the marks only to identify the networks.
+  quote: The trademarks belong to their owners; `mux` is not affiliated with or endorsed by them, and uses the marks only to identify the networks.

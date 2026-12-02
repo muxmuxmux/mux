@@ -9,5 +9,5 @@ sources:
 - doc: bitchat.md
   section: /bitchat-nearby-mesh/protocol
   quote: |-
-    `most` announces when a link comes up and every 15–30 seconds while it has
+    `mux` announces when a link comes up and every 15–30 seconds while it has
       links, and sends a signed leave when Bitchat is turned off.

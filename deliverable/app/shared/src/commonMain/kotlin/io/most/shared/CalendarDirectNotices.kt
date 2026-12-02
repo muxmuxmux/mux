@@ -44,7 +44,17 @@ private suspend fun Api.retryCalendarNotice(profileId: String, dispatchId: Long,
         put("recipient_ids", longs(listOf(recipientId)))
     })
 
-internal data class CalendarNoticeStatus(val text: String, val sent: Boolean = false, val canRetry: Boolean = false)
+/** Retry the pre-send check of a notice that needs attention, or cancel just that notice. */
+private suspend fun Api.leaveCalendarNoticeAttention(profileId: String, dispatchId: Long, recipientId: Long, recheck: Boolean): Broadcast =
+    client.request(if (recheck) "calendar.direct_notice_recheck" else "calendar.direct_notice_cancel", buildJsonObject {
+        put("profile_id", profileId)
+        put("dispatch_id", dispatchId)
+        put("recipient_ids", longs(listOf(recipientId)))
+    })
+
+internal data class CalendarNoticeStatus(
+    val text: String, val sent: Boolean = false, val canRetry: Boolean = false, val needsAttention: Boolean = false,
+)
 
 internal fun calendarNoticeStatus(recipient: BroadcastRecipient): CalendarNoticeStatus = when {
     recipient.status == "uncertain" || recipient.itemStatus == "uncertain" -> CalendarNoticeStatus("Delivery unconfirmed")
@@ -54,7 +64,10 @@ internal fun calendarNoticeStatus(recipient: BroadcastRecipient): CalendarNotice
     recipient.itemStatus == "failed" || recipient.status == "failed" -> CalendarNoticeStatus("Failed",
         canRetry = recipient.itemStatus == "failed" || recipient.itemNativeId.isBlank())
     recipient.status == "cancelled" -> CalendarNoticeStatus("Cancelled")
-    recipient.status == "queued" -> CalendarNoticeStatus("Waiting")
+    recipient.status == "attention" ->
+        CalendarNoticeStatus(deliveryLabelWithReason(DeliveryLabel.NeedsAttention, recipient.error), needsAttention = true)
+    recipient.status == "queued" || recipient.status == "waiting" ->
+        CalendarNoticeStatus(deliveryLabelWithReason(DeliveryLabel.Waiting, recipient.error))
     else -> CalendarNoticeStatus("Sending")
 }
 
@@ -108,6 +121,21 @@ internal fun CalendarAudienceDeliveryPage(
             }
         }
     }
+    fun leaveAttention(recipient: BroadcastRecipient, recheck: Boolean) {
+        if (busy || profileId == null || !activeProfile || !calendarNoticeStatus(recipient).needsAttention) return
+        busy = true
+        error = ""
+        scope.launch {
+            try {
+                status = api.leaveCalendarNoticeAttention(profileId, dispatchId, recipient.id, recheck)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = "Could not update this notice. Check its status."
+            } finally {
+                busy = false
+            }
+        }
+    }
     PlatformBackHandler(enabled = LocalScreenActive.current && (saving || busy)) {}
     CalendarEditorFrame("Event saved", onBack = { if (!saving && !busy) onDone() }, action = {
         TextButton(enabled = !saving && !busy, onClick = onDone) { Text("Done") }
@@ -131,6 +159,10 @@ internal fun CalendarAudienceDeliveryPage(
                         }
                         if (delivery.canRetry && proof != null) {
                             TextButton(enabled = !busy, onClick = { retry(recipient) }) { Text("Retry") }
+                        }
+                        if (delivery.needsAttention) {
+                            TextButton(enabled = !busy, onClick = { leaveAttention(recipient, true) }) { Text("Retry") }
+                            TextButton(enabled = !busy, onClick = { leaveAttention(recipient, false) }) { Text("Cancel") }
                         }
                     }
                 }

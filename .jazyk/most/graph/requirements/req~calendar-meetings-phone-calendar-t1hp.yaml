@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1
-  quote: '**Access.** `most` reads the calendar only once `READ_CALENDAR` is granted.'
+  quote: '**Access.** `mux` reads the calendar only once `READ_CALENDAR` is granted.'

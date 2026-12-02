@@ -40,6 +40,7 @@ import (
 	"most/core/secrets"
 	"most/core/store"
 	"most/core/toolbroker"
+	"most/core/writegate"
 )
 
 // Version of the core API.
@@ -244,6 +245,8 @@ type Core struct {
 	localsend localsendRuntime
 	// kdeconnect is the opt-in KDE Connect device (kdeconnect.go).
 	kdeconnect kdeconnectRuntime
+	// nearbyHealth drives LocalSend's and KDE Connect's checks from events (nearby_health.go).
+	nearbyHealth nearbyHealthState
 	// gphotos reads Google Photos Takeout parts (gphotos.go, google-photos.md).
 	gphotos gphotosRuntime
 
@@ -348,7 +351,7 @@ func New(cfg Config) (*Core, error) {
 
 	var err error
 	c.sealers = loginseal.NewRegistry()
-	c.db, err = openDB(filepath.Join(cfg.DataDir, "most.db"), c.sealers, dbutil.ZeroLogger(c.log.With().Str("component", "db").Logger()))
+	c.db, err = openDB(filepath.Join(cfg.DataDir, "most.db"), c.sealers, c.log.With().Str("component", "db").Logger())
 	if err != nil {
 		c.closeLog()
 		return nil, fmt.Errorf("open database: %w", err)
@@ -367,6 +370,8 @@ func New(cfg Config) (*Core, error) {
 		c.closeLog()
 		return nil, fmt.Errorf("open read pool: %w", err)
 	}
+	c.Store.ParticipantIcons = c.participantIcons
+	c.Store.HeaderParticipants = c.headerParticipants
 	c.reads = c.Store.Reader(c.readDB)
 	c.broker = c.newBroker()
 	if err := c.phone.Register(c.broker); err != nil {
@@ -468,21 +473,35 @@ func (c *Core) openLog() error {
 // (architecture.md "The UI's reads"). In WAL mode its readers never wait for a writer, and having
 // their own connections they never queue behind writers waiting for the write lock.
 // openDB opens the shared database. Its connections pass user_login writes through sealers, which
-// keep sealed networks' login secrets in the secret store (data-model.md "Secrets").
-func openDB(path string, sealers *loginseal.Registry, logger dbutil.DatabaseLogger) (*dbutil.Database, error) {
+// keep sealed networks' login secrets in the secret store (data-model.md "Secrets"). The bridges
+// and the store write through one pool, so a write gate queues them in arrival order instead of
+// letting them poll for SQLite's write lock until the busy timeout fails one.
+func openDB(path string, sealers *loginseal.Registry, log zerolog.Logger) (*dbutil.Database, error) {
+	logger := dbutil.ZeroLogger(log)
 	// FULL sync: this file holds the networks' session keys, which must never be lost.
 	const driver = "sqlite3-fk-wal-fullsync"
-	raw, err := loginseal.Open(driver, "file:"+path+"?_txlock=immediate", sealers)
+	sealing, err := loginseal.NewConnector(driver, "file:"+path+"?_txlock=immediate", sealers)
 	if err != nil {
 		return nil, err
 	}
+	gate := writegate.New()
+	gate.LongHold = time.Second
+	gate.OnLongHold = func(held time.Duration, caller string) {
+		log.Warn().Float64("held_seconds", held.Seconds()).Str("caller", caller).Msg("Database write gate held long")
+	}
+	raw := sql.OpenDB(gate.Connector(sealing))
 	db, err := dbutil.NewWithDB(raw, driver)
 	if err != nil {
 		_ = raw.Close()
 		return nil, err
 	}
 	db.Owner, db.Log = "most", logger
-	if err = db.Configure(dbutil.Config{PoolConfig: dbutil.PoolConfig{MaxOpenConns: 5, MaxIdleConns: 2}}); err != nil {
+	// A writer waiting for the gate keeps the connection database/sql gave it. If waiting writers
+	// held every connection, the gate's holder could not get one for a read outside its
+	// transaction, and nothing would move until their MaxWait ran out. The pool is therefore far
+	// larger than the handful of writers that wait at once after a start, which leaves connections
+	// for the holder and the bridges' reads. Connections beyond the idle four close after a burst.
+	if err = db.Configure(dbutil.Config{PoolConfig: dbutil.PoolConfig{MaxOpenConns: 32, MaxIdleConns: 4}}); err != nil {
 		_ = raw.Close()
 		return nil, err
 	}

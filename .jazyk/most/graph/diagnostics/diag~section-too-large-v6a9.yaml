@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - graph.md#/graph/sources
-message: graph.md#/graph/sources is 6673 chars (cap 6000); split the section
+message: graph.md#/graph/sources is 6998 chars (cap 6000); split the section

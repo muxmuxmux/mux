@@ -450,6 +450,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 LocalSendChatControls(api, conversationId, localSendProfile, localSend, onError = { error = it })
             }
             val emailImages = rememberRemoteImages("conv:$conversationId")
+            val emailParticipants = rememberEmailThreadParticipants(api, conv?.takeIf { it.kind == "email_thread" }?.id)
             EmailImagesBanner(api, emailImages)
             UnsubscribeBar(unsubscribe, onLeave = onBack)
             // A tracking chat's card floats over the timeline, collapsed to one line (tracking.md "Collapsed and expanded").
@@ -497,7 +498,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (row >= 0) scope.launch { listState.animateScrollToItem(row) }
                     },
                     onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
-                    onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to) } } },
+                    onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to, profileId) } } },
                     onDeleteForMe = { it -> scope.launch { error = runAction {
                         api.deleteForMe(conversationId, it.nativeId, failedOnly = it.fromMe && it.sendStatus == "failed")
                     } } },
@@ -518,7 +519,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         item.via?.let { TrackingViaLabel(it, onOpenConversation) }
                         val system = item.systemLine()
                         if (system != null) SystemLine(system)
-                        else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
+                        else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r },
+                            LocalEmailThreadParticipants provides emailParticipants) {
                             val emailThread = conv?.takeIf { it.id == item.conversationId && it.kind == "email_thread" }
                             EmailBubble(api, item, reveal, emailThread?.title.orEmpty(),
                                 onLeave = onBack, images = emailImages, onReport = { emailReport = item.reportTarget() },

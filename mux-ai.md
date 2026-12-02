@@ -15,7 +15,9 @@ A Mux AI provider account is a credential behind the one Mux AI contact. Adding 
 never adds a contact or a conversation. Setup offers two providers:
 
 - **Sign in with ChatGPT.** Mux's own OAuth login, described below.
-- **OpenAI-compatible endpoint.** A base URL, a model name and a bearer key. The adapter speaks
+- **OpenAI-compatible endpoint.** A base URL, a bearer key if the server needs one, and a model. A
+  local server such as Ollama or LM Studio needs no key: none is stored and requests carry no
+  `Authorization` header. OpenAI itself (`api.openai.com`) requires a key. The adapter speaks
   OpenAI Chat Completions (`POST <base>/chat/completions`). An endpoint whose base URL is
   `https://api.openai.com/v1` uses the Responses API instead. The URL must be HTTPS, except for a
   loopback address (`127.0.0.1`, `::1`), which may use plain HTTP. OAuth for generic endpoints is a
@@ -24,7 +26,38 @@ never adds a contact or a conversation. Setup offers two providers:
 There is no Claude subscription option. Mux runs no vendor runtime as a child process and hands no
 tool pipe to one.
 
-The composer shows the current account and model. A change applies to the next turn. A running turn
+### Choosing a model
+
+Every provider account has its own model, chosen from a dropdown of the models the provider
+lists. The user never has to type a model name. The list's last entry, **Custom model id…**, is
+the only free-text path, for when the list cannot be loaded or lacks the model.
+
+- **ChatGPT sign-in.** The list is the account's plan models (`GET /models`, entries with
+  visibility `list`), shown by display name. The dropdown preselects the account's saved model,
+  else the first listed model. Mux keeps no built-in model list.
+- **OpenAI API key** (base URL host `api.openai.com`). The list comes from `GET /v1/models`, keeping
+  only models that can chat: ids containing `embedding`, `tts`, `whisper`, `dall-e`, `moderation`,
+  `transcribe`, `audio`, `realtime`, `image`, `search`, `davinci` or `babbage` are left out. The
+  newest come first: ids starting with `gpt-` or `o` before the rest, each group by creation time,
+  newest first.
+- **Other OpenAI-compatible endpoints.** The list is the provider's `GET <base>/models` in the
+  provider's order.
+
+While adding an endpoint, Mux discovers its models about 600 ms after the base URL and key stop
+changing, then fills the dropdown. If `<base>/models` returns 404 and the base URL's path has no
+`/v1`, Mux tries `<base>/v1/models` and saves the base URL with `/v1`. A trailing slash is dropped.
+The key is used only for that request until the account is saved. The dropdown shows loading, the
+provider's own error message, or "No models listed", each with **Retry**.
+
+The choice is saved on the provider account and survives restarts. Picking a model in settings or
+in the Mux AI chat changes that account's model for the next turn. A turn always uses the selected
+account's own model and never sends an empty model. A ChatGPT account with no saved model uses
+the first model its plan lists and saves it.
+
+The composer shows the current account and model. A change applies to the next turn. When a
+provider refuses a request, the chat card shows the provider's own reason with the HTTP status,
+error code and parameter, for example "The provider refused the request: <reason> (HTTP 400,
+unsupported_parameter, max_output_tokens)". A running turn
 keeps its account until it completes or is cancelled. Each reply records and shows the account,
 provider and model that wrote it. When the provider does not name the serving model, the reply says
 **Model not reported**.
@@ -119,6 +152,10 @@ OpenAI API key or another OpenAI-compatible endpoint.
 - **Models:** `GET https://api.openai.com/v1/models` with the same bearer token. Mux lists the
   entries whose `visibility` is `list`. It shows `display_name` and sends `slug` as the model. Mux
   reloads the list when the user switches accounts.
+- **Default model:** a ChatGPT account starts with no model. Before its first turn, Mux uses the
+  first model the plan's list returns and saves it as the account's model. A request never
+  carries an empty model. If the list is unavailable, the turn stops with "Choose a model for
+  this Mux AI account" and sends nothing.
 
 ### Flow
 
@@ -228,7 +265,7 @@ history is the only state; the loop reloads it before every model call.
 4. The reply streams into the chat. Tool calls run in order. A read tool runs at once. A draft,
    write or device tool posts an approval card and the turn waits.
 5. The turn ends when the model replies without a tool call, the user stops it, or it reaches its
-   limit of 12 model calls.
+   limit of 20 model calls, enough to broaden a search several times.
 
 Cancelling writes a synthetic **cancelled** result for every unanswered call, keeps the partial
 reply marked **(cancelled)**, and never runs those calls later. An empty reply is retried once.
@@ -260,6 +297,18 @@ Mux AI calls two private in-process registries with the same `List(ctx, principa
 - **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
   eligible stories; local drafts; and review proposals for sends, calendar writes, chat actions and
   rules.
+
+  Email is found by sender, recipient, subject, keywords and dates (`mux.search_email`, see
+  [mcp-server.md](mcp-server.md)). Keywords match the subject, the whole body of recent mail and
+  the first part of every body, and the sender's and recipients' names and addresses. A request
+  with no filter lists the newest email, and Gmail-style operators become filters. Results are
+  short previews with the IDs to open the full email.
+
+  The turn's profile is the profile the user wrote in. Core fills it into every tool call, so the
+  model never chooses a profile and is not offered the profile list or the tool help. Mux AI's
+  instructions tell it how to search: people in `from` and `to`, a few keywords rather than a
+  sentence, the newest email for "latest", and at least three broader searches before saying
+  nothing was found. Each answer names the email or message it used.
 - **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
   turns, and only when the user's message asks for a device action. Each use is approved on the
   device's own card, which names the provider and model that will receive the value; Mux AI posts

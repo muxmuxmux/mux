@@ -72,7 +72,8 @@ func (g *Graph) SearchIndex(ctx context.Context) (*SearchIndex, error) {
 				c.mu.Lock()
 				defer c.mu.Unlock()
 				c.building = false
-				if err == nil && fresh != nil {
+				// SearchIndexNow may have kept a newer index while this one was built.
+				if err == nil && fresh != nil && gen >= c.gen {
 					c.idx, c.at, c.gen = fresh, now, gen
 				}
 			}()
@@ -86,7 +87,7 @@ func (g *Graph) SearchIndex(ctx context.Context) (*SearchIndex, error) {
 		return nil, err
 	}
 	c.mu.Lock()
-	if c.idx == nil || c.gen != gen {
+	if c.idx == nil || gen > c.gen {
 		c.idx, c.at, c.gen = idx, now, gen
 	}
 	c.mu.Unlock()

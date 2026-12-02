@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/goals
+  section: /mux/goals
   quote: the model behaves the same on Android and macOS.

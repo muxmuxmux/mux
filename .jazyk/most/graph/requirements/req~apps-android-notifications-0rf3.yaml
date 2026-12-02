@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-notifications
-  quote: A notification is dismissed when the conversation is read, in `most` or on another device.
+  quote: A notification is dismissed when the conversation is read, in `mux` or on another device.

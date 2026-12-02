@@ -9,6 +9,6 @@ sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1/meeting-links-and-join
   quote: |-
-    - `most` finds a meeting link in the event's location and description: Zoom (`zoom.us/j/…`,
+    `mux` finds a meeting link in the event's location and description: Zoom (`zoom.us/j/…`,
       `zoom.us/w/…`, `zoommtg://…`), Google Meet (`meet.google.com/abc-defg-hij`) and Microsoft Teams
       (`teams.microsoft.com/l/meetup-join/…`, `teams.live.com/meet/…`).

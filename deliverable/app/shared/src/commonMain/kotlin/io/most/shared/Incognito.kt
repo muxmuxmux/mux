@@ -108,8 +108,11 @@ suspend fun Api.markReadNow(conversationId: Long) {
 }
 
 /** A user's explicit tap sends the receipt for this conversation once. */
-suspend fun Api.sendReceiptNow(conversationId: Long) {
-    client.call("channel.send_receipt", buildJsonObject { put("conversation_id", conversationId) })
+suspend fun Api.sendReceiptNow(conversationId: Long, profileId: String? = null) {
+    client.call("channel.send_receipt", buildJsonObject {
+        put("conversation_id", conversationId)
+        profileId?.let { put("profile_id", it) }
+    })
 }
 
 internal suspend fun Api.setChatIncognito(conversationId: Long, show: Boolean, profileId: String? = null) {
@@ -162,6 +165,7 @@ fun ReceiptBanner(api: Api, chats: List<Long>, featuresOf: (Long) -> ChatFeature
     val targets = incognitoReceiptTargets(chats, featuresOf)
     if (targets.isEmpty()) return
     val scope = rememberCoroutineScope()
+    val profileId = LocalProfiles.current?.scopeId
     var sending by remember(targets) { mutableStateOf(false) }
     var outcome by remember(targets) { mutableStateOf<ReceiptOutcome?>(null) }
     LaunchedEffect(outcome) {
@@ -178,7 +182,7 @@ fun ReceiptBanner(api: Api, chats: List<Long>, featuresOf: (Long) -> ChatFeature
             TextButton(enabled = !sending && outcome?.ok != true, onClick = {
                 scope.launch {
                     sending = true
-                    try { outcome = sendReceipts(api, targets) }
+                    try { outcome = sendReceipts(api, targets, profileId) }
                     finally { sending = false }
                 }
             }) { Text(if (sending) "Sending…" else if (outcome?.ok == true) "Sent" else "Send receipts now") }
@@ -193,8 +197,8 @@ fun ReceiptBanner(api: Api, chats: List<Long>, featuresOf: (Long) -> ChatFeature
 
 class ReceiptOutcome(val ok: Boolean, val text: String)
 
-suspend fun sendReceipts(api: Api, conversationIds: List<Long>): ReceiptOutcome {
-    val errors = conversationIds.mapNotNull { runAction { api.sendReceiptNow(it) } }
+suspend fun sendReceipts(api: Api, conversationIds: List<Long>, profileId: String? = null): ReceiptOutcome {
+    val errors = conversationIds.mapNotNull { runAction { api.sendReceiptNow(it, profileId) } }
     return when {
         errors.isEmpty() -> ReceiptOutcome(true, "Read receipt sent")
         errors.size == conversationIds.size -> ReceiptOutcome(false, "Read receipt not sent: ${errors.first()}")

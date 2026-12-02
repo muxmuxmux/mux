@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-incoming-calls
-  quote: The notification's own buttons are Android's fixed CallStyle **Decline**, which only stops `most`'s ring, and **Answer**, which opens the chat.
+  quote: The notification's own buttons are Android's fixed CallStyle **Decline**, which only stops `mux`'s ring, and **Answer**, which opens the chat.

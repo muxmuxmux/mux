@@ -132,7 +132,7 @@ func startEnv(t *testing.T, useTLS bool) *testEnv {
 	if err = br.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { br.StopWithTimeout(5 * time.Second) })
+	t.Cleanup(func() { br.StopWithTimeout(testBridgeStopTimeout) })
 	return &testEnv{br: br, st: st, ic: ic, fake: fake, sink: sink}
 }
 

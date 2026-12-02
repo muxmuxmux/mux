@@ -10,5 +10,5 @@ sources:
   section: /bitchat-nearby-mesh/phase-2-not-built
   quote: |-
     - Couriers (store-and-forward carriers). Their sealed envelopes use Noise X, which has **no forward
-      secrecy**: a compromised recipient key exposes undelivered mail. `most` relays courier packets
+      secrecy**: a compromised recipient key exposes undelivered mail. `mux` relays courier packets
       but neither deposits nor carries them.

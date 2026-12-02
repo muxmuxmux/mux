@@ -14,4 +14,4 @@ transition:
 sources:
 - doc: bitchat.md
   section: /bitchat-nearby-mesh/protocol
-  quote: After 8 attempts or 24 hours it is marked failed.
+  quote: After eight attempts or 24 hours with no receipt, it is marked **Unconfirmed**.

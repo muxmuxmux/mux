@@ -231,10 +231,19 @@ The hub list is the first screen.
   [Marketplace threads](#marketplace-threads). An email conversation keeps its subject as the title. Its avatar uses up to four other
   participants from stored From, To and Cc headers, most recently present first. A person appears
   once. One participant fills the avatar and several use the same member collage as a group
-  chat. Each face uses the available local picture or the participant's initials. The current
+  chat. Each face uses the available local picture or the participant's initials. A sender's
+  local picture follows [the sender logo priority](sender-logos.md#picture-priority): a contact
+  or network photo, then the verified BIMI logo, then the domain's website icon while website
+  icons are on. Any face still without a picture, sender or recipient, uses its domain's cached
+  website icon under the same person, authentication and lookalike rules as the bubble header,
+  unless the person pinned initials. The current
   profile limits which identity pictures are used. The account owner, blind recipients and deleted
   messages contribute no faces. The Hub, pins, thread search and email channel header show the
-  same participant picture. When the thread has no visible participants, it uses a generic mail avatar.
+  same participant picture. A thread whose messages have no participant identities builds its faces
+  from the From, To and Cc addresses of its visible messages, newest first, without the user's own
+  addresses. Each face uses its domain's eligible website icon, else initials. GitHub's own
+  notification addresses show the GitHub mark. Only a thread with no other address uses the generic
+  mail avatar.
 - GitHub issues, pull requests and discussions keep their thread title and use the same
   participant collage in the Hub, pins, thread search and chat header. Up to four other people
   come from locally stored, visible contributions on that exact thread and account. The opening
@@ -333,6 +342,9 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **MCP server**, always, a toggle with a checkmark while the server is on. Turning it on
     opens the server panel the first time. Its trailing arrow opens the panel (see
     [mcp-server.md](mcp-server.md#clients-and-grants));
+  - **Diagnostics**, always. It opens one page with **Logs**, **Send feedback** and the
+    performance and battery diagnostics (see
+    [login-and-health.md](login-and-health.md#diagnostics));
   - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot: red (the error colour) while any account is
   [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions
@@ -632,7 +644,8 @@ month picker. The bottom-centre date controls go to the previous period, today, 
 period. **Search** opens the app's search field for calendar events. Back closes search and returns to the same Calendar view and date. Calendar
 supports Schedule, Day, 3 days, Week and Month. **Calendars** provides profile-specific visibility
 and a default writable calendar. **Add calendar → From link** in Calendars adds a read-only
-subscription. The **New event** plus and **Edit** open a full event page. See
+subscription. The **New event** plus and **Edit** open a full event page. Event text in the grids
+wraps to fill its block and is cut off at the edges, never ellipsized. See
 [Calendar view](calendar-meetings.md#calendar-view) for the provider and reminder rules.
 
 ### Search and filters
@@ -742,7 +755,8 @@ scrolling page.
 
 ### Network branding
 
-Network identity is shown by each network's icon:
+Network identity is shown by each network's icon. Mux AI uses the mux mark in both styles,
+with a white mark on mux teal (#17645A) in colour mode.
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
@@ -1285,6 +1299,8 @@ Membership is decided per conversation:
 | Search | The profile. **All** searches across profiles (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New chat and new Blast audiences | Search and route checks use the active profile |
+| Person view, contact profile, its shared groups and All activity | Only the profile's conversations |
+| Forward and Send receipts now | Only chats in the profile |
 | Broadcasts history | Global history |
 | Notifications | Each profile's own settings (see [Profile notifications](#profile-notifications)), never the active profile |
 
@@ -1381,23 +1397,31 @@ into one chat.
   and 1:1 events and meetings, collapsed by activity and sorted by `ts`.
 - It never shows group chats, group email threads or group events. Those are in the contact
   profile's shared groups and in [All activity](#all-activity).
+- When the person was merged into another one or no longer exists, the view closes. Any other
+  failure to load it keeps the view open with the error and a **Retry** action.
 
 ### Opening a person
 
 A person can be written to when they have a 1:1 chat or email thread, an email address, or a
-network where a 1:1 can be started. A person with none of these, such as one known only from
+network where a 1:1 can be started. A chat account in the active profile that found the person
+through its own live search or lookup can start that 1:1: the person view then shows the empty
+conversation with the composer on that exact account, and the first send starts the chat. Opening
+the person view never starts a chat. A person with none of these, such as one known only from
 Google Photos (a name the user gave a face, with no chat channel), never lands on an empty chat or
 a composer:
 
 - Every place that opens a person opens the person view only when the person can be written to,
   and their [contact profile](#contact-profile) otherwise: hub search's people and live
-  results, the [Merge suggestions page](#merge-suggestions-page), a merge or **Add to…** that
-  finishes, the Graph page and the Map, the photo viewer's and the photo timeline's people, and
-  [New conversation](#new-conversation).
+  results, a merge or **Add to…** that finishes, the Graph page and the Map, the photo viewer's
+  and the photo timeline's people, and [New conversation](#new-conversation).
+- A candidate on the [Merge suggestions page](#merge-suggestions-page), including **Show
+  dismissed**, always opens their [contact profile](#contact-profile): the user is deciding who
+  the person is.
 - The person's name in the rail's Photos view opens their [contact profile](#contact-profile).
 - If the person view is opened anyway (a notification, or the person's last channel went away),
   it shows its header and, in place of the conversation, "No chats with Alice yet · **View
-  profile**", with no composer.
+  profile**", with no composer. The line uses the first word of the same display name the header
+  shows.
 - In search results and New conversation, a person with nothing to open says "No chats with Alice
   yet" above **View contact**.
 
@@ -1499,12 +1523,21 @@ that places it. `mux` never places a call itself and never dials on its own.
   left for the message time and date, or press **Info** for its source and other details.
 - In received email and GitHub messages, the sender uses the standard left avatar and name.
   Tapping a linked sender opens their contact profile. Email bubbles and the reader show a
-  subject, **Report email**, and a compact list of the other participants. Tapping a participant
-  shows their exact addresses, with Copy and a contact profile when available. Bcc is shown only
-  on the user's own outgoing message when its cached header contains it.
+  subject, **Report email**, and the participants grouped under **To**, **Cc** and **Bcc**
+  labels. The user's own address appears only as "You" under Cc or Bcc. In an email thread, the
+  first bubble lists the baseline participants. Later bubbles show only added, removed or moved
+  participant chips where the participants change, as defined in
+  [email.md](email.md#thread-participants). Tapping a participant shows their exact addresses
+  and roles, with Copy and a contact profile when available. Bcc is shown only on the user's own
+  outgoing message when its cached header contains it.
 - Tapping the title or avatar of an email conversation or GitHub thread opens its profile,
-  which lists the visible participants and opens their contact profiles. A calendar chat header
-  opens the event details and its organizer and guest list.
+  which lists the visible participants and opens their contact profiles. An email thread's
+  profile lists every participant of the thread with their name, email address and roles across
+  the thread (From, To, Cc, and Bcc from the user's own sent mail). The baseline participants come
+  first, in From, To, Cc, Bcc order. Participants who joined later follow, marked **Added later**.
+  A participant who matches a visible contact opens their contact profile. Any other participant
+  opens their address with Copy. A calendar chat header opens the event details and its
+  organizer and guest list.
 - HTML mail fills the timeline width with a fixed-height preview of 60% of the screen, up to 480 dp.
   Pinching, tapping **Show more** on an overflowing email, or choosing **Open email** opens the
   full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
@@ -1698,6 +1731,9 @@ name in the person view's header, the name in a 1:1 channel view's header, or a 
 group chat. It is one calm page: a compact header with a few actions, everything else in one ⋮ menu,
 and a short, fixed list of titled sections.
 
+It closes when the person was merged into another one or no longer exists. Any other failure to load
+it, from the core or the connection to it, keeps the page open with the error and a **Retry** action.
+
 ### Header
 
 - **Picture.** The person's picture, with a story ring while they have a status or story (see
@@ -1764,7 +1800,8 @@ while the app runs. A section with nothing to show is not there at all.
    type on the left, with its values stacked on the right and source icons at the end of each value.
    Tapping the icons explains the sources. The section keeps review actions and
    shows **Life events** and **Keep in touch** when available. **Edit** opens the contact fields
-   from all sections and supports adding a custom type.
+   from all sections and supports adding a custom type. If the details cannot load, the section
+   says "Couldn’t load details." and never shows a raw error.
 4. **Contact info**: phones, email addresses and websites from the visible sources.
 5. **Work & profiles**: work, professional profiles and handles with the accounts that supply
    them. Existing profile-link actions and the GitHub section stay here.
@@ -1828,12 +1865,12 @@ circumference. In a crowded circle, finer details can give way to a colour for e
        sender on it;
      - **Website icon from <domain>**, when the person has exactly one email domain, it is a
        candidate for the person (used by no other person, or the person is a brand sender on it,
-       see [sender-logos.md](sender-logos.md#the-domain-heuristic)) and it has an authenticated
-       sender. The icon is fetched when the screen opens, even while Settings' website icons are
+       see [sender-logos.md](sender-logos.md#the-domain-heuristic)), it has an authenticated
+       sender and it is no [lookalike](sender-logos.md#lookalike-domains). The icon is fetched when the screen opens, even while Settings' website icons are
        off (within the daily cache of [sender-logos.md](sender-logos.md#lookups-and-caching)); the
        tile shows "Loading…" until then, or "No icon" when the site has none. A risk note sits under
-       the grid: "Any website can use another company's logo as its icon; a lookalike domain could
-       show a familiar logo. Only use this if you're comfortable with that."
+       the grid: "Any website can use another company's logo as its icon. Website icons are shown
+       only for authenticated mail, and never for a domain that imitates one you already write to."
   2. **Your photo**, while the current choice is a photo of the user's own.
   3. **Automatic**, which restores the default: the best available network picture, then a sender
      logo (see [sender-logos.md](sender-logos.md#picture-priority)), then the Google Photos
@@ -2779,9 +2816,10 @@ The groups, in order, and what each page holds:
     by default, which lets order and parcel chats fetch their item pictures (see
     [shopping.md](shopping.md#chat-pictures)); and the **Sender logos** section (see
     [sender-logos.md](sender-logos.md#settings)): **Brand logos (BIMI)**, on by default; **Use
-    website icons for email contacts**, off by default, with its risk note. The page explains that
-    Gmail authentication is required for senders and that visible saved email can supply a
-    recipient icon. Each domain is checked at most once a day.
+    website icons for email contacts**, on by default, with its risk note. The page explains that
+    Gmail authentication is required for senders, that website icons also accept aligned DKIM and
+    that a recipient on an authenticated domain can show one. Each domain is checked at most once a
+    day.
   - *Elsewhere:* shortcuts to **One-time codes** (in Notifications), and, while those accounts
     exist, **Bitchat nickname and identity** and **LocalSend name and visibility**, which open the
     Bitchat and LocalSend accounts' own settings.
@@ -2792,8 +2830,9 @@ The groups, in order, and what each page holds:
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
-- **Developer:** local experimental switches, **Logs**, including the app and network logs
-  and debug level, and **Performance & battery**, the health summary and recent issues (see
+- **Developer:** local experimental switches, **Shake to send feedback** (Android, on by
+  default; see [Feedback](login-and-health.md#feedback)), **Logs**, including the app and network
+  logs and debug level, and **Performance & battery**, the health summary and recent issues (see
   [diagnostics.md](diagnostics.md#settings--developer--performance--battery)).
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 
@@ -3112,6 +3151,8 @@ Settings → People & contacts → **Merge suggestions** opens the **Merge sugge
 - The page shows the open merge suggestions as cards (see [people.md](people.md#suggestions-1)),
   one card per cluster of persons or groups that look alike, under a header that says how many
   ("3 suggested merges").
+- Tapping a person candidate's row or picture opens their [contact profile](#contact-profile),
+  never their chat.
 - Name and handle suggestions use the usual known-person rules (see [people.md](people.md#suggestions)).
   Searching in Search everyone, or opening a search result, never makes a suggestion.
 - Group suggestions use the active profile and show the title, network, and account of each

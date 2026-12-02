@@ -237,7 +237,9 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 		cur threadState
 	}
 	var acts []act
-	rows, err = db.QueryContext(ctx, `SELECT id, thread_kind, COALESCE(thread_person_id, 0) FROM most_activity ORDER BY id`)
+	// Reads inside the transaction stay on its connection: one from the pool could wait behind
+	// writers queued for the write lock this transaction holds.
+	rows, err = tx.QueryContext(ctx, `SELECT id, thread_kind, COALESCE(thread_person_id, 0) FROM most_activity ORDER BY id`)
 	if err != nil {
 		return nil, false, err
 	}
@@ -253,7 +255,7 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 	actsChanged := false
 	if len(acts) > 0 {
 		// From the activities through the item activity index, not a scan of every item.
-		attendees, err := pairsQuery(ctx, db, `
+		attendees, err := pairsQuery(ctx, tx, `
 			SELECT DISTINCT it.activity_id, ii.identity_id FROM most_activity a
 			CROSS JOIN most_item it ON it.activity_id = a.id
 			CROSS JOIN most_item_identity ii ON ii.item_id = it.id`)
@@ -306,7 +308,12 @@ func marketplaceRooms(ctx context.Context, db *sql.DB) (map[string]bool, error) 
 	return out, rows.Err()
 }
 
-func pairsQuery(ctx context.Context, db *sql.DB, q string) (map[int64][]int64, error) {
+// queryer is a pool or a transaction.
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func pairsQuery(ctx context.Context, db queryer, q string) (map[int64][]int64, error) {
 	rows, err := db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err

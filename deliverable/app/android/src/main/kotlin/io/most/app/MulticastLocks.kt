@@ -19,6 +19,7 @@ object MulticastLocks {
     fun hold(context: Context, owner: String, on: Boolean) {
         if (on) holders.add(owner) else holders.remove(owner)
         if (holders.isNotEmpty() && lock?.isHeld != true) {
+            if (lock != null) Log.w(TAG, "Multicast lock was lost; acquiring it again for $owner")
             try {
                 val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
                 lock = wifi.createMulticastLock("most-local").apply { setReferenceCounted(false); acquire() }

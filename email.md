@@ -121,6 +121,31 @@ into Matrix events.
   10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,
   unless its login was rejected.
 
+### Messages that fail to store
+
+Gmail, Outlook and generic IMAP sync every mailbox they read (All Mail or the Inbox, Sent
+Items or the Sent mailbox) the same way. A message counts as synced only once it is stored or
+quarantined, and one message never stops the messages after it.
+
+- **Retry:** a message that fails to store for a transient reason, such as a database error or a
+  body the server did not return, goes on that mailbox's retry list in the account's source
+  state, with its UID, attempt count and error class. Later messages keep arriving. Each later
+  pass fetches it again once its backoff has passed: 1, 4, 16 and then 60 minutes after the
+  failure. A message the server returned without its body is fetched again on its own, the way a
+  large message is (see Attachments under [Rendering](#rendering)). A message gone from the
+  server leaves the list. A new UIDVALIDITY clears it.
+- **Unreadable messages:** a message that can never be read is quarantined at once: its MIME
+  does not parse, or its header exceeds the 256 KiB preview limit. A message that still fails on
+  its fifth attempt is quarantined too. Quarantine stores a placeholder `email` item titled
+  **Unreadable message** whose text notes the message's raw size. It goes into the account's
+  **Unreadable messages** conversation for that mailbox, one per mailbox. It keeps the message's
+  UID, flags and labels, so read state and the account's usual actions still apply to the
+  message on the server. No original is cached and it never notifies.
+- **Log:** a pass that leaves messages on a retry list warns once per error class, with the
+  account, the number of messages and the class (`store` or `missing`). A quarantined message
+  warns with the account, its UID and its raw size only. Neither names subjects, addresses or
+  message text.
+
 ### Lookback for Tracking
 
 When Tracking is turned on, and again on its **Scan again** (see
@@ -408,8 +433,9 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   recipients by uniquely matched visible contact, with their name and local avatar. Opening a
   participant shows the addresses used on the message and provides copy and contact profile actions.
   Bcc is available only for the user's own outgoing mail when the cached header retains it.
-  **Report email** is available beside the subject. The thread profile shows all visible From,
-  To and Cc participants across the thread. See [views.md](views.md#bubbles).
+  **Report email** is available beside the subject. Which participants a bubble lists follows
+  [Thread participants](#thread-participants). The thread profile lists every participant of the
+  thread with their address and roles. See [views.md](views.md#bubbles).
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
   email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
 - **HTML emails** render in the same bubble as the subject on Android and macOS, through the
@@ -501,6 +527,49 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   - Saved attachment files are a cache, removed with the app's other caches.
 - **Dark mode:** the HTML body has a light background in both themes. Inverting colours breaks many
   designed emails and their images, so `mux` does not transform them.
+
+## Thread participants
+
+An email thread's participants are shown once and then only where they change, so a long thread
+does not repeat the same recipient list on every bubble.
+
+- **Participants of a message:** every address in `From`, `To` and `Cc`, plus `Bcc` when it is
+  known. Bcc is known only on the user's own sent mail whose cached header retains it. Addresses
+  compare by their normalised form. An address listed in several fields takes the first of From,
+  To, Cc and Bcc.
+- **Roles for comparison:** From and To count as one role, so a reply that swaps sender and
+  recipient is not a change. Cc and Bcc are their own roles. The sender of a message keeps the
+  role they had on the previous message, so a Cc participant who replies is not a change. A chip shows the role the
+  participant has on that message (From, To, Cc or Bcc).
+- **Unknown is not removed:** a message whose Bcc is unknown keeps the Bcc participants of the
+  message before it, unless they appear in From, To or Cc. The user's own address keeps its
+  previous role on a message that does not list it, such as a blind copy or a mailing list.
+- **Baseline:** the thread's first visible message by time defines the baseline participants.
+  The first bubble lists them in full, and the thread profile marks them as the thread's original
+  participants.
+- **Change points:** a later bubble shows participant chips only when its participants differ
+  from the previous visible message's. The chips state the difference from the **baseline**, not
+  from the previous message:
+  - **added:** "+ Carol (Cc)" for a participant not in the baseline;
+  - **removed:** the baseline participant's name struck through, marked "removed";
+  - **moved:** "Bob: To → Cc" for a baseline participant whose role changed.
+
+  A change point whose participants equal the baseline again shows one "Original participants"
+  chip. Later messages that keep the same participants show no chips, so each change is marked
+  once, on the first bubble where it happens.
+- **The user's own addresses** (the account address, addresses marked as the user's own and the
+  self person's addresses) count as one participant, "You". The baseline list and a per-message
+  list show "You" only under Cc or Bcc. A change chip for the user appears only when the user's
+  role differs from the baseline, for example "You: To → Cc".
+- **Without a thread:** views that show emails from several threads, such as the person view and
+  Blast results, show each message's full participant list grouped by role ("To", "Cc", "Bcc"),
+  with the same rule for the user's own addresses. The full-screen reader always shows the
+  message's full list.
+- Each name opens the participant's addresses and roles, with Copy and the contact profile when
+  the address uniquely matches a visible contact.
+- The core computes the baseline and the change points for the whole thread in the active
+  profile, so a timeline that has loaded only recent messages still compares against the real
+  first message.
 
 ## Message segmentation
 
@@ -735,7 +804,9 @@ device from the message's own headers, subject and text. Nothing is fetched or s
   connection needs a check, and never less often than every 5 minutes, so new mail is at most
   5 minutes late. A device wake checks it at once. Marking read or starred
   synchronizes those IMAP flags where the mailbox permits. A message already kept locally
-  stays available when it disappears from Inbox.
+  stays available when it disappears from Inbox. A message that cannot be stored is retried or
+  quarantined as described in [Messages that fail to store](#messages-that-fail-to-store), so
+  it never blocks the Inbox.
 - POP3 polls every five minutes and on wake. It requires UIDL to distinguish messages across
   sessions, keeps read and star state on this device, and leaves every message on the server.
   An initial sync brings in the newest 200 Inbox messages without arrival notifications.

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	stdlog "log"
 	"net"
 	"net/http"
 	"os"
@@ -100,6 +101,29 @@ type Options struct {
 	// FallbackDelay is how long Refresh waits for multicast answers before the HTTP fallback; 0 is
 	// 3 seconds.
 	FallbackDelay time.Duration
+
+	// HealthInterval is how often the supervisor probes the listener and checks discovery while the
+	// app is on screen; 0 is 30 seconds (localsend.md "Self-healing").
+	HealthInterval time.Duration
+	// Foreground: the app is on screen at start. SetForeground follows it afterwards.
+	Foreground bool
+	// NewTimer makes the supervisor's timer; nil is time.NewTimer.
+	NewTimer func(time.Duration) Timer
+	// QuietRejoin rejoins the group when nothing was heard for this long; 0 is 10 minutes.
+	QuietRejoin time.Duration
+	// RetryMin and RetryMax bound the exponential backoff of reopening; 0 is 1 second and 1 minute.
+	RetryMin, RetryMax time.Duration
+	// Listen opens the transfer listener; nil is net.Listen.
+	Listen func(network, addr string) (net.Listener, error)
+	// JoinMulticast joins the group on the interfaces; nil is the UDP group.
+	JoinMulticast func(interfaces []net.Interface) (Multicast, error)
+	// NetworkKey describes the interfaces and addresses without a managed link, compared on each
+	// network event; nil lists them.
+	NetworkKey func() string
+	// Probe checks that the listener on port accepts connections; nil dials it on loopback.
+	Probe func(port int) error
+	// NeedLink asks the platform to supply the managed link again while it is missing.
+	NeedLink func()
 }
 
 // Limits of an incoming offer (localsend.md "Receiving").
@@ -138,6 +162,17 @@ type Peer struct {
 	linkEpoch        uint64
 	scanSlots        chan struct{}
 	stopped          bool
+
+	// Self-healing state (health.go).
+	health      chan struct{}
+	mcJoined    time.Time
+	netKey      string
+	listenRetry backoff
+	joinRetry   backoff
+	probeFails  int
+	waitingLink bool
+	foreground  bool
+	kicks       int
 }
 
 // NewPeer prepares a peer; Start runs it.
@@ -161,12 +196,25 @@ func NewPeer(opt Options) (*Peer, error) {
 	if opt.ScanPort == 0 {
 		opt.ScanPort = DefaultPort
 	}
+	if opt.HealthInterval == 0 {
+		opt.HealthInterval = 30 * time.Second
+	}
+	if opt.QuietRejoin == 0 {
+		opt.QuietRejoin = 10 * time.Minute
+	}
+	if opt.RetryMin == 0 {
+		opt.RetryMin = time.Second
+	}
+	if opt.RetryMax == 0 {
+		opt.RetryMax = time.Minute
+	}
 	if opt.TempFile == nil {
 		opt.TempFile = func() (*os.File, error) { return os.CreateTemp("", "localsend-*") }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Peer{opt: opt, fingerprint: opt.Identity.Fingerprint(), cert: cert, log: opt.Log, alias: cleanAlias(opt.Alias),
-		devices: map[string]*Device{}, scanSlots: make(chan struct{}, 32), pins: map[string]int{}, ctx: ctx, cancel: cancel}, nil
+		devices: map[string]*Device{}, scanSlots: make(chan struct{}, 32), pins: map[string]int{}, ctx: ctx, cancel: cancel,
+		health: make(chan struct{}, 1), foreground: opt.Foreground}, nil
 }
 
 // Fingerprint is this device's fingerprint.
@@ -192,23 +240,43 @@ func (p *Peer) Start() error {
 	if addr == "" {
 		addr = ":" + strconv.Itoa(DefaultPort)
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln, err := p.listen("tcp", addr)
 	if err != nil && p.opt.ListenAddr == "" {
 		// 53317 is taken (another LocalSend app); a free port is announced instead.
-		ln, err = net.Listen("tcp", ":0")
+		ln, err = p.listen("tcp", ":0")
 	}
 	if err != nil {
 		return err
 	}
 	mc := p.opt.Multicast
 	if mc == nil && !p.opt.ManagedLink {
-		// Without a network that takes multicast (no Wi-Fi yet), LocalSend still serves; Refresh
-		// joins the group again later.
-		if mc, err = ListenUDP(MulticastGroup, DefaultPort); err != nil {
-			p.log.Warn().Err(err).Msg("LocalSend: no multicast; only the HTTP fallback finds devices")
+		// Without a network that takes multicast (no Wi-Fi yet), LocalSend still serves; the
+		// supervisor joins the group again later.
+		if mc, err = p.joinMulticast(multicastInterfaces()); err != nil {
+			p.log.Warn().Str("error", errClass(err)).Msg("LocalSend: no multicast; only the HTTP fallback finds devices")
 			mc = nil
 		}
 	}
+	p.mu.Lock()
+	p.mc, p.port = mc, ln.Addr().(*net.TCPAddr).Port
+	if mc != nil {
+		p.mcJoined = time.Now()
+	}
+	if !p.opt.ManagedLink {
+		p.netKey = p.networkKey()
+	}
+	p.serveLocked(ln)
+	p.mu.Unlock()
+	if mc != nil {
+		p.startListening(mc)
+	}
+	p.wg.Add(1)
+	go p.supervise()
+	p.Announce()
+	return nil
+}
+
+func (p *Peer) newServer() *http.Server {
 	srv := &http.Server{
 		Handler:           p.handler(),
 		ReadHeaderTimeout: 15 * time.Second,
@@ -219,37 +287,53 @@ func (p *Peer) Start() error {
 			ClientAuth: tls.RequestClientCert,
 			MinVersion: tls.VersionTLS12,
 		},
-		ErrorLog: nil,
+		// Handshake errors (scanners, the self-probe's bare TCP connection) are not logged.
+		ErrorLog: stdlog.New(io.Discard, "", 0),
 	}
 	srv.SetKeepAlivesEnabled(true)
-	p.mu.Lock()
-	p.ln, p.srv, p.mc, p.port = ln, srv, mc, ln.Addr().(*net.TCPAddr).Port
-	p.mu.Unlock()
+	return srv
+}
+
+// serveLocked serves transfers on ln until it fails; the supervisor then opens a new listener.
+func (p *Peer) serveLocked(ln net.Listener) {
+	srv := p.newServer()
+	p.ln, p.srv = ln, srv
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()
-		if err := srv.ServeTLS(ln, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			p.log.Warn().Err(err).Msg("LocalSend server stopped")
+		err := srv.ServeTLS(ln, "", "")
+		p.mu.Lock()
+		current := !p.stopped && p.ln == ln
+		if current {
+			p.ln = nil
+			p.listenRetry = backoff{}
+		}
+		p.mu.Unlock()
+		_ = ln.Close()
+		if current {
+			p.log.Warn().Str("error", errClass(err)).Int("port", p.Port()).Msg("LocalSend listener stopped; reopening")
+			p.kickHealth()
 		}
 	}()
-	if mc != nil {
-		p.startListening(mc)
-	}
-	p.Announce()
-	return nil
 }
 
 func (p *Peer) startListening(mc Multicast) {
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()
-		p.listen(mc)
+		p.listenMulticast(mc)
 		p.mu.Lock()
-		if p.mc == mc {
+		lost := p.mc == mc && !p.stopped
+		if lost {
 			p.mc = nil
+			p.joinRetry = backoff{}
 		}
 		p.mu.Unlock()
 		_ = mc.Close()
+		if lost {
+			p.log.Warn().Msg("LocalSend discovery socket closed; rejoining")
+			p.kickHealth()
+		}
 	}()
 }
 
@@ -268,6 +352,7 @@ func (p *Peer) Stop() {
 	p.in = nil
 	p.mu.Unlock()
 	p.cancel()
+	p.kickHealth()
 	if in != nil {
 		in.end()
 		p.opt.Events.OfferEnded(in.offer.ID, "stopped")
@@ -319,8 +404,8 @@ func (p *Peer) Announce() {
 	}
 }
 
-// listen handles the group's announcements until it closes.
-func (p *Peer) listen(mc Multicast) {
+// listenMulticast handles the group's announcements until it closes.
+func (p *Peer) listenMulticast(mc Multicast) {
 	for pkt := range mc.Packets() {
 		var in Info
 		if json.Unmarshal(pkt.Data, &in) != nil || in.Fingerprint == "" || SameFingerprint(in.Fingerprint, p.fingerprint) {
@@ -487,7 +572,7 @@ func (p *Peer) register(ctx context.Context, ip string, port int, protocol, expe
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&in); err != nil {
 		return Device{}, err
 	}
-	fp := *got
+	fp := got.get()
 	if protocol == "http" {
 		fp = in.Fingerprint
 	}
@@ -505,10 +590,29 @@ func (p *Peer) register(ctx context.Context, ip string, port int, protocol, expe
 // ErrFingerprint: the server's certificate is not the device's.
 var ErrFingerprint = errors.New("the device's certificate does not match its fingerprint")
 
+// seenFingerprint is the server certificate's fingerprint. A handshake on a connection the transport
+// dials in the background may write it while the request's own result reads it.
+type seenFingerprint struct {
+	mu sync.Mutex
+	fp string
+}
+
+func (s *seenFingerprint) set(fp string) {
+	s.mu.Lock()
+	s.fp = fp
+	s.mu.Unlock()
+}
+
+func (s *seenFingerprint) get() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fp
+}
+
 // client is an HTTP client for one device. It presents this device's certificate, and checks the
 // server's against d.Fingerprint when set; got receives the server's fingerprint.
-func (p *Peer) client(d Device) (*http.Client, *string) {
-	got := new(string)
+func (p *Peer) client(d Device) (*http.Client, *seenFingerprint) {
+	got := &seenFingerprint{}
 	expect := d.Fingerprint
 	cfg := &tls.Config{
 		// Self-signed certificates: the fingerprint, not a CA, says who the server is.
@@ -522,7 +626,7 @@ func (p *Peer) client(d Device) (*http.Client, *string) {
 				return ErrFingerprint
 			}
 			fp := CertFingerprint(cs.PeerCertificates[0].Raw)
-			*got = fp
+			got.set(fp)
 			if expect != "" && !SameFingerprint(fp, expect) {
 				return ErrFingerprint
 			}

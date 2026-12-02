@@ -8,7 +8,7 @@ entities:
 - ent:person-view
 sources:
 - doc: README.md
-  section: /most
+  section: /mux
   quote: |-
     Clicking a person shows everything that involves them, across every network, in
     one timeline.

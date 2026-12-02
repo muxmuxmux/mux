@@ -15,4 +15,14 @@ class CalendarDirectNoticeTest {
         assertTrue(calendarNoticeStatus(pending.copy(status = "failed", itemStatus = "failed")).canRetry)
         assertFalse(calendarNoticeStatus(pending.copy(status = "failed", itemStatus = "", itemNativeId = "possible")).canRetry)
     }
+
+    @Test
+    fun stalledChecksShowTheirReasonAndNeedAttention() {
+        val waiting = BroadcastRecipient(2, status = "waiting", error = "checking the route")
+        assertEquals(CalendarNoticeStatus("Waiting: checking the route"), calendarNoticeStatus(waiting))
+        val attention = calendarNoticeStatus(waiting.copy(status = "attention", error = "the app's storage is busy"))
+        assertEquals("Needs attention: the app's storage is busy", attention.text)
+        assertTrue(attention.needsAttention)
+        assertFalse(attention.canRetry)
+    }
 }

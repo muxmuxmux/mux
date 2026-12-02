@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/network-marks
-  quote: |-
-    The one-colour marks come from Simple Icons (simpleicons.org), pinned in
-    `deliverable/deps.lock`, whose SVG files are released under CC0 1.0.
+  quote: The one-colour marks use the pinned CC0 Simple Icons paths where available.

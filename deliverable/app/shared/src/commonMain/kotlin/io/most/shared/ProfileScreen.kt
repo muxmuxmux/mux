@@ -141,6 +141,7 @@ internal fun ProfileScreen(
     var devices by remember(personId, profileId) { mutableStateOf<List<NearbyDeviceProfile>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember(personId, profileId) { mutableStateOf(false) }
+    var loadFailed by remember(personId, profileId) { mutableStateOf(false) }
     var movingDevice by remember(personId, profileId) { mutableStateOf(false) }
     var choosingName by remember(personId, profileId) { mutableStateOf(false) }
     var choosingPhoto by remember(personId, profileId) { mutableStateOf(false) }
@@ -163,10 +164,15 @@ internal fun ProfileScreen(
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
-        val p = try { api.person(personId, profileId) } catch (e: CoreError) {
-            if (!movingDevice) gone = true
+        val p = try { api.person(personId, profileId) } catch (e: Exception) {
+            e.rethrowCancellation()
+            // Only a person merged away or deleted closes the profile; any other failure, from the
+            // core or the connection to it, keeps it open with Retry.
+            if (!e.isNoSuchPerson()) { error = e.message; loadFailed = true }
+            else if (!movingDevice) gone = true
             return
         }
+        if (loadFailed) { error = null; loadFailed = false }
         person = p
         devices = if (p.identities.any { it.isNearbyDeviceIdentity() }) {
             try { api.nearbyDevices(personId, profileId) } catch (e: Exception) { e.rethrowCancellation(); devices }
@@ -202,10 +208,10 @@ internal fun ProfileScreen(
     val directChats = contactChannels.filter { it.network !in EmailNetworks }.map { it.id }.toSet()
     val contactIdentities = person?.identities.orEmpty().map { it.id }.toSet()
     val translation = LanguageTools.translation
-    var inferredLanguage by remember(api, personId, directChats, contactIdentities) {
+    var inferredLanguage by remember(api, personId, profileId, directChats, contactIdentities) {
         mutableStateOf<ContactLanguage?>(null)
     }
-    var identifyingLanguage by remember(api, personId, directChats, contactIdentities) {
+    var identifyingLanguage by remember(api, personId, profileId, directChats, contactIdentities) {
         mutableStateOf(directChats.isNotEmpty() && translation.available)
     }
     val contactConversationIds = contactChannels.map { it.id }
@@ -215,10 +221,10 @@ internal fun ProfileScreen(
     val chosenLanguage = contactConversationIds.firstNotNullOfOrNull {
         api.itemTextState.conversationPrefs[it]?.let(ContactTranslationSettings::from)?.theirLanguage
     }
-    LaunchedEffect(api, personId, directChats, contactIdentities, translation) {
+    LaunchedEffect(api, personId, profileId, directChats, contactIdentities, translation) {
         if (!identifyingLanguage) return@LaunchedEffect
         try {
-            val entries = api.timeline(personId, TimelineQuery(limit = 60))
+            val entries = api.timeline(personId, TimelineQuery(limit = 60), profileId)
             inferredLanguage = inferContactLanguage(entries, directChats, contactIdentities, nowMillis(), translation::identify)
         } catch (e: Exception) {
             e.rethrowCancellation()
@@ -328,7 +334,13 @@ internal fun ProfileScreen(
         )
     }) { padding ->
         if (p == null) {
-            Text("Loading…", modifier = Modifier.padding(padding).padding(16.dp))
+            if (loadFailed) {
+                Row(Modifier.padding(padding).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(error ?: "Couldn’t load this profile.", color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f, fill = false))
+                    TextButton(onClick = { scope.launch { load() } }) { Text("Retry") }
+                }
+            } else Text("Loading…", modifier = Modifier.padding(padding).padding(16.dp))
             return@Scaffold
         }
         if (choosingPhoto) {
@@ -394,7 +406,12 @@ internal fun ProfileScreen(
                             onMessage = { onMessage(p.id) }, starred = keep?.starred, starEnabled = !changingKeep,
                             onStar = { on -> changeKeep { api.graphStar(p.id, on) } },
                         )
-                        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                        error?.let {
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f, fill = false))
+                                if (loadFailed) TextButton(onClick = { scope.launch { load() } }) { Text("Retry") }
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                     }
                 }

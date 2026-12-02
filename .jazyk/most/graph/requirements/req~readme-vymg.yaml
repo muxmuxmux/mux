@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most
+  section: /mux
   quote: Every connection runs on the device.

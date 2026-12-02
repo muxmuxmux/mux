@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - chat-networks.md#/chat-networks/google-chat-p1/login
-message: chat-networks.md#/chat-networks/google-chat-p1/login is 10583 chars (cap 6000); split the section
+message: chat-networks.md#/chat-networks/google-chat-p1/login is 10577 chars (cap 6000); split the section

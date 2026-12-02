@@ -695,7 +695,10 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 	st := e.st()
 	now := e.o.Now()
 	var maxID int64
-	_ = st.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM most_item`).Scan(&maxID)
+	// The cursor is set to this id once the backfill is done; without it the scan would start over.
+	if err := st.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM most_item`).Scan(&maxID); err != nil {
+		return nil, fmt.Errorf("read newest item: %w", err)
+	}
 	res := &BackfillResult{ByCarrier: map[string]int{}, ByAirline: map[string]int{}, ByStore: map[string]int{}, SkippedByWhy: map[string]int{}}
 	var all []pending
 	cursor := int64(0)
@@ -854,8 +857,14 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 	_ = st.SetSourceStateJSON(ctx, AccountID, "backfill_result", res)
 	// From here on, new items are read as they arrive. The cursor is set before the backfill counts
 	// as done, so an item that arrives in between is never left unread.
-	if cur, _ := st.SourceState(ctx, AccountID, "cursor"); cur == "" {
-		_ = st.SetSourceState(ctx, AccountID, "cursor", strconv.FormatInt(maxID, 10))
+	cur, err := st.SourceState(ctx, AccountID, "cursor")
+	if err != nil {
+		return nil, fmt.Errorf("read tracking cursor: %w", err)
+	}
+	if cur == "" {
+		if err := st.SetSourceState(ctx, AccountID, "cursor", strconv.FormatInt(maxID, 10)); err != nil {
+			return nil, fmt.Errorf("save tracking cursor: %w", err)
+		}
 	}
 	_ = st.SetSourceState(ctx, AccountID, "backfill", backfillVersion)
 	e.updateAccountMessage(ctx)

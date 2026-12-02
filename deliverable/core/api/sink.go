@@ -33,7 +33,12 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		c.sigsSoonAfterMail()
 	}
 	conv, err := c.Store.GetConversation(ctx, it.ConversationID)
-	if err != nil || conv == nil {
+	if err != nil {
+		// The item is stored; only its live event is lost. The next list refresh shows it.
+		c.log.Warn().Err(err).Int64("item", it.ID).Msg("Failed to read the conversation of a new item")
+		return
+	}
+	if conv == nil {
 		return
 	}
 	if conv.Network == "gmessages" && it.Kind == "message" && it.RelationType == "" {
@@ -266,6 +271,9 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	}
 	c.publishAccount(accountID)
+	if st.StateEvent == status.StateConnected {
+		c.accountConnected(accountID)
+	}
 }
 
 // ProfileAboutChanged tells the app a locally derived About, such as an email out-of-office

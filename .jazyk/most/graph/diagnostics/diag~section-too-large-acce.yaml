@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - google-photos.md#/google-photos/getting-the-archives/in-the-email-s-conversation
-message: google-photos.md#/google-photos/getting-the-archives/in-the-email-s-conversation is 7873 chars (cap 6000); split the section
+message: google-photos.md#/google-photos/getting-the-archives/in-the-email-s-conversation is 7871 chars (cap 6000); split the section

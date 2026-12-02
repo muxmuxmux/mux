@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most
-  quote: There is no `most` server and no Matrix homeserver.
+  section: /mux
+  quote: There is no `mux` server and no Matrix homeserver.

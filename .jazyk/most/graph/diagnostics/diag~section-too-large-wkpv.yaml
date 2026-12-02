@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - roadmap.md#/roadmap/priorities
-message: roadmap.md#/roadmap/priorities is 7644 chars (cap 6000); split the section
+message: roadmap.md#/roadmap/priorities is 7940 chars (cap 6000); split the section

@@ -17,6 +17,57 @@ type BrokerRegistry struct {
 	Principal toolbroker.Principal
 	// Intent is the scope set the host passed to SetIntent for this turn.
 	Intent []toolbroker.Scope
+	// Profile is the turn's profile. The model never chooses it: tools that take a profile_id get
+	// this one, and the argument is left out of the schemas the model sees.
+	Profile  string
+	profiled map[string]bool
+}
+
+// hiddenFromMuxAI are tools that only cost Mux AI steps: the profile is the turn's own, and the
+// tool docs are already in its instructions.
+var hiddenFromMuxAI = map[string]bool{"mux.list_profiles": true, "mux.search_docs": true}
+
+// withoutProfile removes profile_id from an object schema's properties and required list.
+func withoutProfile(schema json.RawMessage) (json.RawMessage, bool) {
+	var m map[string]any
+	if json.Unmarshal(schema, &m) != nil {
+		return schema, false
+	}
+	props, _ := m["properties"].(map[string]any)
+	if _, ok := props["profile_id"]; !ok {
+		return schema, false
+	}
+	delete(props, "profile_id")
+	if req, ok := m["required"].([]any); ok {
+		var keep []any
+		for _, r := range req {
+			if r != "profile_id" {
+				keep = append(keep, r)
+			}
+		}
+		if len(keep) == 0 {
+			delete(m, "required")
+		} else {
+			m["required"] = keep
+		}
+	}
+	out, _ := json.Marshal(m)
+	return out, true
+}
+
+// withProfile sets profile_id to the turn's profile, whatever the model passed.
+func (r *BrokerRegistry) withProfile(name string, args json.RawMessage) json.RawMessage {
+	if !r.profiled[name] || r.Profile == "" {
+		return args
+	}
+	m := map[string]any{}
+	_ = json.Unmarshal(args, &m)
+	if m == nil {
+		m = map[string]any{}
+	}
+	m["profile_id"] = r.Profile
+	out, _ := json.Marshal(m)
+	return out
 }
 
 // Proposer is implemented by registries whose approval tools create a reviewable proposal
@@ -42,9 +93,16 @@ func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescripto
 		return nil, err
 	}
 	out := make([]ToolDescriptor, 0, len(ds))
+	r.profiled = map[string]bool{}
 	for _, d := range ds {
+		if hiddenFromMuxAI[d.Name] {
+			continue
+		}
 		td := ToolDescriptor{Name: d.Name, Description: d.Description, Schema: d.InputSchema,
 			Class: ClassRead, Device: d.Registry == toolbroker.RegistryPhone}
+		if s, had := withoutProfile(d.InputSchema); had && r.Profile != "" {
+			td.Schema, r.profiled[d.Name] = s, true
+		}
 		for _, s := range d.Scopes {
 			if !isReadScope(s) {
 				td.Action = string(s)
@@ -86,7 +144,7 @@ func (r *BrokerRegistry) Invoke(ctx context.Context, _ Principal, name string, a
 	if a != nil {
 		ref = a.ID
 	}
-	res := r.Broker.Invoke(ctx, r.Principal, name, args, ref)
+	res := r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), ref)
 	return convertResult(res), nil
 }
 
@@ -113,7 +171,7 @@ func convertResult(res *toolbroker.Result) ToolResult {
 }
 
 func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, args json.RawMessage) (Proposal, error) {
-	res := r.Broker.Invoke(ctx, r.Principal, name, args, "")
+	res := r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), "")
 	if res.Error != nil {
 		return Proposal{}, res.Error
 	}

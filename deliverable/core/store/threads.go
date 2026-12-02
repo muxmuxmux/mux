@@ -572,11 +572,15 @@ func (s *Store) PersonTimeline(ctx context.Context, personID int64, q TimelineQu
 // the items of group email threads, events and meetings that include them. Items outside the person
 // thread carry their group conversation.
 func (s *Store) PersonActivity(ctx context.Context, personID int64, q TimelineQuery) ([]*TimelineEntry, error) {
+	return s.personActivity(ctx, personActivityScope, []any{personID, personID, personID}, q)
+}
+
+func (s *Store) personActivity(ctx context.Context, scope string, scopeArgs []any, q TimelineQuery) ([]*TimelineEntry, error) {
 	networks, err := s.accountNetworks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.timelineItems(ctx, personActivityScope, []any{personID, personID, personID}, q)
+	items, err := s.timelineItems(ctx, scope, scopeArgs, q)
 
 	if err != nil {
 		return nil, err
@@ -761,11 +765,15 @@ const personActivityScope = `
 
 // PersonActivityNetworks lists the networks represented in the contact's All activity.
 func (s *Store) PersonActivityNetworks(ctx context.Context, id int64) ([]string, error) {
+	return s.personActivityNetworks(ctx, personActivityScope, []any{id, id, id})
+}
+
+func (s *Store) personActivityNetworks(ctx context.Context, scope string, scopeArgs []any) ([]string, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT a.network FROM most_item it
 		JOIN most_conversation c ON c.id = it.conversation_id
 		JOIN most_account a ON a.id = it.account_id
-		WHERE c.kind <> 'story_feed' AND (`+personActivityScope+`) AND `+searchableItemSQL+` AND `+EventSurfacedSQL+`
-		ORDER BY a.network`, id, id, id, now())
+		WHERE c.kind <> 'story_feed' AND (`+scope+`) AND `+searchableItemSQL+` AND `+EventSurfacedSQL+`
+		ORDER BY a.network`, append(scopeArgs, now())...)
 	if err != nil {
 		return nil, err
 	}

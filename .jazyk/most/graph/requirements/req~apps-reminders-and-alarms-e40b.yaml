@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/reminders-and-alarms-android
-  quote: The app sets an exact alarm for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service then asks the core to fire what is due.
+  quote: The app sets an exact alarm for it with `AlarmManager.setExactAndAllowWhileIdle`.

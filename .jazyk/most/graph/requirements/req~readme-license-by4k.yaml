@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/license
+  section: /mux/license
   quote: '[views.md](views.md#about)); `deliverable/NOTICE` holds the same list in text.'

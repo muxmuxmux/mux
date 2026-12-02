@@ -265,6 +265,9 @@ func (s *sink) AccountState(ctx context.Context, accountID, state, msg string) {
 		return
 	}
 	c.publishAccount(accountID)
+	if state == sources.StateConnected {
+		c.accountConnected(accountID)
+	}
 }
 
 // gmailNetworkInfo is the Gmail entry of the accounts screen's network list: the app password is
@@ -805,6 +808,17 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		}
 		display, err := c.emailDisplayFor(p.ItemID, p.ProfileID)
 		return display, true, err
+
+	case "email.thread_participants":
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			ProfileID      string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		result, err := c.emailThreadParticipants(c.ctx, p.ConversationID, p.ProfileID)
+		return result, true, err
 
 	case "email.report.options", "email.report.apply":
 		result, err := c.handleEmailReport(method, params)

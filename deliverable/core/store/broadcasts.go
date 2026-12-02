@@ -54,18 +54,20 @@ func (r *BroadcastRecipient) Failed() bool {
 
 // Broadcast is one broadcast with its recipients' counts.
 type Broadcast struct {
-	BlastGroupID int64                 `json:"blast_group_id,omitempty"`
-	ID           int64                 `json:"id"`
-	BodyTemplate string                `json:"body_template"`
-	CreatedTS    int64                 `json:"created_ts"`
-	Status       string                `json:"status"`
-	Total        int                   `json:"total"`
-	Queued       int                   `json:"queued"`
-	Sent         int                   `json:"sent"`
-	Uncertain    int                   `json:"uncertain,omitempty"`
-	Failed       int                   `json:"failed"`
-	Cancelled    int                   `json:"cancelled"`
-	Recipients   []*BroadcastRecipient `json:"recipients,omitempty"`
+	BlastGroupID int64  `json:"blast_group_id,omitempty"`
+	ID           int64  `json:"id"`
+	BodyTemplate string `json:"body_template"`
+	CreatedTS    int64  `json:"created_ts"`
+	Status       string `json:"status"`
+	Total        int    `json:"total"`
+	Queued       int    `json:"queued"`
+	Sent         int    `json:"sent"`
+	Uncertain    int    `json:"uncertain,omitempty"`
+	Failed       int    `json:"failed"`
+	Cancelled    int    `json:"cancelled"`
+	// Attention counts recipients whose route check stalled; they wait for Retry or Cancel.
+	Attention  int                   `json:"attention,omitempty"`
+	Recipients []*BroadcastRecipient `json:"recipients,omitempty"`
 }
 
 // CreateBroadcast stores a confirmed broadcast with every recipient queued.
@@ -238,11 +240,13 @@ func countRecipients(b *Broadcast, rs []*BroadcastRecipient) {
 			b.Uncertain++
 		case r.Status == "cancelled":
 			b.Cancelled++
+		case r.Status == "attention":
+			b.Attention++
 		default:
 			b.Queued++
 		}
 	}
-	if b.Queued == 0 {
+	if b.Queued == 0 && b.Attention == 0 {
 		b.Status = "done"
 	}
 }

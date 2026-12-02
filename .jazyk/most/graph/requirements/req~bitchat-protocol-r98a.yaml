@@ -13,5 +13,5 @@ sources:
 - doc: bitchat.md
   section: /bitchat-nearby-mesh/protocol
   quote: |-
-    The outbox is the store's pending messages, so
-      it survives a restart.
+    The outbox survives
+      a restart.

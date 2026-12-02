@@ -23,6 +23,14 @@ type Store struct {
 	fts5               bool
 	readTx             *sql.Tx
 	githubCommentLocks sync.Map
+	// ParticipantIcons returns the cached website icons that email thread participants without a
+	// picture may show, by lowercased address (sender-logos.md "Website icons"). recipients maps
+	// each address to its person ID, 0 without one. Nil shows initials.
+	ParticipantIcons func(ctx context.Context, recipients map[string]int64) (map[string]string, error)
+	// HeaderParticipants builds the faces of email threads that have no participant identities
+	// from their stored From, To and Cc headers (views.md "Hub rows"). exactAccount, when set,
+	// limits the threads to that account; limit 0 returns every participant. Nil keeps them empty.
+	HeaderParticipants func(ctx context.Context, conversationIDs []int64, exactAccount string, limit int) (map[int64][]AvatarMember, error)
 	// mentions caches UnreadMentions per conversation; shared by the Reader and read snapshots.
 	mentions *mentionCache
 }
@@ -64,7 +72,7 @@ func New(db *sql.DB) *Store {
 // on (architecture.md "The UI's reads"). Call it after Upgrade. Writes through it fail, and it
 // fires no hooks.
 func (s *Store) Reader(db *sql.DB) *Store {
-	return &Store{DB: db, fts5: s.fts5, mentions: s.mentions}
+	return &Store{DB: db, fts5: s.fts5, ParticipantIcons: s.ParticipantIcons, HeaderParticipants: s.HeaderParticipants, mentions: s.mentions}
 }
 
 type readQueryer interface {
@@ -1572,6 +1580,30 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]*SearchH
 		out = append(out, &h)
 	}
 	return out, rows.Err()
+}
+
+// SearchAnyWord is Search with any of the words matching instead of all of them, for tools that
+// broaden a search that found nothing.
+func (s *Store) SearchAnyWord(ctx context.Context, words []string, limit int) ([]*SearchHit, error) {
+	if len(words) == 0 {
+		return []*SearchHit{}, nil
+	}
+	var hits []*SearchHit
+	seen := map[string]bool{}
+	for _, w := range words {
+		hs, err := s.Search(ctx, w, limit)
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range hs {
+			k := h.Kind + ":" + fmt.Sprint(h.Ref)
+			if !seen[k] && len(hits) < limit {
+				seen[k] = true
+				hits = append(hits, h)
+			}
+		}
+	}
+	return hits, nil
 }
 
 // GetItem returns one item by its row ID.

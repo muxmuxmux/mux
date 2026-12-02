@@ -187,7 +187,7 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 	if lower := strings.ToLower(p.Name); strings.HasSuffix(lower, ".tgz") || strings.HasSuffix(lower, ".tar.gz") {
 		return fallback("tgz", nil)
 	}
-	if err := d.waitClear(ctx, p, save); err != nil {
+	if err := d.waitClear(ctx, func(state, why string) { p.State, p.Error = state, why; save() }); err != nil {
 		return nil, true, err
 	}
 	head, size, err := rc.get(ctx, 0, 4)
@@ -314,7 +314,7 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 		}
 		gi := groupOf[i]
 		if gi != cur {
-			if err := d.waitClear(ctx, p, save); err != nil {
+			if err := d.waitClear(ctx, func(state, why string) { p.State, p.Error = state, why; save() }); err != nil {
 				return fail(err)
 			}
 			var res result

@@ -164,7 +164,7 @@ func (c *Core) validateBlastLane(ctx context.Context, lane *store.BroadcastRecip
 		return err
 	}
 	if !scope.conversation(lane.ConversationID) || !scope.account(lane.FrozenAccountID) {
-		return errors.New("the reviewed chat is no longer in this profile")
+		return outbound.RouteUnavailable("the reviewed chat is no longer in this profile")
 	}
 	conv, err := c.Store.GetConversation(ctx, lane.ConversationID)
 	if err != nil {
@@ -172,7 +172,7 @@ func (c *Core) validateBlastLane(ctx context.Context, lane *store.BroadcastRecip
 	}
 	reason, err := c.blastLaneBlock(ctx, lane, conv, thread)
 	if err == nil && reason != "" {
-		return errors.New(reason)
+		return outbound.RouteUnavailable(reason)
 	}
 	return err
 }

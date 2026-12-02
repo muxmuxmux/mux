@@ -12,11 +12,10 @@ spec.loader.exec_module(app_quit)
 
 
 class FakeMac:
-    def __init__(self, procs, quits_after=None, osascript_hangs=False):
+    def __init__(self, procs, quits_after=None):
         self.procs = dict(procs)
         self.now = 0.0
         self.quits_after = quits_after
-        self.osascript_hangs = osascript_hangs
         self.opened = 0
         self.commands = []
 
@@ -30,11 +29,6 @@ class FakeMac:
 
     def run(self, *args, timeout):
         self.commands.append((args, timeout))
-        if self.osascript_hangs:
-            self.now += timeout
-            if self.quits_after is not None and self.now >= self.quits_after:
-                self.procs = {pid: name for pid, name in self.procs.items() if name != "mux"}
-            raise subprocess.TimeoutExpired(args, timeout)
 
     def installed_procs(self):
         return dict(self.procs)
@@ -53,21 +47,21 @@ class QuitAppTest(unittest.TestCase):
         mac.quit()
         self.assertNotIn("mux", mac.procs.values())
         self.assertEqual(mac.opened, 0)
-        self.assertEqual(mac.commands[0][1], 60)
+        self.assertEqual(mac.commands, [(("/bin/kill", "-TERM", "1"), 10)])
 
     def test_slow_quit_within_sixty_seconds_is_accepted(self):
         mac = FakeMac({1: "mux", 2: "mux-host"}, quits_after=40)
         mac.quit()
         self.assertEqual(mac.opened, 0)
 
-    def test_quit_finishing_after_osascript_timeout_is_still_accepted(self):
-        mac = FakeMac({1: "mux", 2: "mux-host"}, quits_after=61, osascript_hangs=True)
+    def test_only_the_window_process_is_signalled(self):
+        mac = FakeMac({1: "mux", 2: "mux-host", 3: "mux-auth"}, quits_after=1)
         mac.quit()
-        self.assertNotIn("mux", mac.procs.values())
-        self.assertEqual(mac.opened, 0)
+        self.assertEqual([c[0] for c in mac.commands], [("/bin/kill", "-TERM", "1")])
+        self.assertIn("mux-host", mac.procs.values())
 
     def test_app_that_never_quits_stops_the_release_with_the_app_open(self):
-        mac = FakeMac({1: "mux", 2: "mux-host"}, osascript_hangs=True)
+        mac = FakeMac({1: "mux", 2: "mux-host"})
         with self.assertRaisesRegex(RuntimeError, "did not quit"):
             mac.quit()
         self.assertIn("mux", mac.procs.values())
