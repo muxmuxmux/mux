@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-8zy8
+statement: A configured ad hoc installation switches to Developer ID by quitting mux, pausing the helper, and running `update-macos.py adopt-developer-id SIGNED_SHA /path/to/the/verified/mux.app` with the Developer ID–signed replacement.
+entities:
+- ent:local-updater
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    To switch a configured ad hoc installation, quit mux and pause the helper, then run
+    `update-macos.py adopt-developer-id SIGNED_SHA /path/to/the/verified/mux.app` with the
+    Developer ID–signed replacement.

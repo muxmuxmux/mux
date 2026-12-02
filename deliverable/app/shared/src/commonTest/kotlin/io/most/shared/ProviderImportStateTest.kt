@@ -50,4 +50,26 @@ class ProviderImportStateTest {
         assertEquals(ProviderImportAction.Retry, providerImportAction(FileImportStatus(exportIssue = "error"),
             listOf(archive.copy(importedAt = 0L))))
     }
+
+    @Test
+    fun importLabelReportsSkippedRowsAndUnreadableSections() {
+        assertEquals(listOf("3 rows skipped", "couldn’t read messages, invitations"),
+            skippedImportParts(3, "messages.csv,invitations.csv"))
+        assertEquals(listOf("1 row skipped"), skippedImportParts(1, ""))
+        assertEquals(emptyList(), skippedImportParts(0, "unknown.csv"))
+        val status = MostJson.decodeFromString<FileImportStatus>(
+            """{"people":2,"messages":4,"at":0,"skipped_rows":2,"skipped_sections":"invitations.csv"}""")
+        assertEquals(2, status.skippedRows)
+        assertEquals("invitations.csv", status.skippedSections)
+    }
+
+    @Test
+    fun supersededAttemptsAreHistoryNotOutstandingWork() {
+        val status = FileImportStatus(exportState = "waiting")
+        val superseded = ProviderArchiveEntry("failed-attempt", "superseded", partCount = 7)
+        assertEquals("Not imported · Replaced by a later attempt", providerArchiveLabel(superseded, status))
+        assertEquals(ProviderImportAction.Check, providerImportAction(status, listOf(superseded)))
+        assertEquals(ProviderImportAction.Request,
+            providerImportAction(status, listOf(superseded, ProviderArchiveEntry("old", "expired"))))
+    }
 }

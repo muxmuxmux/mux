@@ -32,6 +32,13 @@ func responsesInput(items []Item) []map[string]any {
 		case "result":
 			in = append(in, map[string]any{"type": "function_call_output", "call_id": m.callID,
 				"output": m.output})
+		case "attachment":
+			part := map[string]any{"type": "input_image", "image_url": m.attach.dataURL(), "detail": "auto"}
+			if !m.attach.image {
+				part = map[string]any{"type": "input_file", "filename": m.attach.name, "file_data": m.attach.dataURL()}
+			}
+			in = append(in, map[string]any{"type": "message", "role": "user",
+				"content": []map[string]any{{"type": "input_text", "text": m.text}, part}})
 		}
 	}
 	return in
@@ -79,8 +86,8 @@ func (p *Responses) Stream(ctx context.Context, req Request, emit func(Event)) e
 				Arguments string `json:"arguments"`
 			} `json:"item"`
 			Response struct {
-				Model string `json:"model"`
-				Usage Usage  `json:"usage"`
+				Model string         `json:"model"`
+				Usage responsesUsage `json:"usage"`
 				Error *struct {
 					Code    string `json:"code"`
 					Message string `json:"message"`
@@ -107,7 +114,7 @@ func (p *Responses) Stream(ctx context.Context, req Request, emit func(Event)) e
 			streamErr = &ProviderError{Class: ErrBadRequest, Code: "incomplete", Message: "the reply was cut short"}
 			return false
 		case "response.completed":
-			emit(Event{Type: EventDone, Model: ev.Response.Model, Usage: ev.Response.Usage})
+			emit(Event{Type: EventDone, Model: ev.Response.Model, Usage: ev.Response.Usage.usage()})
 			done = true
 			return false
 		case "response.failed":
@@ -151,4 +158,26 @@ func nonEmptyArgs(s string) string {
 		return "{}"
 	}
 	return s
+}
+
+// responsesUsage is the Responses API's usage object.
+type responsesUsage struct {
+	InputTokens        int `json:"input_tokens"`
+	OutputTokens       int `json:"output_tokens"`
+	TotalTokens        int `json:"total_tokens"`
+	InputTokensDetails struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"input_tokens_details"`
+	OutputTokensDetails struct {
+		ReasoningTokens int `json:"reasoning_tokens"`
+	} `json:"output_tokens_details"`
+}
+
+func (u responsesUsage) usage() Usage {
+	out := Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, TotalTokens: u.TotalTokens,
+		CachedTokens: u.InputTokensDetails.CachedTokens, ReasoningTokens: u.OutputTokensDetails.ReasoningTokens}
+	if !out.reported() {
+		return Usage{}
+	}
+	return out.withTotal()
 }

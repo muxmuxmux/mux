@@ -43,6 +43,10 @@ func (c *Core) gphotosDownloader() *gphotos.Downloader {
 			ev.Msg("Google Photos download")
 		},
 		Progress: func(p *gphotos.Part) {
+			// The bytes the downloads fetch, for Diagnostics (diagnostics.md "What is recorded").
+			if p != nil {
+				c.diag.Transfer("google_photos", c.gphotosFetchedDelta(p.ID, p.Fetched))
+			}
 			// A download that reads sidecars has a working session: its export's sign-in trouble ends.
 			if p != nil && p.ExportID != "" && p.State == gphotos.StateReading && p.Sidecars > 0 {
 				if changed, _ := gphotos.ClearSignIn(c.ctx, c.Store, p.ExportID, c.now().UnixMilli()); changed {
@@ -278,4 +282,20 @@ func (c *Core) gphotosSweeper() {
 			c.publish(map[string]any{"type": "gphotos.changed"})
 		}
 	}
+}
+
+// gphotosFetchedDelta is how many bytes a part fetched since its last progress report.
+func (c *Core) gphotosFetchedDelta(partID, fetched int64) int64 {
+	c.gphotos.mu.Lock()
+	defer c.gphotos.mu.Unlock()
+	if c.gphotos.fetched == nil {
+		c.gphotos.fetched = map[int64]int64{}
+	}
+	last, seen := c.gphotos.fetched[partID]
+	c.gphotos.fetched[partID] = fetched
+	if !seen || fetched < last {
+		// The first report since this start, or a part that started over: count from here.
+		return 0
+	}
+	return fetched - last
 }

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-mjjp
+statement: For conversations with multiple member pictures in the app, the private notification and conversation shortcut show the same arrangement of up to four members.
+entities:
+- ent:android-app
+- ent:conversation
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: For conversations with multiple member pictures in the app, the private notification and conversation shortcut show the same arrangement of up to four members.

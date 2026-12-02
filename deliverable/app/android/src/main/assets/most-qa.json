@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-muxai-network-mark",
+  "buildId": "android-20261202-mux-assistant-imports-calendar-icon",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1279,8 +1279,128 @@
     },
     {
       "id": "muxai-network-mark",
-      "description": "Mux AI shows the mux mark as its network icon",
+      "description": "mux shows the mux mark as its network icon",
       "destination": "accounts"
+    },
+    {
+      "id": "assistant-named-mux",
+      "description": "The in-app assistant is now called mux.",
+      "destination": "accounts"
+    },
+    {
+      "id": "photo-viewer-forward-profile",
+      "description": "Forward from the photo viewer within the active profile",
+      "destination": "inbox"
+    },
+    {
+      "id": "kdeconnect-background-battery",
+      "description": "KDE Connect uses less battery in the background",
+      "destination": "settings"
+    },
+    {
+      "id": "sender-logo-alternatives",
+      "description": "Photo picker explains brand logos and keeps website icon and initials as alternatives",
+      "destination": "graph"
+    },
+    {
+      "id": "archive-import-failure-retry",
+      "description": "Explain archive import failures and offer Retry for interrupted imports",
+      "destination": "accounts"
+    },
+    {
+      "id": "facebook-archive-redirect-fix",
+      "description": "Fix Facebook archive downloads that redirect to Facebook's file host",
+      "destination": "accounts"
+    },
+    {
+      "id": "linkedin-archive-unreadable-rows",
+      "description": "Import LinkedIn archives with unreadable rows instead of failing",
+      "destination": "accounts"
+    },
+    {
+      "id": "calendar-delivery-icon-inline",
+      "description": "Delivery icon in Calendar now sits inline with the title",
+      "destination": "calendar"
+    },
+    {
+      "id": "network-result-no-message-button",
+      "description": "Network search results open the person when tapped; the extra Message button is gone",
+      "destination": "graph"
+    },
+    {
+      "id": "opened-result-keeps-avatar",
+      "description": "People you open from network search keep their picture in chats and profiles",
+      "destination": "graph"
+    },
+    {
+      "id": "linkedin-open-recognizes-connection",
+      "description": "LinkedIn recognizes your connections when you open them from search, and your 1st-degree chat partners",
+      "destination": "graph"
+    },
+    {
+      "id": "chats-open-faster",
+      "description": "Chats open faster on large libraries",
+      "destination": "inbox"
+    },
+    {
+      "id": "gphotos-battery-pause",
+      "description": "Google Photos imports pause while Battery Saver is on or the battery is low, and resume on their own",
+      "destination": "accounts"
+    },
+    {
+      "id": "approval-settings-groups",
+      "description": "Choose which mux assistant and MCP client actions need your approval",
+      "destination": "settings"
+    },
+    {
+      "id": "approval-always-allow",
+      "description": "Approval cards offer Always allow for that kind of action",
+      "destination": "settings"
+    },
+    {
+      "id": "chat-header-opens-profile",
+      "description": "Tapping a chat's picture or name opens their profile, where you can see their stories",
+      "destination": "inbox"
+    },
+    {
+      "id": "messenger-chat-theme",
+      "description": "Messenger chats show their theme colours, chat emoji and nicknames",
+      "destination": "inbox"
+    },
+    {
+      "id": "instagram-chat-nicknames",
+      "description": "Instagram chats show nicknames set in the chat",
+      "destination": "inbox"
+    },
+    {
+      "id": "chat-smooth-typing",
+      "description": "Smoother scrolling in chats while someone is typing",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-reply-info-tokens",
+      "description": "Reply details, including the model and token use, are now in each mux reply's Info",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-chat-attachments",
+      "description": "Send photos, files and your location to mux",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-composer-model-button",
+      "description": "Choose mux's model from a button in the composer",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-approval-always-allow",
+      "description": "Always allow an action type straight from a mux approval card",
+      "destination": "inbox"
+    },
+    {
+      "id": "telegram-screen-off-keepalive",
+      "description": "Telegram stays connected with the screen off instead of reconnecting every few minutes",
+      "destination": "settings"
     }
   ]
 }

@@ -379,6 +379,21 @@ func (s *Store) SetIdentityPhoneHints(ctx context.Context, id int64, hints map[s
 	return true, s.setIdentityExtra(ctx, id, "phone_country_hint", hints, len(hints) == 0)
 }
 
+// ConnectionDegreeField is the identity extra holding the network distance a provider reported
+// from the user, such as LinkedIn's 1 for a first-degree connection.
+const ConnectionDegreeField = "connection_degree"
+
+// IdentityHandle returns the identity's saved handle, or "".
+func (s *Store) IdentityHandle(ctx context.Context, id int64) (string, error) {
+	var handle string
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(CASE WHEN json_valid(extra) THEN json_extract(extra, '$.handle') END, '')
+		FROM most_identity WHERE id = ?`, id).Scan(&handle)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return handle, err
+}
+
 // identityExtra decodes one field of an identity's extras into dst; a missing or malformed field
 // leaves dst as it is, and the next write replaces it.
 func (s *Store) identityExtra(ctx context.Context, id int64, field string, dst any) error {

@@ -130,6 +130,7 @@ func (r *ZipRangeReader) load(offset int64) (failure error) {
 	}
 	r.bytes += length
 	r.buffer, r.size, r.start, r.etag, r.modified = buf, total, offset, etag, modified
+	reportProgress(r.ctx)
 	return nil
 }
 
@@ -290,7 +291,7 @@ func (r *ZipRangeReader) loadWhole(response *http.Response, offset int64) (failu
 	if unknown {
 		limit = zipReadBudget
 	}
-	n, err := io.Copy(f, io.LimitReader(response.Body, limit-4+1))
+	n, err := io.Copy(f, io.LimitReader(progressReader{r.ctx, response.Body}, limit-4+1))
 	if r.ctx.Err() != nil {
 		return rangeFailure("cancelled", ErrArchiveTransport)
 	}

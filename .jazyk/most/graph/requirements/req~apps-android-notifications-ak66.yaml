@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-ak66
+statement: 'The profile stack summary follows the conversation notifications Android reports for that group: with one conversation it shows the child''s title and available text and opens the same chat or Blast; with several it shows the conversation count and opens the profile''s hub; its lock-screen version hides conversation titles and text when Android hides sensitive content.'
+entities:
+- ent:android-app
+- ent:hub-list
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: The stack summary follows the conversation notifications Android reports for that group. With one conversation, it shows the child's title and available text and opens the same chat or Blast. With several, it shows the conversation count and opens the profile's hub. The lock-screen version hides conversation titles and text when Android hides sensitive content.

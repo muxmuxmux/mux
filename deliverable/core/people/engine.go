@@ -353,6 +353,34 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 		}
 	}
 
+	// A first-degree connection the provider reported for a chat participant counts as a
+	// connection (people.md "Tiers and directory identities").
+	drows, err := db.QueryContext(ctx, `SELECT id FROM most_identity
+		WHERE json_valid(extra) AND json_extract(extra, '$.`+store.ConnectionDegreeField+`') = 1`)
+	if err != nil {
+		return err
+	}
+	firstDegree := map[int64]bool{}
+	for drows.Next() {
+		var id int64
+		if err = drows.Scan(&id); err != nil {
+			drows.Close()
+			return err
+		}
+		firstDegree[id] = true
+	}
+	drows.Close()
+	if err = drows.Err(); err != nil {
+		return err
+	}
+	defer func() {
+		for i := range snap.idents {
+			if r := &snap.idents[i]; firstDegree[r.ID] {
+				r.relation, r.known = max(r.relation, 2), true
+			}
+		}
+	}()
+
 	rows, err := db.QueryContext(ctx, `
 		SELECT src.identity_id,
 			SUM(src.origin IN ('chat', 'email', 'card')),

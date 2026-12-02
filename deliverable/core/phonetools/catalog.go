@@ -1,5 +1,5 @@
 // Package phonetools is the phone.* device tool catalog and the device dispatcher for the
-// on-device Mux AI agent (phone-tools.md). The tools live only in the shared broker's private
+// on-device mux assistant (phone-tools.md). The tools live only in the shared broker's private
 // phone registry; no listener, socket, pipe or MCP server lists or invokes them.
 package phonetools
 

@@ -81,6 +81,8 @@ The core consists of these packages:
 - Search (hub search and the other search fields, see [views.md](views.md#search)) reads through
   the same read-only pool, people included, so it never waits for a people recomputation, a reply
   bank write or any other writer.
+- A chat's thread state (`thread.state`: archived, snooze and labels), read on every chat open,
+  uses the same read-only pool, so opening a chat never waits behind writers.
 
 ### Timers and wake-ups
 

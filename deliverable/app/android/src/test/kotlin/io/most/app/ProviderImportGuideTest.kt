@@ -138,4 +138,40 @@ class ProviderImportGuideTest {
                 guide(state, false))
         }
     }
+
+    @Test
+    fun transientImportFailuresOfferRetryAndPermanentOnesReturnToExports() {
+        fun guide(issue: String, busy: Boolean = false) = providerImportGuide(ready.copy(busy = busy), ExportRunPhase.ImportReady,
+            providerImportProblem(issue), "Sign in on the provider page.", issue = issue, exportListObserved = true)
+        for (issue in listOf("stalled", "download", "save", "unexpected", "archive_not_zip")) {
+            assertEquals(issue, ProviderGuideAction.RetryImport, (guide(issue) as ProviderImportGuide.Instruction).action)
+            assertEquals(issue, null, (guide(issue, busy = true) as ProviderImportGuide.Instruction).action)
+        }
+        for (issue in listOf("archive_html", "archive_no_data", "archive_format", "account", "ranges")) {
+            assertEquals(issue, ProviderGuideAction.BackToExports, (guide(issue) as ProviderImportGuide.Instruction).action)
+        }
+    }
+
+    @Test
+    fun everyImportFailureHasASpecificExplanation() {
+        for (issue in listOf("archive_html", "archive_no_data", "archive_not_zip", "archive_format", "archive_too_large",
+            "stalled", "save", "unexpected")) {
+            assertEquals(issue, false, providerImportProblem(issue) == providerImportProblem("not-a-known-issue"))
+        }
+        assertEquals("download", unexpectedImportIssue(java.io.IOException()))
+        assertEquals("save", unexpectedImportIssue(io.most.shared.CoreError("fixture")))
+        assertEquals("unexpected", unexpectedImportIssue(IllegalStateException()))
+    }
+
+    @Test
+    fun exportDiagnosticsSplitIntoFixedEventsAndFields() {
+        assertEquals("browser_destination_rejected" to mapOf("scope" to "Root", "class" to "HttpsOrigin",
+            "gesture" to "true", "redirect" to "false", "origin" to "MetaFbsbx"),
+            exportDiagnosticEvent(providerRejectedNavigationDiagnostic(ProviderNavigationDiagnosticScope.Root,
+                ProviderDestinationLabel(ProviderDestinationDiagnostic.HttpsOrigin, ProviderOriginFamily.MetaFbsbx), true, false)))
+        assertEquals("ready_import_stopped" to mapOf("result" to "stalled", "stage" to "import", "error" to "IOException"),
+            exportDiagnosticEvent("ready import stopped stalled stage=import error=IOException"))
+        assertEquals("file_selection" to mapOf("result" to "denied"), exportDiagnosticEvent("file selection denied"))
+        assertEquals(null, exportDiagnosticEvent("browser opened"))
+    }
 }

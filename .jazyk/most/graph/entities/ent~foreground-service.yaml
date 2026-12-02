@@ -6,3 +6,7 @@ not_about:
 - req:safety-risks-a9dg
 definition: The Android foreground service that runs the Go core and holds every socket.
 parent: ent:android-app
+mentions:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: The app sets an exact alarm for it with `AlarmManager.setExactAndAllowWhileIdle`.

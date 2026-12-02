@@ -304,8 +304,8 @@ fun AccountSettingsScreen(
             }
 
             if (acc.network == MuxAINetwork) {
-                // The provider accounts behind the one Mux AI contact (mux-ai.md "Accounts and providers").
-                Section("Mux AI accounts")
+                // The provider accounts behind the one mux assistant contact (mux-ai.md "Accounts and providers").
+                Section("mux assistant accounts")
                 MuxAISettingsSection(api, onRules = { muxAIRules = true })
             }
 

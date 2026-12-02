@@ -384,6 +384,12 @@ internal object MetaReadyPickup {
 
     fun fileGuidance(web: WebView): String? = bound[web]?.let(::fileGuidance)
 
+    /** While a file is downloading, a further tap is refused; say so rather than asking for another tap. */
+    fun readingNotice(web: WebView): String? = bound[web]?.takeIf { !it.invalidated && it.readingPart }?.let {
+        (it.selectedPart?.let { part -> "File $part" } ?: "The current file") +
+            " is still downloading. Keep this screen open until it finishes."
+    }
+
     private fun fileGuidance(entry: Pending): String? {
         if (entry.awaitingConfirmation) return "Complete the provider confirmation."
         val page = entry.collection?.page ?: entry.observedFiles ?: return null
@@ -717,7 +723,7 @@ internal object MetaReadyPickup {
         val instagram = entry.guide == AccountExportGuide.Instagram
         // Instagram always, and Facebook off its front hosts, use the browser-identical Android transfer.
         val delivery = instagram || usesBrowserDelivery(entry.guide, signal)
-        android.util.Log.i("MuxProviderExport", "${entry.guide.network} archive destination " +
+        providerExportLog(entry.guide.network, "archive destination " +
             "host_class=${metaArchiveHostClass(url)} delivery=$delivery")
         val cookies = if (delivery) {
             if (!isMetaArchiveDelivery(entry.guide, url) || exportPolicy(entry.guide).acceptsSetup(signal.url))
@@ -762,13 +768,17 @@ internal object MetaReadyPickup {
         }
         if (!delivery) return ingest(null)
         setProviderExportPhase(entry.owner, "reading", detail = "reading", key = collection?.key ?: entry.evidence.operationKey)
-        return downloadInstagramArchive(entry.web.context.cacheDir, entry.profile, signal, entry.guide) { fd ->
+        val result = downloadInstagramArchive(entry.web.context.cacheDir, entry.profile, signal, entry.guide) { fd ->
             if (entry.invalidated || entry.collection !== collection || entry.selectedPart != selectedPart)
                 MetaReadyResult.Failure("collection")
             else if (currentMetaSession(entry.guide)?.profile != entry.profile)
                 MetaReadyResult.Failure(metaArchiveSignInIssue(entry.guide))
             else ingest(fd)
         }
+        // Every transfer outcome is logged; a failed part must not end silently.
+        providerExportLog(entry.guide.network, "transfer result " +
+            ((result as? MetaReadyResult.Failure)?.reason ?: "imported"))
+        return result
     }
 }
 

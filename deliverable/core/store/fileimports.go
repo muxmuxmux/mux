@@ -29,6 +29,10 @@ type FileImportStatus struct {
 	ExportDetail     string                `json:"export_detail,omitempty"`
 	ExportArchiveKey string                `json:"export_archive_key,omitempty"`
 	FolderIssue      FileExportFolderIssue `json:"folder_issue,omitempty"`
+	// SkippedRows and SkippedSections describe the last LinkedIn archive import.
+	// Sections are fixed lowercase file names joined by commas.
+	SkippedRows     int    `json:"skipped_rows,omitempty"`
+	SkippedSections string `json:"skipped_sections,omitempty"`
 }
 
 func (s *Store) FileImportStatus(ctx context.Context, id string) (FileImportStatus, error) {
@@ -280,6 +284,10 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		}
 		if i, ok := history[LinkedInArchiveInvitation]; ok {
 			status.Invitations = len(i)
+		}
+		status.SkippedRows, status.SkippedSections = 0, ""
+		if receipt != nil {
+			status.SkippedRows, status.SkippedSections = receipt.SkippedRows, receipt.SkippedSections
 		}
 		status.At = now()
 		if receipt != nil || status.ExportIssue != FileExportSignIn {

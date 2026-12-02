@@ -45,7 +45,7 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		c.reconcileGoogleMessagesItem(ctx, it.NativeID)
 	}
 	if notify && !it.FromMe {
-		// Mux AI rules see committed live items only (mux-ai.md "Event path").
+		// The mux assistant rules see committed live items only (mux-ai.md "Event path").
 		go c.muxAIEvaluate(it, conv, notify)
 	}
 	var call *CallDetails

@@ -10,3 +10,6 @@ sources:
   quote: |-
     Outlook's owner's marks are not in Simple Icons and its
     official logo is not bundled, so Outlook keeps the app's own glyph in both styles.
+- doc: apps.md
+  section: /apps/network-marks
+  quote: Outlook's owner's marks are not in Simple Icons and its official logo is not bundled, so Outlook keeps the app's own glyph in both styles.

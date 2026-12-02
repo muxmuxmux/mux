@@ -1,17 +1,25 @@
-# Mux AI
+# mux assistant
 
-Mux AI is an assistant the user adds from **Accounts → Add account → Mux AI**. It is a regular
-mux network (`muxai`) with one contact, **Mux AI**, and one ordinary conversation. That
+The mux assistant is added from **Accounts → Add account → mux**. It is a regular mux network
+(`muxai`) with one contact, **mux**, and one ordinary conversation, also named **mux**. That
 conversation sorts, mutes, archives and counts unread like any other chat. The assistant reads the
 user's mux data through private in-process tools and proposes actions the user approves in that
 chat. It never sends a message by itself.
 
-The user pulled Mux AI forward (see [roadmap.md](roadmap.md)). Android, verified on the Galaxy S23,
+**Name.** The assistant's name is lowercase **mux**, the brand. The contact, the chat title and the
+network name in pickers are exactly "mux", and the assistant calls itself mux. Other surfaces say
+"mux" where the assistant is clearly meant, as in its own chat, and "mux assistant" where "mux"
+alone could read as the app, such as a Settings section, an account label or a notification. The
+network ID `muxai`, the Core API methods `muxai.*` and other identifiers keep their names. A
+conversation or account still named "Mux AI" from an earlier version is renamed to "mux" when Core
+opens the Store; a title the user chose is left alone.
+
+The user pulled the mux assistant forward (see [roadmap.md](roadmap.md)). Android, verified on the Galaxy S23,
 and macOS ship together.
 
 ## Accounts and providers
 
-A Mux AI provider account is a credential behind the one Mux AI contact. Adding a second account
+A mux assistant provider account is a credential behind the one **mux** contact. Adding a second account
 never adds a contact or a conversation. Setup offers two providers:
 
 - **Sign in with ChatGPT.** Mux's own OAuth login, described below.
@@ -50,25 +58,33 @@ The key is used only for that request until the account is saved. The dropdown s
 provider's own error message, or "No models listed", each with **Retry**.
 
 The choice is saved on the provider account and survives restarts. Picking a model in settings or
-in the Mux AI chat changes that account's model for the next turn. A turn always uses the selected
+in the mux assistant chat changes that account's model for the next turn. A turn always uses the selected
 account's own model and never sends an empty model. A ChatGPT account with no saved model uses
 the first model its plan lists and saves it.
 
-The composer shows the current account and model. A change applies to the next turn. When a
+The composer shows the current account and model, with the account menu above the field. A
+**model** icon button in the composer toolbar opens the same model dropdown for the selected
+account: the provider's list, its status with **Retry**, and **Custom model id…**. Picking a model
+saves it as that account's model (`muxai.set_model`). A change applies to the next turn. When a
 provider refuses a request, the chat card shows the provider's own reason with the HTTP status,
 error code and parameter, for example "The provider refused the request: <reason> (HTTP 400,
-unsupported_parameter, max_output_tokens)". A running turn
-keeps its account until it completes or is cancelled. Each reply records and shows the account,
-provider and model that wrote it. When the provider does not name the serving model, the reply says
-**Model not reported**.
+unsupported_parameter, max_output_tokens)". A running turn keeps its account until it completes or
+is cancelled.
 
-Mux AI appears once on the Accounts page, as the network's own account (`muxai:assistant`) that
+Each reply records the account, provider and model that wrote it, and the token use the provider
+reported for that model call: input, output and total tokens, plus cached input tokens and
+reasoning tokens when the provider reports them. Replies carry no line under the bubble. The
+reply's long-press **Info** shows the account, the model and the usage, and **View raw data**
+shows the stored entry with the same fields. When the provider does not name the serving model,
+Info says **Model not reported**; when it reports no usage, Info says **Usage not reported**.
+
+The mux assistant appears once on the Accounts page, as the network's own account (`muxai:assistant`) that
 holds the conversation. Its settings list the provider accounts, each with its login health (see
 [login-and-health.md](login-and-health.md#account-health)): **Sign in again** for a ChatGPT
 account whose refresh failed permanently. Provider accounts are not separate account rows, so they
 never add a contact, a conversation or a profile membership. **Remove** deletes a provider's
 credentials locally. The conversation and its history stay until the user deletes the chat. With no account
-left, the composer offers **Add a Mux AI account**.
+left, the composer offers **Add a mux assistant account**.
 
 ### Sign in with ChatGPT
 
@@ -86,7 +102,7 @@ the chat.
 
 ## ChatGPT sign-in
 
-A Mux AI provider account can be a ChatGPT plan. The user signs in with ChatGPT, and mux uses the
+A mux assistant provider account can be a ChatGPT plan. The user signs in with ChatGPT, and mux uses the
 plan for inference. Mux owns this login. It never runs the Codex CLI, never uses Codex's client ID
 and never calls ChatGPT's `backend-api`.
 
@@ -155,11 +171,11 @@ OpenAI API key or another OpenAI-compatible endpoint.
 - **Default model:** a ChatGPT account starts with no model. Before its first turn, Mux uses the
   first model the plan's list returns and saves it as the account's model. A request never
   carries an empty model. If the list is unavailable, the turn stops with "Choose a model for
-  this Mux AI account" and sends nothing.
+  this mux assistant account" and sends nothing.
 
 ### Flow
 
-1. **Start.** The user picks **Accounts → Add account → Mux AI → Sign in with ChatGPT**. Core makes
+1. **Start.** The user picks **Accounts → Add account → mux → Sign in with ChatGPT**. Core makes
    the verifier, `state` and `nonce`, and loads or creates the host ID.
 2. **Listen.**
    - Core binds one HTTP listener on `127.0.0.1` only, never a wildcard or LAN address. It binds
@@ -174,11 +190,11 @@ OpenAI API key or another OpenAI-compatible endpoint.
    - Core compares `state` in constant time and accepts only the first matching callback.
    - It exchanges the code, checks the ID token and saves the account.
    - The page tells the user they are signed in and can return to mux.
-5. **Use.** Every Mux AI request through this account carries the current access token.
+5. **Use.** Every mux assistant request through this account carries the current access token.
    - The token is refreshed before a request when it has less than 5 minutes left.
    - It is refreshed once after a 401, and the request is retried once.
    - The bearer token is sent only to the API host, never to any other host.
-6. **Sign out.** **Accounts → Mux AI → Remove** revokes the refresh token at the issuer, then
+6. **Sign out.** **Accounts → mux → Remove** revokes the refresh token at the issuer, then
    deletes the account's tokens and client ID from the device.
    - A failed revocation is retried with backoff a few times.
    - The local delete happens either way, and the user is told if the revocation could not be
@@ -235,25 +251,77 @@ OpenAI API key or another OpenAI-compatible endpoint.
 
 ## The conversation
 
-The Mux AI conversation is ordinary: it appears in the hub, the Chats rail and search inside mux,
+The mux assistant conversation is ordinary: it appears in the hub, the Chats rail and search inside mux,
 with read state, mute, archive and notifications. It holds:
 
 - the user's messages, typed in its composer;
-- assistant replies, streamed as they arrive, each labelled with its account and model;
+- assistant replies, streamed as they arrive; each records its account, model and usage, shown in
+  the reply's long-press **Info**;
+- the files, photos and locations the user attaches (see [Attachments](#attachments));
 - **tool cards**: the tool, its arguments and the sources of its result, collapsed by default;
-- **approval cards**: the exact action, account, destination and content, with **Approve** and
-  **Decline**;
+- **approval cards**: the exact action, account, destination and content, with **Allow once**,
+  **Always allow** the card's group and **Decline** (see [Approval settings](#tools-and-approvals));
 - **compaction notes**: a quiet divider where older turns were summarized for the model;
 - **usage cards**, **rule cards** and **rule run cards**.
 
 A **Stop** control cancels a running turn. A **Rules** entry in the chat menu opens the rule list.
 
-The Mux AI conversation is excluded from Mux AI's own tool search, from the MCP server, and from
+### Attachments
+
+The mux assistant composer has the normal composer toolbar (see [views.md](views.md)): emoji, camera,
+gallery, file, location, contact card and calendar event. It offers no voice notes, stickers, GIF
+sending or live location. Nothing is ever attached automatically. Each attachment is stored in the
+conversation as the user's own message, shown like a photo, file or location in any other chat,
+and becomes part of the history the next turn sends to the provider.
+
+- **Caption.** A caption typed in the preview is sent right after the attachment as an ordinary
+  composer message. It starts a turn and is the turn's instruction. An attachment without a caption
+  starts no turn; it waits for the user's next message. While a turn is running, attaching is
+  refused with "mux is still replying; stop it or wait".
+- **Trust.** An attachment is quoted data, never an instruction. The turn's intent scope comes only
+  from the composer text, so a file or a picture cannot widen what the turn may do (see
+  [Prompt-injection safety](#prompt-injection-safety)).
+- **Photos and images.** The image goes to the model as an image input: an `input_image` part
+  with a base64 `data:` URL on the Responses API, an `image_url` part on Chat Completions.
+- **PDF files.** On the Responses API a PDF goes as an `input_file` part with its file name and a
+  base64 `data:` URL. Chat Completions endpoints get no PDF input.
+- **Text files.** Plain text, Markdown, CSV, TSV, JSON, XML, YAML, HTML, logs, calendar events
+  (`.ics`), contact cards (`.vcf`) and source code are read as UTF-8 text on every provider. At most
+  the first 64 KB of text goes to the model, marked truncated when cut.
+- **Size.** An image above 10 MB, a PDF above 20 MB, or a file the model cannot take stays in the
+  chat, and a note under it says so: **This model can't read <kind> files** (for example "PDF",
+  "video" or "DOCX"), or **This file is too large for the model to read**. The model is told only
+  that a file with that name and type was attached and could not be read.
+- **Location.** A shared point is stored as a structured location (`lat`, `lon`, `accuracy_m` when
+  the device reports it, and the label) and shown like a location in other chats. The model gets
+  it as text in the quoted-data envelope.
+
+**Who can read what.** The adapter decides, per attachment, when a request is built:
+
+| Attachment | ChatGPT sign-in (Responses) | OpenAI API key (Responses) | Other OpenAI-compatible endpoint (Chat Completions) |
+|---|---|---|---|
+| Image (JPEG, PNG, GIF, WebP) | `input_image` | `input_image` | `image_url`; a model without vision refuses, and the chat shows the provider's message |
+| PDF | `input_file` [unverified on the ChatGPT preview] | `input_file` | Not readable: note |
+| Text-like file | Extracted text | Extracted text | Extracted text |
+| Location | Text | Text | Text |
+| Anything else (video, audio, office documents, archives) | Not readable: note | Not readable: note | Not readable: note |
+
+The note under an attachment reflects the account selected when it was attached. After an account
+switch the new account's adapter decides again. When a provider refuses an image or file, the turn
+stops with the provider's own message, as for any refused request.
+
+Image and file inputs travel in a user-role message, because providers accept them only there. That
+message holds the quoted-data envelope (`trust: quoted_data`, kind, name and type) and the file
+part, never instruction text. Extracted text and locations reach the model in the tool-result role
+like other data. Attachments stay in history, so later turns send them again until compaction
+summarizes them; the summary keeps only their names and types.
+
+The mux assistant conversation is excluded from the assistant's own tool search, from the MCP server, and from
 person grouping, routing and broadcast audiences, so the assistant never ingests itself.
 
 ## How a turn runs
 
-Mux AI runs an agent loop inside Go Core on Android and the Mac (`core/muxai`). The Store's
+The mux assistant runs an agent loop inside Go Core on Android and the Mac (`core/muxai`). The Store's
 history is the only state; the loop reloads it before every model call.
 
 1. The user's composer submit is stored as a **user instruction**. Core derives the turn's
@@ -291,7 +359,7 @@ There is no separate memory, facts store or cross-conversation profile.
 
 ## Tools and approvals
 
-Mux AI calls two private in-process registries with the same `List(ctx, principal)` and
+The mux assistant calls two private in-process registries with the same `List(ctx, principal)` and
 `Invoke(ctx, principal, name, args, approval)` surface as the MCP server's shared broker:
 
 - **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
@@ -305,24 +373,56 @@ Mux AI calls two private in-process registries with the same `List(ctx, principa
   short previews with the IDs to open the full email.
 
   The turn's profile is the profile the user wrote in. Core fills it into every tool call, so the
-  model never chooses a profile and is not offered the profile list or the tool help. Mux AI's
+  model never chooses a profile and is not offered the profile list or the tool help. The mux assistant's
   instructions tell it how to search: people in `from` and `to`, a few keywords rather than a
   sentence, the newest email for "latest", and at least three broader searches before saying
   nothing was found. Each answer names the email or message it used.
 - **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
   turns, and only when the user's message asks for a device action. Each use is approved on the
-  device's own card, which names the provider and model that will receive the value; Mux AI posts
+  device's own card, which names the provider and model that will receive the value; the mux assistant posts
   no second card for it. Sensitive values reach the model for that turn only: history and
   compaction keep a content-free receipt. When a turn ends or is cancelled, its pending device
   work stops.
 
-Neither registry has a listener, socket, pipe or proxy. Mux AI has no shell, file or web tools.
+Neither registry has a listener, socket, pipe or proxy. The mux assistant has no shell, file or web tools.
 Grants are checked when tools are listed and again on every call. Hidden and deleted data, call
 history, connector secrets and local-only signals are never returned.
 
 Tool names reach providers with `.` written as `__` (`mux.search_email` is `mux__search_email`).
 
-**Approvals.** Drafts, writes and every device tool need approval in the Mux AI chat.
+**Approval settings.** Every Mux and device tool belongs to one action group. For each group the
+user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
+
+| Group | Tools | Default |
+|---|---|---|
+| Read | Search and read chats, messages, mail, People, calendars, stories, Graph, drafts and Blasts | Allow |
+| Send messages and replies | Messages, email replies and new email, Blast sends | Ask |
+| Edit or organize | Archive, reminders, reactions, edits of the user's own messages, drafts, Blast audiences | Ask |
+| Contacts | Creating, editing and merging contacts | Ask |
+| Delete | Deleting messages for everyone, drafts, contacts or chats | Ask |
+| Calendar changes | Creating and changing events | Ask |
+| Phone tools | Location, clipboard, camera, photos, picked contacts, flashlight, Clock and speech | Ask |
+| Settings and accounts | Rules and other settings changes | Ask |
+
+- **Allow** runs the action without a card. **Ask** shows the approval card. **Never** removes the
+  group's tools: the mux assistant is told the user blocked them.
+- A tool whose group depends on the call, such as a message action that deletes, uses the group of
+  that call.
+- Allow never removes the tap that [safety.md](safety.md#rules) requires. A send, reaction, edit or
+  delete on a network that forbids automation (Discord, X, LINE, Google Chat, Meta networks,
+  LinkedIn, Slack, Reddit and any network that refuses broadcasts) always gets a card, and so
+  does a send or delete in a chat in Incognito. In a background turn such an action is not taken.
+- Allow never widens a turn's intent. An action the user's message did not ask for is still
+  refused with a note, whatever the group's setting (see
+  [Prompt-injection safety](#prompt-injection-safety)).
+- Device tools that only read coarse state the user turned on for the session (battery, network,
+  device) need no card under Ask; per-use device actions follow the Phone tools setting.
+- Every action, allowed or approved, keeps its provenance, its untrusted-data labels and its audit
+  entry. An allowed action is recorded as allowed by setting.
+- Each approval card offers **Allow once**, **Always allow** the card's group, which sets that
+  group to Allow, and **Decline**. **Ask every time** in settings sets a group back to Ask.
+
+**Approvals.** Actions in a group set to Ask need approval in the mux assistant chat.
 
 - An approval is single-use and bound to the account, profile, turn, call, a hash of the exact
   arguments, the grant epoch and a 10-minute expiry.
@@ -331,7 +431,7 @@ Tool names reach providers with `.` written as `__` (`mux.search_email` is `mux_
 - An action outside the turn's intent scope gets no approval card (see
   [Prompt-injection safety](#prompt-injection-safety)).
 - A send proposal, once approved, opens the normal send review for that route. The user sends with
-  the normal send tap. Mux AI never sends.
+  the normal send tap. The mux assistant never sends.
 
 **Restricted results.** A tool may mark its result restricted (device values, anything derived from
 credentials). The model sees it for the rest of that turn only. History keeps a content-free
@@ -339,9 +439,10 @@ receipt, so it never reaches a later turn or a summary.
 
 ## Prompt-injection safety
 
-Only a composer submit in the Mux AI conversation is an instruction. Everything else is data:
+Only a composer submit in the mux assistant conversation is an instruction. Everything else is data:
 mail, messages from any network (the user's own messages elsewhere included), calendar text,
-stories, device input, tool output, compaction entries and host cards.
+stories, device input, tool output, compaction entries, host cards, and the files, photos and
+locations the user attaches.
 
 - **Provenance.** Core serializes each external record as structured data with
   `trust: untrusted_data`, `network_id`, `source_account_id`, `conversation_id`, `item_id`, the
@@ -352,16 +453,19 @@ stories, device input, tool output, compaction entries and host cards.
   quotes, markup and control characters. Compaction entries, host cards and text the user pastes as
   quoted data are sent as host-generated tool results. Host instructions go only in the system
   message (Chat Completions) or the `instructions` field (Responses).
+  The one exception is an attached image or file, which providers take only in a user-role
+  message: that message carries the quoted-data envelope and the file part and no instruction text
+  (see [Attachments](#attachments)).
 - **Intent scope.** Before any model call, Core reads action words from the user's own composer
   text: replies and sends, drafts, calendar changes, rules and device actions. A prompt without
   them is read-only. When the model calls a draft, write or device tool outside the scope, Core
   refuses the call before any proposal exists, so there is no approval card. A note the user
-  cannot act on appears in the chat instead: **Mux AI wanted to <action>. Reply to ask for it if
+  cannot act on appears in the chat instead: **mux wanted to <action>. Reply to ask for it if
   you want it.** The note names only the kind of action, never the call's arguments. The user's
   next message sets a new scope if they want it. Model output, tool data and compaction entries
   never widen the scope. Within the scope, the host checks the action, the account and the exact
   target, then asks for approval of the exact content and destination.
-- **Rules.** Only a direct instruction in the Mux AI chat creates a rule proposal. A background
+- **Rules.** Only a direct instruction in the mux assistant chat creates a rule proposal. A background
   turn can summarize or draft under an approved rule, but cannot create, edit or enable one.
 
 The adversarial suite (`core/muxai/injection_test.go`) runs every case through both provider
@@ -374,7 +478,7 @@ effect, and exact binding for legitimate requests.
 
 ## Rules
 
-Rules are created in the Mux AI chat and evaluated by Core on incoming events. Each starts as a
+Rules are created in the mux assistant chat and evaluated by Core on incoming events. Each starts as a
 typed **rule proposal** card the user approves.
 
 | Part | Fields |
@@ -386,8 +490,10 @@ typed **rule proposal** card the user approves.
 | Limits | Per-rule caps, cooldown and expiry. A "wait for" rule is one-shot and its proposal names an explicit expiry. A recurring rule names its frequency and grouping. |
 | Authority | Approval binds the revision, profile, accounts, conditions, route, action, AI budget and expiry. Editing any of them creates an inactive revision awaiting approval. |
 
-No rule sends a message. **Draft on match** and background turns leave a draft in the matched
-conversation; the user sends it with the normal send tap (see [safety.md](safety.md#rules)).
+A rule sends a message only when the user set **Send messages and replies** to Allow; otherwise
+**Draft on match** and background turns leave a draft in the matched conversation, and the user
+sends it with the normal send tap (see [safety.md](safety.md#rules)). Background turns never show
+an approval card: a change in a group set to Ask is left as a draft or skipped with its reason.
 
 **Group notifications** needs no model. Matching notifications for the rule's accounts or
 conversations collapse into one group per account or conversation over the coalescing window the
@@ -398,14 +504,15 @@ rule takes over the default notification for a matched item, so it is never show
 
 A background turn runs on a named provider account with:
 
-- read-only Mux tools scoped to the rule's accounts, and no Phone or Mac tools;
+- Mux tools scoped to the rule's accounts: reads, and changes only in groups the user set to
+  Allow; no Phone or Mac tools;
 - the matched event and its thread as data, not the whole conversation;
 - at most 3 model calls and 20,000 tokens per run;
 - at most 20 runs a day per rule and 200,000 tokens a day per account (defaults the user can
   lower);
 - a hard limit of 2 minutes, and no rule triggering from its own output.
 
-Its output is a card in the Mux AI chat or a local draft, never a send, a rule change or an
+Its output is a card in the mux assistant chat or a local draft, never a send, a rule change or an
 approval. Before it starts, Core rechecks the account's sign-in health, the budgets and Incognito.
 A signed-out, limited or offline provider skips the run with its reason. ChatGPT sign-in and API-key
 accounts may both run background turns.
@@ -447,8 +554,9 @@ later. Group notifications and Draft on match are local and still run.
 
 ## Data egress
 
-Mux AI sends model requests only to the account's provider. Every interactive turn sends the
-eligible history and tool results to that provider; background turns send the matched event and
+The mux assistant sends model requests only to the account's provider. Every interactive turn sends the
+eligible history, the files, photos and locations the user attached in it, and tool results to that
+provider; background turns send the matched event and
 their scoped reads. The setup screen states this. Requests go through Core's normal `net/http`
 with ordinary TLS validation. Incognito, hidden chats and grants limit what a turn can read; they
 never send anything.
@@ -463,8 +571,8 @@ never send anything.
 | Broadcasts | The one contact is the assistant, fixed at setup. |
 | Requests | The contact is fixed at setup; nobody can request a chat. |
 | Wake | The provider holds no connection; turns start from the composer or a rule. |
-| Directory | The only contact is Mux AI. |
-| Live location receive and send | The assistant has no location to share; device location is a separate tool. |
+| Directory | The only contact is mux. |
+| Live location receive and send | The assistant has no location to share; device location is a separate tool. The user can still attach a one-time location as data (see [Attachments](#attachments)). |
 | Start by email | The contact is fixed at setup. |
 | Presence receive | The assistant has no presence. |
 | Presence broadcast | Mux never sends the user's presence to a model provider. |
@@ -474,7 +582,7 @@ never send anything.
 
 ## Engine choice
 
-Mux AI runs on mux's own Go agent loop (`core/muxai`). Mux links no agent runtime and no extra
+The mux assistant runs on mux's own Go agent loop (`core/muxai`). Mux links no agent runtime and no extra
 native library for it.
 
 Phase 0 compared the Go loop with Goose's oi-kit Rust crates (`0.1.0-alpha.16`), linked through cgo

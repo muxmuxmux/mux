@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.most.shared.AccountExportGuide
 import io.most.shared.AccountExportMode
+import io.most.shared.CoreError
 import io.most.shared.MostJson
 import io.most.shared.PageSnapshot
 import io.most.shared.providerImportProblem
@@ -178,14 +179,19 @@ internal class AccountExportRun(
         } else if (manualPage != null) verified(manualPage) else snapshot(::verified)
     }
 
+    /** The coarse step a ready import reached, for diagnostics: account, then import. */
+    private var importStage = "account"
+
     private fun saveVerified(page: PageSnapshot, manual: Boolean, selectionScript: String? = null) {
         lastImportIssue = null
         authorizeDownload()
         scope.launch {
             try {
+                importStage = "account"
                 if (!accountVerified()) throw ReadyArchiveFailure("account")
                 beforeImport()
                 if (!accountVerified()) throw ReadyArchiveFailure("account")
+                importStage = "import"
                 if (selectionScript == null) saveReady(page, manual)
                 else coroutineScope {
                     val importing = async(start = CoroutineStart.UNDISPATCHED) { saveReady(page, true) }
@@ -209,11 +215,16 @@ internal class AccountExportRun(
                 phase = if (failure.issue == "link_timeout") ExportRunPhase.AwaitDownload else ExportRunPhase.ImportReady
                 status = failure.guidance ?: if (failure.issue == "link_timeout") downloadNeeded else providerImportProblem(failure.issue)
                 recoveryMessage = status
-                android.util.Log.i("MuxProviderExport", "${guide.network} ready import stopped ${failure.issue}")
-            } catch (_: Exception) {
-                lastImportIssue = "page"
+                providerExportLog(guide.network, "ready import stopped ${failure.issue}")
+            } catch (error: Exception) {
+                // Log only the stage and exception class; messages can contain provider data.
+                val issue = unexpectedImportIssue(error)
+                providerExportLog(guide.network, "ready import stopped $issue " +
+                    "stage=$importStage error=${error.javaClass.simpleName}")
+                lastImportIssue = issue
                 phase = ExportRunPhase.ImportReady
-                status = "Mux couldn’t verify this account and selected export."
+                status = providerImportProblem(issue)
+                recoveryMessage = status
             } finally {
                 onImportFinished()
             }
@@ -587,3 +598,10 @@ internal fun decodeAccountExportPage(raw: String?): PageSnapshot? = runCatching 
     val text = (Json.parseToJsonElement(raw.orEmpty()) as JsonPrimitive).content
     MostJson.decodeFromString(PageSnapshot.serializer(), text)
 }.getOrNull()
+
+/** Classifies an exception that escaped a ready import into a fixed, user-explained issue. */
+internal fun unexpectedImportIssue(error: Throwable): String = when (error) {
+    is java.io.IOException -> "download"
+    is CoreError -> "save"
+    else -> "unexpected"
+}

@@ -4,3 +4,7 @@ id: ent:login-item-helper
 name: Login-item Helper
 definition: The macOS login-item process that runs the Go core so connections survive closing the window.
 parent: ent:macos-app
+mentions:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: 'The Go core runs in a login-item helper. Closing the window only hides it: mux keeps running with its Dock icon, and the Dock icon or opening mux shows the window again.'
