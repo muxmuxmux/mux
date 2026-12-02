@@ -401,9 +401,11 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 			intentScopes = append(intentScopes, sc)
 		}
 	}
+	// Sending feedback only when the user's own words asked for it (login-and-health.md).
+	intentScopes = append(intentScopes, intent.FeedbackScopes()...)
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,
-			Scopes: append(append(append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...), muxai.ScopeRuleCreate), phoneScopes...),
+			Scopes: append(append(append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...), muxai.ScopeRuleCreate, muxai.ScopeFeedbackSend), phoneScopes...),
 			Policy: c.AssistantApprovalPolicy()}})
 	if err == nil {
 		err = c.muxAIBroker().SetIntent(bp, intentScopes)
