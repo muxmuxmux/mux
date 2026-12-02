@@ -110,7 +110,7 @@ OpenAI API key or another OpenAI-compatible endpoint.
 - These errors are permanent:
   - `invalid_grant`, `invalid_refresh_token`, `token_expired`, `refresh_token_expired`,
     `refresh_token_invalidated` and `refresh_token_reused`;
-  - `invalid_client`;
+  - `invalid_client` or `unauthorized_client`;
   - a 401 from the refresh itself.
 - A permanent error marks the account **Sign in again** under [account health](login-and-health.md).
   Mux never retries it, and the next sign-in reuses the saved client ID.
