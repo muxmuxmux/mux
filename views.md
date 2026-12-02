@@ -917,14 +917,14 @@ The user acts on many hub rows at once.
 
 ### New conversation
 
-Beside it, an optional mux button opens the mux assistant's chat, or opens it in Talk mode
-(Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
 The hub’s floating plus button opens **New chat**, one searchable picker for people and existing
 group chats. Tap a row or its avatar to select or remove it. Selection replaces the avatar with
 a checkmark. Selected recipients stay at the top while searching. Other matching rows keep their
 search order. Selecting and clearing a row keeps the search controls and results in place. A new
 search starts at the top when its results arrive. Returning from **Select network** keeps the
 list position.
+Beside the plus button, an optional mux button opens the mux assistant's chat, or opens it in Talk mode
+(Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
 
 Calendar audience, contact and group linking, Merge contacts, Search everyone, Blast audience,
 Graph connection, Connect, and profile rules use the same search field and person rows.
