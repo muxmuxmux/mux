@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"time"
 
 	tb "most/core/toolbroker"
 )
@@ -75,4 +76,62 @@ func (s *Server) ClearAudit(ctx context.Context) error {
 		s.auditR.Clear()
 	}
 	return s.db.clearAudit(ctx)
+}
+
+// ClientSummary is a client's Inbox row (mcp-server.md "Client activity chats"). Its preview names
+// the last tool or state only; it never carries arguments, results or text from other people.
+type ClientSummary struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Last    time.Time `json:"last"`
+	Preview string    `json:"preview"`
+	Pending int       `json:"pending"`
+	Revoked bool      `json:"revoked"`
+}
+
+// ClientSummaries lists the clients that have connected at least once.
+func (s *Server) ClientSummaries(ctx context.Context) ([]ClientSummary, error) {
+	cs, err := s.Clients(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []ClientSummary
+	for _, c := range cs {
+		es, err := s.db.Entries(ctx, c.ID, 0, 1)
+		if err != nil {
+			return nil, err
+		}
+		if len(es) == 0 {
+			continue
+		}
+		e := es[0]
+		sum := ClientSummary{ID: c.ID, Name: c.Name, Last: e.Time, Revoked: c.Revoked, Preview: summaryLine(e)}
+		for _, p := range s.Proposals(c.ID) {
+			if p.State == tb.OpPending {
+				sum.Pending++
+			}
+		}
+		if sum.Pending > 0 {
+			sum.Preview = "Waiting for your review"
+		}
+		out = append(out, sum)
+	}
+	return out, nil
+}
+
+func summaryLine(e *Entry) string {
+	switch e.Kind {
+	case "connected":
+		return "Connected"
+	case "request", "response":
+		if e.Error != nil {
+			return e.Tool + " failed"
+		}
+		return "Used " + e.Tool
+	case "proposal":
+		if e.Proposal != nil {
+			return "Proposal " + string(e.Proposal.State)
+		}
+	}
+	return "Activity"
 }

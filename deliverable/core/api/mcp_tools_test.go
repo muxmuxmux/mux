@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 
 	"most/core/secrets"
+	"most/core/sources/devicecalendar"
 	"most/core/store"
 	tb "most/core/toolbroker"
 )
@@ -563,5 +565,283 @@ func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
 				t.Fatalf("%s %s leaked the Mux AI chat: %s", src, c.tool, b)
 			}
 		}
+	}
+}
+
+func TestMCPBlastReadsHideOutOfScopeMembers(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	var members []store.BlastMember
+	for _, conv := range []int64{f.signal, f.group} {
+		tk, err := f.s.ThreadKeyFor(ctx, "c:"+idStr(conv))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ck, err := f.s.ConversationKey(ctx, conv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		members = append(members, store.BlastMember{ThreadKey: tk, ConversationKey: ck})
+	}
+	gid, err := f.s.SaveBlastGroup(ctx, 0, 0, "Climbing crew", members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := struct{ ID int64 }{gid}
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts}})
+	r := f.call(t, p, "mux.get_blast", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(g.ID)})
+	if r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	raw, _ := json.Marshal(r)
+	if strings.Contains(string(raw), "telegram") || !strings.Contains(string(raw), `"chat_id":"`+idStr(f.signal)+`"`) {
+		t.Fatalf("get_blast = %s", raw)
+	}
+	none := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"gmail:none"}, Scopes: []tb.Scope{tb.ScopeBlasts}})
+	if x := f.call(t, none, "mux.get_blast", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(g.ID)}); x.Error == nil || x.Error.Class != tb.ErrNotFound {
+		t.Fatalf("Blast without in-scope members = %+v", x.Error)
+	}
+	if l := f.call(t, none, "mux.list_blasts", map[string]any{"profile_id": store.GlobalProfile}); len(l.Records) != 0 {
+		t.Fatal("listed a Blast with no members in access")
+	}
+}
+
+func TestMCPCalendarReadsAreBoundedAndScoped(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	start := now.Add(24 * time.Hour).Truncate(time.Hour)
+	res, err := devicecalendar.Sync(ctx, f.s, &devicecalendar.Request{Network: devicecalendar.NetworkAndroid,
+		WindowStart: now.Add(-48 * time.Hour).UnixMilli(), WindowEnd: now.Add(30 * 24 * time.Hour).UnixMilli(),
+		Calendars: []devicecalendar.Calendar{{ID: "7", AccountName: "alice@example.com", AccountType: "com.google", Name: "Work", Owner: "alice@example.com", Access: 700, Visible: true}},
+		Instances: []devicecalendar.Instance{{EventID: "e1", CalendarID: "7", Begin: start.UnixMilli(), End: start.Add(time.Hour).UnixMilli(),
+			Title: "Planning", Description: "Bring the numbers", Organizer: "bob@example.com"}},
+		Attendees: map[string][]devicecalendar.Attendee{"e1": {{Name: "Bob", Email: "bob@example.com", Organizer: true}}}})
+	if err != nil || res.Events == 0 || len(res.Accounts) == 0 {
+		t.Fatalf("sync = %+v %v", res, err)
+	}
+	acct := res.Accounts[0]
+	readOnly := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeCalendar}})
+	l := f.call(t, readOnly, "mux.list_calendars", map[string]any{"profile_id": store.GlobalProfile})
+	var cals struct {
+		Calendars []struct {
+			Ref string `json:"calendar_ref"`
+		} `json:"calendars"`
+	}
+	_ = json.Unmarshal(l.Data, &cals)
+	if l.Error != nil || len(cals.Calendars) != 1 {
+		t.Fatalf("calendars = %s %v", l.Data, l.Error)
+	}
+	ref := cals.Calendars[0].Ref
+	if x := f.call(t, readOnly, "mux.list_calendar_events", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref,
+		"start": now.Format(time.RFC3339), "end": now.Add(200 * 24 * time.Hour).Format(time.RFC3339)}); x.Error == nil {
+		t.Fatal("unbounded range accepted")
+	}
+	ev := f.call(t, readOnly, "mux.list_calendar_events", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref,
+		"start": now.Format(time.RFC3339), "end": now.Add(7 * 24 * time.Hour).Format(time.RFC3339)})
+	if ev.Error != nil || len(ev.Records) != 1 || ev.Records[0].Subject != "Planning" || ev.Records[0].Trust != tb.TrustUntrusted {
+		t.Fatalf("events = %+v %v", ev.Records, ev.Error)
+	}
+	var fields map[string]any
+	_ = json.Unmarshal(ev.Records[0].Fields, &fields)
+	got := f.call(t, readOnly, "mux.get_calendar_event", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref, "event_ref": fields["event_ref"]})
+	if got.Error != nil || strings.Contains(string(got.Records[0].Fields), "bob@example.com") {
+		t.Fatalf("attendees without People grant: %s %v", got.Records[0].Fields, got.Error)
+	}
+	withPeople := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeCalendar, tb.ScopePeople}})
+	got = f.call(t, withPeople, "mux.get_calendar_event", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref, "event_ref": fields["event_ref"]})
+	if got.Error != nil || !strings.Contains(string(got.Records[0].Fields), "bob@example.com") {
+		t.Fatalf("attendees with People grant missing: %v", got.Error)
+	}
+	other := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeCalendar}})
+	if x := f.call(t, other, "mux.get_calendar_event", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref, "event_ref": fields["event_ref"]}); x.Error == nil || x.Error.Class != tb.ErrNotFound {
+		t.Fatalf("calendar of another account = %+v (account %s)", x.Error, acct)
+	}
+	// Events never leak into chat reads.
+	chats := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeMessages}})
+	if x := f.call(t, chats, "mux.search_messages", map[string]any{"profile_id": store.GlobalProfile, "query": "Planning"}); len(x.Records) != 0 {
+		t.Fatal("event surfaced in message search")
+	}
+}
+
+func TestMCPStoryReadsAreLocalAndScoped(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	receipts := 0
+	f.c.receiptHook = func(int64) { receipts++ }
+	feed, _, _ := f.s.EnsureConversation(ctx, "!stories:mux.local", "signal:me", store.KindStoryFeed)
+	st := &store.Item{AccountID: "signal:me", ConversationID: feed, Kind: store.KindStory, NativeID: "$s1", SenderName: "Alice",
+		TS: time.Now().Add(-time.Hour).UnixMilli(), Summary: "Sunset at the crag"}
+	if _, err := f.s.InsertItem(ctx, st, false); err != nil {
+		t.Fatal(err)
+	}
+	old := &store.Item{AccountID: "signal:me", ConversationID: feed, Kind: store.KindStory, NativeID: "$s0",
+		TS: time.Now().Add(-72 * time.Hour).UnixMilli(), Summary: "old"}
+	_, _ = f.s.InsertItem(ctx, old, false)
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeStories}})
+	r := f.call(t, p, "mux.list_stories", map[string]any{"profile_id": store.GlobalProfile})
+	if r.Error != nil || len(r.Records) != 1 || r.Records[0].Body != "Sunset at the crag" || r.Records[0].Kind != "story" {
+		t.Fatalf("stories = %+v %v", r.Records, r.Error)
+	}
+	if g := f.call(t, p, "mux.get_story", map[string]any{"profile_id": store.GlobalProfile, "account_id": "signal:me", "story_id": idStr(st.ID)}); g.Error != nil {
+		t.Fatal(g.Error)
+	}
+	other := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"telegram:me"}, Scopes: []tb.Scope{tb.ScopeStories, tb.ScopeChats, tb.ScopeMessages}})
+	if x := f.call(t, other, "mux.list_stories", map[string]any{"profile_id": store.GlobalProfile}); len(x.Records) != 0 {
+		t.Fatal("story of another account listed")
+	}
+	all := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeMessages}})
+	if x := f.call(t, all, "mux.list_messages", map[string]any{"profile_id": store.GlobalProfile, "chat_id": idStr(feed)}); x.Error == nil {
+		t.Fatal("story feed readable as a chat")
+	}
+	if receipts != 0 {
+		t.Fatal("story read sent a receipt")
+	}
+}
+
+func TestMCPGraphNeedsAllAccounts(t *testing.T) {
+	f := newMCPFixture(t)
+	limited := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeGraph, tb.ScopePeople}})
+	r := f.call(t, limited, "mux.get_graph_state", map[string]any{"profile_id": store.GlobalProfile})
+	if r.Error != nil || !strings.Contains(string(r.Data), `"views":[]`) {
+		t.Fatalf("state = %s %v", r.Data, r.Error)
+	}
+	if x := f.call(t, limited, "mux.query_graph", map[string]any{"profile_id": store.GlobalProfile, "view": "connections", "person_id": "1"}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("limited grant queried Graph: %+v", x.Error)
+	}
+	all := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeGraph, tb.ScopePeople}})
+	if x := f.call(t, all, "mux.query_graph", map[string]any{"profile_id": store.GlobalProfile, "view": "connections", "person_id": "1"}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("Graph off = %+v", x.Error)
+	}
+}
+
+func TestMCPBlastSendNeedsEveryMemberInScope(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	tk, _ := f.s.ThreadKeyFor(ctx, "c:"+idStr(f.group))
+	ck, _ := f.s.ConversationKey(ctx, f.group)
+	gid, err := f.s.SaveBlastGroup(ctx, 0, 0, "Crew", []store.BlastMember{{ThreadKey: tk, ConversationKey: ck}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := 0
+	f.c.mcp.sendBlast = func(int64, string) (int64, error) { sent++; return 5, nil }
+	limited := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsSend}})
+	r := f.call(t, limited, "mux.review_blast_send", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(gid), "expected_revision": 1, "body": "Climb at 6?"})
+	if r.Proposal != nil || r.Error == nil || sent != 0 {
+		t.Fatalf("out-of-scope Blast proposed: %+v", r)
+	}
+	all := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsSend}})
+	if x := f.call(t, all, "mux.review_blast_send", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(gid), "expected_revision": 9, "body": "x"}); x.Error == nil || x.Error.Class != tb.ErrStaleReview {
+		t.Fatalf("stale revision = %+v", x.Error)
+	}
+	if sent != 0 {
+		t.Fatal("sent without approval")
+	}
+}
+
+func TestMCPCalendarCreateWritesOnlyAfterApproval(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	res, err := devicecalendar.Sync(ctx, f.s, &devicecalendar.Request{Network: devicecalendar.NetworkAndroid,
+		WindowStart: now.Add(-48 * time.Hour).UnixMilli(), WindowEnd: now.Add(30 * 24 * time.Hour).UnixMilli(),
+		Calendars: []devicecalendar.Calendar{
+			{ID: "7", AccountName: "alice@example.com", AccountType: "com.google", Name: "Work", Owner: "alice@example.com", Access: 700, Visible: true},
+			{ID: "8", AccountName: "alice@example.com", AccountType: "com.google", Name: "Holidays", Access: 200, Visible: true}}})
+	if err != nil || len(res.Accounts) == 0 {
+		t.Fatalf("sync = %+v %v", res, err)
+	}
+	_ = f.s.SetSourceStateJSON(ctx, devicecalendar.NetworkAndroid, "calendars", []devicecalendar.Calendar{
+		{ID: "7", AccountName: "alice@example.com", AccountType: "com.google", Name: "Work", Access: 700, Visible: true},
+		{ID: "8", AccountName: "alice@example.com", AccountType: "com.google", Name: "Holidays", Access: 200, Visible: true}})
+	acct := res.Accounts[0]
+	var writes []calendarWrite
+	f.c.mcp.calendarWrite = func(w calendarWrite) (calendarWriteDone, error) {
+		writes = append(writes, w)
+		return calendarWriteDone{OperationID: w.OperationID, OK: true, EventID: "991"}, nil
+	}
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeCalendar, tb.ScopeCalendarCreate}})
+	start := now.Add(48 * time.Hour).Truncate(time.Hour)
+	args := map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": acct + "|7", "title": "Planning",
+		"start": start.Format(time.RFC3339), "end": start.Add(time.Hour).Format(time.RFC3339), "timezone": "Europe/Bratislava"}
+	if x := f.call(t, p, "mux.review_calendar_create", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": acct + "|8", "title": "x",
+		"start": args["start"], "end": args["end"], "timezone": "Europe/Bratislava"}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("read-only calendar = %+v", x.Error)
+	}
+	r := f.call(t, p, "mux.review_calendar_create", args)
+	if r.Proposal == nil || len(writes) != 0 {
+		t.Fatalf("proposal = %+v writes=%d", r, len(writes))
+	}
+	ref, _ := f.c.broker.Approve(r.Proposal.ID)
+	out := f.c.broker.ExecuteApproved(ctx, ref)
+	if out.Error != nil || len(writes) != 1 || writes[0].CalendarID != "7" || writes[0].Title != "Planning" || writes[0].OperationID != r.Proposal.ID ||
+		!strings.Contains(string(out.Data), `"provider_event_id":"991"`) {
+		t.Fatalf("execute = %+v %s writes=%+v", out.Error, out.Data, writes)
+	}
+	// A host that never answers yields an unknown outcome, not a failure to retry.
+	f.c.mcp.calendarWrite = func(w calendarWrite) (calendarWriteDone, error) { return calendarWriteDone{}, context.DeadlineExceeded }
+	args["title"] = "Review"
+	r = f.call(t, p, "mux.review_calendar_create", args)
+	ref, _ = f.c.broker.Approve(r.Proposal.ID)
+	if out := f.c.broker.ExecuteApproved(ctx, ref); out.Error != nil || !strings.Contains(string(out.Data), `"status":"unknown"`) {
+		t.Fatalf("unknown = %+v %s", out.Error, out.Data)
+	}
+}
+
+func TestMCPCalendarWriteRoundTrip(t *testing.T) {
+	f := newMCPFixture(t)
+	fn := func(b []byte) {
+		var e struct {
+			Type string        `json:"type"`
+			Data calendarWrite `json:"data"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Type == "mcp.calendar.write" {
+			go func() {
+				raw, _ := json.Marshal(calendarWriteDone{OperationID: e.Data.OperationID, OK: true, EventID: "42"})
+				_, _, _ = f.c.handleMCP("mcp.calendar.write_done", raw)
+			}()
+		}
+	}
+	f.c.emit.Store(&fn)
+	done, err := f.c.mcpCalendarWrite(context.Background(), calendarWrite{OperationID: "op_x", Title: "t"})
+	if err != nil || !done.OK || done.EventID != "42" {
+		t.Fatalf("round trip = %+v %v", done, err)
+	}
+	raw, _ := json.Marshal(calendarWriteDone{OperationID: "op_none"})
+	res, _, _ := f.c.handleMCP("mcp.calendar.write_done", raw)
+	if b, _ := json.Marshal(res); !strings.Contains(string(b), `"delivered":false`) {
+		t.Fatalf("stray answer = %s", b)
+	}
+}
+
+func TestMCPBlastSaveIsReviewedAndScoped(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	var saved []blastGroupParams
+	f.c.mcp.saveBlast = func(p blastGroupParams) (int64, error) { saved = append(saved, p); return 3, nil }
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsWrite}})
+	if x := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Crew",
+		"audience_route_refs": []string{"chat:" + idStr(f.group)}}); x.Error == nil || x.Error.Class != tb.ErrNotFound {
+		t.Fatalf("out-of-scope route = %+v", x.Error)
+	}
+	r := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Crew",
+		"audience_route_refs": []string{"chat:" + idStr(f.signal)}})
+	if r.Proposal == nil || len(saved) != 0 {
+		t.Fatalf("proposal = %+v", r)
+	}
+	ref, _ := f.c.broker.Approve(r.Proposal.ID)
+	if out := f.c.broker.ExecuteApproved(ctx, ref); out.Error != nil || len(saved) != 1 || saved[0].Name != "Crew" || len(saved[0].Members) != 1 {
+		t.Fatalf("execute = %+v saved=%+v", out.Error, saved)
+	}
+	// An existing Blast with a member outside the grant cannot be changed.
+	tk1, _ := f.s.ThreadKeyFor(ctx, "c:"+idStr(f.signal))
+	ck1, _ := f.s.ConversationKey(ctx, f.signal)
+	tk2, _ := f.s.ThreadKeyFor(ctx, "c:"+idStr(f.group))
+	ck2, _ := f.s.ConversationKey(ctx, f.group)
+	gid, _ := f.s.SaveBlastGroup(ctx, 0, 0, "Mixed", []store.BlastMember{{ThreadKey: tk1, ConversationKey: ck1}, {ThreadKey: tk2, ConversationKey: ck2}})
+	if x := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Mixed", "blast_id": idStr(gid),
+		"expected_revision": 1, "audience_route_refs": []string{"chat:" + idStr(f.signal)}}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("mixed Blast edit = %+v", x.Error)
 	}
 }

@@ -66,22 +66,22 @@ They create a proposal, and the user carries it out from Mux.
 | `search_contacts` | query, [account_ids], page | people | Local identities and People |
 | `get_person` | person_id | people | Scoped identities and links |
 | `list_routes` | person_id, [account_id, purpose], page | people + accounts | The person's current exact eligible routes |
-| `list_stories` | [account_ids, person_id, group_id], page | stories | Cached story and status metadata |
-| `get_story` | account_id, story_id, [group_id] | stories | Cached projection, only where a local read sends no view receipt |
-| `list_calendars` | [account_id], page | calendar | Granted calendars and whether each is writable |
-| `list_calendar_events` | calendar_id, start, end, [query], page | calendar | Bounded event and occurrence projections |
-| `get_calendar_event` | calendar_id, event_id, [occurrence_id] | calendar | One event, with a separately scoped attendee projection |
-| `review_calendar_create` | calendar_id, title, start, end, timezone, [all_day, notes, attendee_refs] | calendar.create | Proposal: event, organizer, exact guests and optional direct notice routes |
+| `list_stories` | [account_ids, person_id], page | stories | Captions and metadata of stories cached in the last 48 hours; a local read with no view receipt |
+| `get_story` | account_id, story_id | stories | One cached story's caption and metadata, without media |
+| `list_calendars` | [account_id], page | calendar | Granted calendars with events from 30 days ago to a year ahead, each with a `calendar_ref` |
+| `list_calendar_events` | calendar_ref, start, end, [query], page | calendar | Occurrences starting in a range of at most 92 days; attendee counts only |
+| `get_calendar_event` | calendar_ref, event_ref | calendar | One occurrence; attendee names and addresses only with the People grant |
+| `review_calendar_create` | calendar_ref, title, start, end, timezone, [all_day, location, notes] | calendar + calendar.create | Proposal: an event without guests on a writable synced calendar. On approval, the app's calendar adapter writes it and returns the provider's event ID; an unconfirmed write reports `unknown`. Guests and direct notices come later |
 | `search_email` | [query, account_ids, folders, time_range], page | email | Stored email; needs a query or a bounded date range |
 | `get_email` | account_id, item_id | email | Local sanitized text and permitted headers; no remote images |
 | `list_attachments` | item_ref, page | the item's domain | Cached attachment metadata, without provider download links |
 | `download_attachment` | item_ref, attachment_id | the item's domain + attachments | Later phase: bounded cached content; no device paths or arbitrary URLs |
-| `get_graph_state` | none | graph | Graph state and allowed views; Graph off returns no data |
-| `query_graph` | view, [person_id, query, time_range], page | graph + the evidence's domains | Allowlisted connection and circle projections, without exact addresses, map locations or protected provenance |
+| `get_graph_state` | none | graph | Graph state and the views this client may query; Graph off returns no data |
+| `query_graph` | view (`connections`), person_id, page | graph + people, and a grant of all accounts | A person's connected people with a strength and link kinds, without evidence, addresses, map locations or provenance |
 | `list_drafts` / `get_draft` | [kind], page / draft_id | drafts | The client's own drafts |
 | `save_draft` | kind, body, [route_ref, subject, draft_id, expected_revision] | drafts.write | A local draft owned by the client, kept in the server's own database (at most 50); no provider write |
 | `delete_draft` | draft_id, expected_revision | drafts.write | Deletes a draft the client owns |
-| `list_blasts` / `get_blast` | page / blast_id | blasts | Saved audience and status, without out-of-scope targets |
+| `list_blasts` / `get_blast` | page / blast_id | blasts | Saved audiences with only the members inside the grant, without counting the others; no reply previews |
 | `review_blast_save` | name, audience_route_refs, [blast_id, expected_revision] | blasts.write | Proposal: local audience change |
 | `review_blast_send` | blast_id, expected_revision, body | blasts.send + every route's grant | Proposal: exact audience and content under the existing throttles and ban limits |
 | `review_send_message` | route_ref, body, [reply_to_id, draft_id, expected_revision] | chat.send | Proposal: exact channel and account |
@@ -173,7 +173,11 @@ existing same-account, same-conversation [Incognito](outbound.md#incognito-mode)
 
 ## Client activity chats
 
-Mux creates one local chat per named client on its first authenticated initialization. Reconnects
+Mux creates one local chat per named client on its first authenticated initialization. The chat
+is a row in the Inbox's main list, sorted by its latest activity after the pinned rows, with an
+unread count of proposals waiting for review. The row's preview names only the last tool or state.
+Filtered views (networks, accounts, labels, Archive, Muted, Mentions and the rail's groups) do not
+show it, and it has no pin, label, archive or multi-select actions. Reconnects
 append to the same chat, and rotation keeps it. The chat shows the connection state and
 timestamped requests and responses. Each entry expands to show the tool name, validated arguments
 and the delivered result, plus approval, decline, expiry and execution status. Entries are
@@ -237,8 +241,8 @@ notification that says the server is available and offers **Stop**. Mux never re
 alarms or at boot. Approvals still need the unlocked client chat. If the OS stops the service, the
 panel says so when the user returns.
 
-On the Mac, **Background access** keeps serving while the app runs in the background, with a menu
-bar status and **Stop**. The server suspends on sleep or Core exit and rebinds on wake. Launch at
+On the Mac, **Background access** keeps serving while the app runs in the background, with an
+**MCP** menu bar item that shows the state and offers **Stop MCP server**. Stop turns the server off. The server suspends on sleep or Core exit and rebinds on wake. Launch at
 login is a separate setting. Bind, firewall and local network permission errors appear in the panel.
 
 ## Audit
@@ -268,9 +272,9 @@ tool, args, approvalRef)`.
   approval ref bound to the session, epoch, tool and exact arguments. Execution re-prepares the
   review and refuses a changed one as `stale_review`.
 - For Mux AI, the host records the write intent of a verified composer submit. The broker refuses
-  a proposal outside that intent. The Mux AI host decides when a call the user did not ask for may
-  still show a flagged approval card (see the Mux AI document). All Mux AI approvals appear in the
-  Mux AI chat. External MCP approvals appear in the client's chat.
+  a proposal outside that intent, with no approval card; Mux AI posts a note that it did not act.
+  All Mux AI approvals appear in the Mux AI chat. External MCP approvals appear in the client's
+  chat.
 
 Android reaches the broker through the existing Core ABI. The Mac host uses the same Core-owned
 broker. The app-to-Core bridge stays a trusted platform interface.
@@ -298,6 +302,8 @@ The trusted app manages the server through Core RPC methods. MCP clients cannot 
   out. `mcp.proposal.decline` declines one.
 - `mcp.oauth.pending` lists OAuth authorization requests awaiting the user, and
   `mcp.oauth.decide` approves one with a grant or declines it.
+- `mcp.calendar.write_done` takes `operation_id`, `ok`, `event_id` and `error`: the app's answer to
+  an `mcp.calendar.write` event that asks it to write an approved event.
 - `mcp.audit` pages the audit. `mcp.audit.clear` clears it.
 - `mcp.cert.export` returns the certificate PEM.
 

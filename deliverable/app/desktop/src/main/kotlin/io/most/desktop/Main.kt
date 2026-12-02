@@ -45,6 +45,13 @@ fun main(args: Array<String>) {
     val uid = ProcessBuilder("/usr/bin/id", "-u").start().inputReader().use { it.readText().trim() }
     val client = HostClient(Path.of(synthetic ?: "/private/tmp/io.most.desktop-$uid/core.sock"), synthetic != null)
     val prefs = if (synthetic == null) Preferences.userNodeForPackage(HostClient::class.java) else null
+    // The Mac host owns MCP Background access: it reports its awake state to Core and shows the
+    // menu bar status with Stop while the server is on with Background access (mcp-server.md).
+    io.most.shared.McpPlatform.hooks = object : io.most.shared.McpPlatformHooks {
+        override val backgroundSupported = true
+        override fun setBackground(on: Boolean) {}
+        override fun wifiAddress(): Pair<String, String>? = null
+    }
     val launcher = System.getProperty("jpackage.app-path")?.let(Path::of)
     val executable = System.getenv("MUX_HOST_EXECUTABLE")?.let(Path::of) ?: launcher?.resolveSibling("mux-host")
 

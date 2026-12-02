@@ -500,6 +500,8 @@ fun threadScreen(
 ): Screen {
     val person = t.personId
     return when {
+        // An MCP client's activity chat (mcp-server.md "Client activity chats").
+        t.kind == McpClientThreadKind -> Screen.McpClient(t.id.removePrefix("mcp:"))
         t.kind == "person" && person != null -> Screen.Person(person)
         t.groupId != 0L -> Screen.Group(t.groupId, networks, accountIds)
         t.conversationKind == "event" && t.conversationId > 0 -> {

@@ -306,6 +306,8 @@ Everything the hub shows is stored on the device, so opening the app never waits
   **Me** in the Inbox. Search is pulled down (see [Search and filters](#search-and-filters)).
   Tapping the wordmark or channel name opens or closes the channel rail. The active profile is
   marked in the rail's [profile switcher](#switching-profile).
+- Each MCP client that has connected has its own chat row in the Inbox's main list (see
+  [mcp-server.md](mcp-server.md#client-activity-chats)).
 - The overflow menu is short and holds only quick, frequent actions, in this order:
   - **What's new**, while enabled in Developer and there are [new updates](apps.md#whats-new-on-android);
   - **Search**, which reveals the search area with the field focused (see

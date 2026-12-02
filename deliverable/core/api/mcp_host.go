@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -36,6 +37,10 @@ type mcpHost struct {
 	// messageAction replaces react, edit and delete in tests.
 	messageAction func(action string, convID int64, nativeID, value string) error
 	features      func(convID int64) (*Features, error)
+	sendBlast     func(groupID int64, body string) (int64, error)
+	calendarWrite func(w calendarWrite) (calendarWriteDone, error)
+	calendarWaits map[string]chan calendarWriteDone
+	saveBlast     func(p blastGroupParams) (int64, error)
 	// availMu serializes availability changes so the last one wins.
 	availMu sync.Mutex
 }
@@ -94,7 +99,14 @@ func (c *Core) mcpServer() (*mcpserver.Server, error) {
 	}
 	srv, err := mcpserver.New(c.ctx, mcpserver.Options{Broker: c.broker, DB: db, Secrets: c.secrets, Audit: c.mcp.audit,
 		Now: c.now, Version: Version,
-		Emit: func(kind string, payload any) { c.publish(map[string]any{"type": kind, "data": payload}) },
+		Emit: func(kind string, payload any) {
+			c.publish(map[string]any{"type": kind, "data": payload})
+			// The client rows in the Inbox follow connections, proposals and client changes.
+			e, _ := payload.(*mcpserver.Entry)
+			if kind == "mcp.proposal" || kind == "mcp.clients" || (e != nil && e.Kind == "connected") {
+				c.publishHubChanged()
+			}
+		},
 		Logf: func(format string, args ...any) { c.log.Info().Msgf(format, args...) }})
 	if err != nil {
 		_ = db.Close()
@@ -160,6 +172,58 @@ func (c *Core) mcpForget(profileID, accountID string) {
 	}
 }
 
+// MCPClientThreadKind is the Inbox row kind of an MCP client's activity chat. Its thread ID is
+// "mcp:<client ID>"; it is not a Store thread, so pins, labels, archive and search never see it.
+const MCPClientThreadKind = "mcp_client"
+
+// withMCPClientThreads adds each connected MCP client's chat to the unfiltered Inbox, after the
+// pinned rows, in activity order (mcp-server.md "Client activity chats").
+func (c *Core) withMCPClientThreads(ctx context.Context, f store.HubFilter, threads []*store.Thread) []*store.Thread {
+	if !f.IsHubList() || len(f.Networks)+len(f.AccountIDs)+len(f.Kinds)+len(f.LabelIDs)+len(f.Repos)+len(f.Spaces)+len(f.TrackingTypes) > 0 ||
+		f.MutedOnly || f.MentionsOnly || f.HasDraft {
+		return threads
+	}
+	if _, err := os.Stat(filepath.Join(c.cfg.DataDir, "mcp.db")); err != nil {
+		return threads
+	}
+	srv, err := c.mcpServer()
+	if err != nil {
+		return threads
+	}
+	sums, err := srv.ClientSummaries(ctx)
+	if err != nil || len(sums) == 0 {
+		return threads
+	}
+	var rows []*store.Thread
+	for _, s := range sums {
+		if f.UnreadOnly && s.Pending == 0 {
+			continue
+		}
+		rows = append(rows, &store.Thread{ID: "mcp:" + s.ID, Kind: MCPClientThreadKind, Title: s.Name,
+			Networks: []string{}, AccountIDs: []string{}, ConversationIDs: []int64{},
+			LastActivityTS: s.Last.UnixMilli(), UnreadCount: s.Pending, Preview: s.Preview})
+	}
+	sort.SliceStable(rows, func(a, b int) bool { return rows[a].LastActivityTS > rows[b].LastActivityTS })
+	out := make([]*store.Thread, 0, len(threads)+len(rows))
+	i := 0
+	for i < len(threads) && threads[i].Pinned {
+		out = append(out, threads[i])
+		i++
+	}
+	rest := threads[i:]
+	for len(rest) > 0 || len(rows) > 0 {
+		switch {
+		case len(rows) == 0:
+			out, rest = append(out, rest...), nil
+		case len(rest) == 0 || (!rest[0].Muted && rows[0].LastActivityTS >= rest[0].LastActivityTS) || rest[0].Muted:
+			out, rows = append(out, rows[0]), rows[1:]
+		default:
+			out, rest = append(out, rest[0]), rest[1:]
+		}
+	}
+	return out
+}
+
 // closeMCP stops the listener and closes the server database (Core shutdown).
 func (c *Core) closeMCP() {
 	c.mcp.mu.Lock()
@@ -193,6 +257,13 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 		c.mcp.mu.Unlock()
 		c.mcpAvailabilityChanged()
 		return map[string]bool{"running": p.Running}, true, nil
+	}
+	if method == "mcp.calendar.write_done" {
+		d, err := parse[calendarWriteDone](params)
+		if err != nil {
+			return nil, true, err
+		}
+		return map[string]bool{"delivered": c.mcpCalendarWriteDone(d)}, true, nil
 	}
 	srv, err := c.mcpServer()
 	if err != nil {

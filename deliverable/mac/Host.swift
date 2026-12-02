@@ -115,6 +115,8 @@ private final class Host {
     private var screenObservers: [NSObjectProtocol] = []
     // Phone tools for the on-device agent (phone-tools.md "Mac"); the desktop app shows approvals.
     private let phoneTools = MacPhoneTools()
+    private var sleepObserver: NSObjectProtocol?
+    private let mcpStatus = McpStatusItem()
     private var heartbeat: DispatchSourceTimer?
     private let workers = DispatchSemaphore(value: 24)
     private let notifications = NotificationHandler()
@@ -197,6 +199,8 @@ private final class Host {
                 DispatchQueue.global(qos: .utility).async {
                     _ = callABI(Data(#"{"method":"device.state","params":{"wake":true,"screen_on":true,"reason":"mac_wake"}}"#.utf8),
                                 most_call)
+                    // The MCP server's Background access resumes on wake (mcp-server.md "Availability").
+                    reportMCPBackground(true)
                 }
             }
             // Locking the screen ends phone tool work at once; the desktop app hears it as an event.
@@ -209,6 +213,12 @@ private final class Host {
                         : #"{"type":"desktop.screen","locked":false}"#).utf8))
                 })
             }
+            sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification, object: nil, queue: nil
+            ) { _ in
+                reportMCPBackground(false)
+            }
+            DispatchQueue.global(qos: .utility).async { reportMCPBackground(true) }
         }
         let timer = DispatchSource.makeTimerSource(queue: events)
         timer.schedule(deadline: .now() + 20, repeating: 20)
@@ -421,6 +431,7 @@ private final class Host {
     private func publish(_ data: Data) {
         events.async {
             self.broadcast(data)
+            if !self.synthetic { self.mcpStatus.observe(data) }
             guard !self.synthetic, let notificationCenter = self.notificationCenter,
                   let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   event["type"] as? String == "item.added",
@@ -709,7 +720,13 @@ private func run() throws {
         exit(0)
     }
     stop.resume()
-    RunLoop.main.run()
+    if synthetic {
+        RunLoop.main.run()
+    } else {
+        // An accessory app: no Dock icon or window, but a menu bar item can show and take clicks.
+        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.run()
+    }
     withExtendedLifetime(stop) {}
 }
 
@@ -722,5 +739,64 @@ private enum MacHostMain {
             fputs("mux host: \(error)\n", stderr)
             exit(1)
         }
+    }
+}
+
+/// Tells Core whether the Mac's background mode runs: the host is awake. Core serves MCP in the
+/// background only when the user chose Background access (mcp-server.md "Availability").
+private func reportMCPBackground(_ running: Bool) {
+    let request = running ? #"{"method":"mcp.background","params":{"running":true}}"#
+        : #"{"method":"mcp.background","params":{"running":false}}"#
+    _ = callABI(Data(request.utf8), most_call)
+}
+
+/// The menu bar status of MCP Background access, with Stop (mcp-server.md "Availability"). It shows
+/// only while the server is on with Background access.
+private final class McpStatusItem: NSObject {
+    private var item: NSStatusItem?
+    private var config: [String: Any] = [:]
+
+    /// Reads mcp.status events from Core's event stream; called on the host's event queue.
+    func observe(_ data: Data) {
+        guard data.range(of: Data(#""mcp.status""#.utf8)) != nil,
+              let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              event["type"] as? String == "mcp.status",
+              let status = event["data"] as? [String: Any] else { return }
+        let on = status["enabled"] as? Bool == true && status["availability"] as? String == "background"
+        let listening = !((status["listening"] as? [Any]) ?? []).isEmpty
+        var cfg: [String: Any] = [:]
+        for key in ["lan", "interface", "lan_address", "port", "availability"] { cfg[key] = status[key] }
+        DispatchQueue.main.async { self.update(on: on, listening: listening, config: cfg) }
+    }
+
+    private func update(on: Bool, listening: Bool, config: [String: Any]) {
+        self.config = config
+        guard on else {
+            if let item { NSStatusBar.system.removeStatusItem(item) }
+            item = nil
+            return
+        }
+        let item = self.item ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.item = item
+        item.button?.title = "MCP"
+        item.button?.toolTip = listening ? "Mux MCP server is available" : "Mux MCP server is waiting"
+        let menu = NSMenu()
+        let state = NSMenuItem(title: listening ? "MCP server is available" : "MCP server is waiting", action: nil, keyEquivalent: "")
+        state.isEnabled = false
+        menu.addItem(state)
+        menu.addItem(.separator())
+        let stop = NSMenuItem(title: "Stop MCP server", action: #selector(stopServer), keyEquivalent: "")
+        stop.target = self
+        menu.addItem(stop)
+        item.menu = menu
+    }
+
+    /// Turns the server off, keeping the user's other choices.
+    @objc private func stopServer() {
+        var cfg = config
+        cfg["enabled"] = false
+        let request: [String: Any] = ["method": "mcp.configure", "params": cfg]
+        guard let data = try? JSONSerialization.data(withJSONObject: request) else { return }
+        DispatchQueue.global(qos: .userInitiated).async { _ = callABI(data, most_call) }
     }
 }

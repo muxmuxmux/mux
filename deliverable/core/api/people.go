@@ -404,6 +404,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			if f.IsHubList() {
 				c.logFirstHub(start, len(threads))
 			}
+			threads = c.withMCPClientThreads(ctx, f, threads)
 		}
 		return threads, ok, err
 

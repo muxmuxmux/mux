@@ -57,6 +57,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -145,6 +146,38 @@ data class McpEntry(
     val status: String = "",
     val durationMs: Long = 0,
 )
+
+/** An approved event write Core asks the host to perform (mcp-server.md "Reviewed writes"). */
+@Serializable
+data class McpCalendarWrite(
+    val operationId: String,
+    val calendarId: String = "",
+    val accountName: String = "",
+    val accountType: String = "",
+    val title: String = "",
+    val start: Long = 0,
+    val end: Long = 0,
+    val zone: String = "",
+    val allDay: Boolean = false,
+    val location: String = "",
+    val description: String = "",
+)
+
+/** Performs an approved event write through the platform calendar adapter and answers Core. */
+suspend fun Api.mcpPerformCalendarWrite(w: McpCalendarWrite) {
+    val write = CalendarHook.write
+    val result = if (write == null) null else runCatching {
+        write(CalendarDraft(calendarId = w.calendarId, title = w.title, start = w.start, end = w.end, zone = w.zone,
+            endZone = w.zone, allDay = w.allDay, location = w.location, description = w.description, alerts = emptyList(),
+            accountName = w.accountName, accountType = w.accountType, guests = emptyList()))
+    }
+    client.call("mcp.calendar.write_done", buildJsonObject {
+        put("operation_id", w.operationId)
+        put("ok", result?.isSuccess == true)
+        result?.getOrNull()?.let { put("event_id", it.eventId) }
+        if (result == null) put("error", "unsupported") else result.exceptionOrNull()?.let { put("error", "failed") }
+    })
+}
 
 @Serializable
 data class McpOAuthRequest(val id: String, val appName: String = "", val redirectHost: String = "", val expires: String = "")
@@ -250,6 +283,9 @@ val mcpActionScopes = listOf(
     "chat.delete" to "Propose deletions", "chat.archive" to "Propose archiving", "chat.reminder" to "Propose reminders",
     "calendar.create" to "Propose events", "blasts.write" to "Propose Blast changes", "blasts.send" to "Propose Blast sends",
 )
+
+/** The Inbox row kind of an MCP client's chat; its thread ID is "mcp:<client ID>". */
+const val McpClientThreadKind = "mcp_client"
 
 /** Expiry choices in days; -1 never expires. */
 val mcpExpiryChoices = listOf(7 to "7 days", 30 to "30 days", 90 to "90 days", -1 to "Never")
@@ -617,6 +653,13 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
     }
     LaunchedEffect(api, clientId) {
         api.client.events.collect { e ->
+            // Approving an event proposal here waits for this screen to write it to the calendar.
+            if (e.type() == "mcp.calendar.write") {
+                val data = e["data"] as? JsonObject ?: return@collect
+                val w = runCatching { MostJson.decodeFromJsonElement<McpCalendarWrite>(data) }.getOrNull() ?: return@collect
+                scope.launch { runCatching { api.mcpPerformCalendarWrite(w) } }
+                return@collect
+            }
             if (e.type() !in setOf("mcp.activity", "mcp.proposal", "mcp.clients")) return@collect
             val data = e["data"] as? JsonObject
             val forClient = data?.get("client_id")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }

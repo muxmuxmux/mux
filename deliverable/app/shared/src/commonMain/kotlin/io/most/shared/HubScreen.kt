@@ -280,9 +280,10 @@ fun HubScreen(
         else if (filter.mutedOnly || channel?.filter != null) l
         else l.partition { it.muted && !it.unreadMention && !(showPins && it.pinned) }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
     }
-    val shownIds = shownRows.map { it.id }
+    // MCP client chats are not Store threads, so selection and its batch actions skip them.
+    val shownIds = shownRows.filter { it.kind != McpClientThreadKind }.map { it.id }
     LaunchedEffect(shownIds) { selection = selection.retain(shownIds) }
-    val selectedRows = selection.selected(shownRows)
+    val selectedRows = selection.selected(shownRows.filter { it.kind != McpClientThreadKind })
     /** Ends selection, runs [run], then reports it; [undo] gets the result's Undo when there is one. */
     fun bulk(verb: String, undo: (suspend () -> Unit)? = null, noun: String = "conversation", run: suspend () -> BulkResult) {
         selection = HubSelection.None
@@ -514,7 +515,7 @@ fun HubScreen(
         onDismissRailEditor = if (desktopRail == null && chrome.railEdit.editing) ({ chrome.railEdit = RailEdit() }) else null,
     ) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
-        if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownRows.size,
+        if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownIds.size,
             hasCustomProfile = profiles?.custom?.isNotEmpty() == true,
             onExit = { selection = HubSelection.None },
             onAction = { action ->
@@ -1038,6 +1039,12 @@ private fun ThreadRow(
     onToggle: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
+    // An MCP client's chat is not a Store thread: it opens, but has no pin, label, archive or selection.
+    if (thread.kind == McpClientThreadKind) {
+        HubThreadRowContent(thread, api, Modifier.fillMaxWidth().clickable(onClick = onClick),
+            showPinMark = false, labelColors = emptyList(), selected = false, avatarAction = Modifier)
+        return
+    }
     Box {
         HubThreadRowContent(thread, api,
             Modifier.fillMaxWidth()

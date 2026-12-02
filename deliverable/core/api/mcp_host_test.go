@@ -13,8 +13,10 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"most/core/mcpserver"
 	"most/core/secrets"
 	"most/core/store"
+	tb "most/core/toolbroker"
 )
 
 // TestMCPServerEndToEnd drives the trusted host RPCs and a real loopback HTTPS client.
@@ -118,5 +120,45 @@ func TestMCPServerEndToEnd(t *testing.T) {
 	rpcCall("mcp.configure", map[string]any{"enabled": false, "port": port})
 	if _, err := net.DialTimeout("tcp", strings.TrimPrefix(strings.TrimSuffix(st.URL, "/mcp"), "https://"), time.Second); err == nil {
 		t.Fatal("listener still open after turning the server off")
+	}
+}
+
+func TestMCPClientsAppearAsInboxRows(t *testing.T) {
+	f := newMCPFixture(t)
+	c := f.c
+	c.cfg.DataDir = t.TempDir()
+	c.secrets = secrets.NewMemory()
+	c.log = zerolog.Nop()
+	t.Cleanup(c.closeMCP)
+	ctx := c.ctx
+	if got := c.withMCPClientThreads(ctx, store.HubFilter{}, nil); len(got) != 0 {
+		t.Fatal("rows before the server exists")
+	}
+	srv, err := c.mcpServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, _, err := srv.AddClient(ctx, mcpserver.AddClientRequest{Name: "Desk agent", Grant: tb.Grant{Profiles: []string{store.GlobalProfile}, Scopes: []tb.Scope{tb.ScopeChats}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.withMCPClientThreads(ctx, store.HubFilter{}, nil); len(got) != 0 {
+		t.Fatal("a client that never connected has a row")
+	}
+	p, _ := c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: cl.ID, Grant: cl.Grant})
+	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "query": "Alice"})
+	c.broker.Invoke(ctx, p, "mux.search_chats", raw, "")
+	base := []*store.Thread{{ID: "c:1", Pinned: true, LastActivityTS: 1}, {ID: "c:2", LastActivityTS: 5}}
+	got := c.withMCPClientThreads(ctx, store.HubFilter{}, base)
+	if len(got) != 3 || got[0].ID != "c:1" || got[1].ID != "mcp:"+cl.ID || got[1].Kind != MCPClientThreadKind {
+		t.Fatalf("rows = %+v", got)
+	}
+	if strings.Contains(got[1].Preview, "Alice") || got[1].Title != "Desk agent" {
+		t.Fatalf("row = %+v", got[1])
+	}
+	for _, filtered := range []store.HubFilter{{Networks: []string{"signal"}}, {ArchivedOnly: true}, {LabelIDs: []int64{1}}, {UnreadOnly: true}} {
+		if got := c.withMCPClientThreads(ctx, filtered, base); len(got) != 2 {
+			t.Fatalf("filter %+v kept the client row", filtered)
+		}
 	}
 }

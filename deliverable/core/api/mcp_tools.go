@@ -38,6 +38,13 @@ func (c *Core) newBroker() *tb.Broker {
 	c.registerMuxChatActionTools(b)
 	c.registerMuxEmailWriteTools(b)
 	c.registerMuxMessageActionTools(b)
+	c.registerMuxBlastReadTools(b)
+	c.registerMuxCalendarReadTools(b)
+	c.registerMuxStoryReadTools(b)
+	c.registerMuxGraphReadTools(b)
+	c.registerMuxBlastWriteTools(b)
+	c.registerMuxCalendarWriteTools(b)
+	c.registerMuxBlastSaveTools(b)
 	return b
 }
 
@@ -118,6 +125,12 @@ func (s *mcpScope) conv(conv *store.Conversation, domains ...tb.Scope) bool {
 		return false
 	}
 	return s.members.In(conv, s.call.Profile)
+}
+
+// route reports whether a conversation is an exposable route inside the profile and account
+// grants, whatever read domains are granted (Blast audiences, which their own grant covers).
+func (s *mcpScope) route(conv *store.Conversation) bool {
+	return chatDomain(conv) != "" && s.call.AccountAllowed(conv.Network, conv.AccountID) && s.members.In(conv, s.call.Profile)
 }
 
 func (s *mcpScope) accountFilter(ids []string) func(*store.Conversation) bool {
