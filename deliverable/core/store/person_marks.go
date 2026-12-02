@@ -747,3 +747,21 @@ func (s *Store) ClearForgotten(ctx context.Context, keys []string) error {
 	}
 	return nil
 }
+
+// PersonAnchorKeys lists a person's identities as "network/native_id", for the action history.
+func (s *Store) PersonAnchorKeys(ctx context.Context, personID int64) ([]string, error) {
+	as, _, err := s.personAnchors(ctx, s.DB, personID)
+	if err != nil {
+		return nil, err
+	}
+	return anchorKeys(as), nil
+}
+
+// NetworkPersonActionsSince counts an account's network-side person actions since ts, for pacing
+// (safety.md "Person actions on a network").
+func (s *Store) NetworkPersonActionsSince(ctx context.Context, accountID string, ts int64) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_person_action WHERE account_id = ? AND network <> '' AND ts >= ?`,
+		accountID, ts).Scan(&n)
+	return n, err
+}

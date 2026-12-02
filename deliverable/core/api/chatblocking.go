@@ -3,20 +3,21 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/networks"
 )
 
 var errChatBlockingUnavailable = errors.New("blocking is unavailable for this chat and account")
 
 func (c *Core) canBlockChat(r *chatRoom) bool {
-	switch r.conv.Network {
-	case "gmessages", "telegram", "whatsapp":
-	default:
+	// The network's block capability decides (people.md "On the network").
+	if block, _, _, _ := networks.PersonCaps(r.conv.Network); !block.Supported {
 		return false
 	}
 	bridgeID, key, valid := localmx.ParseRoomID(id.RoomID(r.conv.NativeID))
@@ -45,7 +46,7 @@ func (c *Core) changeChatBlocking(conversationID int64, profileID, action string
 		return errors.New("unsupported chat blocking action")
 	}
 	if !c.chatBlockingMu.TryLock() {
-		return errors.New("a blocking action is already in progress")
+		return errors.New("another action on a person is in progress")
 	}
 	defer c.chatBlockingMu.Unlock()
 
@@ -64,19 +65,34 @@ func (c *Core) changeChatBlocking(conversationID int64, profileID, action string
 		}
 	}
 	block, report := action != "unblock", action == "block_report_spam"
-	if report && r.conv.Network != "gmessages" {
+	if _, canReport, _, _ := networks.PersonCaps(r.conv.Network); report && !canReport.Supported {
 		return errors.New("open this chat in its network’s app to report spam")
 	}
 	if r.portal.UserBlocked == block {
 		if report {
-			return errors.New("this chat is already blocked; open Google Messages to report it")
+			return fmt.Errorf("this chat is already blocked; open %s to report it", networkName(r.conv.Network))
 		}
 		return nil
 	}
+	if err = c.personActionPace(r.conv.Network, r.conv.AccountID); err != nil {
+		return err
+	}
+	kind := ActionNetworkBlock
+	if report {
+		kind = ActionNetworkReport
+	} else if !block {
+		kind = ActionNetworkUnblock
+	}
 	res := r.h.br.QueueMatrixEvent(c.ctx, localmx.BlockUserEvent(r.roomID, block, report))
 	if res.Queued || !res.Success || res.Error != nil {
+		failure := res.Error
+		if failure == nil {
+			failure = errors.New("not confirmed")
+		}
+		c.logPersonNetworkAction(r.conv, kind, failure)
 		return errors.New("the network did not confirm the blocking action")
 	}
+	c.logPersonNetworkAction(r.conv, kind, nil)
 	(*sink)(c).ConversationChanged(c.ctx, r.conv.ID)
 	return nil
 }

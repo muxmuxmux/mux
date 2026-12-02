@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/networks"
 	"most/core/presence"
 	"most/core/secrets"
 	"most/core/sources/androidsms"
@@ -57,6 +58,9 @@ type Features struct {
 	NetworkBlock           bool `json:"network_block"`
 	NetworkBlocked         bool `json:"network_blocked"`
 	NetworkBlockReportSpam bool `json:"network_block_report_spam"`
+	// NetworkRemoveConnection names the network's remove action ("Remove friend") when the chat's
+	// other person can be removed from the account's contacts or friends (people.md "On the network").
+	NetworkRemoveConnection string `json:"network_remove_connection,omitempty"`
 	// OpenURL opens the chat in the network's own app: Open in app in the header menu (views.md
 	// "Open in app") and cards whose buttons only work there (chat-networks.md "Facebook Marketplace").
 	OpenURL string `json:"open_url,omitempty"`
@@ -229,11 +233,15 @@ func (c *Core) features(convID int64) (*Features, error) {
 	_, canDeleteChat := r.login.Client.(bridgev2.DeleteChatHandlingNetworkAPI)
 	f.NetworkMute = canMute
 	f.NetworkMarkUnread = canUnread
-	f.NetworkDeleteChat = canDeleteChat && caps.DeleteChat
+	f.NetworkDeleteChat = canDeleteChat && caps.DeleteChat || c.canCloseDM(r)
 	if c.canBlockChat(r) {
 		f.NetworkBlock = true
 		f.NetworkBlocked = r.portal.UserBlocked
-		f.NetworkBlockReportSpam = r.conv.Network == "gmessages"
+		_, report, _, _ := networks.PersonCaps(r.conv.Network)
+		f.NetworkBlockReportSpam = report.Supported
+	}
+	if c.canRemoveConnection(r) {
+		f.NetworkRemoveConnection = removeConnectionLabel(r.conv.Network)
 	}
 	f.Media = mediaFeatures(caps)
 	if !f.Media.offersAny() {

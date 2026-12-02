@@ -55,6 +55,12 @@ type Capabilities struct {
 	// ChatCustomization: which chat customizations (theme or colour, quick reaction, nicknames,
 	// custom emoji and stickers) reach mux, or why none do (chat-networks.md "Chat customizations").
 	ChatCustomization Capability `json:"chat_customization"`
+	// Block, ReportSpam, DeleteChat and RemoveConnection are the network-side person actions
+	// (people.md "On the network", safety.md "Person actions on a network").
+	Block            Capability `json:"block"`
+	ReportSpam       Capability `json:"report_spam"`
+	DeleteChat       Capability `json:"delete_chat"`
+	RemoveConnection Capability `json:"remove_connection"`
 }
 
 // PresenceMode is how a network delivers others' presence.
@@ -94,7 +100,8 @@ const noPresenceBroadcast = "mux never sends the user's own presence on this net
 func (c Capabilities) fields() map[string]Capability {
 	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory,
 		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend, "start_by_email": c.StartByEmail, "realtime_custom_status": c.CustomStatus, "stories": c.Stories,
-		"presence_broadcast": c.PresenceBroadcast, "chat_customization": c.ChatCustomization}
+		"presence_broadcast": c.PresenceBroadcast, "chat_customization": c.ChatCustomization,
+		"block": c.Block, "report_spam": c.ReportSpam, "delete_chat": c.DeleteChat, "remove_connection": c.RemoveConnection}
 }
 
 // BroadcastRefusal returns why broadcasts never send on a network, or "" when they may: a bridge
@@ -144,6 +151,10 @@ var IncomingMailCapabilities = Capabilities{
 	PresenceReceive:     PresenceNone("email has no presence"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
 	ChatCustomization:   No("email has no chat customizations"),
+	Block:               No("email senders are blocked with the provider's filters, not from mux"),
+	ReportSpam:          No("email uses its own Report spam (email.md)"),
+	DeleteChat:          No("email threads are deleted per message"),
+	RemoveConnection:    No("email has no connections"),
 }
 
 // SteamCapabilities describes the Android Steam Friends source.
@@ -160,6 +171,10 @@ var SteamCapabilities = Capabilities{
 	PresenceReceive:     PresencePassive("persona state from the connected friends session; Online only"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
 	ChatCustomization:   No("Steam Friends text carries no chat customizations"),
+	Block:               No("the Android Steam transport has no ignore call wired yet"),
+	ReportSpam:          No("Steam reports stay in Steam"),
+	DeleteChat:          No("Steam Friends chats have no delete"),
+	RemoveConnection:    No("the Android Steam transport has no remove-friend call wired yet"),
 }
 
 var MacMessagesCapabilities = Capabilities{
@@ -175,6 +190,10 @@ var MacMessagesCapabilities = Capabilities{
 	PresenceReceive:     PresenceNone("the Messages store carries no presence"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
 	ChatCustomization:   No("the Mac source imports plain message content"),
+	Block:               No("blocking stays in Messages"),
+	ReportSpam:          No("reporting stays in Messages"),
+	DeleteChat:          No("deleting stays in Messages"),
+	RemoveConnection:    No("Messages has no connections"),
 }
 
 // Source capabilities are declared separately from bridge registration and connector hooks.
@@ -195,6 +214,10 @@ var sourceCapabilities = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("SMS has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("SMS has no chat customizations"),
+		Block:               No("blocking numbers needs the default SMS role"),
+		ReportSpam:          No("reporting stays in the SMS app"),
+		DeleteChat:          No("the SMS provider is read-only to mux"),
+		RemoveConnection:    No("SMS has no connections"),
 	},
 }
 
@@ -213,6 +236,10 @@ var MuxAICapabilities = Capabilities{
 	PresenceReceive:     PresenceNone("the assistant has no presence"),
 	PresenceBroadcast:   No("mux never sends the user's presence to a model provider"),
 	ChatCustomization:   No("the assistant chat has mux's own look"),
+	Block:               No("the assistant cannot be blocked"),
+	ReportSpam:          No("the assistant cannot be reported"),
+	DeleteChat:          No("the assistant chat is cleared in its own settings"),
+	RemoveConnection:    No("the assistant is not a connection"),
 }
 
 // Reasons shared by several networks.
@@ -244,6 +271,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceRequiresOwnBroadcast("WhatsApp delivers subscribed contacts' presence only while the user is available, and not when their own Last seen and online privacy hides them"),
 		PresenceBroadcast:   Yes("available while the app is in the foreground outside Incognito, through presence.MayBroadcast"),
 		ChatCustomization:   No("the per-chat wallpaper lives only in the history sync and the connector does not read it"),
+		Block:               Yes("UpdateBlocklist through the connector (people.md \"On the network\")"),
+		ReportSpam:          No("the connector has no report call"),
+		DeleteChat:          Yes("app-state delete chat; leaving for groups"),
+		RemoveConnection:    No("WhatsApp contacts live in the phone's address book"),
 	},
 	"telegram": {
 		Broadcasts:          Yes("throttled"),
@@ -258,6 +289,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresencePassive("updateUserStatus on the existing session; userStatusOnline until it expires"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("the connector drops chat themes, wallpapers and peer colours; custom emoji are not rendered yet"),
+		Block:               Yes("contacts.block and contacts.unblock"),
+		ReportSpam:          Yes("messages.reportSpam together with block"),
+		DeleteChat:          Yes("deleteHistory, leaving for basic groups"),
+		RemoveConnection:    Yes("contacts.deleteContacts: Remove from Telegram contacts (muxmuxmux/telegram RemoveConnection)"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -272,6 +307,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresencePassive("LightSpeed contact presence rows on the existing socket [unverified status value]"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   Yes("theme, bubble colour, chat emoji and nicknames through the Meta fork's chatcustom observer"),
+		Block:               Yes("Lightspeed SetUserBlockStatusTask"),
+		ReportSpam:          No("the connector has no report task"),
+		DeleteChat:          Yes("Lightspeed DeleteThreadTask"),
+		RemoveConnection:    No("unfriending on Facebook is not offered (safety.md)"),
 	},
 	"instagram": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -286,6 +325,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("the Instagram connector receives no contact presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   Yes("nicknames from thread info; the connector's thread query carries no theme or chat emoji"),
+		Block:               Yes("the web client's block and unblock mutations"),
+		ReportSpam:          Yes("the thread's spam report with block (muxmuxmux/meta)"),
+		DeleteChat:          Yes("the web client's delete-thread mutation"),
+		RemoveConnection:    No("unfollowing on Instagram is not offered (safety.md)"),
 	},
 	"gmessages": {
 		Broadcasts:          Yes("throttled"),
@@ -300,6 +343,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("SMS and RCS give the phone no contact presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("Google Messages has no per-chat theme the connector exposes"),
+		Block:               Yes("the paired phone's block"),
+		ReportSpam:          Yes("BLOCK_AND_REPORT together with block"),
+		DeleteChat:          Yes("DeleteConversation on the paired phone"),
+		RemoveConnection:    No("contacts live in the phone's address book"),
 	},
 	"signal": {
 		Broadcasts:          Yes("throttled"),
@@ -314,6 +361,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("Signal has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them"),
+		Block:               Yes("message-request response BLOCK"),
+		ReportSpam:          Yes("BLOCK_AND_SPAM message-request response"),
+		DeleteChat:          Yes("message-request DELETE sync; leaving for groups"),
+		RemoveConnection:    No("Signal has no contact removal the connector makes"),
 	},
 	"linkedin": {
 		Broadcasts:          Yes("throttled"),
@@ -328,6 +379,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("the connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("LinkedIn messaging has no chat customizations"),
+		Block:               No("unblocking works only in LinkedIn's settings, so mux offers neither"),
+		ReportSpam:          No("the connector has no report call"),
+		DeleteChat:          Yes("DeleteConversation"),
+		RemoveConnection:    No("removing a connection on LinkedIn is not offered (safety.md)"),
 	},
 	"slack": {
 		Broadcasts:          Yes("throttled"),
@@ -342,6 +397,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("mux reads Slack custom status only; presence would need a subscription"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("workspace custom emoji are not rendered yet"),
+		Block:               No("Slack has no user block"),
+		ReportSpam:          No("Slack has no user report the connector makes"),
+		DeleteChat:          Yes("conversations.close for DMs (muxmuxmux/slack); channels stay on this device"),
+		RemoveConnection:    No("workspace membership is not the user's to remove"),
 	},
 	"discord": {
 		GatewayFriendStatus: Yes("friend custom status, presence and activity from the linked session"),
@@ -357,6 +416,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresencePassive("friend PRESENCE_UPDATE on the linked gateway; online only"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("server emoji and stickers are not rendered yet"),
+		Block:               Yes("RelationshipUserBlock and RelationshipDelete"),
+		ReportSpam:          No("reporting from an unofficial client breaks Discord's terms"),
+		DeleteChat:          Yes("DELETE /channels/{id} closes a DM, through the connector's session"),
+		RemoveConnection:    Yes("RelationshipDelete: Remove friend"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -371,6 +434,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("Reddit chat has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("Reddit chat has no chat customizations"),
+		Block:               No("Reddit blocking is not wired"),
+		ReportSpam:          No("Reddit reports are not wired"),
+		DeleteChat:          No("Reddit chat deletes stay on this device"),
+		RemoveConnection:    No("Reddit has no connection to remove"),
 	},
 	"x": {
 		Broadcasts:          No("X chats never get broadcasts"),
@@ -385,6 +452,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("X DMs have no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("X Chat has no chat customizations"),
+		Block:               Yes("DM-only block through the connector"),
+		ReportSpam:          No("reporting breaks X's automation rules"),
+		DeleteChat:          Yes("the X Chat delete through the connector"),
+		RemoveConnection:    No("unfollowing on X is not offered (safety.md)"),
 	},
 	"line": {
 		Broadcasts:          No("LINE chats never get broadcasts"),
@@ -399,6 +470,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("the LINE connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("LINE stickers and reactions are not rendered yet"),
+		Block:               Yes("SetContactBlocked"),
+		ReportSpam:          No("the connector has no report call"),
+		DeleteChat:          Yes("the message-box cutoff through the connector"),
+		RemoveConnection:    No("removing LINE friends is not wired"),
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
@@ -413,6 +488,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("the connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("custom emoji reactions are not rendered yet"),
+		Block:               No("the connector has no block call"),
+		ReportSpam:          No("the connector has no report call"),
+		DeleteChat:          No("Google Chat DMs cannot be deleted; spaces are left in Google Chat"),
+		RemoveConnection:    No("Google Chat has no connection to remove"),
 	},
 	"matrix": {
 		Broadcasts:          Yes("throttled"),
@@ -427,6 +506,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresencePassive("m.presence in sync, which stays offline; online until a newer presence or 30 minutes"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("MSC2545 image packs are not read yet"),
+		Block:               No("ignoring Matrix users is not wired yet"),
+		ReportSpam:          No("Matrix room reports are not wired"),
+		DeleteChat:          No("leaving Matrix rooms stays in the Matrix client"),
+		RemoveConnection:    No("Matrix has no connection to remove"),
 	},
 	"irc": {
 		Broadcasts:          No("IRC chats never get broadcasts"),
@@ -441,6 +524,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("IRC has no contact presence in mux"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("IRC has no chat customizations"),
+		Block:               No("IRC has no account block; only client-side ignore"),
+		ReportSpam:          No("IRC has no spam report"),
+		DeleteChat:          No("IRC channels are left with PART in an IRC client"),
+		RemoveConnection:    No("IRC has no contacts"),
 	},
 	"xmpp": {
 		Broadcasts:          Yes("throttled"),
@@ -455,6 +542,10 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceRequiresOwnBroadcast("the server sends roster contacts' presence only to a session that sent available presence, so none arrives in Incognito"),
 		PresenceBroadcast:   Yes("available presence outside Incognito, in the background too, because XMPP delivers messages only to an available session; none in Incognito, through presence.MayBroadcast"),
 		ChatCustomization:   No("XMPP has no chat customizations"),
+		Block:               Yes("XEP-0191 blocking where the server advertises it (muxmuxmux/mautrix-xmpp)"),
+		ReportSpam:          No("XMPP has no spam report the connector makes"),
+		DeleteChat:          No("XMPP chats are deleted on this device only"),
+		RemoveConnection:    Yes("roster removal: Remove from contacts (muxmuxmux/mautrix-xmpp RemoveConnection)"),
 	},
 	"bonjour": {
 		Broadcasts:          No("Bonjour chats never get broadcasts"),
@@ -469,5 +560,9 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("a peer's mDNS record is shown as a nearby endpoint, not presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("Bonjour chat has no chat customizations"),
+		Block:               No("Bonjour chat is local-network only, with no accounts"),
+		ReportSpam:          No("the network has no spam report"),
+		DeleteChat:          No("there is no chat to delete on the network"),
+		RemoveConnection:    No("the network has no connection to remove"),
 	},
 }
