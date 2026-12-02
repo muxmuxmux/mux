@@ -105,7 +105,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.Yes("https://m.me/<username or id>"), connectScan = Feature.Yes("m.me, messenger.com/t, facebook.com/profile.php?id="),
         callApp = Feature.Yes("https://m.me/<username or id>"),
         liveLocation = startOnly("Messenger"), receiptNote = "Marks end-to-end encrypted chats read when you send in them.", stories = Feature.Yes("Stories from the linked account"), presence = Presence.Passive("Active status from the existing connection"), presenceBroadcast = NoOwnPresence,
-        chatCustomization = Feature.Yes("the chat's theme, bubble colour, quick reaction and nicknames", incomingCalls = Feature.Yes("Answer opens the caller's chat in Messenger, else the chat in mux"))),
+        chatCustomization = Feature.Yes("the chat's theme, bubble colour, quick reaction and nicknames"), incomingCalls = Feature.Yes("Answer opens the caller's chat in Messenger, else the chat in mux")),
     NetworkSpec("instagram", "Instagram", NetworkKind.Chat, Color(0xFFD62976), RailGroup.Social,
         connectCode = Feature.Yes("https://www.instagram.com/<username>"), connectScan = Feature.Yes("instagram.com/<username>"),
         callApp = viaChat("https://ig.me/m/<username>"),
