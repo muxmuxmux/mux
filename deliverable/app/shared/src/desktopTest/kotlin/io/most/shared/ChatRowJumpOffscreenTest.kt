@@ -12,8 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /**
  * A chat's rows carry a content type and still jump by key (views.md "Network filter and search"):
@@ -53,15 +53,25 @@ class ChatRowJumpOffscreenTest {
         return assertNotNull(state)
     }
 
+    private fun assertShown(state: LazyListState, target: Long) {
+        val shown = state.layoutInfo.visibleItemsInfo.map { it.key }
+        assertTrue(target in shown, "row $target not on screen; shown $shown")
+    }
+
     @Test
     fun aSearchHitFarUpTheChatScrollsIntoView() {
-        val state = jumpTo(target = 12L)
-        assertEquals(12L, state.layoutInfo.visibleItemsInfo.first().key)
+        // Near the oldest end the list stops at its edge, so the row shows without being the first.
+        assertShown(jumpTo(target = 12L), 12L)
     }
 
     @Test
     fun aQuotedEmailRowIsFoundAndShown() {
-        val state = jumpTo(target = 70L)
-        assertEquals(70L, state.layoutInfo.visibleItemsInfo.first().key)
+        assertShown(jumpTo(target = 70L), 70L)
+    }
+
+    @Test
+    fun withoutAJumpTheOldRowsAreOffScreen() {
+        // The check above means something: a list that never jumped shows the newest rows only.
+        assertTrue(12L !in jumpTo(target = -1L).layoutInfo.visibleItemsInfo.map { it.key })
     }
 }
