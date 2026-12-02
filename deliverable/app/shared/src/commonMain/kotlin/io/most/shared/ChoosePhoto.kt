@@ -317,6 +317,7 @@ fun ChoosePhotoDialog(
     onDismiss: () -> Unit,
     logoTiles: List<LogoTile> = emptyList(),
     riskNote: Boolean = false,
+    brandLogoNote: Boolean = false,
     googlePhotos: List<GPhotosLocalPhoto> = emptyList(),
     automatic: String = "",
     groupMembers: List<AvatarMember>? = null,
@@ -400,6 +401,10 @@ fun ChoosePhotoDialog(
                                 is PhotoOption.ShowAll -> TextButton(onClick = { showAll = true }) { Text("Show all (${o.total})") }
                             }
                         }
+                    }
+                    if (brandLogoNote) {
+                        Text(BRAND_LOGO_NOTE, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
                     }
                     if (riskNote) {
                         Text(WEBSITE_ICON_RISK, style = MaterialTheme.typography.bodySmall,
