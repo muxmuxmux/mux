@@ -73,6 +73,7 @@ internal fun rememberDeveloperFlags(api: Api): DeveloperFlags {
 @Composable
 internal fun DeveloperSettingsRows(api: Api, nav: SettingsNav) {
     SettingsLinkRow("logs", nav, summary = SettingsSection.Logs.summary)
+    SettingsLinkRow("app-health", nav, summary = SettingsSection.Diagnostics.summary)
     val flags = LocalDeveloperFlags.current ?: return
     val scope = rememberCoroutineScope()
     SettingsHeader("Experimental")

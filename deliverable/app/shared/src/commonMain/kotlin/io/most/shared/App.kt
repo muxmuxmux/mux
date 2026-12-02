@@ -198,6 +198,10 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         GPhotosHook.showOnMap = { photo -> AppNavigation.request(NavRequest.PhotoMap(photo.city)) }
         onDispose { GPhotosHook.showOnMap = null }
     }
+    // Which screen slow frames belong to (diagnostics.md).
+    androidx.compose.runtime.LaunchedEffect(stack) {
+        androidx.compose.runtime.snapshotFlow { stack.top.screen }.collect { DiagnosticsScreen.shown(it) }
+    }
     var correctionItemId by remember { mutableStateOf<Long?>(null) }
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(profiles.loaded) {

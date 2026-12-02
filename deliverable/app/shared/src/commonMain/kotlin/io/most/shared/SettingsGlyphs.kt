@@ -159,6 +159,7 @@ fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.Appearance -> SettingsGlyphs.Palette
     SettingsSection.Developer -> MenuGlyphs.Settings
     SettingsSection.Logs -> SettingsGlyphs.Logs
+    SettingsSection.Diagnostics -> SettingsGlyphs.Logs
     SettingsSection.About -> SettingsGlyphs.Info
     SettingsSection.Codes -> SettingsGlyphs.Key
     SettingsSection.Replies -> SettingsGlyphs.Chat
