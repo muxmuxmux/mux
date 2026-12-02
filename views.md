@@ -1557,9 +1557,16 @@ that places it. `mux` never places a call itself and never dials on its own.
   then the time for a missed call or the length when known, then the account when the user has
   several on that network. For example "Missed WhatsApp video call · 2 min ago", "Incoming
   Messenger voice call · 4 min · Work", "Outgoing phone call · 45 s", "Declined Signal voice call
-  · 1 h ago" or "Telegram group call · 12 min". Tapping a
-  phone call offers **Call back**, which opens the dialer and never places the call itself (see
-  [phone.md](phone.md)).
+  · 1 h ago" or "Telegram group call · 12 min". Every call row, the phone's included, has the icon.
+  - **Tapping** a call row calls back where the call happened: a phone call opens the phone app
+    with the number filled in (`ACTION_DIAL`, which reaches `mux` when it is the phone app); another
+    network's call opens the caller's chat in that network's app (the person's Call option link,
+    else the conversation's Open in app link), whose header calls in one tap. A row with neither
+    opens its menu. `mux` never places a call itself (see [phone.md](phone.md)).
+  - **Long-press** opens a menu: **Call back in <app>** (**Call back** for a phone call),
+    **Message** (a phone call's number in the SMS app; another network's call points the
+    composer at that chat in a person's view), **Copy number** when the number is known, and, for
+    a phone call, **Manage blocked numbers** where Android offers it.
 - A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
   bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see

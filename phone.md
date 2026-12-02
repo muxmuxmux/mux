@@ -88,9 +88,10 @@ history retains **Open in app** as a separate system utility.
   4 min" or "Incoming phone call · 35 s", so it reads apart from a chat network's call
   (see [views.md](views.md#bubbles)). The hub row's preview shows the same mark when the call is
   the latest item.
-- Tapping a phone call row offers **Call back**, which opens the phone's dialer with the number
-  filled in (`ACTION_DIAL`). The user places the call in the dialer.
-- If Android provides its blocked-number settings for the current user, that same dialog offers
+- Tapping a phone call row calls back: it opens the phone app with the number filled in
+  (`ACTION_DIAL`, which reaches `mux` when it is the phone app). The user places the call there.
+  Long-press offers **Call back**, **Message** (the number in the SMS app) and **Copy number**.
+- If Android provides its blocked-number settings for the current user, the long-press menu offers
   **Manage blocked numbers**. It opens Android's list, where the user can enter the number and
   manage the block. Mux leaves the list and its contents to Android.
 

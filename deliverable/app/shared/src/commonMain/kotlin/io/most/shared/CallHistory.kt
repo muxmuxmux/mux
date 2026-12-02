@@ -1,6 +1,6 @@
 package io.most.shared
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -232,54 +230,109 @@ fun CallMark(arrow: String, video: Boolean, missed: Boolean, size: Int = 14) {
 }
 
 /**
- * A call in a timeline, as a compact row rather than a bubble (views.md "Bubbles"): its direction
- * and state, with the time for a missed call and the duration for others. A phone call offers Call
- * back, which opens the dialer.
+ * What a timeline's call rows can open (views.md "Bubbles"): the person's call options and the
+ * conversations' Open in app links, and how to message from the timeline. Each screen provides it
+ * around its timeline; without it a call row only calls back on the phone.
  */
+data class CallRowContext(
+    val options: List<CallOption> = emptyList(),
+    val openInApp: List<OpenInAppEntry> = emptyList(),
+    val onMessage: ((Item) -> Unit)? = null,
+)
+
+val LocalCallRowContext = androidx.compose.runtime.compositionLocalOf { CallRowContext() }
+
+/**
+ * Where a call row's tap goes: the dialer with [number] for a phone call, else the call's chat in
+ * the network's app at [link]; null when there is neither, and the menu opens instead.
+ */
+data class CallRowTarget(val number: String, val link: String)
+
+/** The row's tap target and the number to copy, from the call and the screen's context. */
+fun callRowTarget(info: CallRowInfo, network: String, ctx: CallRowContext): CallRowTarget {
+    val number = info.number.ifBlank { ctx.options.firstOrNull { it.network == "phone" }?.dial.orEmpty() }
+    if (network == PhoneNetwork) return CallRowTarget(info.number, "")
+    val link = ctx.options.firstOrNull { it.network == network && it.link.isNotBlank() }?.link
+        ?: ctx.openInApp.firstOrNull { it.network == network }?.url.orEmpty()
+    return CallRowTarget(number, link)
+}
+
+/**
+ * A call in a timeline, as a compact row rather than a bubble (views.md "Bubbles"): its mark, the
+ * network's icon and its state, network, kind and account. Tapping it calls back where the call
+ * happened: a phone call in the dialer (ACTION_DIAL, or `mux` when it is the phone app), another
+ * network's call in that network's app at the caller's chat. Long-press offers Call back in
+ * <app>, Message and Copy number. `mux` never places a call itself.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun CallRow(item: Item, network: String) {
     val info = remember(item.id) { callRowInfo(item) }
     val account = accountLabel(LocalAccounts.current, item.accountId)
+    val ctx = LocalCallRowContext.current
+    val target = remember(item.id, ctx) { callRowTarget(info, network, ctx) }
     val dial = rememberDialer()
-    var ask by remember { mutableStateOf(false) }
-    val canCallBack = network == "androidcalllog" && info.number.isNotBlank() && dial != null
+    var error by remember { mutableStateOf<String?>(null) }
+    val openUrl = rememberUrlOpener { error = it }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var menu by remember { mutableStateOf(false) }
+    val phone = network == PhoneNetwork
+    val app = if (phone) "" else networkLabel(network)
+    val callBack: (() -> Unit)? = when {
+        phone && target.number.isNotBlank() && dial != null -> { { dial(target.number) } }
+        !phone && target.link.isNotBlank() -> { { openUrl(target.link) } }
+        else -> null
+    }
     val missed = callMissed(info.state)
     val text = callRowText(info, network, account, friendlyTime(item.ts, MinuteClock.now))
-    Row(
-        Modifier.fillMaxWidth().then(if (canCallBack) Modifier.clickable { ask = true } else Modifier).padding(vertical = 6.dp, horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CallMark(callArrow(info.state, info.direction), info.video, missed)
-        Spacer(Modifier.width(6.dp))
-        // The network's mark, so a call says where it came from in a merged person thread.
-        NetworkIcon(network, 14)
-        Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = if (missed) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (ask && dial != null) {
-        val manageBlockedNumbers = rememberBlockedNumbersSettings()
-        var settingsError by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { ask = false },
-            title = { Text(if (manageBlockedNumbers != null) "Phone call" else "Call back?") },
-            text = {
-                Column {
-                    Text("${info.number} opens in your phone's dialer, where you place the call.")
-                    if (manageBlockedNumbers != null) {
-                        TextButton(
-                            modifier = Modifier.padding(top = 8.dp),
-                            onClick = {
-                                if (manageBlockedNumbers()) ask = false else settingsError = true
-                            },
-                        ) { Text("Manage blocked numbers") }
-                    }
-                    if (settingsError) Text("Couldn't open Android's blocked numbers.",
-                        color = MaterialTheme.colorScheme.error)
+    androidx.compose.foundation.layout.Box {
+        Row(
+            Modifier.fillMaxWidth()
+                .combinedClickable(onClick = { callBack?.invoke() ?: run { menu = true } }, onLongClick = { menu = true })
+                .padding(vertical = 6.dp, horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CallMark(callArrow(info.state, info.direction), info.video, missed)
+            Spacer(Modifier.width(6.dp))
+            // The network's mark, so a call says where it came from in a merged person thread.
+            NetworkIcon(network, 14)
+            Spacer(Modifier.width(6.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = if (missed) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            callBack?.let { go ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(if (phone) "Call back" else "Call back in $app") },
+                    onClick = { menu = false; go() })
+            }
+            val message: (() -> Unit)? = when {
+                phone && target.number.isNotBlank() -> { { openUrl("smsto:" + target.number) } }
+                else -> ctx.onMessage?.let { m -> { m(item) } }
+            }
+            message?.let { m ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Message") }, onClick = { menu = false; m() })
+            }
+            if (target.number.isNotBlank()) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Copy number") }, onClick = {
+                    menu = false
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(target.number))
+                })
+            }
+            if (phone) {
+                val manageBlockedNumbers = rememberBlockedNumbersSettings()
+                if (manageBlockedNumbers != null) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Manage blocked numbers") }, onClick = {
+                        menu = false
+                        if (!manageBlockedNumbers()) error = "Couldn't open Android's blocked numbers."
+                    })
                 }
-            },
-            confirmButton = { TextButton(onClick = { ask = false; dial(info.number) }) { Text("Call back") } },
-            dismissButton = { OutlinedButton(onClick = { ask = false }) { Text("Cancel") } },
-        )
+            }
+            if (callBack == null && message == null && target.number.isBlank()) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("No way to call back from here") }, onClick = { menu = false }, enabled = false)
+            }
+        }
+    }
+    error?.let { e ->
+        Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
     }
 }
