@@ -114,6 +114,15 @@ suspend fun Api.sendReviewedBlast(id: Long, reviewId: String): Broadcast =
 suspend fun Api.retryBlast(id: Long, broadcastId: Long): Broadcast =
     client.request("blast.retry", buildJsonObject { put("id", id); put("broadcast_id", broadcastId) })
 
+/** Retry the readiness check of a Blast route that needs attention, or cancel just that route. */
+internal suspend fun Api.leaveBlastRouteAttention(id: Long, broadcastId: Long, recipientId: Long, recheck: Boolean) {
+    client.call(if (recheck) "blast.recheck_route" else "blast.cancel_route", buildJsonObject {
+        put("id", id)
+        put("broadcast_id", broadcastId)
+        put("recipient_id", recipientId)
+    })
+}
+
 internal suspend fun Api.discardBlastFailure(id: Long, broadcastId: Long, recipientId: Long) {
     client.call("blast.discard_failed", buildJsonObject {
         put("id", id)

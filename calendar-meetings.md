@@ -167,7 +167,9 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   A direct chat receives an event title and time after the exact provider event is positively
   saved and read back, including events outside the regular sync window. The reviewed destinations
   stay fixed. An unconfirmed save or send pauses delivery. A confirmed failure can be reviewed
-  and retried one recipient at a time.
+  and retried one recipient at a time. A chat notice whose pre-send check keeps failing for a
+  local reason shows **Waiting** with a short reason, then **Needs attention** with **Retry** and
+  **Cancel**, as for a [Blast](outbound.md#sending-status-and-retry). Nothing was sent for it.
 - Google Tasks has its own API and authorization, separate from Google Calendar and the Android
   calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
   lists. mux leaves those tasks intact. Listing them in mux requires explicit API authorization

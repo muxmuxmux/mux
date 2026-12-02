@@ -93,7 +93,7 @@ func TestIncognitoLocalReadAndManualFlush(t *testing.T) {
 		sent = append(sent, event)
 		return failure
 	}
-	if err := c.sendReceiptNow(conv); err == nil {
+	if err := c.sendReceiptNow(conv, ""); err == nil {
 		t.Fatal("there is no covered receipt")
 	}
 	receiptFixtureItem(t, c, conv, account, "incoming-1", 10, "")
@@ -120,14 +120,14 @@ func TestIncognitoLocalReadAndManualFlush(t *testing.T) {
 	}
 	receiptFixtureItem(t, c, conv, account, "newer-unseen", 20, "")
 	failure = errors.New("fixture receipt failure")
-	if err := c.sendReceiptNow(conv); !errors.Is(err, failure) {
+	if err := c.sendReceiptNow(conv, ""); !errors.Is(err, failure) {
 		t.Fatalf("manual failure was not reported: %v", err)
 	}
 	failure = nil
-	if err := c.sendReceiptNow(conv); err != nil {
+	if err := c.sendReceiptNow(conv, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.sendReceiptNow(conv); err == nil {
+	if err := c.sendReceiptNow(conv, ""); err == nil {
 		t.Fatal("already sent receipt is still eligible")
 	}
 	cv, _ = c.Store.GetConversation(c.ctx, conv)
@@ -310,7 +310,7 @@ func TestPerChatIncognitoAppliesItsPrivacyWithGlobalOff(t *testing.T) {
 	if len(sent) != 0 {
 		t.Fatal("a mode switch emitted a receipt")
 	}
-	if err := c.sendReceiptNow(selected); err != nil || !reflect.DeepEqual(sent, []string{"private-chat"}) {
+	if err := c.sendReceiptNow(selected, ""); err != nil || !reflect.DeepEqual(sent, []string{"private-chat"}) {
 		t.Fatalf("explicit receipt did not keep the exact saved anchor: %v %v", sent, err)
 	}
 }

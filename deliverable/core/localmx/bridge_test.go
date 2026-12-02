@@ -156,7 +156,7 @@ func startFakeBridge(t *testing.T) *fakeBridge {
 	if err = br.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { br.StopWithTimeout(5 * time.Second) })
+	t.Cleanup(func() { br.StopWithTimeout(testBridgeStopTimeout) })
 
 	user, err := br.GetUserByMXID(ctx, OwnerMXID)
 	if err != nil {

@@ -588,16 +588,20 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		return res, ok, err
 
 	case "person.multi_send_send", "person.multi_send_routes", "person.multi_send_preview", "person.multi_send_confirm",
-		"person.multi_send_retry", "person.multi_send_discard", "person.multi_send_locate":
+		"person.multi_send_retry", "person.multi_send_discard", "person.multi_send_locate",
+		"person.multi_send_recheck", "person.multi_send_cancel":
 		res, err := c.handlePersonMultiSend(method, params)
 		return res, ok, err
 
 	case "person.activity_networks":
-		p, err := parse[mergeParams](params)
+		p, err := parse[struct {
+			mergeParams
+			ProfileID string `json:"profile_id"`
+		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		networks, err := c.reads.PersonActivityNetworks(ctx, p.PersonID)
+		networks, err := c.reads.ScopedPersonActivityNetworks(ctx, p.PersonID, p.ProfileID)
 		return networks, ok, err
 
 	case "person.timeline", "person.activity":
@@ -620,16 +624,19 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		} else if method == "person.timeline" {
 			entries, err = c.Store.PersonTimeline(ctx, p.PersonID, p.TimelineQuery)
 		} else {
-			entries, err = c.Store.PersonActivity(ctx, p.PersonID, p.TimelineQuery)
+			entries, err = c.Store.ScopedPersonActivity(ctx, p.PersonID, p.ProfileID, p.TimelineQuery)
 		}
 		return entries, ok, err
 
 	case "person.groups":
-		p, err := parse[mergeParams](params)
+		p, err := parse[struct {
+			mergeParams
+			ProfileID string `json:"profile_id"`
+		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		groups, err := c.Store.PersonGroups(ctx, p.PersonID)
+		groups, err := c.Store.ScopedPersonGroups(ctx, p.PersonID, p.ProfileID)
 		if groups == nil && err == nil {
 			groups = []*store.Conversation{}
 		}

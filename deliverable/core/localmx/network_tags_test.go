@@ -183,3 +183,64 @@ func TestSnapshotMuteAndUnreadApplyOnlyChanges(t *testing.T) {
 		t.Fatal("repeated unread snapshot re-marked the chat")
 	}
 }
+
+// failUpdates makes every update of a most_conversation column fail until the returned func runs.
+func failUpdates(t *testing.T, c *Connector, column string) func() {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := c.Store.DB.ExecContext(ctx, `CREATE TRIGGER test_fail_`+column+` BEFORE UPDATE OF `+column+
+		` ON most_conversation BEGIN SELECT RAISE(ABORT, 'injected failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if _, err := c.Store.DB.ExecContext(ctx, `DROP TRIGGER test_fail_`+column); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A network change whose apply fails is not recorded, so the next sync repeating it applies it.
+func TestNetworkTagAndFlagsRetryAfterFailedApply(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newTestConnector(t)
+	c.Network = "signal"
+	owner, _, _ := c.NewUserIntent(ctx, OwnerMXID, "")
+	room, thread := tagTestRoom(t, c, "16135550105")
+	convID := mustConv(t, c, room)
+
+	restore := failUpdates(t, c, "pinned")
+	if err := owner.TagRoom(ctx, room, event.RoomTagFavourite, true); err == nil {
+		t.Fatal("the injected failure did not surface")
+	}
+	restore()
+	if err := owner.TagRoom(ctx, room, event.RoomTagFavourite, true); err != nil {
+		t.Fatal(err)
+	}
+	if !isPinned(t, c, thread) {
+		t.Fatal("the network pin was not applied after its first apply failed")
+	}
+
+	restore = failUpdates(t, c, "muted")
+	if err := owner.MuteRoom(ctx, room, time.Now().Add(time.Hour)); err == nil {
+		t.Fatal("the injected mute failure did not surface")
+	}
+	restore()
+	if err := owner.MuteRoom(ctx, room, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if cv, _ := c.Store.GetConversation(ctx, convID); cv == nil || !cv.Muted {
+		t.Fatal("the network mute was not applied after its first apply failed")
+	}
+
+	restore = failUpdates(t, c, "unread_count")
+	if err := owner.MarkUnread(ctx, room, true); err == nil {
+		t.Fatal("the injected unread failure did not surface")
+	}
+	restore()
+	if err := owner.MarkUnread(ctx, room, true); err != nil {
+		t.Fatal(err)
+	}
+	if cv, _ := c.Store.GetConversation(ctx, convID); cv == nil || cv.UnreadCount == 0 {
+		t.Fatal("the network unread mark was not applied after its first apply failed")
+	}
+}

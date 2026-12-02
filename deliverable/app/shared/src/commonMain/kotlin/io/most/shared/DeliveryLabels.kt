@@ -42,6 +42,14 @@ internal enum class DeliveryLabel(val text: String, val tone: DeliveryTone) {
     Waiting("Waiting", DeliveryTone.Active),
     CheckSource("Check the source chat", DeliveryTone.Active),
     Stopped("Stopped", DeliveryTone.Quiet),
+    NeedsAttention("Needs attention", DeliveryTone.Error),
+}
+
+/** A delivery label with its short reason, e.g. "Waiting: checking the route". */
+internal fun deliveryLabelWithReason(label: DeliveryLabel, reason: String): String = when {
+    reason.isBlank() -> label.text
+    label == DeliveryLabel.Waiting || label == DeliveryLabel.NeedsAttention -> "${label.text}: $reason"
+    else -> "${label.text} · $reason"
 }
 
 internal fun Item.requiresOwnDeliveryStatus(): Boolean =

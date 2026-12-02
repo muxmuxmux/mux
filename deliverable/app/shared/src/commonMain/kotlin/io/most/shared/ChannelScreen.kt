@@ -498,7 +498,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (row >= 0) scope.launch { listState.animateScrollToItem(row) }
                     },
                     onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
-                    onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to) } } },
+                    onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to, profileId) } } },
                     onDeleteForMe = { it -> scope.launch { error = runAction {
                         api.deleteForMe(conversationId, it.nativeId, failedOnly = it.fromMe && it.sendStatus == "failed")
                     } } },

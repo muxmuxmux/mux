@@ -59,8 +59,12 @@ suspend fun Api.deleteForMe(conversationId: Long, nativeId: String, failedOnly: 
     })
 }
 
-suspend fun Api.forward(nativeId: String, toConversationId: Long) {
-    client.call("channel.forward", buildJsonObject { put("native_id", nativeId); put("to_conversation_id", toConversationId) })
+suspend fun Api.forward(nativeId: String, toConversationId: Long, profileId: String? = null) {
+    client.call("channel.forward", buildJsonObject {
+        put("native_id", nativeId)
+        put("to_conversation_id", toConversationId)
+        profileId?.let { put("profile_id", it) }
+    })
 }
 
 /** The chat actions of hub rows and chat headers, with the delete confirmation they share. */

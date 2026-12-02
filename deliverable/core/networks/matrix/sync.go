@@ -357,6 +357,9 @@ func (c *MatrixClient) undecryptable(ctx context.Context, key networkid.PortalKe
 		return
 	}
 	c.log.Debug().Err(err).Str("event_id", evt.ID.String()).Str("session_id", enc.SessionID.String()).Msg("Couldn't decrypt an event yet")
+	// The session is marked pending before the placeholder is queued, so a key that arrives before
+	// the placeholder is stored retries until it finds it.
+	c.findKey(evt)
 	if isEncryptedRelation(evt) {
 		c.e2ee.later(enc.SessionID, evt)
 	} else {
@@ -368,7 +371,6 @@ func (c *MatrixClient) undecryptable(ctx context.Context, key networkid.PortalKe
 			ID: networkid.MessageID(evt.ID), Data: evt, ConvertMessageFunc: c.convertMessageFunc,
 		})
 	}
-	c.findKey(evt)
 }
 
 // handleRedaction removes a message, or a reaction found by its event ID.
