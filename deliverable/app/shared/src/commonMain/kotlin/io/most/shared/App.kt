@@ -201,6 +201,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.observe(api) }
     // Google Photos exports: the hub chips, the import bars and Settings share one status.
     GPhotosStatusSync(api)
+    // The mux assistant's live status on its hub row (views.md "Hub list").
+    MuxAIStatusSync(api)
     // The viewer's Show on map: the Map's Photos layer centred on the photo's place.
     androidx.compose.runtime.DisposableEffect(Unit) {
         GPhotosHook.showOnMap = { photo -> AppNavigation.request(NavRequest.PhotoMap(photo.city)) }
