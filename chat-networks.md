@@ -397,7 +397,7 @@ takes it. Each is sent only after the user picks or records it and taps Send.
 | Photo (camera or gallery) | `m.image`, caption in `body` with `filename` | JPEG or the picked file |
 | Video | `m.video` | the picked file |
 | GIF | `m.video` with `fi.mau.gif` (MP4), or `m.image` (`image/gif`) where the network takes it | the picked file |
-| Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | Ogg Opus, recorded on the device |
+| Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | recorded on the device: Ogg Opus (48 kHz mono, 32 kbit/s) where the chat's voice kind takes `audio/ogg`, else AAC in MP4 (`audio/mp4`) where it takes that; a chat whose voice kind takes neither cannot be sent a recorded voice note |
 | Audio file | `m.audio` | the picked file |
 | Document or file | `m.file` | the picked file |
 | Sticker | `m.sticker` | a sticker the user received before |

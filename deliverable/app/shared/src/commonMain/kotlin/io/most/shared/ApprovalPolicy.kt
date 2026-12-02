@@ -86,7 +86,7 @@ fun ApprovalPolicyEditor(policy: Map<String, String>, groups: List<ApprovalGroup
     }
 }
 
-/** The mux assistant's approval settings, in its settings section. */
+/** The mux assistant's approval settings, in the mux profile's Approvals (mux-ai.md "Profile"). */
 @Composable
 fun AssistantApprovalSettings(api: Api) {
     var policy by remember { mutableStateOf<Map<String, String>>(emptyMap()) }

@@ -287,9 +287,6 @@ fun MuxAIProviderModelPicker(
         })
 }
 
-/** The account the ⋯ menu's Model item picks for: the selected one while it is signed in. */
-fun muxAIMenuAccount(providers: MuxAIProviders?): MuxAIProvider? = providers?.current?.takeIf { it.ready }
-
 /** The icon-style model picker's spoken label: "Choose model, now gpt-test", or "Choose model". */
 fun muxAIModelButtonLabel(model: String): String =
     if (model.isBlank()) "Choose model" else "Choose model, now $model"

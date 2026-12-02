@@ -92,4 +92,24 @@ class CallPreviewTest {
         assertEquals("Outgoing phone call · 45 s", callPreviewLine(CallPreview(direction = "outgoing", durationSec = 45), PhoneNetwork).text)
         assertEquals("Telegram group call", callPreviewLine(CallPreview(state = "group"), "telegram").text)
     }
+
+    @Test
+    fun aCallRowCallsBackWhereTheCallHappened() {
+        val info = CallRowInfo("missed", "incoming", false, 0, "")
+        val ctx = CallRowContext(
+            options = listOf(
+                CallOption("phone", "Phone", "+16135550101", dial = "+16135550101"),
+                CallOption("whatsapp", "WhatsApp", "+16135550101", link = "https://wa.me/16135550101"),
+            ),
+            openInApp = listOf(OpenInAppEntry("Open in Discord", "discord", "https://discord.com/channels/@me/1")),
+        )
+        assertEquals(CallRowTarget("+16135550101", "https://wa.me/16135550101"), callRowTarget(info, "whatsapp", ctx))
+        // Discord's chat comes from the conversation's Open in app link.
+        assertEquals("https://discord.com/channels/@me/1", callRowTarget(info, "discord", ctx).link)
+        // A phone call calls back the number it was with, in the dialer, never a chat link.
+        val phoneCall = CallRowInfo("missed", "incoming", false, 0, "+16135550102")
+        assertEquals(CallRowTarget("+16135550102", ""), callRowTarget(phoneCall, PhoneNetwork, ctx))
+        // No link for the network: the row opens its menu instead.
+        assertEquals("", callRowTarget(info, "telegram", ctx).link)
+    }
 }

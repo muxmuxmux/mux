@@ -89,6 +89,9 @@ sealed interface Screen {
     data object McpServer : Screen
     @Serializable
     data class McpClient(val clientId: String) : Screen
+    /** The mux assistant's profile, with all its settings (mux-ai.md "Profile"). */
+    @Serializable
+    data object MuxAssistantProfile : Screen
     @Serializable
     data class AccountSettings(val accountId: String) : Screen
     @Serializable
@@ -105,6 +108,8 @@ sealed interface Screen {
     data class EditBlast(val id: Long) : Screen
     @Serializable
     data object VoiceSettings : Screen
+    @Serializable
+    data object TalkSettings : Screen
     @Serializable
     data object People : Screen
     /** Search everyone: the People directory on its own page (views.md "People directory"). */
@@ -237,6 +242,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },
         LocalCalendarOpenParticipantChat provides { id -> push(Screen.Person(id)) },
         LocalCalendarEventEditor provides { form -> push(form) },
+        LocalOpenTalkSettings provides { push(Screen.TalkSettings) },
         LocalCalendarOpenEvent provides { event -> push(Screen.CalendarEventDetails(profiles.scopeId, event)) },
         LocalCalendarOpenSource provides { source -> push(Screen.Channel(source.conversationId, source.title)) },
     ) {
@@ -271,6 +277,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onLabels = { push(Screen.Labels) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
+                    onOpenChannel = { id, title -> openHubConversation(Screen.Channel(id, title)) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
                     onMcpServer = { push(Screen.McpServer) },
@@ -328,6 +335,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         onOpenProfile = { push(Screen.Profile(it)) })
                 }
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
+                    onOpenMuxProfile = { replace(Screen.MuxAssistantProfile) },
                     onDeviceOwnerChanged = { replace(Screen.Profile(it)) },
                     onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
                     onMessage = { id -> stack.openChatFromProfile(id) },
@@ -386,7 +394,12 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) },
-                    onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) })
+                    onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
+                    onOpenMuxProfile = { push(Screen.MuxAssistantProfile) })
+                Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
+                    onMcpServer = { push(Screen.McpServer) },
+                    // Delete chat… removes the mux chat, so the inbox is where the user lands.
+                    onDeleted = { stack.popToRoot() })
                 Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
                 Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() },
                     onImportedArchive = { push(Screen.ImportedArchive()) })
@@ -404,7 +417,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTrackingSettings = { push(settingsRouteScreen("tracking")) },
-                    onTelegramSetup = { push(Screen.TelegramSetup) })
+                    onTelegramSetup = { push(Screen.TelegramSetup) },
+                    onOpen = { push(it) })
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
                     onSwitchFlow = { replace(Screen.Login(s.network, it.id, it.name)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
@@ -423,6 +437,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenSource = { id, title, reply -> push(Screen.Channel(id, title, blastReply = reply)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
+                Screen.TalkSettings -> TalkSettingsScreen(api, onBack = { pop() })
                 Screen.People -> PeoplePage(api, onBack = { pop() },
                     onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })

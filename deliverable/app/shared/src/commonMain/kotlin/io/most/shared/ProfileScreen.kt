@@ -111,6 +111,8 @@ internal fun ProfileScreen(
     api: Api,
     personId: Long,
     onBack: () -> Unit,
+    /** The mux assistant's person (People search finds it) opens the mux profile instead. */
+    onOpenMuxProfile: () -> Unit = {},
     onMessage: (Long) -> Unit,
     onMessageSteam: (Long, NewChatOption) -> Unit,
     onAllActivity: (Long) -> Unit,
@@ -173,6 +175,10 @@ internal fun ProfileScreen(
             return
         }
         if (loadFailed) { error = null; loadFailed = false }
+        if (isMuxAssistantPerson(p)) {
+            onOpenMuxProfile()
+            return
+        }
         person = p
         devices = if (p.identities.any { it.isNearbyDeviceIdentity() }) {
             try { api.nearbyDevices(personId, profileId) } catch (e: Exception) { e.rethrowCancellation(); devices }

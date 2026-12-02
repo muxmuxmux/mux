@@ -453,6 +453,9 @@ no updates.
 
 ### Android incoming calls
 
+- **Cellular calls** ring in `mux` only while it is the phone app (see
+  [phone.md](phone.md#in-call-screen)). They use the same ringing screen as chat networks' calls,
+  with **Answer** and **Decline** acting on the cellular call itself, from the user's tap.
 - When a call rings (see [chat-networks.md](chat-networks.md#incoming-calls-p1)) and its alert is on,
   the app rings like a phone app, whether or not the network's own app is installed. The user may
   have that app's notifications muted; the account's **Incoming calls** switch is how to keep two
@@ -523,6 +526,13 @@ taps.
 - The voice note's stored media (Opus in Ogg, AAC or AMR, depending on the network) is decoded with
   the platform's media decoders to 16 kHz mono PCM, then transcribed in one pass on a background
   thread.
+- The composer's voice panel (see [views.md](views.md#composer)) transcribes while it records, with
+  the same engine and model. The recorder captures 48 kHz mono PCM once and feeds two consumers: the
+  voice-note encoder, and a 16 kHz copy for Whisper. About every 2 seconds, while new audio arrived,
+  Whisper transcribes the not-yet-settled tail of the recording, at most the last 25 seconds; once
+  the tail is 25 seconds long its text is settled and a new tail starts. The live transcript is the
+  settled text followed by the tail's text. Pause stops both capture and transcription; Stop runs a
+  last pass over the tail. Live passes take the same engine lock as voice-note transcriptions.
 - Why whisper.cpp and not the platform's on-device recognizer:
   - Android's `SpeechRecognizer.createOnDeviceSpeechRecognizer` (API 31+) is built for live
     microphone audio. Since API 33 it can read audio from a file descriptor

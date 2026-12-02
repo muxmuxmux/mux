@@ -133,6 +133,8 @@ fun HubScreen(
     onQa: (() -> Unit)? = null,
     pendingQa: Int = 0,
     onOpenSearchDestination: ((SettingsTarget) -> Unit)? = null,
+    /** Opens a chat by ID, for the floating mux button (talk-mode.md "Entering and leaving"). */
+    onOpenChannel: (Long, String) -> Unit = { _, _ -> },
 ) {
     val qaLabel = onQa?.let { qaPendingLabel(pendingQa) }
     IncognitoSync(api)
@@ -361,13 +363,20 @@ fun HubScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     // Search always works: it shows the area, focuses the field and shows the keyboard, also
     // while search is already open (views.md "Search and filters").
+    // The dial pad as the empty All search while mux is the phone app (views.md "Hub search"); it
+    // opens without the keyboard, which a tap on the field brings up for letters.
+    val phoneRole by PhoneAppHook.role.collectAsState()
+    var dialPadHidden by remember(session.active) { mutableStateOf(false) }
+    val dialPad = phoneRole == PhoneRoleState.Held && !dialPadHidden && channel == null && session.type == null &&
+        (session.query.isEmpty() || isDialPadQuery(session.query))
+    val dialPadNow by rememberUpdatedState(dialPad)
     fun openSearch() { search.animateTo(scope, true); session.open() }
     LaunchedEffect(session.focusRequests) {
         if (session.focusRequests == 0) return@LaunchedEffect
         search.animateTo(scope, true)
         if (!calendar) snapshotFlow { search.fraction == 1f && search.extent > 0f }.first { it }
         withFrameNanos { }
-        if (session.searching && focus.requestFocus()) keyboard?.show()
+        if (session.searching && !dialPadNow && focus.requestFocus()) keyboard?.show()
     }
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
@@ -630,8 +639,31 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (!selection.active && !photos && !calendar && !scheduled) FloatingActionButton(onClick = onNewConversation) {
-            Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
+        if (!selection.active && !photos && !calendar && !scheduled) Row(verticalAlignment = Alignment.CenterVertically) {
+            // The optional mux button beside "+" (Settings → Talk mode → Floating mux button).
+            val talkPrefs = api.itemTextState.globalPrefs
+            LaunchedEffect(Unit) { if (talkPrefs == null) api.itemTextState.loadGlobal() }
+            val floating = TalkSettings.from(talkPrefs).floating
+            if (floating != FloatingMux.Off) {
+                androidx.compose.material3.SmallFloatingActionButton(onClick = {
+                    scope.launch {
+                        val id = try { api.muxAIOpen() } catch (e: Exception) { e.rethrowCancellation(); null }
+                        // Without a mux assistant account, Accounts is where one is added (mux-ai.md).
+                        if (id == null) onAccounts()
+                        else {
+                            if (floating == FloatingMux.Talk) TalkLaunch.conversationId = id
+                            onOpenChannel(id, MuxAIName)
+                        }
+                    }
+                }) {
+                    if (floating == FloatingMux.Talk) Icon(Glyphs.Talk, contentDescription = "Talk to mux", modifier = Modifier.size(22.dp))
+                    else NetworkIcon(MuxAINetwork, 22)
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+            }
+            FloatingActionButton(onClick = onNewConversation) {
+                Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
+            }
         }
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
@@ -689,6 +721,12 @@ fun HubScreen(
                 // Search results are sectioned by source (SearchResultsUi.kt), in
                 // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
+                session.searching && dialPad -> DialSearch(
+                    session.query, onQuery = session::edit,
+                    onMessage = { number -> dialPadHidden = true; session.edit(number) },
+                    onHide = { dialPadHidden = true },
+                    modifier = Modifier.fillMaxSize().moveWithSearchSwipe(searchDismissSwipe),
+                )
                 session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
                     if (!results) SearchStart(Modifier.dismissSearchOnSwipe(searchDismissSwipe) { exitSearch(afterSwipe = true) }
                         .moveWithSearchSwipe(searchDismissSwipe))
