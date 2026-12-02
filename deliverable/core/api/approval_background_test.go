@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,48 +112,73 @@ func TestBackgroundSendsAreRateLimited(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	f.c.cfg.Now = func() time.Time { return now }
 	p := f.openBackground(t, f.c.BackgroundApprovalPolicy())
-	for i := range autoSendPerChatHour {
-		if r := f.invokeSend(p, f.signal, "ping "+itoa(i)); r.Error != nil {
-			t.Fatalf("send %d = %+v", i, r)
-		}
+	r := f.invokeSend(p, f.signal, "first")
+	var data struct {
+		Network   string `json:"network"`
+		MessageID string `json:"message_id"`
+		ChatID    string `json:"chat_id"`
 	}
-	r := f.invokeSend(p, f.signal, "one too many")
-	if r.Error == nil || r.Error.Class != tb.ErrRateLimited || sent.calls != autoSendPerChatHour {
-		t.Fatalf("over-limit background send = %+v calls=%d", r, sent.calls)
+	if r.Error != nil || json.Unmarshal(r.Data, &data) != nil || data.Network != "signal" || data.MessageID == "" || data.ChatID != idStr(f.signal) {
+		t.Fatalf("first send = %+v %s", r, r.Data)
 	}
-	// Another chat still has room, and the hour passing frees this one.
+	r = f.invokeSend(p, f.signal, "too soon")
+	if r.Error == nil || r.Error.Class != tb.ErrRateLimited || !strings.Contains(r.Error.Message, "next allowed at 2027-01-15T08:10:00Z") || sent.calls != 1 {
+		t.Fatalf("second send in 10 minutes = %+v calls=%d", r, sent.calls)
+	}
+	// Another chat still has room, and ten minutes free this one.
 	if r := f.invokeSend(p, f.group, "other chat"); r.Error != nil {
 		t.Fatalf("other chat = %+v", r)
 	}
-	now = now.Add(61 * time.Minute)
-	if r := f.invokeSend(p, f.signal, "next hour"); r.Error != nil {
-		t.Fatalf("after an hour = %+v", r)
+	now = now.Add(10 * time.Minute)
+	if r := f.invokeSend(p, f.signal, "later"); r.Error != nil {
+		t.Fatalf("after 10 minutes = %+v", r)
+	}
+	// Interactive sends without a tap are not counted or limited here.
+	ip := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true,
+		Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}, Policy: tb.Policy{tb.GroupSend: tb.DecisionAllow}})
+	for i := range 3 {
+		if r := f.call(t, ip, "mux.send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.signal), "body": "hand " + itoa(i)}); r.Error != nil || r.Proposal != nil {
+			t.Fatalf("interactive send %d = %+v", i, r)
+		}
 	}
 }
 
-func TestAutoSendLimiterDailyCaps(t *testing.T) {
+func TestAutoSendLimiterDailyAndMetaPacing(t *testing.T) {
 	var l autoSendLimiter
 	now := time.Unix(1_800_000_000, 0)
-	for i := range autoSendPerChatDay {
-		if why := l.take(now.Add(time.Duration(i)*2*time.Hour), tb.SourceMuxAIBackground, []string{"1"}); why != "" {
+	for i := range autoSendPerDay {
+		if why := l.take(now.Add(time.Duration(i)*time.Hour), []string{itoa(i)}, []string{"signal"}); why != "" {
 			t.Fatalf("send %d: %s", i, why)
 		}
 	}
-	if l.take(now.Add(21*time.Hour), tb.SourceMuxAIBackground, []string{"1"}) == "" {
-		t.Fatal("per-chat daily cap not applied")
+	if why := l.take(now.Add(20*time.Hour), []string{"new"}, []string{"signal"}); !strings.Contains(why, "daily limit") {
+		t.Fatalf("daily cap = %q", why)
 	}
-	if l.take(now.Add(21*time.Hour), tb.SourceMCPClient, []string{"1"}) != "" {
-		t.Fatal("interactive sends share the background budget")
+	if why := l.take(now.Add(24*time.Hour+time.Second), []string{"new"}, []string{"signal"}); why != "" {
+		t.Fatalf("after the oldest send left the day: %q", why)
 	}
-	var g autoSendLimiter
+	var m autoSendLimiter
+	if m.take(now, []string{"a"}, []string{"whatsapp"}) != "" {
+		t.Fatal("first WhatsApp send refused")
+	}
+	if why := m.take(now.Add(30*time.Second), []string{"b"}, []string{"whatsapp"}); !strings.Contains(why, "a minute apart") {
+		t.Fatalf("Meta pacing = %q", why)
+	}
+	if m.take(now.Add(30*time.Second), []string{"c"}, []string{"telegram"}) != "" {
+		t.Fatal("Meta pacing held up Telegram")
+	}
+	if m.take(now.Add(61*time.Second), []string{"b"}, []string{"whatsapp"}) != "" {
+		t.Fatal("WhatsApp send after a minute refused")
+	}
 	chats := make([]string, autoSendPerDay+1)
 	for i := range chats {
-		chats[i] = itoa(i)
+		chats[i] = "x" + itoa(i)
 	}
-	if g.take(now, tb.SourceMuxAIBackground, chats) == "" {
+	var g autoSendLimiter
+	if g.take(now, chats, nil) == "" {
 		t.Fatal("a send to more chats than the daily cap ran")
 	}
-	if g.take(now, tb.SourceMuxAIBackground, chats[:autoSendPerDay]) != "" {
+	if g.take(now, chats[:autoSendPerDay], nil) != "" {
 		t.Fatal("a refused send was counted")
 	}
 }
