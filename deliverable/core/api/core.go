@@ -349,7 +349,7 @@ func New(cfg Config) (*Core, error) {
 
 	var err error
 	c.sealers = loginseal.NewRegistry()
-	c.db, err = openDB(filepath.Join(cfg.DataDir, "most.db"), c.sealers, dbutil.ZeroLogger(c.log.With().Str("component", "db").Logger()))
+	c.db, err = openDB(filepath.Join(cfg.DataDir, "most.db"), c.sealers, c.log.With().Str("component", "db").Logger())
 	if err != nil {
 		c.closeLog()
 		return nil, fmt.Errorf("open database: %w", err)
@@ -474,21 +474,30 @@ func (c *Core) openLog() error {
 // keep sealed networks' login secrets in the secret store (data-model.md "Secrets"). The bridges
 // and the store write through one pool, so a write gate queues them in arrival order instead of
 // letting them poll for SQLite's write lock until the busy timeout fails one.
-func openDB(path string, sealers *loginseal.Registry, logger dbutil.DatabaseLogger) (*dbutil.Database, error) {
+func openDB(path string, sealers *loginseal.Registry, log zerolog.Logger) (*dbutil.Database, error) {
+	logger := dbutil.ZeroLogger(log)
 	// FULL sync: this file holds the networks' session keys, which must never be lost.
 	const driver = "sqlite3-fk-wal-fullsync"
 	sealing, err := loginseal.NewConnector(driver, "file:"+path+"?_txlock=immediate", sealers)
 	if err != nil {
 		return nil, err
 	}
-	raw := sql.OpenDB(writegate.New().Connector(sealing))
+	gate := writegate.New()
+	gate.LongHold = time.Second
+	gate.OnLongHold = func(held time.Duration, caller string) {
+		log.Warn().Float64("held_seconds", held.Seconds()).Str("caller", caller).Msg("Database write gate held long")
+	}
+	raw := sql.OpenDB(gate.Connector(sealing))
 	db, err := dbutil.NewWithDB(raw, driver)
 	if err != nil {
 		_ = raw.Close()
 		return nil, err
 	}
 	db.Owner, db.Log = "most", logger
-	if err = db.Configure(dbutil.Config{PoolConfig: dbutil.PoolConfig{MaxOpenConns: 5, MaxIdleConns: 2}}); err != nil {
+	// A writer waiting for the gate keeps the connection database/sql gave it, so the pool is
+	// larger than the one connection that writes at a time: a burst of waiting writers still leaves
+	// connections for the bridges' reads. Connections beyond the idle two close after the burst.
+	if err = db.Configure(dbutil.Config{PoolConfig: dbutil.PoolConfig{MaxOpenConns: 12, MaxIdleConns: 2}}); err != nil {
 		_ = raw.Close()
 		return nil, err
 	}

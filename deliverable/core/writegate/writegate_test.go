@@ -273,3 +273,50 @@ func TestWaitEndsWithContextOrMaxWait(t *testing.T) {
 		t.Fatalf("acquire after release = %v, %v", r.held, r.err)
 	}
 }
+
+func TestLongHoldNamesTheCallerThatTookTheGate(t *testing.T) {
+	ctx := context.Background()
+	g := New()
+	g.LongHold = 50 * time.Millisecond
+	type report struct {
+		held   time.Duration
+		caller string
+	}
+	reports := make(chan report, 4)
+	g.OnLongHold = func(held time.Duration, caller string) { reports <- report{held, caller} }
+	db := openPool(t, g, 5*time.Second)
+	for len(reports) > 0 {
+		<-reports // the schema setup's own hold, if it was slow
+	}
+
+	quick, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = quick.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	slowHolder(t, db)
+	select {
+	case r := <-reports:
+		if r.held < 100*time.Millisecond || !strings.Contains(r.caller, "slowHolder") || !strings.Contains(r.caller, "writegate_test.go:") {
+			t.Fatalf("report = %+v", r)
+		}
+	default:
+		t.Fatal("a 100 ms hold was not reported")
+	}
+	if len(reports) != 0 {
+		t.Fatalf("the quick transaction was reported too: %+v", <-reports)
+	}
+}
+
+func slowHolder(t *testing.T, db *sql.DB) {
+	tx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if err = tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+}
