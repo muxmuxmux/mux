@@ -368,7 +368,7 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 	}
 	t, err := c.graph.SeenTargetInAccounts(c.ctx, key, accounts)
 	if err != nil {
-		if strings.HasPrefix(key, "wa:") || strings.HasPrefix(key, "sg:") {
+		if strings.HasPrefix(key, "wa:") || strings.HasPrefix(key, "sg:") || strings.HasPrefix(key, "fb:") {
 			return reply(networks.WhatsAppReceiptUnavailable), nil
 		}
 		return nil, err
@@ -410,6 +410,12 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 		}
 	}()
 	switch t.Network {
+	case "messenger":
+		outcome := c.markMessengerStorySeen(t, permit)
+		if blocked != "" {
+			outcome = blocked
+		}
+		return reply(outcome), nil
 	case "signal":
 		outcome := c.markSignalStorySeen(t, permit)
 		if blocked != "" {
