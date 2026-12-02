@@ -31,6 +31,9 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var mainOpened = false
     private val settingsExchange = SettingsExchangeActivity(this)
+    // Phone tools for the on-device agent (phone-tools.md); its launchers register before start.
+    private val phoneTools = AndroidPhoneTools(this)
+    private var phoneToolsHost: io.most.shared.PhoneToolsHost? = null
     private val backupFolder = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val intent = result.data
         BackupSchedulePanel.select(intent?.data, intent?.flags ?: 0)
@@ -177,6 +180,7 @@ class MainActivity : ComponentActivity() {
         firstRunPrompts()
         if (startError == null) {
             settingsExchange.bind()
+            phoneToolsHost = phoneTools.start()
             io.most.shared.StorageBackupHook.export = { DataArchivePanel.open(DataArchivePanel.Screen.Export) }
             io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
             BackupSchedulePanel.ensureRegistration(applicationContext)
@@ -303,6 +307,7 @@ class MainActivity : ComponentActivity() {
                 Text("mux could not start: $startError")
             } else {
                 App(AndroidCore, qaChecklist = qaChecklist)
+                phoneToolsHost?.let { io.most.shared.PhoneToolsOverlay(it) }
                 BackupRestoredDialog()
                 BackupScheduleDialog(applicationContext) {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
@@ -365,6 +370,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { MetaMonthlyExports.scan(applicationContext) }
         Notifications.appResumed = true
         tellAppVisible(true)
+        phoneTools.onResumed(true)
         // Back from Settings (restricted settings, Call logs permission): pick up a change of access.
         if (CallHistoryHook.access.value != io.most.shared.CallHistoryAccess.Unavailable) CallHistory.start(this)
         if (PhoneSms.available(this)) PhoneSms.refresh(this)
@@ -377,7 +383,13 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         Notifications.appResumed = false
         if (mainOpened) tellAppVisible(false)
+        phoneTools.onResumed(false)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        phoneTools.onDestroy()
+        super.onDestroy()
     }
 
     /**
