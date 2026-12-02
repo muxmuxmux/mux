@@ -248,6 +248,32 @@ A removed-friend entry has no stable profile identifier. A removed name alone ca
 contact or appear in the directory. Showing its history requires a verified way to identify
 the person.
 
+### Matching after an import
+
+Every import ends with the same matching step: LinkedIn, Messenger (Facebook), Instagram, Google
+Takeout and any import added later. It tries to match each imported record with the live records
+of the same account's network and with the user's other contacts, using the identifier table in
+[people.md](people.md#identifier-matching). After the records are stored, and before the import
+reports done:
+
+1. **Join on strong identifiers.** A record joins a live record or contact automatically when
+   they share a phone or email key, or the same network key (a LinkedIn profile slug, an Instagram
+   username, a profile ID) that both sides got from the provider and that only one record on each
+   side carries.
+2. **Read missing live identifiers where the network has a cheap lookup.** For LinkedIn, the live
+   records that could be the import's connections (first-degree members, members with a
+   connection's exact full name in that account, and members in an open suggestion with one) get
+   their public profile slug read in batches of 10. An import reads at most 5 batches, under the
+   account's lookup budget and backoff; any rest is left to the background reads. A network
+   without such a lookup skips this step.
+3. **Suggest on weaker evidence.** An exact full name, a typed profile link, a picture match or a
+   one-word name follow the usual suggestion rules ([people.md](people.md#suggestions)), so the
+   user reviews them.
+
+The import's result shows how many records **joined** a contact, how many became **suggestions**,
+and how many are **unmatched**, and keeps those counts with the import's status. A later import of
+the same account repeats the step for its records.
+
 ## Guided exports
 
 Google Photos Takeout signs in through its in-app browser, confirms the account, and requests the

@@ -84,7 +84,7 @@ func TestBackgroundSlugBatchJoinsMatchingConnection(t *testing.T) {
 		asked = append(asked, ids)
 		return map[string]string{"ACoAAErin1": "Erin-Example"}, nil
 	}
-	if n, err := c.publicHandleBatch(c.ctx, target, fetch); err != nil || n != 1 || len(asked) != 1 || len(asked[0]) != 1 {
+	if n, err := c.publicHandleBatch(c.ctx, target, false, fetch); err != nil || n != 1 || len(asked) != 1 || len(asked[0]) != 1 {
 		t.Fatalf("batch read %d members, asked %v: %v", n, asked, err)
 	}
 	if _, err := c.people.Recompute(c.ctx); err != nil {
@@ -95,7 +95,7 @@ func TestBackgroundSlugBatchJoinsMatchingConnection(t *testing.T) {
 	}
 	// Once read, the member is not a candidate any more.
 	_ = c.Store.SetSourceStateJSON(c.ctx, batchAccount, publicHandleBatchKey, publicHandleBatchState{})
-	if n, _ := c.publicHandleBatch(c.ctx, target, fetch); n != 0 || len(asked) != 1 {
+	if n, _ := c.publicHandleBatch(c.ctx, target, false, fetch); n != 0 || len(asked) != 1 {
 		t.Error("a member already read was requested again")
 	}
 }
@@ -109,7 +109,7 @@ func TestBackgroundSlugBatchMismatchKeepsSuggestion(t *testing.T) {
 	fetch := func(context.Context, []string) (map[string]string, error) {
 		return map[string]string{"ACoAAErin1": "erin-example-other"}, nil
 	}
-	if _, err := c.publicHandleBatch(c.ctx, target, fetch); err != nil {
+	if _, err := c.publicHandleBatch(c.ctx, target, false, fetch); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.people.Recompute(c.ctx); err != nil {
@@ -134,20 +134,20 @@ func TestBackgroundSlugBatchDefersWhenBudgetSpent(t *testing.T) {
 	today := c.now().Local().Format("2006-01-02")
 
 	_ = c.Store.SetSourceStateJSON(c.ctx, batchAccount, publicHandleBatchKey, publicHandleBatchState{Day: today, Count: publicHandleBatchesPerDay})
-	if _, err := c.publicHandleBatch(c.ctx, target, fetch); !errors.Is(err, errPublicHandleDeferred) || calls != 0 {
+	if _, err := c.publicHandleBatch(c.ctx, target, false, fetch); !errors.Is(err, errPublicHandleDeferred) || calls != 0 {
 		t.Fatalf("daily cap: %v after %d calls", err, calls)
 	}
 	_ = c.Store.SetSourceStateJSON(c.ctx, batchAccount, publicHandleBatchKey, publicHandleBatchState{Day: today, Last: c.now().Add(-time.Minute).UnixMilli()})
-	if _, err := c.publicHandleBatch(c.ctx, target, fetch); !errors.Is(err, errPublicHandleDeferred) || calls != 0 {
+	if _, err := c.publicHandleBatch(c.ctx, target, false, fetch); !errors.Is(err, errPublicHandleDeferred) || calls != 0 {
 		t.Fatalf("gap: %v after %d calls", err, calls)
 	}
 	_ = c.Store.SetSourceStateJSON(c.ctx, batchAccount, publicHandleBatchKey, publicHandleBatchState{})
 	for c.live().RunLookup(c.ctx, target, func(context.Context) error { return nil }) == nil {
 	}
-	if _, err := c.publicHandleBatch(c.ctx, target, fetch); !errors.Is(err, errPublicHandleDeferred) || calls != 0 {
+	if _, err := c.publicHandleBatch(c.ctx, target, false, fetch); !errors.Is(err, errPublicHandleDeferred) || calls != 0 {
 		t.Fatalf("lookup budget: %v after %d calls", err, calls)
 	}
-	if cands, err := c.publicHandleCandidates(c.ctx, batchAccount); err != nil || len(cands) != 1 {
+	if cands, err := c.publicHandleCandidates(c.ctx, batchAccount, false); err != nil || len(cands) != 1 {
 		t.Fatalf("the deferred member is no longer a candidate: %v, %v", cands, err)
 	}
 }
