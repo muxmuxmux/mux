@@ -50,8 +50,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
   needs.
 - [contacts.md](contacts.md): device address books, which also carry Google contacts.
 - [phone.md](phone.md): the phone's own call history on Android, in each person's timeline.
-- [nearby-share.md](nearby-share.md): files received by Quick Share (and AirDrop through Quick Share)
-  as threads per sending device; AirDrop arrivals on the Mac later.
+- [nearby-share.md](nearby-share.md): files received by Quick Share as threads per sending device;
+  AirDrop arrivals on the Mac later (AirDrop is dropped from mobile).
 - [google-photos.md](google-photos.md): Google Photos Takeout exports, downloaded and read as a
   stream for their metadata only: people's names, when and where, for suggestions and Graph.
 - [data-exports.md](data-exports.md): optional account import setup and the data read from a provider export.

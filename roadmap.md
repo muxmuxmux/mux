@@ -30,7 +30,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Bonjour chat (link-local XMPP) with nearby clients on the same Wi-Fi, opt-in, at the user's request ([xmpp.md](xmpp.md#bonjour-chat)) | chat |
 | **P1** | Incoming calls: notify and hand off to the network's app | feature |
 | **P1** | Phone call history on Android, in each person's timeline (at the user's request) | calls |
-| **P1** | Quick Share arrivals on Android (AirDrop too, through Quick Share's interoperability), a thread per sending device, at the user's request ([nearby-share.md](nearby-share.md)); AirDrop arrivals on the Mac later | files |
+| **P1** | Quick Share arrivals on Android (no AirDrop on mobile, by user decision), a thread per sending device, at the user's request ([nearby-share.md](nearby-share.md)); AirDrop arrivals on the Mac later | files |
 | **P1** | Send later, scheduled on the device | feature |
 | **P1** | Requests: message requests, friend requests and invitations, at the user's request ([requests.md](requests.md)) | feature |
 | **P1** | Several accounts per network (two WhatsApp numbers, two Telegram accounts) | feature |

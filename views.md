@@ -1546,7 +1546,7 @@ that places it. `mux` never places a call itself and never dials on its own.
   the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
   phone call offers **Call back**, which opens the dialer and never places the call itself (see
   [phone.md](phone.md)).
-- A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
+- A file received by Quick Share (see [nearby-share.md](nearby-share.md)) is a media
   bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
   [Message bubbles](#message-bubbles) and [Message actions](#message-actions)), and the same
