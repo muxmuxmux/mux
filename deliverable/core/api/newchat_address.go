@@ -129,6 +129,66 @@ func identityAddressInAccounts(identity *people.IdentityInfo, accounts map[strin
 	})
 }
 
+// identityObservedInAccounts reports whether an account in the profile observed the identity in
+// any way, including its own live search or lookup (people.md "Tiers and directory identities":
+// the person's details use account-scoped observations from every tier). It never makes the
+// identity's phones or emails addresses; identityAddressInAccounts decides that.
+func identityObservedInAccounts(identity *people.IdentityInfo, accounts map[string]bool) bool {
+	return identityAddressInAccounts(identity, accounts) || slices.ContainsFunc(identity.Sources, func(source *store.IdentitySource) bool {
+		return accounts[source.AccountID]
+	})
+}
+
+// searchRouteAccounts lists the profile's accounts that found a chat identity only through their
+// own live search or lookup: the exact accounts that can start its 1:1 (views.md "Opening a
+// person"). It is nil when the identity is an address in the profile or no account found it.
+func searchRouteAccounts(identity *people.IdentityInfo, accounts map[string]bool) map[string]bool {
+	if identityAddressInAccounts(identity, accounts) || !isChatNetwork(identity.Network) || len(identity.Phones) > 0 || len(identity.Emails) > 0 {
+		return nil
+	}
+	var out map[string]bool
+	for _, source := range identity.Sources {
+		if accounts[source.AccountID] && (source.Origin == store.OriginSearch || source.Origin == store.OriginLookup) {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[source.AccountID] = true
+		}
+	}
+	return out
+}
+
+// newChatIdentitiesInAccounts keeps the identities a profile's accounts can start a 1:1 with: an
+// address in the profile, or a chat identity one of its accounts found by its own search or
+// lookup, returned with those exact accounts by identity ID.
+func newChatIdentitiesInAccounts(identities []*people.IdentityInfo, allowed map[string]bool) ([]*people.IdentityInfo, map[int64]map[string]bool) {
+	searchRoutes := map[int64]map[string]bool{}
+	kept := slices.DeleteFunc(slices.Clone(identities), func(i *people.IdentityInfo) bool {
+		if identityAddressInAccounts(i, allowed) {
+			return false
+		}
+		if routes := searchRouteAccounts(i, allowed); routes != nil {
+			searchRoutes[i.ID] = routes
+			return false
+		}
+		return true
+	})
+	return kept, searchRoutes
+}
+
+// newChatOptionInScope reports whether a new-chat option belongs to the profile: its account is in
+// the profile and, for an identity found only by search or lookup, is an account that found it.
+func newChatOptionInScope(option *NewChatOption, allowed map[string]bool, all bool, searchRoutes map[int64]map[string]bool) bool {
+	if all {
+		return true
+	}
+	if option.AccountID == "" || !allowed[option.AccountID] {
+		return false
+	}
+	routes := searchRoutes[option.IdentityID]
+	return routes == nil || routes[option.AccountID]
+}
+
 func (c *Core) addressRoutesFor(profileID string, allowed map[string]bool, all bool, addresses []directAddress) ([]DirectAddressRoute, error) {
 	var routes []DirectAddressRoute
 	havePhone := slices.ContainsFunc(addresses, func(a directAddress) bool { return a.kind == directPhone })
@@ -229,16 +289,17 @@ func (c *Core) scopedNewChatOptions(ctx context.Context, person *people.PersonDe
 		byKind[address.kind]++
 	}
 	scoped := *person
+	// A chat identity this profile's account found only by its own search or lookup can be
+	// written to on that exact account; sending starts the chat (views.md "Opening a person").
+	var searchRoutes map[int64]map[string]bool
 	if !all {
 		summary := *scoped.PersonSummary
-		summary.Identities = slices.DeleteFunc(slices.Clone(summary.Identities), func(i *people.IdentityInfo) bool {
-			return !identityAddressInAccounts(i, allowed)
-		})
+		summary.Identities, searchRoutes = newChatIdentitiesInAccounts(summary.Identities, allowed)
 		scoped.PersonSummary = &summary
 	}
 	out := c.steamChatOptions(&scoped, allowed, all)
 	for _, option := range c.newChatOptions(&scoped) {
-		if !all && (option.AccountID == "" || !allowed[option.AccountID]) {
+		if !newChatOptionInScope(option, allowed, all, searchRoutes) {
 			continue
 		}
 		if option.Network == "gmessages" && slices.ContainsFunc(routes, func(r DirectAddressRoute) bool {
