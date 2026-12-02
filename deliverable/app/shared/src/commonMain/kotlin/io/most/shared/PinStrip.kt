@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -139,8 +138,9 @@ fun PinStrip(
     online: List<OnlineContact> = emptyList(),
     onOpenPerson: (Long) -> Unit = onOpenSteamContact,
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
+    scrollRevision: Int = 0,
 ) {
-    val state = rememberLazyListState()
+    val state = rememberScopedListState(scrollRevision)
     val more by remember { derivedStateOf { state.canScrollForward } }
     val density = LocalDensity.current
     val storyByScope = remember(stories) { stories.associateBy { it.stripId } }

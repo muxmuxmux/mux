@@ -1225,6 +1225,9 @@ Membership is decided per conversation:
   profile, as described under [Channel rail](#channel-rail). The cycle is Global, then the custom
   profiles in order, then back to Global. From **All**, the next profile is Global. Without a
   custom profile the swipe does nothing.
+- Switching profile, from the switcher or with a swipe, scrolls the hub list, its search results,
+  the pins and stories strip and an open People directory back to the top. Loading the remembered
+  profile at start keeps the restored scroll position.
 - The active profile is remembered across restarts and per device (see
   [data-model.md](data-model.md#preferences)). If it was deleted, Global is active.
 

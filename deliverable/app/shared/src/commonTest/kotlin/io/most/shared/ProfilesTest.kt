@@ -22,6 +22,18 @@ class ProfilesTest {
     }
 
     @Test
+    fun onlyARealSwitchCountsForScrollingToTheTop() = runTest {
+        val state = ProfileState(Api(FakeCore()), this)
+        assertEquals(0, state.switches)
+        state.select(state.everything.id)
+        assertEquals(1, state.switches)
+        state.select(state.everything.id)
+        assertEquals(1, state.switches)
+        state.select(GlobalProfileId)
+        assertEquals(2, state.switches)
+    }
+
+    @Test
     fun railListsOnlyTheProfilesChannels() {
         assertEquals(listOf(whatsapp, work), profileRailChannels(listOf(whatsapp, work), listOf(nadja), null, null))
         assertEquals(listOf(work), profileRailChannels(listOf(whatsapp, work), listOf(nadja), "p1", null))

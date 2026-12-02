@@ -1,8 +1,12 @@
 package io.most.shared
 
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -178,6 +182,9 @@ class ProfileState(private val api: Api, private val scope: CoroutineScope) {
     /** "global", a custom profile's ID, or "everything". */
     var active by mutableStateOf(GlobalProfileId)
         private set
+    /** Counts the user's profile switches; per-profile lists scroll to the top on each (views.md "Switching profile"). */
+    var switches by mutableIntStateOf(0)
+        private set
     var loaded by mutableStateOf(false)
         private set
     /** Opens Edit profiles… (null) or one profile's editor; set by the app's navigation. */
@@ -214,6 +221,7 @@ class ProfileState(private val api: Api, private val scope: CoroutineScope) {
     fun select(id: String) {
         if (id == active) return
         active = id
+        switches++
         scope.launch {
             try { api.setPref(key = ActiveProfilePref, value = if (id == GlobalProfileId) "" else id) }
             catch (e: Exception) { e.rethrowCancellation() }
@@ -267,3 +275,10 @@ fun rememberProfileState(api: Api): ProfileState {
 
 /** A hub filter scoped to the active profile. */
 fun HubFilter.inProfile(profiles: ProfileState?): HubFilter = copy(profileId = profiles?.scopeId)
+
+/**
+ * A list position that starts at the top again each time [revision] changes, such as on a profile
+ * switch (views.md "Switching profile"). It also holds inside a lazy item that restores saved state.
+ */
+@Composable
+internal fun rememberScopedListState(revision: Int): LazyListState = key(revision) { rememberLazyListState() }
