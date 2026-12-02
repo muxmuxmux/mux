@@ -327,10 +327,24 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 	}
 	// The part's state is written even once the download is cancelled, so Stop leaves it "Stopped".
 	saveCtx := context.WithoutCancel(ctx)
+	// While a stream is read, the fetching goroutine and the reading goroutine both change p and
+	// both save it: every change made while the reader runs takes pmu, and a save writes and
+	// reports a copy taken under it, so no lock is held across the database write.
+	var pmu sync.Mutex
+	update := func(f func()) {
+		pmu.Lock()
+		f()
+		pmu.Unlock()
+	}
 	save := func() {
-		_ = setPart(saveCtx, db, p, d.now().UnixMilli())
+		now := d.now().UnixMilli()
+		pmu.Lock()
+		p.UpdatedTS = now
+		snap := *p
+		pmu.Unlock()
+		_ = setPart(saveCtx, db, &snap, now)
 		if d.Progress != nil {
-			d.Progress(p)
+			d.Progress(&snap)
 		}
 	}
 	p.Attempts, p.Error = 0, ""
@@ -431,7 +445,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		// it is in the index. Both callbacks run on the reading goroutine.
 		base, boundary := start, start
 		r.onBatch = func(c Counts) {
-			p.Sidecars, p.Photos = baseSidecars+c.Sidecars, basePhotos+c.New+c.Updated
+			update(func() { p.Sidecars, p.Photos = baseSidecars+c.Sidecars, basePhotos+c.New+c.Updated })
 			setResume(saveCtx, db, p.ID, boundary)
 			save()
 		}
@@ -462,13 +476,13 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		var fetchErr error
 		for {
 			if d.WifiOnly != nil && d.WifiOnly() && d.Net != nil && d.Net.Metered() {
-				p.State, p.Error = StateWaiting, "Waiting for Wi-Fi"
+				update(func() { p.State, p.Error = StateWaiting, "Waiting for Wi-Fi" })
 				save()
 				if err := d.Net.wait(ctx); err != nil {
 					fetchErr = err
 					break
 				}
-				p.State, p.Error = StateReading, ""
+				update(func() { p.State, p.Error = StateReading, "" })
 				save()
 			}
 			// A request that failed before any byte arrived is simply asked again, with the same
@@ -477,15 +491,15 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 			fx := fetchNotes{partID: p.ID, note: d.noteFields}
 			err := d.fetch(ctx, client, req, offset, &rangeOK, pw, fx, func(n int64) {
 				offset += n
-				p.Bytes = offset
 				live.Store(offset)
 				streamed += n
-				p.Fetched = streamed
+				update(func() { p.Bytes, p.Fetched = offset, streamed })
 			}, func(size int64) {
 				// The browser may not know the size; the server's length gives the progress.
+				// Only this goroutine writes p.Size, so it reads it without the lock.
 				if p.Size <= 0 {
 					if _, err := db.ExecContext(ctx, `UPDATE OR IGNORE most_gphotos_part SET size = ? WHERE id = ?`, size, p.ID); err == nil {
-						p.Size = size
+						update(func() { p.Size = size })
 					}
 				}
 			})
@@ -526,7 +540,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 				d.note("stalled", p.ID, offset, fails)
 			}
 			fails++
-			p.Attempts = fails
+			update(func() { p.Attempts = fails })
 			if fails > len(backoff) {
 				fetchErr = err
 				break
@@ -536,7 +550,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 				break
 			}
 			d.note("retry", p.ID, offset, fails)
-			p.State, p.Error = StateWaiting, "Connection lost; retrying"
+			update(func() { p.State, p.Error = StateWaiting, "Connection lost; retrying" })
 			save()
 			if !sleep(ctx, backoff[fails-1]) {
 				fetchErr = ctx.Err()
