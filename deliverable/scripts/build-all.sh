@@ -9,6 +9,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 
+"$ROOT/scripts/go-cache-guard.sh"
 echo "== libsignal-ffi (host; cached after the first build)"
 "$ROOT/scripts/build-libsignal.sh" host
 echo "== go test (host)"
