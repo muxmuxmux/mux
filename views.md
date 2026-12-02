@@ -1279,6 +1279,8 @@ Membership is decided per conversation:
 | Search | The profile. **All** searches across profiles (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New chat and new Blast audiences | Search and route checks use the active profile |
+| Person view, contact profile, its shared groups and All activity | Only the profile's conversations |
+| Forward and Send receipts now | Only chats in the profile |
 | Broadcasts history | Global history |
 | Notifications | Each profile's own settings (see [Profile notifications](#profile-notifications)), never the active profile |
 
