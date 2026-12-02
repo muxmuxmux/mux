@@ -1151,6 +1151,31 @@
       "id": "merge-candidate-opens-profile",
       "description": "Merge suggestion candidates open their profile, and people you looked up on LinkedIn can be messaged and show their details.",
       "destination": "graph"
+    },
+    {
+      "id": "older-messages-after-profile-switch",
+      "description": "Load older messages again after switching profile in a chat",
+      "destination": "inbox"
+    },
+    {
+      "id": "voice-translation-settings-kept",
+      "description": "Keep voice and translation settings after a slow start",
+      "destination": "settings"
+    },
+    {
+      "id": "live-location-start-failure",
+      "description": "Stop live location sharing from crashing when it can't start",
+      "destination": "inbox"
+    },
+    {
+      "id": "read-by-up-to-read-message",
+      "description": "Show who read your message only up to the message they read",
+      "destination": "inbox"
+    },
+    {
+      "id": "tracking-after-interrupted-scan",
+      "description": "Keep tracking new parcels after an interrupted first scan",
+      "destination": "settings"
     }
   ]
 }
