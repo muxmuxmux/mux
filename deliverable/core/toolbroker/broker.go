@@ -51,7 +51,7 @@ type session struct {
 	reads   *bucket
 	props   *bucket
 	running chan struct{}
-	// intent is the host-verified write intent of the current Mux AI turn.
+	// intent is the host-verified write intent of the current mux assistant turn.
 	intent []Scope
 	// policy is the live approval settings; SetPolicy changes it without a new epoch.
 	policy Policy
@@ -227,8 +227,8 @@ func (b *Broker) Close(p Principal) {
 	b.audit(AuditEntry{Event: AuditRevoked, Source: ss.src, SessionID: ss.id, Outcome: "ok"})
 }
 
-// SetIntent records the write intent the host verified for the current Mux AI turn. Approval tools
-// whose scopes are not all in the intent cannot create proposals for Mux AI sources. An empty
+// SetIntent records the write intent the host verified for the current mux assistant turn. Approval tools
+// whose scopes are not all in the intent cannot create proposals for mux assistant sources. An empty
 // intent (a read-only prompt) makes every approval tool unavailable.
 func (b *Broker) SetIntent(p Principal, scopes []Scope) error {
 	b.mu.Lock()

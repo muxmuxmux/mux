@@ -7,7 +7,7 @@ import (
 	"most/core/phonetools"
 )
 
-// PhoneTools returns the device that runs the broker's phone.* tools. The Mux AI engine sets its
+// PhoneTools returns the device that runs the broker's phone.* tools. The mux assistant engine sets its
 // egress and decision callbacks and cancels its sessions there (phone-tools.md).
 func (c *Core) PhoneTools() *phonetools.Device { return c.phone }
 

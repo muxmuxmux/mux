@@ -162,7 +162,7 @@ func (b *Broker) checkIntent(t *Tool, c *Call, ss *session) *Error {
 	defer b.mu.Unlock()
 	for _, sc := range needed {
 		if !isReadScope(sc) && !slices.Contains(ss.intent, sc) {
-			return Errorf(ErrApprovalRequired, "this turn has no user request for that action; ask the user in the Mux AI chat")
+			return Errorf(ErrApprovalRequired, "this turn has no user request for that action; ask the user in the mux chat")
 		}
 	}
 	return nil
@@ -294,7 +294,7 @@ func (b *Broker) Decline(proposalID string) error {
 }
 
 // ExecuteApproved runs an approved proposal on behalf of its session. The MCP host calls it right
-// after Approve when the user taps Send in the client chat; Mux AI instead passes the ref to Invoke
+// after Approve when the user taps Send in the client chat; the mux assistant instead passes the ref to Invoke
 // on its next loop step.
 func (b *Broker) ExecuteApproved(ctx context.Context, ref string) *Result {
 	b.mu.Lock()

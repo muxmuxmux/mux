@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-muxai-network-mark",
+  "buildId": "android-20261202-assistant-named-mux",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1279,7 +1279,12 @@
     },
     {
       "id": "muxai-network-mark",
-      "description": "Mux AI shows the mux mark as its network icon",
+      "description": "mux shows the mux mark as its network icon",
+      "destination": "accounts"
+    },
+    {
+      "id": "assistant-named-mux",
+      "description": "The in-app assistant is now called mux.",
       "destination": "accounts"
     }
   ]

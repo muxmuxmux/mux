@@ -755,7 +755,7 @@ scrolling page.
 
 ### Network branding
 
-Network identity is shown by each network's icon. Mux AI uses the mux mark in both styles,
+Network identity is shown by each network's icon. mux uses the mux mark in both styles,
 with a white mark on mux teal (#17645A) in colour mode.
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.

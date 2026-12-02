@@ -1,4 +1,4 @@
-// Package chatgptauth is Mux AI's "Sign in with ChatGPT" provider account (mux-ai.md, "ChatGPT
+// Package chatgptauth is the mux assistant's "Sign in with ChatGPT" provider account (mux-ai.md, "ChatGPT
 // sign-in"). It implements OpenAI's published flow for open-source and locally hosted apps:
 // dynamic client registration, PKCE S256, a single-use 127.0.0.1 loopback callback, rotating
 // refresh tokens, revocation on sign-out, and a bearer-authorized client for api.openai.com.
@@ -177,7 +177,7 @@ type Model struct {
 	DisplayName string
 }
 
-// Provider is the surface the Mux AI engine uses for a ChatGPT-plan account.
+// Provider is the surface the mux assistant engine uses for a ChatGPT-plan account.
 type Provider interface {
 	// SignIn runs the browser sign-in: it binds the loopback listener, calls open with the
 	// authorize URL and waits for the callback, a cancel (ctx) or the timeout.

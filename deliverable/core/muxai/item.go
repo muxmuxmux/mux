@@ -1,4 +1,4 @@
-// Package muxai runs the Mux AI agent loop inside Core (mux-ai.md).
+// Package muxai runs the mux assistant agent loop inside Core (mux-ai.md).
 //
 // The Store's conversation history is the only state. The loop builds each model request from
 // history items, streams the reply, runs tool calls through private in-process registries, yields
@@ -13,7 +13,7 @@ import "encoding/json"
 type Trust string
 
 const (
-	// TrustUserInstruction marks a composer submit in the Mux AI conversation, recorded by the
+	// TrustUserInstruction marks a composer submit in the mux assistant conversation, recorded by the
 	// host from a verified local user action.
 	TrustUserInstruction Trust = "user_instruction"
 	// TrustQuotedData marks text the user pasted or attached and chose to mark as quoted data.

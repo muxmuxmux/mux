@@ -34,7 +34,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-// Choosing a Mux AI model from the provider's own list (mux-ai.md "Choosing a model"). Typing a model
+// Choosing a mux assistant model from the provider's own list (mux-ai.md "Choosing a model"). Typing a model
 // id is only the "Custom model id…" fallback.
 
 /** How long the add form waits after the base URL or key last changed before it lists models. */

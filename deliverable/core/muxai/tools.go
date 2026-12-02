@@ -34,7 +34,7 @@ type ToolDescriptor struct {
 }
 
 // NeedsApproval: drafts, writes and every device tool (per-use consent, phone-mcp.md) need a
-// single-use approval in the Mux AI chat, and only within the turn's intent scope.
+// single-use approval in the mux assistant chat, and only within the turn's intent scope.
 func (d ToolDescriptor) NeedsApproval() bool { return d.Class != ClassRead || d.Device }
 
 // Principal is issued by Core for one turn. The model cannot set or change it.

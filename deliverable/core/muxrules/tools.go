@@ -9,7 +9,7 @@ import (
 	"most/core/toolbroker"
 )
 
-// ToolProposeRule is the Mux AI tool that turns the user's direct request into a rule proposal.
+// ToolProposeRule is the mux assistant tool that turns the user's direct request into a rule proposal.
 const ToolProposeRule = "mux.propose_rule"
 
 const proposeRuleSchema = `{

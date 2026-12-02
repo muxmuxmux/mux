@@ -391,11 +391,11 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 		"expected_revision": saved.Revision}); x.Error != nil {
 		t.Fatal(x.Error)
 	}
-	// Mux AI draft writes need the user's approval in its chat.
+	// Draft writes by the mux assistant need the user's approval in its chat.
 	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-9", Grant: g})
 	raw, _ = json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "hi"})
 	if x := f.c.broker.Invoke(context.Background(), ai, "mux.save_draft", raw, ""); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
-		t.Fatalf("Mux AI saved without approval: %+v", x)
+		t.Fatalf("mux assistant saved without approval: %+v", x)
 	}
 }
 
@@ -440,11 +440,11 @@ func TestMCPChatActionNeedsItsGrantAndApproval(t *testing.T) {
 	if err != nil || !st.Archived {
 		t.Fatalf("thread state = %+v %v", st, err)
 	}
-	// Mux AI needs the archive action in the turn's intent, even though the tool's base scope is a read.
+	// The mux assistant needs the archive action in the turn's intent, even though the tool's base scope is a read.
 	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-a", Grant: tb.Grant{Profiles: []string{store.GlobalProfile},
 		AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatArchive}}})
 	if x := f.c.broker.Invoke(ctx, ai, "mux.review_chat_action", raw, ""); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
-		t.Fatalf("Mux AI without intent = %+v", x)
+		t.Fatalf("mux assistant without intent = %+v", x)
 	}
 }
 
@@ -536,7 +536,7 @@ func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
 	ctx := context.Background()
 	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "muxai:assistant", Kind: "chat", Network: MuxAINetwork, State: "connected"})
 	conv, _, _ := f.s.EnsureConversation(ctx, "muxai:assistant/chat", "muxai:assistant", "dm")
-	_ = f.s.SetConversationTitle(ctx, conv, "Mux AI")
+	_ = f.s.SetConversationTitle(ctx, conv, "mux")
 	it := &store.Item{AccountID: "muxai:assistant", ConversationID: conv, Kind: "message", NativeID: "$ai1", TS: 4000,
 		Summary: "lunch secret plan", Payload: json.RawMessage(`{"msgtype":"m.text","body":"lunch secret plan"}`)}
 	_, _ = f.s.InsertItem(ctx, it, false)
@@ -553,7 +553,7 @@ func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
 		}{
 			{"mux.list_accounts", map[string]any{"profile_id": gp}},
 			{"mux.search", map[string]any{"profile_id": gp, "query": "lunch"}},
-			{"mux.search_chats", map[string]any{"profile_id": gp, "query": "Mux"}},
+			{"mux.search_chats", map[string]any{"profile_id": gp, "query": "mux"}},
 			{"mux.search_messages", map[string]any{"profile_id": gp, "query": "secret"}},
 			{"mux.get_chat", map[string]any{"profile_id": gp, "chat_id": chat}},
 			{"mux.list_chat_members", map[string]any{"profile_id": gp, "chat_id": chat}},
@@ -568,7 +568,7 @@ func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
 			b, _ := json.Marshal(r)
 			if strings.Contains(string(b), "secret") || strings.Contains(string(b), `"`+MuxAINetwork+`"`) ||
 				strings.Contains(string(b), "muxai:assistant") || r.Proposal != nil {
-				t.Fatalf("%s %s leaked the Mux AI chat: %s", src, c.tool, b)
+				t.Fatalf("%s %s leaked the mux assistant chat: %s", src, c.tool, b)
 			}
 		}
 	}

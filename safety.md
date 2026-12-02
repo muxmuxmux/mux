@@ -8,14 +8,14 @@ those accounts.
 - `mux` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
 - `mux` never automates sends. Every message is sent by a human action, except throttled broadcasts,
-  scheduled sends the user created (see [outbound.md](outbound.md)), and sends by Mux AI or an MCP
+  scheduled sends the user created (see [outbound.md](outbound.md)), and sends by the mux assistant or an MCP
   client in a group the user set to Allow (below). A suggested reply is sent only
   by the user's explicit tap on its chat chip or notification choice; `mux` never sends one by
   itself (see [suggested-replies.md](suggested-replies.md)). A live location's updates are part of
   the share the user started with Share, end at its chosen time or on Stop, and never start by
   themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
-- An MCP client or Mux AI sends or changes something by itself only in an action group the user
-  set to **Allow** in its approval settings (Mux AI's settings, or the client's own settings for
+- An MCP client or the mux assistant sends or changes something by itself only in an action group the user
+  set to **Allow** in its approval settings (the mux assistant's settings, or the client's own settings for
   an MCP client). By default only reading is allowed; every change, and every send, is proposed
   and the user approves the exact action, account, audience and content in Mux, single use (see
   [mcp-server.md](mcp-server.md#reviewed-writes) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
@@ -23,10 +23,10 @@ those accounts.
   and delete, nor a send or delete in an Incognito chat: those always get a card. Allowed actions
   keep their audit entry and provenance. MCP reads send no receipts, typing or
   story views. Device tools are never reachable over the network.
-- Mux AI sends only when the user set **Send messages and replies** to Allow in its approval
+- The mux assistant sends only when the user set **Send messages and replies** to Allow in its approval
   settings. Otherwise a send it proposes, a reply drafted by a rule and a background AI turn's
   draft all wait for the user's normal send tap. Data from mail, chats, calendars, tools and
-  summaries never authorizes a tool, a write or a rule, and only the user's own words in the Mux AI
+  summaries never authorizes a tool, a write or a rule, and only the user's own words in the mux assistant
   chat can create a rule (see [mux-ai.md](mux-ai.md#prompt-injection-safety)).
 - The learned reply bank is on by default. It is built on the device, in the background, from the
   user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
