@@ -64,6 +64,9 @@ type ToolResult struct {
 	Receipt    json.RawMessage `json:"receipt,omitempty"`
 	Restricted bool            `json:"restricted,omitempty"`
 	ErrorClass string          `json:"error_class,omitempty"`
+	// ErrorMessage is the broker's host-written reason for ErrorClass. It is for the host's own
+	// cards and never reaches the model or the history.
+	ErrorMessage string `json:"-"`
 	// Pending is set when an action the user's settings allow still needs their tap (a network
 	// that forbids automation, an Incognito chat): the call did nothing yet, and the loop shows
 	// the card for this proposal (mux-ai.md "Approval settings").

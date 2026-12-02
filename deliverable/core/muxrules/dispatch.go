@@ -168,7 +168,7 @@ func (s *Service) runTurn(ctx context.Context, r Rule, ev Event, t *BackgroundTu
 	defer cancel()
 	res, err := s.o.Runner.Run(tctx, BackgroundRequest{Profile: r.Profile, RuleID: r.ID, Revision: r.Revision,
 		AccountID: t.AccountID, ScopeAccounts: append([]string(nil), r.Spec.Accounts...), Prompt: t.Prompt,
-		MaxCalls: t.MaxCalls, MaxTokens: t.MaxTokens, Event: ev})
+		MaxCalls: t.MaxCalls, MaxTokens: t.MaxTokens, Event: ev, AutoSend: t.Sends(), UserRequest: t.UserRequest})
 	if err == nil && errors.Is(tctx.Err(), context.DeadlineExceeded) {
 		err = context.DeadlineExceeded
 	}

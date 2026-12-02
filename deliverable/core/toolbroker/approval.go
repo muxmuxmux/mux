@@ -132,6 +132,9 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wai
 	if err != nil {
 		return fail(AsError(err))
 	}
+	if !c.Grant.ConversationsAllowed(rv.Conversations) {
+		return fail(errOutsideConversations())
+	}
 	// Only valid proposals count against the rate, so a client's mistakes do not lock it out.
 	if !ss.props.take(now) {
 		return fail(Errorf(ErrRateLimited, "proposal rate limit reached; retry later"))
@@ -478,6 +481,9 @@ func (b *Broker) executeRef(ctx context.Context, t *Tool, c *Call, ref string) (
 	if err != nil {
 		return finish(OpFailed, &Result{Tool: t.Name, Error: AsError(err)})
 	}
+	if !c.Grant.ConversationsAllowed(rv.Conversations) {
+		return finish(OpFailed, &Result{Tool: t.Name, Error: errOutsideConversations()})
+	}
 	if reviewDigest(c.Args, rv) != p.digest {
 		return finish(OpStale, &Result{Tool: t.Name, Error: Errorf(ErrStaleReview, "the action changed since review; propose it again")})
 	}
@@ -578,4 +584,9 @@ func (b *Broker) Sweep(keep time.Duration) []*Proposal {
 			Outcome: "ok", ProfileID: p.Profile, Operation: p.ID})
 	}
 	return changed
+}
+
+// errOutsideConversations refuses a change outside the grant's conversation binding.
+func errOutsideConversations() *Error {
+	return Errorf(ErrDenied, "this run may only reach its own chat; nothing was sent or changed")
 }

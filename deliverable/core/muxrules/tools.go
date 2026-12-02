@@ -68,6 +68,15 @@ func RegisterTools(b *toolbroker.Broker, svc *Service) error {
 		if err := c.Decode(&in); err != nil {
 			return nil, err
 		}
+		// Whether the rule may send comes from the user's own message in this turn, never from
+		// the proposal (mux-ai.md "Sending from background turns").
+		text := ""
+		if svc.o.UserText != nil {
+			if t, ok := svc.o.UserText(c.SessionID); ok {
+				text = t
+			}
+		}
+		in.Spec.BindRequest(text)
 		rv, err := svc.ReviewProposal(ctx, c.Profile, in.RuleProposal, c.AccountAllowed)
 		if err != nil {
 			var ve *ValidationError
@@ -85,7 +94,9 @@ func RegisterTools(b *toolbroker.Broker, svc *Service) error {
 		Group: toolbroker.GroupSettings,
 		Description: "Propose a rule the user asked for in this chat: on new incoming mail or messages in exact " +
 			"accounts, matching exact senders, conversations or active hours, group notifications, leave a " +
-			"draft or run a background summary. The user reviews and approves it. Rules never send.",
+			"draft or run a background turn. The user reviews and approves it. When the user's message asks mux to " +
+			"reply or send, the rule's background turn may reply in the matched chat by itself; mux decides that " +
+			"from the user's words, not from this proposal.",
 		Input:    json.RawMessage(proposeRuleSchema),
 		Scopes:   []toolbroker.Scope{muxai.ScopeRuleCreate},
 		Profile:  toolbroker.ProfileRequired,

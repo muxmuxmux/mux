@@ -66,7 +66,8 @@ type Drafts interface {
 
 // BackgroundRequest is one background AI turn. The runner opens a broker session with
 // SourceMuxAIBackground scoped to ScopeAccounts, gives the model the matched event and its thread
-// as data, and posts a card or a local draft. It never sends, changes a rule or approves anything.
+// as data, and posts a card or a local draft. With AutoSend it may also send, bound to the
+// matched event's conversation; it never changes a rule or approves anything.
 type BackgroundRequest struct {
 	Profile       string
 	RuleID        string
@@ -77,6 +78,10 @@ type BackgroundRequest struct {
 	MaxCalls      int
 	MaxTokens     int
 	Event         Event
+	// AutoSend is the rule's Sends automatically, checked against its stored request.
+	AutoSend bool
+	// UserRequest is the user's own message that asked for the rule.
+	UserRequest string
 }
 
 // BackgroundResult is the attribution and usage of a background turn.
@@ -111,6 +116,10 @@ type Options struct {
 	// AccountDailyTokens is the per-provider-account daily budget; 0 is the default. Values above
 	// the default are clamped to it.
 	AccountDailyTokens int
+	// UserText returns the composer text of the live interactive mux turn with this ID, so a rule
+	// proposal stores the user's own request (BackgroundTurn.UserRequest). nil, or ok false,
+	// stores none, and such a rule never sends.
+	UserText func(turnID string) (text string, ok bool)
 }
 
 // Service is the rules engine: proposals, the Rules list and the event dispatcher.
@@ -254,7 +263,11 @@ func Describe(spec Spec) string {
 		case a.Draft != nil:
 			acts = append(acts, "leave a draft")
 		case a.Turn != nil:
-			acts = append(acts, fmt.Sprintf("run a background AI turn (up to %d calls, %d tokens)", a.Turn.MaxCalls, a.Turn.MaxTokens))
+			act := fmt.Sprintf("run a background AI turn (up to %d calls, %d tokens)", a.Turn.MaxCalls, a.Turn.MaxTokens)
+			if a.Turn.Sends() {
+				act += " that sends replies automatically in the matched chat"
+			}
+			acts = append(acts, act)
 		}
 	}
 	freq := fmt.Sprintf("recurring, up to %d runs a day", spec.Limits.DailyRuns)
@@ -304,6 +317,13 @@ func (s *Service) Edit(ctx context.Context, id string, spec Spec) (Rule, error) 
 	if err != nil {
 		return Rule{}, err
 	}
+	// The user's request and the switch are host-held: an edit keeps them as they are.
+	if t, prev := spec.Turn(), cur.Spec.Turn(); t != nil {
+		t.UserRequest, t.AutoSend = "", false
+		if prev != nil {
+			t.UserRequest, t.AutoSend = prev.UserRequest, prev.AutoSend
+		}
+	}
 	spec.Normalize()
 	if err := spec.Validate(); err != nil {
 		return Rule{}, err
@@ -318,6 +338,37 @@ func (s *Service) Edit(ctx context.Context, id string, spec Spec) (Rule, error) 
 		return Rule{}, err
 	}
 	return next, nil
+}
+
+// SetAutoSend is the user's Sends automatically switch on a rule in the Rules list. It changes
+// only that switch, at once and at the same revision: the tap is the user's own, so a rule whose
+// approval covered its revision stays approved. Turning it on needs a stored request that asks
+// mux to send.
+func (s *Service) SetAutoSend(ctx context.Context, id string, on bool) (Rule, error) {
+	cur, err := s.o.Store.Rule(ctx, id)
+	if err != nil {
+		return Rule{}, err
+	}
+	t := cur.Spec.Turn()
+	if t == nil {
+		return Rule{}, invalid("auto_send: this rule runs no background turn")
+	}
+	if on && !t.MaySend() {
+		return Rule{}, invalid("auto_send: the request that asked for this rule does not ask mux to send")
+	}
+	if t.AutoSend == on {
+		return cur, nil
+	}
+	approved := cur.Approved()
+	t.AutoSend = on
+	if approved {
+		cur.ApprovalHash = cur.Hash()
+	}
+	cur.UpdatedAt = s.o.Now()
+	if err := s.o.Store.SaveRule(ctx, cur, cur.Revision); err != nil {
+		return Rule{}, err
+	}
+	return cur, nil
 }
 
 // Approve is the user's approval of a revision awaiting approval, from its review card. hash
@@ -382,6 +433,10 @@ type RuleView struct {
 	// Hash is the approval hash of the current revision, which Approve takes for a revision
 	// awaiting approval.
 	Hash string
+	// MaySend is whether the user's request for the rule asks mux to send, so the Sends
+	// automatically switch may be on; AutoSend is whether it is.
+	MaySend  bool
+	AutoSend bool
 }
 
 // List returns the Rules list for a profile: state, next eligible match and last outcome.
@@ -394,6 +449,9 @@ func (s *Service) List(ctx context.Context, profile string) ([]RuleView, error) 
 	out := make([]RuleView, 0, len(rules))
 	for _, r := range rules {
 		v := RuleView{Rule: r, Display: string(r.State), Hash: r.Hash()}
+		if t := r.Spec.Turn(); t != nil {
+			v.MaySend, v.AutoSend = t.MaySend(), t.Sends()
+		}
 		switch {
 		case r.Expired(now):
 			v.Display = "expired"

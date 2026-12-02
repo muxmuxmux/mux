@@ -171,7 +171,7 @@ func convertResult(res *toolbroker.Result) ToolResult {
 		return ToolResult{ErrorClass: string(toolbroker.ErrInternal)}
 	}
 	if res.Error != nil {
-		return ToolResult{ErrorClass: string(res.Error.Class)}
+		return ToolResult{ErrorClass: string(res.Error.Class), ErrorMessage: res.Error.Message}
 	}
 	restricted := res.Sensitive
 	b, _ := json.Marshal(struct {

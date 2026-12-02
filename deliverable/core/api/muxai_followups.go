@@ -167,7 +167,7 @@ func (c *Core) fireMuxAIFollowups() {
 // muxAIFollowupInstructions adds what a scheduled run may do to the mux assistant's instructions.
 const muxAIFollowupInstructions = muxAIInstructions + `
 
-This turn is a scheduled follow-up the user set earlier; they are not in the chat right now. The user's message is their own instruction, saved when they asked. Do what it asks with the tools you have and report the result briefly. You cannot ask the user anything in this turn. If the instruction needs an action you have no tool for here, such as sending, drafting or changing something, call mux.needs_tap with the kind of action and say in one sentence what you would do; the user can then ask for it.`
+This turn is a scheduled follow-up the user set earlier; they are not in the chat right now. The user's message is their own instruction, saved when they asked. Do what it asks with the tools you have and report the result briefly. You cannot ask the user anything in this turn. When the instruction asks you to send or reply and you have mux.send_message or mux.send_email, call it directly; do not ask first and do not just write the text here. Report only the outcome the tool returned: never say something was sent unless the result says so, and never send again after a failed or unclear result. If the tool says the send needs the user's tap (a network or an Incognito chat that always needs one), or the instruction needs an action you have no tool for here, such as sending, drafting or changing something, call mux.needs_tap with the kind of action and say in one sentence what you would do; the user can then ask for it.`
 
 // runMuxAIFollowup runs one claimed follow-up as a background turn and posts its cards.
 func (c *Core) runMuxAIFollowup(run muxfollowup.Run) {
@@ -239,6 +239,15 @@ type followupTurn struct {
 func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup, account string, provider muxai.Provider, model string) followupTurn {
 	turnID := "fu_" + newMuxAIRandom()
 	intent := muxai.DeriveIntent(f.Instruction)
+	// mux sends by itself only when the stored words ask it to send or reply, not to remind the
+	// user to (mux-ai.md "Running").
+	if !muxai.AsksToSend(f.Instruction) {
+		intent = intent.WithoutSends()
+	}
+	h, err := c.muxAIHistory()
+	if err != nil {
+		return followupTurn{status: muxai.StatusFailed, err: err}
+	}
 	b := c.muxAIBroker()
 	bp, err := b.Open(toolbroker.Session{Source: toolbroker.SourceMuxAIBackground, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{f.Profile}, AllAccounts: true,
@@ -260,17 +269,26 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 		{ID: "u_" + turnID, Kind: muxai.KindUser, Trust: muxai.TrustUserInstruction, Text: f.Instruction},
 	}
 	tap := &muxfollowup.TapRegistry{}
+	sendLog := &bgSendLog{c: c, h: h, source: "followup", sourceID: f.ID,
+		inner: &muxai.BrokerRegistry{Broker: b, Principal: bp, Intent: intent.BrokerScopes(), Profile: f.Profile}}
 	turn := &muxai.Turn{
 		Principal: muxai.Principal{Profile: f.Profile, Account: account, TurnID: turnID, Epoch: 1, Background: true, Intent: intent},
 		Provider:  provider, Model: model, Instructions: muxAIFollowupInstructions,
-		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: b, Principal: bp, Intent: intent.BrokerScopes(), Profile: f.Profile}, tap},
+		Registries: muxai.Registries{sendLog, tap},
 		Session:    sess, MaxCalls: muxrules.MaxTurnCalls, MaxTokens: muxrules.DefaultTurnTokens,
 	}
 	tctx, cancel := context.WithTimeout(ctx, muxrules.TurnTimeout)
 	defer cancel()
 	res := turn.Run(tctx)
 	out := followupTurn{status: res.Status, err: res.Err, provider: res.Provider, model: res.Model,
-		tokens: res.Usage.InputTokens + res.Usage.OutputTokens, wanted: tap.Wanted()}
+		tokens: res.Usage.InputTokens + res.Usage.OutputTokens}
+	for _, a := range tap.Wanted() {
+		// A send the log already reported needs no second note.
+		if (a == "send_message" || a == "send_email") && sendLog.Logged() > 0 {
+			continue
+		}
+		out.wanted = append(out.wanted, a)
+	}
 	if res.Status == muxai.StatusCancelled && errors.Is(tctx.Err(), context.DeadlineExceeded) {
 		out.status, out.err = muxai.StatusCapped, errors.New("the run reached its 2-minute limit")
 	}
@@ -279,8 +297,8 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 		switch {
 		case it.Kind == muxai.KindAssistant:
 			out.text = it.Text
-		case it.Kind == muxai.KindToolResult && it.IsError && it.Tool != muxfollowup.ToolNeedsTap:
-			// A change the broker refused for want of a card (a network that always needs a tap).
+		case it.Kind == muxai.KindToolResult && it.IsError && it.Tool != muxfollowup.ToolNeedsTap && !bgSendTools[it.Tool]:
+			// A change the broker refused (a send's outcome has its own card from the send log) for want of a card (a network that always needs a tap).
 			var r struct {
 				Status string `json:"status"`
 			}

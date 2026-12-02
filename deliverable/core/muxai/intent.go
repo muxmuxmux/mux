@@ -13,6 +13,8 @@ import (
 // write tool is offered, and none is invoked if the model asks for one anyway.
 type IntentScope struct {
 	Actions map[string]bool
+	// Denied are exact actions taken out of a family the words allow (WithoutSends).
+	Denied map[string]bool
 }
 
 // Action families. A tool's Action ("chat.send") matches its family prefix ("chat") or the exact
@@ -83,7 +85,7 @@ func DeriveIntent(instruction string) IntentScope {
 
 // Allows reports whether an action ("chat.send", "drafts.write", "rule.create") is in scope.
 func (s IntentScope) Allows(action string) bool {
-	if action == "" || s.Actions == nil {
+	if action == "" || s.Actions == nil || s.Denied[action] {
 		return false
 	}
 	family, rest, _ := strings.Cut(action, ".")
@@ -134,3 +136,32 @@ func (s IntentScope) BrokerScopes() []toolbroker.Scope {
 
 // ScopeRuleCreate is the action scope of rule proposals (mux-ai.md "Rules").
 const ScopeRuleCreate toolbroker.Scope = "rule.create"
+
+// sendWords are the words that ask mux to send something itself. A request to be reminded to send
+// ("remind me to send Bob the report") asks the user to send, so it is taken out first.
+var (
+	sendWords    = regexp.MustCompile(`\b(send|reply|respond|forward)\b`)
+	remindToSend = regexp.MustCompile(`\bremind me (to |that i should |that i need to )?(send|reply|respond|forward)\b`)
+)
+
+// AsksToSend reports whether a trusted user text (a follow-up's stored instruction, or the user's
+// message that asked for a rule) asks mux itself to send or reply. Background turns may send
+// without a tap only when it does (mux-ai.md "Sending from background turns").
+func AsksToSend(text string) bool {
+	t := remindToSend.ReplaceAllString(strings.ToLower(text), "")
+	return sendWords.MatchString(t)
+}
+
+// WithoutSends is the intent with sending taken out; drafts and the other families stay.
+func (s IntentScope) WithoutSends() IntentScope {
+	out := IntentScope{Actions: map[string]bool{}, Denied: map[string]bool{}}
+	for k, v := range s.Actions {
+		out.Actions[k] = v
+	}
+	for k, v := range s.Denied {
+		out.Denied[k] = v
+	}
+	out.Denied[string(toolbroker.ScopeChatSend)] = true
+	out.Denied[string(toolbroker.ScopeEmailSend)] = true
+	return out
+}

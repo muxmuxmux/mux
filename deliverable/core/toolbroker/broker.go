@@ -502,6 +502,9 @@ func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session,
 	if err != nil {
 		return fail(AsError(err))
 	}
+	if !c.Grant.ConversationsAllowed(rv.Conversations) {
+		return fail(errOutsideConversations())
+	}
 	if b.opts.AutoBlock != nil {
 		if why := b.opts.AutoBlock(ss.src, group, rv); why != "" {
 			if ss.src == SourceMuxAIBackground {

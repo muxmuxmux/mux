@@ -1,8 +1,9 @@
 // Package muxrules is the mux assistant rules engine (mux-ai.md "Rules"). A rule is a typed, approved
 // revision of conditions over a fixed allowlist of event fields and a short list of local actions:
-// group notifications, a draft on match, or a background AI turn that posts a card or a draft.
-// Nothing in this package sends a message, and nothing in it runs a script, a regular expression
-// over message text or a model-based match.
+// group notifications, a draft on match, or a background AI turn that posts a card or a draft, or
+// replies in the matched chat when the rule's Sends automatically is on (mux-ai.md "Sending from
+// background turns"). Nothing in this package sends a message itself, and nothing in it runs a
+// script, a regular expression over message text or a model-based match.
 package muxrules
 
 import (
@@ -14,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"most/core/muxai"
 )
 
 // PolicyVersion is the version of the rule policy an approval was given under. A rule approved
@@ -41,6 +44,7 @@ const (
 	maxValueLen       = 320
 	maxDraftBody      = 4000
 	maxPrompt         = 2000
+	maxUserRequest    = 4000
 	minGroupWindow    = time.Minute
 	maxGroupWindow    = 24 * time.Hour
 	maxCooldown       = 30 * 24 * time.Hour
@@ -126,13 +130,51 @@ type DraftOnMatch struct {
 	Body string `json:"body"`
 }
 
-// BackgroundTurn runs a read-only mux assistant turn on the named provider account that posts a summary
-// card or a local draft.
+// BackgroundTurn runs a mux assistant turn on the named provider account that posts a summary card
+// or a local draft, and with AutoSend replies in the matched chat.
 type BackgroundTurn struct {
 	AccountID string `json:"account_id"`
 	Prompt    string `json:"prompt"`
 	MaxCalls  int    `json:"max_calls,omitempty"`
 	MaxTokens int    `json:"max_tokens,omitempty"`
+	// UserRequest is the user's own composer message that asked for the rule, stored by the host
+	// when the rule is proposed; the model never writes it. It alone decides whether the rule may
+	// send (muxai.AsksToSend), as a follow-up's stored instruction does.
+	UserRequest string `json:"user_request,omitempty"`
+	// AutoSend is the rule's Sends automatically switch. It is on by default when UserRequest asks
+	// to reply or send, and can be on only then.
+	AutoSend bool `json:"auto_send,omitempty"`
+}
+
+// MaySend reports whether the turn's stored request lets it send at all.
+func (t BackgroundTurn) MaySend() bool { return muxai.AsksToSend(t.UserRequest) }
+
+// Sends reports whether the turn's runs send without a tap now.
+func (t BackgroundTurn) Sends() bool { return t.AutoSend && t.MaySend() }
+
+// Turn returns the spec's background turn, or nil.
+func (s Spec) Turn() *BackgroundTurn {
+	for _, a := range s.Actions {
+		if a.Turn != nil {
+			return a.Turn
+		}
+	}
+	return nil
+}
+
+// BindRequest sets the host-held fields of the spec's background turn: the user's own request and
+// Sends automatically on when that request asks to send. Whatever a proposal carried there is
+// replaced.
+func (s *Spec) BindRequest(userText string) {
+	for _, a := range s.Actions {
+		if a.Turn != nil {
+			a.Turn.UserRequest = strings.TrimSpace(userText)
+			if len(a.Turn.UserRequest) > maxUserRequest {
+				a.Turn.UserRequest = ""
+			}
+			a.Turn.AutoSend = a.Turn.MaySend()
+		}
+	}
 }
 
 // Action is exactly one of its fields.
@@ -385,6 +427,12 @@ func (a Action) validate() error {
 		}
 		if a.Turn.MaxTokens < 1 || a.Turn.MaxTokens > MaxTurnTokens {
 			return invalid("background_turn.max_tokens: must be 1 to %d", MaxTurnTokens)
+		}
+		if len(a.Turn.UserRequest) > maxUserRequest {
+			return invalid("background_turn.user_request: at most %d bytes", maxUserRequest)
+		}
+		if a.Turn.AutoSend && !a.Turn.MaySend() {
+			return invalid("background_turn.auto_send: the request that asked for this rule does not ask mux to send")
 		}
 	}
 	return nil

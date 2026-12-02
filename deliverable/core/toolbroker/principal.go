@@ -99,7 +99,12 @@ type Grant struct {
 	Networks    []string `json:"networks,omitempty"`
 	Accounts    []string `json:"accounts,omitempty"`
 	AllAccounts bool     `json:"all_accounts,omitempty"`
-	Scopes      []Scope  `json:"scopes"`
+	// Conversations, when set, binds every change to these exact conversations: a change whose
+	// review names any other conversation, or none, is refused before it runs or is proposed. A
+	// reply rule's run is bound to the chat of the item that started it (mux-ai.md "Sending from
+	// background turns").
+	Conversations []string `json:"conversations,omitempty"`
+	Scopes        []Scope  `json:"scopes"`
 	// Tools optionally narrows the catalog further to these exact tool names.
 	Tools []string `json:"tools,omitempty"`
 	// Expires is when the grant stops working; zero means no expiry.
@@ -112,6 +117,23 @@ type Grant struct {
 // HasScope reports whether s is granted. Discovery is implicit for every live principal.
 func (g *Grant) HasScope(s Scope) bool {
 	return s == ScopeDiscovery || slices.Contains(g.Scopes, s)
+}
+
+// ConversationsAllowed reports whether a change reaching convs stays inside the grant's
+// conversation binding. Without a binding every conversation the other grants allow is in.
+func (g *Grant) ConversationsAllowed(convs []string) bool {
+	if len(g.Conversations) == 0 {
+		return true
+	}
+	if len(convs) == 0 {
+		return false
+	}
+	for _, c := range convs {
+		if !slices.Contains(g.Conversations, c) {
+			return false
+		}
+	}
+	return true
 }
 
 // HasProfile reports whether profile is granted.
@@ -131,6 +153,7 @@ func (g Grant) clone() Grant {
 	g.Profiles = slices.Clone(g.Profiles)
 	g.Networks = slices.Clone(g.Networks)
 	g.Accounts = slices.Clone(g.Accounts)
+	g.Conversations = slices.Clone(g.Conversations)
 	g.Scopes = slices.Clone(g.Scopes)
 	g.Tools = slices.Clone(g.Tools)
 	g.Policy = g.Policy.Clone()
