@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-mux-ai-chatgpt-email-search-profile-nav",
+  "buildId": "android-20261202-email-participants-bughunt",
   "items": [
     {
       "id": "email-thread-participant-changes",
