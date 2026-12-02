@@ -254,7 +254,8 @@ OpenAI API key or another OpenAI-compatible endpoint.
 The mux assistant conversation is ordinary: it appears in the hub, the Chats rail and search inside mux,
 with read state, mute, archive and notifications. It holds:
 
-- the user's messages, typed in its composer;
+- the user's messages, typed in its composer or sent by tapping a
+  [suggested reply](suggested-replies.md#where-learned-suggestions-appear);
 - assistant replies, streamed as they arrive; each records its account, model and usage, shown in
   the reply's long-press **Info**;
 - the files, photos and locations the user attaches (see [Attachments](#attachments));
@@ -439,7 +440,8 @@ receipt, so it never reaches a later turn or a summary.
 
 ## Prompt-injection safety
 
-Only a composer submit in the mux assistant conversation is an instruction. Everything else is data:
+Only a composer submit in the mux assistant conversation is an instruction. A tapped suggested reply
+is a composer submit: the user chose its exact text, and it goes through the same send. Everything else is data:
 mail, messages from any network (the user's own messages elsewhere included), calendar text,
 stories, device input, tool output, compaction entries, host cards, and the files, photos and
 locations the user attaches.

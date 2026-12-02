@@ -1713,8 +1713,14 @@ The same composer serves the channel view, the person view and the merged group 
   Revalidate the active profile, route and incoming turn at activation; never choose a fallback
   route or transmit stale reply/edit/attachment context. Keep unsent custom drafts and show send
   failures. Disable repeated activation while in flight and suppress the accepted chip for that
-  turn. The row hides while the field has text, while replying to or editing a message, for a new
-  chat or an email address, and in email and GitHub threads. Incognito successful-post receipt
+  turn. A tap sends exactly what typing the text and pressing Send would send in that chat, in
+  every chat type the composer sends in: 1:1 chats and groups on every network, SMS and RCS
+  through Google Messages, LocalSend, KDE Connect, Bitchat and the mux assistant, where it is the
+  user's next message. The row shows only while the core reports that the chat's Send works now
+  (`send` in `channel.features`); otherwise it hides, and a tap that finds Send no longer working
+  says why in the core's words, such as "This chat is read-only on LinkedIn." or "Not connected to
+  WhatsApp.", never a generic failure. The row hides while the field has text, while replying to
+  or editing a message, for a new chat or an email address, and in email and GitHub threads. Incognito successful-post receipt
   behavior is identical to the normal Send action.
 - The composer sits on the screen's background, with no tinted or raised surface and no line; the
   field and the Send pill carry the only fills.

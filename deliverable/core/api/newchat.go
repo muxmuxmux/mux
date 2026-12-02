@@ -74,6 +74,10 @@ func networkDisplayName(network string) string {
 		return "Phone"
 	case "androidsms":
 		return "Phone SMS"
+	case "matrix":
+		return "Matrix"
+	case "imessage":
+		return "iMessage"
 	}
 	return network
 }
