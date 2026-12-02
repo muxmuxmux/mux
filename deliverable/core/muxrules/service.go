@@ -422,3 +422,15 @@ func (s *Service) ClearLog(ctx context.Context, profile string) error {
 func (s *Service) Prune(ctx context.Context) error {
 	return s.o.Store.Prune(ctx, s.o.Now(), LogMaxEntries)
 }
+
+// Preview tests a rule against a synthetic event from the Rules list, without claiming,
+// reserving or acting. Live is forced on, so only the conditions decide.
+func (s *Service) Preview(ctx context.Context, id string, ev Event) (bool, error) {
+	r, err := s.o.Store.Rule(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	ev.Live = true
+	ev.Profile = r.Profile
+	return r.Spec.Matches(ev), nil
+}

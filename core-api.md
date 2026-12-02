@@ -188,6 +188,11 @@ Every rules method takes an optional `profile_id`; the default is Everything.
 - `muxai.rules.pause`, `muxai.rules.resume` and `muxai.rules.delete` take `id`.
 - `muxai.rules.pause_all` takes `paused`. `muxai.rules.paused` returns `paused`.
 - `muxai.rules.approve` takes `id`, `revision` and `approval_hash`, and enables that revision.
+- `muxai.rules.edit` takes `id` and `spec` (the same fields as a proposal). It returns `rule`, a new
+  revision awaiting approval that does not run until approved, and `review`, its approval card.
+- `muxai.rules.preview` takes `id` and a synthetic `event` (`type`, `account_id`,
+  `conversation_id`, `network`, `sender_address`, `sender_provider_id`, `time_ms`) and returns
+  `matches`. It claims nothing, reserves no budget and runs no action.
 - `muxai.rules.log` takes `limit` and returns the newest run log entries: `ID`, `Time`, `RuleID`,
   `Revision`, `EventRef`, `Action`, `Decision`, `Status`, `Reason`, `Provider`, `Model` and
   `Tokens`. `muxai.rules.clear_log` clears it.

@@ -265,12 +265,22 @@ func (c *Core) muxAIEvaluate(it *store.Item, conv *store.Conversation, notify bo
 // handleMuxAIRules answers the muxai.rules.* methods (mux-ai.md "Rules list and run log").
 func (c *Core) handleMuxAIRules(method string, raw json.RawMessage) (any, error) {
 	p, err := parse[struct {
-		ID        string `json:"id"`
-		ProfileID string `json:"profile_id"`
-		Paused    bool   `json:"paused"`
-		Revision  int    `json:"revision"`
-		Hash      string `json:"approval_hash"`
-		Limit     int    `json:"limit"`
+		ID        string          `json:"id"`
+		ProfileID string          `json:"profile_id"`
+		Paused    bool            `json:"paused"`
+		Revision  int             `json:"revision"`
+		Hash      string          `json:"approval_hash"`
+		Limit     int             `json:"limit"`
+		Spec      json.RawMessage `json:"spec"`
+		Event     struct {
+			Type             string `json:"type"`
+			AccountID        string `json:"account_id"`
+			ConversationID   string `json:"conversation_id"`
+			Network          string `json:"network"`
+			SenderAddress    string `json:"sender_address"`
+			SenderProviderID string `json:"sender_provider_id"`
+			TimeMs           int64  `json:"time_ms"`
+		} `json:"event"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -296,6 +306,27 @@ func (c *Core) handleMuxAIRules(method string, raw json.RawMessage) (any, error)
 	case "muxai.rules.paused":
 		paused, err := svc.AllPaused(c.ctx, p.ProfileID)
 		return map[string]bool{"paused": paused}, err
+	case "muxai.rules.edit":
+		// The user's edit from the Rules list: a new revision that does not run until approved.
+		spec, err := muxrules.DecodeSpec(p.Spec)
+		if err != nil {
+			return nil, err
+		}
+		r, err := svc.Edit(c.ctx, p.ID, spec)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"rule": r, "review": svc.ReviewRule(r)}, nil
+	case "muxai.rules.preview":
+		e := p.Event
+		ts := time.Now()
+		if e.TimeMs > 0 {
+			ts = time.UnixMilli(e.TimeMs)
+		}
+		ok, err := svc.Preview(c.ctx, p.ID, muxrules.Event{Type: muxrules.EventType(e.Type), ItemID: "preview",
+			AccountID: e.AccountID, ConversationID: e.ConversationID, Network: e.Network,
+			SenderAddress: strings.ToLower(e.SenderAddress), SenderProviderID: e.SenderProviderID, Time: ts})
+		return map[string]bool{"matches": ok}, err
 	case "muxai.rules.approve":
 		return svc.Approve(c.ctx, p.ID, p.Revision, p.Hash)
 	case "muxai.rules.log":

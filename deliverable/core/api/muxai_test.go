@@ -245,6 +245,24 @@ func TestMuxAIRuleFromChatDraftsOnMatch(t *testing.T) {
 		d, err := c.Store.ComposerDraft(ctx, key)
 		return err == nil && strings.Contains(d.Text, "get back to you")
 	})
+	// The Rules list can test the rule against synthetic events without acting.
+	ruleID, _ := rules[0]["ID"].(string)
+	if ruleID == "" {
+		ruleID, _ = rules[0]["id"].(string)
+	}
+	var pv struct {
+		Matches bool `json:"matches"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.rules.preview", map[string]any{"id": ruleID, "event": map[string]any{
+		"type": "incoming_mail", "account_id": "gmail:test", "network": "gmail", "sender_address": "Alice@Example.com"}}), &pv)
+	if !pv.Matches {
+		t.Fatal("preview did not match Alice")
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.rules.preview", map[string]any{"id": ruleID, "event": map[string]any{
+		"type": "incoming_mail", "account_id": "gmail:test", "network": "gmail", "sender_address": "bob@example.com"}}), &pv)
+	if pv.Matches {
+		t.Fatal("preview matched Bob")
+	}
 	var dump string
 	_ = c.Store.DB.QueryRow(`SELECT COALESCE(group_concat(decision || action_status || event_ref), '') FROM most_muxai_run_log`).Scan(&dump)
 	if dump == "" || strings.Contains(dump, "SYNTHETIC-BODY-91") {
