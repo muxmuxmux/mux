@@ -141,3 +141,18 @@ func TestNilRecorderRecordsNothing(t *testing.T) {
 	}
 	_ = r.Summary()
 }
+
+func TestClosedRecorderWritesNoFile(t *testing.T) {
+	dir := t.TempDir()
+	r := New(dir, nil)
+	r.Close()
+	if err := r.Record(Issue{Kind: KindCrash}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, fileName)); !os.IsNotExist(err) {
+		t.Fatalf("file after Close: %v", err)
+	}
+	if len(r.Issues(0)) != 1 {
+		t.Fatal("the issue is not kept in memory")
+	}
+}
