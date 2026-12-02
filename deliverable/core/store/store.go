@@ -1572,6 +1572,30 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]*SearchH
 	return out, rows.Err()
 }
 
+// SearchAnyWord is Search with any of the words matching instead of all of them, for tools that
+// broaden a search that found nothing.
+func (s *Store) SearchAnyWord(ctx context.Context, words []string, limit int) ([]*SearchHit, error) {
+	if len(words) == 0 {
+		return []*SearchHit{}, nil
+	}
+	var hits []*SearchHit
+	seen := map[string]bool{}
+	for _, w := range words {
+		hs, err := s.Search(ctx, w, limit)
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range hs {
+			k := h.Kind + ":" + fmt.Sprint(h.Ref)
+			if !seen[k] && len(hits) < limit {
+				seen[k] = true
+				hits = append(hits, h)
+			}
+		}
+	}
+	return hits, nil
+}
+
 // GetItem returns one item by its row ID.
 func (s *Store) GetItem(ctx context.Context, id int64) (*Item, error) {
 	it, err := scanItem(s.DB.QueryRowContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE it.id = ?`, id))
