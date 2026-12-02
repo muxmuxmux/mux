@@ -52,8 +52,54 @@ func (g *Graph) ShowPerson(ctx context.Context, identities []string) error {
 	return g.appendOp(ctx, OpShowPerson, personOpArgs{Identities: identities})
 }
 
-// hiddenAnchors replays the log: the identities currently hidden from Graph.
+// hiddenAnchors is every identity Graph leaves out: those hidden from Graph, and every identity of
+// a person hidden or blocked in mux (graph.md "The user's word", people.md "Hide").
 func (g *Graph) hiddenAnchors(ctx context.Context) (map[string]bool, error) {
+	out, err := g.graphHiddenAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	marked, err := g.markedAnchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for a := range marked {
+		out[a] = true
+	}
+	return out, nil
+}
+
+// markedAnchors lists every identity of a person the user hid or blocked in mux, from the main
+// store's person marks. A store without the table (an older schema) marks nobody.
+func (g *Graph) markedAnchors(ctx context.Context) (map[string]bool, error) {
+	out := map[string]bool{}
+	if g.main == nil {
+		return out, nil
+	}
+	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT i2.network, i2.native_id FROM most_person_mark m
+		JOIN most_identity i ON i.network = m.network AND i.native_id = m.native_id
+		JOIN most_person_identity pi ON pi.identity_id = i.id
+		JOIN most_person_identity pi2 ON pi2.person_id = pi.person_id
+		JOIN most_identity i2 ON i2.id = pi2.identity_id`)
+	if err != nil {
+		if strings.Contains(err.Error(), "no such table") {
+			return out, nil
+		}
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var network, native string
+		if err = rows.Scan(&network, &native); err != nil {
+			return nil, err
+		}
+		out[network+"/"+native] = true
+	}
+	return out, rows.Err()
+}
+
+// graphHiddenAnchors replays the log: the identities currently hidden from Graph.
+func (g *Graph) graphHiddenAnchors(ctx context.Context) (map[string]bool, error) {
 	db, err := g.conn(false)
 	if err != nil {
 		return map[string]bool{}, nil
@@ -92,7 +138,7 @@ type HiddenPerson struct {
 
 // HiddenPeople lists the people hidden from Graph, grouped by their current person.
 func (g *Graph) HiddenPeople(ctx context.Context) ([]HiddenPerson, error) {
-	hidden, err := g.hiddenAnchors(ctx)
+	hidden, err := g.graphHiddenAnchors(ctx)
 	if err != nil || len(hidden) == 0 {
 		return []HiddenPerson{}, err
 	}
@@ -240,5 +286,40 @@ func (g *Graph) Seen(ctx context.Context, keys []string) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// ForgetIdentities deletes what Graph learned about the given identities ("network/native_id"):
+// every claim about them or naming them, and their entities (people.md "Forget").
+func (g *Graph) ForgetIdentities(ctx context.Context, identities []string) error {
+	if len(identities) == 0 {
+		return nil
+	}
+	db, err := g.conn(false)
+	if err != nil {
+		// Graph is off or deleted: there is nothing to forget.
+		return nil
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, a := range identities {
+		var id int64
+		if err = tx.QueryRowContext(ctx, `SELECT id FROM g_entity WHERE type = ? AND key = ?`, EntityIdentity, a).Scan(&id); err != nil {
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM g_claim WHERE subject = ? OR object = ?`, id, id); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM g_entity WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	g.dropMoments()
 	return nil
 }

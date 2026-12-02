@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 55
+const schemaVersion = 56
 
 const providerFactRevisionVersion = 47
 
@@ -1117,7 +1117,40 @@ CREATE INDEX IF NOT EXISTS most_conversation_account_idx ON most_conversation(ac
 CREATE INDEX IF NOT EXISTS most_conversation_unread_idx ON most_conversation(unread_count) WHERE unread_count > 0;
 CREATE INDEX IF NOT EXISTS most_item_ts_idx ON most_item(ts, id) WHERE relation_type = '';
 `,
+	// v56: Hide, Block in mux and Forget (people.md "Hiding, blocking and forgetting").
+	personMarksSchema,
 }
+
+// personMarksSchema is the user-curated person marks, forgotten identities and the person action
+// history (data-model.md "Person marks"). Marks name identities by (network, native_id) so they
+// follow merges and splits.
+const personMarksSchema = `
+CREATE TABLE IF NOT EXISTS most_person_mark (
+	network   TEXT NOT NULL,
+	native_id TEXT NOT NULL,
+	mark      TEXT NOT NULL,
+	ts        INTEGER NOT NULL,
+	PRIMARY KEY (network, native_id, mark)
+);
+
+CREATE TABLE IF NOT EXISTS most_forgotten_identity (
+	network   TEXT NOT NULL,
+	native_id TEXT NOT NULL,
+	ts        INTEGER NOT NULL,
+	PRIMARY KEY (network, native_id)
+);
+
+CREATE TABLE IF NOT EXISTS most_person_action (
+	id         INTEGER PRIMARY KEY,
+	ts         INTEGER NOT NULL,
+	kind       TEXT NOT NULL,
+	network    TEXT NOT NULL DEFAULT '',
+	account_id TEXT NOT NULL DEFAULT '',
+	identities TEXT NOT NULL DEFAULT '[]',
+	detail     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS most_person_action_ts_idx ON most_person_action(ts);
+`
 
 // MuxAIRulesSchema is the Mux AI rules tables. muxrules.Schema must stay identical
 // (TestStoreMigrationMatchesSchema). They are device-local: excluded from sync, the portable

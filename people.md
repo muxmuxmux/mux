@@ -630,10 +630,10 @@ network's **Block…** (see [chat-networks.md](chat-networks.md#block-and-report
 - Messages from a blocked person, in their 1:1 conversations, are stored but never notify and do not
   count as unread. The person's threads are archived when blocked and stay archived: a new
   message does not unarchive them. Their calls neither notify nor ring.
-- In groups, a blocked person's messages are stored and shown, but never notify, never count as a
-  mention and never raise the group's unread count.
-- mux sends nothing automatic to a blocked person: no read receipts and no typing. Opening their chat
-  sends the read receipts it sends for any chat only after the user unblocks, or when the user sends.
+- In groups, a blocked person's messages are stored and shown, but never notify, even when they
+  mention the user.
+- Block in mux changes nothing on the network. Opening a blocked person's chat behaves like opening
+  any chat, including its usual read receipts.
 - A blocked person is left out of everything a hidden person is left out of.
 - **Unblock** removes the mark. The messages that arrived while blocked stay, read and archived.
 
@@ -658,9 +658,10 @@ never deleted silently.
   [directory.md](directory.md#provenance)). Whatever Forget cannot remove stays and is hidden, so
   the confirmation's "Kept" list is what still appears under Hidden people.
 - Each forgotten identity is remembered in `forgotten_identity(network, native_id, ts)`. A later
-  live search or passive lookup still shows the stranger as a search result, but stores nothing about
-  them: no `search` row, no cached profile, no picture. Tapping the result, starting a chat with it
-  or a new message from them stores them again, and clears the remembered entry.
+  live search leaves the forgotten identity out of its results and stores nothing about it, so
+  searching the same name again finds only the others. An explicit lookup (a typed phone number or
+  username), a chat the network delivers or a new message from them stores them again and clears
+  the remembered entry.
 - The merge-op log is append-only and keeps ops that name forgotten identities, so an identity that
   comes back rejoins its manual grouping.
 - Forget can't be undone. The confirmation says so and shows exactly what is removed and kept.

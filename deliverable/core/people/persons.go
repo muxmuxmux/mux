@@ -254,7 +254,19 @@ func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, fo
 	}
 	q := fold(query)
 	qDigits := digitsOf(query)
+	// Hidden and blocked people never appear in a search (people.md "Hide").
+	concealed, err := e.s.ConcealedPersonIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if q == "" && include != nil {
+		inner := include
+		include = func(p *PersonSummary) (bool, error) {
+			if concealed[p.ID] {
+				return false, nil
+			}
+			return inner(p)
+		}
 		return e.browseFiltered(ctx, limit, forMerge, include)
 	}
 	nameQuery := newFoldedNameQuery(q)
@@ -274,7 +286,7 @@ func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, fo
 			if err != nil {
 				return nil, err
 			}
-			if p == nil {
+			if p == nil || concealed[p.ID] {
 				continue
 			}
 			rank := matchPersonSearch(p, nameQuery, qDigits)
