@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-what-s-new-on-android-3y3a
+statement: A What's new manifest entry's destination is one of `inbox`, `map`, `calendar`, `graph`, `accounts`, `settings`, `new-conversation` or `qa`.
+entities:
+- ent:what-s-new
+sources:
+- doc: apps.md
+  section: /apps/android-app/what-s-new-on-android
+  quote: |-
+    Use
+    `inbox`, `map`, `calendar`, `graph`, `accounts`, `settings`, `new-conversation` or `qa` for the
+    destination.

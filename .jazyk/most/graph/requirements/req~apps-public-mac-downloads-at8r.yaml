@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-public-mac-downloads-at8r
+statement: The release packaging script `deliverable/scripts/package-macos-release.sh` copies the finished app to a staging directory.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/public-mac-downloads
+  quote: |-
+    The [release packaging script](deliverable/scripts/package-macos-release.sh) copies the
+    finished app to a staging directory.

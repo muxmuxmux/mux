@@ -283,6 +283,9 @@ private final class Host {
         timer.resume()
         heartbeat = timer
         guard listen(listener, 16) == 0 else { throw HostError.system("listen", errno) }
+        // A host started by the desktop app that never sees it subscribe (the app died while the host
+        // was starting) stops on its own too, unless it is the login item (apps.md "macOS app").
+        if !synthetic { events.async { self.stopWithoutApp(after: 60) } }
         DispatchQueue.global(qos: .userInitiated).async { self.acceptClients() }
     }
 
@@ -527,16 +530,16 @@ private final class Host {
     /// The host runs without the desktop app only when the user turned on Launch at Login. If the app
     /// disappears without quitting (a crash or force quit), the host stops after a short grace period,
     /// unless a window reconnects first (apps.md "macOS app"). Called on the event queue.
-    private func stopWithoutApp() {
+    private func stopWithoutApp(after seconds: Int = 15) {
         let status = SMAppService.agent(plistName: launchAgent).status
-        lifecycleLog.notice("no desktop app; login item status \(status.rawValue, privacy: .public)")
+        lifecycleLog.notice("no desktop app; login item status \(status.rawValue, privacy: .public); checking in \(seconds, privacy: .public) s")
         guard status != .enabled else { return }
-        events.asyncAfter(deadline: .now() + 15) { [weak self] in
+        events.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak self] in
             guard let self else { return }
             let later = SMAppService.agent(plistName: launchAgent).status
             lifecycleLog.notice("self-stop check: subscribers \(self.subscribers.count, privacy: .public), login item status \(later.rawValue, privacy: .public)")
             guard self.subscribers.isEmpty, later != .enabled else { return }
-            lifecycleLog.notice("stopping: no desktop app for 15 s")
+            lifecycleLog.notice("stopping: no desktop app for \(seconds, privacy: .public) s")
             kill(getpid(), SIGTERM)
             // If the main queue does not run the SIGTERM handler, stop from here so the host is
             // never left running alone (apps.md "macOS app").

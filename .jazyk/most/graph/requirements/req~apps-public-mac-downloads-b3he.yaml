@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-public-mac-downloads-b3he
+statement: The release runner imports the certificate and creates a notary profile in a temporary Keychain.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/public-mac-downloads
+  quote: |-
+    The runner imports the certificate and creates a notary profile in a
+    temporary Keychain.

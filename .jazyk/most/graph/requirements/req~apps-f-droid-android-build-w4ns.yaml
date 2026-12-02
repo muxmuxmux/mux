@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-f-droid-android-build-w4ns
+statement: The F-Droid edition omits the LINE connector.
+entities:
+- ent:f-droid-edition
+sources:
+- doc: apps.md
+  section: /apps/android-app/f-droid-android-build
+  quote: The LINE connector is omitted.

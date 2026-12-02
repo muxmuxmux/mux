@@ -54,6 +54,12 @@ type Settings struct {
 	// ContactPresence passes contact presence the already connected account received
 	// (chat-networks.md "Contact presence"). It never sends or requests presence.
 	ContactPresence func(ContactPresenceEvent) `json:"-"`
+	// ChatCustomization passes the chat customizations (theme, quick reaction, nicknames) an already
+	// connected account received (chat-networks.md "Chat customizations"). It never sends or
+	// requests anything.
+	ChatCustomization func(ChatCustomizationEvent) `json:"-"`
+	// ChatThemes passes the theme catalogue rows a network sent, for the chats that name them.
+	ChatThemes func(ChatThemesEvent) `json:"-"`
 	// MayBroadcast answers a connector that announces something by itself: session availability,
 	// or an automatic delivery receipt in chat (empty when it belongs to no chat). It applies
 	// presence.MayBroadcast to the current Incognito state (safety.md "Incognito and presence").
@@ -218,6 +224,10 @@ type Network struct {
 	// profile lacks, for the user's Connect codes (views.md "Connect"): LinkedIn's public profile
 	// slug, Signal's username link.
 	OwnHandle func(ctx context.Context, login *bridgev2.UserLogin) (OwnHandle, error)
+	// PublicHandle, when set, reads another member's public handle that search results lack, in one
+	// request: LinkedIn's public profile slug (data-exports.md "File imports"). Core calls it only
+	// for a result the user explicitly opened, under the lookup budget.
+	PublicHandle func(ctx context.Context, login *bridgev2.UserLogin, userID string) (string, error)
 	// LAN, when set, marks a network that runs on the local network's multicast, such as Bonjour
 	// chat (xmpp.md "Bonjour chat"): the app holds Android's multicast lock and hands it the Wi-Fi
 	// link only while it wants one.

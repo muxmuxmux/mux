@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-public-mac-downloads-cdf2
+statement: The public macOS download is a ZIP from which the user moves **mux** to Applications.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/public-mac-downloads
+  quote: |-
+    Open the ZIP and move **mux** to
+    Applications.

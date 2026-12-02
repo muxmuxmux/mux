@@ -1,6 +1,13 @@
 package io.most.app
 
 import java.net.URI
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** Diagnostic classification only. It never grants navigation or returns any URL component. */
 internal enum class ProviderDestinationDiagnostic {
@@ -70,3 +77,40 @@ internal fun providerRejectedFileDestinationDiagnostic(destination: ProviderDest
     "file destination rejected class=${destination.classification.name}" + destination.originField()
 
 private fun ProviderDestinationLabel.originField(): String = originFamily?.let { " origin=${it.name}" }.orEmpty()
+
+private val exportDiagnosticEvents = listOf(
+    "browser destination rejected", "file destination rejected", "archive destination", "transfer response",
+    "transfer body", "transfer result", "file selection", "ready import stopped",
+)
+
+/** Splits a fixed-format export diagnostic into its event and key=value fields; a bare word is the result. */
+internal fun exportDiagnosticEvent(message: String): Pair<String, Map<String, String>>? {
+    val prefix = exportDiagnosticEvents.firstOrNull { message.startsWith(it) } ?: return null
+    val fields = linkedMapOf<String, String>()
+    message.removePrefix(prefix).split(' ').filter(String::isNotBlank).forEach { token ->
+        val split = token.indexOf('=')
+        if (split > 0) fields[token.substring(0, split)] = token.substring(split + 1)
+        else fields.putIfAbsent("result", token)
+    }
+    return prefix.replace(' ', '_') to fields
+}
+
+private val exportDiagnosticScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+/**
+ * Logs a provider-export diagnostic to logcat and mirrors it into Core's persistent log, which
+ * outlives the logcat ring buffer. Core keeps only whitelisted fields with enum-shaped values.
+ */
+internal fun providerExportLog(network: String, message: String) {
+    android.util.Log.i("MuxProviderExport", "$network $message")
+    val (event, fields) = exportDiagnosticEvent(message) ?: return
+    exportDiagnosticScope.launch {
+        runCatching {
+            AndroidCore.call("diagnostics.export_event", buildJsonObject {
+                put("network", network)
+                put("event", event)
+                putJsonObject("fields") { fields.forEach { (key, value) -> put(key, value) } }
+            })
+        }
+    }
+}

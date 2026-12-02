@@ -127,7 +127,7 @@ func TestMuxAIApprovalCardThroughTheCore(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(script.serve))
 	defer srv.Close()
 	var sent []string
-	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.test_save_note", Description: "Save a local note (test).",
+	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.test_save_note", Group: toolbroker.GroupOrganize, Description: "Save a local note (test).",
 		Scopes: []toolbroker.Scope{toolbroker.ScopeDraftsWrite}, Approval: toolbroker.ApprovalAgent,
 		Input: json.RawMessage(`{"type":"object"}`),
 		Run: func(ctx context.Context, cl *toolbroker.Call) (*toolbroker.Result, error) {
@@ -268,7 +268,7 @@ func TestMuxAIRuleFromChatDraftsOnMatch(t *testing.T) {
 	}
 }
 
-// The Mux AI chat never reaches a mux.* tool, for MCP clients or Mux AI itself (mux-ai.md "The
+// The mux assistant chat never reaches a mux.* tool, for MCP clients or the mux assistant itself (mux-ai.md "The
 // conversation").
 func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
 	f := newMCPFixture(t)
@@ -302,7 +302,7 @@ func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
 			raw, _ := json.Marshal(r)
 			if strings.Contains(string(raw), "SELF-INGEST-77") || strings.Contains(string(raw), muxai.ConversationNativeID) ||
 				strings.Contains(string(raw), `"network":"muxai"`) || strings.Contains(string(raw), `"network_id":"muxai"`) {
-				t.Errorf("%s returned the Mux AI chat", c.tool)
+				t.Errorf("%s returned the mux assistant chat", c.tool)
 			}
 		}
 	}
@@ -340,7 +340,7 @@ func TestMuxAIPhoneToolThroughTheNativeCard(t *testing.T) {
 	if s, _ := card["summary"].(string); !strings.Contains(s, "ExampleAI") || !strings.Contains(s, "example-1") {
 		t.Fatalf("card does not name the destination: %v", card["summary"])
 	}
-	// No generic Mux AI approval card for a phone tool, and the chat's approve path refuses it.
+	// No generic mux assistant approval card for a phone tool, and the chat's approve path refuses it.
 	for _, it := range muxAIItems(t, c) {
 		if it.Kind == muxai.KindCard && strings.HasPrefix(it.Text, "Approval needed") {
 			t.Fatal("generic card for a phone tool")
@@ -416,9 +416,12 @@ func TestMuxAIChatGPTUsesThePlansModelAndShowsProviderErrors(t *testing.T) {
 		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"model\":\"gpt-plan-default\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n")
 	})
 	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Hi", "profile_id": "everything"})
-	until(t, "the reply", func() bool {
+	until(t, "the reply and the end of the turn", func() bool {
+		c.muxai.mu.Lock()
+		running := c.muxai.running != nil
+		c.muxai.mu.Unlock()
 		items := muxAIItems(t, c)
-		return len(items) == 2 && items[1].Kind == muxai.KindAssistant
+		return !running && len(items) == 2 && items[1].Kind == muxai.KindAssistant
 	})
 	script.mu.Lock()
 	body := script.bodies[0]

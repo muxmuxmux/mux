@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-m9zc
+statement: When the exact alarm fires, the Android app's alarm receiver hands the timer pass to Android's JobScheduler and returns promptly.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: The receiver hands the timer pass to Android's JobScheduler and returns promptly.
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: The app sets an exact alarm for it with `AlarmManager.setExactAndAllowWhileIdle`. The receiver hands the timer pass to Android's JobScheduler and returns promptly.

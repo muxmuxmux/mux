@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-1p75
+statement: The Mac smoke test accepts `--window` to exercise the packaged shared UI in a logged-in graphical session.
+entities:
+- ent:macos-app
+- ent:ui
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Add `--window` to exercise the packaged shared UI in a logged-in graphical session.

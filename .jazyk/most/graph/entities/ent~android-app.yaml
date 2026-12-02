@@ -14,3 +14,6 @@ mentions:
 - doc: apps.md
   section: /apps/android-app/android-notifications
   quote: '**Avatars:** the sender''s picture is the one the app shows for them: their chosen, contact or network photo, else their sender logo (see [sender-logos.md](sender-logos.md#picture-priority)), else the app''s letter avatar: the first letter (a phone number''s last 3 digits, see [views.md](views.md#hub-list)) in bold on the theme''s secondary container colour, as the in-app avatar draws it, in the phone''s light or dark theme.'
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Each custom profile's notifications stack under their own **summary**, with the profile in the header.

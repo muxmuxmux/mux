@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-gtcb
+statement: Contacts and Calendar usage descriptions are in the Mac application bundle's Info.plist.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Contacts and Calendar usage descriptions belong in the application bundle's Info.plist.

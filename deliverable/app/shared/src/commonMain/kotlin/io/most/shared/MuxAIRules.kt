@@ -47,7 +47,7 @@ import kotlinx.serialization.json.put
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
-// Mux AI rules (mux-ai.md "Rules list and run log"): the list with its state, next eligible match,
+// The mux assistant rules (mux-ai.md "Rules list and run log"): the list with its state, next eligible match,
 // last outcome, trigger and action; pause, resume, delete, pause all, approve a revision; the run
 // log. Rules live only on the device that created them.
 
@@ -219,7 +219,7 @@ fun muxAIRunLogLine(e: MuxAIRunLogEntry): String = listOf(
 
 private enum class RulesTab(val title: String) { Rules("Rules"), Log("Run log") }
 
-/** The Rules screen: the rule list and the run log, from the chat menu or Mux AI's settings. */
+/** The Rules screen: the rule list and the run log, from the chat menu or the mux assistant's settings. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier) {
@@ -271,7 +271,7 @@ fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier)
                 val list = rules
                 when {
                     list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                    list.isEmpty() -> Text("No rules yet. Ask Mux AI in its chat to make one.", modifier = Modifier.padding(16.dp),
+                    list.isEmpty() -> Text("No rules yet. Ask mux in its chat to make one.", modifier = Modifier.padding(16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else -> LazyColumn(Modifier.heightIn(max = 560.dp)) {
                         items(list, key = { it.id }) { r ->
@@ -418,7 +418,7 @@ private fun RuleEditDialog(api: Api, profileId: String?, r: MuxAIRule, onDone: (
                 Text("Saving creates a new revision. The rule does not run until you approve it.",
                     style = MaterialTheme.typography.bodySmall)
                 if (draft != null) OutlinedTextField(body, { body = it }, label = { Text("Draft text") })
-                if (turn != null) OutlinedTextField(prompt, { prompt = it }, label = { Text("Mux AI instruction") })
+                if (turn != null) OutlinedTextField(prompt, { prompt = it }, label = { Text("Instruction for mux") })
                 OutlinedTextField(runs, { runs = it.filter(Char::isDigit) }, label = { Text("Runs per day") }, singleLine = true)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }

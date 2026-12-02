@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:apps-network-marks-weqc
 message: req:apps-network-marks-weqc has no acceptance criterion; bind waits for one (derive-criteria writes them)
+lifecycle: resolved

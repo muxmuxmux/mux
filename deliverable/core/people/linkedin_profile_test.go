@@ -1,6 +1,7 @@
 package people
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -133,5 +134,35 @@ func TestLinkedInConnectionSuggestedAndNonConnectionNot(t *testing.T) {
 	}
 	if f.personOf(stranger) == f.personOf(card) {
 		t.Error("the non-connection was merged into the contact")
+	}
+}
+
+// A LinkedIn chat participant whom LinkedIn reports as a first-degree connection counts as a
+// connection, so they can be suggested against the user's contact even when the only chat is a
+// group too big to count; another participant of the same group cannot.
+func TestLinkedInFirstDegreeParticipantCountsAsConnection(t *testing.T) {
+	f := newFixture(t)
+	card := f.ident("androidcontacts", "device/erin", "Erin Example", "phone:+16135550111")
+	chat := f.chatIdent("whatsapp:1", "whatsapp", "16135550111", "Erin Example", "phone:+16135550111")
+	members := []int64{}
+	connection := f.chatIdent(liAccount, "linkedin", "ACoAAErin1", "Erin Example")
+	stranger := f.chatIdent(liAccount, "linkedin", "ACoAAErin2", "Erin Example")
+	members = append(members, connection, stranger)
+	for i := range 60 {
+		members = append(members, f.chatIdent(liAccount, "linkedin", fmt.Sprintf("ACoAAMember%d", i), fmt.Sprintf("Member %d Sample", i)))
+	}
+	f.groupConv("linkedin-big-group", liAccount, "group", "Big group", members...)
+	if err := f.s.SetIdentityExtraField(f.ctx, connection, store.ConnectionDegreeField, 1); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if f.personOf(card) != f.personOf(chat) {
+		t.Fatal("fixture contact did not form one person")
+	}
+	if !f.suggested(card, connection) {
+		t.Error("the first-degree connection was not suggested against the contact")
+	}
+	if f.suggested(card, stranger) {
+		t.Error("a group member who is not a connection was suggested")
 	}
 }

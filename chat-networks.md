@@ -230,6 +230,44 @@ Message actions that stay on this device:
   "Forwarded" label.
 - **Info** shows what the store knows: when it was sent, its status, and the network and account.
 
+## Chat customizations
+
+Networks let people dress up a chat: a theme or colour, a quick-reaction emoji, nicknames for the
+people in it, and custom emoji and stickers. mux shows the customizations a connector delivers,
+read-only. Changing them stays in the network's own app. Each network's `chat_customization`
+capability says which reach mux, or why none do (see [networks.md](networks.md#capabilities)).
+
+The core keeps a chat's customizations as the room state `io.mux.chat_customization`, beside the
+rest of its [chat state](#chat-state), and passes them to the UI with the conversation's features
+(`customization`, see [core-api.md](core-api.md)). A connector update that carries no
+customization leaves the stored one as it is; one that carries the chat's member list replaces its
+nicknames.
+
+| Customization | What mux shows |
+|---|---|
+| Theme or chat colour | The chat screen's background takes a light wash of the theme's colours, as a gradient when the theme has several, and the user's own bubbles take its bubble colour. Text keeps at least 4.5:1 contrast against both. **Use network theme** in the chat menu turns it off for that chat (see [views.md](views.md#chat-menu)). mux downloads no theme background image. |
+| Quick reaction | The chat's own emoji (Messenger's replacement for 👍) takes the first place in that chat's quick-reaction row. A chat emoji that is only an image leaves the row unchanged. |
+| Nicknames | A nickname set in the chat names that person on their messages in that chat. The person's name elsewhere does not change. |
+
+### Messenger and Instagram
+
+- **Messenger** thread rows carry the chat's theme ID, its outgoing bubble colour and its emoji,
+  and participant rows carry each member's nickname. The Meta fork passes them to the core through
+  a read-only observer (`chatcustom.Observer`), from the thread rows the existing sync already
+  delivers. It sends and requests nothing.
+- Messenger's theme colours (the gradient and text colours) come from the theme rows
+  (`upsertTheme`, `upsertGradientColor`) in the same sync. The core keeps them for the account as
+  source state `meta.theme.<id>`, so a theme seen once applies to every chat that uses it. Until a
+  theme's row arrives, the bubble colour alone tints the chat. Whether a regular sync sends theme
+  rows, or only Messenger's theme picker does, is **[unverified]**.
+- Colours are LightSpeed integers. mux reads one as `0xAARRGGBB` when it has an alpha byte and as
+  opaque `0xRRGGBB` otherwise. **[unverified]** until checked against a live chat with a known
+  theme.
+- A theme change Messenger reports only through `updateThreadTheme`, without a new thread row,
+  shows at the chat's next thread sync. That row's fields are not decoded **[unverified]**.
+- **Instagram** thread info carries nicknames, which mux shows. The thread query of mux's Instagram
+  connector includes no theme or chat emoji, so Instagram chats keep the default look.
+
 ## Sending media
 
 The user can send media, a location, a contact card or a calendar event in any chat whose network
@@ -1594,8 +1632,11 @@ So `mux` keeps Telegram's connection itself:
 - How often the keepalive runs while the phone is unused is set by the wake policy (see
   [battery.md](battery.md)): 60 s while the phone is in use or charging, stretched up to 10 minutes
   with the screen off, at night, under Do Not Disturb or Battery Saver, or when a network is muted.
-  Past about 115 s Telegram's connection drops between checks and reconnects and catches up at the
-  next one (see [battery.md](battery.md#stretched-checks-and-telegram)).
+  Telegram's own check is never between 100 s and 5 minutes apart: such an interval becomes 100 s,
+  under its idle timeout, because a check just past the timeout would reconnect every time (see
+  [battery.md](battery.md#connection-check)). From 5 minutes on, Telegram's connection drops between
+  checks and reconnects and catches up at the next one (see
+  [battery.md](battery.md#stretched-checks-and-telegram)).
 - While the CPU sleeps, the keepalive needs a wake-up: it is part of the core's one shared
   timer, so on Android it is the same exact alarm that serves reminders and send later (see
   [apps.md](apps.md#reminders-and-alarms-android)). The alarm's broadcast keeps the phone awake until

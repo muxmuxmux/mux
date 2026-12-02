@@ -34,7 +34,7 @@ func (e Event) Ref() string {
 	return e.Network + "/" + e.AccountID + "/" + e.ItemID
 }
 
-// selfNetwork is Mux AI's own network; its cards never trigger a rule.
+// selfNetwork is the mux assistant's own network; its cards never trigger a rule.
 const selfNetwork = "muxai"
 
 // Matches reports whether ev satisfies the rule's event types, accounts and conditions. It does

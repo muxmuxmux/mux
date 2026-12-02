@@ -12,8 +12,7 @@ file and never touches the radio: the phone's own Quick Share keeps receiving ex
 
 - **Accounts** has a **Quick Share** card, under the network's header with its icon, like Phone's
   (see [phone.md](phone.md#in-the-hub)). While the source is off, **+ Add** opens the opt-in: "Files you
-  receive by Quick Share (and AirDrop, where the phone supports it) show up in mux, one thread per
-  device." with **Use Quick Share arrivals**; once on, it lists the account.
+  receive by Quick Share show up in mux, one thread per device." with **Use Quick Share arrivals**; once on, it lists the account.
 - That tap opens Android's folder picker at `Download/Quick Share`, the folder the phone's Quick
   Share saves to. The user confirms the folder with **Use this folder** and **Allow**. Picking
   nothing leaves the source off.
@@ -145,8 +144,13 @@ The sending device's name comes only from Quick Share's own notification.
 - Samsung added the same to Quick Share with the Galaxy S26 series from 23 March 2026 (a "Share with
   Apple devices" setting), and with One UI 8.5 to the Galaxy S25 and S24 series and the Z Fold6,
   Z Flip6, Z Fold7 and Z Flip7. It needs Quick Share 13.8.51.27 or later and Google Play services
-  26.11 or later. The Galaxy S23 series is not on Samsung's list **[unverified: whether a later One
-  UI update brings it to the S23]**.
+  26.11 or later. The Galaxy S23 series is not on Google's or Samsung's supported lists. A Galaxy S23
+  Ultra on One UI 9.0 with Quick Share 13.9 and Play services 26.45 still has no supported AirDrop
+  path, so app and Play services versions alone do not show that a phone supports it.
+- `mux` has no AirDrop feature of its own on Android: no network row, setting or capability, and
+  the Quick Share opt-in does not mention AirDrop. No reliable on-device signal shows whether a phone
+  supports it, so mux does not name it on any phone. On a phone that supports it, AirDrop files still
+  arrive through Quick Share and show up as Quick Share arrivals.
 - Where it is present, an AirDrop arrival is received by Quick Share itself, so it lands in the
   same folder and posts the same kind of notification, and this source covers it with no extra
   work. The device name is the Apple device's AirDrop name. Whether the notification says it came

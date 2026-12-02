@@ -2,6 +2,7 @@ package directory
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -274,6 +275,49 @@ func (l *Live) run(ctx context.Context, searchID string, t Target, query string,
 	}
 	res.Hits = l.visibleHits(ctx, res.AccountID, res.Network, hits, exclude)
 	return res
+}
+
+// ErrLookupLimited reports that a lookup request may not run now: the account is backing off or
+// its lookup budget or gap is spent.
+var ErrLookupLimited = errors.New("lookup limited")
+
+// RunLookup runs one extra request that a lookup the user made needs, such as reading an opened
+// result's public handle, under the account's lookup budget, gap and backoff, and records its
+// outcome like a lookup.
+func (l *Live) RunLookup(ctx context.Context, t Target, call func(context.Context) error) error {
+	p := PolicyOf(t.Network())
+	l.state.Lock()
+	st, err := LoadState(ctx, l.Store, t.AccountID(), t.Network())
+	if err != nil {
+		l.state.Unlock()
+		return err
+	}
+	now := l.now()
+	if st.BackingOff(now) || l.overBudget(st, p, now, true, false) != "" {
+		l.state.Unlock()
+		return ErrLookupLimited
+	}
+	st.LastLookup = now.UnixMilli()
+	st.use(now, "lookup")
+	err = st.Save(ctx, l.Store, t.AccountID())
+	l.state.Unlock()
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	callErr := call(callCtx)
+	l.state.Lock()
+	if st, lerr := LoadState(context.Background(), l.Store, t.AccountID(), t.Network()); lerr == nil {
+		if callErr != nil {
+			st.Fail(l.now(), callErr)
+		} else {
+			st.Succeed()
+		}
+		_ = st.Save(context.Background(), l.Store, t.AccountID())
+	}
+	l.state.Unlock()
+	return callErr
 }
 
 // overBudget says why a request may not run now, or "".

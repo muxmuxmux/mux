@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-public-mac-downloads-dk2k
+statement: Before publishing a macOS release, the offline packaged-host smoke test runs and first launch is verified in a clean graphical session.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/public-mac-downloads
+  quote: |-
+    Run the
+    offline packaged-host smoke test and verify first launch in a clean graphical session before
+    publishing.

@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-network-marks-mcnq
-statement: The one-colour network marks come from Simple Icons (simpleicons.org), pinned in `deliverable/deps.lock`, whose SVG files are released under CC0 1.0.
+statement: The one-colour network marks use the pinned CC0 Simple Icons paths where available.
 entities:
 - ent:most
 sources:

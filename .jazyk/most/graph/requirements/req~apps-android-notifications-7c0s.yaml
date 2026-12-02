@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-7c0s
+statement: An eligible reaction to the user's message uses that same conversation notification and its delivery settings.
+entities:
+- ent:android-app
+- ent:conversation
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: An eligible reaction to your message uses that same conversation notification and its delivery settings.

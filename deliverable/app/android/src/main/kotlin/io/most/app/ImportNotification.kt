@@ -101,7 +101,7 @@ object ImportNotification {
             posted = n.kind
             postedKey = key
             lastExport = when (n.kind) {
-                ImportNoticeKind.Running, ImportNoticeKind.WaitingWifi, ImportNoticeKind.Password -> n.exportId
+                ImportNoticeKind.Running, ImportNoticeKind.WaitingWifi, ImportNoticeKind.WaitingBattery, ImportNoticeKind.Password -> n.exportId
                 else -> null
             }
         }

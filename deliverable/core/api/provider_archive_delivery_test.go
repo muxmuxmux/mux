@@ -225,7 +225,7 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 			t.Fatal(err)
 		}
 		result, err := c.importProviderArchive(p)
-		if err != nil || result["issue"] != "archive" || requests != before {
+		if err != nil || result["issue"] != "archive_not_zip" || requests != before {
 			t.Fatal("browser HTML was accepted or refetched")
 		}
 		if err := file.Truncate(0); err != nil {

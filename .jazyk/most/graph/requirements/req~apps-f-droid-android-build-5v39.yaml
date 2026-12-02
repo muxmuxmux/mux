@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-f-droid-android-build-5v39
+statement: The F-Droid edition uses the same on-device inbox and Android application ID as the Android app.
+entities:
+- ent:f-droid-edition
+- ent:android-app
+edges:
+- a: ent:android-app
+  b: ent:f-droid-edition
+  type: composition
+sources:
+- doc: apps.md
+  section: /apps/android-app/f-droid-android-build
+  quote: The F-Droid edition of **mux** uses the same on-device inbox and Android application ID.

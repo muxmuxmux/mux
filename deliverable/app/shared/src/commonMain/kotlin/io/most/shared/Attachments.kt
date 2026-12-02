@@ -124,8 +124,10 @@ internal suspend fun Api.sendGallerySelection(
     caption: String,
     replyTo: String?,
     profileId: String? = null,
+    captionLast: Boolean = false,
 ): GallerySubmission {
-    val captionIndex = files.indexOfFirst { it.captions }
+    // The mux assistant takes the caption as its instruction, so it follows every file there.
+    val captionIndex = if (captionLast) files.indexOfLast { it.captions } else files.indexOfFirst { it.captions }
     var submitted = 0
     var firstError: String? = null
     for ((index, attachment) in files.withIndex()) {
@@ -188,6 +190,8 @@ fun ComposerMediaButtons(
     onSent: () -> Unit = {},
     onError: (String?) -> Unit,
     startConversation: (suspend () -> Long)? = null,
+    /** Puts a gallery selection's caption on its last file, as the mux assistant needs (mux-ai.md "Attachments"). */
+    captionLast: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val profileId = LocalProfiles.current?.scopeId
@@ -327,7 +331,7 @@ fun ComposerMediaButtons(
                 val reply = replyTo()
                 scope.launch {
                     try {
-                        val result = api.sendGallerySelection(p.conversationId, p.files, caption, reply, profileId)
+                        val result = api.sendGallerySelection(p.conversationId, p.files, caption, reply, profileId, captionLast)
                         if (pending === p) pending = null
                         if (result.submitted > 0 && p.conversationId == currentDestination) onSent()
                         onError(result.error)

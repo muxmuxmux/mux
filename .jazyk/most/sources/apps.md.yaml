@@ -794,10 +794,54 @@ sections:
       [core-api.md](core-api.md)).
     hash: 2733b102a619fead
 coverage:
+  /apps/android-app:
+    state: covered
+    claimedBy: g68
+  /apps/android-app/android-incoming-calls:
+    state: covered
+    claimedBy: g69
+  /apps/android-app/android-notifications:
+    state: covered
+    claimedBy: g69
   /apps/android-app/background-connection-android:
     state: covered
     note: 'Every bullet yields requirements: service start triggers; keepalive on phone-state changes; Matrix long-poll interrupt; wake lock; 15 s unanswered-keepalive rule; no racing with network reconnect; per-account serialized reconnect; own-socket vs fresh-client reconnect; UNKNOWN_ERROR backoff schedule; sign-in errors wait for login; wake-policy inputs reported; phone state logged on change; dropped connections logged at info.'
     claimedBy: g105
+  /apps/android-app/f-droid-android-build:
+    state: covered
+    note: Each sentence of the first paragraph is extracted; "The build recipe and publication gates are tracked in [F-Droid readiness](plan/fdroid-readiness.md)." is navigation only.
+    claimedBy: g68
+  /apps/android-app/reminders-and-alarms-android:
+    state: covered
+    claimedBy: g69
+  /apps/android-app/what-s-new-on-android:
+    state: covered
+    note: Every sentence extracted as a requirement on What's new or the Android app; the JSON example is recorded as a criterion of the manifest-packaging requirement.
+    claimedBy: g68
+  /apps/app-identity:
+    state: covered
+    note: Display name (24bg), mark (4v5j), wordmark (0g6n), Android application ID and signing (j8r6), upgrades keep data (6q5d), compatible storage/notification/backup formats (kbjt).
+    claimedBy: g66
+  /apps/macos-app:
+    state: covered
+    note: 'Added lines: core in login-item helper (z4qs revised), close hides window (agpc), quit together (nk87), quit never cancelled (068f), helper not an app (xrgw), Launch at Login exception (hrj8), neither runs without the other (tyq8), restart helper (c568), helper stops when mux disappears (hmmf), launcher mark on teal tile (8pe2). Unchanged bullets stay on pat8, b4sb, kzfs.'
+    claimedBy: g66
+  /apps/macos-app/desktop-preview:
+    state: covered
+    note: 'Each sentence extracted: shared UI and layout (jmnt, wr95, yzhd, ggw4, jm97, ddq3, 9sr1, 51e7, 28vp, q44h, 5sng, gy9z), Swift host and store (3yey, kaqe, vpdp, 9yd5, b9ny, 12vk), sign-in flows (4c9q, 2p5p, 8g93, d5nm, e454, v14s, d1qq, 0hf1, 6097, g0k7, ca0s, xvxy), Mac sources (xv1f, kf1n, yckq, sp9c), composer and notifications (7rwp, srss, fvf4, xzk3, 3279), setup status and grants (gtcb, 8w7q, 835m, fwmc, ter8, r7v3, 69g6, 9j0c, yfxz, pv32), Apple Photos (5ez0, jcnr, 9zfb, tq3y, g0e6, kaqecn, z5st, s072), build and smoke (z1pd, 1p75, ns71). "Additional native adapters follow in the macOS phase." is a roadmap remark with no current obligation.'
+    claimedBy: g66
+  /apps/macos-app/local-mac-updates:
+    state: covered
+    note: 'Each normative sentence is carried by one of 22 requirements, tdsg through say9. "See [the operator commands](deliverable/scripts/update-macos.py)." is navigation: it only points to where the commands live.'
+    claimedBy: g67
+  /apps/macos-app/public-mac-downloads:
+    state: covered
+    note: 'Every sentence is carried by one requirement: g5hz, ja8x, cdf2, 1rpp, k7vq, at8r, bat9, dk2k, 7v3k, 99xk, wf9n, rj3a, b3he, 1rkb, 8kq9.'
+    claimedBy: g67
+  /apps/network-marks:
+    state: covered
+    note: 'Requirements carry the sentences: tpx6, mcnq, 6b09, 8h1k, abh9, m922, msvx, th4t, 4gc7, txvf, wwrj and fd57; weqc was deleted. The added lines "[Network branding](views.md#network-branding)). Instagram''s and Telegram''s gradients are taken" and "from their official brand files. Outlook''s owner''s marks are not in Simple Icons and its" are reflowed fragments of existing sentences and state nothing new. Their content is carried by the staged quotes of msvx (Network branding link), th4t (gradients) and 4gc7 (Outlook).'
+    claimedBy: g67
   /apps/on-device-language-tools:
     state: covered
     note: On-device only tafd; no text/audio leaves, only user-tapped model downloads 8ebc.
@@ -810,6 +854,10 @@ coverage:
     state: covered
     note: Engine/build 8gmb; model choice tcyd; download/verify/store hd4x; decode and one-pass transcription cdey; language coverage and cross-platform behavior 4gns; whisper.cpp quality row evnw; APK size 3aaw; CPU cost h5qe. The "Why whisper.cpp" bullets about SpeechRecognizer and ML Kit, and their table rows, describe rejected outside engines (rationale), imposing no obligation on most beyond 4gns.
     claimedBy: g5
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair:
+    state: covered
+    note: Engine order 6pf4; Gemini Nano ajjf, y6kb (re-anchored to `mux` wording), tms5, t3qv; ML Kit pezs; OPUS-MT bx11; pivot cnkx; engine stored 8ymw and shown 728b.
+    claimedBy: g70
   /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/cost:
     state: covered
     note: 'ML Kit APK size: req:apps-cost-3db3; ONNX Runtime and GenAI APK size: k1z2; OPUS-MT download size: x82w; memory and release: tgfc.'
@@ -818,10 +866,18 @@ coverage:
     state: covered
     note: The coverage table (engines × English/Slovak/Mongolian) is carried by req:apps-coverage-b3r2, quoting its header row.
     claimedBy: g7
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/ml-kit:
+    state: covered
+    note: Language ID xv4z; on-device processing dm1p; Language ID model nbyp; translation model download 4wx7; data-transport removal 9cr2 (re-anchored to `mux` wording).
+    claimedBy: g70
   /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/no-phone-home-from-the-libraries:
     state: covered
     note: 'Items: 14qb (ML Kit upload/components), rc2j (ONNX telemetry removed), ct8h (GenAI Prompt API no components), wkww (manifest recheck after upgrades). The lead-in "The language libraries'' own background components were audited in the merged manifest:" reports a completed audit; its standing content is carried by the items.'
     claimedBy: g6
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt:
+    state: covered
+    note: Models gntj, kgw6; runtime c2k8, 50mp; telemetry dtsw (re-anchored); model choice y527, 9ftf, zgya (re-anchored), rt3v; transliteration jwxc, 26tm; quality emx2, jmb1.
+    claimedBy: g70
   /apps/push-fallback:
     state: covered
     note: Both sentences in "If Android background execution fails the Phase 0 exit criteria...".

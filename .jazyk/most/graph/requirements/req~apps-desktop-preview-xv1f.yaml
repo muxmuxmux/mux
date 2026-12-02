@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-xv1f
+statement: The Mac does not yet offer Steam (needs a Mac transport), Google Messages (needs the separate pairing decision), or Slack external SSO, Slack email CAPTCHA and LinkedIn browser login (need provider-specific authentication adapters).
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Steam needs a Mac transport, Google Messages still needs the separate pairing decision, and Slack external SSO, Slack email CAPTCHA and LinkedIn browser login need their provider-specific authentication adapters.

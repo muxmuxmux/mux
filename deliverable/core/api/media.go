@@ -18,6 +18,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/muxai"
 	"most/core/store"
 )
 
@@ -267,6 +268,10 @@ func kindLabel(kind string) string {
 
 // sendMedia stores the picked file as a blob and sends it.
 func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
+	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && muxAIConversation(conv) {
+		// An attachment for the mux assistant: quoted data, never sent anywhere but its provider (mux-ai.md "Attachments").
+		return c.muxAIAttach(conv, p)
+	}
 	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && localsendConversation(conv) {
 		// A file to a LocalSend device, on the user's Send in its thread (localsend.md "Sending").
 		_, items, err := c.localsendSendToChat(conv.ID, "", "", []localsendOutFile{{Path: p.Path, Mime: p.Mime, Name: p.Name}}, p.Caption, chatSendProfile(p.ProfileID))
@@ -337,9 +342,12 @@ func (c *Core) copyIntoBlobs(path string) (string, error) {
 }
 
 // sendLocation sends a point; name is an optional label.
-func (c *Core) sendLocation(convID int64, lat, lng float64, name string) (*store.Item, error) {
+func (c *Core) sendLocation(convID int64, lat, lng float64, name string, accuracyM float64) (*store.Item, error) {
 	if lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat == 0 && lng == 0) {
 		return nil, errors.New("not a valid location")
+	}
+	if conv, err := c.Store.GetConversation(c.ctx, convID); err == nil && muxAIConversation(conv) {
+		return c.muxAILocation(conv, store.EverythingProfile, muxai.Location{Lat: lat, Lon: lng, AccuracyM: accuracyM, Label: strings.TrimSpace(name)})
 	}
 	conv, err := c.chatConversation(convID)
 	if err != nil {
@@ -384,11 +392,12 @@ func (c *Core) handleMedia(method string, params json.RawMessage) (result any, o
 			Lat            float64 `json:"lat"`
 			Lng            float64 `json:"lng"`
 			Name           string  `json:"name"`
+			AccuracyM      float64 `json:"accuracy_m"`
 		}](params)
 		if err != nil {
 			return nil, true, err
 		}
-		res, err := c.sendLocation(p.ConversationID, p.Lat, p.Lng, p.Name)
+		res, err := c.sendLocation(p.ConversationID, p.Lat, p.Lng, p.Name, p.AccuracyM)
 		return res, true, err
 	case "media.recent_stickers":
 		p, err := parse[struct {

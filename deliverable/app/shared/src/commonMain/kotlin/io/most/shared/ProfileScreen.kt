@@ -656,6 +656,7 @@ private fun ProfileChoosePhoto(api: Api, p: PersonDetail, onReload: () -> Unit, 
         onOwn = { path -> api.setPersonPhoto(p.id, path = path); onReload() },
         onDismiss = onDismiss,
         logoTiles = personLogoTiles(logoOptions), riskNote = showsWebsiteIconRisk(logoOptions),
+        brandLogoNote = showsBrandLogoNote(logoOptions),
         googlePhotos = googlePhotos, automatic = automaticAvatar(p.avatar, chosen = p.photo != null, identities = p.identities))
 }
 

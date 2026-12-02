@@ -66,16 +66,15 @@ func (c *ScanCoverage) readable(id string) bool {
 // positive size. Candidates satisfying both checks take precedence. A match requires a unique
 // candidate and a unique Takeout claim. Only complete scans replace saved links.
 // Without coverage, the legacy input describes a complete snapshot.
+//
+// The photos are read and matched outside a transaction, and only links that change are written,
+// in one short transaction. Each write applies only if the photo's link is still the one that was
+// read, so a Takeout import that changed it meanwhile wins and the next scan matches it again.
 func MatchLocal(ctx context.Context, st *store.Store, images []LocalImage, scan ...*ScanCoverage) (int, error) {
 	var coverage *ScanCoverage
 	if len(scan) != 0 {
 		coverage = scan[0]
 	}
-	tx, err := st.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
 	byName := map[string][]int{}
 	for i := range images {
 		if coverage.readable(images[i].ID) {
@@ -83,18 +82,18 @@ func MatchLocal(ctx context.Context, st *store.Store, images []LocalImage, scan 
 			byName[name] = append(byName[name], i)
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, title, taken_ts, size, local_id FROM most_gphotos_photo`)
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, title, taken_ts, size, local_id, local_uri FROM most_gphotos_photo`)
 	if err != nil {
 		return 0, err
 	}
 	type photo struct {
-		id, taken, size int64
-		title, localID  string
+		id, taken, size          int64
+		title, localID, localURI string
 	}
 	var ps []photo
 	for rows.Next() {
 		var p photo
-		if err = rows.Scan(&p.id, &p.title, &p.taken, &p.size, &p.localID); err != nil {
+		if err = rows.Scan(&p.id, &p.title, &p.taken, &p.size, &p.localID, &p.localURI); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -140,22 +139,39 @@ func MatchLocal(ctx context.Context, st *store.Store, images []LocalImage, scan 
 			claimed[hits[0]] = append(claimed[hits[0]], p.id)
 		}
 	}
-	for _, p := range ps {
-		if p.localID != "" && !preservedPhotos[p.id] {
-			if _, err = tx.ExecContext(ctx, `UPDATE most_gphotos_photo SET local_id = '', local_uri = '' WHERE id = ?`, p.id); err != nil {
-				return 0, err
-			}
-		}
+	type link struct {
+		id                int64
+		oldID, oldURI     string
+		localID, localURI string
 	}
+	var changes []link
 	n := 0
-	for pid, i := range match {
-		if len(claimed[i]) != 1 || preservedPhotos[pid] || preservedMedia[images[i].ID] {
+	for _, p := range ps {
+		if preservedPhotos[p.id] {
 			continue
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE most_gphotos_photo SET local_id = ?, local_uri = ? WHERE id = ?`, images[i].ID, images[i].URI, pid); err != nil {
+		var id, uri string
+		if i, ok := match[p.id]; ok && len(claimed[i]) == 1 && !preservedMedia[images[i].ID] {
+			id, uri = images[i].ID, images[i].URI
+			n++
+		}
+		if id != p.localID || uri != p.localURI {
+			changes = append(changes, link{p.id, p.localID, p.localURI, id, uri})
+		}
+	}
+	if len(changes) == 0 {
+		return n, nil
+	}
+	tx, err := st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, c := range changes {
+		if _, err = tx.ExecContext(ctx, `UPDATE most_gphotos_photo SET local_id = ?, local_uri = ?
+			WHERE id = ? AND local_id = ? AND local_uri = ?`, c.localID, c.localURI, c.id, c.oldID, c.oldURI); err != nil {
 			return 0, err
 		}
-		n++
 	}
 	return n, tx.Commit()
 }
