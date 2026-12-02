@@ -28,6 +28,10 @@ internal data class EmailExportImport(
     @SerialName("account_ids") val accountIds: List<String>,
 )
 
+/** The user's explicit choice, or the only eligible account, which needs no choosing. */
+internal fun chosenImportAccount(accounts: List<Account>, chosenId: String?): Account? =
+    accounts.firstOrNull { it.id == chosenId } ?: accounts.singleOrNull()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EmailExportImportScreen(api: Api, itemId: Long, onBack: () -> Unit) {
@@ -56,7 +60,7 @@ internal fun EmailExportImportScreen(api: Api, itemId: Long, onBack: () -> Unit)
         LocalAccounts.current.filter { it.network == shortcut.network && it.id in shortcut.accountIds }
     }
     var chosenId by rememberSaveable(itemId, profiles?.active) { mutableStateOf<String?>(null) }
-    val chosen = accounts.firstOrNull { it.id == chosenId }
+    val chosen = chosenImportAccount(accounts, chosenId)
     val title = if (guide == null) "Open import" else "${guide.provider} Import"
 
     Scaffold(topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { BackIconButton(onBack) }) }) { padding ->

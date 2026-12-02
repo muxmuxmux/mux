@@ -196,4 +196,24 @@ class AccountExportOptionsTest {
         assertNull(accountExportOption(guide, "Alice Example", page.copy(url = AccountExportGuide.Facebook.url)))
         assertNull(accountExportOption(guide, "Alice Example", page.copy(controls = listOf(control, control.copy(i = 1)))))
     }
+
+    @Test
+    fun theOneProfileMatchingTheLinkedAccountIsSelectedWithoutSubmitting() {
+        for (guide in listOf(AccountExportGuide.Instagram, AccountExportGuide.Facebook)) {
+            val alice = PageControl(1, "button", "Alice Example ${guide.provider}")
+            val bob = PageControl(2, "button", "Bob Example ${guide.provider}")
+            val chooser = PageSnapshot(listOf(alice, bob), "Choose a profile\nProfiles", guide.url, dialogOpen = true)
+            val step = metaVerifiedProfileSelection(guide, "Alice Example", chooser)!!
+            assertEquals(alice, step.option.control)
+            assertFalse(step.submit)
+            // No match, two matches, a blank name, or a later form step: the user chooses.
+            assertNull(metaVerifiedProfileSelection(guide, "Carol Example", chooser))
+            assertNull(metaVerifiedProfileSelection(guide, "Alice Example", chooser.copy(controls = listOf(alice, alice.copy(i = 3)))))
+            assertNull(metaVerifiedProfileSelection(guide, "", chooser))
+            assertNull(metaVerifiedProfileSelection(guide, "Alice Example", chooser.copy(text = chooser.text + "\nConfirm your export")))
+            assertNull(metaVerifiedProfileSelection(guide, "Alice Example", chooser.copy(text = "Export your information")))
+        }
+        assertNull(metaVerifiedProfileSelection(AccountExportGuide.LinkedIn, "Alice Example",
+            PageSnapshot(listOf(PageControl(1, "button", "Alice Example LinkedIn")), "Choose a profile", AccountExportGuide.LinkedIn.url)))
+    }
 }
