@@ -1456,6 +1456,11 @@
       "id": "chat-call-shared-ringing-screen",
       "description": "Chat-network calls ring on the same screen as phone calls",
       "destination": "inbox"
+    },
+    {
+      "id": "localsend-kde-delivered-seen",
+      "description": "LocalSend messages show Sent while open on the other device and Seen once it is closed there; LocalSend and KDE Connect files show Delivered",
+      "destination": "inbox"
     }
   ]
 }

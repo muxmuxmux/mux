@@ -145,6 +145,20 @@ come from each connector's room features at run time (see
 [chat-networks.md](chat-networks.md#message-features)), so they need no table; the Open in app links
 come from the core with the conversation (see [requests.md](requests.md#open-in-app)).
 
+### Delivery and read on local device networks
+
+The local device networks have no server to confirm a send, so each states what its own protocol
+proves. `networks.LocalDelivery` (`deliverable/core/networks/delivery.go`) holds the same rows,
+checked by `TestLocalNetworksDeclareDeliveryAndRead`.
+
+| Network | Delivered | Seen |
+|---|---|---|
+| LocalSend | Yes: each `upload` answered with 200 (see [localsend.md](localsend.md#acknowledgement)) | Yes for a lone text message, answered only after a person's tap, and for files to a `mux` receiver; No for files to stock LocalSend, which may Quick Save |
+| KDE Connect | Yes for files: the device fetched the whole payload and closed the connection; No for text and pings, which have no acknowledgement (see [kdeconnect.md](kdeconnect.md#what-the-user-sees)) | No: the share and ping plugins send nothing back |
+| Bonjour | Yes: XEP-0184 receipts, when the peer's client sends them (see [xmpp.md](xmpp.md#bonjour-chat)) | Yes: XEP-0333 displayed markers, when the peer's client sends them |
+| Bitchat | Yes: Bitchat delivery receipts for private messages (see [bitchat.md](bitchat.md)) | Yes: Bitchat read receipts, unless the peer suppresses them |
+| Quick Share | No: `mux` never sends over Quick Share (see [nearby-share.md](nearby-share.md)) | No: nothing is sent |
+
 ## Known gaps
 
 Found by the audit and not yet fixed:

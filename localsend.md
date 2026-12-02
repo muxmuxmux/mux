@@ -63,8 +63,20 @@ before dispatch, the share opens the conversation with a failed row and Retry fo
   **Send with LocalSend**. It lists the devices nearby, with **Scan again**; the user picks one, then
   confirms **Send <n> files to <alias>?**. Nothing is sent before that confirmation.
 - `mux` never sends a file by itself: every transfer starts from one of those two actions.
-- A sent file shows in the device's thread as the user's own file bubble: pending while the other
-  device decides, then sent, or failed with the reason (declined, busy, not reachable, cancelled).
+- A sent file shows in the device's thread as the user's own file bubble. The transfer shows
+  **Waiting for acceptance** while the other device decides. The bubble then shows **Delivered**
+  once the receiver answers its upload with success, or **Failed** with the reason (declined, busy,
+  not reachable, cancelled). A file the receiver accepted is not **Seen**: LocalSend can accept
+  files without a person (Quick Save), and the sender cannot tell. The exception is a receiver that
+  is `mux` (see [Acknowledgement](#acknowledgement)).
+- A text message shows **Sent** once the device has held the offer carrying it for two seconds
+  without refusing it. A PIN request, a busy answer or a certificate refusal comes at once. LocalSend
+  shows the text in that offer, so a held offer is already on the other screen. It shows **Seen**
+  when the receiver answers the offer, which LocalSend does only after a person taps **Close**,
+  **Copy** or **Open** on the message. Declining it there leaves it **Sent**, because the text was
+  shown. Text sent together with files is a file to the receiver: **Delivered** when uploaded,
+  never **Seen** unless the receiver is `mux`.
+- There is no other read state. LocalSend sends nothing back after a transfer ends.
 - **PIN:** when the receiving device requires a PIN, its chat shows a masked field for that
   transfer. Submitting the PIN sends again with it. A wrong PIN clears the field and asks again.
   The PIN is kept only in memory. The send fails after the receiver's limit of wrong tries.
@@ -76,6 +88,24 @@ before dispatch, the share opens the conversation with a failed row and Retry fo
   30 seconds. It fails as busy if the wait runs out. An upload error or an offer whose outcome is
   unknown is never retried automatically. Restarting the app marks any interrupted sends as
   failed. Check the chat before sending them again.
+
+### Acknowledgement
+
+| | Delivered | Seen |
+|---|---|---|
+| Text message (alone) | No: the offer is answered only after a person's tap, which is Seen | Yes: LocalSend answers a lone text message only after **Close**, **Copy** or **Open** on the receiver; quick save never applies to messages |
+| Files, and text sent with files | Yes: the receiver answers each upload with 200 once it has the bytes | No: Quick Save accepts files without a person, and the answer does not say so |
+| Files to a receiver that is `mux` | Yes, as above | Yes: `mux` accepts only on the user's tap and says so in a response header |
+
+- `mux` as a receiver answers an accepted offer (200 or 204) with the HTTP header
+  `X-Mux-Acknowledged: user`. `mux` accepts nothing without the user's tap, so the header states a
+  person's acknowledgement. A sender that sees it marks every uploaded file of that send **Seen**.
+  Stock LocalSend ignores unknown response headers, and nothing else changes on the wire, so
+  interop with stock peers is unchanged. The header is a claim by the receiver, like its alias.
+- The text-message rule rests on LocalSend's receive controller and receive page (app 1.17 and
+  later): every quick-save and auto-accept path excludes message requests, and the answer is sent
+  when the message page's buttons are used **[unverified: older versions and third-party
+  implementations]**.
 
 ## Identity
 
@@ -180,13 +210,18 @@ from the LocalSend app.
 - **Receiving:** `prepare-upload` holds the request open while the prompt waits. Accepting answers
   with a session ID and a token per file; a text-only offer (every file `text/plain` with its text in
   `preview`) is stored as text and answered with 204, as LocalSend senders expect for messages
-  **[unverified: that every sender treats 204 as delivered]**. `upload` checks the session, the
+  **[unverified: that every sender treats 204 as delivered]**. Both answers carry
+  `X-Mux-Acknowledged: user`. `upload` checks the session, the
   token and the sender's address, stores the body (at most the declared size) and verifies the
   SHA-256 when given (422 on a mismatch). `cancel` ends the session.
 - **Sending:** `prepare-upload` with `mux`'s own device info and the files' metadata (ID, name,
   size, type, SHA-256), then one `upload` per accepted file, in turn. 401 means a PIN is needed or
-  was wrong, 403 declined, 409 busy, 429 too many PIN tries, 204 nothing to upload (sent). Text from
-  the composer goes as one `text/plain` file with the text in `preview`.
+  was wrong, 403 declined, 409 busy, 429 too many PIN tries, 204 nothing to upload. Text from
+  the composer goes as one `text/plain` file with the text in `preview`. Text in an offer the device has
+  held for two seconds after the body was written is **Sent**. A 204 to a lone text message is **Seen**; text that rode with
+  files and was not uploaded is **Delivered** by its preview. Each `upload` answered with 200 is
+  **Delivered**. With `X-Mux-Acknowledged: user` on the `prepare-upload` answer, every item the
+  receiver took is **Seen** when the send ends.
 - **Android:** receiving multicast needs a `WifiManager.MulticastLock`; the app holds it only while
   LocalSend runs. The lock is one the app shares with the other local-network sources (KDE Connect):
   each holds it under its own name, and it is released only when none of them runs. LocalSend needs `INTERNET`, `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE`,

@@ -285,9 +285,11 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 		defer phone.mu.Unlock()
 		return len(phone.texts) == 1 && phone.texts[0] == "On my way"
 	})
-	until(t, "both sent items to be marked sent", func() bool {
+	// The phone is mux, whose Accept is its user's tap: both items are Seen (localsend.md
+	// "Acknowledgement").
+	until(t, "both sent items to be marked seen", func() bool {
 		var pending int
-		_ = c.Store.DB.QueryRow(`SELECT COUNT(*) FROM most_item WHERE conversation_id = ? AND from_me = 1 AND send_status <> 'sent'`, convID).Scan(&pending)
+		_ = c.Store.DB.QueryRow(`SELECT COUNT(*) FROM most_item WHERE conversation_id = ? AND from_me = 1 AND send_status <> 'read'`, convID).Scan(&pending)
 		var mine int
 		_ = c.Store.DB.QueryRow(`SELECT COUNT(*) FROM most_item WHERE conversation_id = ? AND from_me = 1`, convID).Scan(&mine)
 		return mine == 2 && pending == 0
@@ -420,7 +422,7 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 	chatSendItem(t, c, "channel.retry_send", retry)
 	until(t, "the same LocalSend row succeeds", func() bool {
 		got, err := c.Store.GetItem(c.ctx, offline.ID)
-		return err == nil && got != nil && got.SendStatus == "sent" && got.NativeID != offline.NativeID
+		return err == nil && got != nil && got.SendStatus == "read" && got.NativeID != offline.NativeID
 	})
 
 	// A new, certificate-authenticated alias updates the same chat and contact, while its
