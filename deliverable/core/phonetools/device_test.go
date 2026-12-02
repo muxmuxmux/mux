@@ -93,7 +93,8 @@ func setup(t *testing.T, opts Options, scopes ...tb.Scope) *fixture {
 	if scopes == nil {
 		scopes = allScopes()
 	}
-	ai, err := b.Open(tb.Session{Source: tb.SourceMuxAI, ID: "s1", Grant: tb.Grant{Scopes: scopes},
+	// These tests cover the device's consent card, so phone tools are set to Ask.
+	ai, err := b.Open(tb.Session{Source: tb.SourceMuxAI, ID: "s1", Grant: tb.Grant{Scopes: scopes, Policy: tb.Policy{tb.GroupPhone: tb.DecisionAsk}},
 		Limits: tb.Limits{ProposalsPerMinute: 100, MaxPending: 10, Concurrent: 8, ReadsPerMinute: 1000, ReadBurst: 100}})
 	if err != nil {
 		t.Fatal(err)
