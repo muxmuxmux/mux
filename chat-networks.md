@@ -1037,6 +1037,11 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
 
 ## Signal (P1)
 
+A Signal contact is named by the nickname the user gave them in Signal, then the phone's contact
+name, then their Signal profile name, phone number or username. The nickname reaches the linked
+device through Signal's storage sync. Chat colours and wallpapers stay on the phone: linked devices
+do not receive them (see [chat customizations](#chat-customizations)).
+
 A direct chat can show Signal About text and its emoji under the person's name when the receiving
 account already has the decrypted profile in its local recipient cache. Opening the chat does not
 fetch a profile from Signal or change the local recipient cache. An absent, blocked, or empty
