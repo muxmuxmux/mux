@@ -48,6 +48,8 @@ data class ChatFeatures(
     val networkBlock: Boolean = false,
     val networkBlocked: Boolean = false,
     val networkBlockReportSpam: Boolean = false,
+    /** The network's remove action ("Remove friend"), when the other person can be removed (people.md "On the network"). */
+    val networkRemoveConnection: String = "",
     val chat: Boolean = false,
     val showInIncognito: Boolean = false,
     /** Whether a previously opened incoming message still needs a receipt. */
