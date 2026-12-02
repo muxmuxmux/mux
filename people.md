@@ -666,6 +666,41 @@ never deleted silently.
   comes back rejoins its manual grouping.
 - Forget can't be undone. The confirmation says so and shows exactly what is removed and kept.
 
+### On the network
+
+Network-side actions act on one 1:1 conversation of one account, with that network's own call,
+and follow [safety.md](safety.md#person-actions-on-a-network): one explicit tap, a confirmation
+naming the effect on the network, pacing, and an entry in the person's action history. Each
+network's `block`, `report_spam`, `delete_chat` and `remove_connection` capabilities say which are
+offered, or why not (see [networks.md](networks.md#capabilities)).
+
+| Network | Block and unblock | Report spam | Delete chat | Remove connection |
+|---|---|---|---|---|
+| WhatsApp | Yes | No: the connector has no report call | Yes | No |
+| Telegram | Yes | Yes, together with block | Yes | **Remove from Telegram contacts** |
+| Google Messages | Yes | Yes, together with block | Yes | No: phone contacts |
+| Signal | Yes | Yes, together with block | Yes | No |
+| Messenger | Yes | No: no report call | Yes | Not offered yet |
+| Instagram | Yes | Yes, together with block; it deletes the thread and sends their future requests to spam | Yes | Not offered yet |
+| LinkedIn | No: unblock only in LinkedIn's settings | No | Yes | Not offered yet |
+| X | DMs only | No: X's terms | Yes | Not offered yet |
+| Discord | Yes | No: Discord's terms | Closes the DM | **Remove friend** |
+| LINE | Yes | No | Yes | No |
+| Slack | No: Slack has no user block | No | Closes the DM | No |
+| XMPP | Yes, where the server supports blocking | No | This device | **Remove from contacts** |
+| Matrix | Not yet: ignoring is planned | No | This device | No |
+| Steam | Not yet: the Android transport has no ignore call wired | No | No | Not yet |
+
+Networks not listed (email, SMS, iMessage, IRC, GitHub and the nearby networks) have none. Email
+keeps its own **Report spam** and **Unsubscribe** (see [email.md](email.md)).
+
+- The contact profile and a 1:1 chat header show one **On <network>** group per account that has
+  any of these, with **Block…** or **Unblock…**, **Block and report…**, **Delete chat…** and the
+  network's remove action. Each opens its own confirmation.
+- Blocking on the network leaves the chat and its history in `mux`. Mux's own Block in mux is
+  independent of it: neither sets the other.
+- An action the network does not confirm shows an error and changes nothing in `mux`.
+
 ### Where the actions are
 
 The contact profile's ⋮ menu and the chat header's ⋯ menu hold them (see

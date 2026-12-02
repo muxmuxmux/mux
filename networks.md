@@ -54,6 +54,10 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 | `start_by_email` | A scanned email address offers **Message on <network>** on Connect, and `connect.message` starts the 1:1 through the connector's `ResolveIdentifier` with the address (see [views.md](views.md#connect)). Only Google Chat's connector starts a DM from an email; no other pinned connector declares an email lookup. |
 | `presence_receive` | How others' online presence reaches mux: `passive` (the session receives it without any broadcast of ours), `requires_own_broadcast` (the network sends it only while we announce our own availability), or `no`. The reason names the source (see [chat-networks.md](chat-networks.md#contact-presence)). |
 | `presence_broadcast` | Whether mux ever sends the user's own presence on the network. It is allowed only through `presence.MayBroadcast`, outside Incognito and in the foreground (see [safety.md](safety.md#incognito-and-presence)). |
+| `block` | **Block…** and **Unblock…** on a 1:1 chat reach the network (see [people.md](people.md#on-the-network)). |
+| `report_spam` | **Block and report…** files the network's spam report together with the block. |
+| `delete_chat` | **Delete chat…** deletes or closes the chat on the network, not only on this device. |
+| `remove_connection` | The network's remove action (**Remove friend**, **Remove from Telegram contacts**, **Remove from contacts**) removes the person from the account's friends or contacts. |
 | `chat_customization` | Whether any chat customization (a theme or colour, the chat's quick reaction, nicknames, custom emoji or stickers) reaches mux, and which. The reason names them, or why none do (see [chat-networks.md](chat-networks.md#chat-customizations)). The app's `chatCustomization` column mirrors it. |
 
 ## Adding a network
