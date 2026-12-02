@@ -78,6 +78,8 @@ internal class AndroidSteam(context: Context) {
             }
             method == "channel.send" -> send(params)
             method == "steam.friend_send" -> send(params, first = true)
+            method == "chat.blocking" -> personAction(params, params.string("action").orEmpty())
+            method == "chat.remove_connection" -> personAction(params, "remove_connection")
             else -> null
         }
     }
@@ -367,6 +369,45 @@ internal class AndroidSteam(context: Context) {
             throw CoreError("Steam did not confirm delivery")
         }
         return ingest(id, listOf(message), backfill = false, sent = true).single()
+    }
+
+    /**
+     * Ignore, unignore or remove friend on Steam, one tap at a time (safety.md "Person actions on a
+     * network"). Null hands any other network's chat to the core. Every attempt is logged in the
+     * person's history through steam.person_action.
+     */
+    private suspend fun personAction(params: JsonObject, action: String): JsonElement? {
+        val target = AndroidCore.callBlocking("steam.target", params) as? JsonObject ?: return null
+        val id = requireNotNull(target.string("id"))
+        val peer = requireNotNull(target.string("peer")).toLong()
+        val kind = when (action) {
+            "block" -> "network_block"
+            "unblock" -> "network_unblock"
+            "remove_connection" -> "network_remove_connection"
+            "block_report_spam" -> throw CoreError("Steam reports stay in Steam")
+            else -> throw CoreError("unsupported chat blocking action")
+        }
+        val session = sessions[id]?.takeUnless { it.disconnected.isCompleted } ?: throw CoreError("Steam is disconnected")
+        val failure = try {
+            when (action) {
+                "block" -> session.ignoreFriend(peer, true)
+                "unblock" -> session.ignoreFriend(peer, false)
+                else -> session.removeFriend(peer)
+            }
+            null
+        } catch (e: CancellationException) {
+            if (!kotlin.coroutines.coroutineContext.isActive) throw e
+            "Steam did not confirm"
+        } catch (_: Exception) {
+            "Steam did not confirm"
+        }
+        AndroidCore.callBlocking("steam.person_action", buildJsonObject {
+            put("conversation_id", params["conversation_id"] ?: JsonNull)
+            put("kind", kind)
+            put("error", failure.orEmpty())
+        })
+        if (failure != null) throw CoreError(failure)
+        return JsonNull
     }
 
     private fun state(id: String, state: String) {

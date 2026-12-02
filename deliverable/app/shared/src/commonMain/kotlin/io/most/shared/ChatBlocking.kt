@@ -38,7 +38,17 @@ private enum class BlockingAction(val apiName: String, val title: String) {
 }
 
 /** The networks whose 1:1 chats can have network-side person actions (people.md "On the network"). */
-internal val PersonActionNetworks = setOf("gmessages", "telegram", "whatsapp", "signal", "messenger", "instagram", "line", "discord", "x", "xmpp")
+internal val PersonActionNetworks = setOf("gmessages", "telegram", "whatsapp", "signal", "messenger", "instagram", "line", "discord", "x", "xmpp", "matrix", "steam")
+
+/** Networks whose block is an ignore: Matrix's ignore list and Steam's ignored friends. */
+internal val IgnoreNetworks = setOf("matrix", "steam")
+
+/** "Block", or "Ignore" on networks that call it so. */
+private fun BlockingAction.titleOn(network: String): String = when {
+    network in IgnoreNetworks && this == BlockingAction.Block -> "Ignore"
+    network in IgnoreNetworks && this == BlockingAction.Unblock -> "Unignore"
+    else -> title
+}
 
 /**
  * What the network may receive or do when the user blocks and reports (chat-networks.md "Block and
@@ -54,7 +64,8 @@ internal fun reportDisclosure(network: String): String = when (network) {
 
 /** What each network-side action does there, under its choice. */
 internal fun personActionEffect(network: String, action: String): String = when (action) {
-    "block" -> "${networkLabel(network)} won't tell them. They can't message you there until you unblock. The chat stays in mux."
+    "block" -> if (network in IgnoreNetworks) "${networkLabel(network)} stops showing you their messages. They aren't told. The chat stays in mux."
+        else "${networkLabel(network)} won't tell them. They can't message you there until you unblock. The chat stays in mux."
     "unblock" -> "They can message you on ${networkLabel(network)} again."
     "remove_connection" -> "They are removed from your ${networkLabel(network)} ${if (network == "discord") "friends" else "contacts"}. The chat stays."
     else -> ""
@@ -84,7 +95,7 @@ private suspend fun Api.blockingChoices(routes: List<BlockingRoute>): List<Block
         null
     }
     f?.blockingActions().orEmpty().map { action ->
-        BlockingChoice(route, action, if (action == BlockingAction.Remove) f?.networkRemoveConnection.orEmpty().ifBlank { "Remove" } else action.title)
+        BlockingChoice(route, action, if (action == BlockingAction.Remove) f?.networkRemoveConnection.orEmpty().ifBlank { "Remove" } else action.titleOn(route.network))
     }
 }
 
@@ -98,7 +109,7 @@ internal class ChatBlockingActions(private val api: Api, private val scope: Coro
         val title = when {
             actions.isEmpty() -> return
             actions.size == 1 && actions[0] == BlockingAction.Remove -> features.networkRemoveConnection.ifBlank { "Remove" }
-            actions.size == 1 -> actions[0].title
+            actions.size == 1 -> actions[0].titleOn(conv.network)
             BlockingAction.Report in actions && actions.size == 2 -> "Report"
             else -> "On ${networkLabel(conv.network)}"
         }

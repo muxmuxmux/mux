@@ -25,6 +25,7 @@ class NetworkPersonActionsTest {
     @Test
     fun personActionNetworksNeverIncludeNetworksWithoutABlock() {
         for (n in listOf("slack", "googlechat", "linkedin", "reddit", "irc")) assertFalse(n in PersonActionNetworks, n)
-        for (n in listOf("signal", "instagram", "messenger", "discord", "x", "line", "xmpp")) assertTrue(n in PersonActionNetworks, n)
+        for (n in listOf("signal", "instagram", "messenger", "discord", "x", "line", "xmpp", "matrix", "steam")) assertTrue(n in PersonActionNetworks, n)
+        assertTrue("stops showing you their messages" in personActionEffect("matrix", "block"))
     }
 }
