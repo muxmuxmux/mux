@@ -405,7 +405,7 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
 | Settings and accounts | Rules and other settings changes | Ask |
 
 - **Allow** runs the action without a card. **Ask** shows the approval card. **Never** removes the
-  group's tools: mux is told the user blocked them.
+  group's tools: the mux assistant is told the user blocked them.
 - A tool whose group depends on the call, such as a message action that deletes, uses the group of
   that call.
 - Allow never removes the tap that [safety.md](safety.md#rules) requires. A send, reaction, edit or
@@ -422,7 +422,7 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
 - Each approval card offers **Allow once**, **Always allow** the card's group, which sets that
   group to Allow, and **Decline**. **Ask every time** in settings sets a group back to Ask.
 
-**Approvals.** Actions in a group set to Ask need approval in the mux chat.
+**Approvals.** Actions in a group set to Ask need approval in the mux assistant chat.
 
 - An approval is single-use and bound to the account, profile, turn, call, a hash of the exact
   arguments, the grant epoch and a 10-minute expiry.
