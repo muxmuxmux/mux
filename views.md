@@ -201,8 +201,8 @@ The hub list is the first screen.
   next to its unread count (see [chat-networks.md](chat-networks.md#message-features)). A muted row
   with an unread mention sorts among the unmuted rows, not behind the **Muted (N)** divider, and
   keeps its muted mark. Reading the chat clears the badge, and the row returns to the muted block.
-- An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
-  the midnight of its day), and sorts by that time (see
+- An event or meeting enters the hub when it surfaces, at its first reminder or, with no alerts,
+  when it starts (an all-day event at the midnight of its day). It sorts by its start time (see
   [calendar-meetings.md](calendar-meetings.md#surfacing)). The sidebar's Calendar shows the full schedule.
 - Each row has two lines: the name (with its label dots, pin and time) and a preview of its latest
   item with the unread count. There is no line listing the row's networks or accounts. While the hub
