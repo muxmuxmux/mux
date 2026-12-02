@@ -281,7 +281,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("Stories from the linked account"),
 		PresenceReceive:     PresencePassive("LightSpeed contact presence rows on the existing socket [unverified status value]"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		IncomingCalls:       Yes("the muxmuxmux fork bridges end-to-end encrypted chats' fb:call events and ongoing-call logs as ringing call items"),
+		IncomingCalls:       No("in live test calls the connected Messenger session received no call signal; the fork would bridge fb:call events and call logs if Meta sent them"),
 		ChatCustomization:   Yes("theme, bubble colour, chat emoji and nicknames through the Meta fork's chatcustom observer"),
 	},
 	"instagram": {
