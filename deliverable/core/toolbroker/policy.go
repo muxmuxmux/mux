@@ -12,7 +12,8 @@ type Group string
 const (
 	GroupRead     Group = "read"     // search and read chats, mail, People, calendars, stories, Graph
 	GroupSend     Group = "send"     // messages, email, Blast sends
-	GroupOrganize Group = "organize" // archive, reminders, reactions, own edits, drafts, Blast audiences
+	GroupOrganize Group = "organize" // reactions and edits of the user's own messages on the network
+	GroupLocal    Group = "local"    // changes inside Mux that send nothing: drafts, archive, reminders, Blast audiences
 	GroupContacts Group = "contacts" // creating, editing and merging contacts
 	GroupDelete   Group = "delete"   // deleting messages, drafts, contacts or chats
 	GroupCalendar Group = "calendar" // creating and changing events
@@ -21,7 +22,7 @@ const (
 )
 
 // Groups lists every group in display order.
-var Groups = []Group{GroupRead, GroupSend, GroupOrganize, GroupContacts, GroupDelete, GroupCalendar, GroupPhone, GroupSettings}
+var Groups = []Group{GroupRead, GroupLocal, GroupSend, GroupOrganize, GroupContacts, GroupDelete, GroupCalendar, GroupPhone, GroupSettings}
 
 // Valid reports whether g is a known group.
 func (g Group) Valid() bool {
@@ -48,9 +49,12 @@ func (d Decision) Valid() bool { return d == DecisionAllow || d == DecisionAsk |
 // Policy maps groups to decisions. A missing group takes its default.
 type Policy map[Group]Decision
 
-// DefaultDecision is the default for a group: reading is allowed, every change asks.
+// DefaultDecision is the default for a group: reading, changes that stay inside Mux and the
+// device's own phone tools are allowed; everything that reaches other people or providers asks.
+// MCP clients never hold phone tools, whatever the policy.
 func DefaultDecision(g Group) Decision {
-	if g == GroupRead {
+	switch g {
+	case GroupRead, GroupLocal, GroupPhone:
 		return DecisionAllow
 	}
 	return DecisionAsk
@@ -126,6 +130,9 @@ func (t *Tool) changes() bool { return t.Prepare != nil && t.Execute != nil }
 
 // needsCard reports whether a call in group g under decision d shows an approval card.
 func (t *Tool) needsCard(g Group, d Decision) bool {
+	if t.AlwaysCard && d != DecisionNever {
+		return true
+	}
 	if d != DecisionAsk {
 		return false
 	}

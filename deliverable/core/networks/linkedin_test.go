@@ -98,3 +98,13 @@ func TestLinkedInSlug(t *testing.T) {
 		t.Error("LinkedIn reads its own handle")
 	}
 }
+
+// A slug with non-ASCII letters can arrive percent-encoded, as in its profile URL.
+func TestLinkedInSlugDecodesPercentEncoding(t *testing.T) {
+	if got := linkedInSlug("erin%2Dexample"); got != "erin-example" {
+		t.Errorf("decoded slug = %q", got)
+	}
+	if got := linkedInSlug("%C3%A9rin-example"); got != "érin-example" {
+		t.Errorf("non-ASCII slug = %q", got)
+	}
+}

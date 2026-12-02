@@ -20,7 +20,7 @@ func TestTurnStreamsAndRunsAReadTool(t *testing.T) {
 			reg := &fakeRegistry{t: t}
 			turn := newTurn(adapters(m)[name], s, reg, "Echo ping for me")
 			var deltas strings.Builder
-			turn.Hooks.OnDelta = func(d string) { deltas.WriteString(d) }
+			turn.Hooks.OnDelta = func(_, d string) { deltas.WriteString(d) }
 			res := turn.Run(context.Background())
 			if res.Status != StatusCompleted || res.Err != nil {
 				t.Fatalf("status %s err %v", res.Status, res.Err)
@@ -61,7 +61,7 @@ func TestApprovalYieldsAndResumesBound(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			args := `{"text":"Running late, see you at 10.","to":"alice@example.com"}`
 			m := newMockAPI(t,
-				reply{calls: []scriptedCall{{"call_9", "mux__review_send_email", args}}, model: "m"},
+				reply{calls: []scriptedCall{{"call_9", "mux__send_email", args}}, model: "m"},
 				reply{text: "The proposal is ready for you to send.", model: "m"},
 			)
 			s := &memSession{}
@@ -99,7 +99,7 @@ func TestApprovalBindingRejectsChanges(t *testing.T) {
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
 			m := newMockAPI(t,
-				reply{calls: []scriptedCall{{"c1", "mux__review_send_message", `{"text":"hi"}`}}},
+				reply{calls: []scriptedCall{{"c1", "mux__send_message", `{"text":"hi"}`}}},
 				reply{text: "ok"},
 			)
 			s := &memSession{}

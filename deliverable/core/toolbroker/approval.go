@@ -39,6 +39,9 @@ type Proposal struct {
 	Updated   time.Time       `json:"updated"`
 	Outcome   *Result         `json:"outcome,omitempty"`
 	RequestID string          `json:"request_id,omitempty"`
+	// AlwaysCard is a tool whose card always shows and offers no Always allow (mux-ai.md "Approval
+	// settings").
+	AlwaysCard bool `json:"always_card,omitempty"`
 
 	key        string
 	epoch      uint64
@@ -53,10 +56,21 @@ type ProposalRef struct {
 	State   OpState   `json:"state"`
 	Summary string    `json:"summary"`
 	Expires time.Time `json:"expires"`
+	// AlwaysCard: the card offers no Always allow.
+	AlwaysCard bool `json:"always_card,omitempty"`
 }
 
 func (p *Proposal) ref() *ProposalRef {
-	return &ProposalRef{ID: p.ID, Group: p.Group, State: p.State, Summary: p.Review.Summary, Expires: p.Expires}
+	return &ProposalRef{ID: p.ID, Group: p.cardGroup(), State: p.State, Summary: p.Review.Summary, Expires: p.Expires, AlwaysCard: p.AlwaysCard}
+}
+
+// cardGroup is the group a card may offer "Always allow" for: none for an AlwaysCard tool, so one
+// tap can never set a whole group to Allow (mux-ai.md "Approval settings").
+func (p *Proposal) cardGroup() Group {
+	if p.AlwaysCard {
+		return ""
+	}
+	return p.Group
 }
 
 func (p *Proposal) snapshot() *Proposal {
@@ -69,7 +83,7 @@ func isReadScope(s Scope) bool {
 	return s == ScopeDiscovery || slices.Contains(ReadScopes, s)
 }
 
-func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*Result, string) {
+func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wait bool) (*Result, string) {
 	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
 	argsDigest := canonicalDigest(c.Args)
 
@@ -83,6 +97,30 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 				if p.argsDigest != argsDigest || p.Tool != t.Name {
 					b.mu.Unlock()
 					return fail(Errorf(ErrInvalidArgument, "request_id was already used for a different request"))
+				}
+				if wait {
+					// A repeated request learns the original operation's outcome, or waits for it.
+					switch p.State {
+					case OpPending:
+						if b.waiters[p.ID] != nil {
+							b.mu.Unlock()
+							return fail(Errorf(ErrApprovalRequired, "this request is already waiting for the user's decision"))
+						}
+						b.waiters[p.ID] = make(chan decision, 1)
+					case OpExecuted, OpFailed, OpStale:
+						out := p.Outcome
+						b.mu.Unlock()
+						if out == nil {
+							out = &Result{}
+						}
+						cp := *out
+						cp.Tool = t.Name
+						return &cp, p.ID
+					default:
+						st := p.State
+						b.mu.Unlock()
+						return fail(Errorf(ErrDenied, "this request already ended (%s); nothing more was done", st))
+					}
 				}
 				r := &Result{Tool: t.Name, Proposal: p.ref()}
 				b.mu.Unlock()
@@ -119,7 +157,7 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 	p := &Proposal{ID: "op_" + randomID(12), Source: ss.src, SessionID: ss.id, Tool: t.Name, Group: t.groupFor(c),
 		Profile: c.Profile, Args: slices.Clone(c.Args), Review: *rv, State: OpPending, Created: now,
 		Updated: now, Expires: now.Add(ttl), RequestID: c.RequestID, key: c.key, epoch: c.epoch,
-		argsDigest: argsDigest, digest: reviewDigest(c.Args, rv)}
+		argsDigest: argsDigest, digest: reviewDigest(c.Args, rv), AlwaysCard: t.AlwaysCard}
 
 	b.mu.Lock()
 	if cur := b.sessions[c.key]; cur == nil || cur.epoch != c.epoch {
@@ -130,6 +168,10 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 	if c.RequestID != "" {
 		ss.requests[c.RequestID] = p.ID
 	}
+	if wait {
+		// Registered with the proposal, so a decision can never arrive before anyone waits for it.
+		b.waiters[p.ID] = make(chan decision, 1)
+	}
 	snap := p.snapshot()
 	b.mu.Unlock()
 
@@ -137,9 +179,93 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 		Outcome: "ok", ProfileID: c.Profile, Operation: p.ID})
 	b.notifyProposals([]*Proposal{snap})
 	r := &Result{Tool: t.Name, Proposal: snap.ref()}
-	_ = r.SetData(map[string]any{"status": "awaiting_review", "operation_id": p.ID,
-		"note": "The user must review and approve this in Mux. Nothing was sent or changed yet."})
+	_ = r.SetData(map[string]any{"status": "waiting_for_user", "operation_id": p.ID})
 	return r, p.ID
+}
+
+// decision is what a waiting call learns: an approval ref, or the state that ended the wait.
+type decision struct {
+	ref   string
+	state OpState
+}
+
+// signalLocked tells a waiting call about a proposal's decision. Called with b.mu held.
+func (b *Broker) signalLocked(id string, d decision) {
+	if ch := b.waiters[id]; ch != nil {
+		delete(b.waiters, id)
+		select {
+		case ch <- d:
+		default:
+		}
+	}
+}
+
+// await blocks until the user decides a proposal, it expires, or ctx ends, and then returns the
+// action's real outcome (mcp-server.md "Actions and approvals"). An approved action runs here.
+func (b *Broker) await(ctx context.Context, t *Tool, c *Call, id string) (*Result, string) {
+	b.mu.Lock()
+	ch := b.waiters[id]
+	p := b.proposals[id]
+	b.mu.Unlock()
+	if ch == nil || p == nil {
+		return &Result{Tool: t.Name, Error: Errorf(ErrCancelled, "the request ended before the user decided; nothing was done")}, id
+	}
+	wait := b.opts.ApprovalWait
+	if left := p.Expires.Sub(b.opts.Now()); left < wait {
+		wait = left
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	var d decision
+	select {
+	case d = <-ch:
+	case <-timer.C:
+		d = b.endWait(id, OpExpired)
+	case <-ctx.Done():
+		d = b.endWait(id, OpCancelled)
+	}
+	switch {
+	case d.ref != "":
+		// The user approved: run it even if the caller has gone, so the outcome is never unknown
+		// to Mux; the caller learns it from the operation status.
+		return b.executeRef(context.WithoutCancel(ctx), t, c, d.ref)
+	case d.state == OpDeclined:
+		return &Result{Tool: t.Name, Error: Errorf(ErrDenied, "the user declined; nothing was done")}, id
+	case d.state == OpExpired:
+		return &Result{Tool: t.Name, Error: Errorf(ErrTimeout, "the user did not answer in time; nothing was done")}, id
+	}
+	return &Result{Tool: t.Name, Error: Errorf(ErrCancelled, "the request was cancelled before the user decided; nothing was done")}, id
+}
+
+// endWait stops waiting: a decision that arrived meanwhile wins; otherwise the proposal ends in
+// state and nothing happens.
+func (b *Broker) endWait(id string, state OpState) decision {
+	b.mu.Lock()
+	ch := b.waiters[id]
+	if ch == nil {
+		// A decision was signalled and removed the waiter; take it.
+		b.mu.Unlock()
+		return decision{state: OpCancelled}
+	}
+	select {
+	case d := <-ch:
+		delete(b.waiters, id)
+		b.mu.Unlock()
+		return d
+	default:
+	}
+	delete(b.waiters, id)
+	p := b.proposals[id]
+	var snap *Proposal
+	if p != nil && p.State == OpPending {
+		p.State, p.Updated = state, b.opts.Now()
+		snap = p.snapshot()
+	}
+	b.mu.Unlock()
+	if snap != nil {
+		b.notifyProposals([]*Proposal{snap})
+	}
+	return decision{state: state}
 }
 
 // checkIntent checks a change's per-call action grants and, for the mux assistant, that the turn's verified
@@ -197,6 +323,7 @@ func safePrepare(ctx context.Context, t *Tool, c *Call) (rv *Review, err error) 
 func (b *Broker) expireLocked(p *Proposal, now time.Time) bool {
 	if (p.State == OpPending || p.State == OpApproved) && !now.Before(p.Expires) {
 		p.State, p.Updated = OpExpired, now
+		b.signalLocked(p.ID, decision{state: OpExpired})
 		for r, id := range b.refs {
 			if id == p.ID {
 				delete(b.refs, r)
@@ -214,6 +341,7 @@ func (b *Broker) expireSessionLocked(key string, state OpState) []*Proposal {
 	for _, p := range b.proposals {
 		if p.key == key && (p.State == OpPending || p.State == OpApproved) {
 			p.State, p.Updated = state, now
+			b.signalLocked(p.ID, decision{state: state})
 			out = append(out, p.snapshot())
 		}
 	}
@@ -263,11 +391,17 @@ func (b *Broker) Approve(proposalID string) (string, error) {
 	ref := "ar_" + randomID(24)
 	b.refs[ref] = p.ID
 	p.State, p.Updated = OpApproved, now
+	waiting := b.waiters[p.ID] != nil
+	b.signalLocked(p.ID, decision{ref: ref})
 	snap := p.snapshot()
 	b.mu.Unlock()
 	b.audit(AuditEntry{Event: AuditApproved, Source: p.Source, SessionID: p.SessionID, Tool: p.Tool,
 		Outcome: "ok", ProfileID: p.Profile, Operation: p.ID})
 	b.notifyProposals([]*Proposal{snap})
+	if waiting {
+		// The call that asked is waiting and carries the action out itself.
+		return "", nil
+	}
 	return ref, nil
 }
 
@@ -280,6 +414,7 @@ func (b *Broker) Decline(proposalID string) error {
 		return Errorf(ErrNotFound, "no open proposal")
 	}
 	p.State, p.Updated = OpDeclined, b.opts.Now()
+	b.signalLocked(p.ID, decision{state: OpDeclined})
 	for r, id := range b.refs {
 		if id == p.ID {
 			delete(b.refs, r)

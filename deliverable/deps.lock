@@ -8,13 +8,18 @@
 # format: <module> <version> <git commit> <repository>
 
 go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc  https://github.com/mautrix/whatsapp
-# Telegram story updates, poll results, group read ticks and RemoveConnection (contacts.deleteContacts), forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
+# Telegram story updates, poll results, group read ticks, paid reactions skipped instead of
+# failing a message's reaction sync, groups', channels' and DMs' theme and wallpaper colours, phone call states (mux/incoming-calls, a signed merge of
+# mux/chat-customizations), and RemoveConnection (contacts.deleteContacts, mux/person-actions, a signed merge of mux/incoming-calls),
+# forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
 github.com/muxmuxmux/telegram  v0.2611.1-0.20261202215312-403b5fddaf39  403b5fddaf39bab0d9bf8a6aebb95b659bf0f9eb  https://github.com/muxmuxmux/telegram
 # Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics,
 # the received contact presence observer, contact username, phone, email and work fields on ghost profiles,
 # Messenger thread cutovers persisted only when changed, in batched transactions,
-# the read-only chatcustom observer for chat themes, chat emoji and nicknames,
-# and Instagram block-and-report (the delete-thread mutation with should_move_future_requests_to_spam).
+# the read-only chatcustom observer for chat themes, chat emoji and nicknames, Messenger and
+# Instagram calls bridged as call messages (mux/incoming-calls, a signed merge of mux/chat-customizations),
+# and Instagram block-and-report, the delete-thread mutation with should_move_future_requests_to_spam
+# (mux/person-actions, a signed merge of mux/incoming-calls).
 go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202215312-1b418b02d716  1b418b02d71675593b2269a2b1b251b7beceab51  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 # Member headline and pronouns on ghost profiles, members' public profile slugs as
@@ -24,7 +29,7 @@ go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202
 # Slack RTM status observer, title and pronouns on ghost profiles, and delete chat as conversations.close for DMs, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
 go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202212937-b541e123f733  b541e123f73332963acffaa7152aad0673b77019  https://github.com/muxmuxmux/slack
 # Signal story callback, chat state, poll ends and Incognito delivery-receipt fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).
-go.mau.fi/mautrix-signal     v0.2611.1-0.20261202023725-ee2526f92bb5  ee2526f92bb52154c776548704b1493c5edf3ee8  https://github.com/muxmuxmux/signal
+go.mau.fi/mautrix-signal     v0.2611.1-0.20261202192907-c6699245a66e  c6699245a66e74882138b24e9ededb2255c8aed9  https://github.com/muxmuxmux/signal
 
 # Shared libraries resolved by that release set:
 maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go
@@ -55,7 +60,7 @@ github.com/bwmarrin/discordgo => github.com/muxmuxmux/discordgo v0.0.0-202612011
 # connector off the release set. bump-release.sh keeps it unless TWITTER_COMMIT names another.
 # branch_pin: go.mau.fi/mautrix-twitter main
 # Bio, location and verified mark on ghost profiles, forked from that main commit (e388dd1f370cf77186e495270085bec61523fa5f).
-go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb  e0dedb7584bba3c3ffdbd78c56d9a77e17d3bf07  https://github.com/muxmuxmux/twitter
+go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202202543-5d5eb21baeb4  5d5eb21baeb419a8028f7f27fd208279c96db662  https://github.com/muxmuxmux/twitter
 
 # Main-commit pin, outside the monthly release set (chat-networks.md "LINE"): Beeper's LINE
 # connector (MIT) has no Go module tags; its 1.2.0 release (2026-05-17) lags six months of fixes.

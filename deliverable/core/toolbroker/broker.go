@@ -23,6 +23,8 @@ type Options struct {
 	ProfileGate func(profileID string) error
 	// ApprovalTTL is the default lifetime of a pending proposal and of an approval ref.
 	ApprovalTTL time.Duration
+	// ApprovalWait bounds how long Invoke waits for the user's decision (default 5 minutes).
+	ApprovalWait time.Duration
 	// AutoBlock, when set, returns why an action in an allowed group still needs the user's tap
 	// (a network that forbids automation, an Incognito chat), or "" to let it run. The action then
 	// gets a card, or approval_required in a background turn.
@@ -39,6 +41,7 @@ type Broker struct {
 	sessions  map[string]*session
 	proposals map[string]*Proposal
 	refs      map[string]string // approval ref -> proposal ID
+	waiters   map[string]chan decision
 	globalMCP chan struct{}
 }
 
@@ -70,6 +73,9 @@ func New(opts Options) *Broker {
 	if opts.ApprovalTTL <= 0 {
 		opts.ApprovalTTL = 10 * time.Minute
 	}
+	if opts.ApprovalWait <= 0 {
+		opts.ApprovalWait = 5 * time.Minute
+	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		panic(err)
@@ -77,6 +83,7 @@ func New(opts Options) *Broker {
 	return &Broker{opts: opts, cursorKey: key,
 		tools:    map[Registry]map[string]*Tool{RegistryMux: {}, RegistryPhone: {}},
 		sessions: map[string]*session{}, proposals: map[string]*Proposal{}, refs: map[string]string{},
+		waiters:   map[string]chan decision{},
 		globalMCP: make(chan struct{}, GlobalMCPConcurrency)}
 }
 
@@ -268,7 +275,7 @@ func visible(reg Registry, t *Tool, ss *session) bool {
 	}
 	// Background turns cannot show cards: they see a change only in a group set to Allow.
 	if ss.src == SourceMuxAIBackground && (t.changes() || !t.Annotations.ReadOnly) &&
-		(t.GroupOf != nil || d != DecisionAllow) {
+		(t.GroupOf != nil || d != DecisionAllow || t.AlwaysCard) {
 		return false
 	}
 	if len(ss.grant.Tools) > 0 && !slices.Contains(ss.grant.Tools, t.Name) {
@@ -331,9 +338,39 @@ type argHeader struct {
 // Invoke runs one tool call for p. Errors are returned inside the result. approvalRef, when set,
 // must be a host-minted single-use ref for exactly this principal, tool and arguments.
 func (b *Broker) Invoke(ctx context.Context, p Principal, tool string, args json.RawMessage, approvalRef string) *Result {
+	return b.call(ctx, p, tool, args, approvalRef, true)
+}
+
+// Propose is Invoke without waiting: an action that needs the user's approval returns at once
+// with its pending Proposal, for hosts that show the card and resume later with Approve and an
+// approval ref (the mux assistant's turn loop). Everything else behaves as Invoke.
+func (b *Broker) Propose(ctx context.Context, p Principal, tool string, args json.RawMessage) *Result {
+	return b.call(ctx, p, tool, args, "", false)
+}
+
+// waitFor returns the wait for a proposal a blocking call just created, or nil.
+func waitFor(wait bool, r *Result, t *Tool, c *Call, id string) *pendingWait {
+	if !wait || r == nil || r.Proposal == nil || r.Error != nil {
+		return nil
+	}
+	return &pendingWait{t: t, c: c, id: id}
+}
+
+// pendingWait is an action waiting for the user's decision after the call released its slots.
+type pendingWait struct {
+	t  *Tool
+	c  *Call
+	id string
+}
+
+func (b *Broker) call(ctx context.Context, p Principal, tool string, args json.RawMessage, approvalRef string, wait bool) *Result {
 	started := b.opts.Now()
 	callID := randomID(8)
-	res, ss, profile, opID := b.invoke(ctx, p, tool, args, approvalRef, callID)
+	res, ss, profile, opID, pw := b.invoke(ctx, p, tool, args, approvalRef, callID, wait)
+	if pw != nil {
+		// Waiting holds no concurrency slot: the call is idle until the user decides.
+		res, opID = b.await(ctx, pw.t, pw.c, pw.id)
+	}
 	if res.Tool == "" {
 		res.Tool = tool
 	}
@@ -350,28 +387,28 @@ func (b *Broker) Invoke(ctx context.Context, p Principal, tool string, args json
 	return res
 }
 
-func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json.RawMessage, ref, callID string) (res *Result, ssOut *session, profile, opID string) {
+func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json.RawMessage, ref, callID string, wait bool) (res *Result, ssOut *session, profile, opID string, pw *pendingWait) {
 	fail := func(e *Error) *Result { return &Result{Tool: name, Error: e} }
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage(`{}`)
 	}
 	var hdr argHeader
 	if json.Unmarshal(args, &hdr) != nil {
-		return fail(Errorf(ErrInvalidArgument, "arguments must be a JSON object")), nil, "", ""
+		return fail(Errorf(ErrInvalidArgument, "arguments must be a JSON object")), nil, "", "", nil
 	}
 
 	b.mu.Lock()
 	ss, lerr := b.lookupLocked(p)
 	if lerr != nil {
 		b.mu.Unlock()
-		return fail(lerr), nil, "", ""
+		return fail(lerr), nil, "", "", nil
 	}
 	reg := Registry(name[:max(0, strings.IndexByte(name, '.'))])
 	t := b.tools[reg][name]
 	if t == nil || !visible(reg, t, ss) {
 		b.mu.Unlock()
 		// Unknown, out-of-registry and out-of-scope tools are indistinguishable.
-		return fail(Errorf(ErrNotFound, "no such tool")), ss, "", ""
+		return fail(Errorf(ErrNotFound, "no such tool")), ss, "", "", nil
 	}
 	grant := ss.grant.clone()
 	epoch := ss.epoch
@@ -382,14 +419,14 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 
 	if t.Profile == ProfileRequired {
 		if hdr.ProfileID == "" {
-			return fail(Errorf(ErrInvalidArgument, "profile_id is required")), ss, "", ""
+			return fail(Errorf(ErrInvalidArgument, "profile_id is required")), ss, "", "", nil
 		}
 		if !grant.HasProfile(hdr.ProfileID) {
-			return fail(Errorf(ErrNotFound, "no such profile")), ss, "", ""
+			return fail(Errorf(ErrNotFound, "no such profile")), ss, "", "", nil
 		}
 		if b.opts.ProfileGate != nil {
 			if err := b.opts.ProfileGate(hdr.ProfileID); err != nil {
-				return fail(AsError(err)), ss, hdr.ProfileID, ""
+				return fail(AsError(err)), ss, hdr.ProfileID, "", nil
 			}
 		}
 		profile = hdr.ProfileID
@@ -400,14 +437,14 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 	case ss.running <- struct{}{}:
 		defer func() { <-ss.running }()
 	default:
-		return fail(Errorf(ErrRateLimited, "too many concurrent calls")), ss, profile, ""
+		return fail(Errorf(ErrRateLimited, "too many concurrent calls")), ss, profile, "", nil
 	}
 	if ss.src == SourceMCPClient {
 		select {
 		case b.globalMCP <- struct{}{}:
 			defer func() { <-b.globalMCP }()
 		default:
-			return fail(Errorf(ErrTemporarilyUnavailable, "server is busy")), ss, profile, ""
+			return fail(Errorf(ErrTemporarilyUnavailable, "server is busy")), ss, profile, "", nil
 		}
 	}
 
@@ -416,7 +453,7 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 
 	if ref != "" {
 		r, op := b.executeRef(ctx, t, c, ref)
-		return r, ss, profile, op
+		return r, ss, profile, op, nil
 	}
 	group := t.groupFor(c)
 	b.mu.Lock()
@@ -424,30 +461,30 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 	b.mu.Unlock()
 	switch {
 	case decision == DecisionNever:
-		return fail(Errorf(ErrDenied, "the user blocked %s actions in the approval settings", group)), ss, profile, ""
+		return fail(Errorf(ErrDenied, "the user blocked %s actions in the approval settings", group)), ss, profile, "", nil
 	case t.needsCard(group, decision):
 		if ss.src == SourceMuxAIBackground {
-			return fail(Errorf(ErrApprovalRequired, "this action needs the user's approval, which a background turn cannot ask for")), ss, profile, ""
+			return fail(Errorf(ErrApprovalRequired, "this action needs the user's approval, which a background turn cannot ask for")), ss, profile, "", nil
 		}
-		r, op := b.propose(ctx, t, c, ss)
-		return r, ss, profile, op
+		r, op := b.propose(ctx, t, c, ss, wait)
+		return r, ss, profile, op, waitFor(wait, r, t, c, op)
 	case t.changes():
-		r, op := b.autoApprove(ctx, t, c, ss, group)
-		return r, ss, profile, op
+		r, op := b.autoApprove(ctx, t, c, ss, group, wait)
+		return r, ss, profile, op, waitFor(wait, r, t, c, op)
 	}
 	if !ss.reads.take(c.now) {
-		return fail(Errorf(ErrRateLimited, "read rate limit reached; retry later")), ss, profile, ""
+		return fail(Errorf(ErrRateLimited, "read rate limit reached; retry later")), ss, profile, "", nil
 	}
 	r, err := safeRun(ctx, t.Run, c)
 	if err != nil {
-		return fail(AsError(err)), ss, profile, ""
+		return fail(AsError(err)), ss, profile, "", nil
 	}
-	return r, ss, profile, ""
+	return r, ss, profile, "", nil
 }
 
 // autoApprove runs a change in a group the user set to Allow: the same intent, grant and
 // revalidation checks as an approved proposal, without a card. It is audited as allowed by setting.
-func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session, group Group) (*Result, string) {
+func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session, group Group, wait bool) (*Result, string) {
 	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
 	if e := b.checkIntent(t, c, ss); e != nil {
 		return fail(e)
@@ -461,14 +498,14 @@ func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session,
 			if ss.src == SourceMuxAIBackground {
 				return fail(Errorf(ErrApprovalRequired, "%s", why))
 			}
-			return b.propose(ctx, t, c, ss)
+			return b.propose(ctx, t, c, ss, wait)
 		}
 	}
 	if !ss.props.take(c.now) {
 		return fail(Errorf(ErrRateLimited, "action rate limit reached; retry later"))
 	}
 	op := "auto_" + randomID(12)
-	c.Approved, c.OperationID = true, op
+	c.Approved, c.AutoApproved, c.OperationID = true, true, op
 	r, err := safeExecute(ctx, t, c, rv)
 	outcome := "ok"
 	if err != nil {

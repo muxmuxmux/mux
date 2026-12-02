@@ -316,6 +316,21 @@ object Glyphs {
         }
     }
 
+    /** Tap to share over NFC (views.md "Connect"): a dot with three widening waves. */
+    val Nfc: ImageVector = glyph("nfc") {
+        filled {
+            moveTo(5f, 10.4f)
+            arcTo(1.6f, 1.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 5f, 13.6f)
+            arcTo(1.6f, 1.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 5f, 10.4f)
+            close()
+        }
+        stroked(2f) {
+            moveTo(9f, 8f); curveTo(10.4f, 10.4f, 10.4f, 13.6f, 9f, 16f)
+            moveTo(13f, 5.5f); curveTo(15.4f, 9.5f, 15.4f, 14.5f, 13f, 18.5f)
+            moveTo(17f, 3f); curveTo(20.4f, 8.6f, 20.4f, 15.4f, 17f, 21f)
+        }
+    }
+
     /** Open in another app: a box with an arrow leaving it (requests.md "Open in app"). */
     val OpenExternal: ImageVector = glyph("open_external") {
         stroked(2f) {
@@ -438,6 +453,44 @@ object Glyphs {
             curveTo(16.7f, 17.6f, 16.4f, 17.3f, 14.5f, 17f)
             curveTo(16.4f, 16.7f, 16.7f, 16.4f, 17f, 14.5f)
             close()
+        }
+    }
+
+    /** Talk mode (talk-mode.md): a head in profile with sound waves coming from the mouth. */
+    val Talk: ImageVector = glyph("talk") {
+        stroked(1.8f) {
+            moveTo(13f, 20f); lineTo(13f, 17f); lineTo(11f, 17f)
+            arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 9f, 15f)
+            lineTo(9f, 13.5f); lineTo(7.5f, 13f); lineTo(9f, 10.5f)
+            lineTo(9f, 9.5f)
+            arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 20f, 9.5f)
+            curveTo(20f, 12.5f, 18.5f, 14f, 18.5f, 16f); lineTo(18.5f, 20f)
+            moveTo(5.5f, 8f); curveTo(4.5f, 9f, 4.5f, 11f, 5.5f, 12f)
+            moveTo(3f, 6f); curveTo(1f, 8.2f, 1f, 11.8f, 3f, 14f)
+        }
+    }
+
+    /** The voice panel's controls (views.md "Voice"): pause, stop and discard. */
+    val Pause: ImageVector = glyph("pause") {
+        stroked(2.2f) {
+            moveTo(9f, 6.5f); lineTo(9f, 17.5f)
+            moveTo(15f, 6.5f); lineTo(15f, 17.5f)
+        }
+    }
+
+    val Stop: ImageVector = glyph("stop") {
+        stroked(1.8f) {
+            moveTo(7.5f, 7.5f); lineTo(16.5f, 7.5f); lineTo(16.5f, 16.5f); lineTo(7.5f, 16.5f); close()
+        }
+    }
+
+    val Discard: ImageVector = glyph("discard") {
+        stroked(1.8f) {
+            moveTo(5f, 7f); lineTo(19f, 7f)
+            moveTo(10f, 7f); lineTo(10f, 5f); lineTo(14f, 5f); lineTo(14f, 7f)
+            moveTo(7f, 7f); lineTo(8f, 19f); lineTo(16f, 19f); lineTo(17f, 7f)
+            moveTo(10.5f, 10.5f); lineTo(10.5f, 15.5f)
+            moveTo(13.5f, 10.5f); lineTo(13.5f, 15.5f)
         }
     }
 
@@ -720,7 +773,10 @@ object Glyphs {
 }
 
 /** The glyph of a network, or the generic one. */
-fun networkGlyph(network: String): ImageVector = when (network) {
+/** Use the provider icon for stored import accounts while preserving other source IDs. */
+fun networkIconSource(network: String): String = fileImportNetwork(network) ?: network
+
+fun networkGlyph(network: String): ImageVector = when (networkIconSource(network)) {
     // Real marks from Simple Icons (apps.md "Network marks").
     "whatsapp" -> BrandMarks.WhatsApp
     "messenger" -> BrandMarks.Messenger
@@ -750,7 +806,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "irc" -> Glyphs.Irc
     "bonjour" -> Glyphs.Bonjour
     // Not brands.
-    "email", "imap", "pop3", "emailsig" -> Glyphs.Mail
+    "email", "imap", "pop3", "smtp", "emailsig" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
     MuxAINetwork -> MuxNetworkMark

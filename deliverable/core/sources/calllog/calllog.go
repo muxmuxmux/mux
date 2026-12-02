@@ -136,7 +136,7 @@ func Sync(ctx context.Context, o Options, calls []Call, full bool) (*Result, err
 	keep := map[string]bool{}
 	for i := range calls {
 		c := &calls[i]
-		native := nativePrefix + strconv.FormatInt(c.ID, 10)
+		native := NativeID(c.ID)
 		keep[native] = true
 		added, err := o.store(ctx, c, native)
 		if err != nil {
@@ -428,3 +428,10 @@ func countCalls(ctx context.Context, st *store.Store) (int, error) {
 	err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_item WHERE account_id = ?`, AccountID).Scan(&n)
 	return n, err
 }
+
+// NativeID is the native ID of the call item of a call-log row.
+func NativeID(rowID int64) string { return nativePrefix + strconv.FormatInt(rowID, 10) }
+
+// LiveTranscriptEngine marks a transcript made live during the call from the microphone only
+// (phone.md "Live transcription").
+const LiveTranscriptEngine = "whisper.cpp live microphone"

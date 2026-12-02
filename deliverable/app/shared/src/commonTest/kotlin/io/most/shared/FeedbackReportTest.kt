@@ -111,4 +111,18 @@ class FeedbackReportTest {
         assertEquals("boom", mac.message)
         assertEquals(listOf(e), filterLogEntries(listOf(e, mac), "muxsync"))
     }
+
+    @Test
+    fun shakeListensOnlyInFrontWithTheScreenOnAndUnlocked() {
+        assertTrue(shakeShouldListen(enabled = true, resumed = true, interactive = true, locked = false))
+        assertFalse(shakeShouldListen(enabled = false, resumed = true, interactive = true, locked = false))
+        assertFalse(shakeShouldListen(enabled = true, resumed = false, interactive = true, locked = false), "in the background")
+        assertFalse(shakeShouldListen(enabled = true, resumed = true, interactive = false, locked = false), "screen off")
+        assertFalse(shakeShouldListen(enabled = true, resumed = true, interactive = true, locked = true), "lock screen")
+        assertTrue(shakeMayOpen(listening = true, imeVisible = false, videoPlaying = false, sheetOpen = false))
+        assertFalse(shakeMayOpen(listening = false, imeVisible = false, videoPlaying = false, sheetOpen = false))
+        assertFalse(shakeMayOpen(listening = true, imeVisible = true, videoPlaying = false, sheetOpen = false))
+        assertFalse(shakeMayOpen(listening = true, imeVisible = false, videoPlaying = true, sheetOpen = false))
+        assertFalse(shakeMayOpen(listening = true, imeVisible = false, videoPlaying = false, sheetOpen = true))
+    }
 }

@@ -24,6 +24,9 @@ Licences of note
   mautrix-googlechat, is AGPL-3.0. It is not a mautrix or Beeper project, and its licence carries no
   exceptions.
 - go.mau.fi/libsignal is GPL-3.0, which the AGPL-3.0 (section 13) allows to be combined with it.
+- The Android app's cellular call handling (CellularCalls.kt) is adapted from Fossify Phone
+  (https://github.com/FossifyOrg/Phone), GPL-3.0-only, which the AGPL-3.0 (section 13) also allows.
+  Fossify Phone's CallManager credits Chooloo/call_manage.
 - mautrix-go, whatsmeow and go.mau.fi/util are MPL-2.0.
 - ergochat/irc-go, the IRC client of mux's own IRC connector, is ISC; its ircevent package, which
   descends from thoj/go-ircevent, is BSD-3-Clause.

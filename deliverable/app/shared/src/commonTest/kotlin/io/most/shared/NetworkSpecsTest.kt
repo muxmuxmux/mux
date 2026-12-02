@@ -16,6 +16,17 @@ class NetworkSpecsTest {
     private fun yes(f: (NetworkSpec) -> Feature): Set<String> = NetworkSpecs.filter { f(it).supported }.map { it.id }.toSet()
 
     @Test
+    fun everyNetworkAndAccountSourceHasAMonochromeMark() {
+        val sources = listOf(
+            "androidcontacts", "maccontacts", "qrcontacts", "androidcalendar", "maccalendar",
+            "gcal", "tracking", "email", "smtp", "emailsig", "marketplace", "fbexport", "igexport",
+        )
+        for (id in NetworkSpecs.map { it.id } + sources) {
+            assertNotEquals(Glyphs.Generic, networkGlyph(id), "$id has no monochrome icon")
+        }
+    }
+
+    @Test
     fun muxAiUsesTheMuxMarkAndBrandColour() {
         assertEquals(MuxNetworkMark, networkGlyph(MuxAINetwork))
         assertEquals(MuxTeal, networkSpec(MuxAINetwork)?.colour)
@@ -49,6 +60,19 @@ class NetworkSpecsTest {
         }
         // WhatsApp in the foreground; XMPP as session availability (safety.md "Incognito and presence").
         assertEquals(setOf("whatsapp", "xmpp"), yes { it.presenceBroadcast })
+    }
+
+    @Test
+    fun incomingCallsRingWhereAConnectorSurfacesARingingCall() {
+        // chat-networks.md "Incoming calls"; TestAppIncomingCallsFollowTheCore checks the core agrees.
+        for (s in NetworkSpecs) {
+            val why = when (val f = s.incomingCalls) {
+                is Feature.Yes -> f.how
+                is Feature.No -> f.reason
+            }
+            assertTrue(why.isNotBlank(), "${s.id}.incomingCalls says neither how nor why not")
+        }
+        assertEquals(setOf("whatsapp", "telegram", "signal", "matrix", "discord"), yes { it.incomingCalls })
     }
 
     @Test

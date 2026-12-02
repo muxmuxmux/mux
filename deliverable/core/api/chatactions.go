@@ -8,6 +8,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/muxai"
 	"most/core/networks"
 	"most/core/store"
 )
@@ -90,6 +91,17 @@ func (c *Core) markChatUnread(convID int64) error {
 
 // deleteChat deletes the chat on the network where it can, then removes it and its history here.
 func (c *Core) deleteChat(convID int64) error {
+	if mc, err := c.Store.GetConversation(c.ctx, convID); err == nil && mc != nil && mc.Network == muxai.Network {
+		// The mux assistant chat lives only here: stop its turn, forget its cached history, then
+		// remove it. The next muxai.open makes a fresh chat (mux-ai.md "Profile").
+		c.forgetMuxAIChat(mc.ID)
+		if err := c.Store.DeleteConversation(c.ctx, mc.ID); err != nil {
+			return err
+		}
+		(*sink)(c).ConversationChanged(c.ctx, mc.ID)
+		c.publish(map[string]any{"type": "conversation.deleted", "conversation_id": mc.ID})
+		return nil
+	}
 	conv, err := c.chatConversation(convID)
 	if err != nil {
 		return err

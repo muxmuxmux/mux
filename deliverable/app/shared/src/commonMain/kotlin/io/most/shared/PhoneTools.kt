@@ -42,6 +42,11 @@ data class PhoneToolRequest(
     val args: JsonObject,
     val deadlineMs: Long,
     val egress: PhoneEgress? = null,
+    /**
+     * Whether the user checks a value before it goes to [egress]. False when the Phone tools
+     * setting is Allow: the user's own request is the consent (phone-tools.md "Consent").
+     */
+    val review: Boolean = true,
 )
 
 /** One `phone.approval` card, for one broker proposal. */
@@ -207,7 +212,7 @@ class PhoneToolsHost(
                 val tool = evt.str("tool") ?: return
                 val deadline = (evt["deadline_ms"] as? JsonPrimitive)?.longOrNull ?: return
                 run(PhoneToolRequest(id, tool, evt["args"] as? JsonObject ?: JsonObject(emptyMap()), deadline,
-                    (evt["egress"] as? JsonObject)?.egress()))
+                    (evt["egress"] as? JsonObject)?.egress(), evt.str("review") != "false"))
             }
             "phone.cancel" -> evt.str("request_id")?.let { id -> jobs.value[id]?.cancel() }
         }
@@ -221,7 +226,7 @@ class PhoneToolsHost(
             try {
                 val completion = try {
                     if (request.tool !in platform.tools) PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
-                    else withTimeoutOrNull(request.deadlineMs) { platform.run(request, uiFor(request.id)) }
+                    else withTimeoutOrNull(request.deadlineMs) { platform.run(request, uiFor(request)) }
                         ?: PhoneCompletion.of(PhoneOutcome.TIMEOUT)
                 } catch (e: CancellationException) {
                     throw e
@@ -248,7 +253,9 @@ class PhoneToolsHost(
         job.start()
     }
 
-    private fun uiFor(requestId: String) = object : PhoneUi {
+    private fun uiFor(request: PhoneToolRequest) = object : PhoneUi {
+        private val requestId = request.id
+
         override suspend fun paste(maxChars: Int): String? {
             val answer = CompletableDeferred<String?>()
             _prompt.value = PhonePrompt.Paste(requestId, maxChars, answer)
@@ -256,6 +263,7 @@ class PhoneToolsHost(
         }
 
         override suspend fun confirmSend(title: String, lines: List<String>, egress: PhoneEgress, images: List<ByteArray>): Boolean {
+            if (!request.review) return true
             val answer = CompletableDeferred<Boolean>()
             _prompt.value = PhonePrompt.Send(requestId, title, lines, images, egress, answer)
             return answer.await()

@@ -107,6 +107,8 @@ fun AccountSettingsScreen(
     onLogin: (String, LoginFlow) -> Unit,
     onTrackingSettings: () -> Unit = {},
     onTelegramSetup: () -> Unit = {},
+    /** Opens another screen, such as the mux profile from the mux account's one row. */
+    onOpen: (Screen) -> Unit = {},
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var net by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -115,7 +117,6 @@ fun AccountSettingsScreen(
     var relogin by remember { mutableStateOf(false) }
     var removeStep by remember { mutableStateOf(0) }
     var labelDraft by remember { mutableStateOf<String?>(null) }
-    var muxAIRules by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val openNotificationChannel = rememberOpenNotificationChannel()
     val setupNetwork = setupSourceFromAccountId(accountId)
@@ -204,10 +205,24 @@ fun AccountSettingsScreen(
             if (notifies) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (acc.prefs.muted) "Muted" else "On")
-                    Text(if (acc.prefs.muted) "Messages still arrive, without notifications." else "New messages notify.",
+                    Text(if (acc.prefs.muted) "Messages still arrive, without notifications." +
+                        (if (accountCanRing(acc) && !acc.prefs.callAlertsOff) " Calls still ring." else "") else "New messages notify.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = !acc.prefs.muted, onCheckedChange = { on -> act { api.setAccountMuted(acc.id, !on) } })
+            }
+            if (notifies && accountCanRing(acc)) {
+                // Incoming calls (chat-networks.md "Incoming calls"): on by default, and apart from
+                // the messages' mute above.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Incoming calls")
+                        Text(if (acc.prefs.callAlertsOff) "Calls to this account don't ring in mux."
+                            else "Rings full screen; Answer opens ${networkLabel(acc.network)}.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = !acc.prefs.callAlertsOff, onCheckedChange = { on -> act { api.setAccountCallAlerts(acc.id, on) } })
+                }
             }
             if (notifies && acc.kind != "contacts") {
                 TextButton(onClick = { openNotificationChannel(notificationChannelFor(acc, accounts.count { it.network == acc.network })) }) {
@@ -221,6 +236,7 @@ fun AccountSettingsScreen(
                 AccountDirectorySection(api, acc.id, acc.network, acc.prefs.contactsSync) { mode -> act { api.setContactsSync(acc.id, mode) } }
             }
             if (acc.network == "androidcalllog") {
+                PhoneAppSection()
                 var notifyMissed by remember { mutableStateOf<Boolean?>(null) }
                 LaunchedEffect(acc.id) { notifyMissed = runCatching { api.callHistoryNotifyMissed() }.getOrNull() }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
@@ -289,10 +305,10 @@ fun AccountSettingsScreen(
                 KdeConnectSettingsSection(api)
             }
 
-            if (acc.network == MuxAINetwork) {
-                // The provider accounts behind the one mux assistant contact (mux-ai.md "Accounts and providers").
-                Section("mux assistant accounts")
-                MuxAISettingsSection(api, onRules = { muxAIRules = true })
+            muxAIAssistantSettingsRow(acc.network)?.let { row ->
+                // The assistant's settings live only in the mux profile (mux-ai.md "Profile").
+                Section("mux assistant")
+                SettingsRow(row.title, row.summary, onClick = { onOpen(row.target) })
             }
 
             if (acc.network == "discord") {
@@ -399,9 +415,6 @@ fun AccountSettingsScreen(
                 dismissButton = { TextButton(onClick = { removeStep = 0 }) { Text("Keep it") } },
             )
         }
-    }
-    if (muxAIRules) ModalBottomSheet(onDismissRequest = { muxAIRules = false }) {
-        MuxAIRulesPanel(api, LocalProfiles.current?.scopeId, Modifier.padding(bottom = 24.dp))
     }
 }
 

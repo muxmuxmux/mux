@@ -37,6 +37,15 @@
       "texts": ["app/android/src/main/kotlin/in/dragonbra/javasteam/LICENSE"]
     },
     {
+      "group": "android",
+      "name": "Fossify Phone (call handling, adapted)",
+      "version": "eb1d3859d2c060329a63bb8e8e2a5ccd2897b5ff",
+      "license": "GPL-3.0-only",
+      "url": "https://github.com/FossifyOrg/Phone",
+      "note": "The cellular call state in CellularCalls.kt (the primary call, call waiting, swap, merge and audio routes) is adapted from Fossify Phone's CallManager and CallService, which credit Chooloo/call_manage. The AGPL-3.0 (section 13) allows combining it with GPL-3.0 code.",
+      "texts": ["licenses/texts/GPL-3.0.txt"]
+    },
+    {
       "group": "native",
       "name": "libsignal-ffi (libsignal)",
       "version": "0.106.1",

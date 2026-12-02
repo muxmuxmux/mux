@@ -2,10 +2,12 @@ package gmail
 
 import (
 	"context"
+	"encoding/base64"
 	"strings"
 	"testing"
 
 	"most/core/sources/gmail/gmailtest"
+	"most/core/store"
 )
 
 func lastSMTP(s *fakeSMTP, n int) smtpMsg {
@@ -90,4 +92,35 @@ func TestNewEmailJoinsItsGmailThread(t *testing.T) {
 	if c := h.conv(555); c.Title != "Dinner on Friday?" || len(h.items(c.ID)) != 1 {
 		t.Fatalf("gmail thread %+v", c)
 	}
+}
+
+func TestSendNewWithAttachmentGoesThroughSMTPWithTheFile(t *testing.T) {
+	ctx := context.Background()
+	s := newFakeSMTP(t)
+	h := newHarness(t, s.addr)
+	h.run()
+	h.waitSync()
+	zip := []byte("PK\x03\x04 a report")
+	att := &store.PersonMultiSendAttachment{Kind: "file", Mime: "application/zip", Name: "mux-feedback-20261202-140509.zip", Size: int64(len(zip))}
+	if _, err := h.acc.SendNewWithAttachment(ctx, []Address{{Addr: "feedback@example.com"}}, "mux feedback", "See the ZIP.", nil, nil); err == nil {
+		t.Fatal("sent without an attachment")
+	}
+	it, err := h.acc.SendNewWithAttachment(ctx, []Address{{Addr: "feedback@example.com"}}, "mux feedback", "See the ZIP.", att, zip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.SendStatus != "pending" {
+		t.Fatalf("status = %q", it.SendStatus)
+	}
+	waitFor(t, "sent", func() bool { return smtpCount(s) == 1 })
+	got := lastSMTP(s, 1)
+	if got.from != me || strings.Join(got.to, ",") != "feedback@example.com" || !strings.Contains(got.data, "Subject: mux feedback") ||
+		!strings.Contains(got.data, `filename=mux-feedback-20261202-140509.zip`) || !strings.Contains(got.data, "application/zip") ||
+		!strings.Contains(got.data, base64.StdEncoding.EncodeToString(zip)) {
+		t.Fatalf("message from %s to %v:\n%s", got.from, got.to, got.data)
+	}
+	waitFor(t, "send status", func() bool {
+		cur, _ := h.st.ItemByNativeID(ctx, it.NativeID)
+		return cur != nil && cur.SendStatus == "sent"
+	})
 }

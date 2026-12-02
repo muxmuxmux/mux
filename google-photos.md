@@ -761,8 +761,12 @@ them and crop avatars from them.
   usual.
 - Their indexed display names are available in [hub search](views.md#hub-search) even before
   there is a conversation. Searching does not link identities or ask Google for people.
-- **Its picture.** A Google Photos person with no picture at all gets one from the photos of them
-  on this phone, so a person with any such photo never stays a letter. On-device face detection
+- **Its picture.** A person with a Google Photos name and no picture of their own gets one from
+  the photos of them on this phone, so a person with any such photo never stays a letter. "No
+  picture of their own" means no picture at all, or only an automatic sender logo (a BIMI logo or
+  website icon on their email domain, see [people.md](people.md#person-name-and-picture)): the face
+  then replaces the logo. A contact card photo, a chat photo and a choice the user pinned always
+  win over it. On-device face detection
   (no recognition, no embedding) looks at the photos, and the first rule that applies picks one:
   1. **A solo photo**, one where they are the only person tagged, framed on its largest face. Up to
      four solo photos are looked at, the newest.
@@ -782,6 +786,21 @@ them and crop avatars from them.
   no picture.
   - The [Choose photo](views.md#choose-photo) **Automatic** tile shows this picture while it is
     the person's automatic one.
+  - **The choice is stable.** The same photos give the same picture on every pass; it changes only
+    when the photos change or the user shuffles. The photo each picture came from is remembered
+    with the Google Photos identity.
+  - **Shuffle** in Choose photo (Android, where the face pass runs) drops the current Google
+    Photos picture and remembers its photo as skipped for that identity. The face pass then picks
+    again by the same rule from the remaining photos, within seconds. When every candidate has been
+    skipped, the skips are forgotten and the cycle starts again from the best photo.
+  - **Only the phone's own file.** A picture is cut only from the matched photo on this phone,
+    read under the current media grant. Takeout's media is never kept (see
+    [The photo index](#the-photo-index)), so there is no Takeout copy to fall back to. A photo that
+    is no longer readable (deleted, or outside a selected-media grant) is skipped and the next
+    candidate is tried; a person with no readable photo keeps the next picture in the order, or
+    initials.
+  - The crop is a 256 px square in the local blob store, never uploaded. It can always be made
+    again from the phone photo.
   - Each run logs counts only: people with only a Google Photos name and no picture, how many have a
     solo photo on the phone, only group photos, or none on the phone; and how many pictures came
     from a solo photo, from one face in a group photo, or from a whole group photo.
@@ -838,6 +857,8 @@ them and crop avatars from them.
   photos. **Use photo** stores the crop as the person's own photo, which wins over every other
   picture (see [people.md](people.md#person-name-and-picture)).
 - People with no photo on the phone get no candidates.
+- While the person's automatic picture is a Google Photos face, the picker also offers **Shuffle**
+  (see [Every Google Photos name is a person](#every-google-photos-name-is-a-person)).
 - These are the user's own choices. The automatic picture (see
   [Every Google Photos name is a person](#every-google-photos-name-is-a-person)) is chosen by its
   own rule.

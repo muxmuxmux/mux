@@ -8,6 +8,7 @@ require (
 	github.com/Teamwork/mailstrip v0.0.0-20160509132136-e1c70b98b074
 	github.com/beeper/line v0.0.0-20261119170508-1941271aac93
 	github.com/bwmarrin/discordgo v0.27.0
+	github.com/coder/websocket v1.8.15
 	github.com/emersion/go-imap v1.2.1
 	github.com/emersion/go-message v0.18.2
 	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
@@ -45,6 +46,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
 	maunium.net/go/mautrix v0.33.0
+	mellium.im/xmpp v0.23.0
 )
 
 require (
@@ -66,7 +68,6 @@ require (
 	github.com/bytemare/voprf v0.0.0-20210221170502-f0af88d24d16 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
 	github.com/coreos/go-systemd/v22 v22.7.0 // indirect
 	github.com/disintegration/imaging v1.6.2 // indirect
 	github.com/elliotchance/orderedmap/v3 v3.1.0 // indirect
@@ -130,7 +131,6 @@ require (
 	mellium.im/reader v0.1.0 // indirect
 	mellium.im/sasl v0.3.2 // indirect
 	mellium.im/xmlstream v0.15.4 // indirect
-	mellium.im/xmpp v0.23.0 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )
 
@@ -146,12 +146,12 @@ replace go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.202612
 
 replace go.mau.fi/mautrix-telegram => github.com/muxmuxmux/telegram v0.2611.1-0.20261202215312-403b5fddaf39
 
-replace go.mau.fi/mautrix-signal => github.com/muxmuxmux/signal v0.2611.1-0.20261202023725-ee2526f92bb5
+replace go.mau.fi/mautrix-signal => github.com/muxmuxmux/signal v0.2611.1-0.20261202192907-c6699245a66e
 
 replace go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202215312-1b418b02d716
 
 replace go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202174305-fe935a0e060b
 
-replace go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb
+replace go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202202543-5d5eb21baeb4
 
 replace github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202213512-2b5d6ed3f765

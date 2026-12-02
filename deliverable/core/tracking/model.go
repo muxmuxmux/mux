@@ -179,6 +179,10 @@ type Details struct {
 	Status string `json:"status,omitempty"`
 	// StatusTS is when the status was reached, when the source says so.
 	StatusTS int64 `json:"status_ts,omitempty"`
+	// ParcelStage is an order's current parcel stage: the stage of its newest dated delivery notice,
+	// at ParcelStageTS (tracking.md "What gets one"). Its Live Update follows it.
+	ParcelStage   string `json:"parcel_stage,omitempty"`
+	ParcelStageTS int64  `json:"parcel_stage_ts,omitempty"`
 
 	// Deliveries.
 	Store       string   `json:"store,omitempty"`

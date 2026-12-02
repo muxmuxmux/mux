@@ -38,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -67,9 +66,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -168,7 +165,7 @@ internal fun MessageRow(
     val mine = item.fromMe
     val source = groupSenderNetwork(item, network)
     // A nickname set in this chat names the member here (chat-networks.md "Chat customizations").
-    val name = actions.features.nicknameOf(item.senderIdentityId)
+    val name = actions.features.nicknameOf(item.senderIdentityId) ?: item.perMessageName()
         ?: item.senderName.ifBlank { senderAvatar?.name.orEmpty().ifBlank { directName } }.ifBlank { "Unknown sender" }
     val onSender = actions.onSender
     val sender = item.senderIdentityId
@@ -177,7 +174,8 @@ internal fun MessageRow(
     } else null
     // An album shows the reactions of all its items; toggling one acts on its first item.
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
-        .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
+        .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty(),
+            rs.firstOrNull { it.shortcode.isNotBlank() }?.shortcode.orEmpty()) })
     val hasSourceBadge = if (mine) run.startsRun else run.endsRun
     val ownFailure = item.requiresOwnDeliveryStatus()
     val retry = actions.retry
@@ -192,7 +190,7 @@ internal fun MessageRow(
             }
             MessageWithStatus(
                 item, source.takeIf { mine && hasSourceBadge }.orEmpty(), account, onSelectSource,
-                reactions = { if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions) },
+                reactions = { if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(api, shown, actions) },
                 reactionOverlap = 8.dp,
                 showDelivery = ownFailure || deliveryItem != null && messageDeliveryLabel(deliveryItem) != DeliveryLabel.Seen,
                 deliveryItem = if (ownFailure) item else deliveryItem ?: item,
@@ -307,16 +305,22 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     val showDeleted = canRevealDeleted && item.redacted && item.hasDeletedContent && IncognitoState.privacy.keepDeletedMessages
     val shape = RoundedCornerShape(16.dp)
     val ownTheme = if (mine) themedOwnBubble(actions.features.networkTheme()) else null
+    // Only emoji: large, with no bubble behind them (views.md "Jumbo emoji").
+    val jumbo = remember(item.id, item.summary, item.payload, item.reply, hasMedia, cardUrl) {
+        if (album == null && !hasMedia && cardUrl == null) item.jumboParts() else null
+    }
     Box {
         // Own bubbles take the chat's network theme, with readable text (chat-networks.md "Chat customizations").
         CompositionLocalProvider(LocalContentColor provides (ownTheme?.second ?: LocalContentColor.current)) {
             Column(
-                (if (hasMedia) Modifier.width(260.dp)
+                if (jumbo != null) Modifier.sizeIn(maxWidth = 300.dp).then(messagePress)
+                else (if (hasMedia) Modifier.width(260.dp)
                     else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
                     .background(ownTheme?.first ?: if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                     .then(if (item.mentionsMe && !mine && !item.redacted) mentionBar(MaterialTheme.colorScheme.primary) else Modifier)
                     .then(if (photoHandlesPress) Modifier else messagePress),
             ) {
+                if (jumbo != null) JumboEmojiRow(api, jumbo) else {
                 item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
                 if (album != null) AlbumStack(api, album, onLongClick = showMenu)
                 else if (hasMedia) BubbleMedia(api, item, onLongClick = showMenu.takeIf { photoHandlesPress })
@@ -336,6 +340,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                         if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
                         if (cardUrl != null) CardLink(item, cardUrl)
                     }
+                }
                 }
                 val galleryStatus = if (savingAlbum) "Saving to gallery…" else galleryResult
                 galleryStatus?.let {
@@ -455,7 +460,7 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
 /** Reaction chips overlapping the bubble's bottom edge; tapping one toggles that reaction. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReactionChips(item: Item, actions: MessageActions) {
+private fun ReactionChips(api: Api, item: Item, actions: MessageActions) {
     FlowRow(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (r in item.reactions) {
             val own = r.fromMe
@@ -467,7 +472,7 @@ private fun ReactionChips(item: Item, actions: MessageActions) {
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(r.key, fontSize = 18.sp)
+                ReactionGlyph(api, r.key, r.shortcode)
                 if (r.count > 1) Text(" ${r.count}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
@@ -576,45 +581,6 @@ fun ComposeContextBar(title: String, text: String, onClose: () -> Unit) {
         }
         CloseIconButton(onClose, description = "Cancel")
     }
-}
-
-/** Who is typing in a conversation, from the core's typing events; entries expire on their timeout. */
-@Composable
-fun rememberTypers(api: Api, conversationId: Long): List<String> {
-    val typers = remember(conversationId) { mutableStateMapOf<Long, Pair<String, Long>>() }
-    LaunchedEffect(conversationId) {
-        launch {
-            api.client.events.collect { evt ->
-                if (evt.type() != "typing" || evt.long("conversation_id") != conversationId) return@collect
-                val who = evt.long("identity_id") ?: return@collect
-                val typing = (evt["typing"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
-                val timeout = (evt.long("timeout_ms") ?: 0L).coerceIn(1_000L, 30_000L)
-                val name = (evt["sender_name"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-                if (typing) typers[who] = name to nowMillis() + timeout else typers.remove(who)
-            }
-        }
-        // Sleeps until the next entry expires, and not at all while nobody is typing.
-        snapshotFlow { typers.values.minOfOrNull { it.second } }.collectLatest { next ->
-            if (next == null) return@collectLatest
-            delay((next - nowMillis()).coerceAtLeast(0L) + 1)
-            val now = nowMillis()
-            typers.entries.filter { it.value.second < now }.forEach { typers.remove(it.key) }
-        }
-    }
-    return typers.values.map { it.first }
-}
-
-/** "typing…" in a 1:1, "Nadja is typing…" in a group. */
-@Composable
-fun TypingLine(names: List<String>, isGroup: Boolean) {
-    if (names.isEmpty()) return
-    val text = when {
-        !isGroup -> "typing…"
-        names.size == 1 -> "${names[0].ifBlank { "Someone" }} is typing…"
-        else -> "${names.size} people are typing…"
-    }
-    Text(text, style = MaterialTheme.typography.labelMedium, fontStyle = FontStyle.Italic,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
 }
 
 /**

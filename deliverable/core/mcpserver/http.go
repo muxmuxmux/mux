@@ -16,12 +16,13 @@ import (
 )
 
 const (
-	maxBody       = 1 << 20
-	maxResult     = 256 << 10
-	callDeadline  = 20 * time.Second
-	latestVersion = "2025-11-25"
-	connectedFor  = 2 * time.Minute
-	maxMCPSession = 64
+	maxBody   = 1 << 20
+	maxResult = 256 << 10
+	// approvalDeadline bounds a call that waits for the user's decision on its approval card.
+	approvalDeadline = 5*time.Minute + 30*time.Second
+	latestVersion    = "2025-11-25"
+	connectedFor     = 2 * time.Minute
+	maxMCPSession    = 64
 )
 
 // supportedVersions are the MCP protocol versions the server speaks.
@@ -311,7 +312,8 @@ func (s *Server) toolsCall(ctx context.Context, c *Client, params json.RawMessag
 	if err != nil {
 		return nil, &rpcError{Code: -32603, Message: "session unavailable"}
 	}
-	ctx, cancel := context.WithTimeout(ctx, callDeadline)
+	// A call may wait for the user's decision; the broker bounds the wait itself.
+	ctx, cancel := context.WithTimeout(ctx, approvalDeadline)
 	defer cancel()
 	// Wire input never carries an approval ref.
 	res := s.broker.Invoke(ctx, pr, name, p.Arguments, "")
