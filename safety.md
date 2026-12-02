@@ -7,17 +7,22 @@ those accounts.
 
 - `mux` never places a phone call. Its phone call history is read on the phone only and never
   leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
-- `mux` never automates sends. Every message is sent by a human action, except throttled broadcasts and
-  scheduled sends the user created (see [outbound.md](outbound.md)). A suggested reply is sent only
+- `mux` never automates sends. Every message is sent by a human action, except throttled broadcasts,
+  scheduled sends the user created (see [outbound.md](outbound.md)), and sends by Mux AI or an MCP
+  client in a group the user set to Allow (below). A suggested reply is sent only
   by the user's explicit tap on its chat chip or notification choice; `mux` never sends one by
   itself (see [suggested-replies.md](suggested-replies.md)). A live location's updates are part of
   the share the user started with Share, end at its chosen time or on Stop, and never start by
   themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
-- An MCP client or Mux AI never sends by itself. It can only propose a write. The user approves
-  the exact action, account, audience and content in Mux, and the approval is single use (see
-  [mcp-server.md](mcp-server.md#reviewed-writes)). MCP reads send no receipts, typing or story
-  views. Device tools are never reachable over the network.
-- Mux AI never sends. A send it proposes, a reply drafted by a rule and a background AI turn's
+- An MCP client or Mux AI sends or changes something by itself only in an action group the user
+  set to **Allow** in its approval settings (Mux AI's settings, or the client's own settings for
+  an MCP client). By default only reading is allowed; every change, and every send, is proposed
+  and the user approves the exact action, account, audience and content in Mux, single use (see
+  [mcp-server.md](mcp-server.md#reviewed-writes) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
+  Allowed actions keep their audit entry and provenance. MCP reads send no receipts, typing or
+  story views. Device tools are never reachable over the network.
+- Mux AI sends only when the user set **Send messages and replies** to Allow in its approval
+  settings. Otherwise a send it proposes, a reply drafted by a rule and a background AI turn's
   draft all wait for the user's normal send tap. Data from mail, chats, calendars, tools and
   summaries never authorizes a tool, a write or a rule, and only the user's own words in the Mux AI
   chat can create a rule (see [mux-ai.md](mux-ai.md#prompt-injection-safety)).
