@@ -276,6 +276,9 @@ type Core struct {
 	calendarNoticeReviews   calendarNoticeReviews
 	calendarAudienceReviews calendarAudienceReviews
 	personMultiSendReviews  personMultiSendReviews
+
+	// chatgpt holds Mux AI's ChatGPT sign-ins (mux-ai.md "ChatGPT sign-in").
+	chatgpt chatgptRegistry
 }
 
 // New opens the store and starts every configured network in the background.

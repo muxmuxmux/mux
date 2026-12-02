@@ -105,6 +105,33 @@ and `archive.current.items` with `profile_id`, `after` and `limit`. Conversation
 an optional live `conversation_id` for exact-scoped matches. Items take an
 `archive_conversation_id`. Read results carry a next cursor when more rows are available.
 
+### Mux AI ChatGPT sign-in
+
+These methods drive [Sign in with ChatGPT](mux-ai.md#chatgpt-sign-in) for a Mux AI provider account.
+Every method takes `account_id`, the Mux AI account the sign-in belongs to. It is at most 64
+letters, digits, `.`, `_`, `:` or `-`.
+
+- `muxai.chatgpt.begin` binds the loopback listener and returns `authorize_url` and
+  `redirect_uri`. The host opens `authorize_url` in a Custom Tab on Android or the default browser
+  on the Mac, never in a WebView. A new `begin` for the same account cancels an unfinished
+  attempt.
+- `muxai.chatgpt.wait` blocks until the attempt ends. It returns `outcome`, which is one of:
+  - `signed_in`, with `email` and `plan`;
+  - `cancelled`;
+  - `timeout`;
+  - `denied` or `failed`, with the provider's `code` and `message` when it gave them.
+- `muxai.chatgpt.cancel` ends the running attempt. Its `wait` returns `cancelled`.
+- `muxai.chatgpt.status` returns `signed_in`, `needs_sign_in`, `email`, `plan` and `pending`. It
+  makes no network call.
+- `muxai.chatgpt.sign_out` revokes the sign-in at OpenAI and deletes it from the device. It returns
+  `revoked`, which is false when OpenAI did not confirm the revocation. The local delete happens
+  either way.
+
+After a successful `wait`, Core saves the Mux AI account row with a label of the email and plan.
+A `begin` that cannot bind a loopback port fails with "Another app is using the sign-in port. Close
+it and try again." Every change to an account's sign-in emits `muxai.chatgpt.changed` with
+`account_id`. No response or event carries a token.
+
 ### Required queries
 
 - `data.source_coverage(profile_id, account_id?)` returns committed revision, schema, coverage and
