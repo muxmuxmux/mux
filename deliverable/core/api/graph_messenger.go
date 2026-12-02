@@ -214,6 +214,7 @@ func (c *Core) loadMessengerStory(ctx context.Context, personID int64, key strin
 	if err = c.graph.SaveMessengerStories(ctx, accountID, []graph.ProviderStory{target}); err != nil {
 		return err
 	}
+	c.log.Info().Str("kind", kind).Int("http_class", status/100).Msg("Messenger story media loaded")
 	c.storiesChanged()
 	return nil
 }

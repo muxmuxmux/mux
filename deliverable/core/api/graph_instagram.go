@@ -194,6 +194,8 @@ func (o instagramTrayOutcome) log(c *Core, err error) {
 	switch {
 	case errors.Is(err, networks.ErrInstagramStoryRateLimit):
 		result = "rate_limited"
+	case errors.As(err, new(networks.InstagramStoryDenied)):
+		result = "session_denied"
 	case errors.Is(err, networks.ErrInstagramStorySession):
 		result = "session_stopped"
 	case err != nil:
@@ -201,25 +203,7 @@ func (o instagramTrayOutcome) log(c *Core, err error) {
 	case o.trays == 0:
 		result = "empty"
 	}
-	status := "none"
-	switch o.status / 100 {
-	case 2:
-		status = "2xx"
-	case 3:
-		status = "3xx"
-	case 4:
-		status = "4xx"
-	case 5:
-		status = "5xx"
-	}
-	parseReason := o.parseReason
-	if parseReason == "" {
-		parseReason = "none"
-	}
-	contentType := o.contentType
-	if contentType == "" {
-		contentType = "none"
-	}
+	status, parseReason, contentType := instagramHTTPClass(o.status), orNone(o.parseReason), orNone(o.contentType)
 	c.log.Info().Strs("header_names", o.headerNames).Str("content_type_class", contentType).Str("parse_reason", parseReason).Str("stage", o.stage).Str("result", result).Str("http_class", status).
 		Int("trays_returned", o.trays).Int("items_returned", o.items).Int("items_stored", o.stored).
 		Int("drop_no_identity", o.unmapped).Int("drop_ineligible", o.ineligible).
@@ -233,8 +217,53 @@ func instagramTrayIdentity(author, bridgeID string) string {
 	return store.InstagramStoryAuthorPrefix + author
 }
 
+func instagramHTTPClass(status int) string {
+	switch status / 100 {
+	case 2:
+		return "2xx"
+	case 3:
+		return "3xx"
+	case 4:
+		return "4xx"
+	case 5:
+		return "5xx"
+	}
+	return "none"
+}
+
+func orNone(value string) string {
+	if value == "" {
+		return "none"
+	}
+	return value
+}
+
+// logInstagramMedia records one story media load with classes and counts only.
+func (c *Core) logInstagramMedia(read networks.InstagramReelRead, stage string, items int, err error) {
+	result := "success"
+	switch {
+	case errors.Is(err, networks.ErrInstagramStoryRateLimit):
+		result = "rate_limited"
+	case errors.As(err, new(networks.InstagramStoryDenied)):
+		result = "session_denied"
+	case errors.Is(err, networks.ErrInstagramStorySession):
+		result = "session_stopped"
+	case err != nil:
+		result = "error"
+	}
+	if stage == "" {
+		stage = read.Stage
+	}
+	c.log.Info().Strs("header_names", read.HeaderNames).Str("content_type_class", orNone(read.ContentType)).
+		Str("parse_reason", orNone(read.ParseReason)).Str("stage", stage).Str("result", result).
+		Str("http_class", instagramHTTPClass(read.Status)).Int("items_returned", items).Msg("Instagram story media outcome")
+}
+
 func (c *Core) instagramStoryFailed(ctx context.Context, account string, err error) error {
 	switch {
+	case errors.As(err, new(networks.InstagramStoryDenied)):
+		// A bare denial without a challenge body defers reads; only a challenge stops them.
+		return errors.Join(err, c.graph.InstagramStop(ctx, account, 24*time.Hour))
 	case errors.Is(err, networks.ErrInstagramStorySession):
 		return errors.Join(err, c.graph.InstagramStop(ctx, account, 100*365*24*time.Hour))
 	case errors.Is(err, networks.ErrInstagramStoryRateLimit):
@@ -353,11 +382,13 @@ func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key strin
 	if !allowed {
 		return errors.New("Instagram story requests are spaced. Try again in a moment.")
 	}
-	reel, err := networks.InstagramStoryReel(ctx, login, target.Reel)
+	reel, read, err := networks.InstagramStoryReel(ctx, login, target.Reel, target.Media)
 	if err != nil {
+		c.logInstagramMedia(read, "", 0, err)
 		return c.instagramStoryFailed(ctx, accountID, err)
 	}
 	if instagramStoryAuthor(reel.User) != target.Author {
+		c.logInstagramMedia(read, "author_mismatch", len(reel.Items), networks.ErrInstagramStoryResponse)
 		return networks.ErrInstagramStoryResponse
 	}
 	items := instagramReelStories(accountID, target.Author, reel)
@@ -370,6 +401,7 @@ func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key strin
 		updates = append(updates, item)
 	}
 	if len(updates) == 0 {
+		c.logInstagramMedia(read, "no_active_item", len(reel.Items), networks.ErrInstagramStoryResponse)
 		return networks.ErrInstagramStoryResponse
 	}
 	// Fill one item per tap. Other items keep their own Load story action.
@@ -387,6 +419,7 @@ func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key strin
 		}
 		data, mime, err := downloadInstagramStoryMedia(ctx, mediaURL, kind)
 		if err != nil {
+			c.logInstagramMedia(read, "download_"+orNone(kind), len(reel.Items), err)
 			return c.instagramStoryFailed(ctx, accountID, err)
 		}
 		chosen.BlobRef, err = c.blobs.Put(data)
@@ -397,8 +430,10 @@ func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key strin
 		break
 	}
 	if chosen.Stub {
+		c.logInstagramMedia(read, "no_media_version", len(reel.Items), networks.ErrInstagramStoryResponse)
 		return networks.ErrInstagramStoryResponse
 	}
+	c.logInstagramMedia(read, "stored", len(reel.Items), nil)
 	if err = c.graph.SaveInstagramStories(ctx, accountID, updates, false); err != nil {
 		return err
 	}

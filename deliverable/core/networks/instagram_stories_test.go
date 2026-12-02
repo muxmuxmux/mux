@@ -60,13 +60,56 @@ func TestParseInstagramNotes(t *testing.T) {
 
 func TestParseInstagramStoryReel(t *testing.T) {
 	const fixture = `{"status":"ok","reels":{"4101":{"user":{"pk":4101},"seen":1800000000,"items":[{"pk":"5101","taken_at":1800000000,"expiring_at":1800086400,"media_type":1,"image_versions2":{"candidates":[{"url":"https://image.cdninstagram.com/alice.jpg"}]}}]}}}`
-	reel, err := parseInstagramStoryReel("4101", http.StatusOK, []byte(fixture))
+	reel, _, err := parseInstagramStoryReel("4101", http.StatusOK, []byte(fixture))
 	if err != nil || reel.ID != "4101" || len(reel.Items) != 1 ||
 		reel.Items[0].Pk.String() != "5101" || len(reel.Items[0].ImageVersions2.Candidates) != 1 {
 		t.Fatalf("unexpected reel result %#v, %v", reel, err)
 	}
-	if _, err := parseInstagramStoryReel("4102", http.StatusOK, []byte(fixture)); !errors.Is(err, ErrInstagramStoryResponse) {
-		t.Fatalf("unexpected unrelated reel result %v", err)
+	if _, reason, err := parseInstagramStoryReel("4102", http.StatusOK, []byte(fixture)); !errors.Is(err, ErrInstagramStoryResponse) || reason != "reel_not_returned" {
+		t.Fatalf("unexpected unrelated reel result %q %v", reason, err)
+	}
+	if reel, _, err := parseInstagramStoryReel("4101", http.StatusOK, []byte("for (;;);"+fixture)); err != nil || reel == nil {
+		t.Fatalf("prefixed reel response not decoded: %v", err)
+	}
+	if _, reason, err := parseInstagramStoryReel("4101", http.StatusOK, []byte("<html>")); !errors.Is(err, ErrInstagramStoryResponse) || reason != "html_body" {
+		t.Fatalf("html reel response gave %q %v", reason, err)
+	}
+	if _, reason, _ := parseInstagramStoryReel("4101", http.StatusOK, []byte(`{"status":"ok","reels":{}}`)); reason != "empty_reels" {
+		t.Fatalf("empty reels gave %q", reason)
+	}
+}
+
+func TestInstagramBareDenialDefers(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		denied bool
+	}{
+		{302, "", true},
+		{403, "", true},
+		{401, "<html>", true},
+		{403, `{"status":"fail","message":"Please wait"}`, true},
+		{400, `{"status":"fail","checkpoint_url":"/challenge/"}`, false},
+		{403, `{"status":"fail","message":"login_required"}`, false},
+	} {
+		err := instagramResponseError(tc.status, []byte(tc.body))
+		if !errors.Is(err, ErrInstagramStorySession) || errors.As(err, new(InstagramStoryDenied)) != tc.denied {
+			t.Fatalf("%d %q: got %v, denied want %v", tc.status, tc.body, err, tc.denied)
+		}
+	}
+}
+
+func TestInstagramReelForm(t *testing.T) {
+	web := instagramWeb{dtsg: "dtsg-token", jazoest: "2", rolloutHash: "1", sessionID: "s"}
+	form := instagramReelForm("4101", "5101", web)
+	if form.Get("reel_ids") != `["4101"]` || form.Get("media_id") != "5101" || form.Get("fb_dtsg") != "dtsg-token" || form.Get("jazoest") != "2" {
+		t.Fatalf("unexpected form %v", form)
+	}
+	if form := instagramReelForm("4101", "", web); form.Has("media_id") {
+		t.Fatalf("empty media id sent: %v", form)
+	}
+	if instagramReelForm("4101", "", instagramWeb{}) != nil || instagramReelForm("alice", "", web) != nil {
+		t.Fatal("form built without a token or with a non-numeric reel")
 	}
 }
 
