@@ -42,7 +42,9 @@ Shopping adds four Tracking kinds:
   A parser update checks the locally stored Tracking window again, so saved notices also gain the estimate.
 - An order keeps the status its emails give it; it is never marked completed because its order
   date or expected day has passed. A shop's stage notice without a tracking number (such as "out
-  for delivery") advances the order itself.
+  for delivery") advances the order itself. The newest such notice is also the order's current
+  parcel stage, which its Live Update follows (see [tracking.md](tracking.md#what-gets-one)), so
+  a later box of a several-box order still gets its own out-for-delivery day.
 - **Title:** "🛍️ <Store>: <first item or Order number>". Collapsed: store and item · status ·
   total, and the parcels' mini stage graph when it has one parcel.
 - **Merging:** the order email and the carrier's emails meet through the existing rules (see
