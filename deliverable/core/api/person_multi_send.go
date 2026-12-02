@@ -16,6 +16,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/outbound"
 	"most/core/people"
 	"most/core/store"
 )
@@ -56,7 +57,7 @@ type personMultiSendPreview struct {
 	Routes   []store.PersonMultiSendRoute `json:"routes"`
 }
 
-var errPersonMultiSendUnavailable = errors.New("this person or multi-send is unavailable in the active profile")
+var errPersonMultiSendUnavailable = outbound.RouteUnavailable("this person or multi-send is unavailable in the active profile")
 
 func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any, error) {
 	p, err := parse[personMultiSendParams](params)
@@ -79,6 +80,22 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 		return c.confirmPersonMultiSend(p)
 	case "person.multi_send_retry":
 		return c.retryPersonMultiSend(p)
+	case "person.multi_send_recheck", "person.multi_send_cancel":
+		owner, err := c.Store.PersonMultiSendByID(c.ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		current, err := c.personMultiSendResult(p, owner)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(current.Routes, func(r store.PersonMultiSendRoute) bool { return r.ID == p.RecipientID }) {
+			return nil, errPersonMultiSendUnavailable
+		}
+		if err := c.leaveRouteAttention(p.ID, p.RecipientID, method == "person.multi_send_recheck"); err != nil {
+			return nil, err
+		}
+		return c.personMultiSendResult(p, owner)
 	case "person.multi_send_discard":
 		owner, err := c.Store.PersonMultiSendByID(c.ctx, p.ID)
 		if err != nil {

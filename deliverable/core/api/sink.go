@@ -265,6 +265,9 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	}
 	c.publishAccount(accountID)
+	if st.StateEvent == status.StateConnected {
+		c.accountConnected(accountID)
+	}
 }
 
 // ProfileAboutChanged tells the app a locally derived About, such as an email out-of-office

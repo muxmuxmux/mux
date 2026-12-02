@@ -63,6 +63,18 @@ class BlastUiTest {
     }
 
     @Test
+    fun stalledRouteChecksShowTheirReason() {
+        val waiting = BroadcastRecipient(id = 1, status = "waiting", error = "checking the route")
+        val offline = BroadcastRecipient(id = 2, status = "waiting")
+        val attention = BroadcastRecipient(id = 3, status = "attention", error = "the app's storage is busy")
+        val blast = Broadcast(id = 1, total = 3, queued = 2, attention = 1, recipients = listOf(waiting, offline, attention))
+        assertEquals("Waiting: checking the route", blastRouteStatus(waiting))
+        assertEquals("Waiting", blastRouteStatus(offline))
+        assertEquals("Needs attention: the app's storage is busy", blastRouteStatus(attention))
+        assertEquals("Sending · 0 of 3 sent · 1 need attention", blastSendStatus(blast))
+    }
+
+    @Test
     fun templatesReplaceOnlyTheSelectedText() {
         val draft = TextFieldValue("Hello there, see you!", TextRange(6, 11))
         val inserted = insertBlastText(draft, "{greeting_name}")

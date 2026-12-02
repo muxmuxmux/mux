@@ -373,7 +373,7 @@ func (s *broadcastSender) Ready(ctx context.Context, conv *store.Conversation) e
 	}
 	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	if !ok {
-		return errors.New("this conversation cannot be sent to")
+		return outbound.RouteUnavailable("this conversation cannot be sent to")
 	}
 	if _, err := c.bridge(bridgeID); err != nil {
 		return fmt.Errorf("%v: %w", err, outbound.ErrOffline)
@@ -421,6 +421,25 @@ func (c *Core) discardReviewedRecipient(broadcastID, recipientID int64) error {
 	}
 	c.publish(map[string]any{"type": "broadcasts.changed"})
 	c.publish(map[string]any{"type": "person.multi_send_failures.changed"})
+	return nil
+}
+
+// leaveRouteAttention retries the readiness check of a recipient that needs attention, or
+// cancels just that recipient. It never touches a route that was handed to a provider.
+func (c *Core) leaveRouteAttention(broadcastID, recipientID int64, recheck bool) error {
+	var err error
+	if recheck {
+		err = c.Store.RecheckRecipient(c.ctx, broadcastID, recipientID)
+	} else {
+		err = c.Store.CancelAttentionRecipient(c.ctx, broadcastID, recipientID)
+	}
+	if err != nil {
+		return err
+	}
+	if recheck {
+		c.wakeBroadcasts()
+	}
+	c.publish(map[string]any{"type": "broadcasts.changed"})
 	return nil
 }
 
