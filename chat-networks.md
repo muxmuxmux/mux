@@ -249,8 +249,27 @@ nicknames.
 | Quick reaction | The chat's own emoji (Messenger's replacement for 👍) takes the first place in that chat's quick-reaction row. A chat emoji that is only an image leaves the row unchanged. |
 | Nicknames | A nickname set in the chat names that person on their messages in that chat. The person's name elsewhere does not change. |
 | Per-message names | A message that carries a per-message profile (`com.beeper.per_message_profile`) shows that profile's name as its sender: a Discord server nickname, a webhook's or bot's name. A nickname set in the chat still wins. The sender's person and avatar stay the same. |
-| Custom emoji in reactions | A reaction whose key is an image (`mxc://`) shows that image in the reaction chip, sized like an emoji. It never shows the raw URI. Until the image loads, or when it cannot be decoded (an animated Lottie sticker), the chip shows the reaction's shortcode (`com.beeper.reaction.shortcode`, such as `:party:`), or ◻ without one. Animated images show their first frame. |
+| Custom emoji in reactions | A reaction whose key is an image (`mxc://`) shows that image in the reaction chip, sized like an emoji. It never shows the raw URI. Until the image loads, or when it cannot be decoded, the chip shows the reaction's shortcode (`com.beeper.reaction.shortcode`, such as `:party:`), or ◻ without one. Animated custom emoji move (see "Animated emoji and stickers" below). |
 | Custom emoji in text | An `<img data-mx-emoticon>` in a message's `formatted_body` replaces its alt text in the message, in order, with the image at text height. A translated or transcribed text keeps plain alt text. |
+
+### Animated emoji and stickers
+
+Custom emoji in reactions and text, and stickers, play their animation in a loop:
+
+- An animated GIF or WebP plays with the platform's image decoder.
+- A Lottie animation plays with the bundled Compose Lottie renderer (compottie). This covers a
+  Telegram animated sticker or custom emoji (TGS: gzip-compressed Lottie JSON,
+  `application/x-tgsticker`) and a Discord Lottie sticker (`application/json`). Lottie expressions
+  stay off. A TGS larger than 4 MB once decompressed is not played.
+- Telegram video stickers (WebM) play like a looping silent video.
+- With the system's animations turned off (Android's animator duration scale at 0) or Battery
+  Saver on, each one shows its first frame instead. A Lottie animation shows its first frame then
+  too.
+- An animation that cannot be decoded shows the shortcode or alt text, as an emoji that has not
+  loaded does.
+
+Animation files are the blobs the connector uploaded, counted with retained media like the images
+below. Decoded Lottie animations stay in a bounded in-memory cache of 32 animations.
 
 Custom emoji images are the files the connector already uploaded with the event. They live in the
 blob store with other chat media, once per content hash, and Storage counts their bytes with

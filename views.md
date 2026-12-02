@@ -2238,7 +2238,9 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   photo cannot run the phone out of memory. The pictures beside the shown one are decoded ahead,
   at screen size only, and a picture's copies are let go once it is swiped away. Videos play
   inline. This holds for chat pictures, email attachments, search results and phone photos alike.
-- GIFs and stickers move, as they do in the network's app.
+- GIFs and stickers move, as they do in the network's app, including Lottie stickers. With the
+  system's animations off or Battery Saver on they show their first frame (see
+  [chat customizations](chat-networks.md#animated-emoji-and-stickers)).
 - Swiping left and right goes through the conversation's pictures, oldest first, newest last; from
   an album, through the album's photos and videos.
 - Swiping down (when not zoomed) or Back closes it.
