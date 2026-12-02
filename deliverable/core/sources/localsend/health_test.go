@@ -90,6 +90,7 @@ func TestListenerCrashReopensWithBackoff(t *testing.T) {
 	f := &listenerFixture{}
 	peer := startPeer(t, 0, "Fictional phone", NewMemoryBus(), func(o *Options) {
 		o.Listen = f.listen
+		o.Foreground = true
 		o.RetryMin = 5 * time.Millisecond
 		o.RetryMax = 20 * time.Millisecond
 	})
@@ -118,6 +119,7 @@ func TestListenerSelfProbeReopens(t *testing.T) {
 	var failing atomic.Bool
 	peer := startPeer(t, 0, "Fictional phone", NewMemoryBus(), func(o *Options) {
 		o.Listen = f.listen
+		o.Foreground = true
 		o.HealthInterval = 15 * time.Millisecond
 		o.RetryMin = 5 * time.Millisecond
 		o.Probe = func(port int) error {
@@ -198,6 +200,7 @@ func TestNetworkChangeRejoinsAndAnnounces(t *testing.T) {
 		o.JoinMulticast = j.join
 		o.NetworkKey = func() string { return key.Load().(string) }
 		o.ScanHosts = func() []string { return nil }
+		o.Foreground = true
 		o.HealthInterval = 15 * time.Millisecond
 		o.FallbackDelay = 5 * time.Millisecond
 		o.RetryMin = 5 * time.Millisecond
@@ -213,6 +216,11 @@ func TestNetworkChangeRejoinsAndAnnounces(t *testing.T) {
 	observer := bus.Join("127.0.0.2")
 	defer observer.Close()
 	key.Store("fixture0/1/198.51.100.10/24")
+	time.Sleep(50 * time.Millisecond)
+	if j.count() != 1 {
+		t.Fatal("interfaces were polled instead of following events")
+	}
+	peer.NetworkChanged()
 	waitUntil(t, "rejoin after the address changed", func() bool { return j.count() == 2 })
 	waitAnnouncement(t, observer, peer.Fingerprint(), "network change")
 	if len(peer.Devices()) != 0 {
@@ -227,6 +235,7 @@ func TestDiscoverySocketLossRejoins(t *testing.T) {
 		o.Multicast = nil
 		o.JoinMulticast = j.join
 		o.NetworkKey = func() string { return "fixture" }
+		o.Foreground = true // on screen, failed rejoins are retried with backoff
 		o.HealthInterval = time.Hour
 		o.RetryMin = 5 * time.Millisecond
 	})
@@ -247,6 +256,7 @@ func TestQuietDiscoveryRejoins(t *testing.T) {
 		o.Multicast = nil
 		o.JoinMulticast = j.join
 		o.NetworkKey = func() string { return "fixture" }
+		o.Foreground = true
 		o.HealthInterval = 10 * time.Millisecond
 		o.QuietRejoin = 30 * time.Millisecond
 	})
@@ -258,6 +268,7 @@ func TestManagedPeerAsksForMissingLink(t *testing.T) {
 	peer := startPeer(t, 0, "Fictional phone", NewMemoryBus(), func(o *Options) {
 		o.ManagedLink = true
 		o.ScanHosts = func() []string { return nil }
+		o.Foreground = true
 		o.HealthInterval = 10 * time.Millisecond
 		o.NeedLink = func() { asks.Add(1) }
 	})
@@ -292,4 +303,122 @@ func TestBackoffDoubles(t *testing.T) {
 	if b.due(now) || !b.due(now.Add(5*time.Second)) {
 		t.Fatal("due ignores the schedule")
 	}
+}
+
+// timerCounter is a timer factory that counts the timers alive.
+type timerCounter struct {
+	made, live atomic.Int32
+}
+
+type countedTimer struct {
+	t    *time.Timer
+	c    chan time.Time
+	n    *timerCounter
+	once sync.Once
+}
+
+func (tc *timerCounter) new(d time.Duration) Timer {
+	tc.made.Add(1)
+	tc.live.Add(1)
+	ct := &countedTimer{c: make(chan time.Time, 1), n: tc}
+	ct.t = time.AfterFunc(d, func() {
+		ct.done()
+		ct.c <- time.Now()
+	})
+	return ct
+}
+
+func (ct *countedTimer) done()               { ct.once.Do(func() { ct.n.live.Add(-1) }) }
+func (ct *countedTimer) C() <-chan time.Time { return ct.c }
+func (ct *countedTimer) Stop() bool {
+	stopped := ct.t.Stop()
+	ct.done()
+	return stopped
+}
+
+func TestBackgroundDoesNotPoll(t *testing.T) {
+	var probes, keys atomic.Int32
+	timers := &timerCounter{}
+	bus := NewMemoryBus()
+	j := &joinFixture{bus: bus}
+	peer := startPeer(t, 0, "Fictional laptop", bus, func(o *Options) {
+		o.Multicast = nil
+		o.JoinMulticast = j.join
+		o.HealthInterval = 5 * time.Millisecond
+		o.QuietRejoin = 5 * time.Millisecond
+		o.NewTimer = timers.new
+		o.Probe = func(int) error { probes.Add(1); return nil }
+		o.NetworkKey = func() string { keys.Add(1); return "fixture" }
+	})
+	time.Sleep(60 * time.Millisecond)
+	if probes.Load() != 0 || keys.Load() != 1 || j.count() != 1 || timers.made.Load() != 0 {
+		t.Fatalf("background polled: probes %d, interface checks %d, joins %d, timers %d",
+			probes.Load(), keys.Load(), j.count(), timers.made.Load())
+	}
+	// A background wake-up probes once and arms nothing.
+	peer.Maintain()
+	waitUntil(t, "maintenance probe", func() bool { return probes.Load() == 1 })
+	time.Sleep(30 * time.Millisecond)
+	if probes.Load() != 1 || timers.made.Load() != 0 || j.count() != 1 {
+		t.Fatalf("maintenance kept running: probes %d, timers %d, joins %d", probes.Load(), timers.made.Load(), j.count())
+	}
+}
+
+func TestForegroundStartsAndBackgroundStopsTheProbe(t *testing.T) {
+	var probes atomic.Int32
+	timers := &timerCounter{}
+	peer := startPeer(t, 0, "Fictional phone", NewMemoryBus(), func(o *Options) {
+		o.HealthInterval = 5 * time.Millisecond
+		o.NewTimer = timers.new
+		o.Probe = func(int) error { probes.Add(1); return nil }
+	})
+	peer.SetForeground(true)
+	waitUntil(t, "periodic probes on screen", func() bool { return probes.Load() >= 3 })
+	peer.SetForeground(false)
+	waitUntil(t, "the timer released in the background", func() bool { return timers.live.Load() == 0 })
+	time.Sleep(20 * time.Millisecond) // a check already under way may finish
+	n := probes.Load()
+	time.Sleep(40 * time.Millisecond)
+	if probes.Load() != n || timers.live.Load() != 0 {
+		t.Fatalf("still probing in the background: %d -> %d, live timers %d", n, probes.Load(), timers.live.Load())
+	}
+}
+
+func TestStoppedPeerHoldsNoTimer(t *testing.T) {
+	timers := &timerCounter{}
+	peer := startPeer(t, 0, "Fictional phone", NewMemoryBus(), func(o *Options) {
+		o.Foreground = true
+		o.HealthInterval = 5 * time.Millisecond
+		o.NewTimer = timers.new
+	})
+	waitUntil(t, "the on-screen timer", func() bool { return timers.made.Load() >= 2 })
+	peer.Stop()
+	if live := timers.live.Load(); live != 0 {
+		t.Fatalf("%d timers alive after stop", live)
+	}
+	made := timers.made.Load()
+	time.Sleep(30 * time.Millisecond)
+	if timers.made.Load() != made {
+		t.Fatal("a stopped peer made a timer")
+	}
+}
+
+func TestBackgroundListenerRetriesOnEvents(t *testing.T) {
+	f := &listenerFixture{}
+	timers := &timerCounter{}
+	peer := startPeer(t, 0, "Fictional phone", NewMemoryBus(), func(o *Options) {
+		o.Listen = f.listen
+		o.NewTimer = timers.new
+		o.RetryMin = time.Millisecond
+	})
+	f.mu.Lock()
+	f.refuse = 2 // the previous port and the configured address both fail once
+	f.mu.Unlock()
+	f.last().crash()
+	time.Sleep(50 * time.Millisecond)
+	if f.count() != 1 || timers.made.Load() != 0 {
+		t.Fatalf("background retried on a timer: listens %d, timers %d", f.count(), timers.made.Load())
+	}
+	peer.NetworkChanged()
+	waitUntil(t, "reopened on the network event", func() bool { return f.count() == 2 && reachable(peer.Port()) })
 }

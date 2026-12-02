@@ -109,9 +109,41 @@ func (n *Node) probe(port int) error {
 	return c.Close()
 }
 
-func (n *Node) kickHealth() {
+// Reasons the supervisor runs (kdeconnect.md "Self-healing").
+const (
+	kickFailure  = 1 << iota // a listener or socket failed: reopen it
+	kickNetwork              // the network changed: announce, probe and rebind
+	kickMaintain             // returning on screen or a background wake-up: probe and repair
+	kickMode                 // the app went on or off screen
+)
+
+// Timer is the supervisor's one timer; tests count them.
+type Timer interface {
+	C() <-chan time.Time
+	Stop() bool
+}
+
+type realTimer struct{ t *time.Timer }
+
+func (t realTimer) C() <-chan time.Time { return t.t.C }
+func (t realTimer) Stop() bool          { return t.t.Stop() }
+
+func (n *Node) newTimer(d time.Duration) Timer {
+	if n.opts.NewTimer != nil {
+		return n.opts.NewTimer(d)
+	}
+	return realTimer{time.NewTimer(d)}
+}
+
+func (n *Node) kickHealth(reasons ...int) {
 	n.mu.Lock()
 	h := n.health
+	for _, r := range reasons {
+		n.kicks |= r
+	}
+	if len(reasons) == 0 {
+		n.kicks |= kickFailure
+	}
 	n.mu.Unlock()
 	select {
 	case h <- struct{}{}:
@@ -119,60 +151,115 @@ func (n *Node) kickHealth() {
 	}
 }
 
-func (n *Node) supervise(stop, kick chan struct{}) {
-	defer n.wg.Done()
-	timer := time.NewTimer(n.opts.HealthInterval)
-	defer timer.Stop()
-	lastTick := time.Now()
-	for {
-		select {
-		case <-stop:
-			return
-		case <-timer.C:
-		case <-kick:
-		}
-		now := time.Now()
-		periodic := now.Sub(lastTick) >= n.opts.HealthInterval
-		if periodic {
-			lastTick = now
-		}
-		n.checkTCP(now, periodic)
-		n.checkUDP(now, periodic)
-		if periodic {
-			n.checkInterfaces()
-		}
-		if !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
-		}
-		timer.Reset(n.nextCheck(now, lastTick))
+// SetForeground runs the periodic check only while the app is on screen; returning checks at once.
+func (n *Node) SetForeground(on bool) {
+	n.mu.Lock()
+	changed := n.foreground != on
+	n.foreground = on
+	running := n.running
+	n.mu.Unlock()
+	if !changed || !running {
+		return
+	}
+	n.log.Info().Bool("foreground", on).Msg("KDE Connect health checks follow the app")
+	if on {
+		n.kickHealth(kickMode, kickMaintain)
+	} else {
+		n.kickHealth(kickMode)
 	}
 }
 
-func (n *Node) nextCheck(now, lastTick time.Time) time.Duration {
-	next := lastTick.Add(n.opts.HealthInterval)
+// NetworkChanged is a network event from the platform: announce, probe and rebind.
+func (n *Node) NetworkChanged() {
+	n.Announce()
+	n.kickHealth(kickNetwork)
+}
+
+// Maintain probes and repairs once; Core calls it on its background wake-ups.
+func (n *Node) Maintain() { n.kickHealth(kickMaintain) }
+
+type checkSet struct {
+	periodic      bool
+	network       bool
+	full          bool
+	ignoreBackoff bool
+}
+
+// supervise runs the checks when kicked and, only while on screen, every HealthInterval.
+func (n *Node) supervise(stop, kick chan struct{}) {
+	defer n.wg.Done()
+	lastTick := time.Now()
+	for {
+		var timer Timer
+		var tick <-chan time.Time
+		if d, ok := n.nextCheck(time.Now(), lastTick); ok {
+			timer = n.newTimer(d)
+			tick = timer.C()
+		}
+		periodic, stopped := false, false
+		select {
+		case <-stop:
+			stopped = true
+		case <-tick:
+			periodic = true
+		case <-kick:
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		if stopped {
+			return
+		}
+		now := time.Now()
+		n.mu.Lock()
+		kicks, fg := n.kicks, n.foreground
+		n.kicks = 0
+		n.mu.Unlock()
+		if periodic {
+			if now.Sub(lastTick) < n.opts.HealthInterval {
+				periodic = false
+			} else {
+				lastTick = now
+			}
+		}
+		if kicks&kickMode != 0 && fg {
+			lastTick = now
+		}
+		c := checkSet{periodic: periodic, network: kicks&kickNetwork != 0,
+			full: periodic || kicks&(kickNetwork|kickMaintain) != 0, ignoreBackoff: !fg}
+		n.checkTCP(now, c)
+		n.checkUDP(now, c)
+		if c.network {
+			n.checkInterfaces()
+		}
+	}
+}
+
+func (n *Node) nextCheck(now, lastTick time.Time) (time.Duration, bool) {
 	n.mu.Lock()
-	if n.tcp == nil && n.tcpRetry.next.Before(next) {
+	defer n.mu.Unlock()
+	if !n.foreground || !n.running {
+		return 0, false
+	}
+	next := lastTick.Add(n.opts.HealthInterval)
+	if n.tcp == nil && n.tcpRetry.fails > 0 && n.tcpRetry.next.Before(next) {
 		next = n.tcpRetry.next
 	}
 	if n.udp == nil && n.udpRetry.fails > 0 && n.udpRetry.fails < udpRetryFast && n.udpRetry.next.Before(next) {
 		next = n.udpRetry.next
 	}
-	n.mu.Unlock()
 	if d := next.Sub(now); d > time.Millisecond {
-		return d
+		return d, true
 	}
-	return time.Millisecond
+	return time.Millisecond, true
 }
 
-// udpRetryFast is how many backoff retries a lost UDP socket gets before the periodic check takes
-// over; a port held by another app is then retried every HealthInterval.
+// udpRetryFast is how many backoff retries a lost UDP socket gets on screen before only the
+// periodic check retries; a port held by another app is then retried every HealthInterval.
 const udpRetryFast = 6
 
 // checkTCP reopens a failed listener and probes a running one.
-func (n *Node) checkTCP(now time.Time, periodic bool) {
+func (n *Node) checkTCP(now time.Time, c checkSet) {
 	n.mu.Lock()
 	if !n.running {
 		n.mu.Unlock()
@@ -182,7 +269,7 @@ func (n *Node) checkTCP(now time.Time, periodic bool) {
 	port := n.TCPPort()
 	if l != nil {
 		n.mu.Unlock()
-		if !periodic {
+		if !c.full {
 			return
 		}
 		if err := n.probe(port); err != nil {
@@ -191,7 +278,7 @@ func (n *Node) checkTCP(now time.Time, periodic bool) {
 			fails := n.probeFails
 			n.mu.Unlock()
 			n.log.Warn().Str("error", errClass(err)).Int("tcp_port", port).Int("failures", fails).Msg("KDE Connect listener self-probe failed")
-			if fails >= 2 {
+			if fails >= 2 || !c.periodic {
 				_ = l.Close() // the accept loop reports it and reopening follows
 			}
 			return
@@ -205,7 +292,7 @@ func (n *Node) checkTCP(now time.Time, periodic bool) {
 		}
 		return
 	}
-	if !n.tcpRetry.due(now) {
+	if !c.ignoreBackoff && !n.tcpRetry.due(now) {
 		n.mu.Unlock()
 		return
 	}
@@ -243,9 +330,13 @@ func (n *Node) checkTCP(now time.Time, periodic bool) {
 }
 
 // checkUDP binds the discovery socket again when it was lost or taken at start.
-func (n *Node) checkUDP(now time.Time, periodic bool) {
+func (n *Node) checkUDP(now time.Time, c checkSet) {
 	n.mu.Lock()
-	if !n.running || n.udp != nil || !n.udpRetry.due(now) || n.udpRetry.fails >= udpRetryFast && !periodic {
+	if !n.running || n.udp != nil {
+		n.mu.Unlock()
+		return
+	}
+	if !c.ignoreBackoff && (!n.udpRetry.due(now) || n.udpRetry.fails >= udpRetryFast && !c.full) {
 		n.mu.Unlock()
 		return
 	}
@@ -276,7 +367,7 @@ func (n *Node) checkUDP(now time.Time, periodic bool) {
 	n.Announce()
 }
 
-// checkInterfaces announces again when the interfaces or their addresses change.
+// checkInterfaces logs a network event that changed the interfaces or their addresses.
 func (n *Node) checkInterfaces() {
 	key := n.networkKey()
 	n.mu.Lock()
@@ -285,6 +376,5 @@ func (n *Node) checkInterfaces() {
 	n.mu.Unlock()
 	if changed {
 		n.log.Info().Bool("has_network", key != "").Msg("KDE Connect network changed; announcing again")
-		n.Announce()
 	}
 }

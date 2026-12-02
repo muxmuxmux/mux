@@ -95,7 +95,7 @@ func newSupervisedPeer(t *testing.T, mod func(*Options)) *peer {
 
 func TestListenerCrashReopensAndLinks(t *testing.T) {
 	f := &listenFixture{}
-	phone := newSupervisedPeer(t, func(o *Options) { o.Listen = f.listen })
+	phone := newSupervisedPeer(t, func(o *Options) { o.Listen = f.listen; o.Foreground = true })
 	desk := newPeer(t, "Laptop", "laptop", nil, nil)
 	f.mu.Lock()
 	f.refuse = 2
@@ -111,6 +111,7 @@ func TestListenerSelfProbeReopens(t *testing.T) {
 	var failing atomic.Bool
 	newSupervisedPeer(t, func(o *Options) {
 		o.Listen = f.listen
+		o.Foreground = true
 		o.HealthInterval = 15 * time.Millisecond
 		o.Probe = func(int) error {
 			if failing.Load() {
@@ -128,7 +129,7 @@ func TestListenerSelfProbeReopens(t *testing.T) {
 }
 
 func TestDiscoverySocketLossRebinds(t *testing.T) {
-	phone := newSupervisedPeer(t, func(o *Options) {})
+	phone := newSupervisedPeer(t, func(o *Options) { o.Foreground = true })
 	desk := newPeer(t, "Laptop", "laptop", nil, nil)
 	first := phone.UDPAddr()
 	phone.mu.Lock()
@@ -147,8 +148,9 @@ func TestNetworkChangeAnnouncesAgain(t *testing.T) {
 	defer observer.Close()
 	var key atomic.Value
 	key.Store("fixture0/192.0.2.10/24")
-	newSupervisedPeer(t, func(o *Options) {
+	phone := newSupervisedPeer(t, func(o *Options) {
 		o.Addresses = []string{observer.LocalAddr().String()}
+		o.Foreground = true
 		o.HealthInterval = 15 * time.Millisecond
 		o.NetworkKey = func() string { return key.Load().(string) }
 	})
@@ -165,6 +167,10 @@ func TestNetworkChangeAnnouncesAgain(t *testing.T) {
 		t.Fatal("announced again without a network change")
 	}
 	key.Store("fixture0/198.51.100.10/24")
+	if read(80 * time.Millisecond) {
+		t.Fatal("interfaces were polled instead of following events")
+	}
+	phone.NetworkChanged()
 	if !read(time.Second) {
 		t.Fatal("no announcement after the network changed")
 	}
@@ -178,5 +184,81 @@ func TestBackoffDoubles(t *testing.T) {
 		if got := b.failed(now, time.Second, 5*time.Second); got != w {
 			t.Fatalf("backoff %v, want %v", got, w)
 		}
+	}
+}
+
+type timerCounter struct{ made, live atomic.Int32 }
+
+type countedTimer struct {
+	t    *time.Timer
+	c    chan time.Time
+	n    *timerCounter
+	once sync.Once
+}
+
+func (tc *timerCounter) new(d time.Duration) Timer {
+	tc.made.Add(1)
+	tc.live.Add(1)
+	ct := &countedTimer{c: make(chan time.Time, 1), n: tc}
+	ct.t = time.AfterFunc(d, func() { ct.done(); ct.c <- time.Now() })
+	return ct
+}
+
+func (ct *countedTimer) done()               { ct.once.Do(func() { ct.n.live.Add(-1) }) }
+func (ct *countedTimer) C() <-chan time.Time { return ct.c }
+func (ct *countedTimer) Stop() bool          { s := ct.t.Stop(); ct.done(); return s }
+
+func TestBackgroundDoesNotPoll(t *testing.T) {
+	var probes, keys atomic.Int32
+	timers := &timerCounter{}
+	phone := newSupervisedPeer(t, func(o *Options) {
+		o.HealthInterval = 5 * time.Millisecond
+		o.NewTimer = timers.new
+		o.Probe = func(int) error { probes.Add(1); return nil }
+		o.NetworkKey = func() string { keys.Add(1); return "fixture" }
+	})
+	time.Sleep(60 * time.Millisecond)
+	if probes.Load() != 0 || keys.Load() != 1 || timers.made.Load() != 0 {
+		t.Fatalf("background polled: probes %d, interface checks %d, timers %d", probes.Load(), keys.Load(), timers.made.Load())
+	}
+	phone.NetworkChanged()
+	waitFor(t, "the network event's probe", func() bool { return probes.Load() == 1 && keys.Load() == 2 })
+	time.Sleep(30 * time.Millisecond)
+	if probes.Load() != 1 || timers.made.Load() != 0 {
+		t.Fatalf("the event kept running: probes %d, timers %d", probes.Load(), timers.made.Load())
+	}
+}
+
+func TestForegroundStartsAndBackgroundStopsTheProbe(t *testing.T) {
+	var probes atomic.Int32
+	timers := &timerCounter{}
+	phone := newSupervisedPeer(t, func(o *Options) {
+		o.HealthInterval = 5 * time.Millisecond
+		o.NewTimer = timers.new
+		o.Probe = func(int) error { probes.Add(1); return nil }
+	})
+	phone.SetForeground(true)
+	waitFor(t, "periodic probes on screen", func() bool { return probes.Load() >= 3 })
+	phone.SetForeground(false)
+	waitFor(t, "the timer released", func() bool { return timers.live.Load() == 0 })
+	time.Sleep(20 * time.Millisecond) // a check already under way may finish
+	n := probes.Load()
+	time.Sleep(40 * time.Millisecond)
+	if probes.Load() != n {
+		t.Fatal("still probing in the background")
+	}
+}
+
+func TestStoppedNodeHoldsNoTimer(t *testing.T) {
+	timers := &timerCounter{}
+	phone := newSupervisedPeer(t, func(o *Options) {
+		o.Foreground = true
+		o.HealthInterval = 5 * time.Millisecond
+		o.NewTimer = timers.new
+	})
+	waitFor(t, "the on-screen timer", func() bool { return timers.made.Load() >= 2 })
+	phone.Stop()
+	if live := timers.live.Load(); live != 0 {
+		t.Fatalf("%d timers alive after stop", live)
 	}
 }

@@ -197,6 +197,10 @@ func (c *Core) localsendSetVisible(on bool) {
 	c.localsend.visible = on
 	c.localsend.mu.Unlock()
 	c.localsendApply()
+	// Always mode keeps running off screen; its periodic check runs only on screen.
+	if peer, _ := c.localsendPeer(); peer != nil {
+		peer.SetForeground(on)
+	}
 }
 
 // localsendApply starts or stops the peer to match the switch, the mode and the app's visibility.
@@ -219,6 +223,7 @@ func (c *Core) localsendApply() {
 		stop.Stop()
 		c.localsendLog().Info().Msg("LocalSend off")
 	}
+	c.nearbyWatchSync()
 	go c.publishLocalSendState()
 }
 
@@ -289,7 +294,7 @@ func (c *Core) localsendRunLocked() error {
 	model, kind := localsendDeviceType()
 	opt := localsend.Options{Identity: id, Alias: l.cfg.Alias, DeviceModel: model, DeviceType: kind,
 		ManagedLink: runtime.GOOS == "android", Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: *c.localsendLog(),
-		NeedLink: func() { go c.publishLocalSendState() }}
+		NeedLink: func() { go c.publishLocalSendState() }, Foreground: l.visible}
 	opt.RequireCertificate = func(ctx context.Context, peer string) (bool, error) {
 		alias, err := c.Store.LocalSendTrust(ctx, fp, peer)
 		return alias != "", err
@@ -347,6 +352,7 @@ func (c *Core) localsendShutdown() {
 	if peer != nil {
 		peer.Stop()
 	}
+	c.nearbyWatchSync()
 }
 
 func (c *Core) localsendStatus() *LocalSendStatus {
@@ -956,6 +962,7 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 		c.localsend.mu.Unlock()
 		if peer != nil {
 			peer.SetDiscoveryLink(target)
+			go c.publishLocalSendState()
 		}
 		return map[string]bool{"ok": true}, ok, nil
 	case "localsend.resume":

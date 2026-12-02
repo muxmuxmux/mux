@@ -84,6 +84,7 @@ func (p *Peer) SetDiscoveryLink(link DiscoveryLink) {
 	p.discoveryChanged()
 	if link.IPv4.IsValid() {
 		p.refresh(false)
+		p.kickHealth(kickNetwork)
 	}
 }
 
@@ -135,6 +136,7 @@ func (p *Peer) Resume() {
 	}
 	p.mu.Unlock()
 	p.refresh(false)
+	p.kickHealth(kickMaintain)
 }
 
 func (p *Peer) refresh(force bool) {

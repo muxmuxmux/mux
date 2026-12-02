@@ -111,9 +111,13 @@ type Options struct {
 	PairTimeout time.Duration
 	Now         func() time.Time
 
-	// HealthInterval is how often the supervisor probes the TCP listener, retries a missing UDP
-	// socket and checks the interfaces; 0 is 30 seconds (kdeconnect.md "Self-healing").
+	// HealthInterval is how often the supervisor probes the TCP listener and retries a missing UDP
+	// socket while the app is on screen; 0 is 30 seconds (kdeconnect.md "Self-healing").
 	HealthInterval time.Duration
+	// Foreground: the app is on screen at start. SetForeground follows it afterwards.
+	Foreground bool
+	// NewTimer makes the supervisor's timer; nil is time.NewTimer.
+	NewTimer func(time.Duration) Timer
 	// RetryMin and RetryMax bound the exponential backoff of reopening; 0 is 1 second and 1 minute.
 	RetryMin, RetryMax time.Duration
 	// Listen opens the TCP listener; nil is net.Listen.
@@ -122,7 +126,7 @@ type Options struct {
 	ListenPacket func(network, addr string) (net.PacketConn, error)
 	// Probe checks that the TCP listener on port accepts connections; nil dials it on loopback.
 	Probe func(port int) error
-	// NetworkKey describes the interfaces and their addresses; nil lists them.
+	// NetworkKey describes the interfaces and their addresses, compared on network events; nil lists them.
 	NetworkKey func() string
 }
 
@@ -180,6 +184,8 @@ type Node struct {
 	udpRetry   backoff
 	probeFails int
 	netKey     string
+	foreground bool
+	kicks      int
 }
 
 // NewNode builds a node; Start runs it.
@@ -194,7 +200,7 @@ func NewNode(o Options) (*Node, error) {
 	if o.DeviceType == "" {
 		o.DeviceType = "phone"
 	}
-	n := &Node{opts: o, cert: cert, log: o.Log, now: o.Now, timeout: o.PairTimeout, name: CleanName(o.Name),
+	n := &Node{opts: o, cert: cert, log: o.Log, now: o.Now, timeout: o.PairTimeout, name: CleanName(o.Name), foreground: o.Foreground,
 		addrs: append([]string(nil), o.Addresses...), devices: map[string]*device{}}
 	if n.now == nil {
 		n.now = time.Now
@@ -248,7 +254,7 @@ func (n *Node) Start() error {
 	n.stop = make(chan struct{})
 	n.kick = make(chan struct{}, 1)
 	n.health = make(chan struct{}, 1)
-	n.tcpRetry, n.udpRetry, n.probeFails = backoff{}, backoff{}, 0
+	n.tcpRetry, n.udpRetry, n.probeFails, n.kicks = backoff{}, backoff{}, 0, 0
 	n.netKey = n.networkKey()
 	n.rateIP, n.rateDev = map[string]time.Time{}, map[string]time.Time{}
 	n.wg.Add(3)

@@ -153,8 +153,11 @@ func (c *Core) kdeconnectSetVisible(on bool) {
 			c.kdeconnectLog().Err(err).Msg("KDE Connect did not start")
 		}
 	}
-	if on && node != nil {
-		node.Announce()
+	if node, _ = c.kdeconnectNode(); node != nil {
+		node.SetForeground(on)
+		if on {
+			node.Announce()
+		}
 	}
 }
 
@@ -175,6 +178,7 @@ func (c *Core) kdeconnectApply() error {
 	case !want && running:
 		c.kdeconnectStop()
 	}
+	c.nearbyWatchSync()
 	go c.publishKDEConnectState()
 	return err
 }
@@ -203,7 +207,7 @@ func (c *Core) kdeconnectStart() error {
 	}
 	node, err := kdeconnect.NewNode(kdeconnect.Options{Identity: id, Name: cfg.Name, DeviceType: "phone",
 		Events: (*kdeconnectEvents)(c), Log: *c.kdeconnectLog(),
-		Trusted: cfg.Trusted, Addresses: cfg.Addresses, Loopback: k.loopback})
+		Trusted: cfg.Trusted, Addresses: cfg.Addresses, Loopback: k.loopback, Foreground: c.kdeconnectVisible()})
 	if err == nil {
 		err = node.Start()
 	}
@@ -423,6 +427,7 @@ func (c *Core) kdeconnectShutdown() {
 	c.kdeconnect.run.Lock()
 	defer c.kdeconnect.run.Unlock()
 	c.kdeconnectStop()
+	c.nearbyWatchSync()
 }
 
 // kdeconnectConversation reports whether a conversation is a KDE Connect device's.
@@ -502,7 +507,7 @@ func (c *Core) handleKDEConnect(method string, params json.RawMessage) (result a
 	case "kdeconnect.refresh":
 		if node, _ := c.kdeconnectNode(); node != nil {
 			c.kdeconnectLog().Info().Msg("KDE Connect network changed; announcing again")
-			node.Announce()
+			node.NetworkChanged()
 		}
 		return c.kdeconnectStatus(), ok, nil
 	case "kdeconnect.pair.respond":
@@ -773,4 +778,10 @@ func (e *kdeconnectEvents) Notice(d kdeconnect.Device, text string) {
 func (c *Core) kdeconnectLog() *zerolog.Logger {
 	log := c.log.With().Str("network", kdeconnect.Network).Logger()
 	return &log
+}
+
+func (c *Core) kdeconnectVisible() bool {
+	c.kdeconnect.mu.Lock()
+	defer c.kdeconnect.mu.Unlock()
+	return c.kdeconnect.visible
 }
