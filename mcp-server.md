@@ -71,7 +71,7 @@ They create a proposal, and the user carries it out from Mux.
 | `list_calendars` | [account_id], page | calendar | Granted calendars with events from 30 days ago to a year ahead, each with a `calendar_ref` |
 | `list_calendar_events` | calendar_ref, start, end, [query], page | calendar | Occurrences starting in a range of at most 92 days; attendee counts only |
 | `get_calendar_event` | calendar_ref, event_ref | calendar | One occurrence; attendee names and addresses only with the People grant |
-| `review_calendar_create` | calendar_id, title, start, end, timezone, [all_day, notes, attendee_refs] | calendar.create | Proposal: event, organizer, exact guests and optional direct notice routes |
+| `review_calendar_create` | calendar_ref, title, start, end, timezone, [all_day, location, notes] | calendar + calendar.create | Proposal: an event without guests on a writable synced calendar. On approval, the app's calendar adapter writes it and returns the provider's event ID; an unconfirmed write reports `unknown`. Guests and direct notices come later |
 | `search_email` | [query, account_ids, folders, time_range], page | email | Stored email; needs a query or a bounded date range |
 | `get_email` | account_id, item_id | email | Local sanitized text and permitted headers; no remote images |
 | `list_attachments` | item_ref, page | the item's domain | Cached attachment metadata, without provider download links |
@@ -302,6 +302,8 @@ The trusted app manages the server through Core RPC methods. MCP clients cannot 
   out. `mcp.proposal.decline` declines one.
 - `mcp.oauth.pending` lists OAuth authorization requests awaiting the user, and
   `mcp.oauth.decide` approves one with a grant or declines it.
+- `mcp.calendar.write_done` takes `operation_id`, `ok`, `event_id` and `error`: the app's answer to
+  an `mcp.calendar.write` event that asks it to write an approved event.
 - `mcp.audit` pages the audit. `mcp.audit.clear` clears it.
 - `mcp.cert.export` returns the certificate PEM.
 
