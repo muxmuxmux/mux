@@ -227,3 +227,36 @@ func TestBrokerBackgroundRunsOnlyAllowedChanges(t *testing.T) {
 		t.Fatalf("background turn produced a card: %+v", res.Pending)
 	}
 }
+
+// An AlwaysCard tool's mux card carries no group, so it never offers "Always allow" for the whole
+// Send group (mux-ai.md "Approval settings"); an ordinary send card keeps its group.
+func TestAlwaysCardProposalOffersNoAlwaysAllow(t *testing.T) {
+	f := newBrokerFixture(t)
+	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.send_report", Group: toolbroker.GroupSend, Description: "Send a report.",
+		Scopes: []toolbroker.Scope{toolbroker.ScopeEmailSend}, Approval: toolbroker.ApprovalAlways, AlwaysCard: true,
+		Input:   json.RawMessage(`{"type":"object"}`),
+		Prepare: func(context.Context, *toolbroker.Call) (*toolbroker.Review, error) { return &toolbroker.Review{Summary: "Report"}, nil },
+		Execute: func(context.Context, *toolbroker.Call, *toolbroker.Review) (*toolbroker.Result, error) { return &toolbroker.Result{}, nil }})
+	pr, err := f.b.Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: newID("turn_"), Grant: toolbroker.Grant{
+		Profiles: []string{"p1"}, AllAccounts: true, Scopes: []toolbroker.Scope{toolbroker.ScopeEmail, toolbroker.ScopeEmailSend}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := DeriveIntent("Reply to Alice saying hi")
+	if err := f.b.SetIntent(pr, intent.BrokerScopes()); err != nil {
+		t.Fatal(err)
+	}
+	reg := &BrokerRegistry{Broker: f.b, Principal: pr, Intent: intent.BrokerScopes()}
+	p, err := reg.Propose(context.Background(), Principal{}, "mux.send_report", json.RawMessage(`{"profile_id":"p1"}`))
+	if err != nil || p.Group != "" || !p.AlwaysCard {
+		t.Fatalf("AlwaysCard card: %+v %v", p, err)
+	}
+	raw, _ := json.Marshal(p)
+	if strings.Contains(string(raw), `"group"`) {
+		t.Fatalf("card JSON offers a group: %s", raw)
+	}
+	q, err := reg.Propose(context.Background(), Principal{}, "mux.send_email", json.RawMessage(`{"profile_id":"p1","To":"bob@example.com"}`))
+	if err != nil || q.Group != string(toolbroker.GroupSend) || q.AlwaysCard {
+		t.Fatalf("ordinary card: %+v %v", q, err)
+	}
+}

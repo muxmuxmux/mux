@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1199,15 +1200,21 @@ internal fun HubThreadRowContent(
                     Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(end = 4.dp).size(14.dp))
                 }
+                // A running mux assistant turn's live status replaces the preview (views.md "Hub list").
+                val muxStatus = muxAIHubStatus(thread.conversationIds + thread.conversationId)?.takeIf { thread.draft.isBlank() }
                 // Someone typing replaces the preview until they stop; a draft still wins (views.md "Hub list").
                 val typingIds = remember(thread.conversationIds, thread.conversationId) {
                     (thread.conversationIds + thread.conversationId).filter { it != 0L }.distinct()
                 }
                 val typing by rememberTypingLabel(api.typingStore, typingIds, isGroup = thread.kind == "group")
-                val showTyping = typing != null && thread.draft.isBlank()
+                val showTyping = typing != null && thread.draft.isBlank() && muxStatus == null
                 // A call shows its mark and its direction, state and length (views.md "Hub list").
-                val call = thread.previewCall?.takeIf { thread.draft.isBlank() && !showTyping }?.let { callPreviewLine(it, thread.previewNetwork) }
-                if (showTyping) {
+                val call = thread.previewCall?.takeIf { thread.draft.isBlank() && !showTyping && muxStatus == null }?.let { callPreviewLine(it, thread.previewNetwork) }
+                if (muxStatus != null) {
+                    Text(muxStatus, maxLines = 1, overflow = TextOverflow.Ellipsis, fontStyle = FontStyle.Italic,
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f))
+                } else if (showTyping) {
                     Text(typing.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                 } else if (call != null) {

@@ -644,3 +644,13 @@ func TestClientApprovalPolicy(t *testing.T) {
 	}
 	t.Fatal("the allowed send has no audit entry")
 }
+
+// Assistant-only scopes such as sending feedback can never be granted to an MCP client.
+func TestMCPGrantRejectsAssistantOnlyScopes(t *testing.T) {
+	if err := checkMCPGrant(tb.Grant{Scopes: []tb.Scope{tb.ScopeChats, "feedback.send"}}); err == nil {
+		t.Fatal("an MCP client was granted feedback.send")
+	}
+	if err := checkMCPGrant(tb.Grant{Scopes: []tb.Scope{tb.ScopeChats}}); err != nil {
+		t.Fatal(err)
+	}
+}

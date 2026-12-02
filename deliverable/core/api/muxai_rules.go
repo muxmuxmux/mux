@@ -192,7 +192,10 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 		Registries: muxai.Registries{sendLog, tap},
 		Session:    sess, MaxCalls: req.MaxCalls, MaxTokens: req.MaxTokens,
 	}
+	// A quiet "Working…" on the hub row while it runs (mux-ai.md "Replies").
+	c.publishMuxAIBackgroundStatus(h.ConvID, turnID, muxai.StateWorking)
 	res := turn.Run(ctx)
+	c.publishMuxAIBackgroundStatus(h.ConvID, turnID, muxai.StateIdle)
 	out := muxrules.BackgroundResult{Provider: res.Provider, Model: res.Model, Tokens: res.Usage.InputTokens + res.Usage.OutputTokens}
 	bctx := context.WithoutCancel(ctx)
 	// A reply the rule wanted but may not send by itself waits for the user's tap. A send the log

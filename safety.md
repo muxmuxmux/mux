@@ -66,6 +66,12 @@ those accounts.
   follow-up stores only an excerpt of the user's own message as its instruction and runs as a
   background turn: it may send as above, and anything else that needs a tap waits for the user
   (see [mux-ai.md](mux-ai.md#scheduled-follow-ups)).
+- A feedback report leaves the device only when the user approves it on its own card, which
+  shows whatever the Send setting is and cannot be set to always allow. From the mux assistant,
+  only the parts listed on its card, redacted as in
+  [login-and-health.md](login-and-health.md#feedback), are emailed to `mux.feedback@smotana.com`
+  from the email account the user chose. Secrets are always masked, and phone numbers, email
+  addresses, names, identifiers and message text are masked unless the user includes them.
 - The learned reply bank is on by default. It is built on the device, in the background, from the
   user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
   It only suggests; a suggestion shows only when the model is confident, and nothing is sent until

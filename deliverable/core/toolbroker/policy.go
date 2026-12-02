@@ -130,6 +130,9 @@ func (t *Tool) changes() bool { return t.Prepare != nil && t.Execute != nil }
 
 // needsCard reports whether a call in group g under decision d shows an approval card.
 func (t *Tool) needsCard(g Group, d Decision) bool {
+	if t.AlwaysCard && d != DecisionNever {
+		return true
+	}
 	if d != DecisionAsk {
 		return false
 	}

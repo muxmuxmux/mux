@@ -267,6 +267,10 @@ The hub list is the first screen.
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
+- While a mux assistant turn runs, the mux assistant's row previews its live status in italics,
+  for example "Thinking…", "Searching email…" or "Typing…", in place of the latest item, and a
+  background rule turn shows "Working…". A draft still takes precedence. The preview returns when
+  the turn ends (see [mux-ai.md](mux-ai.md#replies)).
 - A row with a pending scheduled message shows a small clock mark at the start of its preview
   line, where a draft's "Draft:" sits, in the same colour as the reminder line (see
   [Pending scheduled messages](#pending-scheduled-messages)).
@@ -2177,6 +2181,11 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   voice note. It goes away when they stop, when their message arrives, or when the network's
   indicator times out without a refresh (a few seconds; each network sets its own). Typing is never
   stored. The hub row and the person view show the same state.
+- In the mux assistant's chat, a reply renders as Markdown in an ordinary received bubble. Its
+  streaming text and the stored reply are one bubble with one list key, so the reply grows in
+  place and keeps its width and position when it is stored. The bubble shows the turn's live
+  status, and the header's subtitle shows the same label while the turn runs (see
+  [mux-ai.md](mux-ai.md#replies)).
 - If receipts are suppressed and the Incognito bar is enabled, the composer offers
   **Send receipts now**. The action applies to the eligible Incognito conversations in view.
   While sending it reads "Sending…", and reports the result.

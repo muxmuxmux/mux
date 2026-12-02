@@ -238,7 +238,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         val target = groupAlbums(page).visibleRowId(hit)
         searchHighlight = target
         chatSearch.close()
-        return rowKeys.awaitIndex(target, since)?.let { listState.scrollToItem(it); true } ?: false
+        val key = page.firstOrNull { it.id == target }?.channelRowKey() ?: target
+        return rowKeys.awaitIndex(key, since)?.let { listState.scrollToItem(it); true } ?: false
     }
 
     // Pending scheduled messages of this chat (views.md "Pending scheduled messages").
@@ -394,6 +395,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (market != null) MarketplaceLabel(market.party)
                         githubThread?.let { GitHubStateChips(it) }
                         if (channel != null) ChannelSourceSubtitle(api, channel, sourceOnAvatar)
+                        // The running mux assistant turn's live status (mux-ai.md "Replies").
+                        if (muxAI != null) MuxAIHeaderStatus(muxAI.stream)
                         if (channel?.isLocalSendThread() == true) {
                             LocalSendHeaderChip(api, channel.id, channel.nativeId, localSendProfile, localSend.transfers, onError = { error = it })
                         }
@@ -505,7 +508,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 onDelete = { it -> scope.launch { error = runAction { api.deleteForEveryone(conversationId, it.nativeId) } } },
                 onQuoteTap = { nativeId ->
                     // The quoted message's row by its key, whatever rows sit below it.
-                    val row = items.firstOrNull { it.nativeId == nativeId }?.let { rowKeys.indexOf(it.id) } ?: -1
+                    val row = items.firstOrNull { it.nativeId == nativeId }?.let { rowKeys.indexOf(it.channelRowKey()) } ?: -1
                     if (row >= 0) scope.launch { listState.animateScrollToItem(row) }
                 },
                 onSender = { ident -> scope.launch { try { currentOnOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
@@ -520,6 +523,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 },
             ) }
+            // The mux assistant's stored replies, read once per item list (mux-ai.md "Replies").
+            val muxCache = remember(conversationId) { MuxAIReplyCache() }
+            if (muxAI != null) {
+                val stored = muxCache.of(items).stored
+                // A streamed reply's text is let go once its stored item is in the list.
+                LaunchedEffect(stored) { muxAI.stream = muxAI.stream.settled(stored) }
+            }
             // What a call row's tap and menu open (views.md "Bubbles"): the 1:1 person's call options
             // and this chat's Open in app link.
             val rowPersonId = conv?.takeIf { it.kind == "dm" }?.threadPersonId
@@ -544,8 +554,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     val typing by rememberTypingLabel(api.typingStore, listOf(conversationId), isGroup)
                     TypingBubble(typing)
                 }
-                muxAI?.stream?.text?.takeIf { it.isNotEmpty() }?.let { streamed ->
-                    item(key = "muxai-stream") { MuxAIStreamingBubble(streamed) }
+                // The mux assistant's replies not stored yet, newest at the bottom. Each is keyed as its
+                // stored item will be, so the stored item takes the same row (mux-ai.md "Replies").
+                val muxStatus = muxAI?.stream?.status
+                // The same item list as the rows below, so a reply is never both live and stored.
+                val muxReplies = if (muxAI != null) muxCache.of(items) else MuxAIReplyCache.None
+                muxAI?.stream?.liveRows(muxReplies.stored)?.asReversed()?.forEach { view ->
+                    item(key = view.key, contentType = MuxAIReplyContentType) { MuxAIReplyRow(view, null, actions) }
                 }
                 // Pending scheduled messages, after the newest message (views.md "Pending scheduled messages").
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
@@ -559,7 +574,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val deliveryTail = timeline.deliveryTail
                 val readers = timeline.readers
                 items.asReversed().forEach { item ->
-                    item(key = item.id, contentType = item.kind) { Column(searchHighlightModifier(item.id == searchHighlight)) {
+                    val muxReply = muxReplies.byItem[item.id]
+                    item(key = muxReply?.key ?: item.id, contentType = if (muxReply != null) MuxAIReplyContentType else item.kind) { Column(searchHighlightModifier(item.id == searchHighlight)) {
                         // A tracking chat or trip gathers the emails and texts themselves (tracking.md "What is in a chat").
                         item.via?.let { TrackingViaLabel(it, onOpenConversation) }
                         val system = item.systemLine()
@@ -580,6 +596,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (item.kind == "github") GitHubBubble(api, item,
                             onReply = { editing = null; replyingTo = it }, onError = { error = it },
                             sender = item.senderIdentityId?.let(senderAvatars::get), onOpenProfile = onOpenProfile)
+                        // A mux assistant reply: the same bubble it streamed in (mux-ai.md "Replies").
+                        else if (muxReply != null) MuxAIReplyRow(muxReply.withStatus(muxStatus), item, actions)
                         else if (!albums.hides(item)) MessageRow(api, item, isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
                             actions = actions, album = albums.albumOf(item),

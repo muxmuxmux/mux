@@ -867,7 +867,7 @@ func TestEveryBrokerToolHasAnActionGroup(t *testing.T) {
 			t.Errorf("%s has no valid group (%q)", d.Name, d.Group)
 		}
 		if slices.Contains([]string{"mux.send_message", "mux.send_email", "mux.chat_action", "mux.message_action",
-			"mux.blast_send", "mux.blast_save", "mux.calendar_create"}, d.Name) && d.Group == tb.GroupRead {
+			"mux.blast_send", "mux.blast_save", "mux.calendar_create", "mux.send_feedback"}, d.Name) && d.Group == tb.GroupRead {
 			t.Errorf("%s changes something but is in the Read group", d.Name)
 		}
 	}

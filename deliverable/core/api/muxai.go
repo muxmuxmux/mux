@@ -411,9 +411,11 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 			intentScopes = append(intentScopes, sc)
 		}
 	}
+	// Sending feedback only when the user's own words asked for it (login-and-health.md).
+	intentScopes = append(intentScopes, intent.FeedbackScopes()...)
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,
-			Scopes: append(append(append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...), muxai.ScopeRuleCreate), phoneScopes...),
+			Scopes: append(append(append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...), muxai.ScopeRuleCreate, muxai.ScopeFeedbackSend), phoneScopes...),
 			Policy: c.AssistantApprovalPolicy()}})
 	if err == nil {
 		err = c.muxAIBroker().SetIntent(bp, intentScopes)
@@ -499,11 +501,59 @@ func newMuxAIRandom() string {
 func (c *Core) wireMuxAIHooks(turn *muxai.Turn) {
 	convID := c.muxai.history.ConvID
 	turn.Hooks = muxai.Hooks{
-		OnDelta: func(text string) {
+		OnDelta: func(itemID, text string) {
 			c.publish(map[string]any{"type": "muxai.delta", "conversation_id": convID,
-				"turn_id": turn.Principal.TurnID, "text": text})
+				"turn_id": turn.Principal.TurnID, "item_id": itemID, "text": text})
+		},
+		OnStatus: func(st muxai.TurnStatus) {
+			c.publishMuxAIStatus(convID, turn.Principal.TurnID, st, c.muxAIStatusTitle(turn.Principal.Profile, st))
 		},
 	}
+}
+
+// publishMuxAIStatus sends a turn's live state (core-api.md "muxai.status"). The label is built
+// from the state, the tool's name and a trusted chat title only.
+func (c *Core) publishMuxAIStatus(convID int64, turnID string, st muxai.TurnStatus, chatTitle string) {
+	c.publish(map[string]any{"type": "muxai.status", "conversation_id": convID, "turn_id": turnID,
+		"item_id": st.ItemID, "state": st.State, "label": muxai.StatusLabel(st.State, st.Tool, chatTitle),
+		"background": false})
+}
+
+// publishMuxAIBackgroundStatus sends a background rule turn's state: working, then idle.
+func (c *Core) publishMuxAIBackgroundStatus(convID int64, turnID, state string) {
+	c.publish(map[string]any{"type": "muxai.status", "conversation_id": convID, "turn_id": turnID,
+		"item_id": "", "state": state, "label": muxai.StatusLabel(state, "", ""), "background": true})
+}
+
+// muxAIStatusTitle is the stored title of the chat a chat-read tool reads, when that chat is in
+// the turn's profile; else "". Only the chat ID is read from the model's arguments.
+func (c *Core) muxAIStatusTitle(profile string, st muxai.TurnStatus) string {
+	if st.State != muxai.StateTool || !muxai.ChatReadTool(st.Tool) || c.reads == nil {
+		return ""
+	}
+	var in struct {
+		ChatID json.RawMessage `json:"chat_id"`
+	}
+	if json.Unmarshal(st.Args, &in) != nil || len(in.ChatID) == 0 {
+		return ""
+	}
+	var raw string
+	if json.Unmarshal(in.ChatID, &raw) != nil {
+		raw = string(in.ChatID)
+	}
+	id, err := parseID(raw, "chat")
+	if err != nil {
+		return ""
+	}
+	cv, err := c.reads.GetConversation(c.ctx, id)
+	if err != nil || cv == nil || chatDomain(cv) == "" {
+		return ""
+	}
+	m, err := c.reads.LoadMembership(c.ctx)
+	if err != nil || !m.In(cv, profile) {
+		return ""
+	}
+	return cv.Title
 }
 
 func (c *Core) endMuxAIRun(run *muxAIRun) {

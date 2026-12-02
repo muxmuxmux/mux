@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"most/core/toolbroker"
 )
@@ -63,7 +64,11 @@ const (
 
 // Hooks receive streaming events for the UI. All are optional.
 type Hooks struct {
-	OnDelta      func(text string)
+	// OnDelta is the next text of the reply that will be stored under history ID itemID.
+	OnDelta func(itemID, text string)
+	// OnStatus is each change of the turn's live state; Run and Resume end with StateIdle, or
+	// StateApproval when the turn waits for an approval.
+	OnStatus     func(s TurnStatus)
 	OnToolCall   func(it Item)
 	OnToolResult func(it Item)
 	OnApproval   func(a Approval)
@@ -93,6 +98,41 @@ type Turn struct {
 	// ApprovalTTL bounds a pending approval. 0 = 10 minutes.
 	ApprovalTTL time.Duration
 	Now         func() time.Time
+
+	// replyID is the history ID the next reply text is stored under. It is named before the
+	// text streams, so the app keys the streaming bubble and the stored item alike, and it
+	// survives a wait for approval.
+	replyID string
+}
+
+// nextReplyID is the history ID the next reply text is stored under.
+func (t *Turn) nextReplyID() string {
+	if t.replyID == "" {
+		t.replyID = newID("msg_")
+	}
+	return t.replyID
+}
+
+func (t *Turn) status(state, tool string, args []byte) {
+	if t.Hooks.OnStatus == nil {
+		return
+	}
+	id := ""
+	if state != StateIdle {
+		// An idle turn has no next reply.
+		id = t.nextReplyID()
+	}
+	t.Hooks.OnStatus(TurnStatus{State: state, ItemID: id, Tool: tool, Args: args})
+}
+
+// finish reports the turn's last state: waiting for an approval, or idle.
+func (t *Turn) finish(r Result) Result {
+	if r.Status == StatusAwaiting {
+		t.status(StateApproval, "", nil)
+	} else {
+		t.status(StateIdle, "", nil)
+	}
+	return r
 }
 
 // Result is the outcome of Run or Resume.
@@ -138,14 +178,14 @@ func newID(prefix string) string {
 
 // Run starts a turn after the host has appended the trusted user item to the session.
 func (t *Turn) Run(ctx context.Context) Result {
-	return t.loop(ctx, nil)
+	return t.finish(t.loop(ctx, nil))
 }
 
 // Resume continues a turn after the user decided on its pending approval. The host passes the
 // stored approval and the decision; a binding mismatch, expiry or revocation resolves the call
 // without a side effect.
 func (t *Turn) Resume(ctx context.Context, a Approval, d Decision) Result {
-	return t.loop(ctx, &resumeState{approval: a, decision: d})
+	return t.finish(t.loop(ctx, &resumeState{approval: a, decision: d}))
 }
 
 type resumeState struct {
@@ -230,12 +270,17 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 		var calls []Event
 		var done Event
 		st.calls++
+		replyID := t.nextReplyID()
+		t.status(StateThinking, "", nil)
 		err = t.Provider.Stream(ctx, req, func(ev Event) {
 			switch ev.Type {
 			case EventTextDelta:
+				if len(text) == 0 && ev.Text != "" {
+					t.status(StateTyping, "", nil)
+				}
 				text = append(text, ev.Text...)
 				if t.Hooks.OnDelta != nil {
-					t.Hooks.OnDelta(ev.Text)
+					t.Hooks.OnDelta(replyID, ev.Text)
 				}
 			case EventToolCall:
 				calls = append(calls, ev)
@@ -318,7 +363,10 @@ func wireTools(ds []ToolDescriptor) []ToolSpec {
 }
 
 func (t *Turn) appendAssistant(ctx context.Context, text string, done Event, partial bool) error {
-	it := Item{ID: newID("msg_"), Kind: KindAssistant, Trust: TrustModelOutput, Text: text,
+	id := t.nextReplyID()
+	// The next reply text, after this one's tool calls, gets a new ID.
+	t.replyID = ""
+	it := Item{ID: id, Kind: KindAssistant, Trust: TrustModelOutput, Text: text,
 		AccountID: t.Principal.Account, Provider: t.Provider.Name(), Model: done.Model,
 		ModelWithheld: done.Model == "", Usage: usageOf(done)}
 	if partial {
@@ -422,7 +470,16 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			if pr, ok := reg.(Proposer); ok {
 				prop, err := pr.Propose(ctx, t.Principal, call.Tool, call.Args)
 				if err != nil {
-					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err), "The approval card could not be created. Nothing was sent or changed.")); err != nil {
+					msg := "The approval card could not be created. Nothing was sent or changed."
+					var te *toolbroker.Error
+					if errors.As(err, &te) && te.Class == toolbroker.ErrInvalidArgument && te.Message != "" {
+						// The host's own words about the arguments, so the model can fix the call or
+						// ask the user (mux.send_feedback lists the accounts that can send). They reach
+						// the model, so invalid_argument messages must be host-written and never carry
+						// third-party content; the text is still flattened to one line and capped.
+						msg = "The approval card could not be created: " + hostErrorText(te.Message) + ". Nothing was sent or changed."
+					}
+					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err), msg)); err != nil {
 						return nil, err
 					}
 					continue
@@ -434,6 +491,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			}
 			return &a, nil
 		}
+		t.status(StateTool, call.Tool, call.Args)
 		r, err := reg.Invoke(ctx, t.Principal, call.Tool, call.Args, nil)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -564,6 +622,7 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 		}
 		ref.ID = brokerRef
 	}
+	t.status(StateTool, call.Tool, call.Args)
 	r, err := reg.Invoke(ctx, t.Principal, call.Tool, call.Args, &ref)
 	if err != nil {
 		r = ToolResult{ErrorClass: "unknown_outcome"}
@@ -611,8 +670,39 @@ func actionPhrase(d ToolDescriptor) string {
 		return "change your calendar"
 	case strings.HasPrefix(d.Action, "rule"):
 		return "create a rule"
+	case strings.HasPrefix(d.Action, "feedback"):
+		return "send a feedback report"
 	case strings.HasPrefix(d.Action, "blasts"):
 		return "prepare a broadcast"
 	}
 	return "use " + d.Name
+}
+
+// hostErrorMax caps a host error message passed to the model.
+const hostErrorMax = 300
+
+// hostErrorText is a host error message as the model may see it: control characters and line breaks
+// become spaces, runs of spaces collapse, and the text is cut to hostErrorMax runes.
+func hostErrorText(s string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == 0x2028 || r == 0x2029 || unicode.IsSpace(r) {
+			if !space && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			space = true
+			continue
+		}
+		if unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r) {
+			continue
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if r := []rune(out); len(r) > hostErrorMax {
+		out = string(r[:hostErrorMax-1]) + "…"
+	}
+	return out
 }

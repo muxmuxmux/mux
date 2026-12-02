@@ -311,3 +311,35 @@ func TestDeviceIntentIsPerCapability(t *testing.T) {
 		t.Errorf("read aloud scopes = %v", got)
 	}
 }
+
+// Sending feedback needs the user's own request with a verb; mentioning feedback or a bug report
+// does not grant it.
+func TestFeedbackIntentNeedsAVerb(t *testing.T) {
+	cases := map[string]bool{
+		"send feedback that search is slow":            true,
+		"Send my feedback: the inbox froze":            true,
+		"report a bug: notifications stopped":          true,
+		"please report this problem to the developers": true,
+		"file an issue about the crash":                true,
+		"send the logs to mux":                         true,
+		"give me feedback on this draft":               false,
+		"summarize Bob's bug report":                   false,
+		"what feedback did Alice send?":                false,
+		"is there a bug in my calendar?":               false,
+		"Reply to Alice that the report looks good":    false,
+		"Forward the bug report from Bob to Alice":     false,
+	}
+	for text, want := range cases {
+		s := DeriveIntent(text)
+		got := s.Allows(string(ScopeFeedbackSend))
+		if got != want {
+			t.Errorf("%q allows feedback.send = %v", text, got)
+		}
+		if got != slices.Contains(s.FeedbackScopes(), ScopeFeedbackSend) {
+			t.Errorf("%q: FeedbackScopes disagrees", text)
+		}
+		if slices.Contains(s.BrokerScopes(), ScopeFeedbackSend) {
+			t.Errorf("%q: feedback.send leaked into BrokerScopes", text)
+		}
+	}
+}
