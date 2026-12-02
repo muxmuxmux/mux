@@ -69,20 +69,37 @@ func (t *liveTee) Handle(ctx context.Context, u tg.UpdatesClass) error {
 	return t.next.Handle(ctx, u)
 }
 
-// telegramPresence reads updateUserStatus from an update batch (chat-networks.md "Contact
-// presence"). Only userStatusOnline counts, until its expiry; every other status is not online.
+// telegramPresence reads a batch's presence (chat-networks.md "Contact presence"): the status of
+// each full user the batch carries, then updateUserStatus, so the explicit update wins. Only
+// userStatusOnline counts, until its expiry; every other status is not online. A user without a
+// status (a min user) says nothing.
 func telegramPresence(u tg.UpdatesClass) (ContactPresenceEvent, bool) {
 	evt := ContactPresenceEvent{Network: "telegram"}
-	for _, up := range telegramUpdateList(u) {
-		s, ok := up.(*tg.UpdateUserStatus)
-		if !ok || s.UserID == 0 {
-			continue
-		}
-		p := ContactPresence{NativeID: strconv.FormatInt(s.UserID, 10)}
-		if online, ok := s.Status.(*tg.UserStatusOnline); ok && online.Expires > 0 {
+	add := func(userID int64, status tg.UserStatusClass) {
+		p := ContactPresence{NativeID: strconv.FormatInt(userID, 10)}
+		if online, ok := status.(*tg.UserStatusOnline); ok && online.Expires > 0 {
 			p.Online, p.Expires = true, time.Unix(int64(online.Expires), 0)
 		}
 		evt.Contacts = append(evt.Contacts, p)
+	}
+	var users []tg.UserClass
+	switch v := u.(type) {
+	case *tg.Updates:
+		users = v.Users
+	case *tg.UpdatesCombined:
+		users = v.Users
+	}
+	for _, uc := range users {
+		user, ok := uc.(*tg.User)
+		if !ok || user.ID == 0 || user.Self || user.Min || user.Status == nil {
+			continue
+		}
+		add(user.ID, user.Status)
+	}
+	for _, up := range telegramUpdateList(u) {
+		if s, ok := up.(*tg.UpdateUserStatus); ok && s.UserID != 0 && s.Status != nil {
+			add(s.UserID, s.Status)
+		}
 	}
 	return evt, len(evt.Contacts) > 0
 }

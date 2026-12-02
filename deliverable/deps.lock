@@ -11,13 +11,13 @@ go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc
 # Telegram story updates forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
 github.com/muxmuxmux/telegram  v0.2611.1-0.20261201170310-040aaeed0319  040aaeed0319ac21e5277e5921f8436f1f4f44e4  https://github.com/muxmuxmux/telegram
 # Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics.
-go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202013837-92e2c7625f11  92e2c7625f11d412d9822839798585d1ffec2392  https://github.com/muxmuxmux/meta
+go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202020207-a6351e97c3b3  a6351e97c3b392788017bbd37eb5e08ff1ad8757  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 go.mau.fi/mautrix-linkedin   v0.2611.0  c79135a23c50358d3b4547c2ae4712099ea0158a  https://github.com/mautrix/linkedin
 # Slack RTM status observer, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
 go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe  4347874199fe5e8b5e6ca75d8aea235b3a8e593c  https://github.com/muxmuxmux/slack
-# Signal story callback and Incognito delivery-receipt fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).
-go.mau.fi/mautrix-signal     v0.2611.1-0.20261202022826-cdeb33fc6585  cdeb33fc6585d2050e09ea33b2ab68ddce7d8ee6  https://github.com/muxmuxmux/signal
+# Signal story callback, chat state, poll ends and Incognito delivery-receipt fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).
+go.mau.fi/mautrix-signal     v0.2611.1-0.20261202023725-ee2526f92bb5  ee2526f92bb52154c776548704b1493c5edf3ee8  https://github.com/muxmuxmux/signal
 
 # Shared libraries resolved by that release set:
 maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go

@@ -33,3 +33,34 @@ func TestTelegramPresenceIsOnlineOnlyForOnlineStatus(t *testing.T) {
 		t.Fatal("a batch without status updates produced presence")
 	}
 }
+
+func TestTelegramPresenceSeedsFromUsersInTheBatch(t *testing.T) {
+	expires := 1_800_000_300
+	evt, ok := telegramPresence(&tg.UpdatesCombined{
+		Users: []tg.UserClass{
+			&tg.User{ID: 201, Status: &tg.UserStatusOnline{Expires: expires}},
+			&tg.User{ID: 202, Status: &tg.UserStatusLastWeek{}},
+			&tg.User{ID: 203}, // no status: says nothing
+			&tg.User{ID: 204, Min: true, Status: &tg.UserStatusOnline{Expires: expires}},  // min user
+			&tg.User{ID: 205, Self: true, Status: &tg.UserStatusOnline{Expires: expires}}, // the user
+			&tg.UserEmpty{ID: 206},
+			&tg.User{ID: 207, Status: &tg.UserStatusOnline{Expires: expires}},
+		},
+		Updates: []tg.UpdateClass{&tg.UpdateUserStatus{UserID: 207, Status: &tg.UserStatusOffline{}}},
+	})
+	if !ok || len(evt.Contacts) != 4 {
+		t.Fatalf("event = %+v", evt)
+	}
+	want := []struct {
+		id     string
+		online bool
+	}{{"201", true}, {"202", false}, {"207", true}, {"207", false}}
+	for i, w := range want {
+		if c := evt.Contacts[i]; c.NativeID != w.id || c.Online != w.online {
+			t.Fatalf("contact %d = %+v, want %+v", i, c, w)
+		}
+	}
+	if !evt.Contacts[0].Expires.Equal(time.Unix(int64(expires), 0)) {
+		t.Fatalf("expiry = %v", evt.Contacts[0].Expires)
+	}
+}

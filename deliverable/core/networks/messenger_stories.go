@@ -5,10 +5,13 @@ package networks
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	meta "go.mau.fi/mautrix-meta/pkg/connector"
@@ -112,11 +115,32 @@ type messengerStoryMediaData struct {
 
 func MessengerStoryMedia(ctx context.Context, login *bridgev2.UserLogin, bucketID, itemID string) (string, string, int, error) {
 	vars := map[string]any{
-		"bucketIDs": []string{bucketID}, "scale": 1, "blur": 10,
+		"bucketIDs": []string{bucketID}, "scale": 2, "blur": 20,
 		"shouldEnableArmadilloStoryReply": true, "shouldEnableLiveInStories": true,
 		"feedbackSource": 65, "useDefaultActor": false, "feedLocation": "COMET_MEDIA_VIEWER",
 		"focusCommentID": nil, "shouldDeferLoad": false, "isStoriesArchive": false,
-		"__relay_internal__pv__IsWorkUserrelayprovider": false,
+		"isFbNotesIncluded": true,
+		"__relay_internal__pv__StoriesShareAsPostEnabledrelayprovider":                                                false,
+		"__relay_internal__pv__StoriesCometLWRShouldSkipViewerReactionDatarelayprovider":                              true,
+		"__relay_internal__pv__StoriesShouldIncludeFbNotesrelayprovider":                                              true,
+		"__relay_internal__pv__StoriesProfessionalCard3DEnabledrelayprovider":                                         true,
+		"__relay_internal__pv__StoriesThreeDotsMenuEntryPoint_enable_entrypoint_qerelayprovider":                      true,
+		"__relay_internal__pv__StoriesShouldEnablePhotosensitiveContentWarningrelayprovider":                          false,
+		"__relay_internal__pv__ShouldEnableBakedInTextStoriesrelayprovider":                                           false,
+		"__relay_internal__pv__StoriesUAFStoryPrivacyRuleConsumptionrelayprovider":                                    false,
+		"__relay_internal__pv__StoriesEnableLinkStickersrelayprovider":                                                false,
+		"__relay_internal__pv__StoriesMultiOptionPollSticker_enable_multi_option_poll_qerelayprovider":                false,
+		"__relay_internal__pv__StoriesCountdownSticker_enable_countdown_interactivity_qerelayprovider":                false,
+		"__relay_internal__pv__StoriesSliderPollSticker_enable_slider_poll_qerelayprovider":                           false,
+		"__relay_internal__pv__StoriesThreeDotsMenuRelay3D_enable_relay3d_qerelayprovider":                            true,
+		"__relay_internal__pv__CometAudioLanguageUtils_comet_translations_revamp_preferred_languages_gkrelayprovider": false,
+		"__relay_internal__pv__StoriesViewerSheetIncludeInstagramViewersrelayprovider":                                false,
+		"__relay_internal__pv__CometUFICommentAutoTranslationTyperelayprovider":                                       "AUTO_TRANSLATE",
+		"__relay_internal__pv__IsWorkUserrelayprovider":                                                               false,
+		"__relay_internal__pv__CometUFICommentAvatarStickerAnimatedImagerelayprovider":                                false,
+		"__relay_internal__pv__CometUFICommentActionLinksRewriteEnabledrelayprovider":                                 true,
+		"__relay_internal__pv__CometUFICommentActionLinkStableIDsrelayprovider":                                       false,
+		"__relay_internal__pv__ShowWorkplaceAgentAttributionrelayprovider":                                            false,
 	}
 	var data messengerStoryMediaData
 	code, err := messengerStoryRead(ctx, login, graphql.StoryBucketQuery, vars, &data)
@@ -158,6 +182,56 @@ func (data messengerStoryMediaData) find(bucketID, itemID string) (string, strin
 		}
 	}
 	return "", ""
+}
+
+func MessengerMarkStorySeen(ctx context.Context, login *bridgev2.UserLogin, bucketID, itemID string, permit StoryReceiptPermit) (WhatsAppStoryReceipt, int, error) {
+	if login == nil {
+		return WhatsAppReceiptDisconnected, 0, nil
+	}
+	client, ok := login.Client.(*meta.MetaClient)
+	if !ok || client.Client == nil || !client.Client.IsAuthenticatedAndLoaded() {
+		return WhatsAppReceiptDisconnected, 0, nil
+	}
+	actor, err := client.Client.GetCurrentAccount()
+	if err != nil || actor == nil || actor.GetFBID() <= 0 || bucketID == "" || itemID == "" {
+		return WhatsAppReceiptUnavailable, 0, nil
+	}
+	actorID := strconv.FormatInt(actor.GetFBID(), 10)
+	token := sha256.Sum256([]byte(actorID + "\x00" + bucketID + "\x00" + itemID))
+	vars := map[string]any{
+		"input": map[string]string{
+			"actor_id": actorID, "bucket_id": bucketID, "story_id": itemID,
+			"client_mutation_id": strconv.FormatUint(binary.BigEndian.Uint64(token[:8]), 10),
+		},
+		"scale": 2,
+	}
+	if !permit() {
+		return WhatsAppReceiptWithheld, 0, nil
+	}
+	var data messengerStorySeenData
+	status, err := messengerStoryRead(ctx, login, graphql.StorySeenMutation, vars, &data)
+	if err != nil {
+		return WhatsAppReceiptUnconfirmed, status, err
+	}
+	if !data.matches(bucketID, itemID) {
+		return WhatsAppReceiptUnconfirmed, status, MessengerStoryDiagnostic{Reason: "missing_path_at_seen_ack"}
+	}
+	return WhatsAppReceiptSubmitted, status, nil
+}
+
+type messengerStorySeenData struct {
+	Update *struct {
+		Bucket struct {
+			ID string `json:"id"`
+		} `json:"bucket"`
+		Story struct {
+			ID string `json:"id"`
+		} `json:"story"`
+	} `json:"direct_message_thread_update_seen_state"`
+}
+
+func (d messengerStorySeenData) matches(bucketID, itemID string) bool {
+	return d.Update != nil && d.Update.Bucket.ID == bucketID && d.Update.Story.ID == itemID
 }
 
 func messengerStoryRead(ctx context.Context, login *bridgev2.UserLogin, operation string, vars map[string]any, data any) (int, error) {
@@ -225,20 +299,13 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 		return MessengerStoryDiagnostic{Reason: "http_error"}
 	}
 
-	var fields map[string]json.RawMessage
-	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimSpace(body)))
-	var first json.RawMessage
-	if err := decoder.Decode(&first); err != nil {
+	fields, root, frames, streamErr := decodeMessengerRelay(body)
+	if streamErr != nil && len(frames) == 0 {
 		reason := "not_json"
-		if len(body) == 0 {
-			reason = "empty_data"
-		} else if firstByte := bytes.TrimSpace(body); len(firstByte) != 0 && firstByte[0] == '{' {
+		if first := bytes.TrimSpace(body); len(first) > 0 && (first[0] == '{' || first[0] == '[') {
 			reason = "parse_error"
 		}
 		return MessengerStoryDiagnostic{Reason: reason}
-	}
-	if json.Unmarshal(first, &fields) != nil || fields == nil {
-		return MessengerStoryDiagnostic{Reason: "parse_error"}
 	}
 	var diag MessengerStoryDiagnostic
 	for _, key := range []string{"data", "errors", "error", "__ar", "errorSummary", "errorDescription", "extensions", "incremental", "label", "path", "payload", "redirectTo", "hasNext"} {
@@ -247,9 +314,19 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 		}
 	}
 	var provider types.ErrorResponse
-	if json.Unmarshal(first, &provider) != nil {
-		diag.Reason = "parse_error"
-		return diag
+	for _, frame := range frames {
+		var part types.ErrorResponse
+		if json.Unmarshal(frame, &part) != nil {
+			streamErr = errors.New("invalid Relay errors")
+			continue
+		}
+		if provider.ErrorCode == 0 {
+			provider.ErrorCode = part.ErrorCode
+		}
+		if messengerStoryVerificationPath(part.RedirectTo) {
+			provider.RedirectTo = part.RedirectTo
+		}
+		provider.Errors = append(provider.Errors, part.Errors...)
 	}
 	if provider.ErrorCode != 0 || len(provider.Errors) != 0 || messengerStoryVerificationPath(provider.RedirectTo) {
 		diag.Reason, diag.Code = "graphql_errors", provider.ErrorCode
@@ -287,12 +364,19 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 		}
 		return diag
 	}
-	raw := fields["data"]
-	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		diag.Reason = "empty_data"
+	if streamErr != nil {
+		diag.Reason = "parse_error"
 		return diag
 	}
-	if json.Unmarshal(raw, data) != nil {
+	if root == nil {
+		diag.Reason = "empty_data"
+		if _, ok := fields["data"]; ok {
+			diag.Reason = "null_data"
+		}
+		return diag
+	}
+	raw, err := json.Marshal(root)
+	if err != nil || json.Unmarshal(raw, data) != nil {
 		diag.Reason = "parse_error"
 		return diag
 	}
@@ -300,19 +384,29 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 	case *messengerStoryTrayData:
 		switch {
 		case result.Me == nil:
-			diag.Reason = "missing_path_at_me"
+			diag.Reason = messengerRelayMissing(root, "me")
 		case result.Me.Buckets == nil:
-			diag.Reason = "missing_path_at_unified_stories_buckets"
+			me, _ := root["me"].(map[string]any)
+			diag.Reason = messengerRelayMissing(me, "unified_stories_buckets")
 		case result.Me.Buckets.Edges == nil:
-			diag.Reason = "missing_path_at_edges"
+			me, _ := root["me"].(map[string]any)
+			buckets, _ := me["unified_stories_buckets"].(map[string]any)
+			diag.Reason = messengerRelayMissing(buckets, "edges")
 		}
 	case *messengerStoryMediaData:
 		if result.Nodes == nil {
-			diag.Reason = "missing_path_at_nodes"
+			diag.Reason = messengerRelayMissing(root, "nodes")
 		}
 	}
 	if diag.Reason != "" {
 		return diag
 	}
 	return nil
+}
+
+func messengerRelayMissing(parent map[string]any, key string) string {
+	if _, present := parent[key]; present {
+		return "null_path_at_" + key
+	}
+	return "missing_path_at_" + key
 }

@@ -115,7 +115,13 @@ func (c *Core) refreshMessengerStories(ctx context.Context) error {
 		if err := c.graph.SaveMessengerStories(ctx, account.ID, stories); err != nil {
 			return err
 		}
-		c.log.Info().Int("buckets", len(buckets)).Int("items", len(stories)).Msg("Messenger story tray refreshed")
+		outcome := "stories_projected"
+		if len(buckets) == 0 {
+			outcome = "empty_collection"
+		} else if len(stories) == 0 {
+			outcome = "no_eligible_items"
+		}
+		c.log.Info().Str("outcome", outcome).Int("buckets", len(buckets)).Int("items", len(stories)).Msg("Messenger story tray refreshed")
 		if len(stories) > 0 {
 			c.storiesChanged()
 		}
@@ -243,4 +249,21 @@ func downloadMessengerStory(ctx context.Context, raw, kind string) ([]byte, stri
 		return nil, "", networks.ErrMessengerStoryResponse
 	}
 	return data, mime, nil
+}
+
+func (c *Core) markMessengerStorySeen(target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+	account, err := c.reads.GetAccount(c.ctx, target.AccountID)
+	if err != nil || account == nil || account.Network != "messenger" {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	login, err := c.bridgeLogin(account)
+	if err != nil {
+		return networks.WhatsAppReceiptDisconnected
+	}
+	outcome, status, err := networks.MessengerMarkStorySeen(c.ctx, login, target.MessengerBucketID, target.MessengerStoryID, permit)
+	if err != nil {
+		c.messengerStoryFailed(c.ctx, target.AccountID, status, err)
+	}
+	c.log.Info().Str("outcome", string(outcome)).Msg("Messenger story seen receipt")
+	return outcome
 }
