@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-assistant-named-mux",
+  "buildId": "android-20261202-mux-assistant-imports-calendar-icon",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1286,6 +1286,41 @@
       "id": "assistant-named-mux",
       "description": "The in-app assistant is now called mux.",
       "destination": "accounts"
+    },
+    {
+      "id": "photo-viewer-forward-profile",
+      "description": "Forward from the photo viewer within the active profile",
+      "destination": "inbox"
+    },
+    {
+      "id": "kdeconnect-background-battery",
+      "description": "KDE Connect uses less battery in the background",
+      "destination": "settings"
+    },
+    {
+      "id": "sender-logo-alternatives",
+      "description": "Photo picker explains brand logos and keeps website icon and initials as alternatives",
+      "destination": "graph"
+    },
+    {
+      "id": "archive-import-failure-retry",
+      "description": "Explain archive import failures and offer Retry for interrupted imports",
+      "destination": "accounts"
+    },
+    {
+      "id": "facebook-archive-redirect-fix",
+      "description": "Fix Facebook archive downloads that redirect to Facebook's file host",
+      "destination": "accounts"
+    },
+    {
+      "id": "linkedin-archive-unreadable-rows",
+      "description": "Import LinkedIn archives with unreadable rows instead of failing",
+      "destination": "accounts"
+    },
+    {
+      "id": "calendar-delivery-icon-inline",
+      "description": "Delivery icon in Calendar now sits inline with the title",
+      "destination": "calendar"
     }
   ]
 }
