@@ -197,44 +197,37 @@ class MostService : Service() {
             }
             scope.launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
             scope.launch(Dispatchers.IO) { LocalSendAndroid.sync(this@MostService) }
-            // The call history syncs on change, at start and every six hours (phone.md).
-            scope.launch {
-                CallHistory.periodic(this@MostService)
-                while (true) {
-                    kotlinx.coroutines.delay(CallHistory.PERIOD_MS)
-                    CallHistory.periodic(this@MostService)
-                }
-            }
-            scope.launch {
-                while (true) {
-                    PhoneSms.refresh(this@MostService)
-                    kotlinx.coroutines.delay(PhoneSms.PERIOD_MS)
-                }
-            }
-            // Google Photos' watched folder: on change, at start and every 15 minutes (google-photos.md).
+            // Google Photos' watched folder and Quick Share arrivals watch for changes themselves
+            // (google-photos.md, nearby-share.md).
             GooglePhotos.start(this)
-            scope.launch {
-                while (true) {
-                    kotlinx.coroutines.delay(GooglePhotos.PERIOD_MS)
-                    GooglePhotos.periodic(this@MostService)
-                }
-            }
-            scope.launch {
-                var periodic = false
-                while (true) {
-                    AccountExportFolders.scan(this@MostService, AndroidCore)
-                    LinkedInDeferredExports.scan(this@MostService)
-                    MetaMonthlyExports.scan(this@MostService, allowMonthlyRequest = periodic)
-                    kotlinx.coroutines.delay(AccountExportFolders.PeriodMs)
-                    periodic = true
-                }
-            }
-            // Quick Share arrivals scan on change, at start and every 15 minutes (nearby-share.md).
             Arrivals.start(this)
+            // The periodic syncs share one 15-minute tick, so they wake the process together: texts,
+            // the export folders, Google Photos' folder and Quick Share arrivals every tick, the call
+            // history at start and every six hours (phone.md).
             scope.launch {
+                var tick = 0L
                 while (true) {
-                    kotlinx.coroutines.delay(Arrivals.PERIOD_MS)
-                    Arrivals.periodic(this@MostService)
+                    // One sync failing never stops the others.
+                    suspend fun step(name: String, run: suspend () -> Unit) {
+                        try {
+                            run()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w("most", "Periodic $name failed: ${e.javaClass.simpleName}")
+                        }
+                    }
+                    if (tick % CALL_HISTORY_TICKS == 0L) step("call history") { CallHistory.periodic(this@MostService) }
+                    step("texts") { PhoneSms.refresh(this@MostService) }
+                    step("export folders") { AccountExportFolders.scan(this@MostService, AndroidCore) }
+                    step("LinkedIn exports") { LinkedInDeferredExports.scan(this@MostService) }
+                    step("Meta exports") { MetaMonthlyExports.scan(this@MostService, allowMonthlyRequest = tick > 0) }
+                    if (tick > 0) {
+                        step("Google Photos") { GooglePhotos.periodic(this@MostService) }
+                        step("arrivals") { Arrivals.periodic(this@MostService) }
+                    }
+                    kotlinx.coroutines.delay(PERIODIC_TICK_MS)
+                    tick++
                 }
             }
         }
@@ -314,6 +307,10 @@ class MostService : Service() {
     }
 
     companion object {
+        /** The periodic syncs' shared tick, and the call history's every six hours of it. */
+        private const val PERIODIC_TICK_MS = 15 * 60_000L
+        private const val CALL_HISTORY_TICKS = CallHistory.PERIOD_MS / PERIODIC_TICK_MS
+
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, MostService::class.java))
         }
