@@ -111,6 +111,9 @@ private final class NotificationHandler: NSObject, UNUserNotificationCenterDeleg
 private final class Host {
     private let events = DispatchQueue(label: "io.most.desktop.events")
     private var subscribers: Set<Int32> = []
+    /// Notices a subscriber's end of file at once, so a desktop app that is killed is noticed
+    /// without waiting for the next failed write.
+    private var subscriberWatchers: [Int32: DispatchSourceRead] = [:]
     private var wakeObserver: NSObjectProtocol?
     private var screenObservers: [NSObjectProtocol] = []
     // Phone tools for the on-device agent (phone-tools.md "Mac"); the desktop app shows approvals.
@@ -266,6 +269,7 @@ private final class Host {
                 guard subscribers.count < 4, writeFrame(Data(#"{"ok":true}"#.utf8), to: fd) else { return false }
                 let firstSubscriber = subscribers.isEmpty
                 subscribers.insert(fd)
+                watchSubscriber(fd)
                 if firstSubscriber {
                     setAppVisible(true)
                     if !synthetic { reportMCPBackground(true) }
@@ -407,18 +411,34 @@ private final class Host {
     }
 
     private func broadcast(_ data: Data) {
-        let hadSubscribers = !subscribers.isEmpty
-        for fd in subscribers.filter({ !writeFrame(data, to: $0) }) {
-            subscribers.remove(fd)
-            close(fd)
+        for fd in subscribers.filter({ !writeFrame(data, to: $0) }) { dropSubscriber(fd) }
+    }
+
+    /// Watches a subscriber for its end of file. Runs on the event queue.
+    private func watchSubscriber(_ fd: Int32) {
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: events)
+        source.setEventHandler { [weak self] in
+            var buffer = [UInt8](repeating: 0, count: 512)
+            let n = Darwin.read(fd, &buffer, buffer.count)
+            if n == 0 || (n < 0 && errno != EINTR && errno != EAGAIN) { self?.dropSubscriber(fd) }
         }
-        if hadSubscribers && subscribers.isEmpty {
-            setAppVisible(false)
-            // The desktop app is gone: Background access needs it running (mcp-server.md "Availability").
-            if !synthetic {
-                reportMCPBackground(false)
-                stopWithoutApp()
-            }
+        source.setCancelHandler { close(fd) }
+        subscriberWatchers[fd] = source
+        source.resume()
+    }
+
+    /// Removes a subscriber after its end of file or a failed write: every removal goes through here,
+    /// so the last one always ends visibility and Background access and schedules the self-stop.
+    /// Runs on the event queue.
+    private func dropSubscriber(_ fd: Int32) {
+        guard subscribers.remove(fd) != nil else { return }
+        if let watcher = subscriberWatchers.removeValue(forKey: fd) { watcher.cancel() } else { close(fd) }
+        guard subscribers.isEmpty else { return }
+        setAppVisible(false)
+        // The desktop app is gone: Background access needs it running (mcp-server.md "Availability").
+        if !synthetic {
+            reportMCPBackground(false)
+            stopWithoutApp()
         }
     }
 
