@@ -51,6 +51,12 @@ func (s *Store) RecordProfileAbout(ctx context.Context, accountID, network strin
 			WHERE c.account_id = ? AND c.kind = 'dm' AND ci.identity_id = i.id)`
 		args = append(args, accountID)
 	}
+	if network == "github" {
+		// The people pass reads every participant's profile: an empty status clears a stored one
+		// but never adds an empty row (github.md "Profiles and pictures").
+		guard = ` AND (? <> '' OR EXISTS (SELECT 1 FROM most_profile_about b WHERE b.account_id = ? AND b.identity_id = i.id AND b.body <> ''))`
+		args = append(args, body, accountID)
+	}
 	if network == "discord" {
 		update = `excluded.updated_ts >= most_profile_about.updated_ts AND excluded.body <> most_profile_about.body`
 	}

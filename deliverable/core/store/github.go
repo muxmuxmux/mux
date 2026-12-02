@@ -9,7 +9,9 @@ import (
 
 // GitHub conversations and repositories (github.md "Repositories"). A GitHub conversation's native
 // ID names its account and repository, so a conversation's repository needs no column of its own:
-// github:<login>/<owner>/<repo>/<issue|pull|discussion>/<number>, lowercased.
+// github:<login>/<owner>/<repo>/<issue|pull|discussion>/<number>, lowercased. A repository's events
+// (check suites, security alerts, releases) share one conversation per account and repository:
+// github:<login>/<owner>/<repo>/repo.
 
 // GitHubNetwork is the network of GitHub accounts.
 const GitHubNetwork = "github"
@@ -19,15 +21,21 @@ type GitHubThreadRef struct {
 	AccountID string // github:<login>
 	Owner     string
 	Repo      string
-	Type      string // issue, pull or discussion
-	Number    int
+	Type      string // issue, pull, discussion, or repo for the repository's events
+	Number    int    // 0 for repo
 }
+
+// GitHubRepoEvents is the Type of a repository's events conversation.
+const GitHubRepoEvents = "repo"
 
 // FullName is "owner/name".
 func (r GitHubThreadRef) FullName() string { return r.Owner + "/" + r.Repo }
 
 // NativeID is the conversation's native ID.
 func (r GitHubThreadRef) NativeID() string {
+	if r.Type == GitHubRepoEvents {
+		return strings.ToLower(r.AccountID + "/" + r.Owner + "/" + r.Repo + "/" + GitHubRepoEvents)
+	}
 	return strings.ToLower(r.AccountID + "/" + r.Owner + "/" + r.Repo + "/" + r.Type + "/" + strconv.Itoa(r.Number))
 }
 
@@ -37,6 +45,9 @@ func ParseGitHubNativeID(nativeID string) (GitHubThreadRef, bool) {
 		return GitHubThreadRef{}, false
 	}
 	parts := strings.Split(nativeID, "/")
+	if len(parts) == 4 && parts[1] != "" && parts[2] != "" && parts[3] == GitHubRepoEvents {
+		return GitHubThreadRef{AccountID: parts[0], Owner: parts[1], Repo: parts[2], Type: GitHubRepoEvents}, true
+	}
 	if len(parts) != 5 || parts[1] == "" || parts[2] == "" {
 		return GitHubThreadRef{}, false
 	}

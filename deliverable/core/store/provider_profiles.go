@@ -54,7 +54,13 @@ func removeUnseenDirectoryProfiles(ctx context.Context, tx *sql.Tx, accountID st
 // RecordProviderProfile stores a successful exact-account profile observation. An omitted
 // property leaves earlier evidence intact, and a missing source means an in-flight read lost scope.
 func (s *Store) RecordProviderProfile(ctx context.Context, accountID, network, nativeID string, facts []knowledge.Fact) (bool, error) {
-	if len(facts) == 0 {
+	return s.RecordProviderProfileFields(ctx, accountID, network, nativeID, facts, nil)
+}
+
+// RecordProviderProfileFields is RecordProviderProfile that also clears the named predicates the
+// provider now reports empty. A clear of a field never stored writes nothing.
+func (s *Store) RecordProviderProfileFields(ctx context.Context, accountID, network, nativeID string, facts []knowledge.Fact, clear []string) (bool, error) {
+	if len(facts) == 0 && len(clear) == 0 {
 		return false, nil
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -72,8 +78,24 @@ func (s *Store) RecordProviderProfile(ctx context.Context, accountID, network, n
 	if err != nil {
 		return false, err
 	}
+	var stored []string
+	for _, predicate := range clear {
+		var exists bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_provider_fact f JOIN most_provider_stream p ON p.id=f.stream_id
+			WHERE p.account_id=? AND p.collection=? AND p.scope='refresh' AND f.native_key=? AND f.predicate=?)`,
+			accountID, network+".profile", nativeID, predicate).Scan(&exists); err != nil {
+			return false, err
+		}
+		if exists {
+			stored = append(stored, predicate)
+		}
+	}
+	if len(facts) == 0 && len(stored) == 0 {
+		return false, nil
+	}
 	if err = applyProviderBatch(ctx, tx, knowledge.Batch{AccountID: accountID, Collection: network + ".profile", Scope: "refresh",
-		SchemaVersion: 1, Coverage: knowledge.Partial, Records: []knowledge.Record{{NativeKey: nativeID, Kind: "identity", IdentityID: &identityID, Facts: facts}}}); err != nil {
+		SchemaVersion: 1, Coverage: knowledge.Partial, Records: []knowledge.Record{{NativeKey: nativeID, Kind: "identity", IdentityID: &identityID,
+			Facts: facts, ClearFields: stored}}}); err != nil {
 		return false, err
 	}
 	err = tx.Commit()

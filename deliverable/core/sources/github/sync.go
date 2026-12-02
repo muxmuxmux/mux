@@ -429,6 +429,9 @@ type inboxState struct {
 const inboxKey = "gh/inbox"
 
 func threadKey(r store.GitHubThreadRef) string {
+	if r.Type == store.GitHubRepoEvents {
+		return "gh/thread/" + strings.ToLower(r.Owner+"/"+r.Repo+"/"+store.GitHubRepoEvents)
+	}
 	return "gh/thread/" + strings.ToLower(r.Owner+"/"+r.Repo+"/"+r.Type+"/"+strconv.Itoa(r.Number))
 }
 
@@ -550,6 +553,19 @@ func (a *Account) Poll(ctx context.Context) error {
 	var firstErr error
 	for i := range list {
 		n := &list[i]
+		if kind := repoEventKind(n.Subject.Type); kind != "" {
+			seen[repoNotificationSeen(n.ID)] = true
+			if err := a.applyRepoEvent(ctx, n, kind, in.Initialized); err != nil {
+				if isStop(err) {
+					return err
+				}
+				a.log.Warn().Err(err).Str("subject", n.Subject.Type).Msg("GitHub repository event failed")
+				if firstErr == nil {
+					firstErr = err
+				}
+			}
+			continue
+		}
 		ref, ok, err := a.refOf(ctx, n)
 		if err != nil {
 			if firstErr == nil {
@@ -719,6 +735,17 @@ func (a *Account) finishConversation(ctx context.Context, convID int64, ref stor
 	if ts.Title != "" {
 		title += " " + ts.Title
 	}
+	unread := 0
+	if ts.Unread && !ts.Done {
+		unread = 1
+	}
+	if ref.Type == store.GitHubRepoEvents {
+		title = ref.FullName()
+		if strings.EqualFold(ts.Title, title) {
+			title = ts.Title
+		}
+		unread = repoEventsTally(ts)
+	}
 	conv, err := st.GetConversation(ctx, convID)
 	if err != nil || conv == nil {
 		return err
@@ -727,10 +754,6 @@ func (a *Account) finishConversation(ctx context.Context, convID int64, ref stor
 		if err = st.SetConversationTitle(ctx, convID, title); err != nil {
 			return err
 		}
-	}
-	unread := 0
-	if ts.Unread && !ts.Done {
-		unread = 1
 	}
 	if err = st.SetConversationUnreadCount(ctx, convID, unread); err != nil {
 		return err
@@ -768,6 +791,12 @@ func (a *Account) archiveDone(ctx context.Context, seen map[string]bool, now tim
 		ts, err := a.loadThread(ctx, ref)
 		if err != nil {
 			return err
+		}
+		if ref.Type == store.GitHubRepoEvents {
+			if err = a.archiveRepoEvents(ctx, id, ref, ts, seen, now); err != nil {
+				return err
+			}
+			continue
 		}
 		updated, err := time.Parse(time.RFC3339, ts.UpdatedAt)
 		if ts.Done || ts.NotificationID == "" || err != nil || now.Sub(updated) > firstWindow {

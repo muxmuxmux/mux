@@ -58,6 +58,13 @@ type Thread struct {
 	Reviewers      []string // nil omits the individual request evidence
 	RequestedTeams []string
 
+	// Repository events: a CheckSuite's conclusion and branch, a Release's name and tag. Their
+	// subject URL is the check suite or release Number (none when 0); DetailBroken answers it 500.
+	Conclusion   string
+	Branch       string
+	Tag          string
+	DetailBroken bool
+
 	// Notification.
 	NotificationID string
 	Reason         string
@@ -392,12 +399,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			kind := "issues"
-			if t.Type == "PullRequest" {
+			switch t.Type {
+			case "PullRequest":
 				kind = "pulls"
+			case "CheckSuite":
+				kind = "check-suites"
+			case "Release":
+				kind = "releases"
 			}
 			subjectURL := any(fmt.Sprintf("%s/repos/%s/%s/%d", s.URL, t.Repo, kind, t.Number))
-			if t.Type == "Discussion" {
+			switch t.Type {
+			case "Discussion", "RepositoryVulnerabilityAlert", "RepositoryDependabotAlertsThread", "RepositoryAdvisory":
 				subjectURL = nil
+			case "CheckSuite", "Release":
+				if t.Number == 0 {
+					subjectURL = nil
+				}
 			}
 			owner, name, _ := strings.Cut(t.Repo, "/")
 			out = append(out, map[string]any{
@@ -464,6 +481,27 @@ func (s *Server) serveRepo(w http.ResponseWriter, r *http.Request, repo, rest st
 		return
 	}
 	switch {
+	case len(parts) == 2 && (parts[0] == "check-suites" || parts[0] == "releases"):
+		n, _ := strconv.Atoi(parts[1])
+		var t *Thread
+		for _, x := range s.Threads {
+			if strings.EqualFold(x.Repo, repo) && x.Number == n && (x.Type == "CheckSuite") == (parts[0] == "check-suites") && x.Type != "Issue" {
+				t = x
+			}
+		}
+		if t == nil {
+			writeJSON(w, 404, map[string]string{"message": "Not Found"})
+			return
+		}
+		if t.DetailBroken {
+			writeJSON(w, 500, map[string]string{"message": "Server Error"})
+			return
+		}
+		if parts[0] == "check-suites" {
+			etag(w, r, map[string]any{"status": "completed", "conclusion": t.Conclusion, "head_branch": t.Branch})
+			return
+		}
+		etag(w, r, map[string]any{"name": t.Title, "tag_name": t.Tag, "html_url": fmt.Sprintf("https://github.com/%s/releases/tag/%s", repo, t.Tag)})
 	case len(parts) == 2 && parts[0] == "issues" || len(parts) == 2 && parts[0] == "pulls":
 		n, _ := strconv.Atoi(parts[1])
 		t := s.find(repo, n)

@@ -23,6 +23,9 @@ func (a *Account) MarkRead(ctx context.Context, conv *store.Conversation) error 
 	if err != nil {
 		return err
 	}
+	if r.Type == store.GitHubRepoEvents {
+		return a.markRepoEventsRead(ctx, r, ts)
+	}
 	if !ts.Unread || ts.NotificationID == "" {
 		return nil
 	}
@@ -38,6 +41,19 @@ func (a *Account) ThreadAction(ctx context.Context, conv *store.Conversation, ac
 	ts, r, err := a.Thread(ctx, conv)
 	if err != nil {
 		return err
+	}
+	if r.Type == store.GitHubRepoEvents {
+		// A repository's events take only Done (github.md "Repository events").
+		if action != "done" {
+			return errRepoEventsAction
+		}
+		if err = a.doneRepoEvents(ctx, r, ts); err != nil {
+			return err
+		}
+		if err = a.saveThread(ctx, r, ts); err != nil {
+			return err
+		}
+		return a.finishConversation(ctx, conv.ID, r, ts)
 	}
 	switch action {
 	case "refresh":
@@ -127,6 +143,9 @@ func (a *Account) React(ctx context.Context, it *store.Item, content string, on 
 	_, r, err := a.Thread(ctx, conv)
 	if err != nil {
 		return err
+	}
+	if r.Type == store.GitHubRepoEvents {
+		return errRepoEventsAction
 	}
 	p, err := DecodePayload(it.Payload)
 	if err != nil {

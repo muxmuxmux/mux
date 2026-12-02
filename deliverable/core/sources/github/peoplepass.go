@@ -484,9 +484,12 @@ type gqlUser struct {
 	SocialAccounts  struct {
 		Nodes []Social `json:"nodes"`
 	} `json:"socialAccounts"`
+	Pronouns string      `json:"pronouns"`
+	Status   *UserStatus `json:"status"`
 }
 
-const userFields = `login name email avatarUrl company location websiteUrl bio twitterUsername createdAt socialAccounts(first: 10) { nodes { provider url } }`
+const userFields = `login name email avatarUrl company location websiteUrl bio twitterUsername createdAt pronouns ` +
+	`status { emoji emojiHTML message indicatesLimitedAvailability expiresAt updatedAt } socialAccounts(first: 10) { nodes { provider url } }`
 
 // profilesDue lists the people whose profile is older than a week, sorted.
 func (a *Account) profilesDue(ctx context.Context) ([]string, error) {
@@ -554,6 +557,9 @@ func (a *Account) stepProfiles(ctx context.Context, p *passState, save func() er
 			prof := &Profile{Login: l, Name: u.Name, Company: u.Company, Location: u.Location, Blog: u.WebsiteURL, Bio: u.Bio,
 				Twitter: u.TwitterUsername, Social: u.SocialAccounts.Nodes, CreatedAt: u.CreatedAt, AvatarURL: u.AvatarURL, Email: u.Email}
 			if err := a.applyProfile(ctx, prof); err != nil {
+				return err
+			}
+			if err := a.applyStatus(ctx, l, u.Status, u.Pronouns); err != nil {
 				return err
 			}
 		}
