@@ -267,9 +267,10 @@ tool, args, approvalRef)`.
 - An approval tool returns a proposal. Only the trusted UI approves it. It mints a single-use
   approval ref bound to the session, epoch, tool and exact arguments. Execution re-prepares the
   review and refuses a changed one as `stale_review`.
-- For Mux AI, the host records the write intent of a verified composer submit. A turn without that
-  intent cannot produce a proposal. All Mux AI approvals appear in the Mux AI chat. External MCP
-  approvals appear in the client's chat.
+- For Mux AI, the host records the write intent of a verified composer submit. The broker refuses
+  a proposal outside that intent. The Mux AI host decides when a call the user did not ask for may
+  still show a flagged approval card (see the Mux AI document). All Mux AI approvals appear in the
+  Mux AI chat. External MCP approvals appear in the client's chat.
 
 Android reaches the broker through the existing Core ABI. The Mac host uses the same Core-owned
 broker. The app-to-Core bridge stays a trusted platform interface.
