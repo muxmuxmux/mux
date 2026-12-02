@@ -146,6 +146,20 @@ protocol; no code is copied from those GPL projects.
   certificate checks. The sender stops waiting after 30 seconds. `mux` accepts files up to
   512 MiB; a larger one is refused, with a notice in the conversation. A notification's icon is not
   fetched.
+- **Self-healing:** KDE Connect recovers without an app restart while it runs. The checks are
+  driven by events and cost no wake-ups while the app is in the background.
+  - The TCP listener and the UDP discovery socket are supervised. If either stops with an error,
+    it is reopened, on the same port when possible, and the device announces again.
+  - A network change is an event, not a poll: Android's Wi-Fi callbacks, or the system's routing
+    socket on macOS. It makes the device announce again, probe its listener and rebind a missing
+    discovery socket.
+  - **On screen** (including the grace period), a check runs every 30 seconds. It probes the
+    listener and reopens it after two failed probes. It retries a failed reopen with exponential
+    backoff from 1 second to 1 minute. It retries binding UDP 1716 if another app held it.
+  - **In the background** (Always mode), no timer runs. The same checks run on a network event,
+    when the app returns to the screen, and on the app's existing wake-ups at most every 15 minutes.
+  - **Off**, nothing runs.
+  - Each failure, retry, recovery and network change is logged under the `kdeconnect` network.
 - **Liveness:** TCP keepalive (30 seconds idle, 10 between probes), so a device that leaves the
   network shows "Not connected" within about a minute.
 
@@ -159,7 +173,9 @@ protocol; no code is copied from those GPL projects.
 - No runtime permission is asked. Newer Android versions may put local network access behind a
   runtime permission **[unverified]**; if the test phone shows that, the setup step asks for it on
   **Add**, before anything listens.
-- A network change (Wi-Fi joined) makes the core announce again.
+- A network change (Wi-Fi joined, or its addresses changed) makes the core announce again.
+- Every KDE Connect state the app receives is applied, even if it repeats the previous state, so
+  the multicast lock is acquired again if it was lost.
 
 ## Privacy
 
@@ -188,6 +204,9 @@ The setup step and the account's settings state these before KDE Connect is turn
 - Two in-process `mux` devices over loopback check discovery, the TLS roles, the identity
   exchange, pairing with matching keys, rejection and timeout, unpairing, a pinned certificate
   that changed, text, ping, a file in both directions and a desktop notification.
+- Self-healing tests replace the listeners, the network events and the timers. They check that a
+  failed listener is reopened, a network event makes the device announce again, the 30-second check
+  runs only on screen, and a stopped device leaves no timer.
 - Shared Kotlin tests check device actions and the inline request’s pending and expired states.
 
 A paired device's announced name follows its existing nearby entry, chat title and automatic contact name once its paired certificate is authenticated. Pairing, the device ID, conversation history and custom contact names are preserved.

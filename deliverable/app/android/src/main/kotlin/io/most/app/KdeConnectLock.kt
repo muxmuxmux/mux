@@ -2,6 +2,7 @@ package io.most.app
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -17,6 +18,8 @@ import kotlinx.serialization.json.JsonObject
 object KdeConnectLock {
     private const val TAG = "most"
     private var callback: ConnectivityManager.NetworkCallback? = null
+    /** The Wi-Fi network and its addresses last announced on, to announce again only on a change. */
+    @Volatile private var announcedLink: String? = null
 
     /** A kdeconnect.state event: hold the lock while running, release it otherwise. */
     @Synchronized
@@ -43,7 +46,18 @@ object KdeConnectLock {
             val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    Thread { runCatching { AndroidCore.callBlocking("kdeconnect.refresh", JsonObject(emptyMap())) } }.start()
+                    announcedLink = null
+                    refresh()
+                }
+
+                // Same Wi-Fi with new addresses (DHCP renewal, roaming): computers need the new route.
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                    val key = "${network.networkHandle}/${lp.interfaceName}/" +
+                        lp.linkAddresses.map { it.toString() }.sorted().joinToString(",")
+                    if (key == announcedLink) return
+                    val first = announcedLink == null
+                    announcedLink = key
+                    if (!first) refresh()
                 }
             }
             try {
@@ -55,9 +69,14 @@ object KdeConnectLock {
         }
     }
 
+    private fun refresh() {
+        Thread { runCatching { AndroidCore.callBlocking("kdeconnect.refresh", JsonObject(emptyMap())) } }.start()
+    }
+
     private fun release(app: Context) {
         MulticastLocks.hold(app, "kdeconnect", false)
         callback?.let { cb -> runCatching { app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         callback = null
+        announcedLink = null
     }
 }

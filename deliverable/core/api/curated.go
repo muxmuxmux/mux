@@ -551,6 +551,8 @@ func (c *Core) runDue(reason string) []string {
 	}
 	c.fireDueReminders()
 	c.runScheduled(reason)
+	// LocalSend and KDE Connect piggyback on this wake-up instead of keeping timers in the background.
+	c.nearbyMaintain()
 	if c.runKeepaliveIfDue(reason) {
 		ran = append([]string{"keepalive"}, ran...)
 	}

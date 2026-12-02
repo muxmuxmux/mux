@@ -245,6 +245,8 @@ type Core struct {
 	localsend localsendRuntime
 	// kdeconnect is the opt-in KDE Connect device (kdeconnect.go).
 	kdeconnect kdeconnectRuntime
+	// nearbyHealth drives LocalSend's and KDE Connect's checks from events (nearby_health.go).
+	nearbyHealth nearbyHealthState
 	// gphotos reads Google Photos Takeout parts (gphotos.go, google-photos.md).
 	gphotos gphotosRuntime
 
