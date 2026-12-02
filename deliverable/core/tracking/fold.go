@@ -359,9 +359,14 @@ func DelayText(min int) string {
 
 // Settle gives a trip that is over its final status (tracking.md "Past trips"): a flight that has
 // not reported landing is Landed after its arrival, or Departed when only its departure is known;
-// a stay, rental, event or booking is Completed. Cancelled stays cancelled; deliveries are left.
+// a stay, rental, event or booking is Completed. Cancelled stays cancelled; deliveries are left, and
+// so are orders, price watches and listings, whose status comes only from their emails (shopping.md).
 func Settle(d *Details, now time.Time) {
-	if d.Kind == KindDelivery || d.Status == StatusCancelled {
+	switch d.Kind {
+	case KindDelivery, KindOrder, KindPriceWatch, KindListing:
+		return
+	}
+	if d.Status == StatusCancelled {
 		return
 	}
 	start, end := Window(d)
