@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-0gwy
+statement: A change to the Store or Graph migration definitions, the fresh offline schema, or the packaged SQLite dependency requires the manual release procedure instead of a local update.
+entities:
+- ent:local-updater
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    A change to the Store or Graph migration definitions, the fresh offline schema, or the
+    packaged SQLite dependency requires the manual release procedure.

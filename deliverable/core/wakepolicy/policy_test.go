@@ -69,8 +69,16 @@ func TestDecideConnection(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			d := Decide(c.s, c.in)
-			if d.Connection() != c.want {
-				t.Errorf("interval = %v, want %v (%s)", d.Connection(), c.want, d.ConnectionReason)
+			// c.want is the stretched interval; an unmuted Telegram account is never checked in
+			// its idle-timeout band, so it may set a shorter pace (battery.md "Connection check").
+			want := c.want
+			for _, a := range c.in.Accounts {
+				if b, banded := IdleBand(a.Network, c.want); banded && !a.Muted && b < want {
+					want = b
+				}
+			}
+			if d.Connection() != want {
+				t.Errorf("interval = %v, want %v (%s)", d.Connection(), want, d.ConnectionReason)
 			}
 			if d.Connection() > MaxCap {
 				t.Errorf("interval %v over the 10-minute cap", d.Connection())
@@ -170,8 +178,9 @@ func TestNearbyGrace(t *testing.T) {
 	off := idle(40 * time.Minute)
 	off.NearbyOn, off.AppHiddenSince, off.NearbyUntil = true, now.Add(-40*time.Second), now.Add(20*time.Second)
 	d = Decide(DefaultSettings(), off)
-	if d.Connection() != 2*time.Minute || d.NearbyReason != "Screen off 40 s ago → nearby features stop in 20 s" {
-		t.Fatalf("%v %q", d.Connection(), d.NearbyReason)
+	base := Decide(DefaultSettings(), idle(40*time.Minute))
+	if d.Connection() != base.Connection() || d.NearbyReason != "Screen off 40 s ago → nearby features stop in 20 s" {
+		t.Fatalf("%v (without the grace %v) %q", d.Connection(), base.Connection(), d.NearbyReason)
 	}
 	open := idle(0)
 	open.AppVisible, open.NearbyOn = true, true
@@ -242,5 +251,51 @@ func TestHistoryRing(t *testing.T) {
 	}
 	if l := h2.List(); len(l) != HistorySize || l[0].TS != HistorySize+49 || l[HistorySize-1].TS != 50 {
 		t.Fatalf("200 ring: %d %d %d", len(l), l[0].TS, l[len(l)-1].TS)
+	}
+}
+
+// TestIdleTimeoutBand: Telegram, which closes idle connections after about 115 s, is never checked
+// between 100 s and 5 minutes apart; under and from that band nothing changes, nor for others.
+func TestIdleTimeoutBand(t *testing.T) {
+	for _, c := range []struct {
+		network string
+		in      time.Duration
+		want    time.Duration
+	}{
+		{"telegram", time.Minute, time.Minute},
+		{"telegram", 100 * time.Second, 100 * time.Second},
+		{"telegram", 2 * time.Minute, 100 * time.Second},
+		{"telegram", 4*time.Minute + 59*time.Second, 100 * time.Second},
+		{"telegram", 5 * time.Minute, 5 * time.Minute},
+		{"telegram", 10 * time.Minute, 10 * time.Minute},
+		{"whatsapp", 2 * time.Minute, 2 * time.Minute},
+		{"signal", 4 * time.Minute, 4 * time.Minute},
+	} {
+		if got, _ := IdleBand(c.network, c.in); got != c.want {
+			t.Errorf("%s %v → %v, want %v", c.network, c.in, got, c.want)
+		}
+	}
+	// Screen off for 40 min: WhatsApp stretches to 2 min, Telegram stays at 100 s and sets the pace.
+	d := Decide(DefaultSettings(), idle(40*time.Minute))
+	if d.Connection() != 100*time.Second || !d.Exact ||
+		!strings.Contains(d.ConnectionReason, "Screen off for 40 min ×2") ||
+		!strings.HasSuffix(d.ConnectionReason, "Telegram closes idle connections after about 2 min → every 100 s") {
+		t.Fatalf("decision = %v %q", d.Connection(), d.ConnectionReason)
+	}
+	for _, a := range d.Accounts {
+		want := map[string]int64{"telegram": 100, "whatsapp": 120}[a.Network]
+		if a.IntervalSec != want {
+			t.Errorf("%s every %d s, want %d (%s)", a.Network, a.IntervalSec, want, a.Reason)
+		}
+	}
+	// A muted Telegram account under a 4-minute cap is not checked every 4 minutes either.
+	muted := with(idle(3*time.Hour), func(i *Inputs) { i.Accounts = []Account{tg(true)} })
+	if d := Decide(Settings{Level: LevelBalanced, MaxMinutes: 4}, muted); d.Connection() != 100*time.Second {
+		t.Fatalf("muted under a 4-minute cap = %v %q", d.Connection(), d.ConnectionReason)
+	}
+	// Night and Doze stretch to the 10-minute cap: past the band, reconnecting there is the saving.
+	far := with(idle(3*time.Hour), func(i *Inputs) { i.Night, i.Idle = true, true })
+	if d := Decide(DefaultSettings(), far); d.Connection() != 10*time.Minute {
+		t.Fatalf("night and Doze = %v %q", d.Connection(), d.ConnectionReason)
 	}
 }

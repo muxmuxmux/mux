@@ -722,7 +722,7 @@ The store has at least these indexes:
 - KDE Connect's device identity (its device ID, private key and certificate) is kept under
   `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
   secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).
-- Mux AI's ChatGPT sign-in keeps each account's refresh token, issued client ID and last ID token
+- The mux assistant's ChatGPT sign-in keeps each account's refresh token, issued client ID and last ID token
   under `muxai/chatgpt/<account>`, and the per-install host key under `muxai/chatgpt/host` (see
   [mux-ai.md](mux-ai.md#storage)). Access tokens stay in memory.
 - Tracking's live-update services keep the user's API keys under `tracking/<service>/key`

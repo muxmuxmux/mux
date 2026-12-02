@@ -8,3 +8,8 @@ sources:
 - doc: apps.md
   section: /apps/android-app
   quote: It shows no third-party brand.
+- doc: apps.md
+  section: /apps/android-app
+  quote: |-
+    It shows no third-party
+      brand.

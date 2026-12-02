@@ -23,6 +23,10 @@ type Options struct {
 	ProfileGate func(profileID string) error
 	// ApprovalTTL is the default lifetime of a pending proposal and of an approval ref.
 	ApprovalTTL time.Duration
+	// AutoBlock, when set, returns why an action in an allowed group still needs the user's tap
+	// (a network that forbids automation, an Incognito chat), or "" to let it run. The action then
+	// gets a card, or approval_required in a background turn.
+	AutoBlock func(group Group, review *Review) string
 }
 
 // Broker is the shared registry, policy and approval state.
@@ -47,8 +51,10 @@ type session struct {
 	reads   *bucket
 	props   *bucket
 	running chan struct{}
-	// intent is the host-verified write intent of the current Mux AI turn.
+	// intent is the host-verified write intent of the current mux assistant turn.
 	intent []Scope
+	// policy is the live approval settings; SetPolicy changes it without a new epoch.
+	policy Policy
 	// requests maps a client request ID to its proposal, for idempotent proposal creation.
 	requests map[string]string
 }
@@ -82,10 +88,17 @@ func (b *Broker) Register(reg Registry, t Tool) error {
 	if !strings.HasPrefix(t.Name, string(reg)+".") {
 		return fmt.Errorf("tool %q must be named %s.*", t.Name, reg)
 	}
+	if reg == RegistryPhone && t.Group == "" {
+		t.Group = GroupPhone
+	}
+	// Every tool names its action group, so the user's approval settings cover it.
+	if !t.Group.Valid() {
+		return fmt.Errorf("tool %q needs an action group, not %q", t.Name, t.Group)
+	}
 	if t.needsApproval(SourceMuxAI) && (t.Prepare == nil || t.Execute == nil) {
 		return fmt.Errorf("tool %q needs Prepare and Execute", t.Name)
 	}
-	if t.Approval != ApprovalAlways && t.Run == nil {
+	if !t.changes() && t.Run == nil {
 		return fmt.Errorf("tool %q needs Run", t.Name)
 	}
 	if len(t.Input) == 0 {
@@ -120,7 +133,7 @@ func (b *Broker) Open(s Session) (Principal, error) {
 		return Principal{}, err
 	}
 	lim := s.Limits.withDefaults(s.Source)
-	ss := &session{src: s.Source, id: s.ID, grant: s.Grant.clone(), epoch: 1, limits: lim,
+	ss := &session{src: s.Source, id: s.ID, grant: s.Grant.clone(), policy: s.Grant.Policy.Clone(), epoch: 1, limits: lim,
 		reads:   newBucket(lim.ReadsPerMinute, lim.ReadBurst),
 		props:   newBucket(lim.ProposalsPerMinute, lim.ProposalsPerMinute),
 		running: make(chan struct{}, lim.Concurrent), requests: map[string]string{}}
@@ -161,6 +174,7 @@ func (b *Broker) Update(p Principal, g Grant) (Principal, error) {
 		return Principal{}, err
 	}
 	ss.grant = g.clone()
+	ss.policy = g.Policy.Clone()
 	ss.epoch++
 	ss.intent = nil
 	expired := b.expireSessionLocked(p.key, OpCancelled)
@@ -170,6 +184,19 @@ func (b *Broker) Update(p Principal, g Grant) (Principal, error) {
 	b.notifyProposals(expired)
 	b.audit(AuditEntry{Event: AuditGrantChange, Source: src, SessionID: id, Outcome: "ok"})
 	return np, nil
+}
+
+// Tools lists every registered tool, for host checks such as "every tool has a group".
+func (b *Broker) Tools() []Descriptor {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []Descriptor
+	for _, reg := range []Registry{RegistryMux, RegistryPhone} {
+		for _, t := range b.tools[reg] {
+			out = append(out, Descriptor{Registry: reg, Name: t.Name, Group: t.Group, Scopes: slices.Clone(t.Scopes)})
+		}
+	}
+	return out
 }
 
 // Current returns the principal at the session's live epoch, for a host that re-looks up a
@@ -200,8 +227,8 @@ func (b *Broker) Close(p Principal) {
 	b.audit(AuditEntry{Event: AuditRevoked, Source: ss.src, SessionID: ss.id, Outcome: "ok"})
 }
 
-// SetIntent records the write intent the host verified for the current Mux AI turn. Approval tools
-// whose scopes are not all in the intent cannot create proposals for Mux AI sources. An empty
+// SetIntent records the write intent the host verified for the current mux assistant turn. Approval tools
+// whose scopes are not all in the intent cannot create proposals for mux assistant sources. An empty
 // intent (a read-only prompt) makes every approval tool unavailable.
 func (b *Broker) SetIntent(p Principal, scopes []Scope) error {
 	b.mu.Lock()
@@ -235,7 +262,13 @@ func visible(reg Registry, t *Tool, ss *session) bool {
 	if t.Interactive && ss.src != SourceMuxAI {
 		return false
 	}
-	if ss.src == SourceMuxAIBackground && (t.Approval != ApprovalNone || !t.Annotations.ReadOnly) {
+	d := ss.policy.Decide(t.Group)
+	if t.GroupOf == nil && d == DecisionNever {
+		return false
+	}
+	// Background turns cannot show cards: they see a change only in a group set to Allow.
+	if ss.src == SourceMuxAIBackground && (t.changes() || !t.Annotations.ReadOnly) &&
+		(t.GroupOf != nil || d != DecisionAllow) {
 		return false
 	}
 	if len(ss.grant.Tools) > 0 && !slices.Contains(ss.grant.Tools, t.Name) {
@@ -277,8 +310,8 @@ func (b *Broker) List(ctx context.Context, p Principal) ([]Descriptor, error) {
 			}
 			out = append(out, Descriptor{Registry: reg, Name: t.Name, Title: t.Title,
 				Description: t.Description, InputSchema: t.Input, OutputSchema: t.Output,
-				Annotations: t.Annotations, Scopes: slices.Clone(t.Scopes),
-				NeedsApproval: t.needsApproval(ss.src)})
+				Annotations: t.Annotations, Scopes: slices.Clone(t.Scopes), Group: t.Group,
+				NeedsApproval: t.GroupOf != nil || t.needsCard(t.Group, ss.policy.Decide(t.Group))})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -381,23 +414,91 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 	c := &Call{Tool: name, Source: ss.src, SessionID: ss.id, Grant: grant, Profile: profile,
 		Args: args, RequestID: hdr.RequestID, b: b, epoch: epoch, key: p.key, now: b.opts.Now()}
 
-	if !t.needsApproval(ss.src) {
-		if !ss.reads.take(c.now) {
-			return fail(Errorf(ErrRateLimited, "read rate limit reached; retry later")), ss, profile, ""
-		}
-		r, err := safeRun(ctx, t.Run, c)
-		if err != nil {
-			return fail(AsError(err)), ss, profile, ""
-		}
-		return r, ss, profile, ""
-	}
-
 	if ref != "" {
 		r, op := b.executeRef(ctx, t, c, ref)
 		return r, ss, profile, op
 	}
-	r, op := b.propose(ctx, t, c, ss)
-	return r, ss, profile, op
+	group := t.groupFor(c)
+	b.mu.Lock()
+	decision := ss.policy.Decide(group)
+	b.mu.Unlock()
+	switch {
+	case decision == DecisionNever:
+		return fail(Errorf(ErrDenied, "the user blocked %s actions in the approval settings", group)), ss, profile, ""
+	case t.needsCard(group, decision):
+		if ss.src == SourceMuxAIBackground {
+			return fail(Errorf(ErrApprovalRequired, "this action needs the user's approval, which a background turn cannot ask for")), ss, profile, ""
+		}
+		r, op := b.propose(ctx, t, c, ss)
+		return r, ss, profile, op
+	case t.changes():
+		r, op := b.autoApprove(ctx, t, c, ss, group)
+		return r, ss, profile, op
+	}
+	if !ss.reads.take(c.now) {
+		return fail(Errorf(ErrRateLimited, "read rate limit reached; retry later")), ss, profile, ""
+	}
+	r, err := safeRun(ctx, t.Run, c)
+	if err != nil {
+		return fail(AsError(err)), ss, profile, ""
+	}
+	return r, ss, profile, ""
+}
+
+// autoApprove runs a change in a group the user set to Allow: the same intent, grant and
+// revalidation checks as an approved proposal, without a card. It is audited as allowed by setting.
+func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session, group Group) (*Result, string) {
+	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
+	if e := b.checkIntent(t, c, ss); e != nil {
+		return fail(e)
+	}
+	rv, err := safePrepare(ctx, t, c)
+	if err != nil {
+		return fail(AsError(err))
+	}
+	if b.opts.AutoBlock != nil {
+		if why := b.opts.AutoBlock(group, rv); why != "" {
+			if ss.src == SourceMuxAIBackground {
+				return fail(Errorf(ErrApprovalRequired, "%s", why))
+			}
+			return b.propose(ctx, t, c, ss)
+		}
+	}
+	if !ss.props.take(c.now) {
+		return fail(Errorf(ErrRateLimited, "action rate limit reached; retry later"))
+	}
+	op := "auto_" + randomID(12)
+	c.Approved, c.OperationID = true, op
+	r, err := safeExecute(ctx, t, c, rv)
+	outcome := "ok"
+	if err != nil {
+		r = &Result{Error: AsError(err)}
+		outcome = string(r.Error.Class)
+	}
+	r.Tool = t.Name
+	b.audit(AuditEntry{Event: AuditAutoApproved, Source: ss.src, SessionID: ss.id, Tool: t.Name,
+		Outcome: outcome, ProfileID: c.Profile, Operation: op})
+	return r, op
+}
+
+// SetPolicy replaces a session's approval settings. It applies from the next call and keeps the
+// session, its cursors and pending proposals: a decision already shown stays the user's to make.
+func (b *Broker) SetPolicy(p Principal, pol Policy) error {
+	if err := pol.Check(); err != nil {
+		return Errorf(ErrInvalidArgument, "%s", err.Error())
+	}
+	b.mu.Lock()
+	ss := b.sessions[p.key]
+	if ss == nil {
+		b.mu.Unlock()
+		return Errorf(ErrUnauthorized, "session is closed")
+	}
+	ss.policy = pol.Clone()
+	ss.grant.Policy = pol.Clone()
+	src, id := ss.src, ss.id
+	b.mu.Unlock()
+	b.audit(AuditEntry{Event: AuditGrantChange, Source: src, SessionID: id, Outcome: "policy"})
+	return nil
 }
 
 func safeRun(ctx context.Context, f func(context.Context, *Call) (*Result, error), c *Call) (r *Result, err error) {

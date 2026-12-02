@@ -10,3 +10,6 @@ sources:
   quote: |-
     ML Kit GenAI lists Samsung phones from the Galaxy S25, so on
        the Galaxy S23 it is expected to be unavailable and is skipped.
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+  quote: ML Kit GenAI lists Samsung phones from the Galaxy S25, so on the Galaxy S23 it is expected to be unavailable and is skipped.

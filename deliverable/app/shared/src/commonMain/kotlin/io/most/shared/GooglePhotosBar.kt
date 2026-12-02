@@ -189,7 +189,7 @@ fun gphotosStatusBar(e: GPhotosExport, s: GPhotosStatus, actions: GPhotosBarActi
     val base = StatusBarState(key = "gphotos", title = bar.title, icon = GPhotosNetwork, rows = rows, actions = listOf(settings))
     return when (bar.kind) {
         ExportBarKind.Downloading -> base.copy(title = "Importing", summary = (if (n > 0) "$done of $n · " else "") + "$pct%" +
-            (if (s.metered && s.settings.wifiOnly) " · waiting for Wi-Fi" else ""),
+            (s.downloadsWaitFor()?.let { " · waiting for $it" } ?: ""),
             progress = StatusProgress(if (n > 0) fraction else null), actions = listOf(StatusAction("Stop", actions.stop), settings))
         ExportBarKind.Paused -> base.copy(tone = StatusTone.Warning, summary = if (n > 0) "$done of $n" else "",
             primary = if (canOpen) StatusAction("Resume (fast)", actions.open) else null)

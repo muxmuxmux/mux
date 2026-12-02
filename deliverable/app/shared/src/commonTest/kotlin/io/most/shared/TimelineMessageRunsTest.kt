@@ -20,6 +20,12 @@ class TimelineMessageRunsTest {
     ) = timelineMessageRuns(entries.toList(), albums, unreadId, separator, day)
 
     @Test
+    fun anOlderPageSkipsMessagesAlreadyLoaded() {
+        assertEquals(listOf(first, second, third), withOlderPage(listOf(first, second), listOf(second, third)))
+        assertEquals(listOf(second, third), withOlderPage(emptyList(), listOf(second, third)))
+    }
+
+    @Test
     fun chatTimelineRowsMatchTheTimelineHelpers() {
         val sent = third.copy(fromMe = true, senderIdentityId = null)
         val items = listOf(first, second, sent)

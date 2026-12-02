@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-what-s-new-on-android-vsj7
+statement: The What's new list works offline.
+entities:
+- ent:what-s-new
+sources:
+- doc: apps.md
+  section: /apps/android-app/what-s-new-on-android
+  quote: The list works offline.

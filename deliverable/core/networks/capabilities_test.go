@@ -219,6 +219,38 @@ func TestAppPresenceFollowsTheCore(t *testing.T) {
 	}
 }
 
+// The app's chatCustomization column agrees with the core's chat_customization.
+func TestAppChatCustomizationFollowsTheCore(t *testing.T) {
+	raw, err := os.ReadFile("../../app/shared/src/commonMain/kotlin/io/most/shared/NetworkSpecs.kt")
+	if err != nil {
+		t.Skipf("no app sources beside the core: %v", err)
+	}
+	rows := regexp.MustCompile(`NetworkSpec\("([a-z0-9]+)"`).FindAllStringSubmatchIndex(string(raw), -1)
+	for i, m := range rows {
+		end := len(raw)
+		if i+1 < len(rows) {
+			end = rows[i+1][0]
+		}
+		id, row := string(raw[m[2]:m[3]]), string(raw[m[0]:end])
+		n, ok := registry[id]
+		if !ok {
+			continue
+		}
+		app := regexp.MustCompile(`chatCustomization = Feature\.Yes`).MatchString(row)
+		if app != n.Caps.ChatCustomization.Supported {
+			t.Errorf("%s: NetworkSpecs chatCustomization Yes = %v, core chat_customization = %v", id, app, n.Caps.ChatCustomization.Supported)
+		}
+	}
+}
+
+func TestHexColorReadsLightSpeedColours(t *testing.T) {
+	for v, want := range map[int64]string{0: "", 0xFF0084FF: "#0084FF", 0x0084FF: "#0084FF", -16743169: "#0084FF", 0x00FFFFFF + 1: "#000000"} {
+		if got := HexColor(v); got != want {
+			t.Errorf("HexColor(%#x) = %q, want %q", v, got, want)
+		}
+	}
+}
+
 // The app's incomingCalls column agrees with the core's incoming_calls: the account's Incoming
 // calls switch is offered exactly where a ringing call can reach mux (networks.md).
 func TestAppIncomingCallsFollowTheCore(t *testing.T) {

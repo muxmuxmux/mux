@@ -104,6 +104,13 @@ of rules, applied in this order.
   checks: its own interval is the cap ("All Telegram chats muted → Telegram checked every 10 min").
   Rules 1 to 4 still apply to it. The phone wakes at the shortest interval of the accounts that need
   a check; each check reaches every connection.
+- **Idle timeouts:** a network whose server closes an idle connection after about two minutes
+  (Telegram, about 115 s) is never checked between 100 s and 5 minutes apart. An interval in that
+  band, stretched or the muted cap, becomes 100 s for its accounts ("Telegram closes idle
+  connections after about 2 min → Telegram checked every 100 s"). Just past the timeout every
+  check would find the connection closed and reconnect, which costs more than the extra pings; from
+  5 minutes on the reconnects are few enough to save. Only Telegram is in the table: the other
+  networks' drops on the test phone were network changes and Doze, not idle timeouts.
 - A signal that applies to nothing (Night outside its hours, Battery Saver off) is still listed,
   inactive, so the page shows what is considered. Under rules 1 to 4 the stretching signals are
   listed inactive with "(not while App open)" and the like.
@@ -154,8 +161,9 @@ reminders are among them.
 
 ## Stretched checks and Telegram
 
-Telegram closes a socket idle for about 115 s. With the check stretched past that, the connection
-drops between checks; this is the accepted trade-off:
+Telegram closes a socket idle for about 115 s. Its check is therefore never 100 s to 5 minutes
+apart (see Idle timeouts above). With the check stretched to 5 minutes or more, the connection drops
+between checks; this is the accepted trade-off:
 
 - At the next check the ping goes unanswered and the connection reconnects with a fresh client (see
   [chat-networks.md](chat-networks.md#telegram-keepalive)). The network catches up: Telegram's
@@ -166,7 +174,8 @@ drops between checks; this is the accepted trade-off:
 - Messages therefore arrive up to one interval late while the phone is unused. They arrive at once
   when the screen turns on, because turning the screen on runs a wake check.
 - Each reconnect costs a TCP connect and a catch-up: several kilobytes and round trips. At a 10-minute
-  interval that is 6 reconnects an hour, against 60 pings an hour at 60 s.
+  interval that is 6 reconnects an hour, against 60 pings an hour at 60 s. At 2 minutes it would be
+  30 reconnects an hour, against 36 pings an hour at 100 s, which is why that band is skipped.
 
 ## Nearby features after leaving the app
 

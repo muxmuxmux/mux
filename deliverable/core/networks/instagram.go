@@ -49,6 +49,7 @@ func newInstagram(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}
+	connector.CustomizationObserver = newMetaCustomization("instagram", s)
 	return &instagramConnector{IGConnector: connector}, nil
 }
 

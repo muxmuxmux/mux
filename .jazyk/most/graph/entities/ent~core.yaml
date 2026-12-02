@@ -14,3 +14,10 @@ not_about:
 - req:imessage-stw1
 definition: The Go library holding every connection, the local store and all logic.
 parent: ent:most
+mentions:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: 'The Go core runs in a login-item helper. Closing the window only hides it: mux keeps running with its Dock icon, and the Dock icon or opening mux shows the window again.'
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: The app sets an exact alarm for it with `AlarmManager.setExactAndAllowWhileIdle`.

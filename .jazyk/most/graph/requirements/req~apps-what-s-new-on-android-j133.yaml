@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-what-s-new-on-android-j133
+statement: Turning What's new off hides the page and its indicators and keeps pending updates and dismissals.
+entities:
+- ent:what-s-new
+sources:
+- doc: apps.md
+  section: /apps/android-app/what-s-new-on-android
+  quote: |-
+    Turning the feature off hides
+    the page and its indicators and keeps pending updates and dismissals.

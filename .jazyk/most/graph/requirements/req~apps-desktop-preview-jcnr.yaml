@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-jcnr
+statement: Adding Apple Photos from Accounts opts in to PhotoKit access, and its indexed photos and videos are browsed from the account detail.
+entities:
+- ent:apple-photos
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Add it from Accounts to opt in to PhotoKit access, then browse its indexed photos and videos from the account detail.

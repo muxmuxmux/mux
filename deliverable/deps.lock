@@ -12,12 +12,15 @@ go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc
 github.com/muxmuxmux/telegram  v0.2611.1-0.20261202022514-5846d299e680  5846d299e6800932e4b44399b3f8714a8e6f745f  https://github.com/muxmuxmux/telegram
 # Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics,
 # the received contact presence observer, contact username, phone, email and work fields on ghost profiles,
-# and Messenger thread cutovers persisted only when changed, in batched transactions.
+# Messenger thread cutovers persisted only when changed, in batched transactions,
+# the read-only chatcustom observer for chat themes, chat emoji and nicknames, and Messenger and
+# Instagram calls bridged as call messages (mux/incoming-calls, a signed merge of mux/chat-customizations).
 go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202191727-1ce5a940f7db  1ce5a940f7db160f983b4797f4a19139644b8745  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
-# Member headline and pronouns on ghost profiles, and members' public profile slugs as
-# linkedin-public: identifiers, forked from mautrix/linkedin v0.2611.0 (c79135a23c50358d3b4547c2ae4712099ea0158a).
-go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202122402-60a2c3bb4ce1  60a2c3bb4ce17fcd0ba4d3b8573c93e048d57042  https://github.com/muxmuxmux/linkedin
+# Member headline and pronouns on ghost profiles, members' public profile slugs as
+# linkedin-public: identifiers, first-degree participants as linkedin-degree:1, and the public
+# profile slug read for an explicitly opened member, forked from mautrix/linkedin v0.2611.0 (c79135a23c50358d3b4547c2ae4712099ea0158a).
+go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202174305-fe935a0e060b  fe935a0e060b62455178d92f639faa2856fa743d  https://github.com/muxmuxmux/linkedin
 # Slack RTM status observer and title and pronouns on ghost profiles, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
 go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202020132-2f5938d559b5  2f5938d559b56e7fc502e2bdf3e72677626244d2  https://github.com/muxmuxmux/slack
 # Signal story callback, chat state, poll ends and Incognito delivery-receipt fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).

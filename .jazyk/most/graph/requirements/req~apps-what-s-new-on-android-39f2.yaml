@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-what-s-new-on-android-39f2
+statement: Each user-visible change in the What's new manifest has a stable, unique item ID and a short, standalone description of what changed, like a git commit subject.
+entities:
+- ent:what-s-new
+sources:
+- doc: apps.md
+  section: /apps/android-app/what-s-new-on-android
+  quote: |-
+    Give each user-visible change a stable, unique item ID and a short, standalone description of
+    what changed, like a git commit subject.

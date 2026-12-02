@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-e3bz
+statement: A pending local build is applied after the user quits the app and pauses the helper.
+entities:
+- ent:local-updater
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: Quit the app and pause the helper to apply a pending build.

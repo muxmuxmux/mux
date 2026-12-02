@@ -1,19 +1,19 @@
 # Phone tools
 
-Phone tools (`phone.*`) let the on-device Mux AI agent read a few device facts, and use a few
+Phone tools (`phone.*`) let the on-device mux assistant read a few device facts, and use a few
 device values and actions that the user approves, on the device it runs on. Android is the primary
 target. The Mac gets the equivalents it can support. This document covers Phase 1 only.
 
 The tools exist only inside `mux`. They live in the private `phone` registry of the shared tool
-broker ([mcp-server.md](mcp-server.md#broker)), and the Mux AI engine calls them in-process. They
+broker ([mcp-server.md](mcp-server.md#broker)), and the mux assistant engine calls them in-process. They
 are never on the network, never offered by the MCP server, never passed to a child process and
 never reached through a proxy. Phase 1 adds no Android permission and no special access. Every
 tool uses a grant `mux` already declares, or a system picker.
 
 ## Boundaries
 
-- **Interactive only.** Every phone tool is registered as interactive. Only an interactive Mux AI
-  session can list or call one: a session the user drives from the Mux AI composer in the visible
+- **Interactive only.** Every phone tool is registered as interactive. Only an interactive mux assistant
+  session can list or call one: a session the user drives from the mux assistant composer in the visible
   app.
   - MCP clients and background rule turns cannot hold a phone scope. They never see a `phone.*`
     tool, and a call by exact name fails with `not_found`.
@@ -75,7 +75,7 @@ Each tool's result has one of three classes:
      - For a contact, the one field.
      - For photos, the picked or taken photos.
   3. `mux` names the provider and model that will receive the value. The user then chooses:
-     - **Send** returns the value to the current Mux AI turn.
+     - **Send** returns the value to the current mux assistant turn.
      - **Don't send** ends a location, text or contact call as `denied`.
      - For photos, **Don't send** returns only a receipt with the count.
   4. Photos are sent as JPEG re-encodes. They are at most 2,048 pixels on a side and 1.5 MB each,

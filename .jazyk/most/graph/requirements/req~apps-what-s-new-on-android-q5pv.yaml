@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-what-s-new-on-android-q5pv
+statement: Enabling What's new under Settings → Developer on the current installation shows it in More on the hub and Calendar while updates are pending.
+entities:
+- ent:what-s-new
+sources:
+- doc: apps.md
+  section: /apps/android-app/what-s-new-on-android
+  quote: |-
+    Enable it under **Settings → Developer**
+    on the current installation to show it in **More** on the hub and Calendar while updates are
+    pending.

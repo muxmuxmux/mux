@@ -30,7 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** The saved ChatGPT sign-in of a Mux AI account (core-api.md "Mux AI ChatGPT sign-in"). */
+/** The saved ChatGPT sign-in of a mux assistant account (core-api.md "mux assistant ChatGPT sign-in"). */
 @Serializable
 data class ChatGptStatus(
     @SerialName("signed_in") val signedIn: Boolean = false,
@@ -75,9 +75,9 @@ private sealed interface ChatGptUi {
 }
 
 /**
- * The "Sign in with ChatGPT" step of a Mux AI account's setup (mux-ai.md "ChatGPT sign-in"). It opens
+ * The "Sign in with ChatGPT" step of a mux assistant account's setup (mux-ai.md "ChatGPT sign-in"). It opens
  * OpenAI's sign-in in a Custom Tab on Android and the default browser on the Mac, never a WebView,
- * and waits for Core's loopback listener. The Mux AI setup screen hosts it: [onDone] gets true once
+ * and waits for Core's loopback listener. The mux assistant setup screen hosts it: [onDone] gets true once
  * the account is signed in and saved, and false after a sign-out. A cancel or failure stays here, so
  * the user can try again.
  */
@@ -181,7 +181,7 @@ fun ChatGPTSignIn(
                         }
                     }
                     else -> {
-                        Text("Use your ChatGPT plan for Mux AI. OpenAI's sign-in opens in your browser.")
+                        Text("Use your ChatGPT plan for the mux assistant. OpenAI's sign-in opens in your browser.")
                         Button(onClick = { start() }) { Text("Sign in with ChatGPT") }
                     }
                 }

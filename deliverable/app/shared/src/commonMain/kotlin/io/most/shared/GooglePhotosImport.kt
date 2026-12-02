@@ -220,7 +220,7 @@ fun takeoutCancelPrompt(panel: TakeoutPanel): CancelPrompt? =
 
 // ---- the import notification ----
 
-enum class ImportNoticeKind { Running, WaitingWifi, Password, SignIn, Failed, Done }
+enum class ImportNoticeKind { Running, WaitingWifi, WaitingBattery, Password, SignIn, Failed, Done }
 
 data class ImportNotice(
     val kind: ImportNoticeKind,
@@ -265,6 +265,8 @@ fun importNotice(s: GPhotosStatus, passwordPart: Int = -1, passwordTotal: Int = 
                 opensBrowser = true)
             (s.metered && s.settings.wifiOnly) || running.all { it.state == "waiting" && it.error.contains("Wi-Fi") } ->
                 base.copy(kind = ImportNoticeKind.WaitingWifi, text = "Waiting for Wi-Fi · ${p.label}", ongoing = false)
+            s.batteryLow || running.all { it.state == "waiting" && it.error.contains("battery") } ->
+                base.copy(kind = ImportNoticeKind.WaitingBattery, text = "Waiting for battery · ${p.label}", ongoing = false)
             else -> base
         }
     }

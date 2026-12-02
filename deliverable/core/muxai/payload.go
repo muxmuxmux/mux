@@ -19,16 +19,20 @@ const (
 	pseudoSummary = "mux.history_summary"
 	pseudoCard    = "mux.host_card"
 	pseudoQuoted  = "mux.quoted_data"
+	// pseudoAttachment carries an attachment's extracted text, location or unreadable note.
+	pseudoAttachment = "mux.attachment"
 )
 
 // wireMessage is the provider-neutral payload the adapters translate.
 type wireMessage struct {
-	role   string // user, assistant, call, result
+	role   string // user, assistant, call, result, attachment
 	text   string
 	callID string
 	tool   string
 	args   string
 	output string
+	// attach is the image or file part of an attachment message; text holds its envelope.
+	attach *wireAttachment
 }
 
 // dataEnvelope is how every non-instruction text reaches the model. JSON encoding escapes quotes,
@@ -55,6 +59,10 @@ func buildWire(items []Item) []wireMessage {
 	for _, it := range items {
 		switch it.Kind {
 		case KindUser:
+			if it.Attachment != nil && it.Trust != TrustUserInstruction {
+				out = append(out, attachmentWire(it)...)
+				continue
+			}
 			if it.Trust == TrustUserInstruction {
 				out = append(out, wireMessage{role: "user", text: it.Text})
 				continue

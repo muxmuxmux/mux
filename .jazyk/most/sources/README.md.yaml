@@ -164,10 +164,18 @@ coverage:
     state: covered
     note: Product sentence req:readme-4rth; list/grouping req:readme-s1tk; person timeline req:readme-1dec; website/downloads req:readme-73zc; on-device connections req:readme-vymg; no server/homeserver req:readme-2wmj; per-device fetching req:readme-wy1q.
     claimedBy: g63
+  /mux/documents:
+    state: non-normative
+    note: 'Navigation only: each bullet links a document and summarizes what that document covers (e.g. "[apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app."). Their facts are owned and extracted by the linked pages; this list states no obligation of its own.'
+    claimedBy: g65
   /mux/goals:
     state: covered
     note: Hub list req:readme-goals-53yt; person view req:readme-goals-p97b; no duplicates req:readme-goals-cpae; local storage req:readme-goals-mysn and same model req:readme-goals-h671; Beeper merging parity req:readme-goals-shm7.
     claimedBy: g63
+  /mux/license:
+    state: covered
+    note: 'Each sentence is carried by an existing requirement: AGPL-3.0 licence (req:readme-license-mb02), compatible MPL-2.0/MIT libraries (req:readme-license-k8tc), Settings → About source link and licence list (req:readme-license-8mmz), deliverable/NOTICE list (req:readme-license-by4k).'
+    claimedBy: g65
   /mux/non-goals:
     state: covered
     note: No backend/relay req:readme-non-goals-tg0k; never default SMS app req:chat-networks-google-messages-13kw; no automated/bulk sending req:readme-non-goals-kjz6.

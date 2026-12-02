@@ -33,7 +33,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	f := &fixture{clk: &clock{t: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}, audit: NewMemoryAudit(), target: "alice"}
 	f.b = New(Options{Now: f.clk.now, Audit: f.audit, Observer: func(a Activity) { f.acts = append(f.acts, a) }})
-	f.b.MustRegister(RegistryMux, Tool{Name: "mux.list_chats", Description: "list", Scopes: []Scope{ScopeChats},
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.list_chats", Description: "list", Scopes: []Scope{ScopeChats}, Group: GroupRead,
 		Annotations: Annotations{ReadOnly: true},
 		Run: func(ctx context.Context, c *Call) (*Result, error) {
 			var in struct {
@@ -54,10 +54,10 @@ func newFixture(t *testing.T) *fixture {
 			_ = r.SetData(map[string]int{"start": start})
 			return r, nil
 		}})
-	f.b.MustRegister(RegistryMux, Tool{Name: "mux.list_profiles", Description: "profiles", Profile: ProfileNone,
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.list_profiles", Description: "profiles", Profile: ProfileNone, Group: GroupRead,
 		Annotations: Annotations{ReadOnly: true},
 		Run:         func(ctx context.Context, c *Call) (*Result, error) { return &Result{}, nil }})
-	f.b.MustRegister(RegistryMux, Tool{Name: "mux.review_send_message", Description: "send",
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.review_send_message", Description: "send", Group: GroupSend,
 		Scopes: []Scope{ScopeChats, ScopeChatSend}, Approval: ApprovalAlways,
 		Prepare: func(ctx context.Context, c *Call) (*Review, error) {
 			var in struct {
@@ -120,7 +120,7 @@ func TestMCPClientNeverReachesPhoneTools(t *testing.T) {
 
 	ai, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "s1", Grant: Grant{Scopes: []Scope{"phone.battery"}}})
 	if r := f.b.Invoke(context.Background(), ai, "phone.battery.get", nil, ""); r.Error != nil {
-		t.Fatalf("Mux AI phone call failed: %v", r.Error)
+		t.Fatalf("mux assistant phone call failed: %v", r.Error)
 	}
 	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "r1", Grant: Grant{Scopes: []Scope{"phone.battery"}}})
 	if r := f.b.Invoke(context.Background(), bg, "phone.battery.get", nil, ""); r.Error == nil {
@@ -418,7 +418,9 @@ func TestSensitiveResultsStayOutOfActivityAndOutcomes(t *testing.T) {
 	f := newFixture(t)
 	f.b.MustRegister(RegistryPhone, Tool{Name: "phone.location.current", Description: "loc", Profile: ProfileNone, Interactive: true,
 		Scopes: []Scope{"phone.location"}, Approval: ApprovalAlways,
-		Prepare: func(ctx context.Context, c *Call) (*Review, error) { return &Review{Summary: "Share location once"}, nil },
+		Prepare: func(ctx context.Context, c *Call) (*Review, error) {
+			return &Review{Summary: "Share location once"}, nil
+		},
 		Execute: func(ctx context.Context, c *Call, r *Review) (*Result, error) {
 			out := &Result{Sensitive: true}
 			_ = out.SetData(map[string]float64{"lat": 45.42, "lng": -75.69})

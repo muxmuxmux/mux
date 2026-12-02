@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePickerDefaults
@@ -69,7 +71,10 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
@@ -78,6 +83,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -146,11 +152,9 @@ private fun AgendaRow(event: CalendarOccurrence, zone: String, calendar: Workspa
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f)) {
-                if (event.isDelivery) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    DeliveryGlyph()
-                    Text("Delivery estimate", style = MaterialTheme.typography.labelSmall, color = accent)
-                }
-                Text(event.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                if (event.isDelivery) Text("Delivery estimate", style = MaterialTheme.typography.labelSmall, color = accent)
+                Text(calendarDeliveryTitle(event.label, event.isDelivery), inlineContent = calendarDeliveryIcon(),
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                     textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (event.location.isNotBlank()) {
@@ -343,8 +347,8 @@ private fun CalendarStrip(
         .then(if (event.isDelivery) Modifier.semantics { contentDescription = "Delivery estimate, ${event.label}" } else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(2.dp).height(13.dp).background(accent))
-        if (event.isDelivery) DeliveryGlyph(Modifier.padding(start = 2.dp))
-        Text(event.label, modifier = Modifier.padding(horizontal = 2.dp),
+        Text(calendarDeliveryTitle(event.label, event.isDelivery), inlineContent = calendarDeliveryIcon(),
+            modifier = Modifier.padding(horizontal = 2.dp),
             style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
             textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None)
     }
@@ -620,12 +624,10 @@ internal fun TimedEvent(
         onClick = onClick, color = accent.copy(alpha = .20f), shape = RoundedCornerShape(4.dp),
     ) {
         Column(Modifier.padding(horizontal = if (width < 60.dp) 2.dp else 5.dp, vertical = 2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (event.isDelivery) DeliveryGlyph()
-                Text(event.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                    overflow = TextOverflow.Clip, onTextLayout = onTitleLayout,
-                    textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None)
-            }
+            Text(calendarDeliveryTitle(event.label, event.isDelivery), inlineContent = calendarDeliveryIcon(),
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                overflow = TextOverflow.Clip, onTextLayout = onTitleLayout,
+                textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None)
             if (showTime) Text(timing, style = MaterialTheme.typography.labelSmall, overflow = TextOverflow.Clip)
         }
     }
@@ -635,8 +637,22 @@ internal fun TimedEvent(
 private fun calendarItemColor(id: String, calendar: WorkspaceCalendar?): Color =
     if (id == CalendarDeliverySourceId) MaterialTheme.colorScheme.tertiary else calendarColor(calendar)
 
+private const val CalendarDeliveryIconId = "calendar-delivery"
+
+/**
+ * A delivery estimate's title with its package icon inline at the start of the first line, so the
+ * icon flows with the text instead of taking a row or a column (calendar-meetings.md "Calendar view").
+ */
+internal fun calendarDeliveryTitle(label: String, delivery: Boolean): AnnotatedString =
+    if (!delivery) AnnotatedString(label) else buildAnnotatedString {
+        appendInlineContent(CalendarDeliveryIconId, "\uFFFC")
+        append('\u00A0')
+        append(label)
+    }
+
+/** The inline package icon for [calendarDeliveryTitle], one line of text tall at the title's size. */
 @Composable
-private fun DeliveryGlyph(modifier: Modifier = Modifier) {
-    Icon(Glyphs.Parcel, contentDescription = null, modifier = modifier.size(12.dp),
-        tint = MaterialTheme.colorScheme.tertiary)
-}
+internal fun calendarDeliveryIcon(tint: Color = MaterialTheme.colorScheme.tertiary): Map<String, InlineTextContent> =
+    mapOf(CalendarDeliveryIconId to InlineTextContent(Placeholder(1.em, 1.em, PlaceholderVerticalAlign.TextCenter)) {
+        Icon(Glyphs.Parcel, contentDescription = null, modifier = Modifier.fillMaxSize(), tint = tint)
+    })

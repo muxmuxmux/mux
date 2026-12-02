@@ -100,6 +100,8 @@ data class McpGrant(
     val accounts: List<String> = emptyList(),
     val allAccounts: Boolean = false,
     val scopes: List<String> = emptyList(),
+    /** Approval settings per action group; missing groups take the defaults. */
+    val policy: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -122,6 +124,7 @@ data class McpError(val `class`: String = "", val message: String = "")
 data class McpProposal(
     val operationId: String,
     val tool: String = "",
+    val group: String = "",
     val state: String = "",
     val summary: String = "",
     val detail: JsonElement? = null,
@@ -233,9 +236,15 @@ suspend fun Api.mcpActivity(id: String, before: Long = 0, limit: Int = 100): Lis
     client.request("mcp.activity", buildJsonObject { put("id", id); put("before", before); put("limit", limit) })
 suspend fun Api.mcpClearActivity(id: String) { client.call("mcp.activity.clear", buildJsonObject { put("id", id) }) }
 suspend fun Api.mcpProposals(id: String): List<McpProposal> = client.request("mcp.proposals", buildJsonObject { put("id", id) })
-suspend fun Api.mcpApprove(operationId: String) {
-    client.call("mcp.proposal.approve", buildJsonObject { put("operation_id", operationId) })
+suspend fun Api.mcpApprove(operationId: String, always: Boolean = false) {
+    client.call("mcp.proposal.approve", buildJsonObject { put("operation_id", operationId); if (always) put("always", true) })
 }
+suspend fun Api.mcpSetClientPolicy(id: String, group: String, decision: String) {
+    client.call("mcp.client.policy", buildJsonObject { put("id", id); put("group", group); put("decision", decision) })
+}
+
+/** The groups an MCP client's settings offer: never the phone tools (mcp-server.md "Approval settings"). */
+val mcpApprovalGroups = approvalGroups.filter { it.id != "phone" }
 suspend fun Api.mcpDecline(operationId: String) {
     client.call("mcp.proposal.decline", buildJsonObject { put("operation_id", operationId) })
 }
@@ -640,6 +649,7 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var rotated by remember { mutableStateOf<String?>(null) }
     var confirmRevoke by remember { mutableStateOf(false) }
+    var approvals by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -676,6 +686,7 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (c != null && !c.revoked) {
                             MenuItem("Edit access", MenuGlyphs.Edit, onClick = { menu = false; editing = true })
+                            MenuItem("Approvals", MenuGlyphs.Settings, onClick = { menu = false; approvals = true })
                             MenuItem("Rotate credential", MenuGlyphs.Settings, onClick = {
                                 menu = false
                                 scope.launch { runCatching { api.mcpRotate(clientId) }.onSuccess { rotated = it.credential; reload++ }.onFailure { error = it.message } }
@@ -700,7 +711,8 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
             for (p in proposals) McpApprovalCard(p,
                 onApprove = { scope.launch { runCatching { api.mcpApprove(p.operationId) }.onFailure { error = it.message }; reload++ } },
-                onDecline = { scope.launch { runCatching { api.mcpDecline(p.operationId) }; reload++ } })
+                onDecline = { scope.launch { runCatching { api.mcpDecline(p.operationId) }; reload++ } },
+                onAlwaysAllow = { scope.launch { runCatching { api.mcpApprove(p.operationId, always = true) }.onFailure { error = it.message }; reload++ } })
             LazyColumn(Modifier.fillMaxSize(), reverseLayout = true) {
                 items(entries, key = { it.id }) { e ->
                     McpEntryRow(e, e.id in expanded) { expanded = if (e.id in expanded) expanded - e.id else expanded + e.id }
@@ -715,6 +727,18 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
             editing = false; reload++
         }
     }
+    if (approvals && c != null) AlertDialog(onDismissRequest = { approvals = false },
+        title = { Text("What ${c.name} may do without asking") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Allow runs the action at once, Ask shows a card here, Never blocks it. The client's access still limits what it can touch.",
+                    style = MaterialTheme.typography.bodySmall)
+                ApprovalPolicyEditor(c.grant.policy, mcpApprovalGroups) { group, decision ->
+                    scope.launch { runCatching { api.mcpSetClientPolicy(clientId, group, decision) }.onFailure { error = it.message }; reload++ }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { approvals = false }) { Text("Done") } })
     if (confirmRevoke) AlertDialog(onDismissRequest = { confirmRevoke = false }, title = { Text("Revoke ${c?.name}?") },
         text = { Text("The client is disconnected and its open proposals are cancelled. Its history stays until you delete it.") },
         confirmButton = { TextButton(onClick = { confirmRevoke = false; scope.launch { runCatching { api.mcpRevoke(clientId) }; reload++ } }) { Text("Revoke") } },
@@ -724,7 +748,7 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
 
 /** The exact action a client proposed, with Send and Decline (mcp-server.md "Reviewed writes"). */
 @Composable
-fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit) {
+fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit, onAlwaysAllow: (() -> Unit)? = null) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Review: ${p.summary}", fontWeight = FontWeight.SemiBold)
@@ -735,7 +759,9 @@ fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit
             }
             Text("Expires ${p.expires.take(19).replace('T', ' ')}", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onApprove) { Text(if (p.tool.contains("send")) "Send" else "Approve") }
+                Button(onClick = onApprove) { Text("Allow once") }
+                val always = alwaysAllowLabel(p.group)
+                if (onAlwaysAllow != null && always != null) OutlinedButton(onClick = onAlwaysAllow) { Text(always) }
                 OutlinedButton(onClick = onDecline) { Text("Decline") }
             }
         }

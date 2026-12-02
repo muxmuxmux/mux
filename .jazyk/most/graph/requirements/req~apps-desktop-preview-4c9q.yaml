@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-4c9q
+statement: The Mac offers the Core sign-in flows its host can complete.
+entities:
+- ent:macos-app
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: The Mac offers the Core sign-in flows its host can complete.

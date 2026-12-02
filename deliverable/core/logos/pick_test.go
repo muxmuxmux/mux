@@ -135,3 +135,39 @@ func TestStrangerOnBrandDomain(t *testing.T) {
 		t.Fatalf("stranger once a personal person uses the domain: %q", pl.FaviconStatus)
 	}
 }
+
+// TestVerifiedLogoFirstWithAlternatives (sender-logos.md "Picture priority"): when a company has
+// both a valid BIMI logo and an eligible website icon, Automatic shows the verified logo, and the
+// website icon and initials stay available as pinned alternatives.
+func TestVerifiedLogoFirstWithAlternatives(t *testing.T) {
+	bimi := &store.SenderLogo{OrgDomain: "shop.example", Kind: store.LogoBIMI, Status: store.LogoOK, Blob: "mxc://x/bimi", Verified: true}
+	icon := &store.SenderLogo{OrgDomain: "shop.example", Kind: store.LogoFavicon, Status: store.LogoOK, Blob: "mxc://x/icon"}
+	st := &State{
+		Auth: &store.AuthState{
+			Senders: map[string]store.SenderAuth{"news@shop.example": {Address: "news@shop.example", OrgDomain: "shop.example", Result: "pass", TS: 5}},
+			Domains: map[string]store.DomainAuth{"shop.example": {Result: "pass", TS: 5}},
+		},
+		Logos:         map[string]map[string]*store.SenderLogo{store.LogoBIMI: {"shop.example": bimi}, store.LogoFavicon: {"shop.example": icon}},
+		Settings:      store.LogoSettings{BIMI: true, Favicon: true},
+		NowMS:         10,
+		DomainPersons: map[string]int{"shop.example": 1},
+	}
+	pl := st.ForPerson([]string{"news@shop.example"}, false)
+	if pl.BIMI == nil || pl.FaviconStatus != FaviconEligible {
+		t.Fatalf("both logos must be offered: %+v", pl)
+	}
+	for pinned, want := range map[string]string{
+		"":          bimi.Blob, // Automatic: the verified logo
+		PinBIMI:     bimi.Blob,
+		PinFavicon:  icon.Blob,
+		PinInitials: "",
+	} {
+		if got := Pick(pinned, "", "", pl, st.Settings); got != want {
+			t.Errorf("pinned %q = %q, want %q", pinned, got, want)
+		}
+	}
+	// A contact photo still comes before both logos.
+	if got := Pick("", "", "mxc://x/photo", pl, st.Settings); got != "mxc://x/photo" {
+		t.Errorf("contact photo = %q", got)
+	}
+}

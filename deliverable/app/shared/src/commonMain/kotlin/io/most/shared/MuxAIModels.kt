@@ -1,9 +1,11 @@
 package io.most.shared
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -11,6 +13,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -34,7 +37,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-// Choosing a Mux AI model from the provider's own list (mux-ai.md "Choosing a model"). Typing a model
+// Choosing a mux assistant model from the provider's own list (mux-ai.md "Choosing a model"). Typing a model
 // id is only the "Custom model id…" fallback.
 
 /** How long the add form waits after the base URL or key last changed before it lists models. */
@@ -136,7 +139,8 @@ fun muxAIModelsStatus(state: MuxAIModelsState, idleHint: String = ""): String? =
 
 /**
  * The model dropdown: the listed models, a status with Retry while loading, failed or empty, and
- * "Custom model id…" last. [compact] draws a text anchor for the composer instead of a field.
+ * "Custom model id…" last. [compact] draws a text anchor instead of a field; [icon] draws the
+ * composer's model icon button, described by [iconLabel].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,6 +154,8 @@ fun MuxAIModelDropdown(
     enabled: Boolean = true,
     idleHint: String = "",
     onOpen: () -> Unit = {},
+    icon: Boolean = false,
+    iconLabel: String = "Choose model",
 ) {
     var expanded by remember { mutableStateOf(false) }
     var custom by remember { mutableStateOf(false) }
@@ -164,7 +170,14 @@ fun MuxAIModelDropdown(
                 if (open) onOpen()
             }
         }) {
-            if (compact) {
+            if (icon) {
+                Box(Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled).size(40.dp),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Glyphs.Model, contentDescription = iconLabel, modifier = Modifier.size(20.dp),
+                        tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
+                }
+            } else if (compact) {
                 Text("$shown ▾", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled).padding(vertical = 6.dp))
@@ -174,7 +187,7 @@ fun MuxAIModelDropdown(
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                     modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled).fillMaxWidth())
             }
-            ExposedDropdownMenu(expanded, onDismissRequest = { expanded = false }, matchAnchorWidth = !compact) {
+            ExposedDropdownMenu(expanded, onDismissRequest = { expanded = false }, matchAnchorWidth = !compact && !icon) {
                 if (status != null) {
                     DropdownMenuItem(text = {
                         Text(status, style = MaterialTheme.typography.bodySmall,
@@ -197,7 +210,7 @@ fun MuxAIModelDropdown(
                     onClick = { expanded = false; custom = true })
             }
         }
-        if (!compact && status != null) {
+        if (!compact && !icon && status != null) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
                     color = if (state is MuxAIModelsState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -252,13 +265,15 @@ fun MuxAIProviderModelPicker(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     eager: Boolean = !compact,
+    icon: Boolean = false,
+    models: MuxAIProviderModels = remember(provider.id) { MuxAIProviderModels() },
 ) {
     val scope = rememberCoroutineScope()
-    val models = remember(provider.id) { MuxAIProviderModels() }
     var tries by remember(provider.id) { mutableIntStateOf(if (eager) 1 else 0) }
     LaunchedEffect(provider.id, tries) { if (tries > 0) models.load(api, provider.id) }
     val selected = provider.model.ifBlank { models.current }
     MuxAIModelDropdown(models.state, selected, modifier = modifier, compact = compact, enabled = provider.ready,
+        icon = icon, iconLabel = muxAIModelButtonLabel(muxAIModelName(models.state.listed, selected)),
         onOpen = { if (models.state == MuxAIModelsState.Idle) tries++ },
         onRetry = { tries++ },
         onSelect = { model ->
@@ -270,4 +285,35 @@ fun MuxAIProviderModelPicker(
                 }
             }
         })
+}
+
+/** The composer's model button for the selected account, or null when there is none to pick for. */
+data class MuxAIModelButtonState(val provider: MuxAIProvider, val enabled: Boolean)
+
+/** The model button's state: shown for the selected account, enabled while it is signed in. */
+fun muxAIModelButtonState(providers: MuxAIProviders?): MuxAIModelButtonState? {
+    val p = providers?.current ?: return null
+    return MuxAIModelButtonState(p, enabled = p.ready)
+}
+
+/** The model button's spoken label: "Choose model, now gpt-test", or "Choose model". */
+fun muxAIModelButtonLabel(model: String): String =
+    if (model.isBlank()) "Choose model" else "Choose model, now $model"
+
+/**
+ * The composer's model icon button (mux-ai.md "Choosing a model"): the selected account's model
+ * dropdown. Picking saves that account's model for the next turn.
+ */
+@Composable
+fun MuxAIModelButton(api: Api, chat: MuxAIChatState) {
+    val scope = rememberCoroutineScope()
+    val state = muxAIModelButtonState(chat.providers) ?: return
+    val p = state.provider
+    MuxAIProviderModelPicker(api, p, icon = true, eager = p.model.isBlank(), models = chat.models(p.id),
+        onChanged = {
+            scope.launch {
+                try { chat.providers = api.muxAIProviders(); chat.error = null } catch (e: Exception) { e.rethrowCancellation(); chat.error = e.message }
+            }
+        },
+        onError = { chat.error = it })
 }

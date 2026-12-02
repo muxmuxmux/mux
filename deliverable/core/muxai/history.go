@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,18 +13,21 @@ import (
 	"most/core/store"
 )
 
-// Network is the network ID of Mux AI (mux-ai.md "Network declarations").
+// Network is the network ID of the mux assistant (mux-ai.md "Network declarations").
 const Network = "muxai"
 
-// HostAccountID is the one account row of the Mux AI network. It holds the conversation; the
+// HostAccountID is the one account row of the mux assistant network. It holds the conversation; the
 // provider accounts behind the contact are credentials listed in its settings, never rows.
 const HostAccountID = Network + ":assistant"
 
-// ConversationNativeID is the native ID of the one Mux AI conversation.
+// ConversationNativeID is the native ID of the one mux assistant conversation.
 const ConversationNativeID = HostAccountID + "/chat"
 
-// Title is the contact's and the conversation's name.
-const Title = "Mux AI"
+// Title is the contact's and the conversation's name (mux-ai.md "Name").
+const Title = "mux"
+
+// legacyTitle is the name earlier versions stored on the account and the conversation.
+const legacyTitle = "Mux AI"
 
 // Item kinds in the Store. Messages render as ordinary bubbles; cards are tool, approval,
 // compaction, usage and rule cards.
@@ -34,22 +39,37 @@ const (
 // payload is the stored item payload: an ordinary text body for the timeline, plus the
 // provider-neutral history item.
 type payload struct {
-	MsgType string `json:"msgtype,omitempty"`
-	Body    string `json:"body,omitempty"`
-	MuxAI   Item   `json:"muxai"`
+	MsgType  string       `json:"msgtype,omitempty"`
+	Body     string       `json:"body,omitempty"`
+	FileName string       `json:"filename,omitempty"`
+	URL      string       `json:"url,omitempty"`
+	Info     *payloadInfo `json:"info,omitempty"`
+	GeoURI   string       `json:"geo_uri,omitempty"`
+	MuxAI    Item         `json:"muxai"`
 }
 
-// History is the Store-backed Session for the Mux AI conversation.
+// payloadInfo is a file message's Matrix-style info, so an attachment renders like a photo or
+// file in any other chat.
+type payloadInfo struct {
+	MimeType string `json:"mimetype,omitempty"`
+	Size     int64  `json:"size,omitempty"`
+	Width    int    `json:"w,omitempty"`
+	Height   int    `json:"h,omitempty"`
+}
+
+// History is the Store-backed Session for the mux assistant conversation.
 type History struct {
 	Store *store.Store
 	Sink  sources.Sink
 	// ConvID is the conversation, from EnsureHost.
 	ConvID int64
-	mu     sync.Mutex
-	now    func() time.Time
+	// BlobURI returns the content URI of a stored blob, for an attachment's timeline item.
+	BlobURI func(hash string) string
+	mu      sync.Mutex
+	now     func() time.Time
 }
 
-// EnsureHost creates the Mux AI account row and its conversation when missing and returns the
+// EnsureHost creates the mux assistant account row and its conversation when missing and returns the
 // conversation ID.
 func EnsureHost(ctx context.Context, st *store.Store) (int64, error) {
 	if err := st.UpsertAccount(ctx, &store.Account{ID: HostAccountID, Kind: Network, Network: Network,
@@ -60,7 +80,23 @@ func EnsureHost(ctx context.Context, st *store.Store) (int64, error) {
 	if err == nil && created {
 		err = st.SetConversationTitle(ctx, id, Title)
 	}
+	if err == nil {
+		err = RenameLegacyTitle(ctx, st)
+	}
 	return id, err
+}
+
+// RenameLegacyTitle renames the account and the conversation from the name earlier versions
+// stored to Title. It changes only rows that still hold that exact name, so it is idempotent and
+// leaves a title the user chose alone. Core runs it when it opens the Store.
+func RenameLegacyTitle(ctx context.Context, st *store.Store) error {
+	if _, err := st.DB.ExecContext(ctx, `UPDATE most_account SET remote_name = ? WHERE id = ? AND remote_name = ?`,
+		Title, HostAccountID, legacyTitle); err != nil {
+		return err
+	}
+	_, err := st.DB.ExecContext(ctx, `UPDATE most_conversation SET title = ? WHERE native_id = ? AND title = ?`,
+		Title, ConversationNativeID, legacyTitle)
+	return err
 }
 
 func (h *History) clock() time.Time {
@@ -107,7 +143,7 @@ func (h *History) Append(ctx context.Context, it Item) error {
 
 func (h *History) insert(ctx context.Context, it Item, notify bool) (*store.Item, error) {
 	if h.ConvID == 0 {
-		return nil, errors.New("the Mux AI conversation is missing")
+		return nil, errors.New("the mux assistant conversation is missing")
 	}
 	h.mu.Lock()
 	ts := h.clock().UnixMilli()
@@ -122,10 +158,15 @@ func (h *History) insert(ctx context.Context, it Item, notify bool) (*store.Item
 	if it.Kind == KindUser || it.Kind == KindAssistant {
 		kind, p.MsgType, p.Body, summary = StoreKindMessage, "m.text", it.Text, it.Text
 	}
+	blobRef := ""
+	if a := it.Attachment; a != nil && it.Kind == KindUser {
+		summary = h.attachmentPayload(&p, a)
+		blobRef = a.Blob
+	}
 	raw, _ := json.Marshal(p)
 	si := &store.Item{AccountID: HostAccountID, ConversationID: h.ConvID, Kind: kind,
 		NativeID: ConversationNativeID + "/" + it.ID, EventType: "m.room.message",
-		FromMe: it.Kind == KindUser, TS: ts, Summary: summary, Payload: raw}
+		FromMe: it.Kind == KindUser, TS: ts, Summary: summary, Payload: raw, BlobRef: blobRef}
 	_, err := h.Store.InsertItem(ctx, si, notify)
 	h.mu.Unlock()
 	if err != nil {
@@ -136,6 +177,39 @@ func (h *History) insert(ctx context.Context, it Item, notify bool) (*store.Item
 		h.Sink.ConversationChanged(ctx, h.ConvID)
 	}
 	return si, nil
+}
+
+// attachmentPayload fills an attachment's timeline fields like a photo, file or location message
+// in other chats and returns its one-line summary.
+func (h *History) attachmentPayload(p *payload, a *Attachment) string {
+	switch a.Kind {
+	case AttachLocation:
+		p.MsgType, p.Body = "m.location", "Location"
+		if a.Location != nil {
+			p.GeoURI = "geo:" + strconv.FormatFloat(a.Location.Lat, 'f', 6, 64) + "," +
+				strconv.FormatFloat(a.Location.Lon, 'f', 6, 64)
+			if l := strings.TrimSpace(a.Location.Label); l != "" {
+				p.Body = l
+			}
+		}
+		if p.Body == "Location" {
+			return "Location"
+		}
+		return "Location: " + p.Body
+	case AttachImage:
+		p.MsgType = "m.image"
+	default:
+		p.MsgType = "m.file"
+	}
+	p.Body, p.FileName = a.Name, a.Name
+	p.Info = &payloadInfo{MimeType: a.Mime, Size: a.Size, Width: a.Width, Height: a.Height}
+	if h.BlobURI != nil && a.Blob != "" {
+		p.URL = h.BlobURI(a.Blob)
+	}
+	if a.Kind == AttachImage {
+		return "Photo"
+	}
+	return "File: " + a.Name
 }
 
 // AppendNotify stores an item that counts as unread and notifies (an assistant reply that

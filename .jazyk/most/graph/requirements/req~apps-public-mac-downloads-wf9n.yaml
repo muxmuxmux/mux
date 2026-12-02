@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-public-mac-downloads-wf9n
+statement: The Developer ID identity and Apple notary credentials for signing are placed in the repository's `macos-release` GitHub Actions environment.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/public-mac-downloads
+  quote: |-
+    For signing, place the Developer ID
+    identity and the Apple notary credentials in that repository's `macos-release` GitHub Actions
+    environment.
