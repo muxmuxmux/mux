@@ -179,6 +179,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "data.source_coverage", "data.source_records", "data.account_people":
 		return handleProviderData(ctx, c.reads, method, params)
 
+	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel":
+		return c.handleMuxAI(method, params)
+
 	case "networks.list":
 		return c.networkList(), nil
 
@@ -770,7 +773,7 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		}
 		return it, err
 	}
-	if localsendConversation(conv) || bitchatConversation(conv) || kdeconnectConversation(conv) {
+	if localsendConversation(conv) || bitchatConversation(conv) || kdeconnectConversation(conv) || muxAIConversation(conv) {
 		return c.sendDirectText(convID, store.EverythingProfile, text, replyTo)
 	}
 	it, err := c.sendChatEvent(conv, localmx.TextEvent(id.RoomID(conv.NativeID), text, id.EventID(replyTo)))

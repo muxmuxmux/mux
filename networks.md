@@ -54,6 +54,10 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 
 [Steam](steam.md) uses an on-device Android transport for Friends direct messages.
 
+[Mux AI](mux-ai.md) (`muxai`) is a network with one fixed contact and one conversation. Its rows
+in `NetworkSpecs.kt` and the core's capabilities declare every optional feature No, with the
+reasons in [mux-ai.md](mux-ai.md#network-declarations).
+
 Google Photos (`gphotos`, see [google-photos.md](google-photos.md)) has a `NetworkSpecs.kt` row
 (kind Photos, every feature No with its reason) but no row in the core's capabilities: it is not a
 connector network, has no chats, and keeps no sign-in. [Apple Photos](apps.md#macos-app)
@@ -124,6 +128,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | GitHub | Y | Y | Y | Y | – | – | – | Y (people pass) |
 | Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
 | Phone SMS | Y | N (phone chip) | N (sms number) | N | N | N | N (device provider) | N |
+| Mux AI | Y | N | N | N | N | N | N | N |
 
 Message actions (replies, reactions, edits, deletes, typing, receipts, attachments, voice notes)
 come from each connector's room features at run time (see

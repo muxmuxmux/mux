@@ -86,13 +86,15 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [location-sharing.md](location-sharing.md): live locations: what each connector bridges, the
   live card in chats, live positions on the Map, and sharing a live location where the network
   keeps it moving (Telegram, Matrix), with one-time locations elsewhere.
-- [mux-ai.md](mux-ai.md): Mux AI's model providers, including Sign in with ChatGPT.
 - [suggested-replies.md](suggested-replies.md): Android's smart replies on notifications, and the
   replies learned on the device from the user's own short messages (on by default), shown in chats
   and notifications only when the model is confident.
 - [sync.md](sync.md): syncing user-curated state between devices.
 - [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
   suspicious links and the optional Google Safe Browsing check.
+- [mux-ai.md](mux-ai.md): Mux AI, the assistant added as an account: one contact and one chat,
+  ChatGPT sign-in or an OpenAI-compatible key, private Mux tools with approvals in the chat,
+  prompt-injection rules, and device-local event rules with background turns.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 
