@@ -3,7 +3,6 @@ package io.most.shared
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -69,7 +68,8 @@ class PhoneToolsHostTest {
     private fun TestScope.host(): Triple<PhoneToolsHost, PhoneFakeCore, PhoneFakePlatform> {
         val core = PhoneFakeCore()
         val platform = PhoneFakePlatform()
-        val scope = kotlinx.coroutines.CoroutineScope(StandardTestDispatcher(testScheduler))
+        // runTest cancels backgroundScope at the end, so the host's collectors never outlive a test.
+        val scope = backgroundScope
         val host = PhoneToolsHost(core, platform, scope)
         host.start()
         runCurrent()
