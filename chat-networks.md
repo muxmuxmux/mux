@@ -167,9 +167,11 @@ pending request, and only where the network's `TypingSend` capability is Yes. Ea
 
 - An indicator lasts the connector's timeout and ends early on a stop event or when the typer's
   message arrives. A network that sends no stop simply lets it expire.
-- The app sends "typing" at most every 4 seconds while the user types and "stopped" after a 5 second
-  pause or when the draft empties. Connectors whose network needs a repeat (Slack, Discord) repeat it
-  themselves while typing lasts.
+- The app sends "typing" at most every 4 seconds while the user types in the composer and
+  "stopped" after a 5 second pause or when the draft empties. Only the composer sends typing: no
+  automated, assistant, MCP or background flow does. Connectors whose network needs a repeat
+  repeat it themselves while typing lasts: Slack every 5 seconds, Discord every 10 seconds as its
+  own client does. X gets one notification per typing burst.
 - Slack, Discord and X implement sending typing but leave `TypingNotifications` out of their room
   features. The core treats their chats as typing-capable (`typingWithoutRoomFeature`).
 

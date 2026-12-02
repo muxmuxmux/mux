@@ -403,7 +403,7 @@ var declared = map[string]Capabilities{
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("server emoji and stickers are not rendered yet"),
 		TypingReceive:       Yes("TYPING_START, 12 seconds"),
-		TypingSend:          Yes("channel typing, repeated every 5 seconds; the connector omits the room feature, so typingWithoutRoomFeature enables it"),
+		TypingSend:          Yes("channel typing, repeated every 10 seconds as Discord's client does (discordTypingRepeat); the connector omits the room feature, so typingWithoutRoomFeature enables it"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -435,7 +435,7 @@ var declared = map[string]Capabilities{
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("X Chat has no chat customizations"),
 		TypingReceive:       Yes("dm_typing stream events, 3 seconds"),
-		TypingSend:          Yes("DM and XChat typing notifications; the connector omits the room feature, so typingWithoutRoomFeature enables it"),
+		TypingSend:          Yes("DM and XChat typing notifications, once per typing burst; the connector omits the room feature, so typingWithoutRoomFeature enables it"),
 	},
 	"line": {
 		Broadcasts:          No("LINE chats never get broadcasts"),
