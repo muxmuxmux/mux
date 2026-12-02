@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: '**Matrix** reveals reads only through receipts too (public `m.read`, or `m.read.private` with Private read receipts on; see [matrix.md](matrix.md#messages)).'
+  quote: 'Matrix reveals reads only through receipts: public `m.read`, or `m.read.private` with Private read receipts on.'

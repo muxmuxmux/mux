@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-hz8s
+statement: The core's timer loop sleeps until the next due time and does not poll.
+entities:
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: The timer loop sleeps until the next due time; it does not poll.

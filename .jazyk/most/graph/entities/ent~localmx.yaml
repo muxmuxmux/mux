@@ -7,3 +7,7 @@ aliases:
 definition: most's implementation of the bridgev2 MatrixConnector and MatrixAPI that writes into the store.
 stereotype: component
 parent: ent:core
+mentions:
+- doc: architecture.md
+  section: /architecture/upstream-bridge-code
+  quote: '- Differences between upstream and what `mux` needs are adapted in `localmx`.'

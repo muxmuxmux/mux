@@ -138,7 +138,9 @@ sections:
       - Calendar includes **Delivery estimates** from Tracking in every view and in search. An estimate
         with a date and no window appears above the timed grid on that date. A provider-supplied start
         and end appear in the timed grid, using the displayed time zone. The package marker distinguishes
-        estimates from events. They show without access to a phone calendar.
+        estimates from events. It is a small icon inline at the start of the title's first line, in
+        grid blocks, all-day and Month bars, Schedule and the estimate's page, and wraps with the title.
+        It never takes its own row or a column that narrows the title. They show without access to a phone calendar.
       - Open an estimate for its current shipment status, expected date or window, tracking numbers
         when known, and a link to the source message when available in the profile. Back keeps the current
         Calendar date and scroll. Estimates have no guest, alert, edit or move actions. Reading and
@@ -243,7 +245,7 @@ sections:
         calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
         lists. mux leaves those tasks intact. Listing them in mux requires explicit API authorization
         with the Tasks scope.
-    hash: bce269d8cb0933e0
+    hash: aad6e0ac3369a2a2
   /calendar-and-meetings/phone-calendar-on-android-p1/calendars-by-link:
     title: Calendars by link
     kind: heading

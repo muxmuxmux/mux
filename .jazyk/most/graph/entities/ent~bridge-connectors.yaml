@@ -11,3 +11,10 @@ not_about:
 - req:safety-risks-a9dg
 definition: The upstream mautrix bridgev2 network connectors linked into the core, one per chat network.
 parent: ent:core
+mentions:
+- doc: architecture.md
+  section: /architecture/upstream-bridge-code
+  quote: '- The mautrix network connectors stay byte-for-byte upstream. `mux` never modifies bridge code.'
+- doc: architecture.md
+  section: /architecture/upstream-bridge-code
+  quote: '- Differences between upstream and what `mux` needs are adapted in `localmx`.'

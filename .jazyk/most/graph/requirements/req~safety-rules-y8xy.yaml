@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/rules
-  quote: '`mux` never automates sends. Every message is sent by a human action, except throttled broadcasts and'
+  quote: '`mux` never automates sends. Every message is sent by a human action, except throttled broadcasts, scheduled sends the user created (see [outbound.md](outbound.md)), and sends by the mux assistant or an MCP client in a group the user set to Allow (below).'
