@@ -68,11 +68,15 @@ class LiveLocationService : Service() {
             LiveActionStart -> {
                 val id = intent.getStringExtra(LiveExtraShare).orEmpty()
                 val until = intent.getLongExtra(LiveExtraUntil, 0)
-                if (id.isEmpty() || until <= System.currentTimeMillis()) return finishIfIdle()
+                if (id.isEmpty() || until <= System.currentTimeMillis()) {
+                    answerForegroundStart()
+                    return finishIfIdle()
+                }
                 val share = Share(id, intent.getLongExtra(LiveExtraConversation, 0), until)
                 shares[id] = share
                 if (!goForeground()) {
                     // No permission any more: end the share at once rather than leave it silent.
+                    answerForegroundStart()
                     stopShare(id)
                     return START_NOT_STICKY
                 }
@@ -100,6 +104,18 @@ class LiveLocationService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "Live location could not start its foreground service: ${e.javaClass.simpleName}")
             false
+        }
+    }
+
+    /**
+     * A start from startForegroundService must reach startForeground even when it ends at once, or
+     * Android crashes the app once the service stops. Best effort: without location it may still fail.
+     */
+    private fun answerForegroundStart() {
+        runCatching {
+            createChannel(this)
+            val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
         }
     }
 
