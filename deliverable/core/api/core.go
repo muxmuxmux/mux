@@ -62,7 +62,8 @@ type Config struct {
 	// (people.md); the UI passes the device locale's country when the user set none.
 	DefaultRegion string `json:"default_region,omitempty"`
 	// SecretsKey is the base64 32-byte key of the encrypted secret store; on Android the app unwraps
-	// it with its Keystore key (data-model.md, "Secrets"). Empty means the plaintext file store.
+	// it with its Keystore key, and on the Mac the helper reads it from the login Keychain
+	// (data-model.md, "Secrets"). Empty means the plaintext file store.
 	SecretsKey string `json:"secrets_key,omitempty"`
 	// Now and Location stand in for the wall clock and the device's time zone in tests; nil means
 	// time.Now and time.Local.

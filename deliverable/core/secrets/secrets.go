@@ -3,7 +3,7 @@
 // "Secrets").
 //
 // Everything that stores a secret goes through the Store interface, so the file store below can be
-// swapped for one whose key is wrapped by the Android Keystore or the macOS Keychain.
+// swapped for the encrypted one whose key the Android Keystore or the macOS Keychain protects.
 package secrets
 
 import (
@@ -25,8 +25,8 @@ type Store interface {
 }
 
 // FileStore keeps secrets in one JSON file readable only by the app (mode 0600) inside its private
-// data directory. It relies on the operating system's file encryption until a Keystore-wrapped store
-// replaces it.
+// data directory. It relies on the operating system's file encryption; it is used only when the core
+// starts without a key (the development host and tests), and Open moves it into the encrypted store.
 type FileStore struct {
 	path string
 	mu   sync.Mutex
