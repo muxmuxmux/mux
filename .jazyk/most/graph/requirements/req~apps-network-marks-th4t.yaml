@@ -1,12 +1,15 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-network-marks-th4t
-statement: Instagram's and Telegram's official gradients are taken from the same official brand files.
+statement: Instagram's and Telegram's gradients are taken from their official brand files.
 entities:
 - ent:most
 sources:
 - doc: apps.md
   section: /apps/network-marks
+  quote: Instagram's and Telegram's gradients are taken from their official brand files.
+- doc: apps.md
+  section: /apps/network-marks
   quote: |-
-    Instagram's and Telegram's official gradients are taken
-    from the same files.
+    Instagram's and Telegram's gradients are taken
+    from their official brand files.

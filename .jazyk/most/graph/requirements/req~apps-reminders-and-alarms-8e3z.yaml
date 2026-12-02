@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-8e3z
+statement: The alarm receiver also requests the existing foreground service for notifications and connections.
+entities:
+- ent:android-app
+- ent:foreground-service
+edges:
+- a: ent:android-app
+  b: ent:foreground-service
+  type: dependency
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: It also requests the existing foreground service for notifications and connections.
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: The receiver hands the timer pass to Android's JobScheduler and returns promptly. It also requests the existing foreground service for notifications and connections.

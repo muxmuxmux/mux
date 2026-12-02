@@ -23,7 +23,7 @@ type BrokerRegistry struct {
 	profiled map[string]bool
 }
 
-// hiddenFromMuxAI are tools that only cost Mux AI steps: the profile is the turn's own, and the
+// hiddenFromMuxAI are tools that only cost the mux assistant steps: the profile is the turn's own, and the
 // tool docs are already in its instructions.
 var hiddenFromMuxAI = map[string]bool{"mux.list_profiles": true, "mux.search_docs": true}
 
@@ -85,6 +85,8 @@ type Proposal struct {
 	ID      string          `json:"id"`
 	Summary string          `json:"summary"`
 	Detail  json.RawMessage `json:"detail,omitempty"`
+	// Group is the action group, for the card's "Always allow" (mux-ai.md "Approval settings").
+	Group string `json:"group,omitempty"`
 }
 
 func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescriptor, error) {
@@ -108,7 +110,11 @@ func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescripto
 				td.Action = string(s)
 			}
 		}
-		if d.NeedsApproval {
+		// A change in a group the user allowed is still a write for the intent check, but runs
+		// without a card. Device tools keep their own consent path.
+		allowedChange := !d.NeedsApproval && !td.Device && d.Group != "" && d.Group != toolbroker.GroupRead
+		if d.NeedsApproval || allowedChange {
+			td.AutoApproved = allowedChange
 			td.Class = ClassWrite
 			if td.Action == "" && !td.Device {
 				// Tools whose action scope comes from the call's arguments
@@ -182,7 +188,7 @@ func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, 
 	if !ok {
 		return Proposal{}, errors.New("the proposal is gone")
 	}
-	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail}, nil
+	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(p.Group)}, nil
 }
 
 func (r *BrokerRegistry) Approve(id string) (string, error) { return r.Broker.Approve(id) }

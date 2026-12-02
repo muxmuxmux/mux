@@ -33,3 +33,23 @@ func TestMailPollInterval(t *testing.T) {
 		t.Fatalf("app open: %v", got)
 	}
 }
+
+func TestTakeoutBatteryLow(t *testing.T) {
+	pct := func(n int) *int { return &n }
+	for _, c := range []struct {
+		st   DeviceState
+		pct  *int
+		want bool
+	}{
+		{DeviceState{PowerSave: true, Charging: true}, pct(80), true},
+		{DeviceState{}, pct(15), true},
+		{DeviceState{}, pct(16), false},
+		{DeviceState{Charging: true}, pct(5), false},
+		{DeviceState{}, nil, false},
+		{DeviceState{}, pct(-1), false},
+	} {
+		if got := takeoutBatteryLow(c.st, c.pct); got != c.want {
+			t.Errorf("%+v %v: %v", c.st, c.pct, got)
+		}
+	}
+}

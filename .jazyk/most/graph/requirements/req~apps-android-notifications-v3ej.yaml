@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-v3ej
+statement: In a collage conversation notification, each message keeps its sender's own picture, and the public lock-screen version stays free of pictures.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Each message keeps its sender's own picture. The public lock-screen version stays free of pictures.

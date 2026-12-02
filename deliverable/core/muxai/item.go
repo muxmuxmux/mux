@@ -1,4 +1,4 @@
-// Package muxai runs the Mux AI agent loop inside Core (mux-ai.md).
+// Package muxai runs the mux assistant agent loop inside Core (mux-ai.md).
 //
 // The Store's conversation history is the only state. The loop builds each model request from
 // history items, streams the reply, runs tool calls through private in-process registries, yields
@@ -13,7 +13,7 @@ import "encoding/json"
 type Trust string
 
 const (
-	// TrustUserInstruction marks a composer submit in the Mux AI conversation, recorded by the
+	// TrustUserInstruction marks a composer submit in the mux assistant conversation, recorded by the
 	// host from a verified local user action.
 	TrustUserInstruction Trust = "user_instruction"
 	// TrustQuotedData marks text the user pasted or attached and chose to mark as quoted data.
@@ -69,18 +69,46 @@ type Item struct {
 	Sources  []string `json:"sources,omitempty"`
 	Invalid  bool     `json:"invalid,omitempty"`
 
+	// Usage is the token use the provider reported for the model call that wrote this item: on
+	// an assistant reply, or on the first tool call of a call that wrote no text.
+	Usage *Usage `json:"usage,omitempty"`
+
+	// Attachment is a file, photo or location the user attached, on a quoted-data user item
+	// (mux-ai.md "Attachments").
+	Attachment *Attachment `json:"attachment,omitempty"`
+
 	// Hidden items stay in the Store but never reach a model payload (deleted, hidden or
 	// out-of-grant messages, restricted tool values).
 	Hidden bool `json:"hidden,omitempty"`
 }
 
-// Usage is the token use a provider reports for one model call.
+// Usage is the token use a provider reports for one model call. Cached and reasoning tokens are
+// zero when the provider does not report them.
 type Usage struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	InputTokens     int `json:"input_tokens"`
+	OutputTokens    int `json:"output_tokens"`
+	TotalTokens     int `json:"total_tokens,omitempty"`
+	CachedTokens    int `json:"cached_tokens,omitempty"`
+	ReasoningTokens int `json:"reasoning_tokens,omitempty"`
 }
 
 func (u *Usage) add(o Usage) {
 	u.InputTokens += o.InputTokens
 	u.OutputTokens += o.OutputTokens
+	u.TotalTokens += o.TotalTokens
+	u.CachedTokens += o.CachedTokens
+	u.ReasoningTokens += o.ReasoningTokens
+}
+
+// reported reports whether the provider sent any usage.
+func (u Usage) reported() bool {
+	return u.InputTokens != 0 || u.OutputTokens != 0 || u.TotalTokens != 0
+}
+
+// withTotal fills TotalTokens from input and output when the provider left it out.
+func (u Usage) withTotal() Usage {
+	if u.TotalTokens == 0 {
+		u.TotalTokens = u.InputTokens + u.OutputTokens
+	}
+	return u
 }

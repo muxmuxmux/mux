@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-app-identity-j8r6
+statement: The Android app keeps application ID `io.most.app` and the existing signing identity.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/app-identity
+  quote: Android keeps application ID `io.most.app` and the existing signing identity.

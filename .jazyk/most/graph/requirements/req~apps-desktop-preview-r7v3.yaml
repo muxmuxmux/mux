@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-r7v3
+statement: The Mac login item uses the application's bundle identity.
+entities:
+- ent:macos-app
+- ent:login-item-helper
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: The login item uses the application’s bundle identity.

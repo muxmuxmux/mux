@@ -38,7 +38,7 @@ fun PhoneToolsOverlay(host: PhoneToolsHost) {
             title = { Text(phoneToolTitle(card.tool)) },
             text = {
                 Column {
-                    Text("The Mux AI agent asks to do this once.", style = MaterialTheme.typography.bodyMedium)
+                    Text("The mux assistant asks to do this once.", style = MaterialTheme.typography.bodyMedium)
                     phoneApprovalDetails(card.tool, card.args).forEach { line ->
                         Spacer(Modifier.height(8.dp))
                         Text(line, style = MaterialTheme.typography.bodyMedium)

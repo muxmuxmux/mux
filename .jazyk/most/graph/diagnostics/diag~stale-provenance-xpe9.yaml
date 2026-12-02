@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:outbound-send-later-kgys
 message: req:outbound-send-later-kgys's quote no longer locates in outbound.md#/outbound-features/send-later/network-native-scheduling-p2
+lifecycle: resolved

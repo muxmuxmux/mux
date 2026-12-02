@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-wv0e
+statement: If Android refuses to start the service after a reboot or app update, the boot receiver hands the timer pass to the same timer job.
+entities:
+- ent:android-app
+- ent:foreground-service
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: If Android refuses to start the service, the receiver hands the timer pass to the same job.
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: and the core fires what came due while the phone was off. If Android refuses to start the service, the receiver hands the timer pass to the same job.

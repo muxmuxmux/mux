@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-e454
+statement: On the Mac, generic IMAP and POP3 sign-in supports optional verified SMTP.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Gmail uses an app password, generic IMAP and POP3 support optional verified SMTP, and Outlook and Matrix SSO accept the exact return URL from the system browser.

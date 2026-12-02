@@ -353,6 +353,7 @@ func Decide(s Settings, in Inputs) Decision {
 
 	// Per account: a muted network waits for the cap unless an override applies.
 	var shortest time.Duration
+	shortestBanded := false
 	for _, a := range in.Accounts {
 		ad := AccountDecision{Account: a, IntervalSec: int64(interval / time.Second), Reason: reason}
 		if a.Muted && override == "" {
@@ -364,14 +365,24 @@ func Decide(s Settings, in Inputs) Decision {
 			ad.Reason = why + " → " + a.Name + " checked every " + FormatDuration(capD)
 			add("muted:"+a.ID, true, why, a.Name+" not kept alive between checks", 1)
 		}
+		// A network that closes idle connections is never checked just past its timeout.
+		iv, banded := IdleBand(a.Network, time.Duration(ad.IntervalSec)*time.Second)
+		if banded {
+			ad.IntervalSec = int64(iv / time.Second)
+			ad.Reason = a.Name + " closes idle connections after about 2 min → " + a.Name + " checked every " + FormatDuration(iv)
+		}
 		d.Accounts = append(d.Accounts, ad)
-		if iv := time.Duration(ad.IntervalSec) * time.Second; shortest == 0 || iv < shortest {
-			shortest = iv
+		if shortest == 0 || iv < shortest || iv == shortest && banded {
+			shortest, shortestBanded = iv, banded
 		}
 	}
 	if len(in.Accounts) > 0 {
 		d.ConnectionSec = int64(shortest / time.Second)
-		if shortest != interval {
+		switch {
+		case shortest == interval:
+		case shortestBanded:
+			reason += " · " + IdleBandNote(shortest)
+		default:
 			reason = "Every network that needs a check is muted → every " + FormatDuration(shortest)
 		}
 		d.ConnectionReason = reason
@@ -559,4 +570,30 @@ func joinDot(xs []string) string {
 		out += x
 	}
 	return out
+}
+
+// Networks whose server closes a connection idle for about two minutes (battery.md "Connection
+// check", Idle timeouts): Telegram, about 115 s (chat-networks.md "Telegram keepalive").
+var idleTimeoutNetworks = map[string]bool{"telegram": true}
+
+// The band an idle-timeout network is never checked in: just past the timeout every check would
+// reconnect, which costs more than checking under it; from IdleBandHigh on, reconnects are rare
+// enough to save.
+const (
+	IdleBandLow  = 100 * time.Second
+	IdleBandHigh = 5 * time.Minute
+)
+
+// IdleBandNote explains the band in the connection check's reason.
+func IdleBandNote(iv time.Duration) string {
+	return "Telegram closes idle connections after about 2 min → every " + FormatDuration(iv)
+}
+
+// IdleBand is the interval for an account of network checked every iv: IdleBandLow, with ok, when
+// the network closes idle connections and iv falls between IdleBandLow and IdleBandHigh.
+func IdleBand(network string, iv time.Duration) (time.Duration, bool) {
+	if idleTimeoutNetworks[network] && iv > IdleBandLow && iv < IdleBandHigh {
+		return IdleBandLow, true
+	}
+	return iv, false
 }

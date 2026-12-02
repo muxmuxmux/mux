@@ -4,3 +4,7 @@ id: ent:macos-app
 name: macOS App
 definition: 'The most app on macOS: Compose Desktop UI, login-item helper and Swift helper.'
 parent: ent:most
+mentions:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: 'The Go core runs in a login-item helper. Closing the window only hides it: mux keeps running with its Dock icon, and the Dock icon or opening mux shows the window again.'

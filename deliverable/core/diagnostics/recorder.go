@@ -84,13 +84,15 @@ type Drain struct {
 
 // Summary is the health summary of diagnostics.snapshot.
 type Summary struct {
-	SinceTS     int64          `json:"since_ts"`
-	Methods     []MethodStat   `json:"methods"`
-	Events      []EventStat    `json:"events"`
-	Reconnects  map[string]int `json:"reconnects"`
-	IssueCounts map[string]int `json:"issue_counts"`
-	DrainOff    *Drain         `json:"drain_screen_off,omitempty"`
-	DrainOn     *Drain         `json:"drain_screen_on,omitempty"`
+	SinceTS    int64          `json:"since_ts"`
+	Methods    []MethodStat   `json:"methods"`
+	Events     []EventStat    `json:"events"`
+	Reconnects map[string]int `json:"reconnects"`
+	// Transfers are the bytes large downloads fetched since the core started, by source.
+	Transfers   map[string]int64 `json:"transfers"`
+	IssueCounts map[string]int   `json:"issue_counts"`
+	DrainOff    *Drain           `json:"drain_screen_off,omitempty"`
+	DrainOn     *Drain           `json:"drain_screen_on,omitempty"`
 }
 
 type eventWindow struct {
@@ -119,6 +121,7 @@ type Recorder struct {
 	lastSlow  map[string]time.Time
 	events    map[string]*eventWindow
 	reconns   map[string]int
+	transfers map[string]int64
 	stretch   *stretch
 	drainOff  *Drain
 	drainOn   *Drain
@@ -132,7 +135,8 @@ func New(dir string, now func() time.Time) *Recorder {
 		now = time.Now
 	}
 	r := &Recorder{dir: dir, now: now, since: now(), methods: map[string]*MethodStat{},
-		lastSlow: map[string]time.Time{}, events: map[string]*eventWindow{}, reconns: map[string]int{}}
+		lastSlow: map[string]time.Time{}, events: map[string]*eventWindow{}, reconns: map[string]int{},
+		transfers: map[string]int64{}}
 	if dir != "" {
 		r.issues = append(readIssues(filepath.Join(dir, rolledFileName)), readIssues(filepath.Join(dir, fileName))...)
 		if len(r.issues) > MaxIssues {
@@ -355,7 +359,8 @@ func (r *Recorder) Issues(limit int) []Issue {
 
 // Summary answers the counters: the methods with slow calls first, then by longest call.
 func (r *Recorder) Summary() Summary {
-	s := Summary{Methods: []MethodStat{}, Events: []EventStat{}, Reconnects: map[string]int{}, IssueCounts: map[string]int{}}
+	s := Summary{Methods: []MethodStat{}, Events: []EventStat{}, Reconnects: map[string]int{}, Transfers: map[string]int64{},
+		IssueCounts: map[string]int{}}
 	if r == nil {
 		return s
 	}
@@ -392,6 +397,9 @@ func (r *Recorder) Summary() Summary {
 	}
 	for k, v := range r.reconns {
 		s.Reconnects[k] = v
+	}
+	for k, v := range r.transfers {
+		s.Transfers[k] = v
 	}
 	for _, is := range r.issues {
 		s.IssueCounts[is.Kind]++
@@ -435,5 +443,15 @@ func (r *Recorder) Close() {
 	}
 	r.mu.Lock()
 	r.closed = true
+	r.mu.Unlock()
+}
+
+// Transfer counts bytes a large download fetched, by source ("google_photos").
+func (r *Recorder) Transfer(source string, bytes int64) {
+	if r == nil || bytes <= 0 {
+		return
+	}
+	r.mu.Lock()
+	r.transfers[source] += bytes
 	r.mu.Unlock()
 }

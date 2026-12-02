@@ -1,7 +1,6 @@
 package io.most.app
 
 import android.os.ParcelFileDescriptor
-import android.util.Log
 import android.webkit.CookieManager
 import io.most.shared.AccountExportGuide
 import java.io.File
@@ -14,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-private const val archiveTag = "MuxProviderExport"
 private const val archiveReserve = 64L * 1024 * 1024
 
 private val navigationHeaderNames = listOf(
@@ -134,7 +132,7 @@ internal suspend fun downloadInstagramArchive(
                 val setCookie = connection.headerFields.keys.any { it.equals("Set-Cookie", ignoreCase = true) }
                 val details = "host_class=${target.hostClass()} redirect_count=$hop status=$status media_class=$media " +
                     "set_cookie_presence=${if (setCookie) "present" else "absent"} cookie_count=$cookieCount request_headers=$sent"
-                Log.i(archiveTag, "${guide.network} transfer response $details")
+                providerExportLog(guide.network, "transfer response $details")
                 if (status in setOf(301, 302, 303, 307, 308)) {
                     val location = connection.getHeaderField("Location") ?: return@withContext MetaReadyResult.Failure("link_origin")
                     target = runCatching { target.resolve(location) }.getOrNull()
@@ -152,7 +150,7 @@ internal suspend fun downloadInstagramArchive(
                             (prefix[2] == 5.toByte() && prefix[3] == 6.toByte()))
                     val html = media == "html" || prefixText.startsWith("<html") || prefixText.startsWith("<!doctype html")
                     val (title, refresh) = if (html && !zip) instagramArchivePageMarkers(prefixText) else "none" to "none"
-                    Log.i(archiveTag, "${guide.network} transfer body $details prefix_class=${if (zip) "zip" else if (html) "html" else "other"} " +
+                    providerExportLog(guide.network, "transfer body $details prefix_class=${if (zip) "zip" else if (html) "html" else "other"} " +
                         "title_marker=$title refresh_marker=$refresh")
                     if (!zip) {
                         val issue = when {

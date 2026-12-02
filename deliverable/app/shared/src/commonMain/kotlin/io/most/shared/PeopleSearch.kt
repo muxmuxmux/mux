@@ -473,7 +473,7 @@ fun LazyListScope.liveSections(
             LiveLimitRow(api, live, r, onDone = { res -> live.results[acc] = res })
         }
         items(hits, key = { "live-$acc-${it.identityId}" }) { h ->
-            LiveHitRow(api, h, onOpenChannel, onOpenPerson, onAddTo)
+            LiveHitRow(api, h, onOpenPerson, onAddTo)
             HorizontalDivider(thickness = 0.5.dp)
         }
     }
@@ -500,12 +500,21 @@ internal fun LiveLimitRow(api: Api, live: LiveSearchState, r: LiveResult, onDone
     }
 }
 
-/** A live identity with the exact account it can be messaged through. */
+/** A button on a network result row (views.md "Hub search"). */
+internal enum class LiveHitAction { AddTo }
+
+/**
+ * The buttons a network result row shows. Tapping the row already opens the person's conversation,
+ * or their profile when nothing can be written (views.md "Opening a person"), so there is no
+ * Message button; **Add to…** stays where the caller offers it.
+ */
+internal fun liveHitActions(addTo: Boolean): List<LiveHitAction> = if (addTo) listOf(LiveHitAction.AddTo) else emptyList()
+
+/** A live identity with the exact account it can be messaged through; tapping it opens the person. */
 @Composable
 internal fun LiveHitRow(
     api: Api,
     h: LiveHit,
-    onOpenChannel: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAddTo: ((Long) -> Unit)? = null,
 ) {
@@ -536,21 +545,12 @@ internal fun LiveHitRow(
                 Text(listOf(networkLabel(h.network), h.handle).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (onAddTo != null) TextButton(enabled = !busy && h.personId != 0L, onClick = {
+            if (LiveHitAction.AddTo in liveHitActions(addTo = onAddTo != null)) TextButton(enabled = !busy && h.personId != 0L, onClick = {
                 scope.launch {
                     try { api.useSearchResult(h.accountId, h.userId) } catch (e: Exception) { e.rethrowCancellation() }
-                    onAddTo(h.personId)
+                    onAddTo?.invoke(h.personId)
                 }
             }) { Text("Add to…") }
-            Button(enabled = !busy, onClick = {
-                busy = true
-                scope.launch {
-                    try {
-                        api.useSearchResult(h.accountId, h.userId)
-                        onOpenChannel(api.startChat(h.identityId, h.accountId).id, h.name)
-                    } catch (e: Exception) { e.rethrowCancellation(); error = e.message } finally { busy = false }
-                }
-            }) { Text(if (busy) "Starting…" else "Message") }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }

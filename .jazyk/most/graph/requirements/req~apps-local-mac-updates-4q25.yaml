@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-4q25
+statement: The first launch under Developer ID may ask the user to allow **mux-host** to read the existing Keychain item, and the user selects **Always Allow** for the verified app if macOS offers it.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    The first
+    launch under Developer ID may ask the user to allow **mux-host** to read the existing Keychain
+    item. Select **Always Allow** for the verified app if macOS offers it.

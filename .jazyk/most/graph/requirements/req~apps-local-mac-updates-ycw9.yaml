@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-ycw9
+statement: With a Developer ID baseline, each local update must use the same team and satisfy the enrolled application and helper signing requirements.
+entities:
+- ent:local-updater
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    With Developer ID,
+    each update must use the same team and satisfy the enrolled application and helper signing
+    requirements.

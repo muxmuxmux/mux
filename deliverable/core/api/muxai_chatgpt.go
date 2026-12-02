@@ -16,11 +16,11 @@ var testChatGPT *chatgptauth.Config
 
 var chatgptAccountID = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 
-// chatgptAccountReady adds or re-readies the Mux AI provider once its ChatGPT sign-in succeeds,
+// chatgptAccountReady adds or re-readies the mux assistant provider once its ChatGPT sign-in succeeds,
 // with the label shown on the Accounts page. Tests replace it.
 var chatgptAccountReady = (*Core).muxAIProviderReady
 
-// chatgptForInference is the Mux AI engine's view of the registry: the signed-in account for a
+// chatgptForInference is the mux assistant engine's view of the registry: the signed-in account for a
 // provider ID, or nil when it has none or needs Sign in again.
 func (c *Core) chatgptForInference(id string) muxAIChatGPT {
 	a, err := c.chatgptAccount(id)
@@ -33,7 +33,7 @@ func (c *Core) chatgptForInference(id string) muxAIChatGPT {
 	return a
 }
 
-// chatgptSignOut revokes and deletes a provider's ChatGPT sign-in when Mux AI removes it. A
+// chatgptSignOut revokes and deletes a provider's ChatGPT sign-in when the mux assistant removes it. A
 // revocation OpenAI did not confirm does not block the removal.
 func (c *Core) chatgptSignOut(ctx context.Context, id string) error {
 	a, err := c.chatgptAccount(id)
@@ -54,7 +54,7 @@ func (c *Core) chatgptSignOut(ctx context.Context, id string) error {
 	return nil
 }
 
-// chatgptRegistry holds one chatgptauth.Account per Mux AI account, so sign-in and inference
+// chatgptRegistry holds one chatgptauth.Account per mux assistant account, so sign-in and inference
 // share its refresh lock (mux-ai.md "Refresh").
 type chatgptRegistry struct {
 	mu       sync.Mutex
@@ -62,7 +62,7 @@ type chatgptRegistry struct {
 	pending  map[string]*chatgptauth.Pending
 }
 
-// chatgptAccount returns the ChatGPT sign-in for a Mux AI account. The Mux AI engine uses its
+// chatgptAccount returns the ChatGPT sign-in for a mux assistant account. The mux assistant engine uses its
 // Token and HTTPClient for inference. It fails when the secret store is unavailable.
 func (c *Core) chatgptAccount(accountID string) (*chatgptauth.Account, error) {
 	if !chatgptAccountID.MatchString(accountID) {

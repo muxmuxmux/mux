@@ -35,7 +35,7 @@ func (c *Core) nearbyNetworkChanged() {
 	}
 }
 
-// nearbyMaintain runs the checks once on a background wake-up, at most every 15 minutes. On
+// nearbyMaintain runs the checks once on a background wake-up, at most every 15 wall-clock minutes. On
 // screen the networks' own checks run instead.
 func (c *Core) nearbyMaintain() {
 	if c.nearbyOn() {
@@ -46,13 +46,16 @@ func (c *Core) nearbyMaintain() {
 	if peer == nil && node == nil {
 		return
 	}
+	// Wall-clock time: Go's monotonic clock stops while Android sleeps, so 15 monotonic minutes
+	// could be hours in Doze. Round(0) drops the monotonic reading.
+	now := c.now().Round(0)
 	h := &c.nearbyHealth
 	h.mu.Lock()
-	if !h.lastMaintain.IsZero() && time.Since(h.lastMaintain) < nearbyMaintainEvery {
+	if !h.lastMaintain.IsZero() && !now.Before(h.lastMaintain) && now.Sub(h.lastMaintain) < nearbyMaintainEvery {
 		h.mu.Unlock()
 		return
 	}
-	h.lastMaintain = time.Now()
+	h.lastMaintain = now
 	h.mu.Unlock()
 	if peer != nil {
 		peer.Maintain()

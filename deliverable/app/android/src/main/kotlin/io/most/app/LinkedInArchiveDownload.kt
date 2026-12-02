@@ -1,6 +1,7 @@
 package io.most.app
 
 import android.content.Context
+import io.most.shared.CoreError
 import java.io.File
 import java.net.URI
 import java.net.HttpURLConnection
@@ -89,9 +90,10 @@ internal suspend fun downloadLinkedInArchive(
         connection.setRequestProperty("Accept", "application/zip, application/octet-stream")
         if (connection.responseCode != HttpURLConnection.HTTP_OK) throw ReadyArchiveFailure("download")
         if (connection.contentType.orEmpty().startsWith("text/html", ignoreCase = true)) throw ReadyArchiveFailure("link_response")
+        // A chunked response has no declared length; the stream stays bounded by the same limits.
         val length = connection.contentLengthLong
-        if (length < 0) throw ReadyArchiveFailure("ranges")
-        if (length !in 4..MAX_ARCHIVE_BYTES || length + ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
+        val limit = if (length < 0) MAX_ARCHIVE_BYTES else length
+        if (length >= 0 && length < 4 || limit > MAX_ARCHIVE_BYTES || limit + ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
             throw ReadyArchiveFailure("storage")
         }
         connection.inputStream.buffered().use { input ->
@@ -99,10 +101,10 @@ internal suspend fun downloadLinkedInArchive(
             var filled = 0
             while (filled < signature.size) {
                 val read = input.read(signature, filled, signature.size - filled)
-                check(read > 0)
+                if (read <= 0) throw ReadyArchiveFailure("download")
                 filled += read
             }
-            check(signature.contentEquals(byteArrayOf(0x50, 0x4b, 0x03, 0x04)))
+            if (!signature.contentEquals(byteArrayOf(0x50, 0x4b, 0x03, 0x04))) throw ReadyArchiveFailure("archive_not_zip")
             staging.outputStream().buffered().use { output ->
                 output.write(signature)
                 val buffer = ByteArray(64 * 1024)
@@ -112,20 +114,26 @@ internal suspend fun downloadLinkedInArchive(
                     val read = input.read(buffer)
                     if (read < 0) break
                     written += read
-                    if (written > length || read + ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
+                    if (written > limit || read + ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
                         throw ReadyArchiveFailure("storage")
                     }
                     output.write(buffer, 0, read)
                 }
-                check(written == length)
+                if (length >= 0 && written != length) throw ReadyArchiveFailure("download")
             }
         }
-        AndroidCore.call("directory.import", buildJsonObject {
-            put("account_id", accountId)
-            put("archive_key", archiveKey)
-            put("keep_waiting", partial)
-            put("path", staging.absolutePath)
-        })
+        try {
+            AndroidCore.call("directory.import", buildJsonObject {
+                put("account_id", accountId)
+                put("archive_key", archiveKey)
+                put("keep_waiting", partial)
+                put("path", staging.absolutePath)
+            })
+        } catch (error: CoreError) {
+            // Core reports parser failures with fixed messages that name the unreadable part.
+            android.util.Log.i("MuxProviderExport", "linkedin local archive import stopped")
+            throw ReadyArchiveFailure("archive", error.message)
+        }
     } finally {
         connection.disconnect()
         staging.delete()

@@ -86,3 +86,9 @@ internal fun chatTimelineRows(
         readers = visibleChatReadPositions(seenPositions, items, albums),
     )
 }
+
+/** An older page put before the loaded messages, without the ones already loaded. */
+internal fun withOlderPage(older: List<Item>, loaded: List<Item>): List<Item> {
+    val loadedIds = loaded.mapTo(HashSet()) { it.id }
+    return older.filter { it.id !in loadedIds } + loaded
+}

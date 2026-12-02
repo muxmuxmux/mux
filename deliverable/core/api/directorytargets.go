@@ -262,9 +262,9 @@ func (c *Core) directoryTargets() []directory.Target {
 				continue
 			}
 			t := &bridgeTarget{network: network, accountID: localmx.AccountID(h.mx.BridgeID, l.ID), bridgeID: h.mx.BridgeID, login: l}
-			if network == "linkedin" {
-				t.rememberAvatar = c.rememberLinkedInAvatar
-			}
+			// Every network's search avatar can be kept for the result the user then opens
+			// (directory.md "Live search").
+			t.rememberAvatar = c.rememberSearchAvatar
 			if network == "gmessages" && phoneContacts {
 				t.noList = true // the same address book is read directly
 			}

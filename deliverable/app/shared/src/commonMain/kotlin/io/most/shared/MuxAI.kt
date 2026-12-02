@@ -61,10 +61,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
-// Mux AI in the app (mux-ai.md): its setup, its provider accounts, the cards of its conversation and
+// The mux assistant in the app (mux-ai.md): its setup, its provider accounts, the cards of its conversation and
 // the streaming reply. Core runs every turn; the app only shows and forwards the user's taps.
 
 const val MuxAINetwork = "muxai"
+
+/** The assistant's visible name: its contact, its chat and its network (mux-ai.md "Name"). */
+const val MuxAIName = "mux"
 
 /** The network's one account row, which holds the conversation (mux-ai.md "Accounts and providers"). */
 const val MuxAIHostAccount = "muxai:assistant"
@@ -72,7 +75,7 @@ const val MuxAIHostAccount = "muxai:assistant"
 /** The Store kind of tool, approval, compaction, usage and rule cards. */
 const val MuxAICardKind = "muxai_card"
 
-/** One provider account behind the Mux AI contact: credentials, never a contact or account row. */
+/** One provider account behind the mux assistant contact: credentials, never a contact or account row. */
 @Serializable
 data class MuxAIProvider(
     val id: String = "",
@@ -140,10 +143,39 @@ data class MuxAIItem(
     val sources: List<String> = emptyList(),
     val invalid: Boolean = false,
     val hidden: Boolean = false,
+    /** The token use of the model call that wrote this item, when the provider reported it. */
+    val usage: MuxAIUsage? = null,
+    /** A file, photo or location the user attached (mux-ai.md "Attachments"). */
+    val attachment: MuxAIAttachment? = null,
+)
+
+/** Token use one model call reported. Cached and reasoning tokens are 0 when not reported. */
+@Serializable
+data class MuxAIUsage(
+    val inputTokens: Long = 0,
+    val outputTokens: Long = 0,
+    val totalTokens: Long = 0,
+    val cachedTokens: Long = 0,
+    val reasoningTokens: Long = 0,
 )
 
 @Serializable
-data class MuxAIProposal(val id: String = "", val summary: String = "", val detail: JsonElement? = null)
+data class MuxAIAttachment(
+    /** image, file or location. */
+    val kind: String = "",
+    val name: String = "",
+    val mime: String = "",
+    val size: Long = 0,
+)
+
+@Serializable
+data class MuxAIProposal(
+    val id: String = "",
+    val summary: String = "",
+    val detail: JsonElement? = null,
+    /** The action group (mux-ai.md "Approval settings"), for the card's Always allow choice. */
+    val group: String = "",
+)
 
 @Serializable
 data class MuxAIApproval(
@@ -158,7 +190,7 @@ data class MuxAIApproval(
 /** A card's result: which card it is, and for approvals the state and the exact approval. */
 @Serializable
 data class MuxAICardResult(
-    /** approval, error, usage, sign_in, not_eligible or rule_run. */
+    /** approval, error, usage, sign_in, not_eligible, rule_run, unrequested or attachment_note. */
     val card: String = "",
     /** pending, approved, declined or expired. */
     val state: String = "",
@@ -167,7 +199,7 @@ data class MuxAICardResult(
     val revision: Int = 0,
 )
 
-/** The Mux AI history item of a stored item, or null for an item without one. */
+/** The mux assistant history item of a stored item, or null for an item without one. */
 fun Item.muxAI(): MuxAIItem? {
     val raw = (payload as? JsonObject)?.get("muxai") as? JsonObject ?: return null
     return runCatching { MostJson.decodeFromJsonElement<MuxAIItem>(raw) }.getOrNull()?.takeIf { it.kind.isNotEmpty() }
@@ -176,13 +208,43 @@ fun Item.muxAI(): MuxAIItem? {
 fun MuxAIItem.cardResult(): MuxAICardResult? =
     (result as? JsonObject)?.let { runCatching { MostJson.decodeFromJsonElement<MuxAICardResult>(it) }.getOrNull() }
 
-/** The line under an assistant reply: who wrote it (mux-ai.md "Accounts and providers"). */
+/** Who wrote an item: its account label and model (mux-ai.md "Choosing a model"). */
 fun muxAIAttribution(it: MuxAIItem, providers: List<MuxAIProvider> = emptyList()): String {
     val label = it.provider.ifBlank { providers.firstOrNull { p -> p.id == it.accountId }?.label.orEmpty() }
     val model = if (it.modelWithheld || it.model.isBlank()) "Model not reported" else it.model
     return listOf(label, model).filter { s -> s.isNotBlank() }.joinToString(" · ")
 }
 
+/** A token count with thousands separators: 12,345. */
+fun muxAITokens(n: Long): String {
+    val digits = kotlin.math.abs(n).toString()
+    val grouped = digits.reversed().chunked(3).joinToString(",").reversed()
+    return if (n < 0) "-$grouped" else grouped
+}
+
+/**
+ * The mux assistant lines of a reply's long-press Info (mux-ai.md "Choosing a model"): the account,
+ * the model and the token use. Empty for anything but an assistant reply.
+ */
+fun muxAIInfoLines(it: MuxAIItem, providers: List<MuxAIProvider> = emptyList()): List<String> {
+    if (it.kind != "assistant") return emptyList()
+    val account = it.provider.ifBlank { providers.firstOrNull { p -> p.id == it.accountId }?.label.orEmpty() }
+        .ifBlank { it.accountId }
+    val model = if (it.modelWithheld || it.model.isBlank()) "Model not reported" else it.model
+    val u = it.usage
+    return buildList {
+        if (account.isNotBlank()) add("Account: $account")
+        add("Model: $model")
+        if (u == null || (u.inputTokens == 0L && u.outputTokens == 0L && u.totalTokens == 0L)) {
+            add("Usage not reported")
+        } else {
+            val total = if (u.totalTokens > 0) u.totalTokens else u.inputTokens + u.outputTokens
+            add("Tokens: ${muxAITokens(u.inputTokens)} in · ${muxAITokens(u.outputTokens)} out · ${muxAITokens(total)} total")
+            if (u.cachedTokens > 0) add("Cached input: ${muxAITokens(u.cachedTokens)} tokens")
+            if (u.reasoningTokens > 0) add("Reasoning: ${muxAITokens(u.reasoningTokens)} tokens")
+        }
+    }
+}
 
 /** What a card shows, decided from its stored item alone. */
 sealed interface MuxAICardView {
@@ -197,6 +259,8 @@ sealed interface MuxAICardView {
     /** error, usage, sign_in or not_eligible. */
     data class Notice(val card: String, val text: String) : MuxAICardView
     data class RuleRun(val text: String, val attribution: String) : MuxAICardView
+    /** The note under an attachment the model cannot read. */
+    data class AttachmentNote(val text: String) : MuxAICardView
     data class Other(val text: String) : MuxAICardView
 }
 
@@ -210,6 +274,7 @@ fun muxAICardView(it: MuxAIItem): MuxAICardView = when (it.kind) {
             "approval" -> MuxAICardView.Approval(r.state.ifBlank { "pending" }, r.approval ?: MuxAIApproval(), it.text)
             "error", "usage", "sign_in", "not_eligible" -> MuxAICardView.Notice(r.card, it.text)
             "rule_run" -> MuxAICardView.RuleRun(it.text, muxAIAttribution(it))
+            "attachment_note" -> MuxAICardView.AttachmentNote(it.text)
             else -> MuxAICardView.Other(it.text)
         }
     }
@@ -259,9 +324,9 @@ fun muxAIApprovalStateLabel(state: String): String = when (state) {
     else -> ""
 }
 
-/** The reply streaming in and whether a turn runs, from Mux AI's events (core-api.md "Mux AI"). */
+/** The reply streaming in and whether a turn runs, from the mux assistant's events (core-api.md "mux assistant"). */
 data class MuxAIStream(val text: String = "", val running: Boolean = false) {
-    /** The next state after [evt], for the Mux AI conversation [conversationId]. */
+    /** The next state after [evt], for the mux assistant conversation [conversationId]. */
     fun after(evt: JsonObject, conversationId: Long): MuxAIStream {
         if (evt.long("conversation_id") != conversationId) return this
         return when (evt.type()) {
@@ -274,12 +339,16 @@ data class MuxAIStream(val text: String = "", val running: Boolean = false) {
     }
 }
 
-/** The Mux AI conversation's live state: the streamed reply, the running turn and the providers. */
+/** The mux assistant conversation's live state: the streamed reply, the running turn and the providers. */
 @Stable
 class MuxAIChatState {
     var stream by mutableStateOf(MuxAIStream())
     var providers by mutableStateOf<MuxAIProviders?>(null)
     var error by mutableStateOf<String?>(null)
+    private val modelLists = mutableMapOf<String, MuxAIProviderModels>()
+
+    /** Provider [id]'s model list, shared by the composer's model button and its model name. */
+    fun models(id: String): MuxAIProviderModels = modelLists.getOrPut(id) { MuxAIProviderModels() }
 
     /** A turn starts when Core accepts the user's message or an approval tap. */
     fun started() { stream = stream.copy(running = true) }
@@ -312,16 +381,15 @@ fun MuxAIStreamingBubble(text: String) {
     }
 }
 
-/** The account and model under an assistant reply. */
+/** A reply's account, model and usage, in its long-press Info. Nothing for other items. */
 @Composable
-fun MuxAIAttribution(item: Item, providers: List<MuxAIProvider>) {
-    val it = item.muxAI()?.takeIf { it.kind == "assistant" } ?: return
-    Text(muxAIAttribution(it, providers), style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
+fun MuxAIInfoLines(item: Item) {
+    val mi = item.muxAI() ?: return
+    for (line in muxAIInfoLines(mi)) Text(line)
 }
 
 /**
- * One Mux AI card in the timeline (mux-ai.md "The conversation"). [items] are the loaded items, so a
+ * One mux assistant card in the timeline (mux-ai.md "The conversation"). [items] are the loaded items, so a
  * tool call shows its result's sources and a result whose call is shown draws nothing.
  */
 @Composable
@@ -347,6 +415,10 @@ fun MuxAICard(api: Api, item: Item, items: List<Item>, chat: MuxAIChatState?, on
             if (v.attribution.isNotBlank()) Text(v.attribution, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        is MuxAICardView.AttachmentNote -> Text(v.text, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End)
         is MuxAICardView.Other -> if (v.text.isNotBlank()) CardBox { Text(v.text) }
     }
 }
@@ -406,20 +478,26 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
         Text(v.summary, fontWeight = FontWeight.SemiBold)
         InertLines(v.detail)
         if (v.state == "pending") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                fun decide(approve: Boolean) {
-                    busy = true
-                    scope.launch {
-                        try {
-                            api.muxAIDecide(v.approval.id, approve); error = null; chat?.started()
-                        } catch (e: Exception) {
-                            e.rethrowCancellation(); error = e.message
-                        }
-                        busy = false
+            fun decide(approve: Boolean, alwaysGroup: String? = null) {
+                busy = true
+                scope.launch {
+                    try {
+                        // Always allow sets the group first, then approves this card.
+                        if (alwaysGroup != null) api.setApprovalDecision(alwaysGroup, "allow")
+                        api.muxAIDecide(v.approval.id, approve); error = null; chat?.started()
+                    } catch (e: Exception) {
+                        e.rethrowCancellation(); error = e.message
                     }
+                    busy = false
                 }
-                Button(enabled = !busy, onClick = { decide(true) }) { Text("Approve") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !busy, onClick = { decide(true) }) { Text("Allow once") }
                 OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Decline") }
+            }
+            val group = v.approval.proposal?.group.orEmpty()
+            alwaysAllowLabel(group)?.let { label ->
+                TextButton(enabled = !busy, onClick = { decide(true, alwaysGroup = group) }) { Text(label) }
             }
         } else {
             Text(muxAIApprovalStateLabel(v.state), style = MaterialTheme.typography.labelMedium,
@@ -436,26 +514,24 @@ private fun NoticeCard(v: MuxAICardView.Notice, onSettings: () -> Unit) {
             "usage" -> "Usage limit"
             "sign_in" -> "Sign in again"
             "not_eligible" -> "Not available for this account"
-            else -> "Mux AI stopped"
+            else -> "mux stopped"
         }, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
             color = if (v.card == "usage") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
         if (v.text.isNotBlank()) Text(v.text)
-        if (v.card == "sign_in" || v.card == "not_eligible") TextButton(onClick = onSettings) { Text("Mux AI accounts") }
+        if (v.card == "sign_in" || v.card == "not_eligible") TextButton(onClick = onSettings) { Text("mux assistant accounts") }
     }
 }
 
 /**
- * The composer's account picker and model dropdown, with Stop while a turn runs (mux-ai.md
- * "Choosing a model"). A change applies to the next turn.
+ * The composer's account picker and current model, with Stop while a turn runs (mux-ai.md
+ * "Choosing a model"). The toolbar's model button changes the model. A change applies to the next
+ * turn.
  */
 @Composable
 fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {
     val scope = rememberCoroutineScope()
     val ps = chat.providers ?: return
     var open by remember { mutableStateOf(false) }
-    fun reload() = scope.launch {
-        try { chat.providers = api.muxAIProviders(); chat.error = null } catch (e: Exception) { e.rethrowCancellation(); chat.error = e.message }
-    }
     fun select(p: MuxAIProvider) = scope.launch {
         try {
             api.muxAISelect(p.id, ""); chat.providers = api.muxAIProviders(); chat.error = null
@@ -470,7 +546,7 @@ fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {
                 Text(cur?.let { it.label.ifBlank { muxAIKindLabel(it.kind) } } ?: "Choose an account",
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(onClickLabel = "Change Mux AI account") { open = true }.padding(vertical = 6.dp))
+                    modifier = Modifier.clickable(onClickLabel = "Change mux assistant account") { open = true }.padding(vertical = 6.dp))
                 DropdownMenu(open, onDismissRequest = { open = false }) {
                     for (p in ps.providers) {
                         DropdownMenuItem(enabled = p.ready, text = {
@@ -487,9 +563,12 @@ fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {
                 }
             }
             cur?.let { p ->
-                Text(" · ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                MuxAIProviderModelPicker(api, p, onChanged = { reload() }, onError = { chat.error = it },
-                    modifier = Modifier.weight(1f, fill = false), compact = true, eager = p.model.isBlank())
+                // The model icon button in the toolbar changes it (MuxAIModelButton).
+                val models = chat.models(p.id)
+                val model = p.model.ifBlank { models.current }
+                Text(" · " + (if (model.isBlank()) "Choose a model" else muxAIModelName(models.state.listed, model)),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
         }
         if (chat.stream.running) {
@@ -514,15 +593,15 @@ fun muxAIKindLabel(kind: String): String = when (kind) {
 @Composable
 fun MuxAINoAccount(onAdd: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Button(onClick = onAdd) { Text("Add a Mux AI account") }
+        Button(onClick = onAdd) { Text("Add a mux assistant account") }
     }
 }
 
 private enum class MuxAISetupStep { Choose, ChatGpt, Endpoint }
 
 /**
- * Accounts → Add account → Mux AI (mux-ai.md "Accounts and providers"): Sign in with ChatGPT, or an
- * OpenAI-compatible endpoint. [onAdded] gets the Mux AI conversation once a provider is saved.
+ * Accounts → Add account → mux (mux-ai.md "Accounts and providers"): Sign in with ChatGPT, or an
+ * OpenAI-compatible endpoint. [onAdded] gets the mux assistant conversation once a provider is saved.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -532,14 +611,14 @@ fun MuxAISetupSheet(api: Api, onDismiss: () -> Unit, onAdded: (Long) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NetworkIcon(MuxAINetwork, 24)
                 Spacer(Modifier.width(10.dp))
-                Text("Add Mux AI", style = MaterialTheme.typography.titleMedium)
+                Text("Add the mux assistant", style = MaterialTheme.typography.titleMedium)
             }
             MuxAISetup(api, onAdded)
         }
     }
 }
 
-/** The setup steps, also used from Mux AI's settings to add another provider. */
+/** The setup steps, also used from the mux assistant's settings to add another provider. */
 @Composable
 fun MuxAISetup(api: Api, onAdded: (Long) -> Unit) {
     val scope = rememberCoroutineScope()
@@ -549,8 +628,9 @@ fun MuxAISetup(api: Api, onAdded: (Long) -> Unit) {
     fun opened() = scope.launch {
         try { onAdded(api.muxAIOpen()) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
     }
-    Text("Every message you send in the Mux AI chat, and the data its tools read for that turn, goes to the " +
-        "provider of the account you pick. Rule turns send the matched message and their reads.",
+    Text("Every message you send in the mux chat, every file, photo or location you attach there, and the " +
+        "data its tools read for that turn go to the provider of the account you pick. Rule turns send the " +
+        "matched message and their reads.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = 8.dp))
     when (step) {
@@ -645,7 +725,7 @@ private fun EndpointForm(api: Api, onBack: () -> Unit, onAdded: () -> Unit) {
 }
 
 /**
- * Mux AI's settings on its account (mux-ai.md "Accounts and providers"): the provider accounts
+ * The mux assistant's settings on its account (mux-ai.md "Accounts and providers"): the provider accounts
  * with their health, the default, Remove, adding another, and the rules.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -671,7 +751,7 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
     }
     Column(Modifier.fillMaxWidth()) {
         val list = ps?.providers.orEmpty()
-        if (ps != null && list.isEmpty()) Text("No Mux AI accounts yet.", modifier = Modifier.padding(16.dp))
+        if (ps != null && list.isEmpty()) Text("No mux assistant accounts yet.", modifier = Modifier.padding(16.dp))
         for (p in list) {
             val selected = p.id == ps?.selected?.providerId
             Row(Modifier.fillMaxWidth().selectable(selected = selected, enabled = p.ready, role = Role.RadioButton,
@@ -695,6 +775,7 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp)) }
         SettingsRow("Add another account", "Sign in with ChatGPT or an OpenAI-compatible endpoint", onClick = { adding = true })
         SettingsRow("Rules", "Rules and their run log, kept only on this device", onClick = onRules)
+        AssistantApprovalSettings(api)
     }
     if (adding) MuxAISetupSheet(api, onDismiss = { adding = false }, onAdded = { adding = false; act { } })
     signingIn?.let { id ->
@@ -710,7 +791,7 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
             text = {
                 Text("Its credentials are deleted from this device" +
                     (if (p.kind == "chatgpt") " and its sign-in is revoked at OpenAI" else "") +
-                    ". The Mux AI conversation stays until you delete the chat.")
+                    ". The mux chat stays until you delete it.")
             },
             confirmButton = { TextButton(onClick = { removing = null; act { api.muxAIRemove(p.id) } }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })

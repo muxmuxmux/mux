@@ -101,7 +101,7 @@ fun AccountsScreen(
 
     fun add(net: NetworkInfo) {
         if (net.id == MuxAINetwork) {
-            // Mux AI has its own setup: ChatGPT sign-in or an endpoint (mux-ai.md "Accounts and providers").
+            // The mux assistant has its own setup: ChatGPT sign-in or an endpoint (mux-ai.md "Accounts and providers").
             addingMuxAI = true
         } else if (net.needsConfig == "telegram_api_keys") {
             onTelegramSetup(accounts.any { it.network == "telegram" && it.state != "UNCONFIGURED" })
@@ -246,7 +246,7 @@ fun AccountsScreen(
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
     if (addingMuxAI) MuxAISetupSheet(api, onDismiss = { addingMuxAI = false }, onAdded = { conversationId ->
         addingMuxAI = false
-        AppNavigation.request(NavRequest.Conversation(conversationId, "Mux AI"))
+        AppNavigation.request(NavRequest.Conversation(conversationId, MuxAIName))
     })
     val importOwner = layout.imports.firstOrNull { it.owner.id == importAccountId }?.owner
     LaunchedEffect(importAccountId, importOwner, accountsLoaded) {

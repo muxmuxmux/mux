@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-nw3g
+statement: The local updater logs in `~/Library/Application Support/mux-desktop-updater/update.log`.
+entities:
+- ent:local-updater
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    The
+    updater logs in `~/Library/Application Support/mux-desktop-updater/update.log`.

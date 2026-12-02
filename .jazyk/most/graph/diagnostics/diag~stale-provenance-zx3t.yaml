@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:apps-network-marks-weqc
 message: req:apps-network-marks-weqc's quote no longer locates in apps.md#/apps/network-marks
+lifecycle: resolved

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-pqkd
+statement: Multi-send failures post one notification for each definite, retryable attempt, following the Chat or Email notification switch.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: '**Multi-send failures** post one notification for each definite, retryable attempt, following the Chat or Email notification switch.'

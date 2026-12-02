@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-9sr1
+statement: The desktop breakpoint leaves room for the full sidebar, inbox and conversation in either sidebar mode.
+entities:
+- ent:macos-app
+- ent:ui
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: The desktop breakpoint leaves room for the full sidebar, inbox and conversation in either sidebar mode.
