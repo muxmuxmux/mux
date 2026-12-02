@@ -111,6 +111,8 @@ type HubFilter struct {
 
 	// SearchTitles includes visible member chat titles for search.
 	SearchTitles bool `json:"-"`
+	// ThreadID keeps only that thread's conversations, for GetThread.
+	ThreadID string `json:"-"`
 
 	// Mute beyond the chats' own flag (views.md "Hub list"), filled by the API: muted accounts
 	// (account settings) and the conversations and persons of muted profiles.
@@ -190,6 +192,14 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		for _, n := range f.Networks {
 			args = append(args, n)
 		}
+	}
+	if f.ThreadID != "" {
+		cond, arg, err := threadMembership(f.ThreadID)
+		if err != nil {
+			return nil, err
+		}
+		where = append(where, cond)
+		args = append(args, arg)
 	}
 	if len(f.AccountIDs) > 0 {
 		where = append(where, `c.account_id IN (`+placeholders(len(f.AccountIDs))+`)`)
@@ -456,7 +466,14 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 
 // GetThread returns one hub row by its local thread ID, or nil when it has no active conversation.
 func (s *Store) GetThread(ctx context.Context, threadID string) (*Thread, error) {
-	threads, err := s.ListThreads(ctx, HubFilter{IncludeArchived: true})
+	// Only this thread's conversations: listing every thread to find one took seconds on a large
+	// library, on each chat open.
+	filter := HubFilter{IncludeArchived: true, ThreadID: threadID}
+	if _, _, err := ParseThreadID(threadID); err != nil {
+		// Not a person or conversation thread (a trip, say): look through the whole list.
+		filter.ThreadID = ""
+	}
+	threads, err := s.ListThreads(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -779,4 +796,18 @@ func (s *Store) PersonActivityNetworks(ctx context.Context, id int64) ([]string,
 		out = append(out, network)
 	}
 	return out, rows.Err()
+}
+
+// threadMembership is the condition on a conversation c that it belongs to threadID, the SQL form
+// of ThreadIDOf(c) == threadID.
+func threadMembership(threadID string) (string, int64, error) {
+	kind, id, err := ParseThreadID(threadID)
+	if err != nil {
+		return "", 0, err
+	}
+	if kind == 'p' {
+		return `(c.thread_kind = 'person' AND c.thread_person_id = ?)`, id, nil
+	}
+	return `(NOT (c.thread_kind = 'person' AND c.thread_person_id IS NOT NULL) AND
+		CASE WHEN c.thread_kind = 'group' AND c.thread_group_id IS NOT NULL THEN c.thread_group_id ELSE c.id END = ?)`, id, nil
 }
