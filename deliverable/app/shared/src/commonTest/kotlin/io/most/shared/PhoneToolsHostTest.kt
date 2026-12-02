@@ -22,7 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class FakeCore : CoreClient {
+private class PhoneFakeCore : CoreClient {
     val calls = mutableListOf<Pair<String, JsonObject>>()
     override val events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
     override suspend fun call(method: String, params: JsonObject): JsonElement {
@@ -34,7 +34,7 @@ private class FakeCore : CoreClient {
     fun count(method: String) = calls.count { it.first == method }
 }
 
-private class FakePlatform : PhonePlatform {
+private class PhoneFakePlatform : PhonePlatform {
     override val tools = setOf("phone.battery.get", "phone.photo.pick", "phone.clipboard.paste_text", "phone.flashlight.on")
     var released = 0
     var cancelledRuns = 0
@@ -66,9 +66,9 @@ private fun request(id: String, tool: String, deadline: Long = 10_000) = buildJs
 }
 
 class PhoneToolsHostTest {
-    private fun TestScope.host(): Triple<PhoneToolsHost, FakeCore, FakePlatform> {
-        val core = FakeCore()
-        val platform = FakePlatform()
+    private fun TestScope.host(): Triple<PhoneToolsHost, PhoneFakeCore, PhoneFakePlatform> {
+        val core = PhoneFakeCore()
+        val platform = PhoneFakePlatform()
         val scope = kotlinx.coroutines.CoroutineScope(StandardTestDispatcher(testScheduler))
         val host = PhoneToolsHost(core, platform, scope)
         host.start()
@@ -168,6 +168,7 @@ class PhoneToolsHostTest {
         })
         assertEquals("p1", host.approval.value?.proposalId)
         assertNull(host.approval.value?.egress)
+        assertEquals(false, host.approval.value?.unrequested)
         assertEquals(listOf("Text to speak:", "Hello Alice"), phoneApprovalDetails("phone.tts.speak", host.approval.value!!.args))
         host.handle(buildJsonObject { put("type", "phone.approval.closed"); put("proposal_id", "other") })
         assertEquals("p1", host.approval.value?.proposalId)
@@ -178,11 +179,13 @@ class PhoneToolsHostTest {
         assertEquals(JsonPrimitive(true), d["approve"])
         host.handle(buildJsonObject {
             put("type", "phone.approval"); put("proposal_id", "p2"); put("tool", "phone.location.current")
+            put("unrequested", true)
             put("detail", buildJsonObject {
                 put("destination", buildJsonObject { put("provider", "ExampleAI"); put("model", "example-1"); put("on_device", true) })
             })
         })
         assertEquals("ExampleAI example-1 (on this device)", host.approval.value?.egress?.label)
+        assertTrue(host.approval.value!!.unrequested)
         host.handle(buildJsonObject { put("type", "phone.approval.closed"); put("proposal_id", "p2") })
         assertNull(host.approval.value)
     }

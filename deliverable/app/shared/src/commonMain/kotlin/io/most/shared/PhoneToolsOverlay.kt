@@ -38,6 +38,11 @@ fun PhoneToolsOverlay(host: PhoneToolsHost) {
             title = { Text(phoneToolTitle(card.tool)) },
             text = {
                 Column {
+                    if (card.unrequested) {
+                        Text("Mux AI wants to do something you didn't ask for.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Text("The Mux AI agent asks to do this once.", style = MaterialTheme.typography.bodyMedium)
                     phoneApprovalDetails(card.tool, card.args).forEach { line ->
                         Spacer(Modifier.height(8.dp))

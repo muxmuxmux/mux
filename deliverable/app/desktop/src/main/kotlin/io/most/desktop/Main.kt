@@ -236,8 +236,8 @@ private fun FrameWindowScope.CoreWindow(
         }
     }
     if (started) App(client, startScreen = startScreen)
-    phoneHost?.let { MostTheme { io.most.shared.PhoneToolsOverlay(it) } }
     else MostTheme {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(message) }
     }
+    phoneHost?.let { MostTheme { io.most.shared.PhoneToolsOverlay(it) } }
 }

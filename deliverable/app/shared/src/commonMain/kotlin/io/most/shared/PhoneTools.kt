@@ -52,6 +52,8 @@ data class PhoneToolApproval(
     val args: JsonObject,
     val egress: PhoneEgress?,
     val expiresAt: Long,
+    /** The user did not ask for this in the current Mux AI turn. */
+    val unrequested: Boolean = false,
 )
 
 /** How a platform adapter ends a request. [result] holds only the tool's declared fields. */
@@ -196,7 +198,7 @@ class PhoneToolsHost(
                 val destination = (evt["detail"] as? JsonObject)?.get("destination") as? JsonObject
                 _approval.value = PhoneToolApproval(id, tool, evt.str("summary").orEmpty(),
                     evt["args"] as? JsonObject ?: JsonObject(emptyMap()), destination?.egress(),
-                    (evt["expires_at"] as? JsonPrimitive)?.longOrNull ?: 0L)
+                    (evt["expires_at"] as? JsonPrimitive)?.longOrNull ?: 0L, evt.str("unrequested") == "true")
             }
             "phone.approval.closed" -> {
                 val id = evt.str("proposal_id")
