@@ -1371,11 +1371,6 @@
       "id": "instagram-chat-nicknames",
       "description": "Instagram chats show nicknames set in the chat",
       "destination": "inbox"
-    },
-    {
-      "id": "chat-smooth-typing",
-      "description": "Smoother scrolling in chats while someone is typing",
-      "destination": "inbox"
     }
   ]
 }
