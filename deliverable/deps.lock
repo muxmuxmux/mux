@@ -9,13 +9,13 @@
 
 go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc  https://github.com/mautrix/whatsapp
 # Telegram story updates, poll results, group read ticks and RemoveConnection (contacts.deleteContacts), forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
-github.com/muxmuxmux/telegram  v0.2611.1-0.20261202213125-7016f7290e7f  7016f7290e7fd8c827dfb7e06968fd880552c264  https://github.com/muxmuxmux/telegram
+github.com/muxmuxmux/telegram  v0.2611.1-0.20261202215312-403b5fddaf39  403b5fddaf39bab0d9bf8a6aebb95b659bf0f9eb  https://github.com/muxmuxmux/telegram
 # Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics,
 # the received contact presence observer, contact username, phone, email and work fields on ghost profiles,
 # Messenger thread cutovers persisted only when changed, in batched transactions,
 # the read-only chatcustom observer for chat themes, chat emoji and nicknames,
 # and Instagram block-and-report (the delete-thread mutation with should_move_future_requests_to_spam).
-go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202213151-5df7aa4123cc  5df7aa4123cce3c0da3285c7bef096bbc5c8da13  https://github.com/muxmuxmux/meta
+go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202215312-1b418b02d716  1b418b02d71675593b2269a2b1b251b7beceab51  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 # Member headline and pronouns on ghost profiles, members' public profile slugs as
 # linkedin-public: identifiers, first-degree participants as linkedin-degree:1, and the public

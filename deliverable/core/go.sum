@@ -183,6 +183,8 @@ github.com/muxmuxmux/meta v0.2611.1-0.20261202173644-c44e0b0d2b3c h1:nntyNyCO/gD
 github.com/muxmuxmux/meta v0.2611.1-0.20261202173644-c44e0b0d2b3c/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
 github.com/muxmuxmux/meta v0.2611.1-0.20261202213151-5df7aa4123cc h1:t9ipz3x2/BbSXT+olQ9nHS6OTlTi5yhNwkcWQuqMGTk=
 github.com/muxmuxmux/meta v0.2611.1-0.20261202213151-5df7aa4123cc/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
+github.com/muxmuxmux/meta v0.2611.1-0.20261202215312-1b418b02d716 h1:5ZvusHR3UaG4cW5vXVvj4TFnrAPbpWxaz0szmD9+NGw=
+github.com/muxmuxmux/meta v0.2611.1-0.20261202215312-1b418b02d716/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
 github.com/muxmuxmux/signal v0.2611.1-0.20261201170552-7bc611bf016e h1:+d9Vm7hliaKGp3ip8jwGcNKy14SAZWvT9G4uLM6HWVc=
 github.com/muxmuxmux/signal v0.2611.1-0.20261201170552-7bc611bf016e/go.mod h1:QhRdzCuWNMyumN/c//s9N5YJloUQP+sQ8Jwi33QCUUg=
 github.com/muxmuxmux/signal v0.2611.1-0.20261202022110-b05f98f9ca1e h1:XTw5P8MK6gYGhzo7Zy5amQNprLT69S8RXekrIuFd6zo=
@@ -205,6 +207,8 @@ github.com/muxmuxmux/telegram v0.2611.1-0.20261202022514-5846d299e680 h1:uOY9DGd
 github.com/muxmuxmux/telegram v0.2611.1-0.20261202022514-5846d299e680/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
 github.com/muxmuxmux/telegram v0.2611.1-0.20261202213125-7016f7290e7f h1:lDlxedEZsu2PqIA4DDDhGHSJGPJgTUJLE69khQzVTxI=
 github.com/muxmuxmux/telegram v0.2611.1-0.20261202213125-7016f7290e7f/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
+github.com/muxmuxmux/telegram v0.2611.1-0.20261202215312-403b5fddaf39 h1:uNxE1lJ/Ep0jqDNtECjnrvr6VXHtQWHMvCkKp8VlQao=
+github.com/muxmuxmux/telegram v0.2611.1-0.20261202215312-403b5fddaf39/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
 github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb h1:PgVsp6rvenXQ7rVx+O9oUn9Hi9rT+3IvUwGe6vHCxW4=
 github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb/go.mod h1:7bSNKjsZzOREvFBr4sCJ08lwSDJUB+4PVx1y9JF5UMY=
 github.com/nyaruka/phonenumbers v1.8.1 h1:2K9YMQuv1dCGqjjzB1DwmdCe89khT4KPBQb2CxAMMlU=
