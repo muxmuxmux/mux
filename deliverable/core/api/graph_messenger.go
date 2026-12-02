@@ -39,7 +39,12 @@ func (c *Core) pollGraphMessenger(allowed bool) {
 
 // requestMessengerStoryRefresh is the user's pull: a spaced tray read in the background.
 func (c *Core) requestMessengerStoryRefresh() {
-	if !c.messengerStoriesEnabled(c.ctx) || !c.graphMessenger.TryLock() {
+	if !c.messengerStoriesEnabled(c.ctx) {
+		return
+	}
+	if !c.graphMessenger.TryLock() {
+		// Another read holds the tray; run this request once the bridge next connects.
+		c.storyRefreshWait.hold("messenger")
 		return
 	}
 	c.sourcesWG.Add(1)
@@ -63,9 +68,8 @@ func (c *Core) refreshMessengerStories(ctx context.Context, manual bool) error {
 		}
 		login, err := c.bridgeLogin(account)
 		if err != nil {
-			if manual {
-				c.storyRefreshWait.hold("messenger")
-			}
+			// Not ready yet (startup or reconnect): read the tray once the bridge connects.
+			c.storyRefreshWait.hold("messenger")
 			continue
 		}
 		start := c.graph.MessengerStoryReadStart
