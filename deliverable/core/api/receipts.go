@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"maunium.net/go/mautrix/id"
 
@@ -42,6 +43,17 @@ func (p ReceiptPolicy) state(explicit bool) presence.State {
 
 // errIncognitoWithheld is returned when the presence gate refuses a send.
 var errIncognitoWithheld = errors.New("Incognito withholds this")
+
+// errReceiptUndelivered wraps a read receipt that did not reach its provider, such as while the
+// account reconnects. Such a receipt stays owed (chat-networks.md "Incognito").
+var errReceiptUndelivered = errors.New("the read receipt did not reach the network")
+
+// These refusals are final for a receipt: retrying it later cannot succeed.
+var (
+	errReceiptsOff         = errors.New("read receipts are turned off in the core's config")
+	errReceiptRouteChanged = errors.New("this conversation has no matching receipt route")
+	errReceiptTargetGone   = errors.New("the covered receipt target is unavailable")
+)
 
 func (c *Core) receiptPolicy() ReceiptPolicy {
 	c.mu.Lock()
@@ -129,7 +141,7 @@ func (c *Core) dispatchReadReceipt(conv *store.Conversation, p store.ReceiptPosi
 		return errIncognitoWithheld
 	}
 	if c.receiptsDisabled() {
-		return errors.New("read receipts are turned off in the core's config")
+		return errReceiptsOff
 	}
 	mu := &c.receiptLocks[uint64(conv.ID)%uint64(len(c.receiptLocks))]
 	mu.Lock()
@@ -142,7 +154,7 @@ func (c *Core) dispatchReadReceipt(conv *store.Conversation, p store.ReceiptPosi
 		return err
 	}
 	if !store.IncognitoEligible(current) || current.AccountID != conv.AccountID || current.NativeID != conv.NativeID || current.Network != conv.Network {
-		return errors.New("this conversation has no matching receipt route")
+		return errReceiptRouteChanged
 	}
 	sent, err := c.Store.SentReceipt(c.ctx, conv)
 	if err != nil || !p.After(sent) {
@@ -153,7 +165,7 @@ func (c *Core) dispatchReadReceipt(conv *store.Conversation, p store.ReceiptPosi
 		return err
 	}
 	if !present {
-		return errors.New("the covered receipt target is unavailable")
+		return errReceiptTargetGone
 	}
 	if c.receiptHook != nil {
 		c.receiptHook(conv.ID)
@@ -165,12 +177,12 @@ func (c *Core) dispatchReadReceipt(conv *store.Conversation, p store.ReceiptPosi
 	} else {
 		r, e := c.chatRoomFor(conv)
 		if e != nil || r.login == nil || localmx.AccountID(conv.Network, r.login.ID) != conv.AccountID {
-			return errors.New("the receipt account is not connected")
+			return fmt.Errorf("%w: the receipt account is not connected", errReceiptUndelivered)
 		}
 		err = localmx.SendAccountReadReceipt(c.ctx, r.portal, r.login, id.EventID(p.NativeID))
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errReceiptUndelivered, err)
 	}
 	if err := c.Store.RecordSentReceipt(c.ctx, conv, p); err != nil {
 		return err
@@ -323,4 +335,80 @@ func (c *Core) handleReceipts(method string, params json.RawMessage) (result any
 		return nil, true, c.setChatIncognito(p.ConversationID, p.ProfileID, *p.Show)
 	}
 	return nil, false, nil
+}
+
+// readReceiptFailed keeps a passive read's receipt owed when it did not reach the provider.
+func (c *Core) readReceiptFailed(conv *store.Conversation, p store.ReceiptPosition, err error) {
+	c.log.Debug().Err(err).Int64("conversation_id", conv.ID).Msg("Could not send a read receipt")
+	if !errors.Is(err, errReceiptUndelivered) {
+		return
+	}
+	if err := c.Store.RecordOwedReceipt(c.ctx, conv, p); err != nil {
+		c.log.Warn().Err(err).Int64("conversation_id", conv.ID).Msg("Could not keep an owed read receipt")
+	}
+}
+
+// sendOwedReceipt sends a conversation's owed read receipt through the same gate as any passive
+// read, so Incognito is checked again now. A receipt the gate or the route now refuses is dropped.
+// One that still cannot reach the provider stays owed.
+func (c *Core) sendOwedReceipt(conv *store.Conversation) error {
+	p, err := c.Store.OwedReceipt(c.ctx, conv)
+	if err != nil || p.ID == 0 {
+		return err
+	}
+	err = c.dispatchReadReceipt(conv, p, false)
+	if err != nil && !errors.Is(err, errIncognitoWithheld) && !errors.Is(err, errReceiptsOff) &&
+		!errors.Is(err, errReceiptRouteChanged) && !errors.Is(err, errReceiptTargetGone) {
+		// Not delivered, or not checked because of a local error: it stays owed.
+		return err
+	}
+	if clearErr := c.Store.ClearOwedReceipt(c.ctx, conv, p); clearErr != nil {
+		return clearErr
+	}
+	return err
+}
+
+// accountConnected re-sends the account's owed read receipts once it is connected again. It runs
+// apart from the connector's state callback, which cannot call back into the bridge synchronously.
+func (c *Core) accountConnected(accountID string) {
+	c.receiptWorkMu.Lock()
+	if c.ctx.Err() != nil {
+		c.receiptWorkMu.Unlock()
+		return
+	}
+	c.receiptWork.Add(1)
+	c.receiptWorkMu.Unlock()
+	go func() {
+		defer c.receiptWork.Done()
+		c.sendOwedReceipts(accountID)
+	}()
+}
+
+func (c *Core) sendOwedReceipts(accountID string) {
+	owed, err := c.Store.OwedReceipts(c.ctx, accountID)
+	if err != nil {
+		c.log.Warn().Err(err).Str("account_id", accountID).Msg("Could not read owed read receipts")
+		return
+	}
+	for _, o := range owed {
+		if c.ctx.Err() != nil {
+			return
+		}
+		current, err := c.Store.GetConversation(c.ctx, o.ConversationID)
+		if err != nil {
+			c.log.Debug().Err(err).Int64("conversation_id", o.ConversationID).Msg("Could not load a chat with an owed read receipt")
+			continue
+		}
+		// The owed receipt belongs to the exact account and native chat it was recorded for.
+		if current == nil || current.AccountID != o.AccountID || current.NativeID != o.NativeID {
+			gone := &store.Conversation{ID: o.ConversationID, AccountID: o.AccountID, NativeID: o.NativeID}
+			if err := c.Store.ClearOwedReceipt(c.ctx, gone, o.Position); err != nil {
+				c.log.Debug().Err(err).Int64("conversation_id", o.ConversationID).Msg("Could not drop an owed read receipt")
+			}
+			continue
+		}
+		if err := c.sendOwedReceipt(current); err != nil {
+			c.log.Debug().Err(err).Int64("conversation_id", o.ConversationID).Msg("Could not send an owed read receipt")
+		}
+	}
 }

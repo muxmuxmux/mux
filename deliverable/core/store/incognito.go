@@ -185,3 +185,100 @@ func (s *Store) ReceiptTargetExists(ctx context.Context, c *Conversation, p Rece
 		` AND i.id = ? AND i.native_id = ? AND i.ts = ?)`, c.ID, c.AccountID, p.ID, p.NativeID, p.TS).Scan(&exists)
 	return exists, err
 }
+
+const owedReceiptScope = "owed_read_receipts"
+
+// OwedReceipt is the latest read receipt of a conversation that could not reach its provider.
+type OwedReceipt owedReceiptValue
+
+type owedReceiptValue struct {
+	ConversationID int64           `json:"conversation_id"`
+	AccountID      string          `json:"account_id"`
+	NativeID       string          `json:"conversation_native_id"`
+	Position       ReceiptPosition `json:"position"`
+}
+
+func readOwedReceipt(ctx context.Context, q receiptQuery, key string) (OwedReceipt, error) {
+	var raw string
+	var v owedReceiptValue
+	err := q.QueryRowContext(ctx, `SELECT value FROM most_pref WHERE scope = ? AND key = ?`, owedReceiptScope, key).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OwedReceipt{}, nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &v)
+	}
+	return OwedReceipt(v), err
+}
+
+// RecordOwedReceipt keeps p as the conversation's owed receipt unless a later one is already owed.
+func (s *Store) RecordOwedReceipt(ctx context.Context, c *Conversation, p ReceiptPosition) error {
+	if p.ID == 0 || !IncognitoEligible(c) {
+		return nil
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	key := incognitoKey(c)
+	current, err := readOwedReceipt(ctx, tx, key)
+	if err != nil || !p.After(current.Position) {
+		return err
+	}
+	raw, err := json.Marshal(owedReceiptValue{ConversationID: c.ID, AccountID: c.AccountID, NativeID: c.NativeID, Position: p})
+	if err != nil {
+		return err
+	}
+	if err = setPref(ctx, tx, owedReceiptScope, key, string(raw)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// OwedReceipt returns the conversation's owed receipt, if any.
+func (s *Store) OwedReceipt(ctx context.Context, c *Conversation) (ReceiptPosition, error) {
+	o, err := readOwedReceipt(ctx, s.DB, incognitoKey(c))
+	return o.Position, err
+}
+
+// OwedReceipts lists the owed receipts of one account.
+func (s *Store) OwedReceipts(ctx context.Context, accountID string) ([]OwedReceipt, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT value FROM most_pref WHERE scope = ? AND json_extract(value, '$.account_id') = ?`,
+		owedReceiptScope, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OwedReceipt
+	for rows.Next() {
+		var raw string
+		var v owedReceiptValue
+		if err = rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal([]byte(raw), &v) == nil && v.Position.ID != 0 {
+			out = append(out, OwedReceipt(v))
+		}
+	}
+	return out, rows.Err()
+}
+
+// ClearOwedReceipt forgets the owed receipt when it is not later than p, so a newer owed
+// receipt recorded meanwhile is kept.
+func (s *Store) ClearOwedReceipt(ctx context.Context, c *Conversation, p ReceiptPosition) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	key := incognitoKey(c)
+	current, err := readOwedReceipt(ctx, tx, key)
+	if err != nil || current.Position.ID == 0 || current.Position.After(p) {
+		return err
+	}
+	if err = setPref(ctx, tx, owedReceiptScope, key, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

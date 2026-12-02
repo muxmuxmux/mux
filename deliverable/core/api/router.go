@@ -857,9 +857,16 @@ func (c *Core) markRead(convID int64, auto bool) error {
 	}
 	c.clearFiredReminder(convID)
 	(*sink)(c).ConversationChanged(c.ctx, convID)
-	if !withhold && !c.receiptsDisabled() && p.ID != 0 {
-		if err := c.dispatchReadReceipt(conv, p, false); err != nil {
-			c.log.Debug().Err(err).Int64("conversation_id", convID).Msg("Could not send a read receipt")
+	if !withhold && !c.receiptsDisabled() {
+		if p.ID != 0 {
+			if err := c.dispatchReadReceipt(conv, p, false); err != nil {
+				c.readReceiptFailed(conv, p, err)
+				return nil
+			}
+		}
+		// A receipt owed from an earlier read goes out now, or is dropped when this read covers it.
+		if err := c.sendOwedReceipt(conv); err != nil {
+			c.log.Debug().Err(err).Int64("conversation_id", convID).Msg("Could not send an owed read receipt")
 		}
 	}
 	return nil
