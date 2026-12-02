@@ -11,7 +11,9 @@ import kotlin.test.assertTrue
 class McpServerTest {
     @Test
     fun configAndGrantUseCoreFieldNames() {
-        val cfg = MostJson.encodeToJsonElement(McpConfig(enabled = true, lan = true, `interface` = "wlan0", lanAddress = "192.168.1.20")).jsonObject
+        // MostJson omits defaults; Core reads a missing field as its default (off, foreground, port 47630).
+        val cfg = MostJson.encodeToJsonElement(McpConfig(enabled = true, lan = true, `interface` = "wlan0", lanAddress = "192.168.1.20",
+            availability = "background", port = 47631)).jsonObject
         assertEquals(setOf("enabled", "lan", "interface", "lan_address", "availability", "port"), cfg.keys)
         val grant = MostJson.encodeToJsonElement(McpGrant(profiles = listOf("global"), allAccounts = true, scopes = listOf("chats"))).jsonObject
         assertTrue("all_accounts" in grant.keys && "scopes" in grant.keys && "profiles" in grant.keys)
