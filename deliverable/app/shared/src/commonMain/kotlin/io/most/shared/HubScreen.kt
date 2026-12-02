@@ -1152,13 +1152,18 @@ internal fun HubThreadRowContent(
                 val typing by rememberTypingLabel(api.typingStore, typingIds, isGroup = thread.kind == "group")
                 val showTyping = typing != null && thread.draft.isBlank()
                 // A call shows its mark and its direction, state and length (views.md "Hub list").
-                val call = thread.previewCall?.takeIf { thread.draft.isBlank() && !showTyping }?.let { callPreviewLine(it) }
+                val call = thread.previewCall?.takeIf { thread.draft.isBlank() && !showTyping }?.let { callPreviewLine(it, thread.previewNetwork) }
                 if (showTyping) {
                     Text(typing.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                 } else if (call != null) {
                     CallMark(call.arrow, call.video, call.missed)
                     Spacer(Modifier.width(4.dp))
+                    // The network the call came on, as in the timeline's call rows (views.md "Hub list").
+                    if (thread.previewNetwork.isNotBlank()) {
+                        NetworkIcon(thread.previewNetwork, 14)
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Text(call.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                         color = if (call.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f))

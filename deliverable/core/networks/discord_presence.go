@@ -37,6 +37,9 @@ func (c *discordPresenceConnector) LoadUserLogin(ctx context.Context, login *bri
 		return err
 	}
 	if dc, ok := login.Client.(*connector.DiscordClient); ok && dc.Session != nil {
+		// Calls ringing the user (chat-networks.md "Incoming calls"): raw gateway events.
+		calls := &discordCallFeed{dc: dc, login: login, split: c.DiscordConnector.Bridge != nil && c.DiscordConnector.Bridge.Config.SplitPortals}
+		addDiscordCallHandler(login.ID, dc.Session.AddHandler(calls.handle))
 		polls := &discordPollFeed{dc: dc, login: login}
 		dc.Session.DispatchObserver = polls.observe
 		if c.publish != nil {

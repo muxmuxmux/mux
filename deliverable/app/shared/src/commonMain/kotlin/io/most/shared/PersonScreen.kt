@@ -964,7 +964,7 @@ private fun PersonBubble(api: Api, item: Item, source: String, account: String?,
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         MessageWithStatus(item, source, account, onSelectSource, reactions = {
             if (item.reactions.isNotEmpty()) {
-                Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
+                Text(item.reactions.joinToString("  ") { if (it.count > 1) "${reactionLabel(it)} ${it.count}" else reactionLabel(it) },
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
             }
         }) {

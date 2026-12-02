@@ -165,7 +165,7 @@ internal fun MessageRow(
     val mine = item.fromMe
     val source = groupSenderNetwork(item, network)
     // A nickname set in this chat names the member here (chat-networks.md "Chat customizations").
-    val name = actions.features.nicknameOf(item.senderIdentityId)
+    val name = actions.features.nicknameOf(item.senderIdentityId) ?: item.perMessageName()
         ?: item.senderName.ifBlank { senderAvatar?.name.orEmpty().ifBlank { directName } }.ifBlank { "Unknown sender" }
     val onSender = actions.onSender
     val sender = item.senderIdentityId
@@ -174,7 +174,8 @@ internal fun MessageRow(
     } else null
     // An album shows the reactions of all its items; toggling one acts on its first item.
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
-        .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
+        .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty(),
+            rs.firstOrNull { it.shortcode.isNotBlank() }?.shortcode.orEmpty()) })
     val hasSourceBadge = if (mine) run.startsRun else run.endsRun
     val ownFailure = item.requiresOwnDeliveryStatus()
     val retry = actions.retry
@@ -189,7 +190,7 @@ internal fun MessageRow(
             }
             MessageWithStatus(
                 item, source.takeIf { mine && hasSourceBadge }.orEmpty(), account, onSelectSource,
-                reactions = { if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions) },
+                reactions = { if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(api, shown, actions) },
                 reactionOverlap = 8.dp,
                 showDelivery = ownFailure || deliveryItem != null && messageDeliveryLabel(deliveryItem) != DeliveryLabel.Seen,
                 deliveryItem = if (ownFailure) item else deliveryItem ?: item,
@@ -452,7 +453,7 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
 /** Reaction chips overlapping the bubble's bottom edge; tapping one toggles that reaction. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReactionChips(item: Item, actions: MessageActions) {
+private fun ReactionChips(api: Api, item: Item, actions: MessageActions) {
     FlowRow(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (r in item.reactions) {
             val own = r.fromMe
@@ -464,7 +465,7 @@ private fun ReactionChips(item: Item, actions: MessageActions) {
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(r.key, fontSize = 18.sp)
+                ReactionGlyph(api, r.key, r.shortcode)
                 if (r.count > 1) Text(" ${r.count}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }

@@ -118,6 +118,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     // The mux assistant's streamed reply, running turn and provider accounts (mux-ai.md "The conversation").
     val muxAI = if (conv?.network == MuxAINetwork) rememberMuxAIChat(api, conversationId) else null
     var muxAIRules by remember(conversationId) { mutableStateOf(false) }
+    var muxAIAccountPicker by remember(conversationId) { mutableStateOf(false) }
+    var muxAIModelPicker by remember(conversationId) { mutableStateOf(false) }
     var muxAIAccounts by remember(conversationId) { mutableStateOf(false) }
     val nearbyPerson by produceState<Long?>(null, api, conv?.takeIf { it.isNearbyDeviceThread() }?.id, profileId, active) {
         value = null
@@ -155,6 +157,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         items = older + latest
     }
 
+    // Opening a direct chat lets the core read its theme where the network offers that, at most once
+    // a day and under the network's pacing (chat-networks.md "Telegram").
+    LaunchedEffect(conversationId, conv?.kind) {
+        if (conv?.kind == "dm") try { api.openedChatLook(conversationId) } catch (e: Exception) { e.rethrowCancellation() }
+    }
     LaunchedEffect(conversationId, profileId) {
         launch {
             api.client.events.collect { evt ->
@@ -410,6 +417,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             LocalSendTrustMenuItem(api, conversationId, onError = { error = it }, dismiss = dismiss)
                         }
                         if (muxAI != null) {
+                            // The mux chat's account and model (mux-ai.md "Choosing a model").
+                            MenuItem("Account", null, onClick = {
+                                dismiss()
+                                muxAIAccountPicker = true
+                            })
+                            MenuItem("Model", Glyphs.Model, enabled = muxAIMenuAccount(muxAI.providers) != null, onClick = {
+                                dismiss()
+                                muxAIModelPicker = true
+                            })
                             MenuItem("Rules", Glyphs.Layers, onClick = {
                                 dismiss()
                                 muxAIRules = true
@@ -620,7 +636,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             // Suggested replies above the composer while the last message is theirs (views.md "Composer").
             val replySettings = rememberReplySettings(api)
-            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null) && pendingSends.editing == null && emailReply == null
+            // Only where the composer's Send works now (the core's send flag), so a tap never fails on routing.
+            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null) && pendingSends.editing == null &&
+                emailReply == null && features.replySendBlock() == null
             val replyChips = rememberReplySuggestions(api, conversationId, items.lastOrNull()?.id, chipsShown, items.lastOrNull()?.replyTurnHash())
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},
                 draft = draft, onDraft = { draft = it },
@@ -642,15 +660,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 conv?.accountId == channel.accountId && conv?.network == channel.network &&
                                 draft.isBlank() && replyingTo == null && editing == null && emailReply == null && pendingSends.editing == null
                         }, onEdit = { draft = it }, normalSend = { convId, text -> api.sendMessage(convId, text, profileId = profileId) },
-                        accepted = { error = null; reloadLatest(); toNewest() }, onError = { error = it },
+                        // Like typed text: in the mux assistant chat the reply starts the assistant's next turn.
+                        accepted = { error = null; muxAI?.started(); reloadLatest(); toNewest() }, onError = { error = it },
                         ownerKey = listOf("channel", conversationId, profileId))
                     replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
                     editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
                 },
                 leading = {
                     if (editing == null) {
-                        // The mux assistant's model picker for the selected account (mux-ai.md "Choosing a model").
-                        if (muxAI != null) MuxAIModelButton(api, muxAI)
                         val threadWithoutFiles = conv?.kind == "email_thread" || conv?.network == "github"
                         ComposerMediaButtons(api, conversationId, composerMedia(features).takeUnless { threadWithoutFiles },
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
@@ -704,6 +721,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }
         }
     }
+    if (muxAI != null && muxAIAccountPicker) MuxAIAccountDialog(api, muxAI, onDismiss = { muxAIAccountPicker = false })
+    if (muxAI != null && muxAIModelPicker) MuxAIModelDialog(api, muxAI, onDismiss = { muxAIModelPicker = false })
     if (muxAIRules) ModalBottomSheet(onDismissRequest = { muxAIRules = false }) {
         MuxAIRulesPanel(api, profileId, Modifier.padding(bottom = 24.dp))
     }

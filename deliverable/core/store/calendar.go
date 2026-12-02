@@ -84,18 +84,22 @@ func (s *Store) DeleteEmptyConversations(ctx context.Context, accountID string) 
 }
 
 // eventSurface is an event item's surface time: when it enters the inbox (calendar-meetings.md
-// "Surfacing"), stored by the calendar source, else one hour before its start.
-const eventSurface = `COALESCE(json_extract(it.payload, '$.surface_at'), it.ts - 3600000)`
+// "Surfacing"). An all-day event uses the midnight its calendar source stored. A timed instance
+// surfaces at its earliest alert, from the reminder minutes in its payload, or at its start without
+// one; computing it here keeps instances synced under an earlier rule correct without a resync.
+const eventSurface = `(CASE WHEN json_extract(it.payload, '$.all_day') THEN COALESCE(json_extract(it.payload, '$.surface_at'), it.ts)
+	ELSE it.ts - 60000 * COALESCE((SELECT MAX(r.value) FROM json_each(it.payload, '$.reminders') r
+		WHERE r.type = 'integer' AND r.value >= 0), 0) END)`
 
 // EventSurfacedSQL keeps an item unless it is a calendar event that has not surfaced yet; it takes
 // the current time as its one argument.
 const EventSurfacedSQL = `(it.kind <> 'event' OR ` + eventSurface + ` <= ?)`
 
-// RefreshEventActivity sets every event conversation's last activity to the surface time of its
-// latest instance that has surfaced by now, or 0 while none has (calendar-meetings.md "Surfacing").
-// It returns how many conversations changed.
+// RefreshEventActivity sets every event conversation's last activity to the start of its latest
+// instance that has surfaced by now, or 0 while none has (calendar-meetings.md "Surfacing"), so the
+// thread sorts by when the event starts. It returns how many conversations changed.
 func (s *Store) RefreshEventActivity(ctx context.Context, now int64) (int, error) {
-	const latest = `COALESCE((SELECT MAX(` + eventSurface + `) FROM most_item it WHERE it.conversation_id = most_conversation.id
+	const latest = `COALESCE((SELECT MAX(it.ts) FROM most_item it WHERE it.conversation_id = most_conversation.id
 		AND it.relation_type = '' AND ` + eventSurface + ` <= ?), 0)`
 	res, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = `+latest+`
 		WHERE kind = ? AND last_activity_ts <> `+latest, now, ConversationKindEvent, now)
