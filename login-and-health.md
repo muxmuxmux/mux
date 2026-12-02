@@ -308,6 +308,10 @@ Each account has a settings screen with:
   notifications. Empty restores the network's name.
 - **Notifications:** **On** or **Muted** (no notifications from this account; messages still
   arrive), and a shortcut to the account's Android notification channel where it has one.
+- **Incoming calls** (accounts on a network that can ring, see the `incoming_calls` capability in
+  [networks.md](networks.md#capabilities)): a switch, on by default, that rings full screen when
+  someone calls this account (see [chat-networks.md](chat-networks.md#incoming-calls-p1)). It is
+  apart from **Notifications**: a muted account's calls still ring while it is on.
 - **Contacts sync**:
   - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
     use and **Remove synced contacts** (see [directory.md](directory.md#sync-modes) and
@@ -454,9 +458,12 @@ it, and never sends email on its own.
 - **Opening it:** on Android, shaking the phone opens the feedback sheet from any screen. It
   also opens from **Diagnostics → Send feedback**. On the Mac it opens from **Help → Send
   Feedback…** in the menu bar and from Diagnostics.
-- **Shake:** two firm shakes within about a second. Shaking does nothing while the keyboard is
-  open, while a video plays, while the feedback sheet is already open, or within a few seconds
-  of the last shake. **Settings → Developer → Shake to send feedback**, on by default, turns
+- **Shake:** two firm shakes within about a second. mux listens for a shake only while its own
+  screen is in front and the phone's screen is on and unlocked: never in the background, never
+  while the screen is off or the lock screen shows, and never from the background service, so the
+  sheet never opens over the lock screen or later on its own. Shaking also does nothing while the
+  keyboard is open, while a video plays, while the feedback sheet is already open, or within a
+  few seconds of the last shake. **Settings → Developer → Shake to send feedback**, on by default, turns
   it off.
 - **The sheet** has a text box for what happened, and these choices:
   - **Screenshot**, the screen as it was just before the sheet opened, on by default when one

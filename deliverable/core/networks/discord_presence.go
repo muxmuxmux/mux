@@ -20,11 +20,26 @@ type discordPresenceConnector struct {
 	publish func(ProfileAboutEvent)
 }
 
+// discordTypingRepeat is how often a typing user is announced again on Discord. The connector's
+// 5 seconds is faster than Discord's own client, which repeats about every 10 seconds while its
+// 10 second indicator lasts; mux keeps to the official pace (chat-networks.md "Typing indicators").
+const discordTypingRepeat = 10 * time.Second
+
+// GetCapabilities is the connector's, with typing repeated at Discord's own pace.
+func (c *discordPresenceConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
+	caps := *c.DiscordConnector.GetCapabilities()
+	caps.TypingRepeatInterval = discordTypingRepeat
+	return &caps
+}
+
 func (c *discordPresenceConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
 	if err := c.DiscordConnector.LoadUserLogin(ctx, login); err != nil {
 		return err
 	}
 	if dc, ok := login.Client.(*connector.DiscordClient); ok && dc.Session != nil {
+		// Calls ringing the user (chat-networks.md "Incoming calls"): raw gateway events.
+		calls := &discordCallFeed{dc: dc, login: login, split: c.DiscordConnector.Bridge != nil && c.DiscordConnector.Bridge.Config.SplitPortals}
+		addDiscordCallHandler(login.ID, dc.Session.AddHandler(calls.handle))
 		polls := &discordPollFeed{dc: dc, login: login}
 		dc.Session.DispatchObserver = polls.observe
 		if c.publish != nil {

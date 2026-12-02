@@ -180,6 +180,9 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 			// The room decides (views.md): a 1:1 room is the person thread of its other side.
 			others := otherPersons(members[c.id], c.network, c.loginID)
 			switch {
+			case c.network == "muxai" && len(others) > 0:
+				// The assistant has a contact profile and its own channel composer.
+				next = threadState{ThreadStandalone, others[0]}
 			case len(others) > 0:
 				next = threadState{ThreadPerson, others[0]}
 			case selfChats[c.id] || isOwnDeviceChat(c):

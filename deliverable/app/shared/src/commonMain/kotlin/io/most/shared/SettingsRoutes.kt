@@ -182,6 +182,8 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("missed-calls", "Missed calls", onNotifications, keywords = "call history, dialer, phone"),
     si("github-team-mentions", "GitHub team mentions", onNotifications,
         keywords = "github, team, teams, organisation, organization, org, mention, team mention, noisy, ignore, silence"),
+    si("incoming-calls", "Incoming calls", onNotifications,
+        keywords = "ringing, ring, ringtone, call alert, full screen, whatsapp call, messenger call, telegram call, signal call"),
     si("requests", "Requests", onNotifications, keywords = "message requests, friend requests, invitations, new requests"),
     si("codes", "One-time codes", onNotifications, SettingsTarget.Page(SettingsSection.Codes),
         keywords = "otp, verification code, 2fa, sms code, login code, copy code"),

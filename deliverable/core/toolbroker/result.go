@@ -100,7 +100,7 @@ type Result struct {
 	Records    []Record        `json:"records,omitempty"`
 	NextCursor string          `json:"next_cursor,omitempty"`
 	Truncated  bool            `json:"truncated,omitempty"`
-	// Proposal is set when a review tool created a pending proposal awaiting human approval.
+	// Proposal is set when Propose returned an action still waiting for the user's approval.
 	Proposal *ProposalRef `json:"proposal,omitempty"`
 	Error    *Error       `json:"error,omitempty"`
 	// Sensitive marks a result whose values (location, clipboard text, a picked contact field)

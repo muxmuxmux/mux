@@ -54,6 +54,11 @@ func (c *Core) suggestForPerson(ctx context.Context, s replySettings, personID i
 	}
 	out := model.Rank(in, rankContext, now, options)
 	c.replies.mu.Unlock()
+	if conv, err := c.Store.GetConversation(ctx, rows[0].ConversationID); err != nil {
+		return empty, "", err
+	} else if muxAIConversation(conv) {
+		out = readOnlyInstructions(out)
+	}
 	if len(out) == 0 {
 		return empty, in.Lang, nil
 	}

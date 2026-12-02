@@ -15,7 +15,7 @@ import (
 	tb "most/core/toolbroker"
 )
 
-// Reviewed writes (mcp-server.md "Reviewed writes"). A review tool's Prepare resolves the exact
+// Action tools (mcp-server.md "Actions and approvals"). An action tool's Prepare resolves the exact
 // route and content without side effects; Execute runs only after the user's fresh approval in
 // Mux, through the same send path as the composer.
 
@@ -34,9 +34,10 @@ func (c *Core) mcpSend(convID int64, profileID, text, replyTo string) (*store.It
 
 func (c *Core) registerMuxWriteTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_send_message", Group: tb.GroupSend, Title: "Propose a message",
-		Description: "Proposes sending one message on an exact route (route_ref from mux_list_routes or a chat). " +
-			"Nothing is sent until the user approves it in Mux. Pass a stable request_id; check mux_get_operation for the outcome.",
+		Name: "mux.send_message", Group: tb.GroupSend, Title: "Send a message",
+		Description: "Sends one message on an exact route (route_ref from mux_list_routes or a chat) and returns the " +
+			"send status, message ID and network. Use it whenever the user asks to send a message." +
+			" If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done. Pass a stable request_id; never resend after an unknown outcome.",
 		Scopes:      []tb.Scope{tb.ScopeChats, tb.ScopeChatSend},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true},
@@ -178,9 +179,10 @@ func networkTitle(network string) string {
 
 func (c *Core) registerMuxChatActionTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_chat_action", Group: tb.GroupOrganize, Title: "Propose a chat action",
-		Description: "Proposes archiving, unarchiving or setting a reminder on a chat in Mux. These are Mux's own " +
-			"chat states, not provider actions. Nothing changes until the user approves it.",
+		Name: "mux.chat_action", Group: tb.GroupLocal, Title: "Archive or remind",
+		Description: "Archives, unarchives or sets a reminder on a chat in Mux. These are Mux's own chat states, " +
+			"not provider actions." +
+			" If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
 		Scopes:   []tb.Scope{tb.ScopeChats},
 		Approval: tb.ApprovalAlways,
 		Input: schema(pProfile+`,`+pChat+`,"action":{"type":"string","enum":["archive","unarchive","remind"]},`+
@@ -364,9 +366,10 @@ type emailDetail struct {
 
 func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_send_email", Group: tb.GroupSend, Title: "Propose an email",
-		Description: "Proposes an email from one of the user's verified sending accounts. For a reply, pass reply_to_id " +
-			"and omit to, cc, bcc and subject: it replies to the sender of that email. Nothing is sent until the user approves it.",
+		Name: "mux.send_email", Group: tb.GroupSend, Title: "Send an email",
+		Description: "Sends an email from one of the user's verified sending accounts. For a reply, pass reply_to_id " +
+			"and omit to, cc, bcc and subject: it replies to the sender of that email." +
+			" If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
 		Scopes:      []tb.Scope{tb.ScopeEmailSend},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true},
@@ -557,7 +560,7 @@ var messageActionScope = map[string]tb.Scope{"react": tb.ScopeChatReact, "edit":
 
 func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_message_action", Group: tb.GroupOrganize, Title: "Propose a message action",
+		Name: "mux.message_action", Group: tb.GroupOrganize, Title: "React, edit or delete a message",
 		// Deleting for everyone is a Delete; reactions and edits organize (mux-ai.md "Approval settings").
 		GroupOf: func(call *tb.Call) tb.Group {
 			var in struct {
@@ -569,8 +572,9 @@ func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 			}
 			return tb.GroupOrganize
 		},
-		Description: "Proposes one provider action on a message: a reaction, an edit of the user's own message, or deleting " +
-			"the user's own message for everyone. Only where the network supports it. Nothing happens until the user approves it.",
+		Description: "Carries out one provider action on a message: a reaction, an edit of the user's own message, or " +
+			"deleting the user's own message for everyone, where the network supports it. If the user's approval settings " +
+			"ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
 		Scopes:      []tb.Scope{tb.ScopeChats},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true, Destructive: true},

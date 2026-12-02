@@ -66,7 +66,7 @@ func newEnv(t *testing.T) *env {
 			r := &tb.Result{Records: []tb.Record{{Trust: tb.TrustUntrusted, Kind: "chat", Subject: "Alice"}}}
 			return r, r.SetData(map[string]any{"chats": []string{"1"}})
 		}})
-	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.review_send_message", Group: tb.GroupSend, Description: "send", Approval: tb.ApprovalAlways,
+	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.send_message", Group: tb.GroupSend, Description: "send", Approval: tb.ApprovalAlways,
 		Scopes: []tb.Scope{tb.ScopeChatSend},
 		Prepare: func(ctx context.Context, c *tb.Call) (*tb.Review, error) {
 			return &tb.Review{Summary: "Send to Alice", Detail: json.RawMessage(`{"to":"Alice","api_key":"zzz"}`)}, nil
@@ -253,35 +253,6 @@ func TestGrantEditTakesEffectImmediately(t *testing.T) {
 	if _, err := e.s.UpdateClient(context.Background(), UpdateClientRequest{ID: c.ID,
 		Grant: &tb.Grant{Scopes: []tb.Scope{"phone.battery"}}}); err == nil {
 		t.Fatal("device scope granted to an MCP client")
-	}
-}
-
-func TestProposalNeedsApprovalInClientChat(t *testing.T) {
-	e := newEnv(t)
-	c, cred := e.addClient(readGrant)
-	res, _ := e.rpcOK(cred, "", "tools/call", map[string]any{"name": "mux_review_send_message",
-		"arguments": map[string]any{"profile_id": "global", "body": "hi", "request_id": "r1"}})
-	sc, _ := res["structuredContent"].(map[string]any)
-	prop, _ := sc["proposal"].(map[string]any)
-	if prop == nil || len(e.sent) != 0 {
-		t.Fatalf("proposal = %v sent=%v", res, e.sent)
-	}
-	opID := prop["operation_id"].(string)
-	cards := e.s.Proposals(c.ID)
-	if len(cards) != 1 || strings.Contains(string(cards[0].Detail), "zzz") {
-		t.Fatalf("cards = %+v", cards)
-	}
-	out, err := e.s.ApproveProposal(context.Background(), opID)
-	if err != nil || out.Error != nil || len(e.sent) != 1 {
-		t.Fatalf("approve = %+v %v", out, err)
-	}
-	if _, err := e.s.ApproveProposal(context.Background(), opID); err == nil || len(e.sent) != 1 {
-		t.Fatal("approved twice")
-	}
-	st, _ := e.rpcOK(cred, "", "tools/call", map[string]any{"name": "mux_get_operation", "arguments": map[string]any{"operation_id": opID}})
-	_ = st // get_operation is a Core tool; here only the broker status matters
-	if op, ok := e.b.Proposal(opID); !ok || op.State != tb.OpExecuted {
-		t.Fatalf("state = %+v", op)
 	}
 }
 
@@ -520,38 +491,147 @@ func TestForgetProfileAndAccountNarrowGrants(t *testing.T) {
 	}
 }
 
+// callAsync runs tools/call in the background and returns its structured result when it ends.
+func (e *env) callAsync(cred, sid, tool string, args map[string]any) <-chan map[string]any {
+	out := make(chan map[string]any, 1)
+	go func() {
+		w := e.do("POST", "/mcp", cred, rpc(1, "tools/call", map[string]any{"name": tool, "arguments": args}), "Mcp-Session-Id", sid)
+		var resp map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		res, _ := resp["result"].(map[string]any)
+		sc, _ := res["structuredContent"].(map[string]any)
+		out <- sc
+	}()
+	return out
+}
+
+// waitForCard returns the client's pending card once the waiting call has created it.
+func (e *env) waitForCard(clientID string) ProposalView {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, p := range e.s.Proposals(clientID) {
+			if p.State == tb.OpPending {
+				return *p
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.t.Fatal("no approval card appeared")
+	return ProposalView{}
+}
+
+func result(e *env, ch <-chan map[string]any) map[string]any {
+	e.t.Helper()
+	select {
+	case r := <-ch:
+		return r
+	case <-time.After(10 * time.Second):
+		e.t.Fatal("the call did not return")
+		return nil
+	}
+}
+
+func TestAskWaitsForTheCardThenReturnsTheOutcome(t *testing.T) {
+	e := newEnv(t)
+	c, cred := e.addClient(readGrant)
+	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
+	ch := e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "hi", "request_id": "r1"})
+	card := e.waitForCard(c.ID)
+	if card.Group != tb.GroupSend || strings.Contains(string(card.Detail), "zzz") || len(e.sent) != 0 {
+		t.Fatalf("card = %+v sent=%d", card, len(e.sent))
+	}
+	select {
+	case <-ch:
+		t.Fatal("the call returned before the user decided")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if _, err := e.s.ApproveProposal(context.Background(), card.ID); err != nil {
+		t.Fatal(err)
+	}
+	r := result(e, ch)
+	if r["error"] != nil || r["proposal"] != nil || len(e.sent) != 1 {
+		t.Fatalf("outcome = %v sent=%d", r, len(e.sent))
+	}
+	if _, err := e.s.ApproveProposal(context.Background(), card.ID); err == nil || len(e.sent) != 1 {
+		t.Fatal("approved twice")
+	}
+}
+
+func TestDeclineReturnsDeclined(t *testing.T) {
+	e := newEnv(t)
+	c, cred := e.addClient(readGrant)
+	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
+	ch := e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "hi"})
+	card := e.waitForCard(c.ID)
+	if err := e.s.DeclineProposal(card.ID); err != nil {
+		t.Fatal(err)
+	}
+	r := result(e, ch)
+	errv, _ := r["error"].(map[string]any)
+	if errv["class"] != "denied" || len(e.sent) != 0 {
+		t.Fatalf("declined = %v sent=%d", r, len(e.sent))
+	}
+}
+
+func TestUnansweredCardTimesOut(t *testing.T) {
+	ctx := context.Background()
+	audit := tb.NewMemoryAudit()
+	b := tb.New(tb.Options{Audit: audit, ApprovalWait: 150 * time.Millisecond})
+	b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.send_message", Group: tb.GroupSend, Description: "send",
+		Approval: tb.ApprovalAlways, Scopes: []tb.Scope{tb.ScopeChatSend},
+		Prepare: func(ctx context.Context, c *tb.Call) (*tb.Review, error) { return &tb.Review{Summary: "Send"}, nil },
+		Execute: func(ctx context.Context, c *tb.Call, r *tb.Review) (*tb.Result, error) {
+			t.Fatal("executed without approval")
+			return nil, nil
+		}})
+	p, _ := b.Open(tb.Session{Source: tb.SourceMCPClient, ID: "c1", Grant: readGrant})
+	r := b.Invoke(ctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"global"}`), "")
+	if r.Error == nil || r.Error.Class != tb.ErrTimeout {
+		t.Fatalf("timeout = %+v", r)
+	}
+	// A client that hangs up stops waiting and nothing happens.
+	cctx, cancel := context.WithCancel(ctx)
+	done := make(chan *tb.Result, 1)
+	go func() {
+		done <- b.Invoke(cctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"global","x":1}`), "")
+	}()
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	if r := <-done; r.Error == nil || r.Error.Class != tb.ErrCancelled {
+		t.Fatalf("cancelled = %+v", r)
+	}
+}
+
 func TestClientApprovalPolicy(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	c, cred := e.addClient(readGrant)
 	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
-	call := func(id string) map[string]any {
-		res, _ := e.rpcOK(cred, sid, "tools/call", map[string]any{"name": "mux_review_send_message",
-			"arguments": map[string]any{"profile_id": "global", "body": "hi", "request_id": id}})
-		return res["structuredContent"].(map[string]any)
-	}
-	first := call("r1")
-	prop, _ := first["proposal"].(map[string]any)
-	if prop == nil || prop["group"] != "send" || len(e.sent) != 0 {
-		t.Fatalf("default ask = %v", first)
+	ch := e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "hi", "request_id": "r1"})
+	card := e.waitForCard(c.ID)
+	if card.Group != tb.GroupSend {
+		t.Fatalf("card group = %q", card.Group)
 	}
 	// "Always allow" approves this card and allows the group from the next call, same session.
-	if _, err := e.s.ApproveAndAllowGroup(ctx, prop["operation_id"].(string)); err != nil || len(e.sent) != 1 {
-		t.Fatalf("always allow = %v sent=%d", err, len(e.sent))
+	if _, err := e.s.ApproveAndAllowGroup(ctx, card.ID); err != nil {
+		t.Fatal(err)
 	}
-	if second := call("r2"); second["proposal"] != nil || len(e.sent) != 2 {
+	if r := result(e, ch); r["error"] != nil || len(e.sent) != 1 {
+		t.Fatalf("always allow = %v sent=%d", r, len(e.sent))
+	}
+	if second := result(e, e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "b", "request_id": "r2"})); second["error"] != nil || len(e.sent) != 2 {
 		t.Fatalf("after always allow = %v", second)
 	}
 	cs, _ := e.s.Clients(ctx)
 	if cs[0].Grant.Policy.Decide(tb.GroupSend) != tb.DecisionAllow || cs[0].Epoch != c.Epoch {
 		t.Fatalf("policy %+v epoch %d->%d", cs[0].Grant.Policy, c.Epoch, cs[0].Epoch)
 	}
-	// Never blocks the group; phone is never settable over MCP.
 	if _, err := e.s.SetClientPolicy(ctx, c.ID, tb.GroupSend, tb.DecisionNever); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := e.rpcOK(cred, sid, "tools/list", nil)
-	if raw, _ := json.Marshal(list); strings.Contains(string(raw), "mux_review_send_message") {
+	if raw, _ := json.Marshal(list); strings.Contains(string(raw), "mux_send_message") {
 		t.Fatal("blocked group still listed")
 	}
 	if _, err := e.s.SetClientPolicy(ctx, c.ID, tb.GroupPhone, tb.DecisionAllow); err == nil {

@@ -1426,6 +1426,21 @@
       "id": "arriving-today-out-for-delivery",
       "description": "Read 'arriving today' delivery emails as out for delivery, not delivered",
       "destination": "inbox"
+    },
+    {
+      "id": "typing-bubble-names",
+      "description": "Chats show a dots bubble with who is typing, and it clears when their message arrives",
+      "destination": "inbox"
+    },
+    {
+      "id": "typing-hub-and-person",
+      "description": "Inbox rows and the person view show typing while someone types",
+      "destination": "inbox"
+    },
+    {
+      "id": "typing-sent-slack-discord-x",
+      "description": "Your typing shows on Slack, Discord and X outside Incognito",
+      "destination": "inbox"
     }
   ]
 }

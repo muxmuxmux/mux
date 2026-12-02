@@ -57,7 +57,7 @@ func newFixture(t *testing.T) *fixture {
 	f.b.MustRegister(RegistryMux, Tool{Name: "mux.list_profiles", Description: "profiles", Profile: ProfileNone, Group: GroupRead,
 		Annotations: Annotations{ReadOnly: true},
 		Run:         func(ctx context.Context, c *Call) (*Result, error) { return &Result{}, nil }})
-	f.b.MustRegister(RegistryMux, Tool{Name: "mux.review_send_message", Description: "send", Group: GroupSend,
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.send_message", Description: "send", Group: GroupSend,
 		Scopes: []Scope{ScopeChats, ScopeChatSend}, Approval: ApprovalAlways,
 		Prepare: func(ctx context.Context, c *Call) (*Review, error) {
 			var in struct {
@@ -110,7 +110,7 @@ func TestMCPClientNeverReachesPhoneTools(t *testing.T) {
 	if strings.Contains(names(ds), "phone.") {
 		t.Fatalf("phone tool listed: %s", names(ds))
 	}
-	r := f.b.Invoke(context.Background(), p, "phone.battery.get", nil, "")
+	r := f.b.Propose(context.Background(), p, "phone.battery.get", nil)
 	if r.Error == nil || r.Error.Class != ErrNotFound {
 		t.Fatalf("phone invoke = %+v", r.Error)
 	}
@@ -119,11 +119,11 @@ func TestMCPClientNeverReachesPhoneTools(t *testing.T) {
 	}
 
 	ai, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "s1", Grant: Grant{Scopes: []Scope{"phone.battery"}}})
-	if r := f.b.Invoke(context.Background(), ai, "phone.battery.get", nil, ""); r.Error != nil {
+	if r := f.b.Propose(context.Background(), ai, "phone.battery.get", nil); r.Error != nil {
 		t.Fatalf("mux assistant phone call failed: %v", r.Error)
 	}
 	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "r1", Grant: Grant{Scopes: []Scope{"phone.battery"}}})
-	if r := f.b.Invoke(context.Background(), bg, "phone.battery.get", nil, ""); r.Error == nil {
+	if r := f.b.Propose(context.Background(), bg, "phone.battery.get", nil); r.Error == nil {
 		t.Fatal("background turn reached a device tool")
 	}
 }
@@ -140,7 +140,7 @@ func TestListFiltersByScopeAndSource(t *testing.T) {
 	if strings.Contains(names(ds), "review_") {
 		t.Fatalf("background sees writes: %s", names(ds))
 	}
-	r := f.b.Invoke(context.Background(), p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1"}`), "")
+	r := f.b.Propose(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1"}`))
 	if r.Error == nil || r.Error.Class != ErrNotFound {
 		t.Fatalf("ungranted tool = %+v", r.Error)
 	}
@@ -150,16 +150,16 @@ func TestProfileEnforcement(t *testing.T) {
 	f := newFixture(t)
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
 	ctx := context.Background()
-	if r := f.b.Invoke(ctx, p, "mux.list_chats", nil, ""); r.Error == nil || r.Error.Class != ErrInvalidArgument {
+	if r := f.b.Propose(ctx, p, "mux.list_chats", nil); r.Error == nil || r.Error.Class != ErrInvalidArgument {
 		t.Fatalf("missing profile = %+v", r.Error)
 	}
-	if r := f.b.Invoke(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p2"}`), ""); r.Error == nil || r.Error.Class != ErrNotFound {
+	if r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p2"}`)); r.Error == nil || r.Error.Class != ErrNotFound {
 		t.Fatalf("other profile = %+v", r.Error)
 	}
-	if r := f.b.Invoke(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","bogus":1}`), ""); r.Error == nil || r.Error.Class != ErrInvalidArgument {
+	if r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","bogus":1}`)); r.Error == nil || r.Error.Class != ErrInvalidArgument {
 		t.Fatalf("unknown arg = %+v", r.Error)
 	}
-	if r := f.b.Invoke(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`), ""); r.Error != nil {
+	if r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`)); r.Error != nil {
 		t.Fatal(r.Error)
 	}
 }
@@ -168,16 +168,16 @@ func TestEpochAndRevocation(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
-	r := f.b.Invoke(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`), "")
+	r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`))
 	cursor := r.NextCursor
 	p2, err := f.b.Update(p, fullGrant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := f.b.Invoke(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`), ""); r.Error == nil || r.Error.Class != ErrUnauthorized {
+	if r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`)); r.Error == nil || r.Error.Class != ErrUnauthorized {
 		t.Fatalf("stale principal = %+v", r.Error)
 	}
-	if r := f.b.Invoke(ctx, p2, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","cursor":"`+cursor+`"}`), ""); r.Error == nil || r.Error.Class != ErrInvalidArgument {
+	if r := f.b.Propose(ctx, p2, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","cursor":"`+cursor+`"}`)); r.Error == nil || r.Error.Class != ErrInvalidArgument {
 		t.Fatalf("old-epoch cursor accepted: %+v", r.Error)
 	}
 	f.b.Close(p2)
@@ -187,7 +187,7 @@ func TestEpochAndRevocation(t *testing.T) {
 
 	exp, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c2", Grant: Grant{Profiles: []string{"p1"}, Scopes: []Scope{ScopeChats}, Expires: f.clk.now().Add(time.Hour)}})
 	f.clk.add(time.Hour)
-	if r := f.b.Invoke(ctx, exp, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`), ""); r.Error == nil || r.Error.Class != ErrUnauthorized {
+	if r := f.b.Propose(ctx, exp, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`)); r.Error == nil || r.Error.Class != ErrUnauthorized {
 		t.Fatalf("expired grant = %+v", r.Error)
 	}
 }
@@ -198,8 +198,8 @@ func TestCursorBinding(t *testing.T) {
 	grant := Grant{Profiles: []string{"p1", "p2"}, AllAccounts: true, Scopes: []Scope{ScopeChats}}
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: grant})
 	other, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c2", Grant: grant})
-	r := f.b.Invoke(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`), "")
-	next := f.b.Invoke(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","cursor":"`+r.NextCursor+`"}`), "")
+	r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`))
+	next := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","cursor":"`+r.NextCursor+`"}`))
 	if next.Error != nil || string(next.Data) != `{"start":1}` {
 		t.Fatalf("continue = %s %+v", next.Data, next.Error)
 	}
@@ -211,12 +211,12 @@ func TestCursorBinding(t *testing.T) {
 		{p, `{"profile_id":"p2","cursor":"` + r.NextCursor + `"}`},
 		{p, `{"profile_id":"p1","cursor":"` + r.NextCursor + `x"}`},
 	} {
-		if got := f.b.Invoke(ctx, tc.p, "mux.list_chats", json.RawMessage(tc.args), ""); got.Error == nil {
+		if got := f.b.Propose(ctx, tc.p, "mux.list_chats", json.RawMessage(tc.args)); got.Error == nil {
 			t.Fatalf("cursor reused across binding: %s", tc.args)
 		}
 	}
 	f.clk.add(cursorTTL + time.Second)
-	if got := f.b.Invoke(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","cursor":"`+r.NextCursor+`"}`), ""); got.Error == nil {
+	if got := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","cursor":"`+r.NextCursor+`"}`)); got.Error == nil {
 		t.Fatal("expired cursor accepted")
 	}
 }
@@ -226,7 +226,7 @@ func TestReviewedWriteFlow(t *testing.T) {
 	ctx := context.Background()
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
 	args := json.RawMessage(`{"profile_id":"p1","body":"hello","request_id":"r1"}`)
-	r := f.b.Invoke(ctx, p, "mux.review_send_message", args, "")
+	r := f.b.Propose(ctx, p, "mux.send_message", args)
 	if r.Error != nil || r.Proposal == nil || r.Proposal.State != OpPending {
 		t.Fatalf("proposal = %+v", r)
 	}
@@ -234,15 +234,15 @@ func TestReviewedWriteFlow(t *testing.T) {
 		t.Fatal("proposal sent something")
 	}
 	// Idempotent retry returns the same operation; a changed payload under the same ID fails.
-	again := f.b.Invoke(ctx, p, "mux.review_send_message", args, "")
+	again := f.b.Propose(ctx, p, "mux.send_message", args)
 	if again.Proposal == nil || again.Proposal.ID != r.Proposal.ID {
 		t.Fatalf("retry created a new proposal: %+v", again)
 	}
-	if ch := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"other","request_id":"r1"}`), ""); ch.Error == nil {
+	if ch := f.b.Propose(ctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"other","request_id":"r1"}`)); ch.Error == nil {
 		t.Fatal("changed payload accepted under the same request ID")
 	}
 	// A client cannot use a made-up ref.
-	if x := f.b.Invoke(ctx, p, "mux.review_send_message", args, "ar_forged"); x.Error == nil || len(f.sent) != 0 {
+	if x := f.b.Invoke(ctx, p, "mux.send_message", args, "ar_forged"); x.Error == nil || len(f.sent) != 0 {
 		t.Fatal("forged approval executed")
 	}
 	ref, err := f.b.Approve(r.Proposal.ID)
@@ -277,7 +277,7 @@ func TestReviewInvalidation(t *testing.T) {
 	ctx := context.Background()
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
 	propose := func(body string) string {
-		r := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"`+body+`"}`), "")
+		r := f.b.Propose(ctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"`+body+`"}`))
 		if r.Proposal == nil {
 			t.Fatalf("no proposal: %+v", r.Error)
 		}
@@ -323,7 +323,7 @@ func TestProposalLimits(t *testing.T) {
 	ctx := context.Background()
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
 	for i, want := range []bool{true, true, false} {
-		r := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"x"}`), "")
+		r := f.b.Propose(ctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"x"}`))
 		if (r.Proposal != nil) != want {
 			t.Fatalf("proposal %d = %+v", i, r.Error)
 		}
@@ -336,7 +336,7 @@ func TestReadRateLimit(t *testing.T) {
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
 	limited := 0
 	for range 12 {
-		if r := f.b.Invoke(ctx, p, "mux.list_profiles", nil, ""); r.Error != nil && r.Error.Class == ErrRateLimited {
+		if r := f.b.Propose(ctx, p, "mux.list_profiles", nil); r.Error != nil && r.Error.Class == ErrRateLimited {
 			limited++
 		}
 	}
@@ -344,7 +344,7 @@ func TestReadRateLimit(t *testing.T) {
 		t.Fatalf("limited = %d, want 2 (burst 10)", limited)
 	}
 	f.clk.add(2 * time.Second)
-	if r := f.b.Invoke(ctx, p, "mux.list_profiles", nil, ""); r.Error != nil {
+	if r := f.b.Propose(ctx, p, "mux.list_profiles", nil); r.Error != nil {
 		t.Fatal("bucket did not refill")
 	}
 }
@@ -354,28 +354,28 @@ func TestMuxAIWritesNeedIntentAndApproval(t *testing.T) {
 	ctx := context.Background()
 	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "turn1", Grant: fullGrant})
 	args := json.RawMessage(`{"profile_id":"p1","body":"hi"}`)
-	r := f.b.Invoke(ctx, p, "mux.review_send_message", args, "")
+	r := f.b.Propose(ctx, p, "mux.send_message", args)
 	if r.Error == nil || r.Error.Class != ErrApprovalRequired || r.Proposal != nil {
 		t.Fatalf("read-only turn produced a proposal: %+v", r)
 	}
 	if err := f.b.SetIntent(p, []Scope{ScopeChatSend}); err != nil {
 		t.Fatal(err)
 	}
-	r = f.b.Invoke(ctx, p, "mux.review_send_message", args, "")
+	r = f.b.Propose(ctx, p, "mux.send_message", args)
 	if r.Proposal == nil {
 		t.Fatalf("no proposal: %+v", r.Error)
 	}
 	ref, _ := f.b.Approve(r.Proposal.ID)
-	if x := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"changed"}`), ref); x.Error == nil {
+	if x := f.b.Invoke(ctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"changed"}`), ref); x.Error == nil {
 		t.Fatal("approval bound to other args executed")
 	}
 	// The failed attempt consumed the ref.
-	if x := f.b.Invoke(ctx, p, "mux.review_send_message", args, ref); x.Error == nil || len(f.sent) != 0 {
+	if x := f.b.Invoke(ctx, p, "mux.send_message", args, ref); x.Error == nil || len(f.sent) != 0 {
 		t.Fatal("ref was reusable after a mismatched attempt")
 	}
-	r = f.b.Invoke(ctx, p, "mux.review_send_message", args, "")
+	r = f.b.Propose(ctx, p, "mux.send_message", args)
 	ref, _ = f.b.Approve(r.Proposal.ID)
-	if x := f.b.Invoke(ctx, p, "mux.review_send_message", args, ref); x.Error != nil || len(f.sent) != 1 {
+	if x := f.b.Invoke(ctx, p, "mux.send_message", args, ref); x.Error != nil || len(f.sent) != 1 {
 		t.Fatalf("approved call failed: %+v", x.Error)
 	}
 }
@@ -383,7 +383,7 @@ func TestMuxAIWritesNeedIntentAndApproval(t *testing.T) {
 func TestActivityCarriesArgsButAuditDoesNot(t *testing.T) {
 	f := newFixture(t)
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
-	f.b.Invoke(context.Background(), p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","limit":3}`), "")
+	f.b.Propose(context.Background(), p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","limit":3}`))
 	var req, resp bool
 	for _, a := range f.acts {
 		req = req || (a.Phase == PhaseRequest && strings.Contains(string(a.Args), `"limit":3`))
@@ -426,9 +426,11 @@ func TestSensitiveResultsStayOutOfActivityAndOutcomes(t *testing.T) {
 			_ = out.SetData(map[string]float64{"lat": 45.42, "lng": -75.69})
 			return out, nil
 		}})
-	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "t1", Grant: Grant{Scopes: []Scope{"phone.location"}}})
+	// The phone card is the path under test, so this session asks for phone tools.
+	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "t1", Grant: Grant{Scopes: []Scope{"phone.location"},
+		Policy: Policy{GroupPhone: DecisionAsk}}})
 	_ = f.b.SetIntent(p, []Scope{"phone.location"})
-	r := f.b.Invoke(context.Background(), p, "phone.location.current", nil, "")
+	r := f.b.Propose(context.Background(), p, "phone.location.current", nil)
 	ref, _ := f.b.Approve(r.Proposal.ID)
 	out := f.b.Invoke(context.Background(), p, "phone.location.current", nil, ref)
 	if out.Error != nil || !strings.Contains(string(out.Data), "45.42") {
