@@ -22,17 +22,21 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Decoded avatars by mxc URI, so scrolling the hub does not decode the same picture again. */
+/**
+ * Decoded avatars by mxc URI and size, so scrolling the hub does not decode the same picture again,
+ * and a large avatar is never drawn from a small copy decoded for a list row.
+ */
 private object AvatarCache {
     private const val MAX = 300
     private val mutex = Mutex()
     private val images = LinkedHashMap<String, ImageBitmap>(64, 0.75f, true)
 
     suspend fun get(api: Api, uri: String, px: Int): ImageBitmap? {
-        mutex.withLock { images[uri]?.let { return it } }
-        val image = api.mediaPath(uri)?.let { loadImageFile(it, px) } ?: return null
+        val key = "$px:$uri"
+        mutex.withLock { images[key]?.let { return it } }
+        val image = api.mediaPath(uri)?.let { decodeImageFile(it, px) } ?: return null
         mutex.withLock {
-            images[uri] = image
+            images[key] = image
             if (images.size > MAX) images.remove(images.keys.first())
         }
         return image

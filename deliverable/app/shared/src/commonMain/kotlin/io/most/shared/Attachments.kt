@@ -406,8 +406,8 @@ private fun GalleryPreviewDialog(
 private fun GalleryPreviewTile(file: PickedFile) {
     val preview by produceState<ImageBitmap?>(null, file.path) {
         value = when {
-            file.mime.startsWith("image/") -> loadImageFile(file.path, 240)
-            file.mime.startsWith("video/") -> loadVideoFrame(file.path, 240)
+            file.mime.startsWith("image/") -> decodeImageFile(file.path, 240)
+            file.mime.startsWith("video/") -> decodeVideoFrame(file.path, 240)
             else -> null
         }
     }
@@ -429,8 +429,8 @@ private fun FilePreviewDialog(p: Pending.File, captions: Boolean, sending: Boole
     val f = p.file
     val preview by produceState<ImageBitmap?>(null, f.path) {
         value = when {
-            f.mime.startsWith("image/") -> loadImageFile(f.path, 720)
-            f.mime.startsWith("video/") -> loadVideoFrame(f.path, 720)
+            f.mime.startsWith("image/") -> decodeImageFile(f.path, 720)
+            f.mime.startsWith("video/") -> decodeVideoFrame(f.path, 720)
             else -> null
         }
     }

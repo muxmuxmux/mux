@@ -135,7 +135,7 @@ fun LinkPreviewCard(api: Api, item: Item, features: ChatFeatures) {
     val c = card ?: return
     val picture by produceState<ImageBitmap?>(null, c.url, fetch) {
         value = when {
-            c.imageMxc.isNotBlank() -> api.mediaPath(c.imageMxc)?.let { loadImageFile(it, 720) }
+            c.imageMxc.isNotBlank() -> api.mediaPath(c.imageMxc)?.let { decodeImageFile(it, 720) }
             !fetch -> null
             c.youtubeId != null -> services.linkPreviewImage("https://i.ytimg.com/vi/${c.youtubeId}/hqdefault.jpg", Week, 720)
             c.imageUrl.isNotBlank() -> services.linkPreviewImage(c.imageUrl, Week, 720)
