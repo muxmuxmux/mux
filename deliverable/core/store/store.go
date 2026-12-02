@@ -23,6 +23,8 @@ type Store struct {
 	fts5               bool
 	readTx             *sql.Tx
 	githubCommentLocks sync.Map
+	// mentions caches UnreadMentions per conversation; shared by the Reader and read snapshots.
+	mentions *mentionCache
 }
 
 // Hooks lets the core react to store writes without the writers knowing about people/ or the API.
@@ -55,14 +57,14 @@ func (s *Store) conversationChanged(id int64) {
 
 // New wraps an already opened database. Call Upgrade before use.
 func New(db *sql.DB) *Store {
-	return &Store{DB: db}
+	return &Store{DB: db, mentions: newMentionCache()}
 }
 
 // Reader returns a Store over db, a read-only pool on the same file, for the queries the UI waits
 // on (architecture.md "The UI's reads"). Call it after Upgrade. Writes through it fail, and it
 // fires no hooks.
 func (s *Store) Reader(db *sql.DB) *Store {
-	return &Store{DB: db, fts5: s.fts5}
+	return &Store{DB: db, fts5: s.fts5, mentions: s.mentions}
 }
 
 type readQueryer interface {
@@ -82,7 +84,7 @@ func (s *Store) readSnapshot(ctx context.Context) (*Store, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &Store{fts5: s.fts5, readTx: tx}, func() { _ = tx.Rollback() }, nil
+	return &Store{fts5: s.fts5, readTx: tx, mentions: s.mentions}, func() { _ = tx.Rollback() }, nil
 }
 
 // Upgrade creates or migrates the most_* tables.
