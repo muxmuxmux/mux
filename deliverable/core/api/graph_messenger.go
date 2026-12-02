@@ -63,6 +63,9 @@ func (c *Core) refreshMessengerStories(ctx context.Context, manual bool) error {
 		}
 		login, err := c.bridgeLogin(account)
 		if err != nil {
+			if manual {
+				c.storyRefreshWait.hold("messenger")
+			}
 			continue
 		}
 		start := c.graph.MessengerStoryReadStart

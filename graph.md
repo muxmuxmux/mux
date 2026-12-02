@@ -422,7 +422,8 @@ sections are hidden.
   a bright ring and viewed stories stay available on the profile until they expire.
 - Opening the app or returning it to the foreground requests a refresh of the polled story trays,
   currently Instagram and Messenger/Facebook. Each tray reads at most once per five minutes
-  from these requests and never bypasses a rate-limit deferral or a challenge stop. New stories
+  from these requests and never bypasses a rate-limit deferral or a challenge stop. When the
+  account's connection is not ready yet, the refresh waits and runs once it connects. New stories
   appear when a tray answers. Telegram stories keep their own 45-minute spacing and are not
   read on open.
 - Discord friend status appears on the contact and chat profile. The unfiltered hub can show a

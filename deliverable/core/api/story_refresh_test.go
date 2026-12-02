@@ -33,3 +33,21 @@ func TestForegroundRequestsStoryRefresh(t *testing.T) {
 	storyRefresh = previous
 	call(t, core, "app.visible", map[string]bool{"visible": true})
 }
+
+func TestStoryRefreshWaitsForTheBridge(t *testing.T) {
+	var w storyRefreshWait
+	if w.take("instagram") {
+		t.Fatal("nothing was held")
+	}
+	w.hold("instagram")
+	w.hold("instagram")
+	if w.take("messenger") {
+		t.Fatal("a held Instagram refresh released Messenger")
+	}
+	if !w.take("instagram") {
+		t.Fatal("the held refresh did not run on connect")
+	}
+	if w.take("instagram") {
+		t.Fatal("one connect should run a held refresh once")
+	}
+}
