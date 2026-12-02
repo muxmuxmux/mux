@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class AccountAttention(
-    /** Reason code, such as logged_out, contacts_off, gphotos_sign_in or export_sign_in. */
+    /** Reason code, such as logged_out, contacts_off, or gphotos_sign_in. */
     val reason: String = "",
     /** A few words for the account's row: "Logged out by the network", "Not connected for 2 h". */
     val text: String = "",
@@ -17,8 +17,13 @@ data class AccountAttention(
     val fix: String = "",
 )
 
+// A paired core can still send an import recovery action in its account response.
+internal fun AccountAttention.isProviderImportAttention(): Boolean = fix == "account_export"
+
+private fun Account.healthAttention(): AccountAttention? = attention?.takeUnless { it.isProviderImportAttention() }
+
 /** Whether the account needs the user. */
-fun accountFailing(acc: Account): Boolean = acc.attention != null
+fun accountFailing(acc: Account): Boolean = acc.healthAttention() != null
 
 /** How many accounts need the user: the hub's Accounts badge and the Accounts page's red rows. */
 fun failingAccountCount(accounts: List<Account>): Int = accounts.count(::accountFailing)
@@ -28,7 +33,7 @@ fun failingAccountCount(accounts: List<Account>): Int = accounts.count(::account
  * its words; a red state the core does not count (a network installed with no login) shows grey.
  */
 fun accountHealth(acc: Account): Health {
-    acc.attention?.let { return Health(HealthLevel.Bad, it.text.ifBlank { healthOf(acc.state).label }, relogin = it.fix == "relogin") }
+    acc.healthAttention()?.let { return Health(HealthLevel.Bad, it.text.ifBlank { healthOf(acc.state).label }, relogin = it.fix == "relogin") }
     val h = healthOf(acc.state)
     return if (h.level == HealthLevel.Bad) h.copy(level = HealthLevel.Unknown, relogin = false) else h
 }
@@ -40,7 +45,6 @@ fun attentionFixLabel(fix: String): String? = when (fix) {
     "contacts" -> "Use phone contacts"
     "contacts_sync" -> "Retry sync"
     "gphotos_sign_in" -> "Sign in again"
-    "account_export" -> "Open import"
     else -> null
 }
 

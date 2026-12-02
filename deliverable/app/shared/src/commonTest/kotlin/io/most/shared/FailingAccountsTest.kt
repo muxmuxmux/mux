@@ -29,6 +29,21 @@ class FailingAccountsTest {
     }
 
     @Test
+    fun legacyImportAttentionKeepsConnectedAccountsOutOfAccountBadges() {
+        val imports = listOf("instagram", "linkedin", "messenger").map { network ->
+            acc("$network:fixture", "CONNECTED",
+                AccountAttention("export_error", "Export import needs attention", "account_export"), network)
+        }
+        for (account in imports) {
+            assertFalse(accountFailing(account))
+            assertEquals(HealthLevel.Good, accountHealth(account).level)
+            assertEquals("Connected", accountHealth(account).label)
+        }
+        assertEquals(OverflowDot.None, overflowDot(failingAccountCount(imports), suggestionCount = 0))
+        assertEquals(1, failingAccountCount(imports + mixed[1]))
+    }
+
+    @Test
     fun aRedRowSaysWhyAndOffersItsFix() {
         val photos = accountHealth(mixed.last())
         assertEquals(HealthLevel.Bad, photos.level)

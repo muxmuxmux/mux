@@ -63,6 +63,95 @@ func TestAccountAttention(t *testing.T) {
 	}
 }
 
+func TestProviderImportIssuesStayOutOfAccountAttention(t *testing.T) {
+	c, events := newBareCore(t)
+	owners := []*store.Account{
+		{ID: "instagram:fixture", Network: "instagram", Kind: "chat", LoginID: "fixture", State: "CONNECTED"},
+		{ID: "linkedin:fixture", Network: "linkedin", Kind: "chat", LoginID: "fixture", State: "CONNECTED"},
+		{ID: "messenger:fixture", Network: "messenger", Kind: "chat", LoginID: "fixture", State: "LOGGED_OUT"},
+	}
+	for _, owner := range owners {
+		if err := c.Store.UpsertAccount(c.ctx, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	setState := func(owner *store.Account, state store.FileExportState, detail, key string) {
+		t.Helper()
+		call(t, c, "directory.set_export_state", map[string]any{
+			"account_id": owner.ID, "state": state, "detail": detail, "archive_key": key,
+		})
+	}
+	setState(owners[0], store.FileExportError, "instagram_archive_html", "")
+	setState(owners[1], store.FileExportSignIn, "", "")
+	call(t, c, "directory.set_export_folder_issue", map[string]any{"account_id": owners[1].ID, "issue": store.FileExportFolderAccess})
+	call(t, c, "directory.accept_export", map[string]any{"account_id": owners[2].ID})
+	setState(owners[2], store.FileExportReauthRequired, "checkpoint", "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef")
+
+	checkAccount := func(view AccountView) {
+		t.Helper()
+		switch view.ID {
+		case owners[0].ID, owners[1].ID:
+			if view.State != "CONNECTED" || view.Attention != nil {
+				t.Errorf("%s: connected account reports %s / %+v", view.ID, view.State, view.Attention)
+			}
+		case owners[2].ID:
+			if view.State != "LOGGED_OUT" || view.Attention == nil || view.Attention.Fix != "relogin" {
+				t.Errorf("%s: account lost connection recovery: %s / %+v", view.ID, view.State, view.Attention)
+			}
+		}
+	}
+	var listed []AccountView
+	if err := json.Unmarshal(call(t, c, "accounts.list", nil), &listed); err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[string]bool)
+	for _, view := range listed {
+		checkAccount(view)
+		seen[view.ID] = true
+	}
+	for _, owner := range owners {
+		if !seen[owner.ID] {
+			t.Errorf("accounts.list is missing %s", owner.ID)
+		}
+	}
+
+	published := make(map[string]bool)
+	for _, event := range events() {
+		if event["type"] != "account.changed" {
+			continue
+		}
+		data, err := json.Marshal(event["account"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var view AccountView
+		if err := json.Unmarshal(data, &view); err != nil {
+			t.Fatal(err)
+		}
+		checkAccount(view)
+		published[view.ID] = true
+	}
+	for i, want := range []store.FileImportStatus{
+		{ExportIssue: store.FileExportError, ExportDetail: "instagram_archive_html"},
+		{ExportIssue: store.FileExportSignIn, FolderIssue: store.FileExportFolderAccess},
+		{ExportIssue: store.FileExportReauthRequired, ExportDetail: "checkpoint"},
+	} {
+		owner := owners[i]
+		if !published[owner.ID] {
+			t.Errorf("account.changed is missing %s", owner.ID)
+		}
+		var got store.FileImportStatus
+		if err := json.Unmarshal(call(t, c, "directory.import_status", map[string]any{"account_id": owner.ID}), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.ExportIssue != want.ExportIssue || got.ExportDetail != want.ExportDetail || got.FolderIssue != want.FolderIssue {
+			t.Errorf("%s: import status %+v; want issue %q, detail %q, folder issue %q",
+				owner.ID, got, want.ExportIssue, want.ExportDetail, want.FolderIssue)
+		}
+	}
+}
+
 func TestPhoneContactsSyncRecovery(t *testing.T) {
 	c, events := newBareCore(t)
 	const network = "androidcontacts"

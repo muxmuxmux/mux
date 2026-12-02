@@ -22,11 +22,11 @@ const StuckAfter = 30 * time.Minute
 // Attention is why an account needs the user, and the one fix it offers.
 type Attention struct {
 	// Reason is a short code: logged_out, bad_credentials, error, contacts_off, contacts_sync_error, access_off, stuck,
-	// gphotos_sign_in, export_sign_in, export_error.
+	// or gphotos_sign_in.
 	Reason string `json:"reason"`
 	// Text says it in a few words, for the account's row.
 	Text string `json:"text"`
-	// Fix is the row's button: relogin, reconnect, contacts, contacts_sync, gphotos_sign_in, account_export, or empty.
+	// Fix is the row's button: relogin, reconnect, contacts, contacts_sync, gphotos_sign_in, or empty.
 	Fix string `json:"fix,omitempty"`
 }
 
@@ -164,32 +164,11 @@ func (c *Core) attend(ctx context.Context, st *store.Store, views []*AccountView
 			signIn = c.gphotosNeedsSignIn(ctx, st)
 		}
 	}
-	exportIssues := make(map[string]store.FileExportAccount)
-	if exports, err := st.ActiveFileExports(ctx); err == nil {
-		for _, e := range exports {
-			exportIssues[e.AccountID] = e
-		}
-	}
 	var lines []string
 	for _, v := range views {
 		v.Attention = accountAttention(v.Account, attentionInput{
 			Since: c.watch.since(v.ID, v.State, now), Now: now, GPhotosSignIn: signIn, CanReconnect: v.CanReconnect,
 		})
-		if v.Attention == nil {
-			e := exportIssues[v.ID]
-			switch {
-			case e.Issue == store.FileExportSignIn:
-				v.Attention = &Attention{Reason: "export_sign_in", Text: "Sign in to continue the import", Fix: "account_export"}
-			case e.Issue == store.FileExportReauthRequired:
-				v.Attention = &Attention{Reason: "export_confirmation", Text: "Continue with the provider to confirm the download", Fix: "account_export"}
-			case e.Issue == store.FileExportError:
-				v.Attention = &Attention{Reason: "export_error", Text: "Export import needs attention", Fix: "account_export"}
-			case e.FolderIssue == store.FileExportFolderAccess:
-				v.Attention = &Attention{Reason: "export_folder_access", Text: "Check export folder access", Fix: "account_export"}
-			case e.FolderIssue == store.FileExportFolderUnreadable:
-				v.Attention = &Attention{Reason: "export_folder_unreadable", Text: "Couldn't read the export file", Fix: "account_export"}
-			}
-		}
 		if v.Attention != nil {
 			lines = append(lines, v.ID+" ("+v.Network+"): "+v.Attention.Reason)
 		}

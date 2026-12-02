@@ -54,16 +54,28 @@ internal data class FileImportStatus(
     fun needsSetup(watching: Boolean?): Boolean =
         watching == false && at == 0L && exportState.isBlank() && !needsAttention
 
-    fun progressLabel(): String? = when {
-        exportIssue == "sign_in" -> "Sign in to continue the import"
-        exportIssue == "reauth_required" -> "Confirm your Facebook password to continue"
-        exportIssue == "error" -> providerImportProblem(exportDetail)
-        exportDetail == "reading" -> "Reading export…"
-        folderIssue == "access" -> "Check export folder access"
-        folderIssue == "unreadable" -> "Couldn't read the export file"
-        exportState == "waiting" -> "Waiting for export"
-        exportState == "connected" -> "Provider account verified. Check for ready exports."
+    fun folderIssueLabel(): String? = when (folderIssue) {
+        "access" -> "Check export folder access"
+        "unreadable" -> "Couldn't read the export file"
         else -> null
+    }
+
+    fun progressLabel(): String? {
+        val exportWarning = when (exportIssue) {
+            "sign_in" -> "Sign in to continue the import"
+            "reauth_required" -> if (exportDetail == "checkpoint") "Complete verification with the provider to continue"
+                else "Confirm your Facebook password to continue"
+            "error" -> providerImportProblem(exportDetail)
+            else -> null
+        }
+        val folderWarning = folderIssueLabel()
+        if (exportWarning != null && folderWarning != null) return "$exportWarning · $folderWarning"
+        return exportWarning ?: folderWarning ?: when {
+            exportDetail == "reading" -> "Reading export…"
+            exportState == "waiting" -> "Waiting for export"
+            exportState == "connected" -> "Provider account verified. Check for ready exports."
+            else -> null
+        }
     }
 
     fun label(): String {
@@ -112,7 +124,7 @@ internal fun accountImportLabels(
     network: String, status: FileImportStatus?, watching: Boolean?, legacy: Boolean, attentionText: String = "",
 ): Pair<String, String?> {
     val title = if (legacy) "Earlier $network Import" else "$network Import"
-    val summary = status?.progressLabel() ?: attentionText.takeIf { it.isNotBlank() } ?: when {
+    val summary = status?.progressLabel() ?: attentionText.takeIf { status == null && it.isNotBlank() } ?: when {
         status != null && status.at > 0 -> status.label()
         watching == true -> "Watching export folder"
         !legacy && status?.needsSetup(watching) == true -> "Not set up"
@@ -134,7 +146,7 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, ownerLabel
         api.client.events.collect { if (it.type() == "directory.import_changed") load() }
     }
     val provider = AccountExportGuide.forNetwork(network)?.provider ?: networkLabel(network)
-    val importAttention = owner.attention?.takeIf { it.fix == "account_export" }
+    val importAttention = owner.attention?.takeIf { status == null && it.isProviderImportAttention() }
     val (title, summary) = accountImportLabels(provider, status, watching, legacy, importAttention?.text.orEmpty())
     val needsAttention = status?.needsAttention == true || importAttention != null
     val detail = listOfNotNull(ownerLabel, summary).joinToString(" · ").ifBlank { null }
@@ -360,6 +372,10 @@ internal fun ProviderImportOverview(
         progress?.let {
             Text(it, color = if (status.exportIssue.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+        }
+        status.folderIssueLabel()?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 8.dp))
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
         Button(onClick = onAction, enabled = !loading && !checking, modifier = Modifier.padding(top = 10.dp)) {

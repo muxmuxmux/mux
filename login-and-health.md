@@ -387,7 +387,7 @@ An account **needs attention** when the user has to act for it to work again. Th
 one rule for every screen, and sends it with the account: a reason in a few words and a recovery
 action when available. The hub's "…" dot and its **Accounts** count (see
 [views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts.
-Open the account or its Import row to reach the recovery action.
+Open the account to reach the recovery action.
 
 - **Logged out** or **logged out by the network**: fix **Log in again**.
 - **Error**: fix **Reconnect**, where the account can reconnect.
@@ -401,13 +401,12 @@ Open the account or its Import row to reach the recovery action.
   an export whose links have not expired, and the user did not stop it; fix **Sign in again**,
   which opens the Takeout browser on that export (see
   [google-photos.md](google-photos.md#surviving-a-restart)).
-- **Sign in to continue the import** or **Export import needs attention**: an account export the
-  user opened or set up needs sign-in or recovery; fix **Open import**. The account counts once,
-  with its connection recovery taking priority when that also needs attention.
-- **Check export folder access** or **Couldn't read the export file**: a watched folder could not
-  be read, or its new export could not be imported. **Open import** opens that account's folder
-  controls. A successful check clears the folder warning. An empty folder after a successful
-  check and a confirmed **Waiting for export** status do not count as failures.
+
+Provider archive sign-in, download, and watched-folder problems appear in **Imports**, on the
+owning account's import row and in its import sheet. Import recovery is separate from the chat
+account’s connection health and the hub’s failing-account count. A successful folder check
+clears the folder warning. An empty folder after a successful check and a confirmed **Waiting
+for export** status are normal.
 
 Only an account the user added counts. A network with no account, such as a bridge installed but
 never logged in that reports itself not set up, never needs attention. A short reconnect, a green

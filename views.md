@@ -310,7 +310,7 @@ Everything the hub shows is stored on the device, so opening the app never waits
 An account is **failing** while it [needs attention](login-and-health.md#needs-attention). The core
 decides it with one rule and sends it with each account, so the hub's count and the Accounts page
 always agree: every account counted here is red on the Accounts page, with its reason shown on the
-row. Recovery actions are in the account settings or its import view.
+row. Account recovery actions are in account settings. Provider archive issues appear in Imports.
 The hub reads the accounts again whenever one changes, whenever Google Photos changes, every five
 minutes, and each time the hub shows again, such as back from Accounts.
 - **Incognito** in the hub overflow toggles privacy for all chats. The menu entry has a checkmark
