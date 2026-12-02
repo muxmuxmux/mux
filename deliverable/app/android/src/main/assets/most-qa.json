@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-cold-start-battery-mux-ai-local",
+  "buildId": "android-20261202-cold-start-battery-blast-routes-localsend",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1240,6 +1240,41 @@
     {
       "id": "mux-ai-local-servers-keyless",
       "description": "Mux AI works with local servers like Ollama and LM Studio without an API key",
+      "destination": "accounts"
+    },
+    {
+      "id": "blast-route-waiting-retry-cancel",
+      "description": "Show why a Blast route is waiting, and let you retry or cancel it after a while",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-notice-retry-cancel",
+      "description": "Retry or cancel a Calendar invite notice that has been waiting too long",
+      "destination": "calendar"
+    },
+    {
+      "id": "early-encryption-key-messages",
+      "description": "Show messages once their encryption key arrives, even if it came early",
+      "destination": "inbox"
+    },
+    {
+      "id": "person-load-retry",
+      "description": "Keep a person's chat or profile open with Retry when loading fails",
+      "destination": "graph"
+    },
+    {
+      "id": "profile-scoped-person-activity",
+      "description": "Keep a person's activity, groups, forwarding and receipts within the active profile",
+      "destination": "graph"
+    },
+    {
+      "id": "localsend-kde-self-heal",
+      "description": "LocalSend and KDE Connect recover on their own after Wi-Fi changes or errors",
+      "destination": "inbox"
+    },
+    {
+      "id": "gphotos-import-progress-fix",
+      "description": "Fix rare wrong progress while importing Google Photos",
       "destination": "accounts"
     }
   ]
