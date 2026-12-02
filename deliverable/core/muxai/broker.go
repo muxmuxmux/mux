@@ -154,12 +154,14 @@ func (r *BrokerRegistry) Invoke(ctx context.Context, _ Principal, name string, a
 		return convertResult(r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), ref)), nil
 	}
 	// The loop shows its own cards, so it never waits inside the broker. An allowed action that the
-	// safety gate still sends to a card comes back as a proposal: the loop has no card for it yet,
-	// so it is withdrawn and the model is told the user must approve it.
+	// safety gate still sends to a card comes back as a proposal, and the loop shows its card.
 	res := r.Broker.Propose(ctx, r.Principal, name, r.withProfile(name, args))
 	if res != nil && res.Proposal != nil {
-		_ = r.Broker.Decline(res.Proposal.ID)
-		return ToolResult{ErrorClass: string(toolbroker.ErrApprovalRequired)}, nil
+		pend := &Proposal{ID: res.Proposal.ID, Summary: res.Proposal.Summary, Group: string(res.Proposal.Group)}
+		if p, ok := r.Broker.Proposal(res.Proposal.ID); ok {
+			pend.Detail = p.Review.Detail
+		}
+		return ToolResult{Pending: pend}, nil
 	}
 	return convertResult(res), nil
 }
