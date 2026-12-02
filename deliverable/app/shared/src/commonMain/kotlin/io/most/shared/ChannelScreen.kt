@@ -156,6 +156,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         items = older + latest
     }
 
+    // Opening a direct chat lets the core read its theme where the network offers that, at most once
+    // a day and under the network's pacing (chat-networks.md "Telegram").
+    LaunchedEffect(conversationId, conv?.kind) {
+        if (conv?.kind == "dm") try { api.openedChatLook(conversationId) } catch (e: Exception) { e.rethrowCancellation() }
+    }
     LaunchedEffect(conversationId, profileId) {
         launch {
             api.client.events.collect { evt ->
