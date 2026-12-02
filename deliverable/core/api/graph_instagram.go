@@ -78,7 +78,7 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 			continue
 		}
 		tray, stage, status, err := networks.InstagramStoryTray(ctx, login)
-		outcome := instagramTrayOutcome{stage: stage, status: status, parseReason: tray.ParseReason}
+		outcome := instagramTrayOutcome{stage: stage, status: status, parseReason: tray.ParseReason, headerNames: tray.HeaderNames, contentType: tray.ContentType}
 		if err != nil {
 			outcome.log(c, err)
 
@@ -185,6 +185,8 @@ type instagramTrayOutcome struct {
 	stage                                                                  string
 	status, trays, items, unmapped, ineligible, expired, malformed, stored int
 	parseReason                                                            string
+	headerNames                                                            []string
+	contentType                                                            string
 }
 
 func (o instagramTrayOutcome) log(c *Core, err error) {
@@ -214,7 +216,11 @@ func (o instagramTrayOutcome) log(c *Core, err error) {
 	if parseReason == "" {
 		parseReason = "none"
 	}
-	c.log.Info().Str("parse_reason", parseReason).Str("stage", o.stage).Str("result", result).Str("http_class", status).
+	contentType := o.contentType
+	if contentType == "" {
+		contentType = "none"
+	}
+	c.log.Info().Strs("header_names", o.headerNames).Str("content_type_class", contentType).Str("parse_reason", parseReason).Str("stage", o.stage).Str("result", result).Str("http_class", status).
 		Int("trays_returned", o.trays).Int("items_returned", o.items).Int("items_stored", o.stored).
 		Int("drop_no_identity", o.unmapped).Int("drop_ineligible", o.ineligible).
 		Int("drop_expired", o.expired).Int("drop_parse_error", o.malformed).Msg("Instagram story tray outcome")
@@ -436,4 +442,26 @@ func downloadInstagramStoryMedia(ctx context.Context, rawURL, kind string) ([]by
 		return nil, "", networks.ErrInstagramStoryResponse
 	}
 	return data, mime, nil
+}
+
+func (c *Core) markInstagramStorySeen(target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+	c.graphInstagram.Lock()
+	defer c.graphInstagram.Unlock()
+	if !c.graph.InstagramReadAllowed(c.ctx, target.AccountID) {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	account, err := c.Store.GetAccount(c.ctx, target.AccountID)
+	if err != nil || account == nil || account.Network != "instagram" {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	login, err := c.bridgeLogin(account)
+	if err != nil {
+		return networks.WhatsAppReceiptDisconnected
+	}
+	outcome, err := networks.InstagramMarkStorySeen(c.ctx, login, target.InstagramOwner,
+		target.InstagramReel, target.ItemNativeID, time.UnixMilli(target.InstagramTaken), permit)
+	if err != nil {
+		_ = c.instagramStoryFailed(c.ctx, target.AccountID, err)
+	}
+	return outcome
 }

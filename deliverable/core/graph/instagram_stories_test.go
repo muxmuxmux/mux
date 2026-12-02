@@ -157,3 +157,39 @@ func TestInstagramManualFirstRefreshPreventsEarlyBackgroundRetry(t *testing.T) {
 		t.Fatalf("premature background attempt: %v %v", due, err)
 	}
 }
+
+func TestInstagramSeenTargetUsesLoadedItemAndReceivingAccount(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice", "engaged", "instagram/4101")
+	const account = "instagram:3001"
+	item := InstagramStory{Author: "4101", Identity: "4101", Reel: "4101", Media: "5101", Story: Story{
+		Key: "ig:instagram:3001:4101:4101:5101", Network: "instagram",
+		TS: f.now.Add(-time.Minute).UnixMilli(), Expire: f.now.Add(time.Hour).UnixMilli(), Stub: true,
+	}}
+	save := func() {
+		t.Helper()
+		if err := f.g.SaveInstagramStories(f.ctx, account, []InstagramStory{item}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	scope := map[string]bool{account: true}
+	if _, err := f.g.SeenTargetInAccounts(f.ctx, item.Key, scope); err == nil {
+		t.Fatal("stub was eligible for a provider receipt")
+	}
+	item.Stub, item.BlobRef = false, "fixture"
+	save()
+	if _, err := f.g.SeenTargetInAccounts(f.ctx, item.Key, map[string]bool{"instagram:3002": true}); err == nil {
+		t.Fatal("receipt crossed profile scope")
+	}
+	target, err := f.g.SeenTargetInAccounts(f.ctx, item.Key, scope)
+	if err != nil || target.ItemNativeID != item.Media || target.InstagramOwner != item.Author || target.InstagramReel != item.Reel || target.InstagramTaken != item.TS {
+		t.Fatalf("wrong seen target %+v, %v", target, err)
+	}
+	for _, want := range []bool{true, false} {
+		got, err := f.g.ClaimStoryReceipt(f.ctx, item.Key, target)
+		if err != nil || got != want {
+			t.Fatalf("claim returned %v, wanted %v: %v", got, want, err)
+		}
+	}
+}
