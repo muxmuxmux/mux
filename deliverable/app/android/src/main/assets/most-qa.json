@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-mux-ai-chatgpt-model",
+  "buildId": "android-20261202-mux-ai-chatgpt-email-search",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1125,6 +1125,11 @@
     {
       "id": "mux-ai-chatgpt-replies",
       "description": "Send a message to Mux AI on your ChatGPT account: it answers, and the reply shows the model under it.",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-ai-email-search",
+      "description": "Ask Mux AI for your latest email, then for an email from someone by first name: both find it and say which email they used.",
       "destination": "inbox"
     }
   ]
