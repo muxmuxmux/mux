@@ -4,7 +4,7 @@ On Android, add a Steam account from Accounts by displaying a Steam Guard QR cha
 
 Steam appears in Chats. Mux brings in existing one-to-one Friends conversations and available recent text history. A confirmed friend without a conversation can be messaged from their profile or search using a connected Steam account that lists them as a friend. Opening the composer does not create a conversation. The first confirmed send or an incoming message adds the conversation to the inbox. Incoming text lands in the normal conversation and person timeline. A text reply is sent when the user taps Send. Steam message timestamps and ordinals identify copies of the same message across history, live events, and echoes. Failed or uncertain sends report an error to the composer. Mux never resends them automatically.
 
-The Android transport uses JavaSteam 1.8.0 and its OkHttp CM WebSocket connection with normal TLS validation. Mux checks both the disconnect callback and detached state before reconnecting. The client runs on the device and talks directly to Steam. macOS, group chat, attachments, reactions, calls, live location, broadcasts and Steam read receipts are outside this version. Steam can show account activity while the connection is open.
+The Android transport uses JavaSteam 1.8.0 and its OkHttp CM WebSocket connection with normal TLS validation. Mux checks both the disconnect callback and detached state before reconnecting. The client runs on the device and talks directly to Steam. macOS, group chat, attachments, sending reactions, calls, live location and broadcasts are outside this version. Mux never sends Steam read receipts or typing notices. Steam can show account activity while the connection is open.
 
 A confirmed friend’s profile can open the official Steam Community profile. Beside the stories
 and statuses strip it shows the Steam availability reported to the connected account, including
@@ -19,6 +19,32 @@ when present. For a Steam app ID without a name, it asks for public app metadata
 batches through the same connection. Until a title is available it shows **In game**. Activity
 clears on a stop, offline update, friend removal, or disconnect. Mux keeps this data in memory
 for the session and uses no Steam Web API key or game library lookup.
+
+## Passive Friends events
+
+Mux also uses Friends events that Steam already sends on the same connection. It only receives
+them. It never sends typing, reactions, read acknowledgements, or nicknames back to Steam, and it
+never sets a persona state. Incognito settings do not change these events, because nothing
+leaves the device.
+
+- **Typing.** A friend's typing notice shows the normal typing indicator in that conversation for
+  a few seconds. A later text from the friend clears it. Mux keeps no record of typing.
+- **Game invites.** A game invite entry adds a notice in the conversation: **Invited you to play
+  <game>**, or **You sent an invite to play <game>** for the user's own invite from another Steam
+  client. The game is the plain entry text when Steam supplies one, otherwise the current game in
+  the friend's presence for an invite from them, otherwise **a game**. [unverified] which text
+  current Steam clients put in this entry. Other non-text entries are ignored.
+- **Reactions.** Steam reaction notifications add or remove an emoticon or sticker reaction, by
+  its Steam name, on the message they name by timestamp and ordinal. A reaction from the friend
+  counts as theirs and one from the user's other Steam clients counts as the user's. A reaction to
+  a message mux does not hold is ignored. The user cannot react from mux.
+- **Read on another device.** When the user's other Steam client acknowledges a conversation, mux
+  marks it read locally through that message time. Incoming messages after that time stay unread.
+  A conversation the user marked unread in mux stays unread.
+- **Nicknames.** The nicknames the user gave friends in Steam arrive at sign-in and on each
+  change. Each appears as a Nickname detail on the friend's person, sourced from that Steam
+  account. A removed nickname disappears. Nicknames are kept only for confirmed friends of the
+  account, follow the Friends directory setting, and are removed with the Steam directory.
 
 ## Friends in Graph
 

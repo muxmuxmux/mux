@@ -77,3 +77,17 @@ func readConversation(ctx context.Context, tx *sql.Tx, id int64) error {
 	_, err := tx.ExecContext(ctx, `UPDATE most_conversation SET unread_count = 0 WHERE id = ?`, id)
 	return err
 }
+
+// ReadConversationThrough applies a read acknowledgement from the user's other client. Incoming
+// messages after upToMS stay unread, and a mark the user set in mux keeps the chat unread.
+func (s *Store) ReadConversationThrough(ctx context.Context, id, upToMS int64) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `WITH later AS (SELECT COUNT(*) AS n FROM most_item
+			WHERE conversation_id = ? AND from_me = 0 AND kind = 'message' AND relation_type = '' AND ts > ?)
+		UPDATE most_conversation SET unread_count = (SELECT n FROM later)
+		WHERE id = ? AND unread_count > (SELECT n FROM later) AND NOT `+unreadStartExists, id, upToMS, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}

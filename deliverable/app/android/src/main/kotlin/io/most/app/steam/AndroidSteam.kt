@@ -235,11 +235,31 @@ internal class AndroidSteam(context: Context) {
     }
 
     private fun createTransport(account: AtomicReference<String?>) =
-        SteamFriendsTransport(scope, machineId, { message ->
+        SteamFriendsTransport(scope, machineId, { event ->
             account.get()?.let { id ->
-                scope.launch { runCatching { ingest(id, listOf(message), backfill = false) } }
+                scope.launch { runCatching { deliver(id, event) } }
             }
         })
+
+    /** Passes one received Friends event to Go. Nothing here sends anything to Steam. */
+    private fun deliver(id: String, event: SteamFriendEvent) {
+        when (event) {
+            is SteamFriendMessage -> ingest(id, listOf(event), backfill = false)
+            is SteamTyping -> AndroidCore.callBlocking("steam.typing", buildJsonObject {
+                put("id", id)
+                put("peer", event.peerId.toString())
+            })
+            is SteamReaction -> AndroidCore.callBlocking("steam.reaction", buildJsonObject {
+                put("id", id)
+                put("reaction", steamReactionJson(event))
+            })
+            is SteamReadAck -> AndroidCore.callBlocking("steam.read", buildJsonObject {
+                put("id", id)
+                put("peer", event.peerId.toString())
+                put("timestamp", event.timestampSeconds)
+            })
+        }
+    }
 
     private suspend fun synchronizeRoster(
         id: String, ownId: Long, transport: SteamFriendsTransport,
@@ -256,6 +276,7 @@ internal class AndroidSteam(context: Context) {
                     put("id", id)
                     put("friends", steamRosterPeople(roster.friends))
                     put("incoming", steamRosterPeople(roster.incoming))
+                    roster.nicknames?.let { put("nicknames", steamNicknamesJson(it)) }
                 })
                 saved = roster
                 avatarQueue.value = roster.friends.filter { it.avatarHash != null }
@@ -367,6 +388,8 @@ internal class AndroidSteam(context: Context) {
                         put("text", message.text)
                         put("outgoing", message.outgoing)
                         put("backfill", backfill)
+                        if (message.kind != TEXT_KIND) put("kind", message.kind)
+                        message.game?.let { put("game", it) }
                     })
                 }
             })
