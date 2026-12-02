@@ -1641,6 +1641,11 @@
       "id": "mux-markdown-status",
       "description": "mux replies render Markdown and show what mux is doing while it works",
       "destination": "inbox"
+    },
+    {
+      "id": "mux-send-feedback",
+      "description": "Ask the mux assistant to send feedback with a redacted report from your email account",
+      "destination": "inbox"
     }
   ]
 }
