@@ -308,3 +308,43 @@ func TestPlaintextIsOverwrittenBeforeRemoval(t *testing.T) {
 		t.Fatal("plaintext file was not overwritten with zeros before removal")
 	}
 }
+
+// After the Mac helper's confirmed Start fresh has kept the old store aside, the core starts empty
+// with the new key and leaves the kept file alone.
+func TestStartFreshAfterStoreKeptAside(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir, key(15), nil)
+	_ = s.Put("alice@example.com/app_password", alicePass)
+	encPath := filepath.Join(dir, "secrets.enc")
+	original, _ := os.ReadFile(encPath)
+	kept := encPath + ".unreadable-20270115T080000"
+	if err := os.Rename(encPath, kept); err != nil {
+		t.Fatal(err)
+	}
+
+	var notes []string
+	fresh, err := Open(dir, key(16), func(m string) { notes = append(notes, m) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fresh.Get("alice@example.com/app_password"); err != ErrNotFound {
+		t.Fatalf("a fresh store should start empty: %v", err)
+	}
+	_ = fresh.Put("bob@example.com/refresh_token", bobToken)
+	if again, _ := os.ReadFile(kept); !bytes.Equal(again, original) {
+		t.Fatal("the kept store changed")
+	}
+	if len(notes) != 0 {
+		t.Fatalf("unexpected notes: %v", notes)
+	}
+	// A repeat start with the new key reads the new store and still leaves the kept file alone.
+	again, err := Open(dir, key(16), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readAll(t, again, map[string]string{"bob@example.com/refresh_token": bobToken})
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 2 {
+		t.Fatalf("unexpected files: %v", entries)
+	}
+}

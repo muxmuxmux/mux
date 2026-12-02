@@ -111,6 +111,19 @@ private final class Host {
         self.archiveRoot = archiveRoot
     }
 
+    private struct KeySource {
+        let lookup: () -> SecretStoreKeyLookup
+        let add: (Data) -> OSStatus
+        let random: () throws -> Data
+    }
+
+    // Set while the Keychain item is missing and secrets.enc exists: the Core waits for Retry or
+    // the user's confirmed Start fresh (data-model.md, "Secrets").
+    private var pendingCore: (data: URL, notificationProbe: String?, keys: KeySource)?
+    private let recovery = NSLock()
+    private static let keychainMissing =
+        #"{"ok":false,"error":"mux can't read its saved logins (Keychain item missing)","host_state":"keychain_missing"}"#
+
     func start(data: URL, socket: URL, notificationProbe: String?) throws {
         try privateDirectory(data)
         try privateDirectory(socket.deletingLastPathComponent())
@@ -119,22 +132,27 @@ private final class Host {
             throw HostError.system("Core host lock", errno)
         }
 
-        let key: Data
-        if synthetic {
-            key = Data(repeating: 1, count: 32)
+        let keys: KeySource
+        if synthetic && notificationProbe == "keychain-missing" {
+            // An in-memory stand-in for the Keychain, so the blocking screen can be exercised offline.
+            var fake: Data?
+            let store = data.appendingPathComponent("secrets.enc")
+            if !FileManager.default.fileExists(atPath: store.path) {
+                FileManager.default.createFile(atPath: store.path, contents: Data("synthetic store".utf8),
+                                               attributes: [.posixPermissions: 0o600])
+            }
+            keys = KeySource(lookup: { fake.map { .found($0) } ?? .absent },
+                             add: { fake = $0; return errSecSuccess },
+                             random: { Data(repeating: 1, count: 32) })
+        } else if synthetic {
+            keys = KeySource(lookup: { .found(Data(repeating: 1, count: 32)) }, add: { _ in errSecParam },
+                             random: { Data(repeating: 1, count: 32) })
         } else {
             let item = SecretStoreKeychainItem(service: service)
-            key = try secretStoreKey(
-                lookup: item.lookup, add: item.add, random: secureRandomKey,
-                storeExists: FileManager.default.fileExists(atPath: data.appendingPathComponent("secrets.enc").path),
-                note: { fputs("mux host: \($0)\n", stderr) })
+            keys = KeySource(lookup: item.lookup, add: item.add, random: secureRandomKey)
         }
-        let config = try JSONSerialization.data(withJSONObject: [
-            "data_dir": data.path,
-            "device_name": "mux for Mac",
-            "mac_host": true,
-            "secrets_key": key.base64EncodedString(),
-        ])
+        let resolved = try secretStoreKey(lookup: keys.lookup, add: keys.add, random: keys.random,
+                                          storeExists: storeExists(data))
         // Socket paths are private and short. Take the store lock before removing a stale socket.
         var address = sockaddr_un()
         let path = Array(socket.path.utf8CString)
@@ -153,6 +171,28 @@ private final class Host {
             }
         }
         guard bound == 0 else { throw HostError.system("bind", errno) }
+        switch resolved {
+        case .ready(let key):
+            try startCore(data: data, key: key, notificationProbe: notificationProbe)
+        case .keychainMissing:
+            pendingCore = (data, notificationProbe, keys)
+            fputs("mux host: the Keychain item for the secret store key is missing; waiting for Retry or Start fresh\n", stderr)
+        }
+        guard listen(listener, 16) == 0 else { throw HostError.system("listen", errno) }
+        DispatchQueue.global(qos: .userInitiated).async { self.acceptClients() }
+    }
+
+    private func storeExists(_ data: URL) -> Bool {
+        FileManager.default.fileExists(atPath: data.appendingPathComponent("secrets.enc").path)
+    }
+
+    private func startCore(data: URL, key: Data, notificationProbe: String?) throws {
+        let config = try JSONSerialization.data(withJSONObject: [
+            "data_dir": data.path,
+            "device_name": "mux for Mac",
+            "mac_host": true,
+            "secrets_key": key.base64EncodedString(),
+        ])
         guard let response = callABI(config, most_init),
               let result = try JSONSerialization.jsonObject(with: response) as? [String: Any],
               result["ok"] as? Bool == true else { throw HostError.badResponse }
@@ -185,8 +225,54 @@ private final class Host {
         }
         timer.resume()
         heartbeat = timer
-        guard listen(listener, 16) == 0 else { throw HostError.system("listen", errno) }
-        DispatchQueue.global(qos: .userInitiated).async { self.acceptClients() }
+    }
+
+    /// Answers a request while the Core waits for the user's decision about a missing Keychain item;
+    /// nil once the Core runs. Only Retry, the confirmed Start fresh and Stop act; nothing else does.
+    private func keyRecoveryResponse(_ method: String, _ params: [String: Any]) -> String? {
+        recovery.lock()
+        defer { recovery.unlock() }
+        guard let pending = pendingCore else {
+            switch method {
+            case "desktop.secrets.retry": return #"{"ok":true}"#
+            case "desktop.secrets.start_fresh": return #"{"ok":false,"error":"mux is already running with its saved logins."}"#
+            default: return nil
+            }
+        }
+        let keys = pending.keys
+        do {
+            let key: Data
+            switch method {
+            case "desktop.stop":
+                return nil
+            case "desktop.ping":
+                return #"{"ok":true,"result":1}"#
+            case "desktop.secrets.retry":
+                let resolved = try secretStoreKey(lookup: keys.lookup, add: keys.add, random: keys.random,
+                                                  storeExists: storeExists(pending.data))
+                guard case .ready(let found) = resolved else { return Self.keychainMissing }
+                key = found
+            case "desktop.secrets.start_fresh":
+                guard params["confirmed"] as? Bool == true else { return Self.keychainMissing }
+                let fresh = try startFreshSecretStore(
+                    lookup: keys.lookup, add: keys.add, random: keys.random,
+                    store: pending.data.appendingPathComponent("secrets.enc"), now: Date())
+                if let kept = fresh.keptAs {
+                    fputs("mux host: started a fresh secret store; kept the old one as \(kept.lastPathComponent)\n", stderr)
+                }
+                key = fresh.key
+            default:
+                return Self.keychainMissing
+            }
+            try DispatchQueue.main.sync {
+                try startCore(data: pending.data, key: key, notificationProbe: pending.notificationProbe)
+            }
+            pendingCore = nil
+            return #"{"ok":true}"#
+        } catch {
+            fputs("mux host: \(error)\n", stderr)
+            return #"{"ok":false,"error":"Unlock the login Keychain and try again."}"#
+        }
     }
 
     func acceptClients() {
@@ -219,6 +305,10 @@ private final class Host {
         guard let request = readFrame(from: fd),
               let payload = (try? JSONSerialization.jsonObject(with: request)) as? [String: Any],
               let method = payload["method"] as? String else { return false }
+        if let answer = keyRecoveryResponse(method, payload["params"] as? [String: Any] ?? [:]) {
+            _ = writeFrame(Data(answer.utf8), to: fd)
+            return false
+        }
         switch method {
         case "desktop.subscribe":
             return events.sync {
@@ -633,7 +723,7 @@ private func run() throws {
         archiveRoot = root.appendingPathComponent("reviews")
         data = root.appendingPathComponent("data")
         socket = root.appendingPathComponent("core.sock")
-        guard ["offline", "notifications", "notifications-unavailable"].contains(args[2]) else { throw HostError.system("synthetic mode", EINVAL) }
+        guard ["offline", "notifications", "notifications-unavailable", "keychain-missing"].contains(args[2]) else { throw HostError.system("synthetic mode", EINVAL) }
         notificationProbe = args[2]
     } else {
         guard args.isEmpty else { throw HostError.system("arguments", EINVAL) }

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Security
 
@@ -10,10 +11,18 @@ enum SecretStoreKeyLookup: Equatable {
 
 enum SecretStoreKeyAction: Equatable {
     case use(Data)
-    /// The item is absent. An existing store cannot be read without the old key; the Core keeps it aside.
-    case create(storeExists: Bool)
+    /// A fresh install: the item is absent and there is no store to lose.
+    case create
+    /// The item is absent but a store exists. Only the user's confirmed Start fresh may replace it.
+    case askUser
     /// A locked Keychain, denied access or a malformed item: never replace the item, try again later.
     case refuse(OSStatus)
+}
+
+enum SecretStoreKeyResult: Equatable {
+    case ready(Data)
+    /// The Keychain item is missing while secrets.enc exists; the Core must not start yet.
+    case keychainMissing
 }
 
 enum SecretStoreKeyError: Error, CustomStringConvertible {
@@ -31,31 +40,73 @@ func secretStoreKeyAction(_ lookup: SecretStoreKeyLookup, storeExists: Bool) -> 
     switch lookup {
     case .found(let key) where key.count == 32: return .use(key)
     case .found: return .refuse(errSecDecode)
-    case .absent: return .create(storeExists: storeExists)
+    case .absent: return storeExists ? .askUser : .create
     case .unavailable(let status): return .refuse(status)
     }
 }
 
-/// Returns the data key, creating it only when the Keychain reports the item absent. `add` must fail
-/// rather than replace an item that exists, so a key that reappears is never overwritten.
+/// Saves a new random key. `add` must fail rather than replace an existing item; if the item
+/// reappeared in the meantime, its key is returned instead and `created` is false.
+private func addNewKey(lookup: () -> SecretStoreKeyLookup, add: (Data) -> OSStatus,
+                       random: () throws -> Data) throws -> (key: Data, created: Bool) {
+    let key = try random()
+    guard key.count == 32 else { throw SecretStoreKeyError.random(errSecParam) }
+    let status = add(key)
+    if status == errSecSuccess { return (key, true) }
+    if status == errSecDuplicateItem, case .use(let existing) = secretStoreKeyAction(lookup(), storeExists: true) {
+        return (existing, false)
+    }
+    throw SecretStoreKeyError.keychain(status)
+}
+
+/// Resolves the key at start (and on Retry). It creates a key only on a fresh install; a missing item
+/// with an existing store is reported to the user, and nothing is created or moved.
 func secretStoreKey(lookup: () -> SecretStoreKeyLookup, add: (Data) -> OSStatus,
-                    random: () throws -> Data, storeExists: Bool, note: (String) -> Void) throws -> Data {
+                    random: () throws -> Data, storeExists: Bool) throws -> SecretStoreKeyResult {
     switch secretStoreKeyAction(lookup(), storeExists: storeExists) {
     case .use(let key):
-        return key
+        return .ready(key)
     case .refuse(let status):
         throw SecretStoreKeyError.keychain(status)
-    case .create(let existing):
-        let key = try random()
-        guard key.count == 32 else { throw SecretStoreKeyError.random(errSecParam) }
-        let status = add(key)
-        guard status == errSecSuccess else { throw SecretStoreKeyError.keychain(status) }
-        if existing {
-            note("The Keychain item for the secret store key was missing; created a new key. "
-                + "The Core keeps the old store aside.")
-        }
-        return key
+    case .askUser:
+        return .keychainMissing
+    case .create:
+        return .ready(try addNewKey(lookup: lookup, add: add, random: random).key)
     }
+}
+
+/// The user's confirmed Start fresh. A key that is back by now is used and the store kept. Otherwise
+/// a new key is saved first, then the store is renamed to secrets.enc.unreadable-<time>; it is never
+/// deleted. Returns the key and the name the store was kept under, if it was moved.
+func startFreshSecretStore(lookup: () -> SecretStoreKeyLookup, add: (Data) -> OSStatus,
+                           random: () throws -> Data, store: URL, now: Date) throws -> (key: Data, keptAs: URL?) {
+    let exists = FileManager.default.fileExists(atPath: store.path)
+    switch secretStoreKeyAction(lookup(), storeExists: exists) {
+    case .use(let key):
+        return (key, nil)
+    case .refuse(let status):
+        throw SecretStoreKeyError.keychain(status)
+    case .create, .askUser:
+        let (key, created) = try addNewKey(lookup: lookup, add: add, random: random)
+        guard created, exists else { return (key, nil) }
+        let kept = store.deletingLastPathComponent().appendingPathComponent(
+            store.lastPathComponent + ".unreadable-" + unreadableStamp(now))
+        // RENAME_EXCL never replaces an earlier kept file.
+        guard renamex_np(store.path, kept.path, UInt32(RENAME_EXCL)) == 0 else {
+            // The Core keeps a store it cannot decrypt aside itself, so the start still goes on safely.
+            return (key, nil)
+        }
+        return (key, kept)
+    }
+}
+
+/// The same UTC form the Core uses for the files it keeps aside.
+func unreadableStamp(_ date: Date) -> String {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = TimeZone(identifier: "UTC")
+    format.dateFormat = "yyyyMMdd'T'HHmmss"
+    return format.string(from: date)
 }
 
 /// The login Keychain item that holds the key; the identifiers are kept from the first Mac release.
