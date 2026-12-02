@@ -72,6 +72,7 @@ fun AccountsScreen(
     var addingBitchat by remember { mutableStateOf(false) }
     var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
+    var addingMuxAI by remember { mutableStateOf(false) }
     var addingPhoneSource by remember { mutableStateOf<String?>(null) }
     var importAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
@@ -99,7 +100,10 @@ fun AccountsScreen(
     }
 
     fun add(net: NetworkInfo) {
-        if (net.needsConfig == "telegram_api_keys") {
+        if (net.id == MuxAINetwork) {
+            // Mux AI has its own setup: ChatGPT sign-in or an endpoint (mux-ai.md "Accounts and providers").
+            addingMuxAI = true
+        } else if (net.needsConfig == "telegram_api_keys") {
             onTelegramSetup(accounts.any { it.network == "telegram" && it.state != "UNCONFIGURED" })
         } else adding = net
     }
@@ -240,6 +244,10 @@ fun AccountsScreen(
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
+    if (addingMuxAI) MuxAISetupSheet(api, onDismiss = { addingMuxAI = false }, onAdded = { conversationId ->
+        addingMuxAI = false
+        AppNavigation.request(NavRequest.Conversation(conversationId, "Mux AI"))
+    })
     val importOwner = layout.imports.firstOrNull { it.owner.id == importAccountId }?.owner
     LaunchedEffect(importAccountId, importOwner, accountsLoaded) {
         if (accountsLoaded && importOwner == null) importAccountId = null

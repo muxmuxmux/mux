@@ -132,6 +132,66 @@ A `begin` that cannot bind a loopback port fails with "Another app is using the 
 it and try again." Every change to an account's sign-in emits `muxai.chatgpt.changed` with
 `account_id`. No response or event carries a token.
 
+### Mux AI
+
+These methods serve the [Mux AI](mux-ai.md) conversation, its provider accounts and its rules.
+Sending in the Mux AI conversation uses the ordinary `channel.send`: Core stores the text as the
+user's instruction and starts a turn. No response or event carries a credential.
+
+- `muxai.open` creates the Mux AI account and conversation when missing and returns
+  `conversation_id`.
+- `muxai.providers` returns `providers` and `selected`. Each provider has `id`, `kind` (`chatgpt` or
+  `endpoint`), `label`, `base_url`, `model`, `ready` and `created_ts`. `selected` holds
+  `provider_id` and `model`.
+- `muxai.add_endpoint` takes `label`, `base_url`, `model` and `key` and returns the new provider.
+  The base URL must be HTTPS, or plain HTTP on a loopback address. The error says what to fix.
+- `muxai.new_chatgpt` returns a new provider `id` for the ChatGPT sign-in methods above. The
+  provider is saved when that sign-in succeeds.
+- `muxai.remove` takes `id`. It deletes the provider's credentials, revoking a ChatGPT sign-in
+  first, and returns the remaining providers.
+- `muxai.select` takes `id` and `model` and sets the account and model for the next turn.
+- `muxai.decide` takes `approval_id` and `decision` (`approve` or `decline`) from an approval card.
+  An approved or declined card resumes its turn.
+- `muxai.cancel` stops the running turn.
+
+The conversation's items carry the history entry in the payload's `muxai`: `id`, `kind` (`user`,
+`assistant`, `tool_call`, `tool_result`, `compaction` or `card`), `trust` and `text`. Tool items add
+`call_id`, `tool`, `args`, `result` and `is_error`. Assistant items and rule run cards add
+`account_id`, `provider`, `model` and `model_withheld`. User and assistant entries are `message`
+items with `msgtype` and `body`; the rest are `muxai_card` items. A card's `result` names the card:
+`approval`, `error`, `usage`, `sign_in`, `not_eligible` or `rule_run`. An approval card adds `state`
+(`pending`, `approved`, `declined` or `expired`) and `approval` with `id`, `tool`, `action`,
+`unrequested` and `proposal` (`summary` and `detail`). A rule run card adds `rule_id` and
+`revision`.
+
+Events:
+
+- `muxai.delta` carries `conversation_id`, `turn_id` and the next `text` of the reply while it
+  streams. The stored reply arrives as an ordinary `item.added`.
+- `muxai.turn` carries `conversation_id`, `turn_id`, `status` (`completed`, `awaiting_approval`,
+  `cancelled`, `failed` or `capped`), `provider`, `model` and `usage` when a turn stops.
+- `muxai.rule_group` carries `rule_id`, `profile_id`, `group_by`, `key`, `window_ms`,
+  `conversation_id` and `item_id`. The app folds that item's notification into one notification per
+  `key`.
+
+#### Rules
+
+Every rules method takes an optional `profile_id`; the default is Everything.
+
+- `muxai.rules.list` returns the rules. Each has `ID`, `Revision`, `State`, `Spec` (`events`,
+  `accounts`, `when`, `actions`, `limits`, `one_shot` and `expires_at`), `NextEligible`,
+  `LastOutcome`, `LastRun`, `Display` and `Hash`. `Display` is the state to show: `enabled`,
+  `paused`, `awaiting_approval`, `needs_approval`, `expired` or `completed`. `Hash` is the approval
+  hash of the current revision.
+- `muxai.rules.pause`, `muxai.rules.resume` and `muxai.rules.delete` take `id`.
+- `muxai.rules.pause_all` takes `paused`. `muxai.rules.paused` returns `paused`.
+- `muxai.rules.approve` takes `id`, `revision` and `approval_hash`, and enables that revision.
+- `muxai.rules.log` takes `limit` and returns the newest run log entries: `ID`, `Time`, `RuleID`,
+  `Revision`, `EventRef`, `Action`, `Decision`, `Status`, `Reason`, `Provider`, `Model` and
+  `Tokens`. `muxai.rules.clear_log` clears it.
+
+Rules and the run log stay on the device that created them.
+
 ### Required queries
 
 - `data.source_coverage(profile_id, account_id?)` returns committed revision, schema, coverage and

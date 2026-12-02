@@ -299,6 +299,9 @@ func (c *Core) handleMuxAIRules(method string, raw json.RawMessage) (any, error)
 		return nil, svc.Delete(c.ctx, p.ID)
 	case "muxai.rules.pause_all":
 		return nil, svc.PauseAll(c.ctx, p.ProfileID, p.Paused)
+	case "muxai.rules.paused":
+		paused, err := svc.AllPaused(c.ctx, p.ProfileID)
+		return map[string]bool{"paused": paused}, err
 	case "muxai.rules.approve":
 		return svc.Approve(c.ctx, p.ID, p.Revision, p.Hash)
 	case "muxai.rules.log":
