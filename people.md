@@ -236,6 +236,9 @@ Directories add thousands of identities, so persons have a **tier**:
 
 
 Search and the person's details can use account-scoped provider observations from all three tiers.
+A person whom the active profile's accounts know only through their own live search or lookup
+still has a contact profile with its details in that profile. Such an observation never makes a
+phone number or email address a sending address.
 The default Graph and Map use known people, contact cards and confirmed roster relationships.
 Search results, lookups and incidental provider observations stay discoverable in their account
 without making a person eligible for those views. Actual shared GitHub issue or pull request
