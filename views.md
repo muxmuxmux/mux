@@ -2175,8 +2175,8 @@ The composer has an attachment button and an emoji button in channel, group and 
     stop and the dot turns grey;
   - the live transcript, which fills in as the user speaks. It is read-only while recording and
     becomes an editable field once the user pauses or stops. Without a speech model the line says
-    so and offers **Get a speech model**, which opens Voice and translation; the recording works
-    without one;
+    so and offers **Get a speech model**, the same model choice and download that Transcribe
+    offers; the recording works without one;
   - **Pause** (then **Resume**), **Stop** and **Clear**. Pause stops both the recording and the
     transcript; Resume continues the same recording. Stop ends the recording and finishes the
     transcript; nothing is sent. Clear discards the audio and the transcript and closes the panel;
