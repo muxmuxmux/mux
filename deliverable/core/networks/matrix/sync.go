@@ -286,19 +286,12 @@ func (c *MatrixClient) handleTimelineEvent(ctx context.Context, key networkid.Po
 		c.handleCall(key, evt, true)
 		return
 	}
-	if isPollRelation(evt.Type.Type) {
-		c.routePollRelation(key, evt)
+	if isPollEvent(evt) {
+		c.routePollEvent(key, evt)
 		return
 	}
 	meta := simplevent.EventMeta{PortalKey: key, Sender: c.sender(evt.Sender), Timestamp: time.UnixMilli(evt.Timestamp)}
 	switch evt.Type.Type {
-	case pollStart, pollStartUnstable:
-		meta.Type = bridgev2.RemoteEventMessage
-		meta.CreatePortal = true
-		c.queue(&simplevent.Message[*event.Event]{
-			EventMeta: meta, ID: networkid.MessageID(evt.ID), Data: evt,
-			ConvertMessageFunc: c.convertMessageFunc,
-		})
 	case event.EventMessage.Type, event.EventSticker.Type:
 		msg, ok := evt.Content.Parsed.(*event.MessageEventContent)
 		if !ok || msg == nil {
@@ -538,7 +531,7 @@ func (c *MatrixClient) backfillMessages(ctx context.Context, portal *bridgev2.Po
 	var out []*bridgev2.BackfillMessage
 	var calls callTracker
 	own := c.ownID()
-	key := portal.PortalKey
+	pollEdits := map[id.EventID]*event.Event{}
 	plain := make([]*event.Event, 0, len(evts))
 	for _, evt := range evts {
 		prepare(evt, roomID)
@@ -556,12 +549,14 @@ func (c *MatrixClient) backfillMessages(ctx context.Context, portal *bridgev2.Po
 		switch {
 		case evt.Type.Type == event.EventReaction.Type:
 			reactions = append(reactions, evt)
+		case isPollEdit(evt):
+			// A poll edited within the batch is stored as edited; history carries no edit of its own.
+			_, target := relation(contentMap(evt))
+			pollEdits[target] = evt
 		case evt.Type.Type == event.EventMessage.Type && !isMessage(evt):
 			if msg, ok := evt.Content.Parsed.(*event.MessageEventContent); ok && msg.NewContent != nil {
 				edits[msg.RelatesTo.GetReplaceID()] = msg.NewContent
 			}
-		case evt.StateKey == nil && isPollRelation(evt.Type.Type):
-			c.routePollRelation(key, evt)
 		case evt.StateKey == nil && isCallEvent(evt.Type.Type):
 			// History shows a 1:1 call's end, never a ringing call (matrix.md "Calls").
 			item := calls.observe(evt, own, false, time.Now())
@@ -572,7 +567,7 @@ func (c *MatrixClient) backfillMessages(ctx context.Context, portal *bridgev2.Po
 				Sender: c.sender(item.sender), ID: networkid.MessageID(item.id), Timestamp: time.UnixMilli(item.ts),
 				ConvertedMessage: callMessage(item),
 			})
-		case isShown(evt):
+		case isShown(evt), evt.StateKey == nil && isPollRelation(evt.Type.Type):
 			if !after.IsZero() && !time.UnixMilli(evt.Timestamp).After(after) {
 				continue
 			}
@@ -587,6 +582,13 @@ func (c *MatrixClient) backfillMessages(ctx context.Context, portal *bridgev2.Po
 		bm := byID[evt.ID]
 		if bm == nil {
 			continue
+		}
+		if pe := pollEdits[evt.ID]; pe != nil && isPollStart(evt.Type.Type) {
+			if nc, ok := contentMap(pe)["m.new_content"].(map[string]any); ok {
+				cp := *evt
+				cp.Content = event.Content{VeryRaw: mustMarshal(nc)}
+				evt = &cp
+			}
 		}
 		if edited := edits[evt.ID]; edited != nil {
 			cp := *evt

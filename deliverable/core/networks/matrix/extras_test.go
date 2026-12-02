@@ -15,6 +15,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
 	"most/core/store"
@@ -64,11 +65,102 @@ func (s *syncer) pushRules(rules map[string]any) {
 	s.sync(map[string]any{"account_data": map[string]any{"events": []any{map[string]any{"type": "m.push_rules", "content": map[string]any{"global": rules}}}}})
 }
 
+// recorder stands between the bridge and localmx and notes what the connector hands over: each
+// message's event type and content, and the owner's room tags.
+type recorder struct {
+	*localmx.Connector
+	mu   sync.Mutex
+	sent []sentEvent
+	tags []string
+}
+
+type sentEvent struct {
+	typ     string
+	content map[string]any
+}
+
+type recIntent struct {
+	bridgev2.MatrixAPI
+	r *recorder
+}
+
+func (r *recorder) GhostIntent(userID networkid.UserID) bridgev2.MatrixAPI {
+	return &recIntent{MatrixAPI: r.Connector.GhostIntent(userID), r: r}
+}
+
+func (r *recorder) NewUserIntent(ctx context.Context, userID id.UserID, token string) (bridgev2.MatrixAPI, string, error) {
+	in, tok, err := r.Connector.NewUserIntent(ctx, userID, token)
+	if err != nil {
+		return nil, "", err
+	}
+	return &recIntent{MatrixAPI: in, r: r}, tok, nil
+}
+
+func (r *recorder) note(typ string, content *event.Content) {
+	var m map[string]any
+	data, _ := json.Marshal(content)
+	_ = json.Unmarshal(data, &m)
+	r.mu.Lock()
+	r.sent = append(r.sent, sentEvent{typ, m})
+	r.mu.Unlock()
+}
+
+// BatchSend is how history reaches localmx.
+func (r *recorder) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, extras []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
+	resp, err := r.Connector.BatchSend(ctx, roomID, req, extras)
+	if err == nil {
+		for _, evt := range req.Events {
+			r.note(evt.Type.Type, &evt.Content)
+		}
+	}
+	return resp, err
+}
+
+func (i *recIntent) SendMessage(ctx context.Context, roomID id.RoomID, evtType event.Type, content *event.Content, extra *bridgev2.MatrixSendExtra) (*mautrix.RespSendEvent, error) {
+	resp, err := i.MatrixAPI.SendMessage(ctx, roomID, evtType, content, extra)
+	if err == nil {
+		i.r.note(evtType.Type, content)
+	}
+	return resp, err
+}
+
+func (i *recIntent) TagRoom(ctx context.Context, roomID id.RoomID, tag event.RoomTag, isTagged bool) error {
+	i.r.mu.Lock()
+	i.r.tags = append(i.r.tags, string(tag)+"="+strconv.FormatBool(isTagged))
+	i.r.mu.Unlock()
+	return i.MatrixAPI.TagRoom(ctx, roomID, tag, isTagged)
+}
+
+// sentOf waits for a handed-over event of this type and returns its content.
+func (r *recorder) sentOf(t *testing.T, typ string, match func(map[string]any) bool) map[string]any {
+	t.Helper()
+	var found map[string]any
+	waitFor(t, "a "+typ+" handed to localmx", func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, s := range r.sent {
+			if s.typ == typ && match(s.content) {
+				found = s.content
+				return true
+			}
+		}
+		return false
+	})
+	return found
+}
+
 // startExtras logs in with a DM with Alice and a named group, with a poll and an unanswered call
 // already in the DM's history.
 func startExtras(t *testing.T) (*testEnv, *syncer, *store.Conversation, *store.Conversation) {
 	t.Helper()
-	e := startEnv(t)
+	e, s, dm, team, _ := startRecorded(t)
+	return e, s, dm, team
+}
+
+func startRecorded(t *testing.T) (*testEnv, *syncer, *store.Conversation, *store.Conversation, *recorder) {
+	t.Helper()
+	rec := &recorder{}
+	e := startEnv(t, func(mx *localmx.Connector) bridgev2.MatrixConnector { rec.Connector = mx; return rec })
 	f := e.fake
 	f.addRoom(dmRoom, []string{me, alice})
 	f.addRoom(teamRoom, []string{me, alice},
@@ -81,6 +173,9 @@ func startExtras(t *testing.T) (*testEnv, *syncer, *store.Conversation, *store.C
 				"org.matrix.msc3381.poll.start": map[string]any{"question": map[string]any{"org.matrix.msc1767.text": "Old poll?"},
 					"answers": []any{map[string]any{"id": "y", "org.matrix.msc1767.text": "Yes"}}},
 				"org.matrix.msc1767.text": "Old poll?"}},
+			{"type": "org.matrix.msc3381.poll.response", "content": map[string]any{
+				"m.relates_to":                     map[string]any{"rel_type": "m.reference", "event_id": "$h0"},
+				"org.matrix.msc3381.poll.response": map[string]any{"answers": []any{"y"}}}},
 			{"type": "m.call.invite", "content": map[string]any{"call_id": "old", "lifetime": 60000, "version": "1", "offer": map[string]any{"type": "offer", "sdp": "v=0\r\nm=audio 9\r\n"}}},
 			{"type": "m.call.hangup", "content": map[string]any{"call_id": "old", "version": "1", "reason": "invite_timeout"}},
 		} {
@@ -95,7 +190,7 @@ func startExtras(t *testing.T) (*testEnv, *syncer, *store.Conversation, *store.C
 	team := e.conversation(t, teamRoom, "Team")
 	e.item(t, dm.ID, "the history", func(it *store.Item) bool { return it.Kind == "call" })
 	c := e.br.GetCachedUserLoginByID(LoginID(me)).Client.(*MatrixClient)
-	return e, &syncer{t: t, c: c}, dm, team
+	return e, &syncer{t: t, c: c}, dm, team, rec
 }
 
 func (e *testEnv) conv(t *testing.T, convID int64, what string, ok func(*store.Conversation) bool) {
@@ -129,13 +224,19 @@ func (e *testEnv) writes() int {
 // only on changes, so a choice made in mux is not fought.
 func TestRoomTagsUnreadMarksAndPushRuleMutes(t *testing.T) {
 	ctx := context.Background()
-	e, s, dm, team := startExtras(t)
+	e, s, dm, team, rec := startRecorded(t)
 	from := e.writes()
 
-	s.roomAccount(teamRoom, s.ev("m.tag", "", map[string]any{"tags": map[string]any{"m.favourite": map[string]any{"order": 0.5}}}))
+	// Each m.tag goes to TagRoom as the room's network tag: Favourite, Low priority, or "" to clear.
+	s.roomAccount(teamRoom, s.ev("m.tag", "", map[string]any{"tags": map[string]any{"m.favourite": map[string]any{"order": 0.5}, "m.lowpriority": map[string]any{}}}))
 	e.conv(t, team.ID, "favourite pins", func(c *store.Conversation) bool { return c.Pinned })
 	s.roomAccount(teamRoom, s.ev("m.tag", "", map[string]any{"tags": map[string]any{"m.lowpriority": map[string]any{}}}))
-	e.conv(t, team.ID, "removing the favourite unpins", func(c *store.Conversation) bool { return !c.Pinned })
+	s.roomAccount(teamRoom, s.ev("m.tag", "", map[string]any{"tags": map[string]any{"u.work": map[string]any{}}}))
+	waitFor(t, "three tags", func() bool {
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+		return strings.Join(rec.tags, ",") == "m.favourite=true,m.lowpriority=true,=false"
+	})
 
 	if err := e.st.MarkConversationRead(ctx, dm.ID); err != nil {
 		t.Fatal(err)
@@ -338,49 +439,83 @@ func countSummary(items []*store.Item, summary string) int {
 	return n
 }
 
-// TestPollsShowTheirQuestion stores poll starts, stable and unstable, live and from history, and
-// routes responses and ends to the poll hook.
-func TestPollsShowTheirQuestion(t *testing.T) {
-	e, s, dm, _ := startExtras(t)
-	var mu sync.Mutex
-	var routed []string
-	e.mc.OnPollRelation = func(_ *bridgev2.UserLogin, key networkid.PortalKey, evt *event.Event) {
-		mu.Lock()
-		defer mu.Unlock()
-		routed = append(routed, string(key.ID)+" "+evt.Type.Type)
+// TestPollEventsReachLocalmx hands each kind of poll event to localmx with its own type and its
+// relation, live and from history; what localmx stores is the poll model's concern.
+func TestPollEventsReachLocalmx(t *testing.T) {
+	e, s, dm, _, rec := startRecorded(t)
+	portal, err := e.br.GetExistingPortalByKey(context.Background(), networkid.PortalKey{ID: dmRoom, Receiver: LoginID(me)})
+	if err != nil || portal == nil {
+		t.Fatal("no portal", err)
 	}
-	e.item(t, dm.ID, "the poll from history", func(it *store.Item) bool { return it.Summary == "Poll: Old poll?" })
+	local := func(native string) string {
+		msg, err := e.br.DB.Message.GetFirstPartByID(context.Background(), LoginID(me), networkid.MessageID(native))
+		if err != nil || msg == nil {
+			t.Fatalf("no stored part for %s: %v", native, err)
+		}
+		return string(msg.MXID)
+	}
+	// From history: an unstable poll start, unchanged.
+	old := rec.sentOf(t, pollStartUnstable, func(c map[string]any) bool { return c["org.matrix.msc1767.text"] == "Old poll?" })
+	if q := old[pollStartUnstable].(map[string]any)["question"].(map[string]any)["org.matrix.msc1767.text"]; q != "Old poll?" {
+		t.Fatalf("history poll = %v", old)
+	}
 
-	start := s.ev("m.poll.start", alice, map[string]any{
-		"m.poll": map[string]any{"question": map[string]any{"m.text": []any{map[string]any{"mimetype": "text/html", "body": "<b>Lunch?</b>"}, map[string]any{"body": "Lunch?"}}},
+	oldVote := rec.sentOf(t, pollResponseUnstable, func(map[string]any) bool { return true })
+	if rel := oldVote["m.relates_to"].(map[string]any); rel["rel_type"] != "m.reference" || rel["event_id"] != local("$h0") {
+		t.Fatalf("history vote relation = %v", rel)
+	}
+
+	stable := map[string]any{
+		"m.poll": map[string]any{"question": map[string]any{"m.text": []any{map[string]any{"body": "Lunch?"}}},
 			"kind": "m.disclosed", "max_selections": 1,
 			"answers": []any{map[string]any{"m.id": "p", "m.text": []any{map[string]any{"body": "Pizza"}}}}},
 		"m.text": []any{map[string]any{"body": "Lunch?\n1. Pizza"}},
-	})
+	}
+	start := s.ev(pollStart, alice, stable)
 	s.timeline(dmRoom, start)
-	it := e.item(t, dm.ID, "the live poll", func(it *store.Item) bool { return it.Summary == "Poll: Lunch?" })
-	var payload struct {
-		Poll struct {
-			Answers []struct {
-				ID   string `json:"id"`
-				Text string `json:"org.matrix.msc1767.text"`
-			} `json:"answers"`
-		} `json:"org.matrix.msc3381.poll.start"`
-		Stable json.RawMessage `json:"m.poll"`
+	got := rec.sentOf(t, pollStart, func(c map[string]any) bool { _, ok := c["m.poll"]; return ok })
+	if _, added := got[pollStartUnstable]; added || got["m.text"] == nil {
+		t.Fatalf("stable poll start changed: %v", got)
 	}
-	if err := json.Unmarshal(it.Payload, &payload); err != nil || it.EventType != "m.poll.start" || len(payload.Stable) == 0 ||
-		len(payload.Poll.Answers) != 1 || payload.Poll.Answers[0].ID != "p" || payload.Poll.Answers[0].Text != "Pizza" {
-		t.Fatalf("poll item = %s %s", it.EventType, it.Payload)
+	startID := local(start["event_id"].(string))
+
+	// An edit snapshot, of the poll's own type.
+	edited := map[string]any{"m.poll": map[string]any{"question": map[string]any{"m.text": []any{map[string]any{"body": "Dinner?"}}}}}
+	s.timeline(dmRoom, s.ev(pollStart, alice, map[string]any{"m.new_content": edited,
+		"m.relates_to": map[string]any{"rel_type": "m.replace", "event_id": start["event_id"]}, "m.poll": edited["m.poll"]}))
+	edit := rec.sentOf(t, pollStart, func(c map[string]any) bool { _, ok := c["m.new_content"]; return ok })
+	if rel := edit["m.relates_to"].(map[string]any); rel["rel_type"] != "m.replace" || rel["event_id"] != startID {
+		t.Fatalf("edit relation = %v", rel)
 	}
+	if nc := edit["m.new_content"].(map[string]any); nc["m.poll"] == nil {
+		t.Fatalf("edit new content = %v", nc)
+	}
+	// An m.room.message edit whose new content is a poll.
+	s.timeline(dmRoom, s.ev("m.room.message", alice, map[string]any{"msgtype": "m.text", "body": "* Supper?",
+		"m.new_content": map[string]any{"msgtype": "m.text", "body": "Supper?", pollStartUnstable: map[string]any{"question": map[string]any{"org.matrix.msc1767.text": "Supper?"}}},
+		"m.relates_to":  map[string]any{"rel_type": "m.replace", "event_id": start["event_id"]}}))
+	msgEdit := rec.sentOf(t, "m.room.message", func(c map[string]any) bool {
+		nc, _ := c["m.new_content"].(map[string]any)
+		return nc != nil && nc[pollStartUnstable] != nil
+	})
+	if rel := msgEdit["m.relates_to"].(map[string]any); rel["event_id"] != startID {
+		t.Fatalf("message edit relation = %v", rel)
+	}
+
+	// A vote and the end keep their types and reference the poll's localmx event.
 	ref := map[string]any{"rel_type": "m.reference", "event_id": start["event_id"]}
-	s.timeline(dmRoom, s.ev("m.poll.response", alice, map[string]any{"m.relates_to": ref, "m.selections": []any{"p"}}),
-		s.ev("org.matrix.msc3381.poll.end", alice, map[string]any{"m.relates_to": ref}))
-	mu.Lock()
-	got := strings.Join(routed, ",")
-	mu.Unlock()
-	if got != dmRoom+" m.poll.response,"+dmRoom+" org.matrix.msc3381.poll.end" {
-		t.Fatalf("routed = %q", got)
+	s.timeline(dmRoom, s.ev(pollResponse, alice, map[string]any{"m.relates_to": ref, "m.selections": []any{"p"}}),
+		s.ev(pollEndUnstable, alice, map[string]any{"m.relates_to": ref, "org.matrix.msc1767.text": "Ended"}))
+	for _, typ := range []string{pollResponse, pollEndUnstable} {
+		c := rec.sentOf(t, typ, func(map[string]any) bool { return true })
+		if rel := c["m.relates_to"].(map[string]any); rel["rel_type"] != "m.reference" || rel["event_id"] != startID {
+			t.Fatalf("%s relation = %v", typ, rel)
+		}
 	}
+	if c := rec.sentOf(t, pollResponse, func(map[string]any) bool { return true }); c["m.selections"] == nil {
+		t.Fatalf("vote = %v", c)
+	}
+	_ = dm
 	if !isShown(&event.Event{Type: event.Type{Type: pollStartUnstable}}) || isShown(&event.Event{Type: event.Type{Type: pollResponse}}) {
 		t.Fatal("isShown")
 	}

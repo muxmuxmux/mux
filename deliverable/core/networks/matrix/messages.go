@@ -94,8 +94,8 @@ func (c *MatrixClient) convertMessage(ctx context.Context, portal *bridgev2.Port
 	if evt.Type.Type == event.EventEncrypted.Type {
 		return placeholder(evt), nil
 	}
-	if isPollStart(evt.Type.Type) {
-		return pollMessage(evt), nil
+	if isPollStart(evt.Type.Type) || isPollRelation(evt.Type.Type) {
+		return c.pollMessage(ctx, portal, evt), nil
 	}
 	src, ok := evt.Content.Parsed.(*event.MessageEventContent)
 	if !ok || src == nil {
@@ -204,15 +204,18 @@ func (c *MatrixClient) convertLateDecrypt(ctx context.Context, portal *bridgev2.
 	if len(existing) == 0 {
 		return nil, errors.New("no placeholder")
 	}
+	if isPollStart(evt.Type.Type) {
+		// An edit snapshot of the poll: its own type, with the poll as m.new_content.
+		existing[0].Metadata = &MessageMetadata{}
+		return &bridgev2.ConvertedEdit{ModifiedParts: []*bridgev2.ConvertedEditPart{pollEditPart(existing[0], evt.Type.Type,
+			contentMap(evt), map[string]any{"com.beeper.dont_render_edited": true})}}, nil
+	}
 	cm, err := c.convertMessage(ctx, portal, intent, evt)
 	if err != nil {
 		return nil, err
 	}
 	existing[0].Metadata = &MessageMetadata{}
 	part := cm.Parts[0]
-	if isPollStart(evt.Type.Type) {
-		part = pollEditPart(evt)
-	}
 	return &bridgev2.ConvertedEdit{ModifiedParts: []*bridgev2.ConvertedEditPart{{
 		Part: existing[0], Type: part.Type, Content: part.Content, Extra: part.Extra,
 		TopLevelExtra: map[string]any{"com.beeper.dont_render_edited": true},

@@ -143,13 +143,14 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
   apply only rooms whose rule appeared or went away. So a large room muted by default, or a chat
   the user muted or unmuted in `mux`, keeps that choice until the rule for that room changes.
   `mux` never writes push rules.
-- **Tags and unread marks from other clients.** A room tagged Favourite (`m.favourite`) is pinned
-  in `mux`; removing the tag unpins it. A room marked unread (`m.marked_unread`, or the older
+- **Tags and unread marks from other clients.** A room's tag (`m.tag`) is its network tag:
+  Favourite (`m.favourite`) pins the chat in `mux` and Low priority (`m.lowpriority`) archives it,
+  as other networks' pins and archives do; removing the tag clears it. `mux` changes the chat only
+  when the room's network tag changes, so a pin or archive set in `mux` stays until the tag
+  changes in another client. A room marked unread (`m.marked_unread`, or the older
   `com.famedly.marked_unread`) is marked unread; clearing the mark marks it read. As with mutes,
-  the first sync applies only favourites and unread marks that are set, and later syncs apply only
-  changes, so a pin or unread mark set in `mux` stays until the room's tag or mark changes in
-  another client. Low priority (`m.lowpriority`) is not reflected: `mux` has no low-priority
-  state for a chat. `mux` never writes tags or unread marks.
+  the first sync applies only unread marks that are set, and later syncs apply only changes.
+  `mux` never writes tags or unread marks.
 - **Invites** are read-only requests (see [requests.md](requests.md#what-each-network-offers)).
   Each pending invite in the sync becomes a row in **Requests** with the inviter, the room's name
   when the invite carries it, and **Open in app**, a `matrix.to` link that opens the room in
@@ -175,7 +176,7 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 | Live locations (MSC3489 beacons, stable and unstable names) | yes, moving in the chat and on the Map | yes, on the user's Share (see [location-sharing.md](location-sharing.md#matrix)) |
 | Typing | yes | yes, unless suppressed in Incognito |
 | Read receipts | others' receipts mark messages read | see below |
-| Polls (`m.poll.start`, and the unstable `org.matrix.msc3381.poll.start`) | the question, as "Poll: <question>"; votes and results are not shown yet | no |
+| Polls (`m.poll.start`, `m.poll.response`, `m.poll.end`, and their unstable `org.matrix.msc3381.poll.*` names) | the poll, its edits, its votes and its end, each passed to the chat with its own type and content, live and from history; a vote or end keeps its reference to the poll. A poll edited within fetched history arrives as edited | no |
 | Calls | call notices in the chat (see [Calls](#calls)) | no: `mux` never answers or joins a call |
 
 - Media is downloaded through the authenticated media API (client-server v1.11), falling back to

@@ -17,9 +17,10 @@ import (
 
 // Room tags, unread marks and push-rule mutes set in other clients (matrix.md "Conversations").
 // They reach the conversation through the owner's localmx intent (TagRoom, MarkUnread, MuteRoom).
-// Only changes are applied: the first sync applies what is set and clears nothing, so a choice the
-// user made in mux stays until the same setting changes in another client. Nothing is written back
-// to the homeserver.
+// Unread marks and mutes are applied only when they change: the first sync applies what is set and
+// clears nothing, so a choice the user made in mux stays until the same setting changes in another
+// client. Tags are passed on every time; localmx applies only a changed network tag. Nothing is
+// written back to the homeserver.
 
 // Account data types read from the sync.
 const (
@@ -27,7 +28,6 @@ const (
 	tagType                 = "m.tag"
 	markedUnreadType        = "m.marked_unread"
 	markedUnreadUnstable    = "com.famedly.marked_unread"
-	favouriteTag            = string(event.RoomTagFavourite)
 	pushActionNotify        = "notify"
 	pushConditionEventMatch = "event_match"
 )
@@ -59,21 +59,37 @@ func setFlag(m *map[id.RoomID]bool, roomID id.RoomID, on bool) {
 	}
 }
 
-// handleRoomAccountData applies a joined room's tags and unread mark from this sync.
+// roomTag is the network tag an m.tag content gives the room: Favourite, else Low priority, else
+// none.
+func roomTag(content []byte) (event.RoomTag, bool) {
+	var v struct {
+		Tags map[event.RoomTag]json.RawMessage `json:"tags"`
+	}
+	if json.Unmarshal(content, &v) != nil {
+		return "", false
+	}
+	for _, tag := range []event.RoomTag{event.RoomTagFavourite, event.RoomTagLowPriority} {
+		if _, ok := v.Tags[tag]; ok {
+			return tag, true
+		}
+	}
+	return "", true
+}
+
+// handleRoomAccountData applies a joined room's tag and unread mark from this sync. The tag goes to
+// TagRoom whenever m.tag arrives ("" clears it); localmx keeps the room's last network tag and
+// changes the chat only when it changes. An unread mark is applied only when it changed.
 func (c *MatrixClient) handleRoomAccountData(key networkid.PortalKey, roomID id.RoomID, events []*event.Event, initial bool) {
-	var favourite, stable, unstable *bool
+	var tag *event.RoomTag
+	var stable, unstable *bool
 	for _, evt := range events {
 		if evt == nil {
 			continue
 		}
 		switch evt.Type.Type {
 		case tagType:
-			var v struct {
-				Tags map[string]json.RawMessage `json:"tags"`
-			}
-			if json.Unmarshal(contentJSON(evt), &v) == nil {
-				_, fav := v.Tags[favouriteTag]
-				favourite = &fav
+			if t, ok := roomTag(contentJSON(evt)); ok {
+				tag = &t
 			}
 		case markedUnreadType, markedUnreadUnstable:
 			var v struct {
@@ -88,31 +104,24 @@ func (c *MatrixClient) handleRoomAccountData(key networkid.PortalKey, roomID id.
 			}
 		}
 	}
+	if tag != nil {
+		t := *tag
+		c.queueLocal(key, func(ctx context.Context, dp bridgev2.MatrixAPI, room id.RoomID) error {
+			return dp.TagRoom(ctx, room, t, t != "")
+		})
+	}
 	unread := stable
 	if unread == nil {
 		unread = unstable
 	}
-	if favourite == nil && unread == nil {
+	if unread == nil {
 		return
 	}
 	c.mu.Lock()
 	meta := c.meta()
-	pin, mark := false, false
-	if favourite != nil {
-		pin = appliesChange(meta.Favourites[roomID], *favourite, initial)
-		setFlag(&meta.Favourites, roomID, *favourite)
-	}
-	if unread != nil {
-		mark = appliesChange(meta.MarkedUnread[roomID], *unread, initial)
-		setFlag(&meta.MarkedUnread, roomID, *unread)
-	}
+	mark := appliesChange(meta.MarkedUnread[roomID], *unread, initial)
+	setFlag(&meta.MarkedUnread, roomID, *unread)
 	c.mu.Unlock()
-	if pin {
-		on := *favourite
-		c.queueLocal(key, func(ctx context.Context, dp bridgev2.MatrixAPI, room id.RoomID) error {
-			return dp.TagRoom(ctx, room, event.RoomTagFavourite, on)
-		})
-	}
 	if mark {
 		on := *unread
 		c.queueLocal(key, func(ctx context.Context, dp bridgev2.MatrixAPI, room id.RoomID) error {
@@ -217,7 +226,6 @@ func (c *MatrixClient) forgetRoom(roomID id.RoomID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	meta := c.meta()
-	delete(meta.Favourites, roomID)
 	delete(meta.MarkedUnread, roomID)
 	delete(meta.Invites, roomID)
 }
