@@ -127,9 +127,9 @@ type Core struct {
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
-	liveLoc   liveLocState
+	liveLoc liveLocState
 	// phone is the private phone.* registry for the on-device agent (phone-tools.md).
-	phone *phonetools.Registry
+	phone     *phonetools.Registry
 	cfg       Config
 	log       zerolog.Logger
 	logFile   *closedSafeFile
