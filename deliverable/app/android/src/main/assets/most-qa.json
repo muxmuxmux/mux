@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-presence-chat-state-mentions-profiles-incognito",
+  "buildId": "android-20261201-ig-fb-story-autoload-refresh",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1021,6 +1021,11 @@
       "id": "incognito-presence-receipts",
       "description": "Incognito now keeps you offline on XMPP, Reddit and Bonjour (shown as away) and withholds Signal, XMPP and Bonjour delivery receipts; XMPP and Matrix contacts' online status shows outside Incognito.",
       "destination": "settings"
+    },
+    {
+      "id": "ig-fb-story-autoload-and-refresh",
+      "description": "Opening an Instagram or Facebook story loads it automatically; pulling down in the Inbox fetches new stories.",
+      "destination": "graph"
     }
   ]
 }
