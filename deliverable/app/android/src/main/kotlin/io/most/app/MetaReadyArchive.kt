@@ -83,7 +83,8 @@ internal fun isInstagramArchiveDelivery(url: URI): Boolean {
 
 internal data class ArchiveDownloadSignal(val url: String, val userAgent: String, val issue: String? = null,
     val selection: MetaReadyPickup.FileSelection? = null, val nativeHandoff: Boolean = false,
-    val instagramDelivery: Boolean = false)
+    val instagramDelivery: Boolean = false, val navigationHeaders: Map<String, String> = emptyMap(),
+    val navigationSource: String? = null)
 
 internal sealed interface MetaReadyResult {
     data object Imported : MetaReadyResult
@@ -171,7 +172,8 @@ internal object MetaReadyPickup {
         return true
     }
 
-    fun queueInstagramFileDelivery(web: WebView, selection: FileSelection, url: String, agent: String): Boolean {
+    fun queueInstagramFileDelivery(web: WebView, selection: FileSelection, url: String, agent: String,
+        headers: Map<String, String>): Boolean {
         val entry = selection.entry
         val destination = runCatching { URI(url) }.getOrNull() ?: return false
         if (url.length > 16_384 || !isInstagramArchiveDelivery(destination) || entry.web !== web ||
@@ -179,7 +181,7 @@ internal object MetaReadyPickup {
         if (providerBrowserRequiresLogin(entry.guide, url) || exportPolicy(entry.guide).acceptsSetup(url)) return false
         // A file tap can establish the returned modal before await's next probe. Keep the
         // signal queued until await has checked the challenge, profile and same manifest.
-        if (!queueVisibleDownload(web, entry.download, ArchiveDownloadSignal(url, agent, instagramDelivery = true)))
+        if (!queueVisibleDownload(web, entry.download, ArchiveDownloadSignal(url, agent, instagramDelivery = true, navigationHeaders = headers.toMap(), navigationSource = web.url)))
             return false
         entry.navigationWake.trySend(Unit)
         return true
@@ -695,6 +697,7 @@ internal object MetaReadyPickup {
         if (entry.invalidated) return MetaReadyResult.Failure("collection")
         val url = runCatching { URI(signal.url) }.getOrNull() ?: return MetaReadyResult.Failure("link_origin")
         val collection = entry.collection
+        val selectedPart = entry.selectedPart
         val instagram = entry.guide == AccountExportGuide.Instagram
         val cookies = if (instagram) {
             if (!isInstagramArchiveDelivery(url) || exportPolicy(entry.guide).acceptsSetup(signal.url))
@@ -711,30 +714,41 @@ internal object MetaReadyPickup {
                 return MetaReadyResult.Failure("sign_in")
             destinationCookies
         }
-        if (collection != null) {
-            val index = entry.selectedPart ?: return MetaReadyResult.Failure("page")
-            setProviderExportPhase(entry.owner, "reading", detail = "reading", key = collection.key)
-            val issue = collection.import(entry.owner, index, signal.url, cookies, signal.userAgent,
-                instagramDeliveryProfile = entry.profile.takeIf { instagram })
-            if (issue.isNotEmpty()) {
-                entry.manualOnly = true
-                entry.selectedPart = null
-                return MetaReadyResult.Failure(issue)
+        suspend fun ingest(fd: Int?): MetaReadyResult {
+            if (collection != null) {
+                val index = selectedPart ?: return MetaReadyResult.Failure("page")
+                if (!instagram) setProviderExportPhase(entry.owner, "reading", detail = "reading", key = collection.key)
+                val issue = collection.import(entry.owner, index, signal.url, cookies, signal.userAgent,
+                    instagramDeliveryProfile = entry.profile.takeIf { instagram }, archiveFD = fd)
+                if (issue.isNotEmpty()) {
+                    entry.manualOnly = true
+                    entry.selectedPart = null
+                    return MetaReadyResult.Failure(issue)
+                }
+                return MetaReadyResult.Imported
             }
-            return MetaReadyResult.Imported
+            if (!instagram) setProviderExportPhase(entry.owner, "reading", detail = "reading", key = entry.evidence.operationKey)
+            // A ready card can omit the date range. An additive import preserves
+            // earlier relationships until a full snapshot is explicitly verified.
+            val failure = importReadyArchive(entry.owner, "", url, cookies, signal.userAgent,
+                incremental = true, instagramDeliveryProfile = entry.profile.takeIf { instagram }, archiveFD = fd, onReceipt = {
+                    entry.importedReceiptKey = it
+                    observeProviderArchive(entry.owner, it, "ready", entry.evidence.requested)
+                })
+            if (failure == "unavailable") {
+                entry.evidence.key?.let { observeProviderArchive(entry.owner, it, "unavailable", entry.evidence.requested) }
+            }
+            return if (failure.isEmpty()) MetaReadyResult.Imported else MetaReadyResult.Failure(failure)
         }
-        setProviderExportPhase(entry.owner, "reading", detail = "reading", key = entry.evidence.operationKey)
-        // A ready card can omit the date range. An additive import preserves
-        // earlier relationships until a full snapshot is explicitly verified.
-        val failure = importReadyArchive(entry.owner, "", url, cookies, signal.userAgent,
-            incremental = true, instagramDeliveryProfile = entry.profile.takeIf { instagram }, onReceipt = {
-                entry.importedReceiptKey = it
-                observeProviderArchive(entry.owner, it, "ready", entry.evidence.requested)
-            })
-        if (failure == "unavailable") {
-            entry.evidence.key?.let { observeProviderArchive(entry.owner, it, "unavailable", entry.evidence.requested) }
+        if (!instagram) return ingest(null)
+        setProviderExportPhase(entry.owner, "reading", detail = "reading", key = collection?.key ?: entry.evidence.operationKey)
+        return downloadInstagramArchive(entry.web.context.cacheDir, entry.profile, signal) { fd ->
+            if (entry.invalidated || entry.collection !== collection || entry.selectedPart != selectedPart)
+                MetaReadyResult.Failure("collection")
+            else if (currentMetaSession(entry.guide)?.profile != entry.profile)
+                MetaReadyResult.Failure("instagram_archive_sign_in")
+            else ingest(fd)
         }
-        return if (failure.isEmpty()) MetaReadyResult.Imported else MetaReadyResult.Failure(failure)
     }
 }
 

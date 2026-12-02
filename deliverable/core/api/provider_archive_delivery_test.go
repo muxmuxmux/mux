@@ -209,6 +209,36 @@ func testVerifiedInstagramDelivery(t *testing.T, framing string) {
 	if e != nil || status.People != 1 {
 		t.Fatal("duplicate people")
 	}
+	if framing == "known" {
+		file, err := os.CreateTemp(t.TempDir(), "browser-archive")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		p.ArchiveFD = int(file.Fd())
+		p.CollectionKey, p.ArchiveKey = strings.Repeat("e", 64), strings.Repeat("e", 64)
+		call(t, c, "directory.archive_collection", map[string]any{
+			"account_id": owner, "archive_key": p.CollectionKey, "manifest_digest": manifest, "part_count": 1,
+		})
+		before := requests
+		if _, err := file.Write([]byte("<html><title>Not an archive</title></html>")); err != nil {
+			t.Fatal(err)
+		}
+		result, err := c.importProviderArchive(p)
+		if err != nil || result["issue"] != "archive" || requests != before {
+			t.Fatal("browser HTML was accepted or refetched")
+		}
+		if err := file.Truncate(0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.WriteAt(data, 0); err != nil {
+			t.Fatal(err)
+		}
+		result, err = c.importProviderArchive(p)
+		if err != nil || result["collection_state"] != "complete" || requests != before {
+			t.Fatal("browser ZIP was not imported locally")
+		}
+	}
 	files, e := os.ReadDir(c.cfg.CacheDir)
 	if e != nil {
 		t.Fatal(e)

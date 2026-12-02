@@ -242,13 +242,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     val selection = fileDestinationNavigation.consume(navigation, SystemClock.elapsedRealtime(),
                         request.hasGesture(), request.isRedirect) as? MetaReadyPickup.FileSelection
                     val url = request.url.toString()
-                    if (policy.allows(url)) return false
                     if (guide == AccountExportGuide.Instagram && selection != null && request.method == "GET" &&
                         canReadProviderPage() && hasWindowFocus() && policy.acceptsSetup(view.url.orEmpty()) &&
-                        MetaReadyPickup.queueInstagramFileDelivery(view, selection, url, view.settings.userAgentString)) {
+                        MetaReadyPickup.queueInstagramFileDelivery(view, selection, url, view.settings.userAgentString, request.requestHeaders)) {
                         android.util.Log.i("MuxProviderExport", "instagram file destination queued for bounded delivery")
                         return true
                     }
+                    if (policy.allows(url)) return false
                     val rejectedFile = selection != null && !isFinishing && !isDestroyed && hasWindowFocus() &&
                         MetaReadyPickup.rejectFileDestination(view, selection)
                     val destination = providerDestinationDiagnostic(url, policy)
@@ -320,8 +320,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             MetaReadyPickup.authorizeAppFile(view, defaultValue) else null
                         val response = if (appFile == null) "deny" else {
                             val (selection, href) = appFile
-                            if (href != null && MetaReadyPickup.queueInstagramFileDelivery(view, selection, href, view.settings.userAgentString)) {
-                                android.util.Log.i("MuxProviderExport", "instagram file destination queued type=app_link")
+                            if (href != null && MetaReadyPickup.queueInstagramFileDelivery(
+                                    view, selection, href, view.settings.userAgentString, emptyMap(),
+                                )) {
                                 "queued"
                             } else {
                                 fileDestinationNavigation.arm(selection, navigation, SystemClock.elapsedRealtime(), appDriven = true)
@@ -387,8 +388,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 if ((!downloadSelected && pending == null && !boundFile) || url.isNullOrBlank() || agent.isNullOrBlank()) {
                     notice = "Mux couldn’t match this download to the selected export."
                 } else {
-                    if (pending != null) pending.download.trySend(ArchiveDownloadSignal(url, agent))
-                    else MetaReadyPickup.queueVisibleDownload(web, visibleDownloads, ArchiveDownloadSignal(url, agent))
+                    if (pending != null) pending.download.trySend(ArchiveDownloadSignal(url, agent, navigationSource = web.url))
+                    else MetaReadyPickup.queueVisibleDownload(web, visibleDownloads, ArchiveDownloadSignal(url, agent, navigationSource = web.url))
                     if (pending == null && boundFile && !downloadSelected) exportRun?.continueImport()
                 }
             }

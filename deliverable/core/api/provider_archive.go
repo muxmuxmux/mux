@@ -23,6 +23,7 @@ import (
 )
 
 type providerArchiveRequest struct {
+	ArchiveFD                int    `json:"archive_fd"`
 	CollectionKey            string `json:"collection_key"`
 	ManifestDigest           string `json:"manifest_digest"`
 	PartIndex                int    `json:"part_index"`
@@ -147,12 +148,15 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		return map[string]string{"issue": "link_origin"}, nil
 	}
 	hosts := archiveDownloadHosts(kind)
+	if p.ArchiveFD < 0 || p.ArchiveFD > 0 && (kind != fileimport.Instagram || p.InstagramDeliveryProfile == "") {
+		return map[string]string{"issue": "archive"}, nil
+	}
 	delivery := kind == fileimport.Instagram && p.InstagramDeliveryProfile != ""
 	if delivery {
 		if !instagramArchiveHost(u.Hostname()) || strings.Contains(p.URL, "#") {
 			return map[string]string{"issue": "link_origin"}, nil
 		}
-		if p.Cookie != "" || c.cfg.InstagramArchiveCookies == nil ||
+		if p.Cookie != "" || (p.ArchiveFD == 0 && c.cfg.InstagramArchiveCookies == nil) ||
 			!c.verifyMetaExportProfile(p.AccountID, p.InstagramDeliveryProfile) {
 			return map[string]string{"issue": "account"}, nil
 		}
@@ -218,46 +222,69 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
 	defer cancel()
-	c.log.Info().Str("stage", "range_start").Msg("Provider archive")
-	var archive *exports.ZipRangeReader
-	if delivery {
-		archive, err = exports.OpenZipDelivery(ctx, client, u.String(), header, c.cfg.CacheDir)
-	} else {
-		archive, err = exports.OpenZipRanges(ctx, client, u.String(), header)
+	var archive interface {
+		io.ReadSeeker
+		io.ReaderAt
 	}
-	if err != nil {
-		issue := "download"
-		switch {
-		case errors.Is(err, exports.ErrNoRanges):
-			issue = "ranges"
-		case errors.Is(err, exports.ErrSignIn):
-			issue = "sign_in"
-		case errors.Is(err, exports.ErrArchiveUnavailable):
-			issue = "unavailable"
-		case delivery && errors.Is(err, exports.ErrUntrustedURL):
-			issue = "link_origin"
+	rangeSignIn := func() bool { return false }
+	if p.ArchiveFD > 0 {
+		file, openErr := openImport(p.ArchiveFD, "", "instagram-archive")
+		if openErr != nil {
+			return partFailure("archive"), nil
 		}
-		if delivery && issue == "sign_in" {
-			issue = "instagram_archive_sign_in"
+		defer file.Close()
+		if info, statErr := file.Stat(); statErr != nil || !info.Mode().IsRegular() || info.Size() < 22 {
+			return partFailure("archive"), nil
 		}
-		zipStage, prefix, stream, media := exports.ZipFailureClasses(err)
-		html := exports.ZIPHTMLDeliveryClasses(err)
-		if delivery && zipStage == "signature" && prefix == "html_like" {
-			issue = "instagram_archive_html"
-			if html.RequiresSignIn() {
+		if _, err = file.Seek(0, io.SeekStart); err != nil {
+			return partFailure("archive"), nil
+		}
+		archive = file
+		c.log.Info().Str("stage", "range_ready").Str("transfer_mode", "android_browser_file").Msg("Provider archive")
+	} else {
+		c.log.Info().Str("stage", "range_start").Msg("Provider archive")
+		var rangeReader *exports.ZipRangeReader
+		if delivery {
+			rangeReader, err = exports.OpenZipDelivery(ctx, client, u.String(), header, c.cfg.CacheDir)
+		} else {
+			rangeReader, err = exports.OpenZipRanges(ctx, client, u.String(), header)
+		}
+		if err != nil {
+			issue := "download"
+			switch {
+			case errors.Is(err, exports.ErrNoRanges):
+				issue = "ranges"
+			case errors.Is(err, exports.ErrSignIn):
+				issue = "sign_in"
+			case errors.Is(err, exports.ErrArchiveUnavailable):
+				issue = "unavailable"
+			case delivery && errors.Is(err, exports.ErrUntrustedURL):
+				issue = "link_origin"
+			}
+			if delivery && issue == "sign_in" {
 				issue = "instagram_archive_sign_in"
 			}
+			zipStage, prefix, stream, media := exports.ZipFailureClasses(err)
+			html := exports.ZIPHTMLDeliveryClasses(err)
+			if delivery && zipStage == "signature" && prefix == "html_like" {
+				issue = "instagram_archive_html"
+				if html.RequiresSignIn() {
+					issue = "instagram_archive_sign_in"
+				}
+			}
+			c.log.Info().Str("stage", "range_result").Str("result", issue).
+				Str("range_reason", exports.RangeFailureReason(err)).Str("zip_stage", zipStage).
+				Str("prefix_class", prefix).Str("stream_class", stream).Str("media_class", media).
+				Str("final_host_class", html.Host).Str("redirect_count", html.Redirects).
+				Str("set_cookie_presence", html.SetCookie).Str("title_marker", html.Title).
+				Str("refresh_marker", html.Refresh).Msg("Provider archive")
+			return partFailure(issue), nil
 		}
-		c.log.Info().Str("stage", "range_result").Str("result", issue).
-			Str("range_reason", exports.RangeFailureReason(err)).Str("zip_stage", zipStage).
-			Str("prefix_class", prefix).Str("stream_class", stream).Str("media_class", media).
-			Str("final_host_class", html.Host).Str("redirect_count", html.Redirects).
-			Str("set_cookie_presence", html.SetCookie).Str("title_marker", html.Title).
-			Str("refresh_marker", html.Refresh).Msg("Provider archive")
-		return partFailure(issue), nil
+		defer rangeReader.Close()
+		archive = rangeReader
+		rangeSignIn = rangeReader.SignInRequired
+		c.log.Info().Str("stage", "range_ready").Str("transfer_mode", rangeReader.TransferMode()).Msg("Provider archive")
 	}
-	defer archive.Close()
-	c.log.Info().Str("stage", "range_ready").Str("transfer_mode", archive.TransferMode()).Msg("Provider archive")
 	switch kind {
 	case fileimport.LinkedIn:
 		// This helper owns parsing and storage; report its combined boundary only.
@@ -267,7 +294,7 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		c.log.Info().Str("stage", "parse_start").Msg("Provider archive")
 		var records []fileimport.Record
 		records, err = fileimport.Read(archive, kind)
-		if delivery && archive.SignInRequired() {
+		if delivery && rangeSignIn() {
 			c.log.Info().Str("stage", "parse_result").Str("result", "instagram_archive_sign_in").Msg("Provider archive")
 			return partFailure("instagram_archive_sign_in"), nil
 		}
@@ -290,7 +317,7 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 				digest := hex.EncodeToString(content.Sum(nil))
 				if p.CollectionKey != "" {
 					digest, err = metaArchivePartDigest(archive, records)
-					if delivery && archive.SignInRequired() {
+					if delivery && rangeSignIn() {
 						return partFailure("instagram_archive_sign_in"), nil
 					}
 					if err != nil {
