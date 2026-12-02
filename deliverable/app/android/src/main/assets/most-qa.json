@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-linkedin-links-story-navigation",
+  "buildId": "android-20261202-mux-ai-mcp-server",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1081,6 +1081,26 @@
       "id": "strip-seen-last-pinned-opens-chat",
       "description": "Seen stories move to the end of the strip; tapping a pinned person opens their chat.",
       "destination": "inbox"
+    },
+    {
+      "id": "mux-ai-assistant",
+      "description": "Add Mux AI, an assistant chat with in-chat approvals and on-device rules",
+      "destination": "accounts"
+    },
+    {
+      "id": "mux-ai-chatgpt-sign-in",
+      "description": "Sign in to Mux AI with your ChatGPT account",
+      "destination": "accounts"
+    },
+    {
+      "id": "mux-ai-phone-tools",
+      "description": "Mux AI can use phone tools such as your location after you approve each request",
+      "destination": "inbox"
+    },
+    {
+      "id": "mcp-server",
+      "description": "Add an MCP server so AI apps can read your chats with your approval",
+      "destination": "settings"
     }
   ]
 }
