@@ -193,11 +193,16 @@ calls from chat networks (see [apps.md](apps.md#android-incoming-calls)). They d
 - Android gives other apps no access to call audio, so **only your own voice is captured unless the
   call is on speaker**. On speaker, the other person's voice reaches the microphone and is
   transcribed too, at lower quality. The screen says this whenever transcription is on.
-- The captions update every few seconds while the call goes on. **Stop** ends them. When the call
-  ends, the transcript so far is saved with the call's item in the history, marked as a partial,
-  microphone-only transcript. There is no second pass after the call.
-- Transcription needs a downloaded speech model. When none is installed, **Transcribe** offers the
-  download, and the call goes on meanwhile.
+- The microphone is read in windows of a few seconds. Each window is transcribed and shown as a
+  caption line, and then discarded. Silent windows are skipped. No call audio is stored.
+- **Stop** ends the captions. When the call ends, the captions are saved as the transcript of the
+  call's item in the history, under the heading "Live transcript, partial, microphone only". The
+  call-log row may reach `mux` after the call ends; the transcript is stored under the row's ID and
+  shows on the item once the row is synced. There is no second pass after the call.
+- The base speech model is used when it is installed, because it keeps up with live audio. When no
+  speech model is installed, **Transcribe** is off and the screen says to download one in
+  Settings › Messaging › Voice and translation.
+- The first tap asks for the microphone permission if Android has not granted it.
 
 ### Call recording
 

@@ -74,3 +74,43 @@ func TestCallLogAPI(t *testing.T) {
 }
 
 func itoa(n int) string { return itoa64(int64(n)) }
+
+// TestCallTranscriptBeforeAndAfterSync saves a live call transcript by its call-log row before the
+// row is synced, and finds it on the call item once it is (phone.md "Live transcription").
+func TestCallTranscriptBeforeAndAfterSync(t *testing.T) {
+	core, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"whatsapp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	call := func(req string) (map[string]any, Response) {
+		t.Helper()
+		var resp Response
+		_ = json.Unmarshal(core.Call([]byte(req)), &resp)
+		m, _ := resp.Result.(map[string]any)
+		return m, resp
+	}
+	if _, resp := call(`{"method":"calllog.put_transcript","params":{"call_id":7,"text":"  "}}`); resp.OK {
+		t.Fatal("an empty transcript was accepted")
+	}
+	res, resp := call(`{"method":"calllog.put_transcript","params":{"call_id":7,"lang":"en","text":"Hello Bob"}}`)
+	if !resp.OK || res["item_id"] != float64(0) {
+		t.Fatalf("before sync: %v %s", res, resp.Error)
+	}
+	now := time.Now().UnixMilli()
+	if _, resp := call(`{"method":"calllog.sync","params":{"region":"CA","full":true,"calls":[{"id":7,"number":"613 555 0101","type":2,"date":` + itoa64(now) + `,"duration":30}]}}`); !resp.OK {
+		t.Fatal(resp.Error)
+	}
+	item, err := core.Store.ItemByNativeID(core.ctx, "androidcalllog/call/7")
+	if err != nil || item == nil {
+		t.Fatalf("call item: %v %v", item, err)
+	}
+	texts, err := core.Store.ItemTexts(core.ctx, []int64{item.ID})
+	if err != nil || len(texts) != 1 || texts[0].Text != "Hello Bob" || texts[0].Kind != "transcript" || texts[0].Engine != "whisper.cpp live microphone" {
+		t.Fatalf("texts: %+v %v", texts, err)
+	}
+	res, resp = call(`{"method":"calllog.put_transcript","params":{"call_id":7,"lang":"en","text":"Hello Bob, again"}}`)
+	if !resp.OK || res["item_id"] != float64(item.ID) {
+		t.Fatalf("after sync: %v %s", res, resp.Error)
+	}
+}

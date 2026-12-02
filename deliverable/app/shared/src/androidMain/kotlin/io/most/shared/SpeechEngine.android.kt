@@ -115,6 +115,11 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
     override suspend fun transcribe(audioPath: String, modelId: String, language: String): Transcript = withContext(Dispatchers.Default) {
         val samples = AudioDecoder.decodeMono16k(audioPath)
         if (samples.isEmpty()) throw IllegalStateException("The voice note has no audio")
+        transcribeSamples(samples, modelId, language)
+    }
+
+    /** Transcribes 16 kHz mono samples, such as a window of live call audio (phone.md "Live transcription"). */
+    suspend fun transcribeSamples(samples: FloatArray, modelId: String, language: String): Transcript = withContext(Dispatchers.Default) {
         if (loadedId != modelId) {
             unload()
             val f = file(modelId)
