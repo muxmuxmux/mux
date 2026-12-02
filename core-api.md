@@ -109,7 +109,7 @@ an optional live `conversation_id` for exact-scoped matches. Items take an
 
 These methods drive [Sign in with ChatGPT](mux-ai.md#chatgpt-sign-in) for a Mux AI provider account.
 Every method takes `account_id`, the Mux AI account the sign-in belongs to. It is at most 64
-letters, digits, `.`, `_` or `-`.
+letters, digits, `.`, `_`, `:` or `-`.
 
 - `muxai.chatgpt.begin` binds the loopback listener and returns `authorize_url` and
   `redirect_uri`. The host opens `authorize_url` in a Custom Tab on Android or the default browser
@@ -127,6 +127,7 @@ letters, digits, `.`, `_` or `-`.
   `revoked`, which is false when OpenAI did not confirm the revocation. The local delete happens
   either way.
 
+After a successful `wait`, Core saves the Mux AI account row with a label of the email and plan.
 A `begin` that cannot bind a loopback port fails with "Another app is using the sign-in port. Close
 it and try again." Every change to an account's sign-in emits `muxai.chatgpt.changed` with
 `account_id`. No response or event carries a token.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 	"sync"
 
 	"most/core/chatgptauth"
@@ -13,7 +14,11 @@ import (
 // testChatGPT points ChatGPT sign-in at a fake issuer in tests; nil means production.
 var testChatGPT *chatgptauth.Config
 
-var chatgptAccountID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+var chatgptAccountID = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+
+// chatgptAccountReady saves the Mux AI account row once its ChatGPT sign-in succeeds, with the
+// label shown on the Accounts page. The Mux AI network sets it to (*Core).muxAIAccountReady.
+var chatgptAccountReady = func(c *Core, ctx context.Context, accountID, label string) error { return nil }
 
 // chatgptRegistry holds one chatgptauth.Account per Mux AI account, so sign-in and inference
 // share its refresh lock (mux-ai.md "Refresh").
@@ -23,9 +28,9 @@ type chatgptRegistry struct {
 	pending  map[string]*chatgptauth.Pending
 }
 
-// ChatGPTAccount returns the ChatGPT sign-in for a Mux AI account. The Mux AI engine uses its
+// chatgptAccount returns the ChatGPT sign-in for a Mux AI account. The Mux AI engine uses its
 // Token and HTTPClient for inference. It fails when the secret store is unavailable.
-func (c *Core) ChatGPTAccount(accountID string) (*chatgptauth.Account, error) {
+func (c *Core) chatgptAccount(accountID string) (*chatgptauth.Account, error) {
 	if !chatgptAccountID.MatchString(accountID) {
 		return nil, errors.New("invalid account_id")
 	}
@@ -90,7 +95,7 @@ func (c *Core) handleChatGPT(method string, raw json.RawMessage) (any, bool, err
 	if err != nil {
 		return nil, true, err
 	}
-	a, err := c.ChatGPTAccount(p.AccountID)
+	a, err := c.chatgptAccount(p.AccountID)
 	if err != nil {
 		return nil, true, err
 	}
@@ -128,7 +133,17 @@ func (c *Core) handleChatGPT(method string, raw json.RawMessage) (any, bool, err
 		if pend == nil {
 			return nil, true, errors.New("no ChatGPT sign-in is running for this account")
 		}
-		out := chatgptResult(pend.Wait(context.WithoutCancel(c.ctx)))
+		st, werr := pend.Wait(context.WithoutCancel(c.ctx))
+		out := chatgptResult(st, werr)
+		if werr == nil {
+			label := st.Email
+			if st.Plan != "" {
+				label = strings.TrimSpace(label + " (" + strings.ToUpper(st.Plan[:1]) + st.Plan[1:] + ")")
+			}
+			if err := chatgptAccountReady(c, c.ctx, p.AccountID, label); err != nil {
+				out = chatgptOutcome{Outcome: "failed", Message: "Signed in, but the account could not be saved: " + err.Error()}
+			}
+		}
 		// Only the outcome and the provider's error code reach the log.
 		c.log.Info().Str("account", p.AccountID).Str("outcome", out.Outcome).Str("code", out.Code).Msg("ChatGPT sign-in ended")
 		return out, true, nil

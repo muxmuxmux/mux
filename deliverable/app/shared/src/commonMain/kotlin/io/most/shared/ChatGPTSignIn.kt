@@ -77,15 +77,16 @@ private sealed interface ChatGptUi {
 /**
  * The "Sign in with ChatGPT" step of a Mux AI account's setup (mux-ai.md "ChatGPT sign-in"). It opens
  * OpenAI's sign-in in a Custom Tab on Android and the default browser on the Mac, never a WebView,
- * and waits for Core's loopback listener. The Mux AI setup screen hosts it and is told the result.
+ * and waits for Core's loopback listener. The Mux AI setup screen hosts it: [onDone] gets true once
+ * the account is signed in and saved, and false after a sign-out. A cancel or failure stays here, so
+ * the user can try again.
  */
 @Composable
-fun ChatGptSignIn(
+fun ChatGPTSignIn(
     api: Api,
     accountId: String,
+    onDone: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    onSignedIn: (ChatGptStatus) -> Unit = {},
-    onSignedOut: () -> Unit = {},
 ) {
     val links = rememberLinkPlatform()
     val scope = rememberCoroutineScope()
@@ -135,7 +136,7 @@ fun ChatGptSignIn(
             else -> out.message.ifBlank { "Sign-in did not finish. Try again." }
         }
         reload(note)
-        if (out.outcome == "signed_in") runCatching { api.chatGptStatus(accountId) }.onSuccess(onSignedIn)
+        if (out.outcome == "signed_in") onDone(true)
     }
 
     fun signOut() = scope.launch {
@@ -147,7 +148,7 @@ fun ChatGptSignIn(
             e.message
         }
         reload(note)
-        onSignedOut()
+        onDone(false)
     }
 
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

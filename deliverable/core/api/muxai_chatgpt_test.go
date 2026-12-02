@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -53,7 +54,11 @@ func TestChatGPTSignInAPI(t *testing.T) {
 		Timeout: 10 * time.Second, HTTPClient: srv.Client()}
 	t.Cleanup(func() { testChatGPT = nil })
 	c, events := newBareCore(t)
-	acct := map[string]any{"account_id": "muxai-test1"}
+	acct := map[string]any{"account_id": "muxai:0123456789abcdef"}
+	var readyID, readyLabel string
+	prevReady := chatgptAccountReady
+	chatgptAccountReady = func(_ *Core, _ context.Context, id, label string) error { readyID, readyLabel = id, label; return nil }
+	t.Cleanup(func() { chatgptAccountReady = prevReady })
 
 	var st struct {
 		SignedIn bool `json:"signed_in"`
@@ -90,11 +95,14 @@ func TestChatGPTSignInAPI(t *testing.T) {
 	if out.Outcome != "signed_in" || out.Email != "alice@example.com" {
 		t.Fatalf("wait = %s", raw)
 	}
+	if readyID != "muxai:0123456789abcdef" || readyLabel != "alice@example.com" {
+		t.Fatalf("account ready hook got %q %q", readyID, readyLabel)
+	}
 	_ = json.Unmarshal(call(t, c, "muxai.chatgpt.status", acct), &st)
 	if !st.SignedIn {
 		t.Fatalf("status after sign-in = %+v", st)
 	}
-	a, err := c.ChatGPTAccount("muxai-test1")
+	a, err := c.chatgptAccount("muxai:0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}
