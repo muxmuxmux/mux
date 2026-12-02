@@ -187,7 +187,7 @@ func (c *Core) deleteForMe(convID int64, nativeID string) error {
 }
 
 // forward sends a copy of a message's content to another chat conversation as a new message.
-func (c *Core) forward(fromNativeID string, toConvID int64) (*store.Item, error) {
+func (c *Core) forward(fromNativeID string, toConvID int64, profileID string) (*store.Item, error) {
 	src, err := c.Store.ItemByNativeID(c.ctx, fromNativeID)
 	if err != nil {
 		return nil, err
@@ -196,6 +196,9 @@ func (c *Core) forward(fromNativeID string, toConvID int64) (*store.Item, error)
 	}
 	conv, err := c.chatConversation(toConvID)
 	if err != nil {
+		return nil, err
+	}
+	if err = c.chatSendAccess(conv, chatSendProfile(profileID)); err != nil {
 		return nil, err
 	}
 	sticker := src.EventType == event.EventSticker.Type
@@ -277,7 +280,7 @@ func (c *Core) handleChatActions(method string, params json.RawMessage) (result 
 		}
 		return nil, true, c.deleteForMe(p.ConversationID, p.NativeID)
 	case "channel.forward":
-		res, err := c.forward(p.NativeID, p.ToConversationID)
+		res, err := c.forward(p.NativeID, p.ToConversationID, p.ProfileID)
 		return res, true, err
 	}
 	return nil, false, nil
