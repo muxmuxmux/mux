@@ -171,10 +171,10 @@ var SteamCapabilities = Capabilities{
 	PresenceReceive:     PresencePassive("persona state from the connected friends session; Online only"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
 	ChatCustomization:   No("Steam Friends text carries no chat customizations"),
-	Block:               No("the Android Steam transport has no ignore call wired yet"),
+	Block:               Yes("SteamFriends.ignoreFriend on the Android transport: Ignore"),
 	ReportSpam:          No("Steam reports stay in Steam"),
 	DeleteChat:          No("Steam Friends chats have no delete"),
-	RemoveConnection:    No("the Android Steam transport has no remove-friend call wired yet"),
+	RemoveConnection:    Yes("SteamFriends.removeFriend on the Android transport: Remove friend"),
 }
 
 var MacMessagesCapabilities = Capabilities{
@@ -506,7 +506,7 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresencePassive("m.presence in sync, which stays offline; online until a newer presence or 30 minutes"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		ChatCustomization:   No("MSC2545 image packs are not read yet"),
-		Block:               No("ignoring Matrix users is not wired yet"),
+		Block:               Yes("m.ignored_user_list account data: Ignore (networks/matrix/ignore.go)"),
 		ReportSpam:          No("Matrix room reports are not wired"),
 		DeleteChat:          No("leaving Matrix rooms stays in the Matrix client"),
 		RemoveConnection:    No("Matrix has no connection to remove"),

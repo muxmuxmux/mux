@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -150,4 +151,56 @@ func removeConnectionLabel(network string) string {
 func (c *Core) canCloseDM(r *chatRoom) bool {
 	return r != nil && r.conv.Kind == "dm" && r.portal != nil && r.login != nil && r.login.Client != nil &&
 		r.login.Client.IsLoggedIn() && networks.CanCloseDM(r.conv.Network)
+}
+
+// steamPersonAction records an ignore, unignore or remove friend that the Android Steam transport
+// made, in the person's history.
+func (c *Core) steamPersonAction(raw json.RawMessage) error {
+	p, err := parse[struct {
+		ConversationID int64  `json:"conversation_id"`
+		Kind           string `json:"kind"`
+		Error          string `json:"error"`
+	}](raw)
+	if err != nil {
+		return err
+	}
+	switch p.Kind {
+	case ActionNetworkBlock, ActionNetworkUnblock, ActionNetworkRemoveConn:
+	default:
+		return errors.New("unknown Steam person action")
+	}
+	conv, err := c.Store.GetConversation(c.ctx, p.ConversationID)
+	if err != nil || conv == nil || conv.Network != steamNetwork {
+		return errors.New("not a Steam conversation")
+	}
+	var result error
+	if p.Error != "" {
+		result = errors.New(p.Error)
+	}
+	c.logPersonNetworkAction(conv, p.Kind, result)
+	return nil
+}
+
+// steamIgnored reports whether the user's last confirmed Steam ignore or unignore on this account
+// for the conversation's person was an ignore.
+func (c *Core) steamIgnored(conv *store.Conversation) bool {
+	if conv.ThreadPersonID == nil {
+		return false
+	}
+	actions, err := c.Store.PersonActions(c.ctx, *conv.ThreadPersonID)
+	if err != nil {
+		return false
+	}
+	for _, a := range actions {
+		if a.Network != steamNetwork || a.AccountID != conv.AccountID || a.Detail != "ok" {
+			continue
+		}
+		switch a.Kind {
+		case ActionNetworkBlock:
+			return true
+		case ActionNetworkUnblock:
+			return false
+		}
+	}
+	return false
 }

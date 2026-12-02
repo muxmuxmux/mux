@@ -153,6 +153,14 @@ func (c *Core) features(convID int64) (*Features, error) {
 		f.Chat = account != nil && account.State == "CONNECTED"
 		if !f.Chat {
 			f.UnavailableReason = "Steam is disconnected"
+		} else if conv.Kind == "dm" && conv.ThreadPersonID != nil {
+			// Ignore and Remove friend on the Android transport (people.md "On the network"). Steam
+			// sends no ignore state, so the state is mux's own last confirmed tap.
+			f.NetworkBlock = networks.SteamCapabilities.Block.Supported
+			f.NetworkBlocked = c.steamIgnored(conv)
+			if networks.SteamCapabilities.RemoveConnection.Supported {
+				f.NetworkRemoveConnection = removeConnectionLabel(steamNetwork)
+			}
 		}
 		return f, nil
 	}

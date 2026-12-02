@@ -101,6 +101,9 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 		}
 		return map[string]string{"id": conv.AccountID, "peer": peer}, nil
 	}
+	if method == "steam.person_action" {
+		return nil, c.steamPersonAction(raw)
+	}
 	if method == "steam.accounts" {
 		return c.Store.ListAccountsByNetwork(c.ctx, steamNetwork)
 	}
