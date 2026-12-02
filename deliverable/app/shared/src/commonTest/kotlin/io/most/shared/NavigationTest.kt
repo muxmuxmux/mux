@@ -292,15 +292,37 @@ private object NoNodes : AbstractApplier<Unit>(Unit) {
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-private class Headless(val test: TestScope, val clock: BroadcastFrameClock, val composition: Composition) {
+private class Headless(
+    val test: TestScope, val clock: BroadcastFrameClock, val composition: Composition, val recomposer: Recomposer,
+) {
     fun setContent(content: @androidx.compose.runtime.Composable () -> Unit) = composition.setContent(content)
 
-    /** Applies the state changes and runs a frame's recomposition. */
+    /**
+     * Applies the state changes and runs recomposition until the recomposer is idle. Other desktop
+     * tests start Compose's global snapshot manager, which can deliver this test's apply
+     * notification from its own thread a moment later, so one pass is not always enough: the
+     * frame repeats while the recomposer has work, and waits briefly for a late notification.
+     */
     fun frame() {
         Snapshot.sendApplyNotifications()
         test.advanceUntilIdle()
         clock.sendFrame(0L)
         test.advanceUntilIdle()
+        val start = kotlin.time.TimeSource.Monotonic.markNow()
+        var quiet = 0
+        // Settle: at least 20 ms and 200 quiet passes in a row, at most 2 s.
+        while (start.elapsedNow() < kotlin.time.Duration.parse("2s") &&
+            (quiet < 200 || start.elapsedNow() < kotlin.time.Duration.parse("20ms"))) {
+            Snapshot.sendApplyNotifications()
+            test.advanceUntilIdle()
+            if (recomposer.hasPendingWork) {
+                clock.sendFrame(0L)
+                test.advanceUntilIdle()
+                quiet = 0
+            } else {
+                quiet++
+            }
+        }
     }
 }
 
@@ -311,7 +333,7 @@ private fun runHeadless(block: Headless.() -> Unit) = runTest {
         val job = launch { recomposer.runRecomposeAndApplyChanges() }
         val composition = Composition(NoNodes, recomposer)
         try {
-            Headless(this@runTest, clock, composition).block()
+            Headless(this@runTest, clock, composition, recomposer).block()
         } finally {
             composition.dispose()
             recomposer.cancel()
