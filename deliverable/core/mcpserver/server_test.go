@@ -495,3 +495,27 @@ func TestListenerServesTLSWithFingerprint(t *testing.T) {
 		t.Fatal("public address accepted for LAN access")
 	}
 }
+
+func TestForgetProfileAndAccountNarrowGrants(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c, cred := e.addClient(tb.Grant{Profiles: []string{"global", "work"}, Accounts: []string{"signal:a", "telegram:b"}, Scopes: []tb.Scope{tb.ScopeChats}})
+	_, _ = e.s.DB().SaveDraft(ctx, DraftOwner("mcp_client", c.ID), &Draft{Profile: "work", Kind: "message", Body: "x"}, 0, time.Now())
+	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
+	if err := e.s.ForgetProfile(ctx, "work"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.ForgetAccount(ctx, "telegram:b"); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := e.s.Clients(ctx)
+	if g := cs[0].Grant; len(g.Profiles) != 1 || g.Profiles[0] != "global" || len(g.Accounts) != 1 || g.Accounts[0] != "signal:a" || cs[0].Epoch != 3 {
+		t.Fatalf("grant = %+v epoch %d", g, cs[0].Epoch)
+	}
+	if w := e.do("POST", "/mcp", cred, rpc(1, "ping", nil), "Mcp-Session-Id", sid); w.Code != 404 {
+		t.Fatalf("session survived = %d", w.Code)
+	}
+	if ds, _ := e.s.DB().Drafts(ctx, DraftOwner("mcp_client", c.ID), "work", "", 0, 10); len(ds) != 0 {
+		t.Fatal("drafts of a deleted profile kept")
+	}
+}

@@ -320,7 +320,7 @@ func (b *Broker) executeRef(ctx context.Context, t *Tool, c *Call, ref string) (
 	c.Approved, c.OperationID = true, p.ID
 	finish := func(state OpState, r *Result) (*Result, string) {
 		b.mu.Lock()
-		p.State, p.Updated, p.Outcome = state, b.opts.Now(), r
+		p.State, p.Updated, p.Outcome = state, b.opts.Now(), r.redacted()
 		snap := p.snapshot()
 		b.mu.Unlock()
 		outcome := "ok"

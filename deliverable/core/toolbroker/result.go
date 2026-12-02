@@ -103,6 +103,18 @@ type Result struct {
 	// Proposal is set when a review tool created a pending proposal awaiting human approval.
 	Proposal *ProposalRef `json:"proposal,omitempty"`
 	Error    *Error       `json:"error,omitempty"`
+	// Sensitive marks a result whose values (location, clipboard text, a picked contact field)
+	// may go only to the calling turn. The broker strips Data and Records from the activity it
+	// emits and from a stored proposal outcome; hosts must keep it out of history and logs.
+	Sensitive bool `json:"sensitive,omitempty"`
+}
+
+// redacted is the copy of a sensitive result that observers and stored outcomes see.
+func (r *Result) redacted() *Result {
+	if r == nil || !r.Sensitive {
+		return r
+	}
+	return &Result{Tool: r.Tool, Proposal: r.Proposal, Error: r.Error, Sensitive: true, Truncated: r.Truncated}
 }
 
 // OK reports whether the call succeeded.

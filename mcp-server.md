@@ -304,7 +304,9 @@ Events carry their payload in `data`: `mcp.status` when the listener changes, `m
 the client list changes, `mcp.activity` for each new activity entry, `mcp.proposal` when a proposal
 changes, and `mcp.oauth.request` when a client asks to be authorized.
 
-The server keeps its clients, activity and audit in `mcp.db` in the data folder. Credential
+The server keeps its clients, activity, audit and drafts in `mcp.db` in the data folder. Storage
+counts it with the main database. Deleting a profile or removing an account removes it from every
+client's grant, ends those clients' sessions and deletes drafts saved in the deleted profile. Credential
 verifiers, refresh-token verifiers and the TLS private key live in the encrypted secret store.
 
 ## Rollout

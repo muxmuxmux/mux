@@ -312,7 +312,7 @@ func (b *Broker) Invoke(ctx context.Context, p Principal, tool string, args json
 		b.audit(AuditEntry{Event: AuditCall, Source: ss.src, SessionID: ss.id, Tool: tool,
 			Outcome: outcome, ProfileID: profile, ItemCount: res.ItemCount(), Operation: opID})
 		b.observe(Activity{Time: b.opts.Now(), Phase: PhaseResponse, Source: ss.src, SessionID: ss.id,
-			CallID: callID, Tool: tool, Result: res, DurationMS: b.opts.Now().Sub(started).Milliseconds()})
+			CallID: callID, Tool: tool, Result: res.redacted(), DurationMS: b.opts.Now().Sub(started).Milliseconds()})
 	}
 	return res
 }

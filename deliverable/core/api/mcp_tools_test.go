@@ -522,3 +522,46 @@ func TestMCPMessageActionChecksOwnershipAndApproval(t *testing.T) {
 		t.Fatalf("execute = %+v done=%v", out.Error, done)
 	}
 }
+
+func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "muxai:assistant", Kind: "chat", Network: MuxAINetwork, State: "connected"})
+	conv, _, _ := f.s.EnsureConversation(ctx, "muxai:assistant/chat", "muxai:assistant", "dm")
+	_ = f.s.SetConversationTitle(ctx, conv, "Mux AI")
+	it := &store.Item{AccountID: "muxai:assistant", ConversationID: conv, Kind: "message", NativeID: "$ai1", TS: 4000,
+		Summary: "lunch secret plan", Payload: json.RawMessage(`{"msgtype":"m.text","body":"lunch secret plan"}`)}
+	_, _ = f.s.InsertItem(ctx, it, false)
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true,
+		Scopes: []tb.Scope{tb.ScopeAccounts, tb.ScopeChats, tb.ScopeMessages, tb.ScopePeople, tb.ScopeChatSend, tb.ScopeChatArchive}}
+	for _, src := range []tb.Source{tb.SourceMCPClient, tb.SourceMuxAI} {
+		p, _ := f.c.broker.Open(tb.Session{Source: src, ID: "x-" + string(src), Grant: g, Limits: tb.Limits{ReadsPerMinute: 1000, ReadBurst: 1000}})
+		_ = f.c.broker.SetIntent(p, []tb.Scope{tb.ScopeChatSend, tb.ScopeChatArchive})
+		gp := store.GlobalProfile
+		chat := idStr(conv)
+		for _, c := range []struct {
+			tool string
+			args map[string]any
+		}{
+			{"mux.list_accounts", map[string]any{"profile_id": gp}},
+			{"mux.search", map[string]any{"profile_id": gp, "query": "lunch"}},
+			{"mux.search_chats", map[string]any{"profile_id": gp, "query": "Mux"}},
+			{"mux.search_messages", map[string]any{"profile_id": gp, "query": "secret"}},
+			{"mux.get_chat", map[string]any{"profile_id": gp, "chat_id": chat}},
+			{"mux.list_chat_members", map[string]any{"profile_id": gp, "chat_id": chat}},
+			{"mux.list_messages", map[string]any{"profile_id": gp, "chat_id": chat}},
+			{"mux.get_message", map[string]any{"profile_id": gp, "chat_id": chat, "message_id": idStr(it.ID)}},
+			{"mux.get_capabilities", map[string]any{"profile_id": gp, "account_id": "muxai:assistant"}},
+			{"mux.review_send_message", map[string]any{"profile_id": gp, "route_ref": "chat:" + chat, "body": "x"}},
+			{"mux.review_chat_action", map[string]any{"profile_id": gp, "chat_id": chat, "action": "archive"}},
+		} {
+			raw, _ := json.Marshal(c.args)
+			r := f.c.broker.Invoke(ctx, p, c.tool, raw, "")
+			b, _ := json.Marshal(r)
+			if strings.Contains(string(b), "secret") || strings.Contains(string(b), `"`+MuxAINetwork+`"`) ||
+				strings.Contains(string(b), "muxai:assistant") || r.Proposal != nil {
+				t.Fatalf("%s %s leaked the Mux AI chat: %s", src, c.tool, b)
+			}
+		}
+	}
+}

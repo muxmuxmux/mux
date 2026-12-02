@@ -138,6 +138,28 @@ func (c *Core) mcpSetVisible(visible bool) {
 	go c.mcpAvailabilityChanged()
 }
 
+// mcpForget drops a deleted profile or removed account from MCP grants and drafts. It touches
+// the server state only when it exists.
+func (c *Core) mcpForget(profileID, accountID string) {
+	if _, err := os.Stat(filepath.Join(c.cfg.DataDir, "mcp.db")); err != nil {
+		return
+	}
+	srv, err := c.mcpServer()
+	if err != nil {
+		return
+	}
+	if profileID != "" {
+		if err := srv.ForgetProfile(c.ctx, profileID); err != nil {
+			c.log.Warn().Err(err).Msg("MCP grants kept a deleted profile")
+		}
+	}
+	if accountID != "" {
+		if err := srv.ForgetAccount(c.ctx, accountID); err != nil {
+			c.log.Warn().Err(err).Msg("MCP grants kept a removed account")
+		}
+	}
+}
+
 // closeMCP stops the listener and closes the server database (Core shutdown).
 func (c *Core) closeMCP() {
 	c.mcp.mu.Lock()

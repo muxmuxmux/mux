@@ -138,3 +138,8 @@ func (d *DB) DeleteOwnerDrafts(ctx context.Context, owner string) error {
 
 // DB returns the server database for host-owned tools (drafts).
 func (s *Server) DB() *DB { return s.db }
+
+func (d *DB) deleteProfileDrafts(ctx context.Context, profileID string) error {
+	_, err := d.sql.ExecContext(ctx, `DELETE FROM mcp_draft WHERE profile = ?`, profileID)
+	return err
+}
