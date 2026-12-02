@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"most/core/toolbroker"
 )
 
 // Session is the host-owned conversation state. The loop reloads it before every model call, so
@@ -31,6 +33,8 @@ type Approval struct {
 	Profile   string          `json:"profile"`
 	Epoch     int64           `json:"epoch"`
 	ExpiresAt time.Time       `json:"expires_at"`
+	// Proposal is the registry's reviewable proposal, when the registry creates one.
+	Proposal *Proposal `json:"proposal,omitempty"`
 }
 
 // Decision is the user's answer on an approval card.
@@ -377,6 +381,16 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
 				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
 				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL())}
+			if pr, ok := reg.(Proposer); ok {
+				prop, err := pr.Propose(ctx, t.Principal, call.Tool, call.Args)
+				if err != nil {
+					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err), "The proposal could not be created. Nothing was done.")); err != nil {
+						return nil, err
+					}
+					continue
+				}
+				a.Proposal = &prop
+			}
 			if t.Hooks.OnApproval != nil {
 				t.Hooks.OnApproval(a)
 			}
@@ -447,7 +461,11 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 	if call == nil {
 		return nil // already resolved
 	}
+	pr, _ := owners[call.Tool].(Proposer)
 	reject := func(class, msg string) error {
+		if pr != nil && a.Proposal != nil {
+			_ = pr.Decline(a.Proposal.ID)
+		}
 		return t.Session.Append(ctx, syntheticResult(*call, class, msg))
 	}
 	switch {
@@ -467,9 +485,29 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 	if !ok || reg == nil || !t.Principal.Intent.Allows(d.Action) || t.Principal.Background {
 		return reject("not_permitted", "This action is no longer permitted. Nothing was done.")
 	}
-	r, err := reg.Invoke(ctx, t.Principal, call.Tool, call.Args, &ApprovalRef{ID: a.ID, ArgsHash: a.ArgsHash})
+	ref := ApprovalRef{ID: a.ID, ArgsHash: a.ArgsHash}
+	if pr != nil {
+		if a.Proposal == nil {
+			return reject("stale_review", "The review is missing. Nothing was done.")
+		}
+		brokerRef, err := pr.Approve(a.Proposal.ID)
+		if err != nil {
+			return t.Session.Append(ctx, syntheticResult(*call, "stale_review", "The review is no longer valid. Nothing was done."))
+		}
+		ref.ID = brokerRef
+	}
+	r, err := reg.Invoke(ctx, t.Principal, call.Tool, call.Args, &ref)
 	if err != nil {
 		r = ToolResult{ErrorClass: "unknown_outcome"}
 	}
 	return t.storeResult(ctx, st, *call, r)
+}
+
+// errorClassOf returns a typed broker error class, or "internal".
+func errorClassOf(err error) string {
+	var te *toolbroker.Error
+	if errors.As(err, &te) {
+		return string(te.Class)
+	}
+	return "internal"
 }

@@ -3,6 +3,8 @@ package muxai
 import (
 	"regexp"
 	"strings"
+
+	"most/core/toolbroker"
 )
 
 // IntentScope is the set of action families a user's composer submit asked for. The host derives
@@ -66,3 +68,20 @@ func (s IntentScope) Allows(action string) bool {
 
 // Empty reports a read-only turn.
 func (s IntentScope) Empty() bool { return len(s.Actions) == 0 }
+
+// BrokerScopes maps the intent to the broker's action scopes, for toolbroker.SetIntent.
+func (s IntentScope) BrokerScopes() []toolbroker.Scope {
+	var out []toolbroker.Scope
+	for _, sc := range toolbroker.ActionScopes {
+		if s.Allows(string(sc)) {
+			out = append(out, sc)
+		}
+	}
+	if s.Allows(string(ScopeRuleCreate)) {
+		out = append(out, ScopeRuleCreate)
+	}
+	return out
+}
+
+// ScopeRuleCreate is the action scope of rule proposals (mux-ai.md "Rules").
+const ScopeRuleCreate toolbroker.Scope = "rule.create"
