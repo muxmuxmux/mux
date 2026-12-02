@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-strip-order-presence-chat-state",
+  "buildId": "android-20261201-presence-chat-state-mentions-profiles",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1011,6 +1011,11 @@
       "id": "mentions-polls-read-by",
       "description": "Mentions now break through muted chats with an @ badge and a Mentions filter. Polls show live results in one bubble. Group chats show who read your messages on more networks.",
       "destination": "inbox"
+    },
+    {
+      "id": "profiles-extras",
+      "description": "Profiles show more from your chats (headline, pronouns, time zone, bio); email out-of-office replies show as an away status; GitHub CI failures, security alerts and releases appear per repo; Steam shows typing, reactions and nicknames and now notifies for new messages; Matrix syncs calls, favourites, mutes and invites.",
+      "destination": "graph"
     }
   ]
 }
