@@ -16,6 +16,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -37,7 +38,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
@@ -227,6 +230,8 @@ fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier)
     var allPaused by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<MuxAIRule?>(null) }
+    var editing by remember { mutableStateOf<MuxAIRule?>(null) }
+    var testing by remember { mutableStateOf<MuxAIRule?>(null) }
     val accounts = LocalAccounts.current
     val label: (String) -> String = { id -> accountLabel(accounts, id) ?: id }
 
@@ -273,7 +278,7 @@ fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier)
                             RuleRow(r, label, onPause = { act { api.muxAIRulePause(r.id) } },
                                 onResume = { act { api.muxAIRuleResume(r.id) } },
                                 onApprove = { act { api.muxAIRuleApprove(r) } },
-                                onDelete = { deleting = r })
+                                onDelete = { deleting = r }, onEdit = { editing = r }, onTest = { testing = r })
                             HorizontalDivider()
                         }
                     }
@@ -302,6 +307,8 @@ fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier)
             }
         }
     }
+    editing?.let { r -> RuleEditDialog(api, profileId, r, onDone = { editing = null; scope.launch { load() } }) }
+    testing?.let { r -> RuleTestDialog(api, r, onDone = { testing = null }) }
     deleting?.let { r ->
         AlertDialog(onDismissRequest = { deleting = null },
             title = { Text("Delete this rule?") },
@@ -311,12 +318,58 @@ fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier)
     }
 }
 
+/** Each rule's spec exactly as Core sent it, so an edit changes only the fields the user touched. */
+suspend fun Api.muxAIRuleRawSpecs(profileId: String?): Map<String, JsonObject> =
+    ((client.call("muxai.rules.list", rulesParams(profileId)) as? JsonArray) ?: JsonArray(emptyList()))
+        .mapNotNull { it as? JsonObject }
+        .mapNotNull { o -> ((o["ID"] as? JsonPrimitive)?.content ?: return@mapNotNull null) to (o["Spec"] as? JsonObject ?: return@mapNotNull null) }
+        .toMap()
+
+/** The user's edit: a new revision that does not run until approved (mux-ai.md "Rules list"). */
+suspend fun Api.muxAIRuleEdit(id: String, spec: JsonObject) {
+    client.call("muxai.rules.edit", buildJsonObject { put("id", id); put("spec", spec) })
+}
+
+/** Tests a rule against a synthetic incoming item, without acting. */
+suspend fun Api.muxAIRulePreview(id: String, type: String, accountId: String, senderAddress: String): Boolean {
+    val r = client.call("muxai.rules.preview", buildJsonObject {
+        put("id", id)
+        put("event", buildJsonObject {
+            put("type", type); put("account_id", accountId); put("sender_address", senderAddress); put("sender_provider_id", senderAddress)
+        })
+    }) as? JsonObject
+    return (r?.get("matches") as? JsonPrimitive)?.content == "true"
+}
+
+/** Applies the editable fields to a raw spec: the draft body, the background prompt and the daily runs. */
+fun editMuxAIRuleSpec(raw: JsonObject, draftBody: String?, prompt: String?, dailyRuns: Int?): JsonObject {
+    val actions = (raw["actions"] as? JsonArray)?.map { a ->
+        val o = a as? JsonObject ?: return@map a
+        JsonObject(o.mapValues { (k, v) ->
+            val inner = v as? JsonObject
+            when {
+                k == "draft_on_match" && inner != null && draftBody != null -> JsonObject(inner + ("body" to JsonPrimitive(draftBody)))
+                k == "background_turn" && inner != null && prompt != null -> JsonObject(inner + ("prompt" to JsonPrimitive(prompt)))
+                else -> v
+            }
+        })
+    }
+    val out = raw.toMutableMap()
+    if (actions != null) out["actions"] = JsonArray(actions)
+    if (dailyRuns != null) {
+        val limits = (raw["limits"] as? JsonObject) ?: JsonObject(emptyMap())
+        out["limits"] = JsonObject(limits + ("daily_runs" to JsonPrimitive(dailyRuns)))
+    }
+    return JsonObject(out)
+}
+
 suspend fun Api.muxAIRulesClearLog(profileId: String?) { client.call("muxai.rules.clear_log", rulesParams(profileId)) }
 
 @Composable
 private fun RuleRow(
     r: MuxAIRule, label: (String) -> String,
     onPause: () -> Unit, onResume: () -> Unit, onApprove: () -> Unit, onDelete: () -> Unit,
+    onEdit: () -> Unit, onTest: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -341,7 +394,80 @@ private fun RuleRow(
                 "enabled" -> OutlinedButton(onClick = onPause) { Text("Pause") }
                 "paused" -> OutlinedButton(onClick = onResume) { Text("Resume") }
             }
+            TextButton(onClick = onEdit) { Text("Edit") }
+            TextButton(onClick = onTest) { Text("Test") }
             TextButton(onClick = onDelete) { Text("Delete") }
         }
     }
+}
+
+/** Edits a rule's draft text, AI prompt and daily runs. Saving creates a revision to approve. */
+@Composable
+private fun RuleEditDialog(api: Api, profileId: String?, r: MuxAIRule, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val draft = r.spec.actions.firstNotNullOfOrNull { it.draft }
+    val turn = r.spec.actions.firstNotNullOfOrNull { it.turn }
+    var body by remember { mutableStateOf(draft?.body.orEmpty()) }
+    var prompt by remember { mutableStateOf(turn?.prompt.orEmpty()) }
+    var runs by remember { mutableStateOf(r.spec.limits.dailyRuns.takeIf { it > 0 }?.toString().orEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(onDismissRequest = onDone,
+        title = { Text("Edit rule") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Saving creates a new revision. The rule does not run until you approve it.",
+                    style = MaterialTheme.typography.bodySmall)
+                if (draft != null) OutlinedTextField(body, { body = it }, label = { Text("Draft text") })
+                if (turn != null) OutlinedTextField(prompt, { prompt = it }, label = { Text("Mux AI instruction") })
+                OutlinedTextField(runs, { runs = it.filter(Char::isDigit) }, label = { Text("Runs per day") }, singleLine = true)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        val raw = api.muxAIRuleRawSpecs(profileId)[r.id] ?: error("This rule is gone")
+                        api.muxAIRuleEdit(r.id, editMuxAIRuleSpec(raw, draft?.let { body }, turn?.let { prompt }, runs.toIntOrNull()))
+                        onDone()
+                    } catch (e: Exception) {
+                        e.rethrowCancellation(); error = e.message
+                    }
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } })
+}
+
+/** Tests a rule against a made-up incoming item. Nothing is claimed, logged or done. */
+@Composable
+private fun RuleTestDialog(api: Api, r: MuxAIRule, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var sender by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf(r.spec.accounts.firstOrNull().orEmpty()) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val type = r.spec.events.firstOrNull() ?: "incoming_mail"
+    AlertDialog(onDismissRequest = onDone,
+        title = { Text("Test rule") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Checks whether a made-up item would match. Nothing is sent, drafted or logged.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(sender, { sender = it }, label = { Text("Sender address or ID") }, singleLine = true)
+                OutlinedTextField(account, { account = it }, label = { Text("Account") }, singleLine = true)
+                result?.let { Text(it, fontWeight = FontWeight.SemiBold) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    result = try {
+                        if (api.muxAIRulePreview(r.id, type, account, sender.trim())) "It would match." else "It would not match."
+                    } catch (e: Exception) {
+                        e.rethrowCancellation(); e.message
+                    }
+                }
+            }) { Text("Test") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Close") } })
 }

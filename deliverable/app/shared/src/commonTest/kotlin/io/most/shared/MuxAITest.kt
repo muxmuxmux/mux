@@ -136,4 +136,19 @@ class MuxAITest {
         ))
         assertEquals("background turn · suppressed incognito · skipped · Example · m1", muxAIRunLogLine(log.single()))
     }
+
+    @Test
+    fun ruleEditChangesOnlyTheEditedFields() {
+        val raw = Json.parseToJsonElement(
+            """{"events":["incoming_mail"],"accounts":["gmail:test"],"when":{"field":"sender_address","value":"alice@example.com"},
+            "actions":[{"draft_on_match":{"body":"Old text"}}],"limits":{"daily_runs":20,"cooldown_seconds":60},"future_field":1}""",
+        ).jsonObject
+        val edited = editMuxAIRuleSpec(raw, draftBody = "Thanks, I will reply soon.", prompt = null, dailyRuns = 5)
+        assertEquals("Thanks, I will reply soon.",
+            edited["actions"].toString().substringAfter("\"body\":\"").substringBefore("\""))
+        assertTrue(edited["limits"].toString().contains("\"daily_runs\":5"))
+        assertTrue(edited["limits"].toString().contains("\"cooldown_seconds\":60"))
+        assertEquals(raw["when"], edited["when"])
+        assertEquals(raw["future_field"], edited["future_field"])
+    }
 }
