@@ -119,6 +119,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     // The mux assistant's streamed reply, running turn and provider accounts (mux-ai.md "The conversation").
     val muxAI = if (conv?.network == MuxAINetwork) rememberMuxAIChat(api, conversationId) else null
     var muxAIRules by remember(conversationId) { mutableStateOf(false) }
+    var muxAIAccountPicker by remember(conversationId) { mutableStateOf(false) }
+    var muxAIModelPicker by remember(conversationId) { mutableStateOf(false) }
     var muxAIAccounts by remember(conversationId) { mutableStateOf(false) }
     val nearbyPerson by produceState<Long?>(null, api, conv?.takeIf { it.isNearbyDeviceThread() }?.id, profileId, active) {
         value = null
@@ -411,6 +413,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             LocalSendTrustMenuItem(api, conversationId, onError = { error = it }, dismiss = dismiss)
                         }
                         if (muxAI != null) {
+                            // The mux chat's account and model (mux-ai.md "Choosing a model").
+                            MenuItem("Account", null, onClick = {
+                                dismiss()
+                                muxAIAccountPicker = true
+                            })
+                            MenuItem("Model", Glyphs.Model, enabled = muxAIMenuAccount(muxAI.providers) != null, onClick = {
+                                dismiss()
+                                muxAIModelPicker = true
+                            })
                             MenuItem("Rules", Glyphs.Layers, onClick = {
                                 dismiss()
                                 muxAIRules = true
@@ -646,8 +657,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 },
                 leading = {
                     if (editing == null) {
-                        // The mux assistant's model picker for the selected account (mux-ai.md "Choosing a model").
-                        if (muxAI != null) MuxAIModelButton(api, muxAI)
                         val threadWithoutFiles = conv?.kind == "email_thread" || conv?.network == "github"
                         ComposerMediaButtons(api, conversationId, composerMedia(features).takeUnless { threadWithoutFiles },
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
@@ -701,6 +710,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }
         }
     }
+    if (muxAI != null && muxAIAccountPicker) MuxAIAccountDialog(api, muxAI, onDismiss = { muxAIAccountPicker = false })
+    if (muxAI != null && muxAIModelPicker) MuxAIModelDialog(api, muxAI, onDismiss = { muxAIModelPicker = false })
     if (muxAIRules) ModalBottomSheet(onDismissRequest = { muxAIRules = false }) {
         MuxAIRulesPanel(api, profileId, Modifier.padding(bottom = 24.dp))
     }

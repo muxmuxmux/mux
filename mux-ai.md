@@ -62,10 +62,12 @@ in the mux assistant chat changes that account's model for the next turn. A turn
 account's own model and never sends an empty model. A ChatGPT account with no saved model uses
 the first model its plan lists and saves it.
 
-The composer shows the current account and model, with the account menu above the field. A
-**model** icon button in the composer toolbar opens the same model dropdown for the selected
-account: the provider's list, its status with **Retry**, and **Custom model id…**. Picking a model
-saves it as that account's model (`muxai.set_model`). A change applies to the next turn. When a
+The composer shows neither the account nor the model. The mux chat's **⋯** menu has
+**Account**, which lists the configured accounts and selects one (`muxai.select`), and **Model**,
+which opens the same model dropdown for the selected account: the provider's list, its status with
+**Retry**, and **Custom model id…**. Picking a model saves it as that account's model
+(`muxai.set_model`). A change applies to the next turn. Each reply's **Info** names the account
+and model that wrote it. When a
 provider refuses a request, the chat card shows the provider's own reason with the HTTP status,
 error code and parameter, for example "The provider refused the request: <reason> (HTTP 400,
 unsupported_parameter, max_output_tokens)". A running turn keeps its account until it completes or
