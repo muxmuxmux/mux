@@ -61,6 +61,10 @@
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Tap to share on Connect: a Type 4 Tag by host card emulation, and reading tags (views.md "Connect"). -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
 
     <!-- Android 11+ package visibility: whether a network's own app is installed (incoming calls). -->
     <queries>
@@ -150,6 +154,21 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the user's own chat network connections open on the device; there is no server or push relay." />
+        </service>
+
+        <!-- Tap to share on Connect: answers only the NDEF Tag Application, never payment. Disabled
+             until Connect is in the foreground, which enables it and makes it preferred (views.md "Connect"). -->
+        <service
+            android:name="io.most.shared.NfcTagService"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/nfc_tag_service" />
         </service>
 
         <!-- A running live location share, with its notification and Stop (location-sharing.md). -->

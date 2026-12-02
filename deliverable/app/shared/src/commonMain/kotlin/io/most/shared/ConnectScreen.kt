@@ -197,6 +197,12 @@ fun ConnectScreen(
         scope.launch { try { if (!share) api.setPref(0, ConnectChipPref, key) } catch (e: Exception) { e.rethrowCancellation() } }
     }
 
+    // Tap to share offers the shown code over NFC; a tag read while the camera scans opens the same card.
+    val shownContent = codes?.let { list -> (list.firstOrNull { it.key == picked } ?: list.firstOrNull())?.content }?.ifEmpty { null }
+    val nfc = rememberNfcTapShare(shownContent, reading = !share && scan == null) { raw ->
+        if (scan == null && raw != dismissed) scan = parseScan(raw)
+    }
+
     // Everything floats over the camera, so the bars and text are light on a dark, see-through backdrop.
     Scaffold(
         containerColor = Color.Black,
@@ -247,6 +253,7 @@ fun ConnectScreen(
                                 onCopy = { clipboard.setText(AnnotatedString(copyValue(code))) })
                             if (scan == null) {
                                 NetworkChipWave(list, code.key, onPick = { pick(it) })
+                                if (nfc != null && code.content.isNotEmpty()) NfcIndicator(nfc)
                             }
                         }
                     }
@@ -345,6 +352,25 @@ private fun NetworkChipWave(list: List<QrCode>, picked: String, onPick: (String)
                     ),
                 )
             }
+        }
+    }
+}
+
+/** Tap to share's line under the chips, or a way to turn NFC on (views.md "Connect"). */
+@Composable
+private fun NfcIndicator(state: NfcShareState) {
+    Row(
+        Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.Nfc, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        if (state.enabled) {
+            Text("Tap phones to share", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            Text("NFC is off", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.width(4.dp))
+            TextButton(onClick = state.openSettings) { Text("Turn on NFC", color = Color.White, fontWeight = FontWeight.Medium) }
         }
     }
 }

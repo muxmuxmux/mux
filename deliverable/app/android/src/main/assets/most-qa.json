@@ -3,6 +3,16 @@
   "buildId": "android-20261202-arriving-today-out-for-delivery",
   "items": [
     {
+      "id": "connect-nfc-tap-share",
+      "description": "Share your Connect code by tapping phones over NFC",
+      "destination": "inbox"
+    },
+    {
+      "id": "connect-nfc-tap-read",
+      "description": "Read a tapped phone or NFC tag on Connect like a scanned code",
+      "destination": "inbox"
+    },
+    {
       "id": "email-thread-participant-changes",
       "description": "Email threads show participant changes once",
       "destination": "inbox"
