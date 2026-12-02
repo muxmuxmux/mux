@@ -59,9 +59,11 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
 - Avatars of directory identities are fetched only when the identity is first shown, never during a
   pass.
 - Google Chat profile refresh uses the photo supplied by the connector inside the same bounded
-  refresh. LinkedIn has no connector profile lookup. Its existing messaging updates supply live
-  photos, and choosing a current live-search result can use the avatar the same account already
-  returned. Saving the avatar shares the contact refresh cooldown. Viewing an archive-only
+  refresh. LinkedIn has no connector profile lookup; its existing messaging updates supply live
+  photos. On every network, opening a current live-search result saves the avatar the same
+  account's search already returned for it, so the person's chat, hub row and automatic picture
+  show it even when they are not a contact yet. Saving the avatar shares the contact refresh
+  cooldown. Viewing an archive-only
   contact or browsing Graph does not request an avatar. A saved bridge photo can be shown again
   from its existing local file. Search can show a temporary thumbnail under the limits below.
 - Large Slack workspaces: above 2,000 members, a pass keeps only members the user shares a

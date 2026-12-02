@@ -347,6 +347,9 @@ and off (on by default).
 - Manual and automatic links recompute the person's automatic picture from the identities in the
   resulting contact. A photo whose local file is unavailable is skipped so it cannot hide another
   linked account's picture. A saved photo choice still takes priority when it is available.
+- Identity pictures include those saved for a network result the user opened (see
+  [directory.md](directory.md#live-search)), so a person who is not a contact yet still has an
+  automatic picture.
 - The person's picture is the best available identity picture: a contact card photo first, then
   WhatsApp, Telegram, Messenger, Google Messages, the rest of the chat networks except Steam, and a GitHub avatar
   after those (it is often a logo or a cartoon; default identicons are never used, see

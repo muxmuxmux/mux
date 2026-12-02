@@ -2663,8 +2663,10 @@ Content-specific searches keep their own layout.
     rail's Tracking entry, search covers the tracking chats.
 - **Network results** (people the networks return as the user types, see
   [directory.md](directory.md#live-search)) are ranked together across accounts as they arrive.
-  Each shows its network's glyph and **Message** for the exact network account. Tapping its name
-  opens the available person. A result can show its verified picture already saved on this device.
+  Each shows its network's glyph and picture, with no **Message** button: tapping the result opens
+  the person's conversation, with the composer on the exact network account, or their contact
+  profile when nothing can be written (see [Opening a person](#opening-a-person)). A result can
+  show its verified picture already saved on this device.
   A network still searching, one whose budget is spent (**Search <network> for "<query>"**) and
   one backing off each have a one-line note in this section.
 - Results stay scoped to the active profile as described in
@@ -2732,8 +2734,9 @@ New conversation shows its results in groups (see
    Tapping one lists their channels as in [New conversation](#new-conversation): **Open** an
    existing chat or **Message** on a network with no conversation yet.
 3. **More on <network>**: live results from each logged-in network that can search, as they arrive,
-   with a small spinner per pending network. Each offers **Message** and **Add to…** (which opens the
-   Edit screen of a chosen person with the result checked). While a custom profile is active, only
+   with a small spinner per pending network. Tapping one opens the person as in
+   [Opening a person](#opening-a-person); there is no **Message** button. Each offers **Add to…**
+   (which opens the Edit screen of a chosen person with the result checked). While a custom profile is active, only
    that profile's member accounts are asked; while Global is active, only the accounts no custom
    profile claims. **All** asks every account (see
    [Search and filters](#search-and-filters)). When the network's budget is spent the
