@@ -124,6 +124,9 @@ func (c *Core) networkInfo(networkID string) *NetworkInfo {
 
 func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	ctx := c.ctx
+	if strings.HasPrefix(method, "phonetools.") {
+		return c.phoneHost(method, params)
+	}
 	switch method {
 	case "settings.exchange.export":
 		return c.Store.ExportSettingsExchange(ctx)

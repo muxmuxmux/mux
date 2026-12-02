@@ -112,6 +112,9 @@ private final class Host {
     private let events = DispatchQueue(label: "io.most.desktop.events")
     private var subscribers: Set<Int32> = []
     private var wakeObserver: NSObjectProtocol?
+    private var screenObservers: [NSObjectProtocol] = []
+    // Phone tools for the on-device agent (phone-tools.md "Mac"); the desktop app shows approvals.
+    private let phoneTools = MacPhoneTools()
     private var heartbeat: DispatchSourceTimer?
     private let workers = DispatchSemaphore(value: 24)
     private let notifications = NotificationHandler()
@@ -196,6 +199,16 @@ private final class Host {
                                 most_call)
                 }
             }
+            // Locking the screen ends phone tool work at once; the desktop app hears it as an event.
+            for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+                screenObservers.append(DistributedNotificationCenter.default().addObserver(
+                    forName: Notification.Name(name), object: nil, queue: nil
+                ) { [weak self] _ in
+                    if locked { self?.endPhoneTools() }
+                    self?.publish(Data((locked ? #"{"type":"desktop.screen","locked":true}"#
+                        : #"{"type":"desktop.screen","locked":false}"#).utf8))
+                })
+            }
         }
         let timer = DispatchSource.makeTimerSource(queue: events)
         timer.schedule(deadline: .now() + 20, repeating: 20)
@@ -277,6 +290,23 @@ private final class Host {
             } catch {
                 _ = writeFrame(Data(#"{"ok":false,"error":"Mac system source unavailable."}"#.utf8), to: fd)
             }
+        case "desktop.phone.tools":
+            let tools = synthetic ? [] : phoneTools.tools
+            if let frame = try? JSONSerialization.data(withJSONObject: ["ok": true, "result": tools]) {
+                _ = writeFrame(frame, to: fd)
+            }
+        case "desktop.phone.run":
+            let params = payload["params"] as? [String: Any] ?? [:]
+            var answer: [String: Any] = ["outcome": "unavailable"]
+            if !synthetic, let tool = params["tool"] as? String, MacPhoneTools.hostTools.contains(tool) {
+                answer = phoneTools.run(tool, args: params["args"] as? [String: Any] ?? [:])
+            }
+            if let frame = try? JSONSerialization.data(withJSONObject: ["ok": true, "result": answer]) {
+                _ = writeFrame(frame, to: fd)
+            }
+        case "desktop.phone.stop":
+            phoneTools.stop()
+            _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
         case "desktop.archive.preview", "desktop.archive.apply":
             do {
                 guard let data = activeData,
@@ -373,8 +403,16 @@ private final class Host {
         if hadSubscribers && subscribers.isEmpty { setAppVisible(false) }
     }
 
+    /// Tells the Core the desktop app cannot show phone tool approvals, which cancels their work.
+    private func endPhoneTools() {
+        guard !synthetic else { return }
+        phoneTools.stop()
+        _ = callABI(Data(#"{"method":"phonetools.host.state","params":{"visible":false,"unlocked":false}}"#.utf8), most_call)
+    }
+
     private func setAppVisible(_ visible: Bool) {
         guard !synthetic else { return }
+        if !visible { endPhoneTools() }
         let request = visible ? #"{"method":"app.visible","params":{"visible":true}}"#
             : #"{"method":"app.visible","params":{"visible":false}}"#
         _ = callABI(Data(request.utf8), most_call)

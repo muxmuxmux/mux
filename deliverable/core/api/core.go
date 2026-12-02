@@ -35,6 +35,7 @@ import (
 	"most/core/networks"
 	"most/core/outbound"
 	"most/core/people"
+	"most/core/phonetools"
 	"most/core/secrets"
 	"most/core/store"
 	"most/core/toolbroker"
@@ -129,7 +130,9 @@ type Core struct {
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
-	liveLoc   liveLocState
+	liveLoc liveLocState
+	// phone runs the broker's private phone.* tools on the native host (phone-tools.md).
+	phone     *phonetools.Device
 	cfg       Config
 	log       zerolog.Logger
 	logFile   *closedSafeFile
@@ -323,6 +326,7 @@ func New(cfg Config) (*Core, error) {
 	c.keeper = newLoginKeeper(c.restartLogin)
 	// Mux AI reaches ChatGPT sign-ins through the registry that owns their refresh lock.
 	c.muxai.chatgpt = c.chatgptForInference
+	c.phone = phonetools.New(phonetools.Options{Emit: c.publish})
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
@@ -359,6 +363,12 @@ func New(cfg Config) (*Core, error) {
 	}
 	c.reads = c.Store.Reader(c.readDB)
 	c.broker = c.newBroker()
+	if err := c.phone.Register(c.broker); err != nil {
+		c.closeDB()
+		c.closeLog()
+		return nil, err
+	}
+	c.AddBrokerObserver(c.phone.Observe)
 	if settings, err := c.Store.LogoSettings(c.ctx); err == nil {
 		c.logos.favicons = settings.Favicon
 	}
