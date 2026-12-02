@@ -54,9 +54,9 @@ func TestBridgeCatchUpWritesDoNotFailLocked(t *testing.T) {
 	}
 
 	// Scale the busy timeout down on every pooled connection.
-	db.RawDB.SetMaxIdleConns(12)
-	conns := make([]interface{ Close() error }, 0, 12)
-	for i := 0; i < 12; i++ {
+	db.RawDB.SetMaxIdleConns(32)
+	conns := make([]interface{ Close() error }, 0, 32)
+	for i := 0; i < 32; i++ {
 		c, err := db.RawDB.Conn(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -180,5 +180,52 @@ func TestReadsDoNotQueueBehindParkedWriters(t *testing.T) {
 	wg.Wait()
 	if err != nil || waited > 200*time.Millisecond {
 		t.Fatalf("a portal lookup waited %v behind %d parked writers: %v", waited, parked, err)
+	}
+}
+
+// TestGateHolderGetsAConnectionPastParkedWriters: the goroutine holding the write gate may need a
+// second pool connection (a read outside its transaction, a bridge startup check). If writers
+// waiting for the gate held every connection, it would wait for one until their MaxWait ran out,
+// stalling every writer and read behind it, as on the phone after a cold start.
+func TestGateHolderGetsAConnectionPastParkedWriters(t *testing.T) {
+	ctx := context.Background()
+	db, err := openDB(filepath.Join(t.TempDir(), "most.db"), loginseal.NewRegistry(), zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	bdb := database.New("bridge0", database.MetaTypes{}, db)
+	if err = bdb.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := db.RawDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const parked = 16
+	var wg sync.WaitGroup
+	for i := 0; i < parked; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := bdb.Portal.Insert(ctx, &database.Portal{PortalKey: networkid.PortalKey{ID: networkid.PortalID(fmt.Sprint(i))}}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	time.Sleep(200 * time.Millisecond)
+
+	// The holder reads outside its transaction, the way a bridge's startup checks do.
+	readCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var n int
+	err = db.RawDB.QueryRowContext(readCtx, `SELECT count(*) FROM portal`).Scan(&n)
+	if rerr := tx.Commit(); rerr != nil {
+		t.Fatal(rerr)
+	}
+	wg.Wait()
+	if err != nil {
+		t.Fatalf("the gate holder could not get a connection past %d parked writers: %v", parked, err)
 	}
 }
