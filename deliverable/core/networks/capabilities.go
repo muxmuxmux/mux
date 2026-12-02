@@ -313,7 +313,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("linked-device personal and group stories"),
 		PresenceReceive:     PresenceNone("Signal has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them"),
+		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them (contact nicknames name the contact)"),
 	},
 	"linkedin": {
 		Broadcasts:          Yes("throttled"),
