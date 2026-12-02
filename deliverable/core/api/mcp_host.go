@@ -19,7 +19,7 @@ import (
 type mcpHost struct {
 	mu    sync.Mutex
 	audit *tb.MemoryAudit
-	// observers receive broker activity: the MCP server's client chats and Mux AI.
+	// observers receive broker activity: the MCP server's client chats and the mux assistant.
 	observers []func(tb.Activity)
 	server    *mcpserver.Server
 	db        *mcpserver.DB

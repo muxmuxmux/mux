@@ -169,7 +169,7 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 	if strings.TrimSpace(t.Model) == "" {
 		// A provider answers an empty model with a bare 400; say what is missing instead.
 		return res(StatusFailed, &ProviderError{Class: ErrBadRequest, Code: "model_missing",
-			Message: "No model is chosen for this Mux AI account. Choose one in its settings."}, nil)
+			Message: "No model is chosen for this mux assistant account. Choose one in its settings."}, nil)
 	}
 	if t.Estimator == nil {
 		t.Estimator = &Estimator{}
@@ -383,7 +383,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			continue
 		case d.NeedsApproval() && !t.Principal.Intent.Allows(d.Action):
 			// Outside what the user asked for: refused with no proposal and no approval card.
-			// A note the user cannot act on says what Mux AI wanted; only the user's next
+			// A note the user cannot act on says what the mux assistant wanted; only the user's next
 			// message can ask for it (mux-ai.md "Prompt-injection safety").
 			if err := t.Session.Append(ctx, syntheticResult(call, "approval_required",
 				"The user did not ask for this action. Nothing was done and no approval was offered. "+
@@ -391,7 +391,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 				return nil, err
 			}
 			note := Item{ID: newID("note_"), Kind: KindCard, Trust: TrustHostCard,
-				Text: "Mux AI wanted to " + actionPhrase(d) + ". Reply to ask for it if you want it."}
+				Text: "mux wanted to " + actionPhrase(d) + ". Reply to ask for it if you want it."}
 			note.Result, _ = json.Marshal(map[string]string{"card": "unrequested", "tool": call.Tool})
 			if err := t.Session.Append(ctx, note); err != nil {
 				return nil, err
@@ -555,7 +555,7 @@ func CloseOpenCalls(ctx context.Context, s Session, class, msg string) error {
 	return nil
 }
 
-// actionPhrase names an action for the note shown when Mux AI wanted something the user did not
+// actionPhrase names an action for the note shown when the mux assistant wanted something the user did not
 // ask for. It never quotes the call's arguments, which may carry injected text.
 func actionPhrase(d ToolDescriptor) string {
 	switch {

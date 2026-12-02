@@ -120,7 +120,7 @@ func TestMCPClientNeverReachesPhoneTools(t *testing.T) {
 
 	ai, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "s1", Grant: Grant{Scopes: []Scope{"phone.battery"}}})
 	if r := f.b.Invoke(context.Background(), ai, "phone.battery.get", nil, ""); r.Error != nil {
-		t.Fatalf("Mux AI phone call failed: %v", r.Error)
+		t.Fatalf("mux assistant phone call failed: %v", r.Error)
 	}
 	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "r1", Grant: Grant{Scopes: []Scope{"phone.battery"}}})
 	if r := f.b.Invoke(context.Background(), bg, "phone.battery.get", nil, ""); r.Error == nil {

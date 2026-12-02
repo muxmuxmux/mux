@@ -23,7 +23,7 @@ type BrokerRegistry struct {
 	profiled map[string]bool
 }
 
-// hiddenFromMuxAI are tools that only cost Mux AI steps: the profile is the turn's own, and the
+// hiddenFromMuxAI are tools that only cost the mux assistant steps: the profile is the turn's own, and the
 // tool docs are already in its instructions.
 var hiddenFromMuxAI = map[string]bool{"mux.list_profiles": true, "mux.search_docs": true}
 

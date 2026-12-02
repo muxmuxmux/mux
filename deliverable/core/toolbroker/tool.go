@@ -26,7 +26,7 @@ const (
 	// and per-use device tools use this.
 	ApprovalAlways
 	// ApprovalAgent runs immediately for an MCP client (inside its grant) but needs approval for
-	// Mux AI sources (draft mutations, mux-ai.md "Tools and approvals").
+	// mux assistant sources (draft mutations, mux-ai.md "Tools and approvals").
 	ApprovalAgent
 )
 
@@ -69,7 +69,7 @@ type Tool struct {
 	Interactive bool
 
 	// ActionScopes optionally names the action grants a specific call needs, for tools whose
-	// action depends on an argument. They must be granted, and for Mux AI they must be in the
+	// action depends on an argument. They must be granted, and for the mux assistant they must be in the
 	// turn's verified intent.
 	ActionScopes func(c *Call) []Scope
 

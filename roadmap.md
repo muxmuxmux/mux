@@ -53,7 +53,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Tracking: deliveries, flights and bookings from emails (schema.org markup and known senders, DMARC-gated) and texts, one chat each with a status card, reminders, optional live updates with the user's own keys, past trips as archived chats, and a two-year backfill with a targeted server lookback, at the user's request ([tracking.md](tracking.md)) | tracking |
 | **P1** | One-time codes from texts, emails and chats: a notification with Copy, an in-app banner and opt-in automatic copying, at the user's request ([views.md](views.md#one-time-codes)) | feature |
 | **P1** | Connect: show and scan QR codes for every network, and share a contact's codes, at the user's request ([views.md](views.md#connect)) | feature |
-| **P1** | Mux AI, pulled forward at the user's request ([mux-ai.md](mux-ai.md)): the assistant as an account with one chat, ChatGPT sign-in and OpenAI-compatible keys, approvals in the chat, and device-local event rules with background turns (phases 0–2; endpoint OAuth is phase 3) | feature |
+| **P1** | The mux assistant, pulled forward at the user's request ([mux-ai.md](mux-ai.md)): the assistant as an account with one chat, ChatGPT sign-in and OpenAI-compatible keys, approvals in the chat, and device-local event rules with background turns (phases 0–2; endpoint OAuth is phase 3) | feature |
 | P2 | Google Calendar API, several accounts (deferred: the phone calendar covers synced accounts) | calendar |
 | P2 | Phone calendar on macOS (EventKit) | calendar |
 | P2 | Zoom, several accounts | meetings |

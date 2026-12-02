@@ -17,7 +17,7 @@ import (
 	"most/core/toolbroker"
 )
 
-// Mux AI rules (mux-ai.md "Rules"): device-local rules evaluated by Core on live incoming items.
+// The mux assistant rules (mux-ai.md "Rules"): device-local rules evaluated by Core on live incoming items.
 // Group notifications and Draft on match run without a model; background turns read only.
 
 type muxAIRulesState struct {
@@ -119,7 +119,7 @@ func (d muxAIDrafts) Save(ctx context.Context, req muxrules.DraftRequest) error 
 }
 
 // muxAIRunner runs background turns: read-only Mux tools scoped to the rule's accounts, the
-// matched item as data, at most the rule's calls and tokens. The result is a card in the Mux AI
+// matched item as data, at most the rule's calls and tokens. The result is a card in the mux assistant
 // chat, never a send.
 type muxAIRunner struct{ c *Core }
 

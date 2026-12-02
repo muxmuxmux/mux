@@ -1,5 +1,5 @@
 // Package toolbroker is the shared in-process tool broker (mcp-server.md "Broker"). One broker
-// serves the network-facing Mux MCP server, Mux AI and the private Phone and Mac tools.
+// serves the network-facing Mux MCP server, the mux assistant and the private Phone and Mac tools.
 //
 // A trusted host issues an opaque Principal for each client or agent session. Wire JSON never sets
 // the principal or an approval. List filters the catalog by the principal's live grant. Invoke
@@ -20,7 +20,7 @@ type Source string
 const (
 	// SourceMCPClient is a named external MCP client. It can only reach the mux registry.
 	SourceMCPClient Source = "mcp_client"
-	// SourceMuxAI is an interactive Mux AI turn started by a verified composer submit.
+	// SourceMuxAI is an interactive mux assistant turn started by a verified composer submit.
 	SourceMuxAI Source = "mux_ai"
 	// SourceMuxAIBackground is a background AI turn run by a rule. It can only read Mux tools.
 	SourceMuxAIBackground Source = "mux_ai_background"
@@ -136,7 +136,7 @@ func (g Grant) clone() Grant {
 // Session is the host's description of a client or agent session when it issues a principal.
 type Session struct {
 	Source Source
-	// ID is the stable client ID (MCP) or session/turn ID (Mux AI). It is host-chosen and never
+	// ID is the stable client ID (MCP) or session/turn ID (the mux assistant). It is host-chosen and never
 	// taken from wire input.
 	ID    string
 	Grant Grant

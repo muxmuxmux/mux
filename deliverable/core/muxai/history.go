@@ -11,18 +11,21 @@ import (
 	"most/core/store"
 )
 
-// Network is the network ID of Mux AI (mux-ai.md "Network declarations").
+// Network is the network ID of the mux assistant (mux-ai.md "Network declarations").
 const Network = "muxai"
 
-// HostAccountID is the one account row of the Mux AI network. It holds the conversation; the
+// HostAccountID is the one account row of the mux assistant network. It holds the conversation; the
 // provider accounts behind the contact are credentials listed in its settings, never rows.
 const HostAccountID = Network + ":assistant"
 
-// ConversationNativeID is the native ID of the one Mux AI conversation.
+// ConversationNativeID is the native ID of the one mux assistant conversation.
 const ConversationNativeID = HostAccountID + "/chat"
 
-// Title is the contact's and the conversation's name.
-const Title = "Mux AI"
+// Title is the contact's and the conversation's name (mux-ai.md "Name").
+const Title = "mux"
+
+// legacyTitle is the name earlier versions stored on the account and the conversation.
+const legacyTitle = "Mux AI"
 
 // Item kinds in the Store. Messages render as ordinary bubbles; cards are tool, approval,
 // compaction, usage and rule cards.
@@ -39,7 +42,7 @@ type payload struct {
 	MuxAI   Item   `json:"muxai"`
 }
 
-// History is the Store-backed Session for the Mux AI conversation.
+// History is the Store-backed Session for the mux assistant conversation.
 type History struct {
 	Store *store.Store
 	Sink  sources.Sink
@@ -49,7 +52,7 @@ type History struct {
 	now    func() time.Time
 }
 
-// EnsureHost creates the Mux AI account row and its conversation when missing and returns the
+// EnsureHost creates the mux assistant account row and its conversation when missing and returns the
 // conversation ID.
 func EnsureHost(ctx context.Context, st *store.Store) (int64, error) {
 	if err := st.UpsertAccount(ctx, &store.Account{ID: HostAccountID, Kind: Network, Network: Network,
@@ -60,7 +63,23 @@ func EnsureHost(ctx context.Context, st *store.Store) (int64, error) {
 	if err == nil && created {
 		err = st.SetConversationTitle(ctx, id, Title)
 	}
+	if err == nil {
+		err = RenameLegacyTitle(ctx, st)
+	}
 	return id, err
+}
+
+// RenameLegacyTitle renames the account and the conversation from the name earlier versions
+// stored to Title. It changes only rows that still hold that exact name, so it is idempotent and
+// leaves a title the user chose alone. Core runs it when it opens the Store.
+func RenameLegacyTitle(ctx context.Context, st *store.Store) error {
+	if _, err := st.DB.ExecContext(ctx, `UPDATE most_account SET remote_name = ? WHERE id = ? AND remote_name = ?`,
+		Title, HostAccountID, legacyTitle); err != nil {
+		return err
+	}
+	_, err := st.DB.ExecContext(ctx, `UPDATE most_conversation SET title = ? WHERE native_id = ? AND title = ?`,
+		Title, ConversationNativeID, legacyTitle)
+	return err
 }
 
 func (h *History) clock() time.Time {
@@ -107,7 +126,7 @@ func (h *History) Append(ctx context.Context, it Item) error {
 
 func (h *History) insert(ctx context.Context, it Item, notify bool) (*store.Item, error) {
 	if h.ConvID == 0 {
-		return nil, errors.New("the Mux AI conversation is missing")
+		return nil, errors.New("the mux assistant conversation is missing")
 	}
 	h.mu.Lock()
 	ts := h.clock().UnixMilli()
