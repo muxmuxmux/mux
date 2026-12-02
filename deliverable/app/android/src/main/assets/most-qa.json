@@ -1321,6 +1321,21 @@
       "id": "calendar-delivery-icon-inline",
       "description": "Delivery icon in Calendar now sits inline with the title",
       "destination": "calendar"
+    },
+    {
+      "id": "network-result-no-message-button",
+      "description": "Network search results open the person when tapped; the extra Message button is gone",
+      "destination": "graph"
+    },
+    {
+      "id": "opened-result-keeps-avatar",
+      "description": "People you open from network search keep their picture in chats and profiles",
+      "destination": "graph"
+    },
+    {
+      "id": "linkedin-open-recognizes-connection",
+      "description": "LinkedIn recognizes your connections when you open them from search, and your 1st-degree chat partners",
+      "destination": "graph"
     }
   ]
 }
