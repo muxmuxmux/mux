@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -109,6 +110,20 @@ type Options struct {
 	Loopback    bool
 	PairTimeout time.Duration
 	Now         func() time.Time
+
+	// HealthInterval is how often the supervisor probes the TCP listener, retries a missing UDP
+	// socket and checks the interfaces; 0 is 30 seconds (kdeconnect.md "Self-healing").
+	HealthInterval time.Duration
+	// RetryMin and RetryMax bound the exponential backoff of reopening; 0 is 1 second and 1 minute.
+	RetryMin, RetryMax time.Duration
+	// Listen opens the TCP listener; nil is net.Listen.
+	Listen func(network, addr string) (net.Listener, error)
+	// ListenPacket opens the UDP discovery socket; nil binds it with address reuse.
+	ListenPacket func(network, addr string) (net.PacketConn, error)
+	// Probe checks that the TCP listener on port accepts connections; nil dials it on loopback.
+	Probe func(port int) error
+	// NetworkKey describes the interfaces and their addresses; nil lists them.
+	NetworkKey func() string
 }
 
 type device struct {
@@ -150,6 +165,7 @@ type Node struct {
 	addrs   []string
 	devices map[string]*device
 	tcp     net.Listener
+	tcpPort atomic.Int32
 	udp     net.PacketConn
 	running bool
 	stop    chan struct{}
@@ -157,6 +173,13 @@ type Node struct {
 	wg      sync.WaitGroup
 	rateIP  map[string]time.Time
 	rateDev map[string]time.Time
+
+	// Self-healing state (health.go).
+	health     chan struct{}
+	tcpRetry   backoff
+	udpRetry   backoff
+	probeFails int
+	netKey     string
 }
 
 // NewNode builds a node; Start runs it.
@@ -178,6 +201,15 @@ func NewNode(o Options) (*Node, error) {
 	}
 	if n.timeout == 0 {
 		n.timeout = defaultPairTimeout
+	}
+	if n.opts.HealthInterval == 0 {
+		n.opts.HealthInterval = 30 * time.Second
+	}
+	if n.opts.RetryMin == 0 {
+		n.opts.RetryMin = time.Second
+	}
+	if n.opts.RetryMax == 0 {
+		n.opts.RetryMax = time.Minute
 	}
 	if n.name == "" {
 		n.name = "mux"
@@ -206,14 +238,23 @@ func (n *Node) Start() error {
 		return err
 	}
 	n.tcp = tcp
-	n.udp = n.listenUDP()
+	n.tcpPort.Store(int32(tcp.Addr().(*net.TCPAddr).Port))
+	udp, err := n.listenUDP()
+	if err != nil {
+		n.log.Warn().Str("error", errClass(err)).Msg("KDE Connect: the discovery port is taken; announcing only")
+	}
+	n.udp = udp
 	n.running = true
 	n.stop = make(chan struct{})
 	n.kick = make(chan struct{}, 1)
+	n.health = make(chan struct{}, 1)
+	n.tcpRetry, n.udpRetry, n.probeFails = backoff{}, backoff{}, 0
+	n.netKey = n.networkKey()
 	n.rateIP, n.rateDev = map[string]time.Time{}, map[string]time.Time{}
-	n.wg.Add(2)
+	n.wg.Add(3)
 	go n.acceptLoop(tcp)
 	go n.announceLoop(n.stop, n.kick)
+	go n.supervise(n.stop, n.health)
 	if n.udp != nil {
 		n.wg.Add(1)
 		go n.udpLoop(n.udp)
@@ -231,11 +272,11 @@ func (n *Node) bindHost() string {
 
 func (n *Node) listenTCP() (net.Listener, error) {
 	if n.opts.Loopback {
-		return net.Listen("tcp4", "127.0.0.1:0")
+		return n.listen("tcp4", "127.0.0.1:0")
 	}
 	var last error
 	for port := minTCPPort; port <= maxTCPPort; port++ {
-		l, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+		l, err := n.listen("tcp", ":"+strconv.Itoa(port))
 		if err == nil {
 			return l, nil
 		}
@@ -244,28 +285,21 @@ func (n *Node) listenTCP() (net.Listener, error) {
 	return nil, fmt.Errorf("kdeconnect: no free TCP port from %d to %d: %w", minTCPPort, maxTCPPort, last)
 }
 
-// listenUDP binds the discovery port with address reuse; nil when it is taken.
-func (n *Node) listenUDP() net.PacketConn {
+// listenUDP binds the discovery port with address reuse; nil and the error when it is taken.
+func (n *Node) listenUDP() (net.PacketConn, error) {
 	addr := ":" + strconv.Itoa(udpPort)
 	if n.opts.Loopback {
 		addr = "127.0.0.1:0"
 	}
-	lc := net.ListenConfig{Control: reuseAddr}
-	pc, err := lc.ListenPacket(context.Background(), "udp4", addr)
-	if err != nil {
-		n.log.Warn().Err(err).Msg("KDE Connect: the discovery port is taken; announcing only")
-		return nil
+	if n.opts.ListenPacket != nil {
+		return n.opts.ListenPacket("udp4", addr)
 	}
-	return pc
+	lc := net.ListenConfig{Control: reuseAddr}
+	return lc.ListenPacket(context.Background(), "udp4", addr)
 }
 
 // TCPPort is the port links are accepted on.
-func (n *Node) TCPPort() int {
-	if n.tcp == nil {
-		return 0
-	}
-	return n.tcp.Addr().(*net.TCPAddr).Port
-}
+func (n *Node) TCPPort() int { return int(n.tcpPort.Load()) }
 
 // UDPAddr is the discovery socket's address, for tests.
 func (n *Node) UDPAddr() string {
@@ -501,6 +535,22 @@ func (n *Node) udpLoop(pc net.PacketConn) {
 	for {
 		sz, from, err := pc.ReadFrom(buf)
 		if err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				continue
+			}
+			n.mu.Lock()
+			lost := n.running && n.udp == pc
+			if lost {
+				n.udp = nil
+				n.udpRetry = backoff{}
+			}
+			n.mu.Unlock()
+			if lost {
+				_ = pc.Close()
+				n.log.Warn().Str("error", errClass(err)).Msg("KDE Connect discovery socket closed; rebinding")
+				n.kickHealth()
+			}
 			return
 		}
 		ua, ok := from.(*net.UDPAddr)
@@ -587,11 +637,33 @@ func (n *Node) dial(host string, port int, deviceID string, version int, from *n
 
 func (n *Node) acceptLoop(l net.Listener) {
 	defer n.wg.Done()
+	delay := 5 * time.Millisecond
 	for {
 		conn, err := l.Accept()
 		if err != nil {
+			if temporaryAccept(err) && n.Running() {
+				// Out of file descriptors and the like: wait and keep the listener.
+				time.Sleep(delay)
+				if delay *= 2; delay > time.Second {
+					delay = time.Second
+				}
+				continue
+			}
+			n.mu.Lock()
+			lost := n.running && n.tcp == l
+			if lost {
+				n.tcp = nil
+				n.tcpRetry = backoff{}
+			}
+			n.mu.Unlock()
+			_ = l.Close()
+			if lost {
+				n.log.Warn().Str("error", errClass(err)).Int("tcp_port", n.TCPPort()).Msg("KDE Connect listener stopped; reopening")
+				n.kickHealth()
+			}
 			return
 		}
+		delay = 5 * time.Millisecond
 		go n.accepted(conn)
 	}
 }
