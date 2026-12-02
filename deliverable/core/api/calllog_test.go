@@ -78,6 +78,8 @@ func itoa(n int) string { return itoa64(int64(n)) }
 // TestCallTranscriptBeforeAndAfterSync saves a live call transcript by its call-log row before the
 // row is synced, and finds it on the call item once it is (phone.md "Live transcription").
 func TestCallTranscriptBeforeAndAfterSync(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
 	core, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"whatsapp"}})
 	if err != nil {
 		t.Fatal(err)
