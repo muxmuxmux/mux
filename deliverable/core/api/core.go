@@ -315,6 +315,8 @@ func New(cfg Config) (*Core, error) {
 		reminderWake:  make(chan struct{}, 1),
 		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
+	// Mux AI reaches ChatGPT sign-ins through the registry that owns their refresh lock.
+	c.muxai.chatgpt = c.chatgptForInference
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
