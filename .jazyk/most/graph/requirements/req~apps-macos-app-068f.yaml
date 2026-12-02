@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-068f
+statement: The macOS app never cancels a quit, so logout and shutdown are never held up.
+entities:
+- ent:macos-app
+- ent:login-item-helper
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: A quit is never cancelled, so logout and shutdown are never held up.

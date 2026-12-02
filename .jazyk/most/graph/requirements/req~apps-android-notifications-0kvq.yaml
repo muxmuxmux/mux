@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-0kvq
+statement: In Incognito, a notification reply's send has to succeed before it can release the earlier read receipt.
+entities:
+- ent:android-app
+- ent:incognito-mode
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: The send has to succeed before this can release the earlier receipt.

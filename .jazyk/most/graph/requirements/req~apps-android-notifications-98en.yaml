@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-98en
+statement: Tapping a multi-send failure notification opens the person's conversation in the original profile.
+entities:
+- ent:android-app
+- ent:conversation
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Tapping opens the person's conversation in the original profile.

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-nk87
+statement: 'On macOS, mux and the login-item helper quit together: Cmd-Q, the Dock''s Quit, a quit sent to mux''s bundle ID, logout, restart and shutdown stop both.'
+entities:
+- ent:macos-app
+- ent:login-item-helper
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: 'mux and the helper quit together: Cmd-Q, the Dock''s Quit, a quit sent to mux''s bundle ID, logout, restart and shutdown stop both.'

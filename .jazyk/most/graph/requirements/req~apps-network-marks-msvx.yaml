@@ -1,10 +1,15 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-network-marks-msvx
-statement: The colour network icons use the brand's current official multi-colour mark, from its owner's brand resources or the official file mirrored on Wikimedia Commons, for Gmail (2020), Slack (2019), Google Messages (2022), Messenger (2020), Telegram and LinkedIn.
+statement: The colour network icons use the brand artwork where available, as described in Network branding.
 entities:
 - ent:most
 sources:
 - doc: apps.md
   section: /apps/network-marks
   quote: Colour network icons use the brand artwork where available (see [Network branding](views.md#network-branding)).
+- doc: apps.md
+  section: /apps/network-marks
+  quote: |-
+    Colour network icons use the brand artwork where available (see
+    [Network branding](views.md#network-branding)).

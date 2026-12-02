@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-hmmf
+statement: Without Launch at Login, the login-item helper stops on its own shortly after mux disappears without quitting.
+entities:
+- ent:login-item-helper
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: the helper stops on its own shortly after mux disappears without quitting.

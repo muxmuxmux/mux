@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-macos-app-z4qs
-statement: On macOS, the Go core runs in a login-item helper, so connections survive closing the window.
+statement: On macOS, the Go core runs in a login-item helper.
 entities:
 - ent:login-item-helper
 - ent:core
@@ -16,4 +16,4 @@ edges:
 sources:
 - doc: apps.md
   section: /apps/macos-app
-  quote: 'The Go core runs in a login-item helper. Closing the window only hides it: mux keeps running with its Dock icon, and the Dock icon or opening mux shows the window again.'
+  quote: The Go core runs in a login-item helper.

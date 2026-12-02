@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-69g6
+statement: Mac system sources appear with the other accounts in the usual account order.
+entities:
+- ent:macos-app
+- ent:account
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Mac system sources appear with the other accounts in the usual account order.

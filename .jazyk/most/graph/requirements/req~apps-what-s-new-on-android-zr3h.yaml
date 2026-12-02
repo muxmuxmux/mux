@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-what-s-new-on-android-zr3h
+statement: Experimental switches, including the What's new switch, are stored in the local library.
+entities:
+- ent:what-s-new
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/what-s-new-on-android
+  quote: |-
+    Experimental switches are
+    stored in the local library.

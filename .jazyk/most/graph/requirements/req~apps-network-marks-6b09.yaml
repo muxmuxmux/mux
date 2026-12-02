@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-network-marks-6b09
+statement: The one-colour marks use the official octothorpe for Slack, the official tile with transparent letters for LinkedIn, and the opposing arrows from its launch mark for Quick Share.
+entities:
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/network-marks
+  quote: Slack uses the official octothorpe, LinkedIn uses the official tile with transparent letters, and Quick Share uses the opposing arrows from its launch mark.

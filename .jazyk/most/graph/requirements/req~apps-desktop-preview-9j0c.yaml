@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-9j0c
+statement: While a Mac source is being added, its account row shows setup progress and opens the account detail with retry and stop controls.
+entities:
+- ent:macos-app
+- ent:account
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: While a source is being added, its account row shows setup progress and opens the account detail with retry and stop controls.

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-agpc
+statement: 'On macOS, closing the window only hides it: mux keeps running with its Dock icon, and clicking the Dock icon or opening mux shows the window again.'
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: 'Closing the window only hides it: mux keeps running with its Dock icon, and the Dock icon or opening mux shows the window again.'
+- doc: apps.md
+  section: /apps/macos-app
+  quote: with its Dock icon, and the Dock icon or opening mux shows the window again. mux and the

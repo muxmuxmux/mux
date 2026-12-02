@@ -4,7 +4,6 @@ id: ent:item
 name: Item
 not_about:
 - req:apps-macos-app-pat8
-- req:apps-macos-app-z4qs
 - req:architecture-platform-helpers-ttjg
 - req:architecture-the-source-jwss
 - req:dedup-rules-xne3

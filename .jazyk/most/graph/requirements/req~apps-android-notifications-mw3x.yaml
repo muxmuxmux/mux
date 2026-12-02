@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-mw3x
+statement: When a multi-send attempt queues or becomes unavailable, its failure notification goes away.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: When it queues or becomes unavailable, its notification goes away.
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: '**Retry** requires an unlocked device and puts only that exact attempt back in the queue. When it queues or becomes unavailable, its notification goes away.'
