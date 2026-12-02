@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"most/core/muxai"
@@ -39,4 +41,42 @@ func TestMuxAIUsageReportsTheChatTotals(t *testing.T) {
 	if got.Replies != 1 || got.InputTokens != 40 || got.OutputTokens != 2 || got.TotalTokens != 42 || got.MessagesAfterSummary != 2 {
 		t.Fatalf("usage %+v", got)
 	}
+}
+
+// Deleting the mux chat (the profile's Delete chat…) makes the next open a fresh chat that takes
+// messages, instead of Core writing to the deleted conversation.
+func TestMuxAIChatDeleteStartsAFreshChat(t *testing.T) {
+	c, _ := newBareCore(t)
+	script := &muxAIScript{replies: []func(http.ResponseWriter){sseText("m", "First."), sseText("m", "Second.")}}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+	call(t, c, "muxai.add_endpoint", map[string]string{"base_url": srv.URL + "/v1", "model": "m", "key": "sk-test"})
+	var first struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &first)
+	call(t, c, "channel.send", map[string]any{"conversation_id": first.ConversationID, "text": "Hi", "profile_id": "everything"})
+	until(t, "the first reply", func() bool {
+		c.muxai.mu.Lock()
+		running := c.muxai.running != nil
+		c.muxai.mu.Unlock()
+		return !running && len(muxAIItems(t, c)) == 2
+	})
+	call(t, c, "chat.delete", map[string]any{"conversation_id": first.ConversationID})
+	var second struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &second)
+	if second.ConversationID == 0 {
+		t.Fatal("no chat after the delete")
+	}
+	// SQLite may reuse the row ID; what matters is that the old messages are gone.
+	if items := muxAIItems(t, c); len(items) != 0 {
+		t.Fatalf("the deleted chat's messages are back: %d", len(items))
+	}
+	call(t, c, "channel.send", map[string]any{"conversation_id": second.ConversationID, "text": "Again", "profile_id": "everything"})
+	until(t, "the reply in the fresh chat", func() bool {
+		items := muxAIItems(t, c)
+		return len(items) == 2 && items[0].Text == "Again" && items[1].Text == "Second."
+	})
 }
