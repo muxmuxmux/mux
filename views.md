@@ -231,7 +231,10 @@ The hub list is the first screen.
   [Marketplace threads](#marketplace-threads). An email conversation keeps its subject as the title. Its avatar uses up to four other
   participants from stored From, To and Cc headers, most recently present first. A person appears
   once. One participant fills the avatar and several use the same member collage as a group
-  chat. Each face uses the available local picture or the participant's initials. The current
+  chat. Each face uses the available local picture or the participant's initials. A sender's
+  local picture follows [the sender logo priority](sender-logos.md#picture-priority): a contact
+  or network photo, then the verified BIMI logo, then the domain's website icon while website
+  icons are on. The current
   profile limits which identity pictures are used. The account owner, blind recipients and deleted
   messages contribute no faces. The Hub, pins, thread search and email channel header show the
   same participant picture. When the thread has no visible participants, it uses a generic mail avatar.
@@ -1492,12 +1495,21 @@ that places it. `mux` never places a call itself and never dials on its own.
   left for the message time and date, or press **Info** for its source and other details.
 - In received email and GitHub messages, the sender uses the standard left avatar and name.
   Tapping a linked sender opens their contact profile. Email bubbles and the reader show a
-  subject, **Report email**, and a compact list of the other participants. Tapping a participant
-  shows their exact addresses, with Copy and a contact profile when available. Bcc is shown only
-  on the user's own outgoing message when its cached header contains it.
+  subject, **Report email**, and the participants grouped under **To**, **Cc** and **Bcc**
+  labels. The user's own address appears only as "You" under Cc or Bcc. In an email thread, the
+  first bubble lists the baseline participants. Later bubbles show only added, removed or moved
+  participant chips where the participants change, as defined in
+  [email.md](email.md#thread-participants). Tapping a participant shows their exact addresses
+  and roles, with Copy and a contact profile when available. Bcc is shown only on the user's own
+  outgoing message when its cached header contains it.
 - Tapping the title or avatar of an email conversation or GitHub thread opens its profile,
-  which lists the visible participants and opens their contact profiles. A calendar chat header
-  opens the event details and its organizer and guest list.
+  which lists the visible participants and opens their contact profiles. An email thread's
+  profile lists every participant of the thread with their name, email address and roles across
+  the thread (From, To, Cc, and Bcc from the user's own sent mail). The baseline participants come
+  first, in From, To, Cc, Bcc order. Participants who joined later follow, marked **Added later**.
+  A participant who matches a visible contact opens their contact profile. Any other participant
+  opens their address with Copy. A calendar chat header opens the event details and its
+  organizer and guest list.
 - HTML mail fills the timeline width with a fixed-height preview of 60% of the screen, up to 480 dp.
   Pinching, tapping **Show more** on an overflowing email, or choosing **Open email** opens the
   full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
