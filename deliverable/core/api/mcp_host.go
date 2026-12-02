@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"most/core/mcpserver"
+	"most/core/store"
 	tb "most/core/toolbroker"
 )
 
@@ -27,6 +28,8 @@ type mcpHost struct {
 	// Background access (Android's ongoing notification, the running Mac app).
 	visible    bool
 	background bool
+	// sendText replaces the composer send path in tests.
+	sendText func(convID int64, profileID, text, replyTo string) (*store.Item, error)
 	// availMu serializes availability changes so the last one wins.
 	availMu sync.Mutex
 }

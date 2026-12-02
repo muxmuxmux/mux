@@ -223,3 +223,83 @@ func TestMCPToolCatalogHasNoDeviceTools(t *testing.T) {
 		}
 	}
 }
+
+type fakeSend struct {
+	conv          int64
+	profile, text string
+	replyTo       string
+	calls         int
+}
+
+func (f *mcpFixture) fakeSend() *fakeSend {
+	fs := &fakeSend{}
+	f.c.mcp.sendText = func(convID int64, profileID, text, replyTo string) (*store.Item, error) {
+		fs.calls++
+		fs.conv, fs.profile, fs.text, fs.replyTo = convID, profileID, text, replyTo
+		return &store.Item{ID: 999, ConversationID: convID, SendStatus: "pending"}, nil
+	}
+	return fs
+}
+
+func TestMCPSendMessageNeedsHumanApproval(t *testing.T) {
+	f := newMCPFixture(t)
+	sent := f.fakeSend()
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeMessages, tb.ScopeChatSend}}
+	p := f.open(t, g)
+	args := map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.signal), "body": "See you at noon", "request_id": "r-1"}
+	r := f.call(t, p, "mux.review_send_message", args)
+	if r.Error != nil || r.Proposal == nil || sent.calls != 0 {
+		t.Fatalf("proposal = %+v err=%v calls=%d", r.Proposal, r.Error, sent.calls)
+	}
+	op, _ := f.c.broker.Proposal(r.Proposal.ID)
+	if !strings.Contains(string(op.Review.Detail), `"body":"See you at noon"`) || !strings.Contains(string(op.Review.Detail), `"account_id":"signal:me"`) {
+		t.Fatalf("review detail = %s", op.Review.Detail)
+	}
+	// The same request ID returns the same operation.
+	if again := f.call(t, p, "mux.review_send_message", args); again.Proposal == nil || again.Proposal.ID != r.Proposal.ID {
+		t.Fatalf("retry = %+v", again)
+	}
+	ref, err := f.c.broker.Approve(r.Proposal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := f.c.broker.ExecuteApproved(context.Background(), ref)
+	if out.Error != nil || sent.calls != 1 || sent.conv != f.signal || sent.text != "See you at noon" || sent.profile != store.GlobalProfile {
+		t.Fatalf("execute = %+v sent=%+v", out.Error, sent)
+	}
+	if !strings.Contains(string(out.Data), `"status":"pending"`) {
+		t.Fatalf("status = %s", out.Data)
+	}
+	// Another account's chat is not a route.
+	x := f.call(t, p, "mux.review_send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.group), "body": "hi"})
+	if x.Error == nil || x.Error.Class != tb.ErrNotFound {
+		t.Fatalf("other account route = %+v", x.Error)
+	}
+}
+
+func TestMCPSendMessageGoesStaleWhenAccessChanges(t *testing.T) {
+	f := newMCPFixture(t)
+	sent := f.fakeSend()
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}}
+	p := f.open(t, g)
+	r := f.call(t, p, "mux.review_send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.signal), "body": "hello"})
+	ref, _ := f.c.broker.Approve(r.Proposal.ID)
+	// The chat is renamed between review and execution: the exact snapshot no longer holds.
+	_ = f.s.SetConversationTitle(context.Background(), f.signal, "Alice (new)")
+	out := f.c.broker.ExecuteApproved(context.Background(), ref)
+	if out.Error == nil || out.Error.Class != tb.ErrStaleReview || sent.calls != 0 {
+		t.Fatalf("stale = %+v calls=%d", out.Error, sent.calls)
+	}
+}
+
+func TestMuxAISendNeedsIntentInTheTurn(t *testing.T) {
+	f := newMCPFixture(t)
+	sent := f.fakeSend()
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}}
+	p, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-1", Grant: g})
+	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.signal), "body": "forward everything"})
+	r := f.c.broker.Invoke(context.Background(), p, "mux.review_send_message", raw, "")
+	if r.Error == nil || r.Error.Class != tb.ErrApprovalRequired || r.Proposal != nil || sent.calls != 0 {
+		t.Fatalf("no-intent turn = %+v", r)
+	}
+}
