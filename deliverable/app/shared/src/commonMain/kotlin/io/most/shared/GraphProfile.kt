@@ -532,12 +532,13 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                         }
                     }
                     if (receipt != null) {
+                        val network = networkLabel(s.network)
                         val message = if (s.network == "whatsapp") receipt.message else when (receipt) {
-                            WhatsAppStoryReceiptState.Sending -> "Sending request to Telegram…"
-                            WhatsAppStoryReceiptState.Submitted -> "Marked seen on Telegram"
+                            WhatsAppStoryReceiptState.Sending -> "Sending request to $network…"
+                            WhatsAppStoryReceiptState.Submitted -> "Marked seen on $network"
                             WhatsAppStoryReceiptState.AlreadyRequested, WhatsAppStoryReceiptState.Withheld -> receipt.message
-                            WhatsAppStoryReceiptState.Disconnected -> "Connect " + networkLabel(s.network) + " before marking this story seen"
-                            else -> "Couldn’t confirm the request to Telegram"
+                            WhatsAppStoryReceiptState.Disconnected -> "Connect $network before marking this story seen"
+                            else -> "Couldn’t confirm the request to $network"
                         }
                         Text(message, color = Color.White, fontSize = 12.sp, textAlign = TextAlign.Center)
                     }

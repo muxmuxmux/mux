@@ -964,12 +964,12 @@
     },
     {
       "id": "instagram-story-seen-receipts",
-      "description": "Use Mark seen on an Instagram story with read receipts enabled",
+      "description": "Mark Instagram stories seen when read receipts are enabled",
       "destination": "graph"
     },
     {
       "id": "facebook-story-media-and-seen",
-      "description": "Open a Facebook story with photo or video and check its seen control",
+      "description": "Load Facebook story photos and videos and mark stories seen",
       "destination": "graph"
     }
   ]
