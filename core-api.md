@@ -225,10 +225,11 @@ Events:
   `background` while a turn's state changes. `state` is `thinking` before a model call's first
   token, `tool` while a tool runs, `typing` while text streams, `approval` while a proposal waits
   for its approval, `working` for a background rule turn, and `idle` when the turn completes,
-  fails or is stopped. `item_id` is the history `id` the next reply text is stored under. `label`
-  is the text to show, such as "Thinking…" or "Searching email…". It is built only from the tool's
-  name and, for a chat read, that chat's title when the chat is in the turn's profile, never from
-  the model's tool arguments. `background` is true for a rule's background turn.
+  fails or is stopped. `item_id` is the history `id` the next reply text is stored under, and is
+  empty when idle and for a background turn. `label` is the text to show, such as "Thinking…" or
+  "Searching email…". It is built only from the tool's name and, for a chat read, that chat's title
+  when the chat is in the turn's profile, never from the model's tool arguments. `background` is
+  true for a rule's background turn.
 - `muxai.turn` carries `conversation_id`, `turn_id`, `status` (`completed`, `awaiting_approval`,
   `cancelled`, `failed` or `capped`), `provider`, `model` and `usage` when a turn stops.
 - `muxai.rule_group` carries `rule_id`, `profile_id`, `group_by`, `key`, `window_ms`,
