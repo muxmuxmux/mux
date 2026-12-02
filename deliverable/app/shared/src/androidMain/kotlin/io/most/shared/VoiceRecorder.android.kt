@@ -40,7 +40,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
     private var pending: Triple<VoiceFormat?, () -> Unit, (String) -> Unit>? = null
 
     private val lock = Any()
-    private var worker: Thread? = null
+    private var worker: java.lang.Thread? = null
     private var record: AudioRecord? = null
     private var encoder: VoiceEncoder? = null
     private var format: VoiceFormat? = null
@@ -129,7 +129,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
             levels.clear()
             speech.clear()
         }
-        worker = Thread({ capture(r, enc) }, "mux-voice").apply { start() }
+        worker = java.lang.Thread({ capture(r, enc) }, "mux-voice").apply { start() }
         audio.requestAudioFocus(focus)
         onStarted()
     }
@@ -143,7 +143,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
             while (running) {
                 if (paused) {
                     if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
-                    Thread.sleep(20)
+                    java.lang.Thread.sleep(20)
                     continue
                 }
                 if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) r.startRecording()

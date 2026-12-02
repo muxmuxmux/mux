@@ -85,7 +85,7 @@ private class MacSayOutput : SpeechOutput {
     private val say = File("/usr/bin/say")
     private val queue = java.util.concurrent.LinkedBlockingQueue<Pair<List<String>, () -> Unit>>()
     @Volatile private var current: Process? = null
-    private val worker = Thread({
+    private val worker = java.lang.Thread({
         while (true) {
             val (cmd, done) = runCatching { queue.take() }.getOrNull() ?: break
             runCatching {
