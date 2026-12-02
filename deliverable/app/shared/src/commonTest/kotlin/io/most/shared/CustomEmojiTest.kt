@@ -33,7 +33,7 @@ class CustomEmojiTest {
             put("formatted_body", JsonPrimitive("""hi <img data-mx-emoticon src="$party" alt=":party:">"""))
         })
         assertEquals(listOf(Emoticon(":party:", party)), item.emoticons())
-        assertEquals(emptyList(), Item(id = 2, summary = "plain").emoticons())
+        assertEquals(emptyList<Emoticon>(), Item(id = 2, summary = "plain").emoticons())
     }
 
     @Test
