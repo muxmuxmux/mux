@@ -79,3 +79,20 @@ func (g *Graph) MessengerStoryStop(ctx context.Context, account string, delay ti
 	}
 	return g.setMetaTime(ctx, "fb/story/backoff/"+account, g.now().Add(delay))
 }
+
+func (g *Graph) messengerStorySeenTarget(ctx context.Context, key string, accounts map[string]bool) (*SeenTarget, error) {
+	var target *SeenTarget
+	err := g.providerStories(ctx, SourceMessengerStories, "messenger", accounts, func(account, _ string, story ProviderStory) {
+		if story.Key == key && !story.Stub && !story.Viewed && story.BlobRef != "" && story.Reel != "" && story.Media != "" {
+			target = &SeenTarget{Network: "messenger", AccountID: account, MessengerBucketID: story.Reel,
+				MessengerStoryID: story.Media, Expires: story.Expire}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	if target == nil {
+		return nil, sql.ErrNoRows
+	}
+	return target, nil
+}

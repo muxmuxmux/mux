@@ -339,6 +339,9 @@ func (g *Graph) PersonStoriesInAccounts(ctx context.Context, personID int64, acc
 		for _, a := range p.anchors {
 			if a == anchor {
 				story.PersonID = personID
+				if story.Network == "messenger" {
+					story.CanMarkSeen = !story.Stub && story.BlobRef != "" && !story.Viewed
+				}
 				out = append(out, story.Story)
 				break
 			}
@@ -843,12 +846,17 @@ func (g *Graph) telegramStories(ctx context.Context, anchors []string, accounts 
 
 // SeenTarget is what the API needs to send one seen receipt.
 type SeenTarget struct {
+	InstagramOwner  string
+	InstagramReel   string
+	InstagramTaken  int64
 	SignalAuthor    string
 	SignalTimestamp int64
 	SignalGroupID   int64
 	Network         string
 	// ItemNativeID is a WhatsApp status's item.
-	ItemNativeID string
+	ItemNativeID      string
+	MessengerBucketID string
+	MessengerStoryID  string
 	// AccountID, UserID, AccessHash and StoryID address a Telegram story.
 	AccountID  string
 	UserID     int64
@@ -866,6 +874,12 @@ func (g *Graph) SeenTargetOf(ctx context.Context, key string) (*SeenTarget, erro
 func (g *Graph) SeenTargetInAccounts(ctx context.Context, key string, accounts map[string]bool) (*SeenTarget, error) {
 	if g.State() != StateOn {
 		return nil, errUnknown("story", "")
+	}
+	if strings.HasPrefix(key, "fb:") {
+		return g.messengerStorySeenTarget(ctx, key, accounts)
+	}
+	if strings.HasPrefix(key, "ig:") {
+		return g.instagramSeenTarget(ctx, key, accounts)
 	}
 	if strings.HasPrefix(key, "sg:") {
 		return g.signalSeenTarget(ctx, key, accounts)

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-archive-browser-and-me-chat",
+  "buildId": "android-20261201-instagram-facebook-stories",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -961,6 +961,16 @@
       "id": "me-chat-normal-composer",
       "description": "Me supports normal chat actions and sending to your selected device chats",
       "destination": "inbox"
+    },
+    {
+      "id": "instagram-story-seen-receipts",
+      "description": "Mark Instagram stories seen when read receipts are enabled",
+      "destination": "graph"
+    },
+    {
+      "id": "facebook-story-media-and-seen",
+      "description": "Load Facebook story photos and videos and mark stories seen",
+      "destination": "graph"
     }
   ]
 }

@@ -119,3 +119,24 @@ func TestInstagramTrayWebJSONFraming(t *testing.T) {
 		}
 	}
 }
+
+func TestInstagramStoryWebProfileAndSeenForm(t *testing.T) {
+	headers := http.Header{}
+	applyInstagramWebHeaders(headers, "fixture-csrf", "")
+	if headers.Get("Origin") != "https://www.instagram.com" || headers.Get("X-CSRFToken") != "fixture-csrf" ||
+		headers.Get("X-IG-WWW-Claim") != "0" || headers.Get("Sec-Fetch-Mode") != "cors" ||
+		headers.Get("X-ASBD-ID") == "" {
+		t.Fatalf("unexpected header profile %v", instagramHeaderNames(headers))
+	}
+	if instagramContentType("text/html; charset=utf-8") != "html" || instagramContentType("application/json") != "json" {
+		t.Fatal("unexpected content type class")
+	}
+	form := instagramSeenForm("4101", "5101", "6101", 100, 110)
+	if form.Get("reelMediaOwnerId") != "4101" || form.Get("reelId") != "5101" || form.Get("reelMediaId") != "6101" ||
+		form.Get("reelMediaTakenAt") != "100" || form.Get("viewSeenAt") != "110" {
+		t.Fatalf("wrong receipt form: %v", form)
+	}
+	if instagramSeenForm("invalid", "5101", "6101", 100, 110) != nil {
+		t.Fatal("accepted invalid owner")
+	}
+}

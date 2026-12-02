@@ -302,7 +302,10 @@ Messenger account. Graph settings preserve an explicit off choice. A background
 refresh starts after one minute of eligibility and then runs at most hourly.
 Each refresh reads the provider's tray once. Selecting a story loads media from
 its exact tray bucket and item. Mux retains the provider's expiry and seen
-state and sends no seen receipts, including in Incognito. A challenge stops
+state. Opening a loaded story sends one provider seen receipt under the
+same privacy settings as WhatsApp and Telegram. Incognito keeps automatic
+viewing local. An explicit **Mark seen** uses the same receipt rules.
+A challenge stops
 further story reads for that account. Rate limits defer tray and media reads.
 
 Mux associates tray authors with their Messenger identity and displays Notes
@@ -322,8 +325,8 @@ through the same login. Only active items from the provider tray and inbox
 appear on the corresponding person's story viewer. When a tray author has no
 known chat identity, Mux creates an Instagram profile from the provider user
 ID without offering a chat route. Normal person grouping rules apply. Mux keeps the provider's
-expiry and combines the provider seen state with local viewing. Instagram
-receipts are disabled, including while Incognito is on.
+expiry and combines the provider seen state with local viewing. When a story is presented, Mux marks it seen through the receiving Instagram account
+only if Incognito permits it. Each item gets one receipt attempt.
 
 The Notes inbox lookup reads the audience Instagram returned for that login.
 Mux skips unsupported or expired items and leaves cached Notes to expire if

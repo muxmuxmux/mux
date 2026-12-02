@@ -405,11 +405,31 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
     val settled = stories.getOrNull(pager.settledPage)
     val receipts = remember { mutableStateMapOf<String, WhatsAppStoryReceiptState>() }
     val presented = remember { mutableSetOf<String>() }
+    val autoLoadAttempted = remember { mutableSetOf<String>() }
     val currentStories by rememberUpdatedState(stories)
     val privateViewing = IncognitoState.privacy.storiesPrivate
     var note by remember(settled?.key) { mutableStateOf<String?>(null) }
     var loadingStory by remember(settled?.key) { mutableStateOf(false) }
     val dismissDistance = with(LocalDensity.current) { 80.dp.toPx() }
+    fun loadStory(story: GraphStory) {
+        if (loadingStory) return
+        loadingStory = true
+        scope.launch {
+            try {
+                api.client.request<Unit>("graph.story.load", buildJsonObject {
+                    put("person_id", story.personId)
+                    put("key", story.key)
+                    if (profileId != null) put("profile_id", profileId)
+                })
+                note = null
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                note = "Couldn’t load this story"
+            } finally {
+                loadingStory = false
+            }
+        }
+    }
     fun requestReceipt(story: GraphStory, automatic: Boolean) {
         if (!story.canMarkSeen || story.stub || story.receiptRequested || receipts[story.key]?.canSubmit == false) return
         receipts[story.key] = WhatsAppStoryReceiptState.Sending
@@ -433,6 +453,13 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val window = LocalWindowInfo.current
+        val pendingMessengerStory = settled?.takeIf {
+            it.network == "messenger" && it.stub && !pager.isScrollInProgress &&
+                (window.isWindowFocused || platformCapabilities.macSystemSources)
+        }
+        LaunchedEffect(pendingMessengerStory?.key) {
+            pendingMessengerStory?.takeIf { autoLoadAttempted.add(it.key) }?.let { loadStory(it) }
+        }
         fun onPresented(story: GraphStory) {
             if ((!window.isWindowFocused && !platformCapabilities.macSystemSources) || pager.isScrollInProgress ||
                 currentStories.getOrNull(pager.settledPage)?.key != story.key ||
@@ -495,37 +522,23 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                         Icon(MenuGlyphs.ArrowRight, "Next story", tint = Color.White.copy(alpha = if (pager.currentPage < stories.lastIndex) 1f else 0.35f))
                     }
                 }
-                if (s.stub) TextButton(enabled = !loadingStory, onClick = {
-                    loadingStory = true
-                    scope.launch {
-                        try {
-                            api.client.request<Unit>("graph.story.load", buildJsonObject {
-                                put("person_id", s.personId)
-                                put("key", s.key)
-                                if (profileId != null) put("profile_id", profileId)
-                            })
-                            note = null
-                        } catch (e: Exception) {
-                            e.rethrowCancellation()
-                            note = "Couldn’t load this story"
-                        } finally {
-                            loadingStory = false
-                        }
-                    }
-                }) { Text(if (loadingStory) "Loading…" else "Load story", color = Color.White) }
+                if (s.stub) TextButton(enabled = !loadingStory, onClick = { loadStory(s) }) {
+                    Text(if (loadingStory) "Loading…" else "Load story", color = Color.White)
+                }
                 if (privateViewing) {
-                    if (s.canMarkSeen && !s.stub && !s.receiptRequested && (receipt == null || receipt.canSubmit)) {
+                    if (s.network != "instagram" && s.canMarkSeen && !s.stub && !s.receiptRequested && (receipt == null || receipt.canSubmit)) {
                         TextButton(onClick = { requestReceipt(s, automatic = false) }) {
                             Text("Mark seen on " + networkLabel(s.network), color = Color.White)
                         }
                     }
                     if (receipt != null) {
+                        val network = networkLabel(s.network)
                         val message = if (s.network == "whatsapp") receipt.message else when (receipt) {
-                            WhatsAppStoryReceiptState.Sending -> "Sending request to Telegram…"
-                            WhatsAppStoryReceiptState.Submitted -> "Marked seen on Telegram"
+                            WhatsAppStoryReceiptState.Sending -> "Sending request to $network…"
+                            WhatsAppStoryReceiptState.Submitted -> "Marked seen on $network"
                             WhatsAppStoryReceiptState.AlreadyRequested, WhatsAppStoryReceiptState.Withheld -> receipt.message
-                            WhatsAppStoryReceiptState.Disconnected -> "Connect Telegram before marking this story seen"
-                            else -> "Couldn’t confirm the request to Telegram"
+                            WhatsAppStoryReceiptState.Disconnected -> "Connect $network before marking this story seen"
+                            else -> "Couldn’t confirm the request to $network"
                         }
                         Text(message, color = Color.White, fontSize = 12.sp, textAlign = TextAlign.Center)
                     }
