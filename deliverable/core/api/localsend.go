@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix/event"
 
 	"most/core/localmx"
@@ -53,12 +54,14 @@ type localsendConfig struct {
 }
 
 type localsendRuntime struct {
-	mu             sync.Mutex
-	cfg            localsendConfig
-	loaded         bool
-	visible        bool
-	id             *localsend.Identity
-	peer           *localsend.Peer
+	mu      sync.Mutex
+	cfg     localsendConfig
+	loaded  bool
+	visible bool
+	id      *localsend.Identity
+	peer    *localsend.Peer
+	// link is the last Wi-Fi link Android supplied; every start applies it (localsend.md "Self-healing").
+	link           localsend.DiscoveryLink
 	inbox          *localsend.Inbox
 	sends          map[string]*localsendSend
 	lastSendDone   <-chan struct{}
@@ -79,6 +82,8 @@ type LocalSendStatus struct {
 	Nearby      int    `json:"nearby"`
 	Scanning    bool   `json:"scanning"`
 	Running     bool   `json:"running"`
+	// Link: discovery has the network it needs. Android resends its Wi-Fi link while it is false.
+	Link bool `json:"link"`
 }
 
 // LocalSendDevice is a device nearby, as the UI lists it.
@@ -208,11 +213,11 @@ func (c *Core) localsendApply() {
 	}
 	l.mu.Unlock()
 	if err != nil {
-		c.log.Err(err).Msg("LocalSend did not start")
+		c.localsendLog().Err(err).Msg("LocalSend did not start")
 	}
 	if stop != nil {
 		stop.Stop()
-		c.log.Info().Msg("LocalSend off")
+		c.localsendLog().Info().Msg("LocalSend off")
 	}
 	go c.publishLocalSendState()
 }
@@ -283,7 +288,8 @@ func (c *Core) localsendRunLocked() error {
 	l.inbox = &localsend.Inbox{AccountID: accountID, Store: c.Store, Sink: (*sink)(c)}
 	model, kind := localsendDeviceType()
 	opt := localsend.Options{Identity: id, Alias: l.cfg.Alias, DeviceModel: model, DeviceType: kind,
-		ManagedLink: runtime.GOOS == "android", Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: c.log.With().Str("network", localsend.Network).Logger()}
+		ManagedLink: runtime.GOOS == "android", Events: (*localsendEvents)(c), TempFile: c.blobs.TempFile, Log: *c.localsendLog(),
+		NeedLink: func() { go c.publishLocalSendState() }}
 	opt.RequireCertificate = func(ctx context.Context, peer string) (bool, error) {
 		alias, err := c.Store.LocalSendTrust(ctx, fp, peer)
 		return alias != "", err
@@ -300,12 +306,21 @@ func (c *Core) localsendRunLocked() error {
 		return err
 	}
 	l.peer = peer
+	if l.link.IPv4.IsValid() {
+		// A restarted peer gets the link Android already reported; Android may not send it again.
+		peer.SetDiscoveryLink(l.link)
+	}
 	if l.sends == nil {
 		l.sends = map[string]*localsendSend{}
 	}
 	(*sink)(c).AccountState(c.ctx, accountID, sources.StateConnected, "")
-	c.log.Info().Int("port", peer.Port()).Msg("LocalSend on")
+	c.localsendLog().Info().Int("port", peer.Port()).Bool("link", l.link.IPv4.IsValid()).Msg("LocalSend on")
 	return nil
+}
+
+func (c *Core) localsendLog() *zerolog.Logger {
+	log := c.log.With().Str("network", localsend.Network).Logger()
+	return &log
 }
 
 // localsendDetachLocked takes the running peer out and cancels the sends; the caller stops it
@@ -348,6 +363,7 @@ func (c *Core) localsendStatus() *LocalSendStatus {
 		st.Port = l.peer.Port()
 		discovery := l.peer.DiscoveryStatus()
 		st.Nearby, st.Scanning = discovery.Nearby, discovery.Scanning
+		st.Link = l.peer.HasLink()
 	}
 	return st
 }
@@ -934,7 +950,11 @@ func (c *Core) handleLocalSend(method string, params json.RawMessage) (result an
 			}
 			target = localsend.DiscoveryLink{Interface: link.Interface, Index: link.Index, Network: link.Network, IPv4: prefix}
 		}
-		if peer, _ := c.localsendPeer(); peer != nil {
+		c.localsend.mu.Lock()
+		c.localsend.link = target
+		peer := c.localsend.peer
+		c.localsend.mu.Unlock()
+		if peer != nil {
 			peer.SetDiscoveryLink(target)
 		}
 		return map[string]bool{"ok": true}, ok, nil

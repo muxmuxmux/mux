@@ -78,32 +78,49 @@ func (p *Peer) SetDiscoveryLink(link DiscoveryLink) {
 		}
 		p.mc = nil
 	}
+	p.waitingLink = false
 	p.mu.Unlock()
+	p.log.Info().Bool("wifi", link.IPv4.IsValid()).Str("interface", link.Interface).Msg("LocalSend Wi-Fi link changed")
 	p.discoveryChanged()
 	if link.IPv4.IsValid() {
 		p.refresh(false)
 	}
 }
 
+// HasLink reports whether discovery has the network it needs: always without a managed link.
+func (p *Peer) HasLink() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.opt.ManagedLink || p.link.IPv4.IsValid()
+}
+
 func (p *Peer) rejoinLocked() {
+	_ = p.tryRejoinLocked()
+}
+
+// tryRejoinLocked joins the group on the current interfaces when the peer has no socket.
+func (p *Peer) tryRejoinLocked() error {
 	if p.mc != nil || p.opt.Multicast != nil {
-		return
+		return nil
 	}
 	var interfaces []net.Interface
 	if p.opt.ManagedLink {
 		if !p.link.IPv4.IsValid() || p.link.Index <= 0 {
-			return
+			return nil
 		}
 		interfaces = []net.Interface{{Index: p.link.Index, Name: p.link.Interface}}
 	} else {
 		interfaces = multicastInterfaces()
 	}
-	mc, err := listenUDP(MulticastGroup, DefaultPort, interfaces)
+	mc, err := p.joinMulticast(interfaces)
 	if err != nil {
-		return
+		return err
 	}
 	p.mc = mc
+	p.mcJoined = time.Now()
+	p.joinRetry = backoff{}
 	p.startListening(mc)
+	return nil
 }
 
 // Refresh is an explicit scan even if another peer is already visible.
