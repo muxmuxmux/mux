@@ -557,6 +557,10 @@ type localsendOutFile struct {
 }
 
 func (c *Core) localsendSendToChat(convID int64, fingerprint, pickedAlias string, files []localsendOutFile, text, profileID string) (*LocalSendTransfer, []*store.Item, error) {
+	return c.localsendSendToChatContext(c.ctx, convID, fingerprint, pickedAlias, files, text, profileID)
+}
+
+func (c *Core) localsendSendToChatContext(ctx context.Context, convID int64, fingerprint, pickedAlias string, files []localsendOutFile, text, profileID string) (*LocalSendTransfer, []*store.Item, error) {
 	peer, in := c.localsendPeer()
 	if convID == 0 && in == nil {
 		status := c.localsendStatus()
@@ -568,7 +572,6 @@ func (c *Core) localsendSendToChat(convID int64, fingerprint, pickedAlias string
 	if len(files) == 0 && strings.TrimSpace(text) == "" {
 		return nil, nil, errors.New("nothing to send")
 	}
-	ctx := c.ctx
 	cid := convID
 	var conv *store.Conversation
 	if convID != 0 {

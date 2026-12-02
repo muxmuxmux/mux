@@ -248,6 +248,16 @@ func bindBlastAttempt(ctx context.Context, tx *sql.Tx, recipientID int64, item *
 			LEFT JOIN most_person_multi_send pm ON pm.blast_id = most_blast_recipient.blast_id
 			WHERE r.recipient_id = ? AND r.account_id = ?
 			AND (most_blast_recipient.conversation_id = c.id OR scope.address_route <> '')
+			AND (pm.blast_id IS NULL OR most_blast_recipient.network NOT IN ('kdeconnect', 'localsend') OR (
+				c.thread_kind = 'person' AND c.thread_person_id = pm.person_id
+				AND c.native_id = r.conversation_native_id
+				AND EXISTS (
+					SELECT 1 FROM most_conversation_identity ci
+					JOIN most_person_identity pi ON pi.identity_id = ci.identity_id AND pi.person_id = pm.person_id
+					WHERE ci.conversation_id = c.id AND ci.identity_id = CAST(most_blast_recipient.thread_key AS INTEGER)
+				)
+				AND NOT EXISTS (SELECT 1 FROM most_request_chat request WHERE request.conversation_id = c.id)
+			))
 			AND (pm.blast_id IS NULL OR COALESCE(scope.address_route, '') = '' OR (
 				(most_blast_recipient.conversation_id IN (0, c.id) OR r.email_address <> '')
 				AND most_blast_recipient.person_id = pm.person_id

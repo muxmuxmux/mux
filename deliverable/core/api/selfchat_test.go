@@ -3,9 +3,13 @@ package api
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"most/core/localmx"
 	"most/core/store"
 )
 
@@ -38,7 +42,8 @@ func TestStoredSelfChatsJoinMeOnStartup(t *testing.T) {
 	}
 	conversations := make([]int64, 0, len(routes))
 	for _, r := range routes {
-		account, room := r.network+":"+r.login, "!"+r.network+"-self:most.local"
+		account := r.network + ":" + r.login
+		room := localmx.RoomIDFor(r.network, networkid.PortalKey{ID: networkid.PortalID(r.portal), Receiver: networkid.UserLoginID(r.login)}).String()
 		if err = s.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: r.network, BridgeID: r.network, LoginID: r.login}); err != nil {
 			t.Fatal(err)
 		}
@@ -80,4 +85,17 @@ func TestStoredSelfChatsJoinMeOnStartup(t *testing.T) {
 			t.Fatalf("route %d should retain its account and join Me: %+v, %v", id, row, err)
 		}
 	}
+	var options personMultiSendPreview
+	p := personMultiSendParams{PersonID: *rows[0].PersonID, ProfileID: store.EverythingProfile}
+	if err := json.Unmarshal(call(t, c.Core, "person.multi_send_routes", p), &options); err != nil || len(options.Routes) != len(routes) {
+		t.Fatalf("Me must offer exact account routes even without saved room participants: %+v, %v", options, err)
+	}
+	for i, route := range routes {
+		if !slices.ContainsFunc(options.Routes, func(option store.PersonMultiSendRoute) bool {
+			return option.ConversationID == conversations[i] && option.AccountID == route.network+":"+route.login
+		}) {
+			t.Fatalf("missing original account route for %s", route.network)
+		}
+	}
+
 }

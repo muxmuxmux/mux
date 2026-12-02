@@ -16,6 +16,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -112,6 +113,7 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 			return nil, err
 		}
 		if lane != nil {
+			lane.ProfileID = p.ProfileID
 			lanes[cv.ID], routes[cv.ID] = lane, route
 		}
 	}
@@ -164,6 +166,20 @@ func (c *Core) personMultiSendLane(ctx context.Context, personID int64, conv *st
 	if conv.Request || conv.ThreadKind != "person" || conv.ThreadPersonID == nil || *conv.ThreadPersonID != personID {
 		return nil, empty, nil
 	}
+	var self bool
+	if err := c.Store.DB.QueryRowContext(ctx, `SELECT is_self FROM most_person WHERE id = ?`, personID).Scan(&self); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, empty, nil
+		}
+		return nil, empty, err
+	}
+	if self && (kdeconnectConversation(conv) || localsendConversation(conv)) {
+		device, err := c.readNearbyContactProfile(ctx, conv.ID, store.EverythingProfile, false)
+		if err != nil || device == nil || !device.MarkedSelf || device.PersonID != personID {
+			return nil, empty, err
+		}
+		return c.personMultiExistingRoute(ctx, personID, conv, strconv.FormatInt(device.IdentityID, 10), device.Name)
+	}
 	if _, err := networks.Get(conv.Network); err != nil {
 		return nil, empty, nil
 	}
@@ -175,15 +191,13 @@ func (c *Core) personMultiSendLane(ctx context.Context, personID int64, conv *st
 	if !ok || bridge != conv.Network || receiver == "" || localmx.AccountID(bridge, receiver) != conv.AccountID {
 		return nil, empty, nil
 	}
-	var self bool
-	if err := c.Store.DB.QueryRowContext(ctx, `SELECT is_self FROM most_person WHERE id = ?`, personID).Scan(&self); err != nil || self {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, empty, nil
+	if self {
+		exact, err := people.IsOwnDirectChat(ctx, c.Store.DB, conv.ID)
+		if err != nil || !exact {
+			return nil, empty, err
 		}
-		return nil, empty, err
+		return c.personMultiExistingRoute(ctx, personID, conv, "self:"+string(receiver), "")
 	}
-	lane := &store.BroadcastRecipient{PersonID: &personID, ConversationID: conv.ID, Network: conv.Network,
-		FrozenAccountID: conv.AccountID, FrozenConversationNativeID: conv.NativeID}
 	// The canonical join identifies the person. An unambiguous peer identity also protects
 	// the exact route against later membership changes.
 	rows, err := c.Store.DB.QueryContext(ctx, `
@@ -219,23 +233,29 @@ func (c *Core) personMultiSendLane(ctx context.Context, personID int64, conv *st
 	if err := rows.Close(); err != nil {
 		return nil, empty, err
 	}
-	account, err := c.Store.GetAccount(ctx, conv.AccountID)
-	if err != nil || account == nil {
-		return nil, empty, err
-	}
-	lane.ThreadKey = strconv.FormatInt(peer, 10)
-	lane.PersonMultiSend = true
-	label := conv.Title
-	if label == "" {
+	var label string
+	if conv.Title == "" {
 		err := c.Store.DB.QueryRowContext(ctx, `SELECT display_name FROM most_identity WHERE id = ?`, peer).Scan(&label)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, empty, err
 		}
 	}
+	return c.personMultiExistingRoute(ctx, personID, conv, strconv.FormatInt(peer, 10), label)
+}
+
+func (c *Core) personMultiExistingRoute(ctx context.Context, personID int64, conv *store.Conversation, key, label string) (*store.BroadcastRecipient, store.PersonMultiSendRoute, error) {
+	account, err := c.Store.GetAccount(ctx, conv.AccountID)
+	if err != nil || account == nil {
+		return nil, store.PersonMultiSendRoute{}, err
+	}
+	if label == "" {
+		label = conv.Title
+	}
 	if label == "" {
 		label = conv.Network
 	}
-	lane.Name = label
+	lane := &store.BroadcastRecipient{PersonID: &personID, ConversationID: conv.ID, Network: conv.Network,
+		FrozenAccountID: conv.AccountID, FrozenConversationNativeID: conv.NativeID, ThreadKey: key, Name: label, PersonMultiSend: true}
 	route := store.PersonMultiSendRoute{ConversationID: conv.ID, Network: conv.Network, AccountID: conv.AccountID, Label: label, AccountLabel: personMultiSendAccountLabel(account)}
 	return lane, route, nil
 }

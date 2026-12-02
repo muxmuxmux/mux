@@ -10,6 +10,16 @@ import (
 // ownDirectChats reads the connector's exact DM peer and receiver. Some self rooms omit the
 // account's own member from saved room membership.
 func ownDirectChats(ctx context.Context, db *sql.DB) (map[int64]bool, error) {
+	return ownDirectChatsFor(ctx, db, 0)
+}
+
+// IsOwnDirectChat checks one exact bridge self route for a reviewed send.
+func IsOwnDirectChat(ctx context.Context, db *sql.DB, conversationID int64) (bool, error) {
+	chats, err := ownDirectChatsFor(ctx, db, conversationID)
+	return chats[conversationID], err
+}
+
+func ownDirectChatsFor(ctx context.Context, db *sql.DB, conversationID int64) (map[int64]bool, error) {
 	havePortals, err := tableExists(ctx, db, "portal")
 	if err != nil || !havePortals {
 		return nil, err
@@ -23,7 +33,7 @@ func ownDirectChats(ctx context.Context, db *sql.DB) (map[int64]bool, error) {
 		FROM most_conversation c JOIN most_account a ON a.id = c.account_id
 		JOIN portal p ON p.mxid = c.native_id AND p.bridge_id = a.bridge_id AND p.receiver = a.login_id
 		WHERE c.kind = 'dm' AND p.room_type = 'dm' AND a.login_id <> ''
-			AND COALESCE(p.relay_login_id, '') = ''`)
+			AND COALESCE(p.relay_login_id, '') = '' AND (? = 0 OR c.id = ?)`, conversationID, conversationID)
 	if err != nil {
 		return nil, err
 	}

@@ -127,6 +127,17 @@ class PersonMultiSendTest {
     }
 
     @Test
+    fun meUsesTheSameComposerAndKeepsTheSelectedDevice() {
+        val laptop = PersonChannel(11, accountId = "kdeconnect:fixture", network = "kdeconnect", kind = "dm")
+        val desktop = PersonChannel(12, accountId = "kdeconnect:fixture", network = "kdeconnect", kind = "dm")
+        val phone = PersonChannel(13, accountId = "localsend:fixture", network = "localsend", kind = "dm")
+        val detail = PersonDetail(1, channels = listOf(laptop, desktop, phone))
+        val me = detail.copy(isSelf = true).forPersonComposer(emptyList())
+        assertEquals(detail.forPersonComposer(emptyList()).channels, me.channels)
+        assertEquals(ReplyTarget.Existing(desktop), resolveReply(me, ReplyTarget.Existing(desktop)))
+    }
+
+    @Test
     fun exactSelectionsPersistAfterDeferredRouteBindsAndEmailUsesOneCheckbox() {
         val outlook = mail.copy(network = "outlook", accountId = "outlook:fixture", routeId = "fixture-outlook")
         val issued = PersonMultiMenu(true, listOf(signal, mail, outlook),

@@ -185,6 +185,10 @@ func (s *broadcastSender) ReadyReviewed(ctx context.Context, conv *store.Convers
 	if lane.AddressRoute != "" {
 		return s.readyBlastAddress(ctx, lane)
 	}
+	if lane.PersonMultiSend && (kdeconnectConversation(conv) || localsendConversation(conv)) {
+		_, err := c.readyPersonMultiDevice(ctx, conv, lane)
+		return err
+	}
 	if isEmailNetwork(conv.Network) {
 		account, err := c.Store.GetAccount(ctx, conv.AccountID)
 		if err != nil {

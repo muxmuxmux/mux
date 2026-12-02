@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,7 +89,10 @@ func (c *Core) sendDirectKDEShare(conv *store.Conversation, profileID string, co
 }
 
 func (c *Core) sendKDEShare(conv *store.Conversation, profileID string, content kdeconnect.Content, hash string, inbox *kdeconnect.Inbox, fingerprint string) (*store.Item, error) {
-	ctx := c.ctx
+	return c.sendKDEShareContext(c.ctx, conv, profileID, content, hash, inbox, fingerprint)
+}
+
+func (c *Core) sendKDEShareContext(ctx context.Context, conv *store.Conversation, profileID string, content kdeconnect.Content, hash string, inbox *kdeconnect.Inbox, fingerprint string) (*store.Item, error) {
 	if fingerprint != "" {
 		ctx = store.WithChatSend(ctx, store.ChatSendRoute{
 			ProfileID: chatSendProfile(profileID), NativeID: conv.NativeID, Network: conv.Network, TargetKey: fingerprint,

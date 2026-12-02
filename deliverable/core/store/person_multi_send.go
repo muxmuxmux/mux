@@ -264,12 +264,15 @@ const personMultiSendIntact = `NOT EXISTS (
 		cv.id IS NULL OR cv.thread_kind <> 'person' OR cv.thread_person_id IS NOT pm.person_id
 		OR cv.kind <> 'dm' OR account.network IS NOT pr.network
 		OR cv.account_id IS NOT route.account_id OR cv.native_id IS NOT route.conversation_native_id
-		OR NOT EXISTS (
+		OR (CASE WHEN pr.thread_key LIKE 'self:%' THEN NOT EXISTS (
+			SELECT 1 FROM most_person self WHERE self.id = pm.person_id AND self.is_self = 1
+				AND pr.thread_key = 'self:' || account.login_id
+		) ELSE NOT EXISTS (
 			SELECT 1 FROM most_conversation_identity ci JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
 			WHERE ci.conversation_id = cv.id AND ci.identity_id = CAST(pr.thread_key AS INTEGER)
 				AND pi.person_id = pm.person_id AND (SELECT COUNT(*) FROM most_person_identity links
 					WHERE links.identity_id = ci.identity_id) = 1
-		)
+		) END)
 		))
 	)
 )`

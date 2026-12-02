@@ -176,6 +176,9 @@ The hub list is the first screen.
 - **Me** combines verified self-to-self chats and the chats of nearby devices marked as yours.
   It opens the canonical self person's merged timeline. Send uses the selected chat's original
   account and route, with device names in the channel picker.
+  Me uses the same composer, Select multiple picker and message actions as other person threads.
+  Existing self-chat routes use their exact logged-in account or verified device. Multi-send
+  offers one destination per network, with the same delivery and retry rules as other threads.
   A network filter narrows the row. Opening the person shows the full timeline within the active profile.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
