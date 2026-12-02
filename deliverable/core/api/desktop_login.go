@@ -31,6 +31,7 @@ var macLoginFlows = map[string][]string{
 	"linkedin":   {"password"},
 	"reddit":     {"browser"},
 	"slack":      {"token"},
+	"muxai":      {"chatgpt", "endpoint"},
 }
 
 func macBridgeNetworks() []string {

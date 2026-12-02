@@ -368,12 +368,20 @@ func (s *Service) PauseAll(ctx context.Context, profile string, paused bool) err
 	return s.o.Store.SetGlobalPaused(ctx, profile, paused)
 }
 
+// AllPaused reports whether every rule of a profile is paused.
+func (s *Service) AllPaused(ctx context.Context, profile string) (bool, error) {
+	return s.o.Store.GlobalPaused(ctx, profile)
+}
+
 // RuleView is one row of the Rules list.
 type RuleView struct {
 	Rule
 	// Display is the state to show: the stored state, or "expired" or "needs_approval".
 	// NextEligible is zero when the rule can match now.
 	Display string
+	// Hash is the approval hash of the current revision, which Approve takes for a revision
+	// awaiting approval.
+	Hash string
 }
 
 // List returns the Rules list for a profile: state, next eligible match and last outcome.
@@ -385,7 +393,7 @@ func (s *Service) List(ctx context.Context, profile string) ([]RuleView, error) 
 	now := s.o.Now()
 	out := make([]RuleView, 0, len(rules))
 	for _, r := range rules {
-		v := RuleView{Rule: r, Display: string(r.State)}
+		v := RuleView{Rule: r, Display: string(r.State), Hash: r.Hash()}
 		switch {
 		case r.Expired(now):
 			v.Display = "expired"

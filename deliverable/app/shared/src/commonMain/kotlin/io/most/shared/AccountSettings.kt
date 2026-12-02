@@ -18,6 +18,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -114,6 +115,7 @@ fun AccountSettingsScreen(
     var relogin by remember { mutableStateOf(false) }
     var removeStep by remember { mutableStateOf(0) }
     var labelDraft by remember { mutableStateOf<String?>(null) }
+    var muxAIRules by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val openNotificationChannel = rememberOpenNotificationChannel()
     val setupNetwork = setupSourceFromAccountId(accountId)
@@ -287,6 +289,12 @@ fun AccountSettingsScreen(
                 KdeConnectSettingsSection(api)
             }
 
+            if (acc.network == MuxAINetwork) {
+                // The provider accounts behind the one Mux AI contact (mux-ai.md "Accounts and providers").
+                Section("Mux AI accounts")
+                MuxAISettingsSection(api, onRules = { muxAIRules = true })
+            }
+
             if (acc.network == "discord") {
                 // The guilds the connector bridges (login-and-health.md "Account settings").
                 Section("Servers")
@@ -391,6 +399,9 @@ fun AccountSettingsScreen(
                 dismissButton = { TextButton(onClick = { removeStep = 0 }) { Text("Keep it") } },
             )
         }
+    }
+    if (muxAIRules) ModalBottomSheet(onDismissRequest = { muxAIRules = false }) {
+        MuxAIRulesPanel(api, LocalProfiles.current?.scopeId, Modifier.padding(bottom = 24.dp))
     }
 }
 

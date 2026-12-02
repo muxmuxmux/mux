@@ -119,6 +119,7 @@ class MostService : Service() {
                     when (evt.type()) {
                         "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
+                        "muxai.rule_group" -> Notifications.onRuleGroup(this@MostService, evt)
                         "blast.changed" -> Notifications.onBlastChanged(this@MostService, evt)
                         "broadcasts.changed", "person.multi_send_failures.changed", "people.changed" ->
                             multiSendFailureRefresh.trySend(Unit)
