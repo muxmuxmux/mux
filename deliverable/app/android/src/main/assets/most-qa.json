@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-instagram-tray-framing",
+  "buildId": "android-20261201-archive-browser-and-me-chat",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -946,6 +946,21 @@
       "id": "instagram-tray-framed-response",
       "description": "Instagram stories load from tray responses that include Meta JSON framing",
       "destination": "graph"
+    },
+    {
+      "id": "instagram-archive-browser-download-transfer",
+      "description": "Instagram archive downloads transfer through the signed-in Android browser",
+      "destination": "accounts"
+    },
+    {
+      "id": "provider-import-errors-stay-in-imports",
+      "description": "Provider import errors appear in Imports beside the affected download",
+      "destination": "accounts"
+    },
+    {
+      "id": "me-chat-normal-composer",
+      "description": "Me supports normal chat actions and sending to your selected device chats",
+      "destination": "inbox"
     }
   ]
 }
