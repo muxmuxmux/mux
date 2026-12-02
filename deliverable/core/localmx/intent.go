@@ -138,6 +138,11 @@ func (i *Intent) MarkUnread(ctx context.Context, roomID id.RoomID, unread bool) 
 	if err != nil || convID == 0 {
 		return err
 	}
+	if i.c.snapshotsChatState() {
+		if apply, err := i.c.networkFlagChanged(ctx, roomID, "unread", unread); err != nil || !apply {
+			return err
+		}
+	}
 	if err = i.c.Store.SetConversationUnread(ctx, convID, unread); err != nil {
 		return err
 	}
@@ -460,18 +465,7 @@ func (i *Intent) EnsureInvited(ctx context.Context, roomID id.RoomID, userID id.
 }
 
 func (i *Intent) TagRoom(ctx context.Context, roomID id.RoomID, tag event.RoomTag, isTagged bool) error {
-	if tag != event.RoomTagFavourite || i.c.isStoryRoom(roomID) {
-		return nil
-	}
-	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
-	if err != nil || convID == 0 {
-		return err
-	}
-	if err = i.c.Store.SetConversationPinned(ctx, convID, isTagged); err != nil {
-		return err
-	}
-	i.c.Sink.ConversationChanged(ctx, convID)
-	return nil
+	return i.c.applyNetworkTag(ctx, roomID, tag, isTagged)
 }
 
 func (i *Intent) MuteRoom(ctx context.Context, roomID id.RoomID, until time.Time) error {
@@ -483,6 +477,11 @@ func (i *Intent) MuteRoom(ctx context.Context, roomID id.RoomID, until time.Time
 		return err
 	}
 	muted := !until.IsZero() && until.After(time.Now())
+	if i.c.snapshotsChatState() {
+		if apply, err := i.c.networkFlagChanged(ctx, roomID, "mute", muted); err != nil || !apply {
+			return err
+		}
+	}
 	if err = i.c.Store.SetConversationMuted(ctx, convID, muted); err != nil {
 		return err
 	}

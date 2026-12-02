@@ -15,6 +15,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/event"
 )
 
 func init() {
@@ -37,6 +38,7 @@ func newWhatsApp(s *Settings) (bridgev2.NetworkConnector, error) {
 	cfg.ExtEvPolls = false
 	cfg.URLPreviews = false
 	cfg.CallStartNotices = true
+	cfg.ArchiveTag = event.RoomTagLowPriority
 	cfg.InitialAutoReconnect = true
 	cfg.UseWhatsAppRetryStore = true
 	cfg.AnimatedSticker.Target = "disable"

@@ -70,6 +70,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     private val blocking = ChatBlockingActions(api, scope)
     private var deleting by mutableStateOf<Pair<Long, String>?>(null)
     private var incognitoChoice by mutableStateOf<IncognitoChatChoice?>(null)
+    private var chatInfo by mutableStateOf<ChatState?>(null)
     // The inbox and search keep their existing results when the user changes this preference.
     private val updatedIncognito = mutableStateMapOf<Long, Boolean>()
 
@@ -146,6 +147,13 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
                 setIncognito(conv.id, show, profileId)
             }
         }
+        val profileScope = LocalProfiles.current?.scopeId
+        val state by produceState<ChatState?>(null, conv.id) {
+            value = try { api.chatState(conv.id, profileScope) } catch (e: Exception) { e.rethrowCancellation(); null }
+        }
+        state?.takeUnless { it.isEmpty }?.let { info ->
+            DropdownMenuItem(text = { Text("Chat info") }, onClick = { dismiss(); chatInfo = info })
+        }
         DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
             onClick = { dismiss(); deleting = conv.id to conv.title })
         blocking.ChannelItem(conv, features, dismiss)
@@ -154,6 +162,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     @Composable
     fun Dialogs() {
         blocking.Dialog()
+        chatInfo?.let { ChatInfoDialog(it) { chatInfo = null } }
         val profileId = LocalProfiles.current?.scopeId
         incognitoChoice?.let { choice ->
             if (choice.profileId == profileId) {

@@ -987,9 +987,8 @@ The user pins the chats and groups they care about to the top of the hub.
   the identities that were not split off.
 - Pins are user-curated state: they are stored by a stable thread key (see
   [data-model.md](data-model.md)) so they can later sync between devices (see [sync.md](sync.md)).
-- A network's own pinned or favourite flag on a chat is kept on the conversation, but it does not
-  pin the hub row. The first time pins are introduced on a device, the chats the networks marked as
-  pinned become the initial hub pins.
+- A network's own pinned or favourite flag on a chat is kept on the conversation, and its changes
+  reach the hub pins. See [Network pins and archives](#network-pins-and-archives).
 
 ### Drafts
 
@@ -1021,17 +1020,43 @@ Archive hides a chat from the hub without leaving or deleting it.
 
 - **Archive** on a hub row's long-press menu hides the whole thread: for a person thread, every 1:1
   channel of the person.
-- Archive is local to `mux`. It never reaches the networks: the chat stays where it was in
-  WhatsApp, Telegram or Gmail.
+- Archive in `mux` never reaches the networks: the chat stays where it was in WhatsApp, Telegram
+  or Gmail. A chat the network archives does archive its thread here (see
+  [Network pins and archives](#network-pins-and-archives)).
 - A new message in an archived thread unarchives it, so it returns to the hub sorted by its new
   activity. Messages older than the archive (history arriving later) do not.
 - The channel rail's **Archived** filter (see [Channel rail](#channel-rail)) lists the archived
   threads in the hub list itself, sorted as the hub, each with **Unarchive** on its long-press menu.
   Opening one works as from the hub.
 - Archived threads are user-curated state, stored by a stable thread key (see
-  [data-model.md](data-model.md#archive-reminders-and-labels)). A chat the network itself archives
-  or removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed under the
-  Archived filter.
+  [data-model.md](data-model.md#archive-reminders-and-labels)). A mail or tracking thread the source
+  itself removes (a Gmail thread out of the Inbox) stays hidden as before and is not listed under
+  the Archived filter.
+
+### Network pins and archives
+
+Chat networks report their own pins, favourites and archives. `mux` follows what changes on the
+network, and never overrides a choice the user made in `mux`.
+
+- The networks that report them are those whose connector tags chats: WhatsApp (pinned, archived),
+  Telegram (pinned), Google Messages (pinned, archived) and Signal (pinned, archived; see
+  [chat-networks.md](chat-networks.md#signal-p1)). Each conversation remembers the network's last
+  state: pinned, archived or neither.
+- Only a change in that state acts on the hub. The connectors repeat the same state on every
+  reconnect, and a repeat does nothing. So a chat the user unpinned or unarchived in `mux` stays
+  so while the network still has it pinned or archived. A later change on the network, such as
+  unpinning it in WhatsApp and pinning it again, applies again: the newest change wins.
+- The first time `mux` learns a conversation's network state, it applies the state like a change,
+  unless the user has already pinned, unpinned, archived or unarchived that thread in `mux`.
+- Pinned on the network pins the thread at the end of the pin strip. Unpinned on the network
+  unpins the thread, unless another of its conversations is still pinned on its network.
+- Archived on the network archives the thread when each of its chat conversations is archived on
+  its network, so a person stays visible while one of their chats is active. Unarchived on the
+  network unarchives the thread. A new message unarchives the thread here as with any archive,
+  even if the network keeps the chat archived.
+- Pins and archives set in `mux` stay in `mux`; they are not sent to the networks.
+- Mute follows the network separately, through the chat's own mute (see
+  [chat-networks.md](chat-networks.md#chat-actions)).
 
 ### Labels
 
@@ -2188,6 +2213,24 @@ paired Google Messages chat, **Report…** opens a choice between **Block** and 
 spam**. In a person conversation, the same dialog identifies each available network and account,
 and acts on the one route selected. The user confirms the selected action. See [Block and report
 spam](chat-networks.md#block-and-report-spam).
+
+### Chat info
+
+Chat networks keep some state about a chat that is not a message: its topic or description, its
+pinned messages, its disappearing-message timer and whether only admins can send. When a chat
+conversation has any of these, its header "…" menu offers **Chat info**, which opens a dialog with
+them. The core reads them from the chat's stored room state (see
+[chat-networks.md](chat-networks.md#chat-state)).
+
+- **Topic** (or description): the full text, selectable; links in it open as in messages.
+- **Disappearing messages**: "Off", or the timer ("1 week") and whether it counts from sending or
+  from reading.
+- **Only admins can send**: shown when the network reports it; the composer stays as it is, and a
+  send the network refuses fails as usual.
+- **Pinned messages**: one row each, newest pin first, with the sender and the first line of the
+  text, or "Message not loaded" when it is not on this device.
+- The dialog only reads: changing a topic, pins, the timer or admin mode stays in the network's
+  own app.
 
 ### Typing and read receipts
 
