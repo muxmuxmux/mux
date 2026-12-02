@@ -4,12 +4,12 @@
   "items": [
     {
       "id": "connect-nfc-tap-share",
-      "description": "Tap another phone on Connect to share the picked code over NFC (needs a second phone)",
+      "description": "Share your Connect code by tapping phones over NFC",
       "destination": "inbox"
     },
     {
       "id": "connect-nfc-tap-read",
-      "description": "Tap a phone or NFC tag on Connect to read it like a scanned code (needs a second phone or tag)",
+      "description": "Read a tapped phone or NFC tag on Connect like a scanned code",
       "destination": "inbox"
     },
     {
