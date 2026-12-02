@@ -18,6 +18,9 @@ type LinkedInArchiveReceipt struct {
 	ArchiveKey  string
 	ContentHash string
 	KeepWaiting bool
+	// SkippedRows and SkippedSections report what the parser left out; they are not part of the receipt key.
+	SkippedRows     int
+	SkippedSections string
 }
 
 func validLinkedInDigest(value string) bool {

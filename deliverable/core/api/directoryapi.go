@@ -312,7 +312,14 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		}
 		records, err := fileimport.Read(file, kind)
 		if err != nil {
-			// Parser errors can contain field contents. Report a generic error to the client.
+			stage, section, class := fileimport.Classify(err)
+			c.log.Info().Str("stage", "file_parse_result").Str("kind", kind).Str("parse_stage", stage).
+				Str("section", section).Str("error_class", class).Msg("Provider archive")
+			// Classified failures have fixed messages. Others can contain field contents.
+			var failure *fileimport.Failure
+			if errors.As(err, &failure) && class != fileimport.ClassRead {
+				return nil, ok, err
+			}
 			if kind == fileimport.Instagram {
 				return nil, ok, errors.New("Couldn't read this export. Pick an Instagram ZIP containing Followers and following in JSON")
 			}

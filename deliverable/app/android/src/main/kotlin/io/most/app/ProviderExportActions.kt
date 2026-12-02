@@ -214,9 +214,18 @@ internal fun providerRequestPresentation(
 internal enum class ProviderDialogVisibility { Visible, Absent, Unavailable }
 internal enum class ProviderCompletedDialogDecision { Hold, Closed, Changed }
 
+/**
+ * Failures where importing the same verified ready archive again can succeed. Retry re-verifies the
+ * account and archive and never requests a new export; other failures need the provider list.
+ */
+internal val retryableImportIssues = setOf(
+    "download", "stalled", "save", "unexpected", "archive_not_zip", "link_response", "storage",
+)
+
 internal enum class ProviderGuideAction(val label: String) {
     BackToExports("Back to exports"),
     RetryHistory("Retry"),
+    RetryImport("Retry"),
     ContinueFile("Continue"),
     StopRequest("Stop"),
     SaveRequest("Save confirmed request"),
@@ -291,7 +300,8 @@ internal fun providerImportGuide(
         return instruction(context.manualFileGuidance ?: status,
             if (mayRecheckFile) ProviderGuideAction.ContinueFile else ProviderGuideAction.BackToExports)
     }
-    if (issue != null) return instruction(status, ProviderGuideAction.BackToExports)
+    if (issue != null) return instruction(status,
+        if (issue in retryableImportIssues) ProviderGuideAction.RetryImport else ProviderGuideAction.BackToExports)
     if (context.completedFilesDialogOpen) return instruction("Imported. Close Download your files on the provider page.")
     context.manualFileGuidance?.let { return instruction(it) }
     if (context.pinnedExportKey != null) return instruction(status, ProviderGuideAction.ContinueFile.takeIf { mayRecheckFile })
