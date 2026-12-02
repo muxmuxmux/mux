@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-email-participants-bughunt-diagnostics",
+  "buildId": "android-20261202-cold-start-battery-mux-ai-local",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1216,6 +1216,31 @@
       "id": "owed-read-receipts",
       "description": "Send read receipts that failed while reconnecting once the account is back",
       "destination": "inbox"
+    },
+    {
+      "id": "cold-start-instant-inbox",
+      "description": "The inbox appears right away on a cold start while mux opens its storage in the background",
+      "destination": "inbox"
+    },
+    {
+      "id": "background-battery-savings",
+      "description": "mux uses less battery in the background: no refreshing hidden screens, fewer timer wake-ups, and quieter Bitchat scanning after you leave the app",
+      "destination": "settings"
+    },
+    {
+      "id": "mail-poll-battery-pace",
+      "description": "Mail servers without push are checked on the battery policy's pace, never more than 5 minutes apart",
+      "destination": "accounts"
+    },
+    {
+      "id": "performance-battery-health",
+      "description": "Settings → Developer → Performance & battery shows slow calls, slow frames, crashes, reconnects and battery drain, kept on this device only",
+      "destination": "settings"
+    },
+    {
+      "id": "mux-ai-local-servers-keyless",
+      "description": "Mux AI works with local servers like Ollama and LM Studio without an API key",
+      "destination": "accounts"
     }
   ]
 }
