@@ -20,6 +20,10 @@ type LinkedInArchive struct {
 	Connections []Record
 	History     map[string][]store.LinkedInArchiveEntry
 	ContentHash string
+	// SkippedRows counts malformed rows left out of otherwise readable sections.
+	SkippedRows int
+	// SkippedSections lists supported sections that could not be read, as fixed lowercase file names.
+	SkippedSections []string
 }
 
 // ReadLinkedInArchive reads the supported sections before the account is updated.
@@ -28,44 +32,64 @@ func ReadLinkedInArchive(file io.ReadSeeker) (LinkedInArchive, error) {
 	magic, _ := r.Peek(4)
 	if !bytes.Equal(magic, []byte("PK\x03\x04")) && !bytes.Equal(magic, []byte("PK\x05\x06")) {
 		hash := sha256.New()
-		connections, err := readDirectory(io.TeeReader(r, hash), LinkedIn)
+		connections, skipped, err := readDirectoryWith(io.TeeReader(r, hash), LinkedIn, nil)
 		if err != nil {
 			return LinkedInArchive{}, err
 		}
-		return LinkedInArchive{Connections: connections, ContentHash: linkedInContentHash(map[string][]byte{
-			"connections.csv": hash.Sum(nil),
+		if len(connections) == 0 && skipped > 0 {
+			return LinkedInArchive{}, fail(StageRows, FileConnections, ClassNoReadableRows, nil)
+		}
+		return LinkedInArchive{Connections: connections, SkippedRows: skipped, ContentHash: linkedInContentHash(map[string][]byte{
+			FileConnections: hash.Sum(nil),
 		})}, nil
 	}
 	ra, ok := file.(io.ReaderAt)
 	if !ok {
-		return LinkedInArchive{}, errors.New("Save the LinkedIn ZIP locally and pick it again")
+		return LinkedInArchive{}, fail(StageOpen, "", ClassRead, nil)
 	}
 	size, err := file.Seek(0, io.SeekEnd)
 	if err != nil {
-		return LinkedInArchive{}, err
+		return LinkedInArchive{}, fail(StageOpen, "", ClassRead, err)
 	}
 	z, err := zip.NewReader(ra, size)
 	if err != nil {
-		return LinkedInArchive{}, err
+		return LinkedInArchive{}, fail(StageOpen, "", ClassNotZip, err)
 	}
-	result := LinkedInArchive{History: make(map[string][]store.LinkedInArchiveEntry)}
-	hashes := make(map[string][]byte)
+	sections := map[string]*zip.File{}
 	for _, entry := range z.File {
 		name := strings.ToLower(path.Base(entry.Name))
-		if entry.FileInfo().IsDir() || (name != "connections.csv" && name != "messages.csv" && name != "invitations.csv") {
+		if entry.FileInfo().IsDir() || (name != FileConnections && name != FileMessages && name != FileInvitations) {
 			continue
 		}
-		if _, seen := hashes[name]; seen {
-			return LinkedInArchive{}, errors.New("The LinkedIn ZIP contains a section more than once")
+		if sections[name] != nil {
+			return LinkedInArchive{}, fail(StageOpen, name, ClassDuplicate, nil)
+		}
+		sections[name] = entry
+	}
+	if len(sections) == 0 {
+		return LinkedInArchive{}, fail(StageOpen, FileConnections, ClassNoSupported, nil)
+	}
+	// Each section is read independently. An unreadable section is skipped and keeps its earlier import.
+	result := LinkedInArchive{History: make(map[string][]store.LinkedInArchiveEntry)}
+	hashes := make(map[string][]byte)
+	var first error
+	for _, name := range []string{FileConnections, FileMessages, FileInvitations} {
+		entry := sections[name]
+		if entry == nil {
+			continue
 		}
 		hash := sha256.New()
 		if err := result.readSection(entry, name, hash); err != nil {
-			return LinkedInArchive{}, err
+			if first == nil {
+				first = err
+			}
+			result.SkippedSections = append(result.SkippedSections, name)
+			continue
 		}
 		hashes[name] = hash.Sum(nil)
 	}
 	if len(hashes) == 0 {
-		return LinkedInArchive{}, errors.New("No supported LinkedIn CSV found")
+		return LinkedInArchive{}, first
 	}
 	result.ContentHash = linkedInContentHash(hashes)
 	return result, nil
@@ -73,7 +97,7 @@ func ReadLinkedInArchive(file io.ReadSeeker) (LinkedInArchive, error) {
 
 func linkedInContentHash(hashes map[string][]byte) string {
 	hash := sha256.New()
-	for _, name := range []string{"connections.csv", "messages.csv", "invitations.csv"} {
+	for _, name := range []string{FileConnections, FileMessages, FileInvitations} {
 		if section, ok := hashes[name]; ok {
 			io.WriteString(hash, name)
 			hash.Write(section)
@@ -85,36 +109,53 @@ func linkedInContentHash(hashes map[string][]byte) string {
 func (a *LinkedInArchive) readSection(file *zip.File, name string, hash io.Writer) error {
 	r, err := file.Open()
 	if err != nil {
-		return err
+		return fail(StageSection, name, ClassRead, err)
 	}
 	defer r.Close()
 	content := io.TeeReader(r, hash)
-	if name == "connections.csv" {
-		a.Connections, err = readDirectory(content, LinkedIn)
-		return err
+	if name == FileConnections {
+		connections, skipped, err := readDirectoryWith(content, LinkedIn, nil)
+		if err != nil {
+			return err
+		}
+		if len(connections) == 0 && skipped > 0 {
+			return fail(StageRows, name, ClassNoReadableRows, nil)
+		}
+		a.Connections = connections
+		a.SkippedRows += skipped
+		return nil
 	}
 	const maxHistoryBytes = 128 << 20
 	if file.UncompressedSize64 > maxHistoryBytes {
-		return errors.New("The LinkedIn history file is too large")
+		return fail(StageSection, name, ClassTooLarge, nil)
 	}
 	input := &io.LimitedReader{R: content, N: maxHistoryBytes + 1}
 	kind := store.LinkedInArchiveMessage
-	if name == "invitations.csv" {
+	if name == FileInvitations {
 		kind = store.LinkedInArchiveInvitation
 	}
-	a.History[kind], err = readLinkedInHistory(input, kind)
+	rows, skipped, err := readLinkedInHistory(input, kind, name)
 	if input.N == 0 {
-		return errors.New("The LinkedIn history file is too large")
+		return fail(StageSection, name, ClassTooLarge, nil)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 && skipped > 0 {
+		return fail(StageRows, name, ClassNoReadableRows, nil)
+	}
+	a.History[kind] = rows
+	a.SkippedRows += skipped
+	return nil
 }
 
-func readLinkedInHistory(input io.Reader, kind string) ([]store.LinkedInArchiveEntry, error) {
+// readLinkedInHistory skips and counts rows with a malformed record or unrecognized date.
+func readLinkedInHistory(input io.Reader, kind, name string) ([]store.LinkedInArchiveEntry, int, error) {
 	r := csv.NewReader(input)
 	r.FieldsPerRecord = -1
 	header, err := r.Read()
 	if err != nil {
-		return nil, err
+		return nil, 0, fail(StageSection, name, ClassHeader, err)
 	}
 	column := make(map[string]int, len(header))
 	for i, name := range header {
@@ -124,19 +165,24 @@ func readLinkedInHistory(input io.Reader, kind string) ([]store.LinkedInArchiveE
 	if kind == store.LinkedInArchiveInvitation {
 		required = []string{"sent at", "from", "to", "direction"}
 	}
-	for _, name := range required {
-		if _, ok := column[name]; !ok {
-			return nil, errors.New("The LinkedIn history file has an unrecognized header")
+	for _, field := range required {
+		if _, ok := column[field]; !ok {
+			return nil, 0, fail(StageSection, name, ClassHeader, nil)
 		}
 	}
-	var out []store.LinkedInArchiveEntry
+	out := []store.LinkedInArchiveEntry{}
+	skipped := 0
 	for {
 		record, err := r.Read()
 		if err == io.EOF {
-			return out, nil
+			return out, skipped, nil
+		}
+		if rowErr := (*csv.ParseError)(nil); errors.As(err, &rowErr) {
+			skipped++
+			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, 0, fail(StageRows, name, ClassRead, err)
 		}
 		get := func(name string) string {
 			i, ok := column[name]
@@ -163,7 +209,8 @@ func readLinkedInHistory(input io.Reader, kind string) ([]store.LinkedInArchiveE
 			}
 		}
 		if row.Timestamp == 0 {
-			return nil, errors.New("A LinkedIn history row has an unrecognized date")
+			skipped++
+			continue
 		}
 		out = append(out, row)
 	}
@@ -172,7 +219,8 @@ func readLinkedInHistory(input io.Reader, kind string) ([]store.LinkedInArchiveE
 func linkedInTimestamp(value string) int64 {
 	for _, layout := range []string{
 		"2006-01-02 15:04:05 MST", time.RFC3339, "2006-01-02 15:04:05 -0700",
-		"2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02", "1/2/06, 3:04 PM",
+		"2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02", "1/2/06, 3:04 PM", "1/2/2006, 3:04 PM",
+		"1/2/06, 15:04", "1/2/2006, 15:04", "1/2/2006 3:04 PM", "1/2/2006",
 		"Jan 2, 2006, 3:04 PM", "Jan 2, 2006", "2 Jan 2006"} {
 		if t, err := time.Parse(layout, value); err == nil {
 			return t.UnixMilli()

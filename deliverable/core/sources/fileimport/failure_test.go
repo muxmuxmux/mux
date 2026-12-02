@@ -1,0 +1,107 @@
+package fileimport
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"most/core/store"
+)
+
+const testMessagesHeader = "CONVERSATION ID,FROM,SENDER PROFILE URL,TO,RECIPIENT PROFILE URLS,DATE,CONTENT\n"
+
+func TestLinkedInArchiveSkipsBadRowsAndKeepsOtherSections(t *testing.T) {
+	archive, err := ReadLinkedInArchive(testInstagramZIP(t, map[string]string{
+		"Connections.csv": "First Name,Last Name,URL,Connected On\nAlice,Example,https://www.linkedin.com/in/alice-example,01 Jan 2024\n" +
+			"Bob,\"Example,https://www.linkedin.com/in/bob-example,02 Jan 2024\n",
+		"messages.csv": testMessagesHeader +
+			"c-1,Alice Example,,Bob Example,,2024-01-01 00:00:00 UTC,Hi Bob\n" +
+			"c-1,Alice Example,,Bob Example,,sometime last spring,Hi again\n",
+		"Invitations.csv": "From,To,Sent At,Message,Direction\nAlice Example,Bob Example,\"11/15/2024, 9:12 AM\",Hello,OUTGOING\n",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(archive.Connections) != 1 || len(archive.History[store.LinkedInArchiveMessage]) != 1 ||
+		len(archive.History[store.LinkedInArchiveInvitation]) != 1 {
+		t.Fatalf("connections=%d history=%v", len(archive.Connections), archive.History)
+	}
+	if archive.SkippedRows != 2 || len(archive.SkippedSections) != 0 {
+		t.Fatalf("skipped rows=%d sections=%v", archive.SkippedRows, archive.SkippedSections)
+	}
+}
+
+func TestLinkedInUnreadableSectionDoesNotSinkConnections(t *testing.T) {
+	archive, err := ReadLinkedInArchive(testInstagramZIP(t, map[string]string{
+		"Connections.csv": "First Name,Last Name,URL,Connected On\nAlice,Example,https://www.linkedin.com/in/alice-example,01 Jan 2024\n",
+		"messages.csv":    "Thread,Sender,When\nc-1,Alice,yesterday\n",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(archive.Connections) != 1 || !slices.Equal(archive.SkippedSections, []string{FileMessages}) {
+		t.Fatalf("connections=%d skipped=%v", len(archive.Connections), archive.SkippedSections)
+	}
+	if _, ok := archive.History[store.LinkedInArchiveMessage]; ok {
+		t.Fatal("an unreadable section must keep its earlier import, not replace it")
+	}
+}
+
+func TestLinkedInFailuresAreClassified(t *testing.T) {
+	cases := map[string]struct {
+		files       map[string]string
+		file, class string
+	}{
+		"no supported file": {map[string]string{"Profile.csv": "x\n"}, FileConnections, ClassNoSupported},
+		"only bad rows": {map[string]string{"messages.csv": testMessagesHeader + "c-1,A,,B,,whenever,Hi\n"},
+			FileMessages, ClassNoReadableRows},
+		"only bad header": {map[string]string{"Connections.csv": "Name\nAlice\n"}, FileConnections, ClassHeader},
+	}
+	for name, tc := range cases {
+		_, err := ReadLinkedInArchive(testInstagramZIP(t, tc.files))
+		if _, file, class := Classify(err); file != tc.file || class != tc.class {
+			t.Errorf("%s: file=%q class=%q err=%v", name, file, class, err)
+		}
+	}
+	_, err := ReadLinkedInArchive(strings.NewReader("PK\x03\x04 truncated"))
+	if _, _, class := Classify(err); class != ClassNotZip {
+		t.Errorf("truncated ZIP class=%q", class)
+	}
+}
+
+func TestFacebookFriendsLayouts(t *testing.T) {
+	records, err := Read(testInstagramZIP(t, map[string]string{
+		"connections/friends/your_friends_1.json":  `{"friends_v2":[{"name":"Alice Example","timestamp":1704067200}]}`,
+		"connections/friends/your_friends_2.json":  `[{"name":"Bob Example","timestamp":1704153600}]`,
+		"connections/friends/removed_friends.json": `{"deleted_friends_v2":[{"name":"Eve Example"}]}`,
+	}), Facebook)
+	if err != nil || len(records) != 2 || records[0].Name != "Alice Example" || records[1].Name != "Bob Example" {
+		t.Fatalf("records=%+v err=%v", records, err)
+	}
+}
+
+func TestMetaHTMLExportIsReported(t *testing.T) {
+	html := map[string]string{
+		"index.html":                            "<html></html>",
+		"connections/friends/your_friends.html": "<html></html>",
+		"media/photo.jpg":                       "x",
+	}
+	for _, kind := range []string{Facebook, Instagram} {
+		_, err := Read(testInstagramZIP(t, html), kind)
+		if _, _, class := Classify(err); class != ClassHTMLExport || !errors.Is(err, ErrNoSupportedEntries) {
+			t.Errorf("%s: class=%q err=%v", kind, class, err)
+		}
+	}
+	_, err := Read(strings.NewReader("<!DOCTYPE html><html></html>"), Facebook)
+	if _, _, class := Classify(err); class != ClassHTMLExport {
+		t.Errorf("picked HTML friends file class=%q", class)
+	}
+	_, err = Read(testInstagramZIP(t, map[string]string{"index.html": "<html></html>", "your_activity/posts.json": "{}"}), Facebook)
+	if _, file, class := Classify(err); class != ClassNoSupported || file != FileFacebookFriends {
+		t.Errorf("JSON export without friends: file=%q class=%q", file, class)
+	}
+	if !strings.Contains(err.Error(), "Friends") {
+		t.Errorf("message %q does not say what to request", err)
+	}
+}

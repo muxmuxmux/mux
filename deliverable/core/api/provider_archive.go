@@ -2,7 +2,6 @@ package api
 
 import (
 	"archive/zip"
-	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -236,8 +235,18 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		}
 		return map[string]string{"issue": issue}
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
+	ctx, watch, cancel := watchProgress(c.ctx, providerArchiveIdle, providerArchiveLimit)
 	defer cancel()
+	parseFailure := func(err error) map[string]string {
+		issue := providerArchiveParseIssue(err)
+		if watch.Stalled(ctx) {
+			issue = "stalled"
+		}
+		stage, section, class := fileimport.Classify(err)
+		c.log.Info().Str("stage", "parse_result").Str("result", issue).Str("parse_stage", stage).
+			Str("section", section).Str("error_class", class).Msg("Provider archive")
+		return partFailure(issue)
+	}
 	var archive interface {
 		io.ReadSeeker
 		io.ReaderAt
@@ -280,6 +289,9 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 			if delivery && issue == "sign_in" {
 				issue = "instagram_archive_sign_in"
 			}
+			if watch.Stalled(ctx) {
+				issue = "stalled"
+			}
 			zipStage, prefix, stream, media := exports.ZipFailureClasses(err)
 			html := exports.ZIPHTMLDeliveryClasses(err)
 			if delivery && zipStage == "signature" && prefix == "html_like" {
@@ -306,6 +318,14 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 		// This helper owns parsing and storage; report its combined boundary only.
 		c.log.Info().Str("stage", "linkedin_import_start").Msg("Provider archive")
 		_, err = c.importLinkedInArchive(p.AccountID, archive, p.ArchiveKey, p.KeepWaiting)
+		if err != nil {
+			var failure *fileimport.Failure
+			if errors.As(err, &failure) || watch.Stalled(ctx) {
+				return parseFailure(err), nil
+			}
+			c.log.Info().Str("stage", "linkedin_import_result").Str("result", "save").Msg("Provider archive")
+			return partFailure("save"), nil
+		}
 	case fileimport.Facebook, fileimport.Instagram:
 		c.log.Info().Str("stage", "parse_start").Msg("Provider archive")
 		var records []fileimport.Record
@@ -318,9 +338,9 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 			records, err = []fileimport.Record{}, nil
 		}
 		if err != nil {
-			c.log.Info().Str("stage", "parse_result").Str("result", "archive").Msg("Provider archive")
+			return parseFailure(err), nil
 		}
-		if err == nil {
+		{
 			c.log.Info().Str("stage", "parse_ready").Int("records", len(records)).Msg("Provider archive")
 			entries, convertErr := fileimport.DirectoryEntries(kind, p.AccountID, records)
 			err = convertErr
@@ -344,13 +364,16 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 				if key == "" {
 					key = digest
 				}
+				release := watch.hold()
 				_, changed, err := c.Store.ApplyReadyMetaArchive(ctx, p.AccountID, entries,
 					store.MetaArchiveReceipt{Key: key, ContentDigest: digest, CollectionKey: p.CollectionKey, ManifestDigest: p.ManifestDigest, PartIndex: p.PartIndex, PartCount: p.PartCount}, p.Incremental || p.CollectionKey != "")
+				release()
 				if err != nil {
 					if errors.Is(err, store.ErrMetaArchiveCollection) {
 						return partFailure("collection"), nil
 					}
-					return partFailure("archive"), nil
+					c.log.Info().Str("stage", "store_result").Str("result", "save").Msg("Provider archive")
+					return partFailure("save"), nil
 				}
 				if changed {
 					c.fileImportChanged(p.AccountID)
@@ -420,4 +443,21 @@ func metaArchivePartDigest(file interface {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// providerArchiveParseIssue maps a parser failure to a fixed issue the import UI explains.
+func providerArchiveParseIssue(err error) string {
+	switch _, _, class := fileimport.Classify(err); class {
+	case fileimport.ClassHTMLExport:
+		return "archive_html"
+	case fileimport.ClassNoSupported:
+		return "archive_no_data"
+	case fileimport.ClassNotZip:
+		return "archive_not_zip"
+	case fileimport.ClassHeader, fileimport.ClassFormat, fileimport.ClassNoReadableRows:
+		return "archive_format"
+	case fileimport.ClassTooLarge:
+		return "archive_too_large"
+	}
+	return "archive"
 }

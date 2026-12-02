@@ -14,6 +14,8 @@ import (
 	"net/mail"
 	"net/url"
 	"path"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,9 +53,13 @@ func NetworkOf(kind string) (network, relation string, err error) {
 	}
 }
 
-func ParseLinkedIn(data []byte) ([]Record, error) { return readLinkedIn(bytes.NewReader(data)) }
+func ParseLinkedIn(data []byte) ([]Record, error) {
+	records, _, err := readLinkedIn(bytes.NewReader(data))
+	return records, err
+}
 
-func readLinkedIn(input io.Reader) ([]Record, error) {
+// readLinkedIn skips and counts malformed rows so one row cannot discard the connections list.
+func readLinkedIn(input io.Reader) ([]Record, int, error) {
 	// Find the header after LinkedIn's Notes preamble without altering the CSV records.
 	br := bufio.NewReader(input)
 	for {
@@ -64,21 +70,21 @@ func readLinkedIn(input io.Reader) ([]Record, error) {
 			break
 		}
 		if err != nil {
-			return nil, errors.New("This file has no LinkedIn connections header")
+			return nil, 0, fail(StageSection, FileConnections, ClassHeader, err)
 		}
 	}
 	r := csv.NewReader(br)
 	r.FieldsPerRecord = -1
 	header, err := r.Read()
 	if err != nil {
-		return nil, err
+		return nil, 0, fail(StageSection, FileConnections, ClassHeader, err)
 	}
 	col := map[string]int{}
 	for i, h := range header {
 		col[strings.TrimSpace(h)] = i
 	}
 	if _, ok := col["Last Name"]; !ok {
-		return nil, errors.New("This file has no LinkedIn connections header")
+		return nil, 0, fail(StageSection, FileConnections, ClassHeader, nil)
 	}
 	get := func(rec []string, name string) string {
 		if i, ok := col[name]; ok && i < len(rec) {
@@ -88,13 +94,18 @@ func readLinkedIn(input io.Reader) ([]Record, error) {
 	}
 	out := []Record{}
 	seen := map[string]int{}
+	skipped := 0
 	for {
 		rec, err := r.Read()
 		if err == io.EOF {
-			return out, nil
+			return out, skipped, nil
+		}
+		if rowErr := (*csv.ParseError)(nil); errors.As(err, &rowErr) {
+			skipped++
+			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, 0, fail(StageRows, FileConnections, ClassRead, err)
 		}
 		name := strings.TrimSpace(get(rec, "First Name") + " " + get(rec, "Last Name"))
 		if name == "" {
@@ -125,33 +136,47 @@ func readLinkedIn(input io.Reader) ([]Record, error) {
 	}
 }
 
-func ParseFacebook(data []byte) ([]Record, error) { return readFacebook(bytes.NewReader(data)) }
+func ParseFacebook(data []byte) ([]Record, error) {
+	return readFacebook(bytes.NewReader(data), map[string]int{})
+}
 
-func readFacebook(input io.Reader) ([]Record, error) {
-	type friend struct {
-		Name      string `json:"name"`
-		Timestamp int64  `json:"timestamp"`
-	}
-	var doc struct {
-		FriendsV2 []friend `json:"friends_v2"`
-		Friends   []friend `json:"friends"`
-	}
+type facebookFriend struct {
+	Name      string `json:"name"`
+	Timestamp int64  `json:"timestamp"`
+}
+
+// readFacebook accepts the wrapped friends list and a bare list of friend objects.
+func readFacebook(input io.Reader, seen map[string]int) ([]Record, error) {
+	var raw json.RawMessage
 	d := json.NewDecoder(input)
-	if err := d.Decode(&doc); err != nil {
-		return nil, err
+	if err := d.Decode(&raw); err != nil {
+		return nil, fail(StageSection, FileFacebookFriends, ClassFormat, err)
 	}
 	if err := d.Decode(new(any)); err != io.EOF {
-		return nil, errors.New("The Facebook friends file ends unexpectedly")
+		return nil, fail(StageSection, FileFacebookFriends, ClassFormat, nil)
 	}
-	list := doc.FriendsV2
-	if list == nil {
-		list = doc.Friends
+	var list []facebookFriend
+	if trimmed := bytes.TrimSpace(raw); len(trimmed) > 0 && trimmed[0] == '[' {
+		if err := json.Unmarshal(trimmed, &list); err != nil {
+			return nil, fail(StageSection, FileFacebookFriends, ClassFormat, err)
+		}
+	} else {
+		var doc struct {
+			FriendsV2 []facebookFriend `json:"friends_v2"`
+			Friends   []facebookFriend `json:"friends"`
+		}
+		if err := json.Unmarshal(trimmed, &doc); err != nil {
+			return nil, fail(StageSection, FileFacebookFriends, ClassFormat, err)
+		}
+		list = doc.FriendsV2
+		if list == nil {
+			list = doc.Friends
+		}
 	}
 	if list == nil {
-		return nil, errors.New("This file has no Facebook friends list")
+		return nil, fail(StageSection, FileFacebookFriends, ClassFormat, nil)
 	}
 	out := make([]Record, 0, len(list))
-	seen := map[string]int{}
 	for _, f := range list {
 		name := strings.TrimSpace(repairMojibake(f.Name))
 		if name == "" {
@@ -199,51 +224,94 @@ var ErrNoSupportedEntries = errors.New("This ZIP does not contain the requested 
 func archive(r io.ReaderAt, size int64, kind string) ([]Record, error) {
 	z, err := zip.NewReader(r, size)
 	if err != nil {
-		return nil, err
+		return nil, fail(StageOpen, "", ClassNotZip, err)
 	}
 	if kind == Instagram {
-		return readInstagramArchive(z)
+		records, err := readInstagramArchive(z)
+		switch {
+		case errors.Is(err, ErrNoSupportedEntries) && htmlOnlyExport(z):
+			return nil, fail(StageOpen, FileInstagramFollows, ClassHTMLExport, err)
+		case errors.Is(err, ErrNoSupportedEntries):
+			return nil, fail(StageOpen, FileInstagramFollows, ClassNoSupported, err)
+		case err != nil:
+			return nil, fail(StageSection, FileInstagramFollows, ClassFormat, err)
+		}
+		return records, nil
 	}
-	var match *zip.File
+	label := FileConnections
+	if kind == Facebook {
+		label = FileFacebookFriends
+	}
+	var matches []*zip.File
+	names := map[string]bool{}
 	for _, file := range z.File {
 		if file.FileInfo().IsDir() {
 			continue
 		}
 		name := strings.ToLower(path.Base(file.Name))
 		wanted := (kind == LinkedIn && name == "connections.csv") ||
-			(kind == Facebook && (name == "friends.json" || name == "your_friends.json"))
+			(kind == Facebook && facebookFriendsFile.MatchString(name))
 		if !wanted {
 			continue
 		}
-		if match != nil {
-			return nil, errors.New("This ZIP contains more than one matching directory file")
+		if names[name] || kind == LinkedIn && len(matches) > 0 {
+			return nil, fail(StageOpen, label, ClassDuplicate, nil)
 		}
-		match = file
+		names[name] = true
+		matches = append(matches, file)
 	}
-	if match == nil {
-		return nil, ErrNoSupportedEntries
+	if len(matches) == 0 {
+		if htmlOnlyExport(z) {
+			return nil, fail(StageOpen, label, ClassHTMLExport, ErrNoSupportedEntries)
+		}
+		return nil, fail(StageOpen, label, ClassNoSupported, ErrNoSupportedEntries)
 	}
-	rc, err := match.Open()
-	if err != nil {
-		return nil, err
+	// Facebook can split its friends list into numbered files; keys stay distinct across them.
+	slices.SortFunc(matches, func(a, b *zip.File) int { return strings.Compare(a.Name, b.Name) })
+	var out []Record
+	seen := map[string]int{}
+	for _, match := range matches {
+		rc, err := match.Open()
+		if err != nil {
+			return nil, fail(StageSection, label, ClassRead, err)
+		}
+		records, _, err := readDirectoryWith(rc, kind, seen)
+		rc.Close()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, records...)
 	}
-	defer rc.Close()
-	return readDirectory(rc, kind)
+	return out, nil
 }
+
+// Facebook has named the list friends.json, your_friends.json and numbered your_friends_N.json.
+var facebookFriendsFile = regexp.MustCompile(`^(?:your_)?friends(?:_[1-9][0-9]*)?\.json$`)
 
 const maxDirectoryBytes = 32 << 20
 
 func readDirectory(src io.Reader, kind string) ([]Record, error) {
-	r := &io.LimitedReader{R: src, N: maxDirectoryBytes + 1}
-	read := readLinkedIn
-	if kind == Facebook {
-		read = readFacebook
-	}
-	out, err := read(r)
-	if r.N == 0 {
-		return nil, errors.New("The directory file is too large")
-	}
+	out, _, err := readDirectoryWith(src, kind, map[string]int{})
 	return out, err
+}
+
+// readDirectoryWith returns the records and the number of malformed rows it skipped.
+func readDirectoryWith(src io.Reader, kind string, seen map[string]int) ([]Record, int, error) {
+	r := &io.LimitedReader{R: src, N: maxDirectoryBytes + 1}
+	var out []Record
+	var skipped int
+	var err error
+	label := FileConnections
+	if kind == Facebook {
+		label = FileFacebookFriends
+		out, err = readFacebook(r, seen)
+	} else {
+		out, skipped, err = readLinkedIn(r)
+	}
+	if r.N == 0 {
+		return nil, 0, fail(StageSection, label, ClassTooLarge, nil)
+	}
+	return out, skipped, err
 }
 
 // Read accepts an extracted directory file or the provider's ZIP.
@@ -256,15 +324,20 @@ func Read(file io.ReadSeeker, kind string) ([]Record, error) {
 	if bytes.HasPrefix(head, []byte("PK\x03\x04")) || bytes.HasPrefix(head, []byte("PK\x05\x06")) {
 		size, err := file.Seek(0, io.SeekEnd)
 		if err != nil {
-			return nil, errors.New("Save the ZIP locally and pick it again")
+			return nil, fail(StageOpen, "", ClassRead, err)
 		}
 		if ra, ok := file.(io.ReaderAt); ok {
 			return archive(ra, size, kind)
 		}
-		return nil, errors.New("This ZIP can't be opened as a local file")
+		return nil, fail(StageOpen, "", ClassRead, nil)
 	}
 	if kind == Instagram {
-		return nil, errors.New("Pick the Instagram JSON export ZIP")
+		return nil, fail(StageOpen, FileInstagramFollows, ClassNotZip, nil)
+	}
+	if kind == Facebook {
+		if start, _ := r.Peek(512); bytes.HasPrefix(bytes.TrimSpace(bytes.TrimPrefix(start, []byte("\xef\xbb\xbf"))), []byte("<")) {
+			return nil, fail(StageOpen, FileFacebookFriends, ClassHTMLExport, nil)
+		}
 	}
 	return readDirectory(r, kind)
 }

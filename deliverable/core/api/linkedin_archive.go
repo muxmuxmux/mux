@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 
 	"maunium.net/go/mautrix/id"
 
@@ -15,7 +16,19 @@ import (
 func (c *Core) importLinkedInArchive(owner string, file io.ReadSeeker, archiveKey string, keepWaiting bool) (store.FileImportStatus, error) {
 	archive, err := fileimport.ReadLinkedInArchive(file)
 	if err != nil {
+		stage, section, class := fileimport.Classify(err)
+		c.log.Info().Str("stage", "linkedin_parse_result").Str("parse_stage", stage).Str("section", section).
+			Str("error_class", class).Msg("Provider archive")
+		// A classified failure has a fixed message without field contents.
+		var failure *fileimport.Failure
+		if errors.As(err, &failure) {
+			return store.FileImportStatus{}, err
+		}
 		return store.FileImportStatus{}, errors.New("Couldn't read this export. Pick the LinkedIn ZIP or Connections.csv")
+	}
+	if archive.SkippedRows > 0 || len(archive.SkippedSections) > 0 {
+		c.log.Info().Str("stage", "linkedin_parse_ready").Int("skipped_rows", archive.SkippedRows).
+			Strs("skipped_sections", archive.SkippedSections).Msg("Provider archive")
 	}
 	entries, err := fileimport.DirectoryEntries(fileimport.LinkedIn, owner, archive.Connections)
 	if err != nil {
@@ -29,7 +42,8 @@ func (c *Core) importLinkedInArchive(owner string, file io.ReadSeeker, archiveKe
 		}
 	}
 	status, changed, err := c.Store.ReplaceLinkedInArchive(c.ctx, owner, entries, archive.History, matches,
-		store.LinkedInArchiveReceipt{ArchiveKey: archiveKey, ContentHash: archive.ContentHash, KeepWaiting: keepWaiting})
+		store.LinkedInArchiveReceipt{ArchiveKey: archiveKey, ContentHash: archive.ContentHash, KeepWaiting: keepWaiting,
+			SkippedRows: archive.SkippedRows, SkippedSections: strings.Join(archive.SkippedSections, ",")})
 	if err == nil && changed {
 		c.fileImportChanged(owner)
 	}
