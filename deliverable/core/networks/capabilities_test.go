@@ -71,7 +71,7 @@ func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
 	for _, m := range regexp.MustCompile(`NetworkSpec\((ArrivalsNetwork|PhoneNetwork)`).FindAllStringSubmatch(string(raw), -1) {
 		specs[map[string]string{"ArrivalsNetwork": "quickshare", "PhoneNetwork": "androidcalllog"}[m[1]]] = true
 	}
-	want := append(IDs(), "gmail", "outlook", "imap", "pop3", "github", "bitchat", "localsend", "kdeconnect", "quickshare", "androidcalllog", "androidsms")
+	want := append(IDs(), "gmail", "outlook", "imap", "pop3", "github", "bitchat", "localsend", "kdeconnect", "quickshare", "androidcalllog", "androidsms", "muxai")
 	var missing []string
 	for _, id := range want {
 		if !specs[id] {

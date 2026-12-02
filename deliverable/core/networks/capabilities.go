@@ -173,6 +173,7 @@ var MacMessagesCapabilities = Capabilities{
 
 // Source capabilities are declared separately from bridge registration and connector hooks.
 var sourceCapabilities = map[string]Capabilities{
+	"muxai":    MuxAICapabilities,
 	"steam":    SteamCapabilities,
 	"imessage": MacMessagesCapabilities,
 	"androidsms": {
@@ -188,6 +189,22 @@ var sourceCapabilities = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("SMS has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 	},
+}
+
+// MuxAICapabilities describes Mux AI (mux-ai.md "Network declarations"): one fixed contact, the
+// assistant, and one conversation; provider accounts are credentials behind it.
+var MuxAICapabilities = Capabilities{
+	Broadcasts:          No("Mux AI's one contact is the assistant, fixed at setup"),
+	Requests:            No("the contact is fixed at setup; nobody can request a chat"),
+	Wake:                No("the provider holds no connection; turns start from the composer or a rule"),
+	Directory:           No("the only contact is Mux AI"),
+	LiveLocationReceive: No("the assistant has no location to share"),
+	LiveLocationSend:    No("device location is a separate per-use tool, never a share"),
+	StartByEmail:        No("the contact is fixed at setup"),
+	CustomStatus:        No("the assistant has no status"),
+	Stories:             No("the assistant shares no stories"),
+	PresenceReceive:     PresenceNone("the assistant has no presence"),
+	PresenceBroadcast:   No("mux never sends the user's presence to a model provider"),
 }
 
 // Reasons shared by several networks.

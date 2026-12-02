@@ -54,7 +54,7 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 
 [Steam](steam.md) uses an on-device Android transport for Friends direct messages.
 
-[Mux AI](mux-ai.md) (`mux_ai`) is a network with one fixed contact and one conversation. Its rows
+[Mux AI](mux-ai.md) (`muxai`) is a network with one fixed contact and one conversation. Its rows
 in `NetworkSpecs.kt` and the core's capabilities declare every optional feature No, with the
 reasons in [mux-ai.md](mux-ai.md#network-declarations).
 

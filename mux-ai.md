@@ -1,7 +1,7 @@
 # Mux AI
 
 Mux AI is an assistant the user adds from **Accounts → Add account → Mux AI**. It is a regular
-mux network (`mux_ai`) with one contact, **Mux AI**, and one ordinary conversation. That
+mux network (`muxai`) with one contact, **Mux AI**, and one ordinary conversation. That
 conversation sorts, mutes, archives and counts unread like any other chat. The assistant reads the
 user's mux data through private in-process tools and proposes actions the user approves in that
 chat. It never sends a message by itself.
@@ -294,7 +294,7 @@ never send anything.
 
 ## Network declarations
 
-`mux_ai` has a row in `NetworkSpecs.kt` and in `core/networks/capabilities.go`
+`muxai` has a row in `NetworkSpecs.kt` and in `core/networks/capabilities.go`
 (see [networks.md](networks.md#adding-a-network)). Every optional feature is **No**:
 
 | Feature | Reason |
