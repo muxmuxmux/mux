@@ -365,6 +365,29 @@ reveals an older value. A one-to-one chat shows only About received by that chat
 The merged contact uses About received by the active profile's accounts. Opening a chat or
 contact makes no WhatsApp About lookup. Story captions and About are separate provider fields.
 
+## Contact presence
+
+The hub strip's online tier (see [Pinning](views.md#pinning)) uses only presence that a connected
+session already receives. mux sends no presence, typing or "active" state of its own to get it,
+opens no extra subscription, and makes no extra request. Incognito needs no exception because
+nothing is sent. Presence is shown only for identities mux already knows on the active profile's
+receiving accounts. Only *online* counts. Every network's idle, away, busy, do not disturb,
+invisible and offline states are treated as not online.
+
+| Network | Online source | Notes |
+|---|---|---|
+| Discord | Friend `PRESENCE_UPDATE` on the linked gateway (see [Discord](#discord-p1)) | `online` only |
+| Messenger / Facebook | LightSpeed `deleteThenInsertContactPresence` rows on the existing socket | Active until the row's expiry or a newer row. `truncatePresenceDatabase` clears the account's presence. The active status value is **[unverified]** |
+| Steam | Persona state from the connected friends session | `Online` only. Busy, away, snooze and in-game-only states do not count. In-game friends appear as statuses |
+| Instagram | No: the Instagram connector receives no passive contact presence | |
+| WhatsApp | No: contact presence needs `SubscribePresence`, which requires sending our own availability | |
+| Telegram | No: not wired to the strip yet. The session receives user status updates passively | |
+| Others | No passive presence from the linked connector | |
+
+Messenger presence lives in memory and is lost on restart. Rows without an expiry stop counting
+15 minutes after they arrive unless a newer row confirms them. The mux fork of mautrix-meta
+exposes the rows through a read-only `PresenceObserver` on the connector.
+
 ## WhatsApp LIDs
 
 WhatsApp names some users by a LID (`lid-<n>` ghosts) instead of their phone JID, so one WhatsApp

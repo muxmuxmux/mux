@@ -49,8 +49,11 @@ type Settings struct {
 	Secrets secrets.Store `json:"-"`
 	// ProfileAbout passes a profile update the already connected account received. It never
 	// persists in settings or requests additional profile information.
-	ProfileAbout  func(ProfileAboutEvent) `json:"-"`
-	NearbyChanged func()                  `json:"-"`
+	ProfileAbout func(ProfileAboutEvent) `json:"-"`
+	// ContactPresence passes contact presence the already connected account received
+	// (chat-networks.md "Contact presence"). It never sends or requests presence.
+	ContactPresence func(ContactPresenceEvent) `json:"-"`
+	NearbyChanged   func()                     `json:"-"`
 	// The Incognito inbox and its global settings (chat-networks.md "Incognito").
 	Incognito                bool  `json:"incognito,omitempty"`
 	StoryIncognito           bool  `json:"story_incognito,omitempty"`
@@ -81,6 +84,22 @@ type ProfileAboutEvent struct {
 	Text      string
 	Updated   time.Time
 	Expires   time.Time
+}
+
+// ContactPresenceEvent is one batch of received contact presence. Reset drops the
+// account's earlier presence before Contacts apply.
+type ContactPresenceEvent struct {
+	Network  string
+	Login    *bridgev2.UserLogin
+	Reset    bool
+	Contacts []ContactPresence
+}
+
+// ContactPresence is one contact's state. Online is false for every non-online state.
+type ContactPresence struct {
+	NativeID string
+	Online   bool
+	Expires  time.Time
 }
 
 // Explicit receipts follow confirmed posts in Mux instead of running before every bridge event.

@@ -937,21 +937,33 @@ The user pins the chats and groups they care about to the top of the hub.
     tap selects it instead.
   - The strip shows the active profile's pinned chats that match the current filters. A sidebar
     network view shows those chats as ordinary rows and keeps their saved pins.
-  - In the unfiltered hub, a pinned person with an active story posted in the last 24 hours has a
-    ring on their existing pin and a short preview under their name. The ring and preview open the
-    story, and the name opens the chat. The pin keeps its long-press menu. Viewed stories have a
-    dimmer ring. Every other person with a story or WhatsApp Status in this window has one tile to
-    the right of the pins, newest update first. Stories use the active profile's accounts and are absent during
-    selection, searching or filtering.
-  - Available local peers and devices follow the stories in that same row. With no pins, the
-    row appears when a story or local endpoint qualifies. The app uses the live rosters of
-    enabled Bitchat, LocalSend, Bonjour chat, and paired, connected KDE Connect devices in the
-    active profile. The endpoint's name and network identify its tile. The exact conversation
-    already represented by a pin has no second tile. Tapping a tile rechecks availability and
-    opens that exact conversation. Pairing, sending and discovery settings stay in their
-    existing flows. Endpoints leave the row when the connector stops or no longer reports
-    them. The row adds no network scans, and past Quick Share arrivals and Graph location
-    estimates supply no live endpoints.
+  - In the unfiltered hub the strip continues after the pins, in five tiers, left to right:
+    1. **Pins**, in the order the user set.
+    2. **Stories**: every other person with an active story or WhatsApp Status posted in the last
+       24 hours. Stories interleave across networks one tile at a time, round-robin. Within each
+       network, tiles go newest story first. A person belongs to the network of their newest story,
+       and networks take turns in the order of their own newest story.
+    3. **Statuses**: people with a current custom status. That means Discord or Slack custom text
+       and emoji, Discord playing, listening or streaming, Steam **Playing <game>**, and a LINE
+       status message. Newest update comes first, and Steam game activity follows.
+    4. **Online**: people a connected account currently reports as online. Only *online* counts.
+       Idle, away, busy, do not disturb, invisible and offline people do not appear, on any network.
+       Each tile shows a green dot and **Online**. Tapping it opens the contact profile.
+    5. **Nearby**: available local peers and devices (below).
+
+    A person appears once, in the first tier that includes them. A pinned person gets no extra
+    tile. Their pin carries their story ring and preview, and the ring and preview open the story
+    while the name opens the chat. Viewed stories have a dimmer ring. A status or online tile
+    never carries a provider receipt. The strip uses the active profile's accounts and is absent
+    during selection, searching or filtering. With no pins, the row appears when any later tier
+    qualifies.
+  - Nearby endpoints come from the live rosters of enabled Bitchat, LocalSend, Bonjour chat, and
+    paired, connected KDE Connect devices in the active profile. The endpoint's name and network
+    identify its tile. The exact conversation already represented by a pin has no second tile.
+    Tapping a tile rechecks availability and opens that exact conversation. Pairing, sending and
+    discovery settings stay in their existing flows. Endpoints leave the row when the connector
+    stops or no longer reports them. The row adds no network scans, and past Quick Share arrivals
+    and Graph location estimates supply no live endpoints.
   - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
     closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
     rows' avatars.

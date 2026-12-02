@@ -115,6 +115,8 @@ type Core struct {
 	steamMu          sync.Mutex
 	steamRosterDirty atomic.Bool
 	steamPresence    sync.Map // account ID -> immutable map of friend ID to session persona
+	presenceMu       sync.Mutex
+	presence         contactPresence
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
@@ -627,6 +629,7 @@ func (c *Core) startBridge(networkID string) error {
 	settings.MatrixPickleKey = c.matrixPickleKey
 	settings.Secrets = c.secrets
 	settings.ProfileAbout = c.onProfileAbout
+	settings.ContactPresence = c.onContactPresence
 	settings.NearbyChanged = func() {
 		c.markPeopleDirty()
 		c.publish(map[string]any{"type": "nearby.endpoints_changed"})

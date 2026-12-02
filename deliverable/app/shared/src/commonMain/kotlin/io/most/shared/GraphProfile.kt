@@ -111,8 +111,12 @@ data class GraphStoryPreview(
     val ts: Long = 0,
     val expires: Long = 0,
     @kotlinx.serialization.SerialName("after_expiry") val afterExpiry: String = "",
+    /** The network of the previewed story or status. */
+    val network: String = "",
+    /** A custom status (Slack, Discord, LINE) rather than a story (views.md "Pinning"). */
+    val status: Boolean = false,
 ) {
-    val isFriendStatus: Boolean get() = kind == "discord_status"
+    val isFriendStatus: Boolean get() = kind == "discord_status" || kind == "line_status"
     val hasPreview: Boolean get() = key.isNotBlank() || isFriendStatus
 
     fun label(): String = text.trim().ifBlank {
