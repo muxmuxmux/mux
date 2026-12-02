@@ -169,7 +169,7 @@ fun PinStrip(
             items(pins, key = { it.id }) { t ->
                 val story = storyByScope[t.personId ?: -t.conversationId]
                 PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, story, showStoryLine,
-                    { key -> story?.let { onOpenStory(it, key) } }, { badgeWidths[t.id] = it }, menu)
+                    { badgeWidths[t.id] = it }, menu)
             }
             items(tiles, key = { it.key }) { tile ->
                 when (tile) {
@@ -302,7 +302,6 @@ private fun PinItem(
     onToggle: (Thread) -> Unit,
     story: GraphStoryPerson?,
     showStoryLine: Boolean,
-    onOpenStory: (String?) -> Unit,
     onBadgeWidth: (Int) -> Unit,
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
@@ -319,9 +318,9 @@ private fun PinItem(
         ) {
             Box {
                 val networks = badgeNetworks(t)
-                val storyAction = if (story == null) Modifier else Modifier.storyRing(story.preview.key.isNotBlank(), story.unseenTs > 0)
-                    .combinedClickable(onClickLabel = if (story.preview.key.isBlank()) "Open contact profile" else "View stories", onClick = { onOpenStory(null) }, onLongClick = { open = true })
-                Box(storyAction) {
+                // The ring shows the story, but the whole pin opens the chat (views.md "Pinning").
+                val ring = if (story == null) Modifier else Modifier.storyRing(story.preview.key.isNotBlank(), story.unseenTs > 0)
+                Box(ring) {
                     ThreadPicture(t, t.title.ifBlank { pinName(t) }, api, size = PinAvatar - if (story == null) 0 else 6,
                         networks = networks)
                 }
@@ -339,12 +338,7 @@ private fun PinItem(
             Text(pinName(t), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center, fontWeight = if (t.unreadCount > 0) FontWeight.Bold else FontWeight.Normal,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-            if (showStoryLine) {
-                val preview = story?.preview?.takeIf { it.hasPreview }
-                val openPreview = if (preview == null) Modifier else Modifier.combinedClickable(
-                    onClickLabel = if (preview.key.isBlank()) "Open contact profile" else "View story", onClick = { onOpenStory(preview.key) }, onLongClick = { open = true })
-                PinStoryLabel(preview, openPreview)
-            }
+            if (showStoryLine) PinStoryLabel(story?.preview?.takeIf { it.hasPreview }, Modifier)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) { menu(t) { open = false } }
     }
