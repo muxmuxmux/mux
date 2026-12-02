@@ -46,6 +46,9 @@ class MainActivity : ComponentActivity() {
     private val dataExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
         DataArchivePanel.write(applicationContext, it)
     }
+    private val loginsExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
+        DataArchivePanel.writeLogins(applicationContext, it)
+    }
     private val dataImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         DataArchivePanel.read(applicationContext, it)
     }
@@ -363,6 +366,11 @@ class MainActivity : ComponentActivity() {
             onExport = {
                 val filename = if (DataArchivePanel.encrypted) "mux-data.age" else "mux-data.mux"
                 runCatching { dataExport.launch(filename) }.onFailure {
+                    DataArchivePanel.message = "Android could not open a document picker."
+                }
+            },
+            onExportLogins = {
+                runCatching { loginsExport.launch("mux-signins.muxlogins") }.onFailure {
                     DataArchivePanel.message = "Android could not open a document picker."
                 }
             },

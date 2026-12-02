@@ -2911,6 +2911,13 @@ after verification. A scheduled code is saved separately by the user before enab
 and is wrapped by Android Keystore on that phone. Recovery code screens block screenshots
 and provide an explicit sensitive copy action.
 
+**Include sign-ins** on the export screen is off by default. Turning it on shows what the
+[sign-in file](data-exports.md#sign-ins-between-devices) copies and what the Mac links again,
+with the warning that the file and passphrase together give access to those accounts. The user
+enters and confirms a passphrase of at least 12 characters. After the archive is written and
+verified, the export asks for a second document location and writes the `.muxlogins` file there,
+then shows its expiry time. Scheduled backups never include sign-ins.
+
 Scheduled backup keeps 1–10 recent verified backups and defaults to two for new schedules.
 Retention counts verified owned copies with either plaintext extension alongside encrypted copies.
 The extension change leaves existing files in place and regular retention still applies.
@@ -2927,6 +2934,14 @@ Chat **Info** lists recorded members. Archived email shows To and Cc, and shows 
 email only. Members and recipients open their archived contact when one was imported. A missing
 contact is shown as a placeholder. These views use archive-scoped records and offer no sending
 or live membership actions.
+
+After a Mac archive import, **Choose sign-in file…** takes the matching `.muxlogins` file and its
+passphrase, and **Review sign-ins** opens it. Its preview groups accounts as **Copy to this Mac**, **Link this Mac**, **Sign in
+again** and **Stays on your phone**, by network and account name, with no secret values.
+**Restore sign-ins** restores the Copy group and reports each account as connected, already on
+this Mac, or not accepted with the server's reason. **Finish setting up this device** in **Accounts**
+then lists the remaining accounts until each is linked or dismissed. Each row opens the
+network's normal sign-in on the Mac; a row is marked done when that account appears.
 
 **Import data** copies the selected document to private staging and verifies that snapshot.
 It presents counts by category and network and prepares the selection against the verified

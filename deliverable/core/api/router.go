@@ -195,6 +195,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "data.source_coverage", "data.source_records", "data.account_people":
 		return handleProviderData(ctx, c.reads, method, params)
 
+	case "logins.export", "logins.preview", "logins.restore", "logins.checklist", "logins.checklist_dismiss":
+		return c.handleLogins(method, params)
+
 	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel",
 		"muxai.models", "muxai.discover_models", "muxai.set_model":
 		return c.handleMuxAI(method, params)
