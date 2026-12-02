@@ -252,7 +252,7 @@ func (c *Core) saveCalendarSubscription(id, profile string, sub calendarSubscrip
 		payload := devicecalendar.Payload{CalendarID: id, Calendar: sub.Name, Color: calendarFeedColor(sub.Color),
 			EventID: e.ID, Title: e.Title, Start: e.Start, End: e.End, AllDay: e.AllDay, TZ: e.Zone,
 			Location: e.Location, Description: e.Description, Recurring: e.Recurring, UID: e.UID,
-			SurfaceAt: devicecalendar.SurfaceAt(&devicecalendar.Instance{Begin: e.Start, AllDay: e.AllDay}, loc)}
+			SurfaceAt: devicecalendar.SurfaceAt(&devicecalendar.Instance{Begin: e.Start, AllDay: e.AllDay}, nil, loc)}
 		if e.Organizer != "" {
 			payload.Organizer = &devicecalendar.Person{Email: e.Organizer}
 		}

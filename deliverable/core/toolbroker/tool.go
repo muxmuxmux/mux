@@ -22,7 +22,7 @@ type ApprovalMode int
 const (
 	// ApprovalNone runs immediately (reads).
 	ApprovalNone ApprovalMode = iota
-	// ApprovalAlways creates a proposal; only a host-minted approval ref executes it. Review tools
+	// ApprovalAlways creates a proposal; only a host-minted approval ref executes it. Action tools
 	// and per-use device tools use this.
 	ApprovalAlways
 	// ApprovalAgent runs immediately for an MCP client (inside its grant) but needs approval for

@@ -137,7 +137,7 @@ func (c *Core) mcpListCalendars(ctx context.Context, call *tb.Call) (*tb.Result,
 			SourceAccountID: v.AccountID, ProfileID: call.Profile, ItemID: v.Ref, Subject: v.name})
 	}
 	return r, r.SetData(map[string]any{"calendars": cals,
-		"note": "Calendars without events in the window are not listed. Calendar writes are proposals only."})
+		"note": "Calendars without events in the window are not listed."})
 }
 
 func parseRFC3339(s, field string) (time.Time, error) {
@@ -358,9 +358,10 @@ type calendarCreateDetail struct {
 
 func (c *Core) registerMuxCalendarWriteTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_calendar_create", Group: tb.GroupCalendar, Title: "Propose a calendar event",
-		Description: "Proposes a new event, without guests, on a granted writable calendar. Nothing is created until " +
-			"the user approves it in Mux; the result reports the provider's event ID or an unknown outcome.",
+		Name: "mux.calendar_create", Group: tb.GroupCalendar, Title: "Create a calendar event",
+		Description: "Creates a new event, without guests, on a granted writable calendar and returns the provider's " +
+			"event ID, or an unknown outcome that must not be retried." +
+			" If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
 		Scopes:      []tb.Scope{tb.ScopeCalendar, tb.ScopeCalendarCreate},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true},

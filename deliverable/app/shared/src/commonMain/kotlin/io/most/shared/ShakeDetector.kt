@@ -31,3 +31,15 @@ class ShakeDetector(
         return true
     }
 }
+
+/**
+ * Whether the shake listener should be registered at all (login-and-health.md "Feedback"): only
+ * while the setting is on, mux's screen is resumed in front, and the phone's screen is on and
+ * unlocked. Anything else keeps the accelerometer off.
+ */
+fun shakeShouldListen(enabled: Boolean, resumed: Boolean, interactive: Boolean, locked: Boolean): Boolean =
+    enabled && resumed && interactive && !locked
+
+/** Whether a detected shake may open the feedback sheet now. */
+fun shakeMayOpen(listening: Boolean, imeVisible: Boolean, videoPlaying: Boolean, sheetOpen: Boolean): Boolean =
+    listening && !imeVisible && !videoPlaying && !sheetOpen

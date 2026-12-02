@@ -85,6 +85,56 @@ file for selection and confirmation. Folder checks leave the current library unc
 
 Google Photos Takeout remains under its own account.
 
+## Sign-ins between devices
+
+A Mux archive never carries sign-ins. To set up the Mac with the phone's accounts, the export can
+also write a separate **sign-in file** (`.muxlogins`). It is opt-in for each export and is never
+part of a scheduled backup. Before writing it, the export warns that anyone with the file and its
+passphrase can use the mail passwords, tokens and keys inside. The user chooses a passphrase of
+at least 12 characters, separate from the archive's recovery code.
+
+The phone stays the primary device. Nothing in the export or import signs the phone out, unlinks
+a device, or revokes or refreshes a credential the phone uses. Each account type has one of four
+treatments:
+
+| Treatment | Accounts | On the Mac |
+|---|---|---|
+| **Copy** | Gmail app passwords; IMAP and POP3 logins with their SMTP settings; Slack browser sessions; GitHub tokens; the GitHub and Outlook OAuth client IDs; the Telegram `api_id` and `api_hash`; tracking service keys; the Safe Browsing and Giphy keys | Restored after the same check a manual sign-in runs: Gmail, IMAP and POP3 sign in to the server and SMTP authenticates; Slack checks the session through its own token sign-in; GitHub confirms the token still names the same login. A value that fails its check is reported and not saved. |
+| **Link this Mac** | Telegram, Signal, WhatsApp, Messenger, Instagram, Google Chat, Discord, X, LinkedIn, Reddit, Matrix, XMPP, IRC | The Mac signs in as a new, separate device or session. Telegram, Signal and WhatsApp offer a QR code to scan with the phone's own app. The phone's session stays as it is. |
+| **Sign in again** | Outlook, Mux AI's ChatGPT sign-in, Steam | These refresh tokens rotate or are bound to one session, so a copy would sign one device out when the other refreshes. The Mac signs in on its own; the Outlook client ID is copied so this is one step. |
+| **Stays on the phone** | Google Messages, LINE, Android SMS and call log, device contacts and calendars | Google Messages keeps one active web session and LINE one desktop-class slot, so a second Mux would take it from the phone. The others are phone system sources. |
+
+Device identities never leave the device: KDE Connect, LocalSend and bitchat pair the Mac as its
+own device, and the Matrix store key belongs to one install. Provider browser sessions for data
+exports and Google Photos Takeout stay on the phone. Mux AI endpoint keys and calendar
+subscription links are copied in a later release.
+
+The sign-in file is encrypted on its own, with a key derived from the passphrase by Argon2id
+(3 passes, 64 MiB, 4 lanes, a random 16-byte salt) and XChaCha20-Poly1305. The authenticated
+header records a random export ID, when the file was made, when it expires, and the digest of the
+exact archive written in the same export. The file expires 24 hours after export. The Mac accepts
+it only together with that archive, only before it expires, and only once: it records each
+imported export ID and refuses the same file again. A restore in which no account could be verified, for example
+while offline, does not use up the file. The expiry and the single use are enforced by
+Mux, not by the encryption, so the passphrase remains the protection for a copied file.
+
+On Mac, the **Import Mux archive** result offers **Choose sign-in file…** after the archive's data
+has been imported. The user picks the sign-in file and enters the passphrase. A wrong passphrase, an altered file, an
+expired or already-used file, and a file from another export each have their own message and
+change nothing. The preview lists accounts by network and treatment, without any secret value.
+Confirming restores the Copy accounts one at a time, each verified before it is saved and
+connected. An account already on the Mac is left unchanged and reported. The Mac then shows
+**Finish setting up this device**: one row per Link or Sign-in account, each opening that network's
+normal sign-in on the Mac in one tap. Rows run quickest first: Telegram and Signal by QR code,
+the other links, the sign-ins, then the Meta accounts. WhatsApp, Messenger and Instagram are
+offered one at a time and at least three days after the newest Meta account on the Mac (see
+[safety](safety.md#rules)); a waiting row says when it opens. Rows for accounts that stay on the
+phone explain why and offer only **Dismiss**. A copied sign-in that its server refuses becomes a
+**Sign in again** row.
+
+Contacts, message history and Graph come from the archive's existing current-library import.
+Neither the sign-in file nor its values appear in logs, diagnostics or feedback reports.
+
 ## Mux settings between devices
 
 Choose distinct **Import folder** and **Export folder** directories for each device.
@@ -137,12 +187,26 @@ A live LinkedIn identity also joins an imported connection when its public profi
 `<slug>` of `linkedin.com/in/<slug>`, equals the slug of the connection's profile URL. LinkedIn's
 search results do not include the slug, and LinkedIn often returns several members with the same
 name, so a name never decides which one is the user's connection. When the user explicitly opens
-a LinkedIn result, mux reads that one member's slug with one request to LinkedIn's profile
-endpoint, so the connection the user expects is recognized and namesakes stay separate. The
-request runs only for that tap, never during search, backfill or sync. It counts against the
-account's lookup budget and follows its backoff. Its answer is remembered per member and account,
+a LinkedIn result, or opens a person or chat holding a LinkedIn member whom LinkedIn reports as a
+first-degree connection or whom the user looked up, mux reads that member's slug with one request
+to LinkedIn's profile endpoint, so the connection the user expects is recognized and namesakes
+stay separate. That request runs only for the explicit open, never during search, backfill or
+sync. It counts against the
+account's lookup budget and follows its backoff.
+
+So that these links happen without a manual merge, mux also reads slugs in the background, for
+the only live LinkedIn records that could be the user's connections: those in an open merge
+suggestion with a person holding that account's imported connection, and members LinkedIn
+reports as first-degree. One request reads up to 10 members. Each account runs at most 4 such
+batches per local day, at least 30 minutes apart, so at most 40 members a day. A batch runs only
+while the account is logged in, connected for at least 15 minutes, past its initial sync and not
+in use for sending. Each batch also counts as one lookup against the account's budget and follows
+its backoff; a spent budget, cap or gap defers the batch to a later wake. When a slug equals the
+connection's profile URL slug, the records join and the suggestion disappears; a different slug
+leaves the suggestion, so a namesake is never merged. Its answer is remembered per member and account,
 so the same member is never requested again. A slug a chat participant already carries needs no
-request, and a slug that is only the member ID does not count. Both must belong to
+request, and a slug that is only the member ID does not count. Both slugs are compared
+percent-decoded and without regard to case, a trailing slash or a regional host. Both must belong to
 the same LinkedIn account: the live identity to that account, the connection to that account's
 import. The link needs exactly one live identity and exactly one imported connection with the
 slug in that account; a slug shared by more stays unlinked. Like every key, it never re-links a
@@ -183,6 +247,32 @@ until the user chooses to forget them.
 A removed-friend entry has no stable profile identifier. A removed name alone cannot link to a
 contact or appear in the directory. Showing its history requires a verified way to identify
 the person.
+
+### Matching after an import
+
+Every import ends with the same matching step: LinkedIn, Messenger (Facebook), Instagram, Google
+Takeout and any import added later. It tries to match each imported record with the live records
+of the same account's network and with the user's other contacts, using the identifier table in
+[people.md](people.md#identifier-matching). After the records are stored, and before the import
+reports done:
+
+1. **Join on strong identifiers.** A record joins a live record or contact automatically when
+   they share a phone or email key, or the same network key (a LinkedIn profile slug, an Instagram
+   username, a profile ID) that both sides got from the provider and that only one record on each
+   side carries.
+2. **Read missing live identifiers where the network has a cheap lookup.** For LinkedIn, the live
+   records that could be the import's connections (first-degree members, members with a
+   connection's exact full name in that account, and members in an open suggestion with one) get
+   their public profile slug read in batches of 10. An import reads at most 5 batches, under the
+   account's lookup budget and backoff; any rest is left to the background reads. A network
+   without such a lookup skips this step.
+3. **Suggest on weaker evidence.** An exact full name, a typed profile link, a picture match or a
+   one-word name follow the usual suggestion rules ([people.md](people.md#suggestions)), so the
+   user reviews them.
+
+The import's result shows how many records **joined** a contact, how many became **suggestions**,
+and how many are **unmatched**, and keeps those counts with the import's status. A later import of
+the same account repeats the step for its records.
 
 ## Guided exports
 
@@ -269,7 +359,7 @@ and opens the official list again in Mux using the existing provider sign-in.
 Provider adapters recognize anchored semantic controls and corroborated structured state,
 including known alternate layouts, SPA changes and password returns. They preserve exact
 account/export binding and reject ambiguous, changed, unsupported-version and unrecognized
-states. **Options → Import history** shows saved receipts separately from current provider
+states. **⋯ → Import history** shows saved receipts separately from current provider
 rows. An earlier provider-only ready observation is not displayed as a local import.
 A parser failure never becomes an empty export list. The compact bottom guide reserves the same
 minimum height for short instructions and progress, and longer content scrolls within its height cap.
@@ -278,8 +368,10 @@ visibly expanded, the entire bottom export pane, including its guidance, list an
 is hidden so the authenticated WebView uses the available space. Actual IME visibility, not
 field focus alone, controls this. On IME dismissal the same guide returns immediately with
 its prior scroll/list selection, progress and blocker state. Hiding/restoring the
-pane never recreates or reloads the authenticated WebView. **Options** retains the setup
-guide and optional regular-browser handoff; normal actions and recovery stay in Mux.
+pane never recreates or reloads the authenticated WebView. The ⋯ menu retains the setup
+guide and optional regular-browser handoff; normal actions and recovery stay in Mux. The top-left
+back arrow closes the browser. A completed, failed or stopped import adds **Close** to the guide.
+The screen layout is described in [views.md](views.md#provider-export-browser).
 
 When it recognizes the export form, **Automate export** starts the verified sequence after the user
 confirms the intended account. During automation, the toolbar shows the current step and **Stop**

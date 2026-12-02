@@ -227,10 +227,11 @@ type Network struct {
 	// profile lacks, for the user's Connect codes (views.md "Connect"): LinkedIn's public profile
 	// slug, Signal's username link.
 	OwnHandle func(ctx context.Context, login *bridgev2.UserLogin) (OwnHandle, error)
-	// PublicHandle, when set, reads another member's public handle that search results lack, in one
-	// request: LinkedIn's public profile slug (data-exports.md "File imports"). Core calls it only
-	// for a result the user explicitly opened, under the lookup budget.
-	PublicHandle func(ctx context.Context, login *bridgev2.UserLogin, userID string) (string, error)
+	// PublicHandles, when set, reads other members' public handles that search results lack, in one
+	// request, by user ID: LinkedIn's public profile slugs (data-exports.md "File imports"). Core
+	// calls it for a member the user opened, or in small background batches, under the lookup
+	// budget. A member without a handle is absent from the result.
+	PublicHandles func(ctx context.Context, login *bridgev2.UserLogin, userIDs []string) (map[string]string, error)
 	// LAN, when set, marks a network that runs on the local network's multicast, such as Bonjour
 	// chat (xmpp.md "Bonjour chat"): the app holds Android's multicast lock and hands it the Wi-Fi
 	// link only while it wants one.

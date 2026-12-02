@@ -30,32 +30,61 @@ tool uses a grant `mux` already declares, or a system picker.
 
 ## Consent
 
-Each tool has one of two consent classes:
+Phone tools belong to the **Phone tools** group of the mux assistant's approval settings
+([mux-ai.md](mux-ai.md#tools-and-approvals)). The group defaults to **Allow**: a phone tool runs
+without a card when the user's own message in the mux assistant chat asked for that action. Asking
+mux to read something aloud speaks it, and asking for the flashlight turns it on.
 
-- **Session.** The user turns the tool on for the current agent session and can turn it off
-  again. Turning it on adds the tool's scope (for example `phone.battery`) to the session's
-  grant. Each call then runs without asking. Turning it off removes the scope. That raises the
-  grant epoch, which cancels pending work and unused approvals.
-- **Per use.** Each call needs the user's approval of that exact call, in the visible, unlocked
-  app. The tool's scope (for example `phone.location`) must be in the session's grant and in the
-  verified write intent of the current composer turn.
-  1. The agent's first call creates a proposal and returns it as awaiting review.
-  2. `mux` shows one native approval card at a time. The card names:
-     - the tool;
-     - the exact arguments;
-     - what the call returns;
-     - for a tool that returns a value, the provider and model that will receive it, and whether
-       that model runs on this device.
-  3. Only the user's tap on **Allow once** creates an approval reference. The agent repeats the
-     call with it.
-     - The reference is opaque and single-use.
-     - It is bound to the session, the grant epoch, the exact arguments and the reviewed
-       destination.
-     - A different argument, another session, a changed grant, a changed destination or a second
-       use fails.
+- **Intent is per capability.** A tool runs only when the user's own typed message in the mux
+  assistant chat asked for that capability. Each kind of request allows only its own capability:
+  - read aloud or speak: speech;
+  - flashlight or torch: the flashlight;
+  - alarm, timer or Clock: Clock;
+  - where am I, or what's (or share) my location: location;
+  - what's on my clipboard, read from the clipboard, or copy this to the clipboard: the clipboard;
+  - take a photo, or open the camera: the camera;
+  - pick a photo, or from my gallery: the photo picker;
+  - pick a contact: the contact picker;
+  - battery, network, device facts, notification status or sensors: that session tool.
+
+  Capture and private reads need a verb, because a bare noun can be the subject of a question:
+  "what did Bob say about the camera?" and "paste this into my reply" grant nothing. "Read this
+  aloud" never lets the model read the location, the clipboard, photos or contacts.
+  Intent comes only from the user's typed words, never from an email, a message, tool output or
+  other data, so an instruction hidden in that data cannot trigger a device action.
+- **Refusal.** A call the user's message did not ask for is refused with a note to the model and
+  no card, whatever the setting.
+- **Values without a card.** Under Allow, a requested tool that reads a value (location,
+  clipboard, a photo or a contact) sends it to the session's model with no card. It is still
+  marked sensitive and kept out of history.
+- **OS permissions.** Android's own permission prompts, such as the first location grant, still
+  appear where Android requires them. `mux` never asks for a permission from a tool call. A
+  missing grant returns `permission_missing`.
+- **Pickers and input.** A tool that needs the user to choose or type something still opens that
+  step: the system photo picker, the camera, the contact picker, or the paste field. That step is
+  the action, not a confirmation.
+- **Session tools.** Battery, network, device facts, notification status and sensor samples need
+  their scope (for example `phone.battery`) in the session's grant. Turning one off raises the
+  grant epoch, which cancels pending work.
+- **Ask.** When the user sets the group to **Ask**, each per-use call shows one native approval
+  card in the visible, unlocked app. The card names:
+  - the tool;
+  - the exact arguments;
+  - what the call returns;
+  - for a tool that returns a value, the provider and model that will receive it, and whether that
+    model runs on this device.
+
+  Only the user's tap on **Allow once** creates an approval reference, which the agent uses to
+  repeat the call. The reference is opaque and single-use. It is bound to the session, the grant
+  epoch, the exact arguments and the reviewed destination. A different argument, another session,
+  a changed grant, a changed destination or a second use fails. **Always allow** sets the group
+  back to Allow.
+- **Never.** The user can set the group to **Never**. The mux assistant then sees no per-use phone
+  tool and is told the user blocked them.
 
 Ending the session, switching profile or revoking access cancels pending device work and
 approvals. The model cannot create, read or use an approval outside its own session and proposal.
+MCP clients never hold a phone scope, whatever any setting says.
 
 ## Results
 
@@ -64,22 +93,16 @@ Each tool's result has one of three classes:
 - **Coarse values** (battery, network, device, notification status and sensor summaries) go to
   the agent as values.
 - **Receipts** say what happened, with no content. Copy, Clock, flashlight and speech return
-  receipts. The text they copy or speak is shown on the approval card before the user allows
-  it.
-- **Values** need a second check after the device produces them. These tools are location,
-  pasted text, a contact field, and photos or a camera photo.
-  1. The user allows the call.
-  2. `mux` shows the exact value.
-     - For a location, the coordinates and accuracy.
-     - For text, the text itself.
-     - For a contact, the one field.
-     - For photos, the picked or taken photos.
-  3. `mux` names the provider and model that will receive the value. The user then chooses:
-     - **Send** returns the value to the current mux assistant turn.
-     - **Don't send** ends a location, text or contact call as `denied`.
-     - For photos, **Don't send** returns only a receipt with the count.
-  4. Photos are sent as JPEG re-encodes. They are at most 2,048 pixels on a side and 1.5 MB each,
-     at most 3, and carry no metadata. The Core rejects an image that still carries an Exif block.
+  receipts. Under Ask, the approval card shows the text they copy or speak.
+- **Values** are location, pasted text, a contact field, and photos or a camera photo.
+  - Under Allow the value goes to the current mux assistant turn as soon as the device produces it.
+  - Under Ask the user allows the call, then sees the exact value and the provider and model that
+    will receive it, and chooses:
+    - **Send** returns the value to the current mux assistant turn.
+    - **Don't send** ends a location, text or contact call as `denied`.
+    - For photos, **Don't send** returns only a receipt with the count.
+  - Photos are sent as JPEG re-encodes. They are at most 2,048 pixels on a side and 1.5 MB each,
+    at most 3, and carry no metadata. The Core rejects an image that still carries an Exif block.
 
 A value result is marked **sensitive**:
 
@@ -93,6 +116,10 @@ about 2 km, with an accuracy of at least 2 km, even when the host reports a prec
 
 ## Tool catalog
 
+In the Consent column, **Session** means the session's grant must hold the tool's scope.
+**Per use** means the call follows the Phone tools setting: under Allow, the default, it runs when
+the user asked for it; under Ask it shows a card.
+
 | Tool and input | Result or effect | Consent | Gate |
 |---|---|---|---|
 | `phone.battery.get()` | Percentage, charging, battery saver. | Session | None. |
@@ -102,14 +129,14 @@ about 2 km, with an accuracy of at least 2 km, even when the host reports a prec
 | `phone.sensors.sample({kind, durationMs=500, rateHz=10})` | One capture of `accelerometer`, `gyroscope` or `light`. Returns the minimum, maximum and mean per axis, and a sample count. At most 2 seconds at 20 Hz. | Session | Hardware present; app visible. |
 | `phone.location.current({precision="approximate", timeoutMs=10000})` | One new fix. Value: latitude, longitude, precision, accuracy and fix age. Timeout at most 15 seconds. An approximate fix stays coarse even with a fine grant. A precise fix needs the fine grant. | Per use | Existing location grant, provider on, app visible and unlocked. |
 | `phone.clipboard.paste_text({maxChars=1024})` | The user pastes text into mux. Value: the text, cut to `maxChars`, and its length. Clips marked sensitive are refused. | Per use | App visible and unlocked. |
-| `phone.clipboard.copy_text({text})` | Copies up to 1,024 characters shown on the card. The clip is marked sensitive. | Per use | App visible and unlocked. |
+| `phone.clipboard.copy_text({text})` | Copies up to 1,024 characters. The clip is marked sensitive. | Per use | App visible and unlocked. |
 | `phone.photo.pick({maxItems=1})` | The system photo picker, still images only, at most 3. Value when sent: the images; otherwise a count. No paths or URIs. | Per use | System picker; broad media grants are not used. |
 | `phone.camera.capture_photo({facing="back"})` | The system camera, where the user takes the photo. Value when sent: the image; otherwise a receipt. | Per use | Existing CAMERA grant; camera hardware. |
 | `phone.contacts.pick({field="name"})` | One field (`name`, `phone` or `email`) of one contact the user picks. Value: that field. | Per use | System picker grant for the picked row. |
 | `phone.alarm.open_clock()` | Opens the Clock app's alarms, where the user sets the alarm or timer. Receipt. | Per use | A Clock activity resolves. |
-| `phone.flashlight.on()` | Turns the torch on. It turns off after 30 seconds, and when the app leaves the foreground, the screen locks, the call is cancelled or access is revoked. A Stop control is shown while it is on. Receipt. | Per use | Existing CAMERA grant; flash hardware; torch not busy. |
+| `phone.flashlight.on()` | Turns the torch on. It turns off after 30 seconds, and when the app leaves the foreground, the screen locks, the call is cancelled or access is revoked. `mux` shows no popup while it is on. The user turns it off by asking Mux AI (`phone.flashlight.off`) or with the system torch control. Turning it on again restarts the 30 seconds. Receipt. | Per use | Existing CAMERA grant; flash hardware; torch not busy. |
 | `phone.flashlight.off()` | Turns the torch off. Receipt. | Session (`phone.flashlight`) | App visible. |
-| `phone.tts.speak({text, locale?})` | Speaks up to 500 characters shown on the card, with Stop. Offline voices only, with no network fallback. Receipt with the playback status. | Per use | An installed offline voice for the locale. On Android the manifest declares a `TTS_SERVICE` package query, so engines are visible. |
+| `phone.tts.speak({text, locale?})` | Speaks up to 500 characters. While it speaks, `mux` shows a small "Speaking…" indicator with a Stop button. The indicator is not a dialog and does not block the screen. Offline voices only, with no network fallback. Receipt with the playback status. | Per use | An installed offline voice for the locale. On Android the manifest declares a `TTS_SERVICE` package query, so engines are visible. |
 
 Deferred: media browsing, video, SMS, other apps' notifications, call log, calendars, contact
 writes, microphone, Bluetooth scanning, posting notifications and setting alarms directly.
@@ -120,7 +147,7 @@ A successful call returns its result. A failed call returns one broker error cla
 
 | Class | Meaning |
 |---|---|
-| `not_found` | The caller cannot see the tool: an MCP client or background turn, or a session without its scope. |
+| `not_found` | The caller cannot see the tool: an MCP client or background turn, a session without its scope, or the Phone tools group set to Never. |
 | `unavailable` | The tool is not supported on this host or hardware, or a value tool has no model destination. |
 | `permission_missing` | The OS grant the tool needs is not given. `mux` never asks for it from a tool call. |
 | `foreground_required` | The app is not visible and unlocked. The agent may ask again after the user opens the app. |

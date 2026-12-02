@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"most/core/muxai"
 	"most/core/replies"
 	"most/core/store"
 )
@@ -483,10 +484,30 @@ func (c *Core) rankConversation(ctx context.Context, s replySettings, convID int
 		return nil, none, err
 	}
 	out := m.Rank(in, rctx, c.now(), s.options(false))
+	if conv, err := c.Store.GetConversation(ctx, convID); err != nil {
+		return nil, none, err
+	} else if muxAIConversation(conv) {
+		out = readOnlyInstructions(out)
+	}
 	if out == nil {
 		out = []replies.Suggestion{}
 	}
 	return out, in, nil
+}
+
+// readOnlyInstructions keeps the suggestions that would start a read-only mux assistant turn. A
+// tapped reply there is a trusted instruction whose words set the turn's action intent, while the
+// ranking reads the assistant's reply, which can quote untrusted data. So a phrase with any action
+// word ("send", "forward", "schedule"…) is never offered in that chat (mux-ai.md
+// "Prompt-injection safety").
+func readOnlyInstructions(in []replies.Suggestion) []replies.Suggestion {
+	out := make([]replies.Suggestion, 0, len(in))
+	for _, s := range in {
+		if muxai.DeriveIntent(s.Text).Empty() {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // notificationReplies adds the reply fields to an item.added event that notifies (chat-networks.md

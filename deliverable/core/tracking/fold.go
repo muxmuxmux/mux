@@ -102,6 +102,11 @@ func Fold(ev []Evidence) Details {
 			if r := orderRanks[f.Status]; r >= orderRanks[d.Status] {
 				d.Status = f.Status
 			}
+			// The newest delivery notice is the current parcel's stage, even after an earlier box
+			// was delivered (tracking.md "What gets one").
+			if (StageRank(f.Status) >= 0 || f.Status == StageException) && e.TS >= d.ParcelStageTS {
+				d.ParcelStage, d.ParcelStageTS = f.Status, e.TS
+			}
 		}
 		if f.Status != "" && d.Kind != KindOrder {
 			if r := StageRank(f.Status); d.Kind == KindDelivery && r >= 0 {
@@ -359,9 +364,14 @@ func DelayText(min int) string {
 
 // Settle gives a trip that is over its final status (tracking.md "Past trips"): a flight that has
 // not reported landing is Landed after its arrival, or Departed when only its departure is known;
-// a stay, rental, event or booking is Completed. Cancelled stays cancelled; deliveries are left.
+// a stay, rental, event or booking is Completed. Cancelled stays cancelled; deliveries are left, and
+// so are orders, price watches and listings, whose status comes only from their emails (shopping.md).
 func Settle(d *Details, now time.Time) {
-	if d.Kind == KindDelivery || d.Status == StatusCancelled {
+	switch d.Kind {
+	case KindDelivery, KindOrder, KindPriceWatch, KindListing:
+		return
+	}
+	if d.Status == StatusCancelled {
 		return
 	}
 	start, end := Window(d)

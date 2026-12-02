@@ -73,6 +73,9 @@ func (e *Engine) key(id string) string {
 
 func (e *Engine) hasKey(id string) bool { return e.key(id) != "" }
 
+// Key returns a service's saved key, or empty.
+func (e *Engine) Key(id string) string { return e.key(id) }
+
 // SetKey stores or, empty, deletes a service's key. A new key clears the service's error.
 func (e *Engine) SetKey(ctx context.Context, id, key string) error {
 	if serviceByID(id) == nil {

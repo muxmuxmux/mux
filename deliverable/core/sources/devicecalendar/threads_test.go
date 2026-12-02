@@ -143,8 +143,9 @@ func TestAttendeeSetThreads(t *testing.T) {
 	}
 }
 
-// Events surface in the inbox an hour before they start; daily meetings and all-day events at the
-// midnight their day starts (calendar-meetings.md "Surfacing").
+// A timed event surfaces at its earliest alert, or at its start without one, whether it repeats
+// daily or not; an all-day event at the midnight its day starts. The hub sorts it by its start
+// (calendar-meetings.md "Surfacing").
 func TestSurfacing(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Bratislava")
 	if err != nil {
@@ -153,23 +154,27 @@ func TestSurfacing(t *testing.T) {
 	at := func(h, m int) int64 { return time.Date(2026, 11, 24, h, m, 0, 0, loc).UnixMilli() }
 	midnight := at(0, 0)
 	for _, c := range []struct {
-		name string
-		in   Instance
-		want int64
+		name      string
+		in        Instance
+		reminders []int
+		want      int64
 	}{
-		{"one-off", Instance{Begin: at(14, 0)}, at(13, 0)},
-		{"weekly", Instance{Begin: at(9, 30), Recurring: true}, at(8, 30)},
-		{"daily", Instance{Begin: at(9, 30), Recurring: true, Daily: true}, midnight},
-		{"daily just after midnight", Instance{Begin: at(0, 15), Recurring: true, Daily: true}, midnight},
-		{"all day", Instance{Begin: midnight, AllDay: true}, midnight},
+		{"one-off without alerts", Instance{Begin: at(14, 0)}, nil, at(14, 0)},
+		{"one-off with one alert", Instance{Begin: at(14, 0)}, []int{30}, at(13, 30)},
+		{"weekly with 10 and 5 minute alerts", Instance{Begin: at(16, 30), Recurring: true}, []int{5, 10}, at(16, 20)},
+		{"daily with an alert", Instance{Begin: at(9, 30), Recurring: true, Daily: true}, []int{15}, at(9, 15)},
+		{"daily without alerts", Instance{Begin: at(9, 30), Recurring: true, Daily: true}, nil, at(9, 30)},
+		{"an alert at the start", Instance{Begin: at(9, 30)}, []int{0}, at(9, 30)},
+		{"negative minutes are not alerts", Instance{Begin: at(9, 30)}, []int{-1}, at(9, 30)},
+		{"all day ignores alerts", Instance{Begin: midnight, AllDay: true}, []int{60}, midnight},
 	} {
-		if got := SurfaceAt(&c.in, loc); got != c.want {
+		if got := SurfaceAt(&c.in, c.reminders, loc); got != c.want {
 			t.Errorf("%s: surfaces at %s, want %s", c.name, time.UnixMilli(got).In(loc), time.UnixMilli(c.want).In(loc))
 		}
 	}
 
-	// In the store: the hub time follows the surface time, and unsurfaced instances stay out of
-	// timelines.
+	// In the store: an instance enters the hub at its first alert with its start as the hub time, and
+	// unsurfaced instances stay out of timelines.
 	ctx := context.Background()
 	s := openStore(t)
 	now := time.Now().UnixMilli()
@@ -180,13 +185,14 @@ func TestSurfacing(t *testing.T) {
 			{EventID: "1", CalendarID: "1", Begin: now + 30*60_000, End: now + hour, Title: "Soon"},
 			{EventID: "2", CalendarID: "1", Begin: now + 2*hour, End: now + 3*hour, Title: "Later"},
 		},
+		Reminders: map[string][]int{"1": {45, 10}, "2": {60}},
 	}
 	if _, err = Sync(ctx, s, req); err != nil {
 		t.Fatal(err)
 	}
 	soon, later := convByTitle(t, s, "Soon"), convByTitle(t, s, "Later")
-	if soon.LastActivityTS != now+30*60_000-hour {
-		t.Errorf("an event 30 min away is in the inbox since an hour before it: %d", soon.LastActivityTS)
+	if soon.LastActivityTS != now+30*60_000 {
+		t.Errorf("an event 30 min away, past its 45-minute alert, sorts by its start: %d", soon.LastActivityTS)
 	}
 	if later.LastActivityTS != 0 {
 		t.Errorf("an event 2 h away is not in the inbox yet: %d", later.LastActivityTS)

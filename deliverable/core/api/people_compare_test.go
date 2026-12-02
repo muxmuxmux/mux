@@ -286,7 +286,7 @@ func TestCompareCandidatesIncludeScopedPhotoContactsAndSafePictures(t *testing.T
 	photoID := photoIdentity("celeste example", "Céleste Example")
 	photoIdentity("unnamed/fixture-face", "Unknown Fixture")
 	photo := picture("synthetic saved photo crop")
-	_, err := gphotos.SetFace(ctx, c.Store, "celeste example", photo, 0)
+	_, err := gphotos.SetFace(ctx, c.Store, "celeste example", photo, 0, 0)
 	must(err)
 	_, err = c.Store.DB.ExecContext(ctx, `INSERT INTO most_gphotos_photo (id,photo_key,title,taken_ts,updated_ts,city,lat1,lon1)
 		VALUES (1,'fixture','Synthetic trip',471,471,'Ottawa',45.4,-75.7)`)

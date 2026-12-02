@@ -253,15 +253,15 @@ val LocalShowSectionTitle = staticCompositionLocalOf { true }
 fun ProfileCard(section: ProfileSection, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     val collapsed = ProfileSectionPrefs.isCollapsed(section)
     val surface = MaterialTheme.colorScheme.surfaceContainerLow
-    val gap = 12.dp
+    val gap = 8.dp
     val corner = 16.dp
     val title: @Composable () -> Unit = {
         val ends = if (collapsed) corner else 0.dp
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(corner, corner, ends, ends)).clickable(onClickLabel = if (collapsed) "Expand" else "Collapse") { ProfileSectionPrefs.toggle(section) }
-            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = ProfileCardInset, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+                modifier = Modifier.weight(1f).padding(vertical = 10.dp))
             if (!collapsed) action?.invoke()
             Icon(Glyphs.ArrowDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(8.dp).size(18.dp).rotate(if (collapsed) 0f else 180f))
@@ -270,7 +270,7 @@ fun ProfileCard(section: ProfileSection, action: (@Composable () -> Unit)? = nul
     val inner: @Composable () -> Unit = { CompositionLocalProvider(LocalShowSectionTitle provides false) { content() } }
     Layout(
         contents = listOf(title, inner),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).drawBehind {
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).drawBehind {
             val h = size.height - gap.toPx()
             if (h > 0f) drawRoundRect(surface, size = Size(size.width, h), cornerRadius = CornerRadius(corner.toPx()))
         },
@@ -296,13 +296,13 @@ fun ProfileCard(section: ProfileSection, action: (@Composable () -> Unit)? = nul
 @Composable
 fun ProfileSubheading(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp))
+        modifier = Modifier.padding(start = ProfileCardInset, end = ProfileCardInset, top = 8.dp, bottom = 2.dp))
 }
 
 /** A thin divider between parts of one card. */
 @Composable
 fun ProfileCardDivider() {
-    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(Modifier.padding(horizontal = ProfileCardInset, vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 /** A round header action with its word under it (views.md "Header"). */

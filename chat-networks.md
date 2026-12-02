@@ -5,6 +5,15 @@ the Go core. `mux` replaces only the Matrix side of the bridges. Where no usable
 `mux` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
 IRC's (see [irc.md](irc.md)), Matrix's (see [matrix.md](matrix.md)) and Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).
 
+Chat sessions other than Slack's are never copied between devices. The opt-in
+[sign-in file](data-exports.md#sign-ins-between-devices) lists them so the Mac can link as a new
+device or session: Telegram, Signal and WhatsApp by a QR code scanned with the phone's app, and the
+others through their normal sign-in. WhatsApp, Messenger and Instagram are linked one at a time,
+days apart. Slack's browser session (its token and `d` cookie) is copied and checked with Slack
+before it is saved. Google
+Messages and LINE stay on the phone, because each allows only one session of this kind. Only the
+Telegram `api_id` and `api_hash` are copied, so the Mac can start Telegram's own sign-in.
+
 ## `localmx`
 
 bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and the Matrix-facing
@@ -156,7 +165,44 @@ Inbound, `localmx` keeps what the connectors report:
   Votes, snapshots and result edits never notify or count as unread. Results show only what the
   network delivered; `mux` never votes or opens a poll to fetch results.
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
-  as an event that expires after the connector's timeout.
+  as an event that expires after the connector's timeout (see [Typing indicators](#typing-indicators)).
+
+### Typing indicators
+
+Others' typing is shown wherever the network delivers it; the user's own typing goes out only
+through `presence.MayBroadcast` (see [safety.md](safety.md#incognito-and-presence)), never in a
+pending request, and only where the network's `TypingSend` capability is Yes. Each network's row in
+`networks/capabilities.go` declares `TypingReceive` and `TypingSend`.
+
+- An indicator lasts the connector's timeout and ends early on a stop event or when the typer's
+  message arrives. A network that sends no stop simply lets it expire.
+- The app sends "typing" at most every 4 seconds while the user types in the composer and
+  "stopped" after a 5 second pause or when the draft empties. Only the composer sends typing: no
+  automated, assistant, MCP or background flow does. Connectors whose network needs a repeat
+  repeat it themselves while typing lasts: Slack every 5 seconds, Discord every 10 seconds as its
+  own client does. X gets one notification per typing burst.
+- Slack, Discord and X implement sending typing but leave `TypingNotifications` out of their room
+  features. The core treats their chats as typing-capable (`typingWithoutRoomFeature`).
+
+| Network | Others' typing | The user's typing |
+|---|---|---|
+| WhatsApp | composing, paused and recording | yes |
+| Signal | yes | yes |
+| Telegram | typing, recording and uploading | yes |
+| Messenger, Instagram | yes, 5 to 6 seconds | yes |
+| Google Messages | RCS only | RCS only, when the phone shows typing indicators |
+| Google Chat | yes | yes |
+| Slack | yes, 5 seconds | yes |
+| Discord | yes, 12 seconds | yes |
+| X | yes, 3 seconds | yes |
+| LinkedIn | yes | yes |
+| LINE | no: the connector bridges none; LINE's support is [unverified] | no |
+| Matrix, Reddit | `m.typing` | yes |
+| XMPP | XEP-0085 in 1:1 chats; none in group chats | 1:1 chats |
+| Bonjour | XEP-0085 | yes |
+| IRC | the IRCv3 `+typing` tag where the server relays it | where the server allows client tags |
+| Steam | yes, 10 seconds | no |
+| Bitchat, LocalSend, KDE Connect, Phone SMS, iMessage, email | no | no |
 - **Edits from the network** arrive as `m.replace` events that name the edited message's part as
   their message meta. `localmx` gives each one an event ID of its own, from the edited message, the
   part and the edit's time, so it never collides with the message it edits and a re-delivered edit
