@@ -74,6 +74,24 @@ An eligible incoming reaction emits `item.added` with item kind `reaction_activi
 notification uses its summary and exact conversation ID. The target remains the timeline item
 and receives the usual `item.changed` update for its reaction chip.
 
+### Phone tool bridge
+
+The [phone tools](phone-tools.md) use the existing call and event paths. They add no C ABI function.
+
+- **`phone.approval`** asks the host to show the approval card for a per-use proposal. It carries
+  `proposal_id`, `session_id`, `tool`, `args` and `expires_at`. **`phone.approval.closed`**
+  removes the card.
+- **`phone.request`** asks the host to run one tool. It carries `request_id`, `tool`, `args`,
+  `deadline_ms` and `result_class`. **`phone.cancel`** with a `request_id` and a reason tells the
+  host to stop that request and release what it holds.
+- The host answers through calls that only the app's own native code makes. They are not part of
+  any tool registry:
+  - `phonetools.host.complete` takes `request_id`, `outcome` and an optional `result`;
+  - `phonetools.host.state` takes `visible` and `unlocked`;
+  - `phonetools.host.capabilities` takes the tool names this host supports;
+  - `phonetools.approval.decide` takes `proposal_id` and `approve`.
+- The Core ignores a completion for an unknown, finished or expired request.
+
 ### Settings exchange
 
 `settings.exchange.export` returns `file_name` and `contents`, both empty when there are
