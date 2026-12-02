@@ -85,7 +85,7 @@ fun ArrivalsPrompt(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column {
             Text(
-                "Files you receive by Quick Share show up in mux, one thread per " +
+                "Files you receive by Quick Share (and AirDrop, where the phone supports it) show up in mux, one thread per " +
                     "device. mux reads only the folder you pick, and copies nothing.",
                 style = MaterialTheme.typography.bodySmall,
             )

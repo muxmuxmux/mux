@@ -1,4 +1,4 @@
-// Package arrivals stores files received by Quick Share as items
+// Package arrivals stores files received by Quick Share (and AirDrop through Quick Share) as items
 // in one conversation per sending device (nearby-share.md). The platform lists the folder Quick
 // Share saves to and passes the text of Quick Share's own "received" notifications; Sync stores
 // each new file once, keyed by its content URI, never copying it, and names its device from the
