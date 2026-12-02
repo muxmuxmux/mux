@@ -52,12 +52,23 @@ private object DesktopDeviceServices : DeviceServices {
 @Composable actual fun BackgroundCheckList() {}
 @Composable internal actual fun StorageSettings(onModels: () -> Unit) { Text(Unavailable) }
 
+// No microphone capture or speech engine on desktop yet, so the composer shows no microphone there.
 @Composable actual fun rememberVoiceRecorder(): VoiceRecorder = object : VoiceRecorder {
-    override fun start(onStarted: () -> Unit, onError: (String) -> Unit) = onError(Unavailable)
+    override val available = false
+    override fun start(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) = onError(Unavailable)
+    override fun pause() {}
+    override fun resume() {}
     override fun stop(): PickedFile? = null
     override fun cancel() {}
+    override fun discard(file: PickedFile) {}
     override fun level(): Int = 0
+    override val elapsedMs = 0L
+    override val speechSampleCount = 0L
+    override fun speechSamples(from: Long) = FloatArray(0)
+    override fun dropSpeechBefore(index: Long) {}
 }
+
+@Composable actual fun OnAppBackground(onBackground: () -> Unit) {}
 
 @Composable actual fun rememberAudioPlayer(): AudioPlayer = object : AudioPlayer {
     override fun toggle(path: String) { runCatching { Desktop.getDesktop().open(File(path)) } }

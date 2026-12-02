@@ -441,6 +441,30 @@ object Glyphs {
         }
     }
 
+    /** The voice panel's controls (views.md "Voice"): pause, stop and discard. */
+    val Pause: ImageVector = glyph("pause") {
+        stroked(2.2f) {
+            moveTo(9f, 6.5f); lineTo(9f, 17.5f)
+            moveTo(15f, 6.5f); lineTo(15f, 17.5f)
+        }
+    }
+
+    val Stop: ImageVector = glyph("stop") {
+        stroked(1.8f) {
+            moveTo(7.5f, 7.5f); lineTo(16.5f, 7.5f); lineTo(16.5f, 16.5f); lineTo(7.5f, 16.5f); close()
+        }
+    }
+
+    val Discard: ImageVector = glyph("discard") {
+        stroked(1.8f) {
+            moveTo(5f, 7f); lineTo(19f, 7f)
+            moveTo(10f, 7f); lineTo(10f, 5f); lineTo(14f, 5f); lineTo(14f, 7f)
+            moveTo(7f, 7f); lineTo(8f, 19f); lineTo(16f, 19f); lineTo(17f, 7f)
+            moveTo(10.5f, 10.5f); lineTo(10.5f, 15.5f)
+            moveTo(13.5f, 10.5f); lineTo(13.5f, 15.5f)
+        }
+    }
+
     val Mic: ImageVector = glyph("mic") {
         stroked(1.8f) {
             moveTo(9.5f, 6f)

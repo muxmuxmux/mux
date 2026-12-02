@@ -10,7 +10,6 @@ import android.graphics.BitmapFactory
 import android.location.LocationManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
-import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
@@ -45,7 +44,7 @@ private fun Context.fileAuthority() = "$packageName.files"
 
 /** The app's scratch folder for picked and recorded files; the core copies them out. Files older
  * than a day are removed. */
-private fun Context.pickDir(): File = File(cacheDir, "picked").apply {
+internal fun Context.pickDir(): File = File(cacheDir, "picked").apply {
     mkdirs()
     val dayAgo = System.currentTimeMillis() - 24 * 3600_000L
     listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
@@ -201,108 +200,6 @@ actual fun rememberPicker(
             onError("No app on this phone can do that")
         }
     }
-}
-
-private class AndroidVoiceRecorder(private val context: Context) : VoiceRecorder {
-    private var recorder: MediaRecorder? = null
-    private var file: File? = null
-    private var startedAt = 0L
-    private val levels = ArrayList<Int>()
-    var requestPermission: (() -> Unit)? = null
-    private var pending: Pair<() -> Unit, (String) -> Unit>? = null
-
-    override fun start(onStarted: () -> Unit, onError: (String) -> Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            pending = onStarted to onError
-            requestPermission?.invoke()
-            return
-        }
-        begin(onStarted, onError)
-    }
-
-    fun permissionResult(granted: Boolean) {
-        val (onStarted, onError) = pending ?: return
-        pending = null
-        if (granted) begin(onStarted, onError) else onError("mux needs the microphone to record a voice note")
-    }
-
-    @Suppress("DEPRECATION")
-    private fun begin(onStarted: () -> Unit, onError: (String) -> Unit) {
-        cancel()
-        val out = File(context.pickDir(), "voice-${UUID.randomUUID()}.ogg")
-        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
-        try {
-            r.setAudioSource(MediaRecorder.AudioSource.MIC)
-            r.setOutputFormat(MediaRecorder.OutputFormat.OGG)
-            r.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
-            r.setAudioSamplingRate(48_000)
-            r.setAudioEncodingBitRate(32_000)
-            r.setOutputFile(out.path)
-            r.prepare()
-            r.start()
-        } catch (e: Exception) {
-            r.release()
-            out.delete()
-            onError("Recording failed: ${e.message ?: "the microphone is busy"}")
-            return
-        }
-        recorder = r
-        file = out
-        startedAt = SystemClock.elapsedRealtime()
-        levels.clear()
-        onStarted()
-    }
-
-    override fun level(): Int {
-        val r = recorder ?: return 0
-        val amp = runCatching { r.maxAmplitude }.getOrDefault(0)
-        levels.add(amp)
-        return (amp * 100 / 32767).coerceIn(0, 100)
-    }
-
-    override fun stop(): PickedFile? {
-        val r = recorder ?: return null
-        val out = file
-        val duration = (SystemClock.elapsedRealtime() - startedAt).toInt()
-        recorder = null
-        file = null
-        val ok = runCatching { r.stop() }.isSuccess
-        r.release()
-        if (!ok || out == null || out.length() == 0L || duration < 500) {
-            out?.delete()
-            return null
-        }
-        return PickedFile(out.path, "audio/ogg; codecs=opus", "Voice message.ogg", durationMs = duration, waveform = waveform())
-    }
-
-    /** About 60 bars, 0–1024, as MSC1767 expects. */
-    private fun waveform(): List<Int> {
-        if (levels.isEmpty()) return emptyList()
-        val bars = 60
-        val step = maxOf(1, levels.size / bars)
-        val peaks = levels.chunked(step).map { it.max() }
-        val top = maxOf(1, peaks.max())
-        return peaks.take(bars).map { it * 1024 / top }
-    }
-
-    override fun cancel() {
-        val r = recorder ?: return
-        recorder = null
-        runCatching { r.stop() }
-        r.release()
-        file?.delete()
-        file = null
-    }
-}
-
-@Composable
-actual fun rememberVoiceRecorder(): VoiceRecorder {
-    val context = LocalContext.current
-    val recorder = remember { AndroidVoiceRecorder(context.applicationContext) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { recorder.permissionResult(it) }
-    recorder.requestPermission = { permission.launch(Manifest.permission.RECORD_AUDIO) }
-    DisposableEffect(recorder) { onDispose { recorder.cancel() } }
-    return recorder
 }
 
 @SuppressLint("MissingPermission")

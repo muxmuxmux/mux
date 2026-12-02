@@ -496,11 +496,14 @@ internal fun ReplyComposer(
                 }
             }
             // The toolbar: attachment, emoji and voice icons above the field, which keeps the full width.
+            // While the voice panel is open it takes the toolbar's place and the field's (views.md "Voice").
+            val voiceActive = remember { mutableStateOf(false) }
             Row(
                 // Bounded width, so the toolbar can tell which icons fit and overflow the rest into "+".
                 Modifier.fillMaxWidth().heightIn(min = 32.dp),
                 verticalAlignment = Alignment.CenterVertically,
-            ) { leading() }
+            ) { CompositionLocalProvider(LocalComposerVoiceActive provides voiceActive) { leading() } }
+            if (voiceActive.value) return@Column
             val multiple = multi?.active == true
             if (multi?.active == true && multi.selected.any { it.email }) {
                 Text("Email subject", style = MaterialTheme.typography.labelSmall,
