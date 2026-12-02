@@ -388,6 +388,11 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	if _, err := c.muxAIRules(); err != nil {
 		c.log.Warn().Str("class", "muxai_rules").Msg("mux assistant rules are unavailable")
 	}
+	// The follow-up tools bind an instruction to this text, the user's own words.
+	if _, err := c.muxAIFollowups(); err != nil {
+		c.log.Warn().Str("class", "muxai_followups").Msg("mux assistant follow-ups are unavailable")
+	}
+	c.setMuxAITurnText(turnID, text)
 	c.ensureMuxAIPhone()
 	phoneScopes := c.muxAIPhoneScopes()
 	intentScopes := intent.BrokerScopes()
@@ -402,6 +407,7 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 		err = c.muxAIBroker().SetIntent(bp, intentScopes)
 	}
 	if err != nil {
+		c.clearMuxAITurnText(turnID)
 		c.endMuxAIRun(run)
 		return nil, err
 	}
@@ -641,6 +647,7 @@ func (c *Core) resumeMuxAI(p *muxAIPending, d muxai.Decision) {
 // endMuxAISession closes a finished turn's broker session and stops its device work.
 func (c *Core) endMuxAISession(turnID string, bp toolbroker.Principal) {
 	c.muxAIBroker().Close(bp)
+	c.clearMuxAITurnText(turnID)
 	if c.phone != nil {
 		c.phone.CancelSession(turnID)
 	}
