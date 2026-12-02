@@ -1632,7 +1632,8 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
 | WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer | Nothing from the connector. `mux` listens to whatsmeow's `CallTerminate` and `CallAccept` itself |
 | Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
 | Signal | A call offer becomes an "Incoming call" message with a call action | A "Call ended" notice |
-| Messenger | Nothing yet: the connector drops the end-to-end encrypted chats' call events | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
+| Messenger | In end-to-end encrypted chats, the `muxmuxmux` fork bridges whatsmeow's `fb:call` events and the "ongoing call" log (`RTC_ONGOING_*`) as "Incoming voice call" or "Incoming video call" with `most.call_state` `ringing`. Which `fb:call` event types arrive while a call rings is **[unverified]**; unknown ones are logged by type. Chats that are not encrypted surface no ringing call | The fork bridges `fb:call` missed and ended events (with the length), the encrypted call log (`RTC_*`) and the other chats' call log (`xma_rtc_*`) as missed, ended or group call items |
+| Instagram | Nothing | The fork marks the call record notice (`IG_VIDEO_CALL_XMAT`) as an ended or missed call item |
 | Google Messages | Not applicable | Not applicable |
 | Matrix | `m.call.invite`, and MatrixRTC `m.rtc.notification` or `m.call.notify` asking to ring, become an "Incoming call" item within the call's lifetime | `mux`'s own Matrix connector adds a missed, declined or ended item from `m.call.hangup`, `m.call.reject` and the last `m.call.member` leaving (see [matrix.md](matrix.md#calls)) |
 
@@ -1657,7 +1658,7 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
     device when the phone's WhatsApp answers is **[unverified]**; until checked, a call answered on
     another device may show as missed.
   - Telegram: from its "Call missed" notice.
-  - Messenger: from its missed-call log.
+  - Messenger: from its `fb:call` missed event or its missed-call log.
   - Matrix: when someone else's 1:1 call ends unanswered, or a ringing group call ends without the
     user's account joining it (see [matrix.md](matrix.md#calls)).
 - The caller's name and picture come from the person the caller's identity belongs to (see

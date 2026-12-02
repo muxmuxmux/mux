@@ -64,3 +64,19 @@ func TestCallEventsGetTheStructuredFields(t *testing.T) {
 		t.Fatalf("%+v", again)
 	}
 }
+
+// The meta fork's Messenger call messages carry their state, so they ring or record as such
+// whatever Messenger's own text says.
+func TestMessengerCallMessages(t *testing.T) {
+	ring := []byte(`{"msgtype":"m.notice","body":"Video chat","most.call_state":"ringing","com.beeper.action_message":{"type":"call","call_type":"video"}}`)
+	if info := CallInfoOf("m.room.message", ring); info == nil || info.State != "ringing" || info.Type != "video" {
+		t.Fatalf("ringing: %+v", info)
+	}
+	ended := []byte(`{"msgtype":"m.notice","body":"Voice call ended (1 minute and 5 seconds)","most.call_state":"ended","most.call_duration":65,"com.beeper.action_message":{"type":"call","call_type":"voice"}}`)
+	if info := CallInfoOf("m.room.message", ended); info == nil || info.State != "ended" || info.DurationSec != 65 {
+		t.Fatalf("ended: %+v", info)
+	}
+	if m, ok := MapEvent("m.room.message", ring, ""); !ok || m.Kind != "call" || m.Summary != "Incoming video call" {
+		t.Fatalf("mapped: %+v", m)
+	}
+}

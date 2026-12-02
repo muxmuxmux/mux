@@ -217,8 +217,6 @@ var MuxAICapabilities = Capabilities{
 
 // Reasons shared by several networks.
 const (
-	// noRingMessenger: Messenger's ringing calls (chat-networks.md "Incoming calls").
-	noRingMessenger = "the connector drops the call events of end-to-end encrypted chats; only the call log after a call arrives"
 	ownKeepalive    = "the connector keeps its connection alive and reconnects itself (chat-networks.md)"
 	chatsOnly       = "no directory source: people become identities as their chats sync (directory.md)"
 	// Live location reasons (location-sharing.md "What each connector does").
@@ -273,7 +271,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("Stories from the linked account"),
 		PresenceReceive:     PresencePassive("LightSpeed contact presence rows on the existing socket [unverified status value]"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		IncomingCalls:       No(noRingMessenger),
+		IncomingCalls:       Yes("the muxmuxmux fork bridges end-to-end encrypted chats' fb:call events and ongoing-call logs as ringing call items"),
 	},
 	"instagram": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -287,7 +285,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("stories from the linked account"),
 		PresenceReceive:     PresenceNone("the Instagram connector receives no contact presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		IncomingCalls:       No("the connector surfaces only a text notice after a call ends, never a ringing call"),
+		IncomingCalls:       No("Instagram delivers only a call record after a call ends, never a ringing call"),
 	},
 	"gmessages": {
 		Broadcasts:          Yes("throttled"),

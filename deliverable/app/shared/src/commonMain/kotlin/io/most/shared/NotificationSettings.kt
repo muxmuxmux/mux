@@ -131,7 +131,7 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
     // Rings for calls on every network that can ring; each account has its own switch too
     // (chat-networks.md "Incoming calls").
     SettingsSwitchRow(settingsItem("incoming-calls").label,
-        "Rings full screen when someone calls you on WhatsApp, Telegram, Signal or Matrix; Answer opens the app",
+        "Rings full screen when someone calls you on WhatsApp, Messenger, Telegram, Signal or Matrix; Answer opens the app",
         callAlerts ?: true, enabled = callAlerts != null) { on ->
         callAlerts = on
         act { api.setCallAlerts(on) }
