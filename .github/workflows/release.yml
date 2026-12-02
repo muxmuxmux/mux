@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse origin/main)" = "$REVISION"
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deliverable/scripts/tests -p test_release_coordinator.py
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deliverable/scripts/tests -p "test_release_*.py"
           release_dir="$RUNNER_TEMP/release-inputs"
           digest=$(python3 deliverable/scripts/release-coordinator.py prepare \
             --revision "$REVISION" --version "$VERSION" --version-code "$VERSION_CODE" \
