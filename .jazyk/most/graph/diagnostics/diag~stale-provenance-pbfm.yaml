@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:safety-running-beside-beeper-tjya
 message: req:safety-running-beside-beeper-tjya's quote no longer locates in safety.md#/account-safety/running-beside-beeper
+lifecycle: resolved

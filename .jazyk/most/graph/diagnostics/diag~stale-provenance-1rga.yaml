@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:apps-android-app-yxnz
 message: req:apps-android-app-yxnz's quote no longer locates in apps.md#/apps/android-app
+lifecycle: resolved

@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app
-  quote: '- The app is sideloaded for personal use; Play Store policy does not apply.'
+  quote: The app is sideloaded for personal use, so Play Store policy does not constrain it.

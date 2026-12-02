@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:views-person-view-zh1x
 message: req:views-person-view-zh1x's quote no longer locates in views.md#/views/person-view
+lifecycle: resolved

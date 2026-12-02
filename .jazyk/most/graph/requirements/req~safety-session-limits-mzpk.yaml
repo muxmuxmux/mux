@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/session-limits
-  quote: '| WhatsApp | 4 linked-device slots; each `most` install takes one |'
+  quote: '| WhatsApp | 4 linked-device slots; each `mux` install takes one |'

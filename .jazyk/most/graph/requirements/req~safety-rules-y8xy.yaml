@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/rules
-  quote: '`most` never automates sends. Every message is sent by a human action, except throttled broadcasts and'
+  quote: '`mux` never automates sends. Every message is sent by a human action, except throttled broadcasts and'

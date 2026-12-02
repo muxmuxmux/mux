@@ -8,3 +8,6 @@ sources:
 - doc: README.md
   section: /mux/goals
   quote: Everything is stored locally on each device
+- doc: README.md
+  section: /mux/goals
+  quote: '- Everything is stored locally on each device, and the model behaves the same on Android and macOS.'

@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:outbound-ban-safety-60ze
 message: req:outbound-ban-safety-60ze's quote no longer locates in outbound.md#/outbound-features/broadcasts/ban-safety
+lifecycle: resolved

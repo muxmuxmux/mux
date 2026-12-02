@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:safety-rules-sm1x
 message: req:safety-rules-sm1x's quote no longer locates in safety.md#/account-safety/rules
+lifecycle: resolved
