@@ -80,6 +80,7 @@ object NotificationIcons {
         "marketplace" -> R.drawable.ic_net_marketplace
         "androidcalllog" -> R.drawable.ic_net_phone
         "quickshare" -> R.drawable.ic_net_quickshare
+        io.most.shared.MuxAINetwork -> R.drawable.ic_net_muxai
         else -> R.drawable.ic_net_generic
     }
 
