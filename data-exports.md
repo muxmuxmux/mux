@@ -322,7 +322,7 @@ and opens the official list again in Mux using the existing provider sign-in.
 Provider adapters recognize anchored semantic controls and corroborated structured state,
 including known alternate layouts, SPA changes and password returns. They preserve exact
 account/export binding and reject ambiguous, changed, unsupported-version and unrecognized
-states. **Options → Import history** shows saved receipts separately from current provider
+states. **⋯ → Import history** shows saved receipts separately from current provider
 rows. An earlier provider-only ready observation is not displayed as a local import.
 A parser failure never becomes an empty export list. The compact bottom guide reserves the same
 minimum height for short instructions and progress, and longer content scrolls within its height cap.
@@ -331,8 +331,10 @@ visibly expanded, the entire bottom export pane, including its guidance, list an
 is hidden so the authenticated WebView uses the available space. Actual IME visibility, not
 field focus alone, controls this. On IME dismissal the same guide returns immediately with
 its prior scroll/list selection, progress and blocker state. Hiding/restoring the
-pane never recreates or reloads the authenticated WebView. **Options** retains the setup
-guide and optional regular-browser handoff; normal actions and recovery stay in Mux.
+pane never recreates or reloads the authenticated WebView. The ⋯ menu retains the setup
+guide and optional regular-browser handoff; normal actions and recovery stay in Mux. The top-left
+back arrow closes the browser. A completed, failed or stopped import adds **Close** to the guide.
+The screen layout is described in [views.md](views.md#provider-export-browser).
 
 When it recognizes the export form, **Automate export** starts the verified sequence after the user
 confirms the intended account. During automation, the toolbar shows the current step and **Stop**

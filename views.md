@@ -3244,6 +3244,22 @@ Each chat account's settings page has a **Contacts sync** section (see
   their network on Accounts. Each opens the file import, its status and **Forget**. The setup
   directions say which export to request. See [Data exports](data-exports.md).
 
+#### Provider export browser
+
+The Android in-app export browser for LinkedIn, Facebook and Instagram keeps the provider page
+between a slim top bar and the automation guide:
+
+- **Top bar:** a back arrow at the left closes the browser, the title names the provider import,
+  and a single ⋯ menu at the right holds **Import history**, **Show setup guide** and **Open in
+  browser**. There is no separate Close or Options button. The system back gesture still steps
+  back within the provider page first.
+- **Automation guide:** the bottom bar is mux's guide for navigating the provider site. It sits on
+  a distinct tinted surface with a sparkle automation icon at its left and short text, so it
+  reads as mux helping rather than as part of the provider page. It shows the export list, the
+  current instruction or progress, or the outcome.
+- **Terminal outcomes:** when an import completes, fails or automation is stopped, the guide adds
+  **Close** beside any recovery action such as **Retry** or **Back to exports**.
+
 Settings → **People & contacts**, under **Contacts**, holds what concerns contacts across accounts:
 
 - **Phone contacts:** whether the phone's address book is used, with the **Use phone contacts**
