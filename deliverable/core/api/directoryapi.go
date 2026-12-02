@@ -176,6 +176,7 @@ func (c *Core) runDirectory(reason string) {
 			c.publishNextTimer()
 		}
 		c.collectCorrespondents()
+		c.readBackgroundPublicHandles()
 	}()
 }
 
@@ -342,6 +343,10 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 			return nil, ok, err
 		}
 		c.fileImportChanged(p.AccountID)
+		// The standard last step of an import (data-exports.md "Matching after an import").
+		if match, merr := c.matchImport(p.AccountID); merr == nil {
+			res.Match = &match
+		}
 		return res, ok, nil
 
 	case "directory.linkedin_archive_imported":
@@ -683,11 +688,12 @@ func publicHandleKey(userID string) string { return "public-handle/" + userID }
 // result to the user's imported connection; a namesake stays separate.
 func (c *Core) readPublicHandle(target *bridgeTarget, identityID int64, userID string) {
 	n, err := networks.Get(target.network)
-	if err != nil || n.PublicHandle == nil || target.login == nil || target.login.Client == nil || !target.login.Client.IsLoggedIn() {
+	if err != nil || n.PublicHandles == nil || target.login == nil || target.login.Client == nil || !target.login.Client.IsLoggedIn() {
 		return
 	}
 	c.recordPublicHandle(target, identityID, userID, func(ctx context.Context) (string, error) {
-		return n.PublicHandle(ctx, target.login, userID)
+		handles, err := n.PublicHandles(ctx, target.login, []string{userID})
+		return handles[userID], err
 	})
 }
 

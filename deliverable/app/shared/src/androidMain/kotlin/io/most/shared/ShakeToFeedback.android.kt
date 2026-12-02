@@ -1,6 +1,18 @@
 package io.most.shared
 
 import android.app.Activity
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -32,9 +44,29 @@ actual fun ShakeToFeedback(enabled: Boolean) {
     val context = LocalContext.current
     val view = LocalView.current
     val imeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
-    val allowed by rememberUpdatedState(enabled)
-    DisposableEffect(context, enabled) {
-        if (!enabled) return@DisposableEffect onDispose {}
+    // Only while mux's screen is resumed in front and the phone is on and unlocked
+    // (login-and-health.md "Feedback"): the accelerometer is off otherwise.
+    val resumed by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    var interactive by remember { mutableStateOf(screenUsable(context)) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                interactive = screenUsable(c)
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    val isResumed = resumed.isAtLeast(Lifecycle.State.RESUMED)
+    // The lock state is read again on resume, when the screen becomes usable.
+    val listening = shakeShouldListen(enabled, isResumed, interactive, locked = !screenUsable(context))
+    DisposableEffect(context, listening) {
+        if (!listening) return@DisposableEffect onDispose {}
         val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val accelerometer = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         if (sensors == null || accelerometer == null) return@DisposableEffect onDispose {}
@@ -44,7 +76,9 @@ actual fun ShakeToFeedback(enabled: Boolean) {
                 val (x, y, z) = Triple(event.values[0], event.values[1], event.values[2])
                 val g = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
                 if (!detector.sample(g, event.timestamp / 1_000_000)) return
-                if (!allowed || imeVisible || VideoPlayback.active || FeedbackHost.isOpen) return
+                // Re-checked at the moment of the shake: never from the background or over the lock screen.
+                val stillUsable = screenUsable(context) && view.isAttachedToWindow && view.hasWindowFocus()
+                if (!stillUsable || !shakeMayOpen(true, imeVisible, VideoPlayback.active, FeedbackHost.isOpen)) return
                 captureScreen(view) { png -> FeedbackHost.open(png) }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -52,6 +86,13 @@ actual fun ShakeToFeedback(enabled: Boolean) {
         sensors.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
         onDispose { sensors.unregisterListener(listener) }
     }
+}
+
+/** The screen is on and not behind the keyguard. */
+private fun screenUsable(context: Context): Boolean {
+    val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+    return (power?.isInteractive ?: false) && !(keyguard?.isKeyguardLocked ?: true)
 }
 
 /** The screen as it is now, as PNG bytes, or null when it cannot be read. Calls back on the main thread. */

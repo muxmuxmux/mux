@@ -76,14 +76,21 @@ suspend fun awaitListRow(timeoutMs: Long = 5_000, row: () -> Int): Int? = withTi
 
 /** A LazyColumn's rows, each recorded in [RowKeys] as it is emitted. A row without a key gets a unique one. */
 class KeyedRows internal constructor(private val scope: LazyListScope?, private val keys: RowKeys) {
-    fun item(key: Any? = null, content: @Composable LazyItemScope.() -> Unit) {
+    // Each takes the content type too: a call with an argument these lacked would resolve to the
+    // outer LazyListScope's and emit a row no jump can find.
+    fun item(key: Any? = null, contentType: Any? = null, content: @Composable LazyItemScope.() -> Unit) {
         keys.record(key ?: Any())
-        scope?.item(key = key, content = content)
+        scope?.item(key = key, contentType = contentType, content = content)
     }
 
-    fun items(count: Int, key: (Int) -> Any, itemContent: @Composable LazyItemScope.(Int) -> Unit) {
+    fun items(
+        count: Int,
+        key: (Int) -> Any,
+        contentType: (Int) -> Any? = { null },
+        itemContent: @Composable LazyItemScope.(Int) -> Unit,
+    ) {
         for (i in 0 until count) keys.record(key(i))
-        scope?.items(count, key = key, itemContent = itemContent)
+        scope?.items(count, key = key, contentType = contentType, itemContent = itemContent)
     }
 }
 

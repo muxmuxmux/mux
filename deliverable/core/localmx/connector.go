@@ -484,6 +484,13 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 		EventType: evt.Type.Type, SenderIdentityID: senderID, FromMe: fromMe, TS: evt.Timestamp,
 		Summary: mapped.Summary, Payload: raw, RelatesTo: mapped.RelatesTo, RelationType: mapped.RelationType,
 	}
+	if mapped.Kind == "call" {
+		info := CallInfoOf(evt.Type.Type, raw)
+		it.Payload = WithCallFields(raw, info)
+		if fromMe {
+			it.Payload, it.Summary = OwnCall(it.Payload, info, it.Summary)
+		}
+	}
 	if hash := blobHash(mapped.MediaURL); hash != "" {
 		it.BlobRef = hash
 	}
@@ -556,6 +563,9 @@ func (c *Connector) resolvePending(ctx context.Context, evt *event.Event, convID
 	m, ok := MapEvent(evt.Type.Type, newContent, "")
 	if !ok || m.RelationType != "" || m.Kind == store.KindPending {
 		return false, nil
+	}
+	if m.Kind == "call" {
+		newContent = WithCallFields(newContent, CallInfoOf(evt.Type.Type, newContent))
 	}
 	it, err := c.Store.ResolvePending(ctx, target.NativeID, m.Kind, evt.Type.Type, m.Summary, newContent, blobHash(m.MediaURL), bumpUnread)
 	if err != nil || it == nil {

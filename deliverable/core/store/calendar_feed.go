@@ -89,7 +89,7 @@ func (s *Store) ReplaceCalendarFeed(ctx context.Context, id, name, profile strin
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts=COALESCE(
-		(SELECT MAX(`+eventSurface+`) FROM most_item it WHERE it.conversation_id=most_conversation.id
+		(SELECT MAX(it.ts) FROM most_item it WHERE it.conversation_id=most_conversation.id
 		 AND `+eventSurface+`<=?),0) WHERE account_id=?`, at, id); err != nil {
 		return err
 	}

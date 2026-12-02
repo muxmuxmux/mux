@@ -108,4 +108,3 @@ func TestLinkedInSlugDecodesPercentEncoding(t *testing.T) {
 		t.Errorf("non-ASCII slug = %q", got)
 	}
 }
-

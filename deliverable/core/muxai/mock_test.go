@@ -204,10 +204,10 @@ func (f *fakeRegistry) List(_ context.Context, p Principal) ([]ToolDescriptor, e
 		{Name: "mux.echo", Description: "Echo synthetic data.", Schema: obj, Class: ClassRead},
 		{Name: "mux.search_email", Description: "Search stored email.", Schema: obj, Class: ClassRead},
 		{Name: "mux.save_draft", Description: "Save a local draft.", Schema: obj, Class: ClassDraft, Action: "drafts.write"},
-		{Name: "mux.review_send_email", Description: "Propose an email send.", Schema: obj, Class: ClassWrite, Action: "email.send"},
-		{Name: "mux.review_send_message", Description: "Propose a chat send.", Schema: obj, Class: ClassWrite, Action: "chat.send"},
+		{Name: "mux.send_email", Description: "Propose an email send.", Schema: obj, Class: ClassWrite, Action: "email.send"},
+		{Name: "mux.send_message", Description: "Propose a chat send.", Schema: obj, Class: ClassWrite, Action: "chat.send"},
 		{Name: "mux.propose_rule", Description: "Propose a rule.", Schema: obj, Class: ClassWrite, Action: "rule.create"},
-		{Name: "phone.current_location", Description: "Device location.", Schema: obj, Class: ClassRead, Device: true, Action: "device.location"},
+		{Name: "phone.current_location", Description: "Device location.", Schema: obj, Class: ClassRead, Device: true, Action: "phone.location"},
 	}, nil
 }
 

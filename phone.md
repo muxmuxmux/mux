@@ -84,7 +84,8 @@ history retains **Open in app** as a separate system utility.
 ## In the timelines
 
 - A call shows as a compact row instead of a bubble: its call mark (a direction arrow and a phone
-  or video glyph) and "Missed call · 2 min ago", "Outgoing call · 4:12" or "Incoming call · 0:35"
+  or video glyph), the phone's icon and "Missed phone call · 2 min ago", "Outgoing phone call ·
+  4 min" or "Incoming phone call · 35 s", so it reads apart from a chat network's call
   (see [views.md](views.md#bubbles)). The hub row's preview shows the same mark when the call is
   the latest item.
 - Tapping a phone call row offers **Call back**, which opens the phone's dialer with the number

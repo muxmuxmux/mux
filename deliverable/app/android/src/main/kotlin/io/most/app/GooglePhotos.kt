@@ -568,6 +568,7 @@ object GooglePhotos {
                 // Only a face claims its photo: a whole-group picture leaves the faces in it to the others.
                 AndroidCore.callBlocking("gphotos.set_face", buildJsonObject {
                     put("native_id", native); put("path", crop); put("photo_id", if (face != null) chosen.photoId else 0L)
+                    put("source_photo_id", chosen.photoId)
                 })
                 set++
                 if (src.tagged > 1) { if (face != null) fromGroup++ else wholeGroup++ }

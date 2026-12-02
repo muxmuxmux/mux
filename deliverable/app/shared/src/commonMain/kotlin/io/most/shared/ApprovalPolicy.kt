@@ -23,15 +23,17 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 // Approval settings (mux-ai.md "Approval settings", mcp-server.md "Approval settings"): for each
-// action group, Allow, Ask or Never. Read is allowed by default and every change asks.
+// action group, Allow, Ask or Never. Reading, Mux-only changes and phone tools are allowed by
+// default; anything that reaches other people or providers asks.
 
 /** An action group with its label and what it covers. */
 data class ApprovalGroup(val id: String, val label: String, val covers: String)
 
 val approvalGroups = listOf(
     ApprovalGroup("read", "Read", "Search and read chats, messages, mail, People, calendars and stories"),
+    ApprovalGroup("local", "Mux-only changes", "Drafts, archive, reminders and saved Blast audiences: changes inside mux that send nothing"),
     ApprovalGroup("send", "Send messages and replies", "Messages, email and Blast sends"),
-    ApprovalGroup("organize", "Edit or organize", "Archive, reminders, reactions, your own edits, drafts and Blast audiences"),
+    ApprovalGroup("organize", "Reactions and edits", "Reactions and edits of your own messages on the network"),
     ApprovalGroup("contacts", "Contacts", "Creating, editing and merging contacts"),
     ApprovalGroup("delete", "Delete", "Deleting messages, drafts, contacts or chats"),
     ApprovalGroup("calendar", "Calendar changes", "Creating and changing events"),
@@ -42,8 +44,8 @@ val approvalGroups = listOf(
 /** The label of a group ID, for cards. */
 fun approvalGroupLabel(id: String): String = approvalGroups.firstOrNull { it.id == id }?.label ?: id
 
-/** A group's default: reading is allowed, every change asks. */
-fun defaultApprovalDecision(group: String): String = if (group == "read") "allow" else "ask"
+/** A group's default: reading, Mux-only changes and phone tools are allowed; anything that reaches others asks. */
+fun defaultApprovalDecision(group: String): String = if (group in setOf("read", "local", "phone")) "allow" else "ask"
 
 /** The decisions in display order with their labels. */
 val approvalDecisions = listOf("allow" to "Allow", "ask" to "Ask", "never" to "Never")
