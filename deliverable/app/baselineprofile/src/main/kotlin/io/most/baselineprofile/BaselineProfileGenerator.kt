@@ -1,9 +1,12 @@
 package io.most.baselineprofile
 
+import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.Until
 import org.junit.Rule
 import org.junit.Test
@@ -28,19 +31,37 @@ class BaselineProfileGenerator {
         device.executeShellCommand("pm grant $target android.permission.POST_NOTIFICATIONS")
         pressHome()
         startActivityAndWait()
-        // A fresh install asks how to set up; an empty library is enough.
-        device.wait(Until.findObject(By.text("Set up without restoring")), 5_000)?.click()
-        // The hub's top bar: its overflow menu leads to Settings.
-        device.wait(Until.findObject(By.descStartsWith("More")), 20_000)?.click()
-        device.wait(Until.findObject(By.text("Settings")), 5_000)?.click()
-        device.wait(Until.findObject(By.text("Developer")), 5_000)?.let { developer ->
-            developer.click()
-            device.wait(Until.findObject(By.text("Performance & battery")), 5_000)?.click()
-            device.waitForIdle()
+        // A fresh install asks how to set up; an empty library is enough. Later runs skip it.
+        tap(By.text("Set up without restoring"), timeoutMs = 5_000)
+        // The hub's overflow ("More", or "More, …" while QA checks are pending) leads to Settings.
+        if (tap(By.descStartsWith("More"), timeoutMs = 20_000) && tap(By.text("Settings"))) {
+            if (tap(By.text("Developer"))) {
+                tap(By.text("Performance & battery"))
+                device.pressBack()
+                device.waitForIdle()
+            }
             device.pressBack()
+            device.waitForIdle()
         }
         device.pressBack()
-        device.pressBack()
         device.waitForIdle()
+    }
+
+    /**
+     * Finds the object afresh and clicks it, again if Compose redrew it in between; then waits for
+     * the screen to settle. False when it never appeared.
+     */
+    private fun MacrobenchmarkScope.tap(selector: BySelector, timeoutMs: Long = 5_000): Boolean {
+        repeat(3) {
+            val node = device.wait(Until.findObject(selector), timeoutMs) ?: return false
+            try {
+                node.click()
+                device.waitForIdle()
+                return true
+            } catch (_: StaleObjectException) {
+                device.waitForIdle()
+            }
+        }
+        return false
     }
 }
