@@ -115,7 +115,13 @@ func (c *Core) refreshMessengerStories(ctx context.Context) error {
 		if err := c.graph.SaveMessengerStories(ctx, account.ID, stories); err != nil {
 			return err
 		}
-		c.log.Info().Int("buckets", len(buckets)).Int("items", len(stories)).Msg("Messenger story tray refreshed")
+		outcome := "stories_projected"
+		if len(buckets) == 0 {
+			outcome = "empty_collection"
+		} else if len(stories) == 0 {
+			outcome = "no_eligible_items"
+		}
+		c.log.Info().Str("outcome", outcome).Int("buckets", len(buckets)).Int("items", len(stories)).Msg("Messenger story tray refreshed")
 		if len(stories) > 0 {
 			c.storiesChanged()
 		}

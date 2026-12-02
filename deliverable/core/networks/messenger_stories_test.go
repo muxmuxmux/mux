@@ -71,7 +71,7 @@ func TestMessengerStoryDiagnosticsKeepOnlySafeEnvelopeShape(t *testing.T) {
 		code                int
 	}{
 		{`{"errors":[{"message":"Missing variable fixture","code":123}],"fixtureSecret":"example"}`, "graphql_errors", "variable", 123},
-		{`{"data":null}`, "empty_data", "", 0},
+		{`{"data":null}`, "null_data", "", 0},
 		{`{"data":{"viewer":{}}}`, "missing_path_at_me", "", 0},
 		{`{"data":{"me":{}}}`, "missing_path_at_unified_stories_buckets", "", 0},
 		{`{"data":{"me":{"unified_stories_buckets":{}}}}`, "missing_path_at_edges", "", 0},
@@ -89,5 +89,41 @@ func TestMessengerStoryDiagnosticsKeepOnlySafeEnvelopeShape(t *testing.T) {
 				t.Errorf("unexpected envelope key %q", key)
 			}
 		}
+	}
+}
+
+func TestMessengerRelayMergesDeferredDataAndStreamItems(t *testing.T) {
+	body := []byte(`for (;;);{"data":{"me":{"unified_stories_buckets":{"edges":[]}}}}
+{"incremental":[{"path":["me","unified_stories_buckets","edges",0],"items":[{"node":{"id":"fixture-bucket"}}]}]}
+{"path":["me","unified_stories_buckets","edges",0,"node"],"data":{"story_bucket_owner":{"id":"10001"}}}
+{"extensions":{"is_final":true}}`)
+	var tray messengerStoryTrayData
+	if err := decodeMessengerStoryResponse(http.StatusOK, body, &tray); err != nil {
+		t.Fatal(err)
+	}
+	edges := tray.Me.Buckets.Edges
+	if len(edges) != 1 || edges[0].Node.ID != "fixture-bucket" || edges[0].Node.Owner.ID != "10001" {
+		t.Fatalf("unexpected merged response: %+v", edges)
+	}
+}
+
+func TestMessengerRelayClassifiesErrorsAfterPartialData(t *testing.T) {
+	body := []byte(`{"data":{"me":{"unified_stories_buckets":{"edges":[]}}}}
+{"incremental":[{"path":["me"],"errors":[{"code":123,"message":"Missing variable"}]}]}`)
+	var tray messengerStoryTrayData
+	err := decodeMessengerStoryResponse(http.StatusOK, body, &tray)
+	var diag MessengerStoryDiagnostic
+	if !errors.As(err, &diag) || diag.Reason != "graphql_errors" || diag.Code != 123 || diag.Class != "variable" {
+		t.Fatalf("unexpected stream diagnostic: %+v", diag)
+	}
+}
+
+func TestMessengerRelayDistinguishesNullFromEmptyEdges(t *testing.T) {
+	var tray messengerStoryTrayData
+	if err := decodeMessengerStoryResponse(http.StatusOK, []byte(`{"data":{"me":null}}`), &tray); err == nil || err.Error() != "null_path_at_me" {
+		t.Fatalf("null root: %v", err)
+	}
+	if err := decodeMessengerStoryResponse(http.StatusOK, []byte(`{"data":{"me":{"unified_stories_buckets":{"edges":[]}}}}`), &tray); err != nil || len(tray.Me.Buckets.Edges) != 0 {
+		t.Fatalf("empty tray: %v", err)
 	}
 }

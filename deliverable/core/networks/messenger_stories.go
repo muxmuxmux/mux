@@ -112,7 +112,7 @@ type messengerStoryMediaData struct {
 
 func MessengerStoryMedia(ctx context.Context, login *bridgev2.UserLogin, bucketID, itemID string) (string, string, int, error) {
 	vars := map[string]any{
-		"bucketIDs": []string{bucketID}, "scale": 1, "blur": 10,
+		"bucketIDs": []string{bucketID}, "scale": 2, "blur": 10,
 		"shouldEnableArmadilloStoryReply": true, "shouldEnableLiveInStories": true,
 		"feedbackSource": 65, "useDefaultActor": false, "feedLocation": "COMET_MEDIA_VIEWER",
 		"focusCommentID": nil, "shouldDeferLoad": false, "isStoriesArchive": false,
@@ -225,20 +225,13 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 		return MessengerStoryDiagnostic{Reason: "http_error"}
 	}
 
-	var fields map[string]json.RawMessage
-	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimSpace(body)))
-	var first json.RawMessage
-	if err := decoder.Decode(&first); err != nil {
+	fields, root, frames, streamErr := decodeMessengerRelay(body)
+	if streamErr != nil && len(frames) == 0 {
 		reason := "not_json"
-		if len(body) == 0 {
-			reason = "empty_data"
-		} else if firstByte := bytes.TrimSpace(body); len(firstByte) != 0 && firstByte[0] == '{' {
+		if first := bytes.TrimSpace(body); len(first) > 0 && (first[0] == '{' || first[0] == '[') {
 			reason = "parse_error"
 		}
 		return MessengerStoryDiagnostic{Reason: reason}
-	}
-	if json.Unmarshal(first, &fields) != nil || fields == nil {
-		return MessengerStoryDiagnostic{Reason: "parse_error"}
 	}
 	var diag MessengerStoryDiagnostic
 	for _, key := range []string{"data", "errors", "error", "__ar", "errorSummary", "errorDescription", "extensions", "incremental", "label", "path", "payload", "redirectTo", "hasNext"} {
@@ -247,9 +240,19 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 		}
 	}
 	var provider types.ErrorResponse
-	if json.Unmarshal(first, &provider) != nil {
-		diag.Reason = "parse_error"
-		return diag
+	for _, frame := range frames {
+		var part types.ErrorResponse
+		if json.Unmarshal(frame, &part) != nil {
+			streamErr = errors.New("invalid Relay errors")
+			continue
+		}
+		if provider.ErrorCode == 0 {
+			provider.ErrorCode = part.ErrorCode
+		}
+		if messengerStoryVerificationPath(part.RedirectTo) {
+			provider.RedirectTo = part.RedirectTo
+		}
+		provider.Errors = append(provider.Errors, part.Errors...)
 	}
 	if provider.ErrorCode != 0 || len(provider.Errors) != 0 || messengerStoryVerificationPath(provider.RedirectTo) {
 		diag.Reason, diag.Code = "graphql_errors", provider.ErrorCode
@@ -287,12 +290,19 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 		}
 		return diag
 	}
-	raw := fields["data"]
-	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		diag.Reason = "empty_data"
+	if streamErr != nil {
+		diag.Reason = "parse_error"
 		return diag
 	}
-	if json.Unmarshal(raw, data) != nil {
+	if root == nil {
+		diag.Reason = "empty_data"
+		if _, ok := fields["data"]; ok {
+			diag.Reason = "null_data"
+		}
+		return diag
+	}
+	raw, err := json.Marshal(root)
+	if err != nil || json.Unmarshal(raw, data) != nil {
 		diag.Reason = "parse_error"
 		return diag
 	}
@@ -300,19 +310,29 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 	case *messengerStoryTrayData:
 		switch {
 		case result.Me == nil:
-			diag.Reason = "missing_path_at_me"
+			diag.Reason = messengerRelayMissing(root, "me")
 		case result.Me.Buckets == nil:
-			diag.Reason = "missing_path_at_unified_stories_buckets"
+			me, _ := root["me"].(map[string]any)
+			diag.Reason = messengerRelayMissing(me, "unified_stories_buckets")
 		case result.Me.Buckets.Edges == nil:
-			diag.Reason = "missing_path_at_edges"
+			me, _ := root["me"].(map[string]any)
+			buckets, _ := me["unified_stories_buckets"].(map[string]any)
+			diag.Reason = messengerRelayMissing(buckets, "edges")
 		}
 	case *messengerStoryMediaData:
 		if result.Nodes == nil {
-			diag.Reason = "missing_path_at_nodes"
+			diag.Reason = messengerRelayMissing(root, "nodes")
 		}
 	}
 	if diag.Reason != "" {
 		return diag
 	}
 	return nil
+}
+
+func messengerRelayMissing(parent map[string]any, key string) string {
+	if _, present := parent[key]; present {
+		return "null_path_at_" + key
+	}
+	return "missing_path_at_" + key
 }
