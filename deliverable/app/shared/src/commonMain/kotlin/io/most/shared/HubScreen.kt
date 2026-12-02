@@ -336,7 +336,7 @@ fun HubScreen(
         val previous = storyNeighbour(open.order, entry.stripId, -1)
         key(entry.stripId) {
             PersonStoryViewer(api, entry.person.id, entry.person.name, open.key, groupId = entry.groupId,
-                onOpenProfile = onOpenProfile, onDismiss = { storyViewer = null },
+                onOpenProfile = onOpenProfile, onDismiss = { storyViewer = null }, onOpenChat = onOpenPerson,
                 onNextPerson = next?.let { { storyViewer = open.copy(entry = it, key = null) } },
                 onPreviousPerson = previous?.let { { storyViewer = open.copy(entry = it, key = null) } })
         }

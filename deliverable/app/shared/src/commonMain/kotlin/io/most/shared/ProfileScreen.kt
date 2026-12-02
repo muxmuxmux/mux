@@ -342,7 +342,8 @@ internal fun ProfileScreen(
         val stories = rememberPersonStories(api, p.id)
         var storyAt by remember(p.id) { mutableStateOf<String?>(null) }
         storyAt?.let { key -> StoryViewer(api, p.id, p.displayName, stories,
-            stories.indexOfFirst { it.key == key }.coerceAtLeast(0), onDismiss = { storyAt = null }) }
+            stories.indexOfFirst { it.key == key }.coerceAtLeast(0), onDismiss = { storyAt = null },
+            onOpenChat = onMessage) }
         ContactDetailsPresentation(api, p.id, profileId, onProfileChanged = { scope.launch { load() } }) { details ->
             val fieldActions = ProfileFieldActions(
                 email = { address -> scope.launch {

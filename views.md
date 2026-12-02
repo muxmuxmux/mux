@@ -1397,6 +1397,11 @@ menu next to the [search icon](#search-in-conversation). The menu has Pin or Unp
   no caption. The preview opens the story. The person's networks stay reachable through **Open in <Network>**
   in the "…" menu, the Send dropdown and the timeline's swipe-left reveal. A story ring on the
   avatar opens the viewer. Tapping the name opens the profile.
+- In any chat with one person, the person view or a network's own one-to-one chat, the header
+  avatar shows the story ring while that contact has an active story. Tapping it then opens the
+  story viewer at their first unviewed story. Without a ring the avatar keeps its usual action.
+  This is how a pinned chat reaches its person's stories. Group chats show the group's picture
+  and have no story action.
 - The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
 
 ### Open in app

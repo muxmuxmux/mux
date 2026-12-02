@@ -61,3 +61,21 @@ internal fun storyNeighbour(order: List<GraphStoryPerson>, current: Long, step: 
     val i = order.indexOfFirst { it.stripId == current }
     return if (i < 0) null else order.getOrNull(i + step)
 }
+
+/** What tapping the author's name in the story viewer's header does (views.md "Story viewer header"). */
+internal sealed interface StoryAuthorAction {
+    data class Chat(val personId: Long) : StoryAuthorAction
+    data class Profile(val personId: Long) : StoryAuthorAction
+    /** The viewer was opened inside this person's chat: closing returns to it. */
+    data object Close : StoryAuthorAction
+    data object None : StoryAuthorAction
+}
+
+internal fun storyAuthorAction(authorId: Long, chatPersonId: Long?, canOpenChat: Boolean, canOpenProfile: Boolean): StoryAuthorAction =
+    when {
+        authorId <= 0L -> StoryAuthorAction.None
+        chatPersonId == authorId -> StoryAuthorAction.Close
+        canOpenChat -> StoryAuthorAction.Chat(authorId)
+        canOpenProfile -> StoryAuthorAction.Profile(authorId)
+        else -> StoryAuthorAction.None
+    }
