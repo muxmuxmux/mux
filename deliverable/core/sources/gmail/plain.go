@@ -3,7 +3,9 @@ package gmail
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
+	"time"
 
 	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/client"
@@ -88,11 +90,30 @@ func (a *Account) syncSent(ctx context.Context, c *client.Client, boxes mailboxe
 	if err != nil {
 		return err
 	}
+	retry, err := a.loadRetry(ctx, "sent_mail_retry", mb.UidValidity)
+	if err != nil {
+		return err
+	}
 	maxUID := uint32(last)
+	var tried []uint32
+	fetched := map[uint32]bool{}
+	for _, m := range metas {
+		if m.uid != 0 && (!byUID || m.uid > uint32(last)) {
+			fetched[m.uid] = true
+			tried = append(tried, m.uid)
+		}
+	}
+	// Messages an earlier pass could not store (email.md, Messages that fail to store).
+	now := time.Now()
+	due, retried, err := a.retryMetas(c, retry, now, sentLabel, fetched)
+	if err != nil {
+		return err
+	}
+	tried = append(tried, due...)
 	var fresh []*meta
 	touched := map[int64]bool{}
-	for _, m := range metas {
-		if m.uid == 0 || (byUID && m.uid <= uint32(last)) {
+	for _, m := range append(metas, retried...) {
+		if m.uid == 0 || (byUID && m.uid <= uint32(last) && !slices.Contains(due, m.uid)) {
 			continue
 		}
 		maxUID = max(maxUID, m.uid)
@@ -114,10 +135,17 @@ func (a *Account) syncSent(ctx context.Context, c *client.Client, boxes mailboxe
 		}
 		fresh = append(fresh, m)
 	}
+	var failures []storeFailure
 	if len(fresh) > 0 {
-		if err = a.storeNew(ctx, c, fresh, !byUID, mb.UidValidity, touched); err != nil {
+		if failures, err = a.storeNew(ctx, c, fresh, !byUID, mb.UidValidity, touched, retry.attempts()); err != nil {
 			return err
 		}
+		a.warnFailures(failures)
+	}
+	retry.record(tried, failures, now)
+	// The retry list is saved before the checkpoint moves past the messages on it.
+	if err = a.saveRetry(ctx, retry); err != nil {
+		return err
 	}
 	if maxUID > uint32(last) {
 		if err = st.SetSourceState(ctx, a.opts.AccountID, "sent_last_uid", strconv.FormatUint(uint64(maxUID), 10)); err != nil {

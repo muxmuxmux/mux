@@ -93,6 +93,10 @@ type Account struct {
 	// busy is set while the session runs commands, which prove the connection is alive.
 	busy bool
 
+	// retryAt is when the followed mailbox's retry list is next due, or zero (session goroutine
+	// only). The Sent mailbox's list is retried on full passes.
+	retryAt time.Time
+
 	// synced, when set, is called after each sync pass (tests).
 	synced func()
 }
@@ -543,6 +547,14 @@ func (a *Account) idle(ctx context.Context, c *client.Client, wake <-chan struct
 	a.setBusy(false)
 	defer a.setBusy(true)
 	go func() { done <- c.Idle(stop, &client.IdleOptions{LogoutTimeout: idleRestart}) }()
+	// A message waiting to be retried ends IDLE when it is due (email.md, Messages that fail to
+	// store).
+	var retryDue <-chan time.Time
+	if !a.retryAt.IsZero() {
+		rt := time.NewTimer(max(time.Until(a.retryAt), 0))
+		defer rt.Stop()
+		retryDue = rt.C
+	}
 	select {
 	case <-ctx.Done():
 		close(stop)
@@ -555,6 +567,7 @@ func (a *Account) idle(ctx context.Context, c *client.Client, wake <-chan struct
 		return err
 	case <-wake:
 	case <-a.kick:
+	case <-retryDue:
 	case req := <-a.wakeCh:
 		// Ending IDLE makes the server answer: a dead connection shows here.
 		close(stop)
