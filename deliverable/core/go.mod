@@ -14,14 +14,17 @@ require (
 	github.com/emersion/go-smtp v0.26.0
 	github.com/ergochat/irc-go v0.7.0
 	github.com/flynn/noise v1.1.0
+	github.com/google/uuid v1.6.0
 	github.com/keplersj/mautrix-xmpp v0.2.1
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/nyaruka/phonenumbers v1.8.1
+	github.com/petermattis/goid v0.0.0-20261109124353-7cfa343ad0ab
 	github.com/rs/zerolog v1.35.1
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/slack-go/slack v0.24.0
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c
 	github.com/srwiley/rasterx v0.0.0-20210519020934-456a8d69b780
+	github.com/teambition/rrule-go v1.8.2
 	go.mau.fi/mautrix-discord v0.7.6-0.20261123104031-c0ade76546d2
 	go.mau.fi/mautrix-gmessages v0.2611.0
 	go.mau.fi/mautrix-linkedin v0.2611.0
@@ -36,9 +39,10 @@ require (
 	golang.org/x/crypto v0.59.0
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.62.0
-	golang.org/x/sys v0.50.0
 	golang.org/x/sync v0.25.0
+	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
+	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
 	maunium.net/go/mautrix v0.33.0
 )
@@ -74,7 +78,6 @@ require (
 	github.com/go-faster/xor v1.0.0 // indirect
 	github.com/google/flatbuffers v25.12.19+incompatible // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.0 // indirect
 	github.com/gotd/ige v0.2.2 // indirect
 	github.com/gotd/neo v0.1.5 // indirect
@@ -89,7 +92,6 @@ require (
 	github.com/mattn/go-pointer v0.0.1 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/openziti/secretstream v0.1.53 // indirect
-	github.com/petermattis/goid v0.0.0-20261109124353-7cfa343ad0ab
 	github.com/prometheus/client_golang v1.25.0 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.72.0 // indirect
@@ -99,7 +101,6 @@ require (
 	github.com/refraction-networking/utls v1.8.2 // indirect
 	github.com/rs/xid v1.6.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
-	github.com/teambition/rrule-go v1.8.2
 	github.com/tidwall/gjson v1.20.0 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.3.0 // indirect
@@ -125,7 +126,6 @@ require (
 	golang.org/x/tools v0.52.1-0.20261106145633-d407941a339a // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 // indirect
 	google.golang.org/grpc v1.85.0 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	mellium.im/reader v0.1.0 // indirect
 	mellium.im/sasl v0.3.2 // indirect
@@ -141,14 +141,17 @@ replace github.com/slack-go/slack => github.com/muxmuxmux/slackgo v0.0.0-2026120
 replace github.com/bwmarrin/discordgo => github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c
 
 replace github.com/beeper/line => github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881
-replace go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202020132-2f5938d559b5
-replace go.mau.fi/mautrix-telegram => github.com/muxmuxmux/telegram v0.2611.1-0.20261202022514-5846d299e680
+
+replace go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202212937-b541e123f733
+
+replace go.mau.fi/mautrix-telegram => github.com/muxmuxmux/telegram v0.2611.1-0.20261202213125-7016f7290e7f
+
 replace go.mau.fi/mautrix-signal => github.com/muxmuxmux/signal v0.2611.1-0.20261202023725-ee2526f92bb5
 
-replace go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202173644-c44e0b0d2b3c
+replace go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202213151-5df7aa4123cc
 
 replace go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202174305-fe935a0e060b
 
 replace go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb
 
-replace github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202023956-029fc43f3ea1
+replace github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202213512-2b5d6ed3f765
