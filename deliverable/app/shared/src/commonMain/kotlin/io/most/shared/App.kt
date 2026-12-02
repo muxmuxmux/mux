@@ -109,6 +109,8 @@ sealed interface Screen {
     @Serializable
     data object VoiceSettings : Screen
     @Serializable
+    data object TalkSettings : Screen
+    @Serializable
     data object People : Screen
     /** Search everyone: the People directory on its own page (views.md "People directory"). */
     @Serializable
@@ -161,6 +163,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     // Feedback (login-and-health.md "Feedback"): the sheet, and on Android the shake that opens it.
     androidx.compose.runtime.LaunchedEffect(api) { FeedbackSettings.load(api) }
+    androidx.compose.runtime.LaunchedEffect(api) { api.typingStore.run(api.client.events) }
     ShakeToFeedback(FeedbackSettings.shake)
     val diagnosticsSource = remember(api) { coreDiagnosticsSnapshot(api) }
     FeedbackSheetHost(api, buildId = qaChecklist?.buildId, diagnostics = { diagnosticsSource.snapshot() })
@@ -204,6 +207,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.observe(api) }
     // Google Photos exports: the hub chips, the import bars and Settings share one status.
     GPhotosStatusSync(api)
+    // The mux assistant's live status on its hub row (views.md "Hub list").
+    MuxAIStatusSync(api)
     // The viewer's Show on map: the Map's Photos layer centred on the photo's place.
     androidx.compose.runtime.DisposableEffect(Unit) {
         GPhotosHook.showOnMap = { photo -> AppNavigation.request(NavRequest.PhotoMap(photo.city)) }
@@ -239,6 +244,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },
         LocalCalendarOpenParticipantChat provides { id -> push(Screen.Person(id)) },
         LocalCalendarEventEditor provides { form -> push(form) },
+        LocalOpenTalkSettings provides { push(Screen.TalkSettings) },
         LocalCalendarOpenEvent provides { event -> push(Screen.CalendarEventDetails(profiles.scopeId, event)) },
         LocalCalendarOpenSource provides { source -> push(Screen.Channel(source.conversationId, source.title)) },
     ) {
@@ -273,6 +279,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onLabels = { push(Screen.Labels) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
+                    onOpenChannel = { id, title -> openHubConversation(Screen.Channel(id, title)) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
                     onMcpServer = { push(Screen.McpServer) },
@@ -330,6 +337,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         onOpenProfile = { push(Screen.Profile(it)) })
                 }
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
+                    onOpenMuxProfile = { replace(Screen.MuxAssistantProfile) },
                     onDeviceOwnerChanged = { replace(Screen.Profile(it)) },
                     onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
                     onMessage = { id -> stack.openChatFromProfile(id) },
@@ -431,6 +439,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenSource = { id, title, reply -> push(Screen.Channel(id, title, blastReply = reply)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
+                Screen.TalkSettings -> TalkSettingsScreen(api, onBack = { pop() })
                 Screen.People -> PeoplePage(api, onBack = { pop() },
                     onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })

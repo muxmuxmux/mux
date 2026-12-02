@@ -96,4 +96,12 @@ class MuxAIProfileTest {
         assertTrue(Conversation(1, network = MuxAINetwork, kind = "dm", threadPersonId = 7).opensMuxProfile())
         assertFalse(Conversation(2, network = "telegram", kind = "dm", threadPersonId = 7).opensMuxProfile())
     }
+
+    @Test
+    fun theAssistantsPersonOpensTheMuxProfile() {
+        val mux = PersonDetail(id = 7, identities = listOf(IdentityInfo(id = 1, network = MuxAINetwork, nativeId = MuxAIHostAccount)))
+        val alice = PersonDetail(id = 8, identities = listOf(IdentityInfo(id = 2, network = "whatsapp", nativeId = "+16135550101")))
+        assertTrue(isMuxAssistantPerson(mux))
+        assertFalse(isMuxAssistantPerson(alice))
+    }
 }

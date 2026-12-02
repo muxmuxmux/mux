@@ -757,6 +757,11 @@ The store has at least these indexes:
     database and is not touched.
   - If the encrypted store cannot be opened (for example the Keystore key is gone), the unreadable
     file is kept aside, and the user enters what is lost again; nothing is logged out.
+- An opt-in sign-in file can copy a fixed allowlist of these secrets to another device (see
+  [data exports](data-exports.md#sign-ins-between-devices)). Each entry names its kind, account
+  and values; nothing else from the secret store or the database is read for it. The receiving
+  device records imported export IDs in the `logins.consumed` meta value, which holds IDs and
+  times only.
 - bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
   operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
   decided during Phase 1.

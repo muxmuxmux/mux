@@ -85,7 +85,10 @@ data class ViewerMedia(
     val isVideo get() = mime.startsWith("video/")
     /** A GIF sent as a looping video plays silently on repeat; other videos get playback controls. */
     val isGif get() = item?.isGif() == true
-    val animated get() = isGif || mime == "image/gif" || mime == "image/webp" && item?.eventType == "m.sticker"
+    val animated get() = isGif || mime == "image/gif" || mime == "image/webp" && item?.eventType == "m.sticker" ||
+        mime.startsWith("video/") && item?.eventType == "m.sticker"
+    /** A Lottie sticker (chat-networks.md "Animated emoji and stickers"). */
+    val lottie get() = motionKindOf(mime, null) == MotionKind.Lottie
 }
 
 /** Whether a message opens in the viewer: pictures, stickers and GIFs stored here. */
@@ -412,6 +415,7 @@ private fun ViewerPage(
     ) {
         val p = path
         when {
+            p != null && media.lottie -> LottieMedia(p, rememberMotionAllowed(), Modifier.fillMaxSize())
             p != null && media.animated -> AnimatedMedia(p, media.isVideo, Modifier.fillMaxSize())
             p != null && media.isVideo && availability != PhotoAvailability.Unreadable -> {
                 if (media.photo == null) {

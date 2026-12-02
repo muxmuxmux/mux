@@ -39,6 +39,9 @@ type Proposal struct {
 	Updated   time.Time       `json:"updated"`
 	Outcome   *Result         `json:"outcome,omitempty"`
 	RequestID string          `json:"request_id,omitempty"`
+	// AlwaysCard is a tool whose card always shows and offers no Always allow (mux-ai.md "Approval
+	// settings").
+	AlwaysCard bool `json:"always_card,omitempty"`
 
 	key        string
 	epoch      uint64
@@ -53,10 +56,21 @@ type ProposalRef struct {
 	State   OpState   `json:"state"`
 	Summary string    `json:"summary"`
 	Expires time.Time `json:"expires"`
+	// AlwaysCard: the card offers no Always allow.
+	AlwaysCard bool `json:"always_card,omitempty"`
 }
 
 func (p *Proposal) ref() *ProposalRef {
-	return &ProposalRef{ID: p.ID, Group: p.Group, State: p.State, Summary: p.Review.Summary, Expires: p.Expires}
+	return &ProposalRef{ID: p.ID, Group: p.cardGroup(), State: p.State, Summary: p.Review.Summary, Expires: p.Expires, AlwaysCard: p.AlwaysCard}
+}
+
+// cardGroup is the group a card may offer "Always allow" for: none for an AlwaysCard tool, so one
+// tap can never set a whole group to Allow (mux-ai.md "Approval settings").
+func (p *Proposal) cardGroup() Group {
+	if p.AlwaysCard {
+		return ""
+	}
+	return p.Group
 }
 
 func (p *Proposal) snapshot() *Proposal {
@@ -143,7 +157,7 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wai
 	p := &Proposal{ID: "op_" + randomID(12), Source: ss.src, SessionID: ss.id, Tool: t.Name, Group: t.groupFor(c),
 		Profile: c.Profile, Args: slices.Clone(c.Args), Review: *rv, State: OpPending, Created: now,
 		Updated: now, Expires: now.Add(ttl), RequestID: c.RequestID, key: c.key, epoch: c.epoch,
-		argsDigest: argsDigest, digest: reviewDigest(c.Args, rv)}
+		argsDigest: argsDigest, digest: reviewDigest(c.Args, rv), AlwaysCard: t.AlwaysCard}
 
 	b.mu.Lock()
 	if cur := b.sessions[c.key]; cur == nil || cur.epoch != c.epoch {

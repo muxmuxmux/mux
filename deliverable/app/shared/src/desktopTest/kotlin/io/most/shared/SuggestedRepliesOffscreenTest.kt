@@ -115,7 +115,7 @@ class SuggestedRepliesOffscreenTest {
                     "accounts.list" -> MostJson.encodeToJsonElement(listOf(Account(channel.accountId, network = channel.network)))
                     "conversation.get" -> MostJson.encodeToJsonElement(Conversation(7, accountId = channel.accountId, network = channel.network, kind = "dm"))
                     "channel.items" -> MostJson.encodeToJsonElement(listOf(turn))
-                    "channel.features" -> MostJson.encodeToJsonElement(ChatFeatures(chat = true))
+                    "channel.features" -> MostJson.encodeToJsonElement(ChatFeatures(chat = true, send = true))
                     "channel.send" -> MostJson.encodeToJsonElement(Item(12, conversationId = 7, summary = "Okay!", fromMe = true))
                     else -> error("Unexpected fictional call: $method")
                 }

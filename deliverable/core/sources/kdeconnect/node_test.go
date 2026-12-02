@@ -369,8 +369,8 @@ func TestPairedExchange(t *testing.T) {
 	_ = dl().send(NewPacket(TypeNotification, NotificationBody{ID: "7", AppName: "Mail", Title: "New mail", Text: "Hello"}))
 	_ = dl().send(NewPacket(TypeNotification, NotificationBody{ID: "7", IsCancel: true}))
 	data := bytes.Repeat([]byte("0123456789"), 50000)
-	if err := desk.SendFile(phone.ID(), "photo.jpg", int64(len(data)), time.Now(), bytes.NewReader(data)); err != nil {
-		t.Fatal(err)
+	if delivered, err := desk.SendFileConfirmed(phone.ID(), "", "photo.jpg", int64(len(data)), time.Now(), bytes.NewReader(data)); err != nil || !delivered {
+		t.Fatalf("file to the phone: delivered %v, err %v", delivered, err)
 	}
 	waitFor(t, "everything at the phone", func() bool {
 		return phone.rec.has(func() bool {

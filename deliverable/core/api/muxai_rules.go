@@ -164,7 +164,10 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Profile: req.Profile}},
 		Session:    sess, MaxCalls: req.MaxCalls, MaxTokens: req.MaxTokens,
 	}
+	// A quiet "Working…" on the hub row while it runs (mux-ai.md "Replies").
+	c.publishMuxAIBackgroundStatus(h.ConvID, turnID, muxai.StateWorking)
 	res := turn.Run(ctx)
+	c.publishMuxAIBackgroundStatus(h.ConvID, turnID, muxai.StateIdle)
 	out := muxrules.BackgroundResult{Provider: res.Provider, Model: res.Model, Tokens: res.Usage.InputTokens + res.Usage.OutputTokens}
 	if res.Status != muxai.StatusCompleted {
 		return out, res.Err

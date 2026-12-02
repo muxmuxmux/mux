@@ -19,6 +19,13 @@ func TestMediaContent(t *testing.T) {
 	if c.GetCapMsgType() != event.CapMsgVoice {
 		t.Fatalf("voice note checked as %s", c.GetCapMsgType())
 	}
+	if c.Body != "Voice message.ogg" {
+		t.Fatalf("ogg voice body = %q", c.Body)
+	}
+	c, _, _ = mediaContent(&mediaParams{Kind: "voice", Mime: "audio/mp4", DurationMS: 4200}, 10)
+	if c.Body != "Voice message.m4a" || c.Info.MimeType != "audio/mp4" || c.GetCapMsgType() != event.CapMsgVoice {
+		t.Fatalf("mp4 voice content = %+v", c)
+	}
 	c, _, _ = mediaContent(&mediaParams{Kind: "gif", Mime: "video/mp4", Name: "a.mp4"}, 10)
 	if c.GetCapMsgType() != event.CapMsgGIF {
 		t.Fatalf("mp4 gif checked as %s", c.GetCapMsgType())

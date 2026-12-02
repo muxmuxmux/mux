@@ -312,16 +312,16 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			}
 		}
 	}
-	// A GitHub profile's social account that is another identity's handle (github.md "Matching"):
-	// a suggestion, never an automatic link.
+	// Text that names another identity's canonical key (people.md "Identifier matching"): a GitHub
+	// profile's social account or a contact card's link. A suggestion, never an automatic link.
 	byHandle := map[string][]int{}
 	for ci, c := range cands {
 		if c.plan.self {
 			continue
 		}
 		for _, i := range c.plan.members {
-			if h := snap.idents[i].handle; h != "" && !IsNearbyNetwork(snap.idents[i].Ref.Network) {
-				byHandle[h] = append(byHandle[h], ci)
+			if k := snap.idents[i].key; k != "" && !IsNearbyNetwork(snap.idents[i].Ref.Network) {
+				byHandle[k] = append(byHandle[k], ci)
 			}
 		}
 	}
@@ -333,8 +333,8 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			if IsNearbyNetwork(snap.idents[i].Ref.Network) {
 				continue
 			}
-			for _, key := range snap.idents[i].social {
-				for _, bi := range byHandle[key] {
+			for _, ref := range snap.idents[i].social {
+				for _, bi := range byHandle[ref.key] {
 					b := cands[bi]
 					pk := [2]int{min(ai, bi), max(ai, bi)}
 					if _, seen := evaluated[pk]; bi == ai || seen || !b.known || !disjoint(a.keys, b.keys) {
@@ -344,8 +344,7 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 					if g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
 						continue
 					}
-					network, _, _ := strings.Cut(key, ":")
-					add(pk, "Same "+socialLabels[network]+" account on GitHub", 12+2*max(a.relation, b.relation))
+					add(pk, socialReason(ref), 12+2*max(a.relation, b.relation))
 				}
 			}
 		}

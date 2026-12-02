@@ -48,6 +48,7 @@ internal fun DataArchiveDialog(
     context: Context,
     fresh: Boolean,
     onExport: () -> Unit,
+    onExportLogins: () -> Unit,
     onImport: () -> Unit,
     onLegacyPhotos: () -> Unit,
 ) {
@@ -83,6 +84,7 @@ internal fun DataArchiveDialog(
                         Text("Save a portable copy of the supported data stored on this device.")
                         BackupEncryptionChoice(panel.encrypted, !panel.busy) { panel.encrypted = it }
                         Text("Android can save to locations offered by your document providers, including Drive if available.")
+                        LoginsExportChoice(panel)
                     }
                     export && panel.code.isNotBlank() -> {
                         Text("Save the recovery code separately. mux keeps it on this screen until you close it.")
@@ -153,6 +155,7 @@ internal fun DataArchiveDialog(
                         TextButton(enabled = !panel.busy, onClick = onImport) { Text("Choose another data archive") }
                     }
                 }
+                if (export && panel.written && panel.includeLogins) LoginsExportStatus(panel)
                 if (panel.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (panel.message.isNotBlank()) Text(panel.message)
             }
@@ -160,7 +163,11 @@ internal fun DataArchiveDialog(
         confirmButton = {
             when {
                 prepared != null -> TextButton(enabled = !panel.busy && prepared.selectedRows > 0, onClick = { panel.restore(context) }) { Text("Restore") }
-                export && !panel.written -> TextButton(enabled = !panel.busy, onClick = onExport) { Text("Choose where to save") }
+                export && !panel.written -> TextButton(
+                    enabled = !panel.busy && (!panel.includeLogins || panel.passphraseReady), onClick = onExport,
+                ) { Text("Choose where to save") }
+                export && panel.includeLogins && panel.loginsExpiresMs == null ->
+                    TextButton(enabled = !panel.busy, onClick = onExportLogins) { Text("Save sign-in file") }
                 !export && coverage == null && panel.needsCode ->
                     TextButton(enabled = !panel.busy && panel.code.isNotBlank(), onClick = { panel.checkCode(context) }) { Text("Verify") }
                 !export && fresh && total > 0 ->
@@ -174,4 +181,50 @@ internal fun DataArchiveDialog(
         },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
     )
+}
+
+@Composable
+private fun LoginsExportChoice(panel: DataArchivePanel) {
+    BackupSelectionRow("Include sign-ins for setting up a Mac", panel.includeLogins, !panel.busy) {
+        panel.includeLogins = it
+        if (!it) {
+            panel.passphrase = ""
+            panel.passphraseConfirm = ""
+        }
+    }
+    if (!panel.includeLogins) return
+    Text(
+        "Mux also saves a separate sign-in file. It copies mail passwords, Slack sessions, GitHub tokens and API keys " +
+            "so the Mac can use them too. Anyone with the file and its passphrase can use these accounts. " +
+            "Telegram, Signal, WhatsApp and other chats are not copied: the Mac links as a new device, " +
+            "and nothing on this phone is signed out. The file expires 24 hours after export and can be imported once.",
+    )
+    OutlinedTextField(
+        panel.passphrase, { panel.passphrase = it.take(256) },
+        enabled = !panel.busy, singleLine = true,
+        label = { Text("Sign-in file passphrase") },
+        supportingText = { Text("At least ${DataArchivePanel.MinPassphrase} characters, different from the recovery code") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        visualTransformation = PasswordVisualTransformation(),
+    )
+    OutlinedTextField(
+        panel.passphraseConfirm, { panel.passphraseConfirm = it.take(256) },
+        enabled = !panel.busy, singleLine = true,
+        label = { Text("Confirm passphrase") },
+        isError = panel.passphraseConfirm.isNotEmpty() && panel.passphraseConfirm != panel.passphrase,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        visualTransformation = PasswordVisualTransformation(),
+    )
+}
+
+@Composable
+private fun LoginsExportStatus(panel: DataArchivePanel) {
+    val expires = panel.loginsExpiresMs
+    if (expires == null) {
+        Text("Save the sign-in file next to the archive. Import both on the Mac within 24 hours.")
+    } else {
+        val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            .format(java.util.Date(expires))
+        Text("Sign-in file saved with ${panel.loginsCopied} copied sign-ins. It can be imported once, until $time.")
+    }
 }

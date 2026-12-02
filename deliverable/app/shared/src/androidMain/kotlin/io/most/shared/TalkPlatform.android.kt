@@ -1,0 +1,173 @@
+package io.most.shared
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.view.KeyEvent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * The system TextToSpeech for Talk mode (talk-mode.md): offline voices only, with transient
+ * audio focus that lets other audio duck while it speaks, and that stops speaking when another
+ * app takes focus.
+ */
+private class AndroidSpeechOutput(context: Context) : SpeechOutput {
+    private val app = context.applicationContext
+    private val audio = app.getSystemService(AudioManager::class.java)
+    @Volatile private var ready = false
+    private val waiting = ArrayList<() -> Unit>()
+    private val done = ConcurrentHashMap<String, () -> Unit>()
+    private val ids = AtomicInteger()
+    private val attributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(attributes)
+        .setOnAudioFocusChangeListener { change ->
+            // A call or another player took over: stop reading (talk-mode.md "Audio, screen and battery").
+            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stop()
+        }
+        .build()
+    private val tts: TextToSpeech = TextToSpeech(app) { status ->
+        val run = synchronized(waiting) {
+            ready = status == TextToSpeech.SUCCESS
+            waiting.toList().also { waiting.clear() }
+        }
+        if (ready) run.forEach { it() }
+    }
+
+    init {
+        tts.setAudioAttributes(attributes)
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) = finished(utteranceId)
+            override fun onStop(utteranceId: String?, interrupted: Boolean) = finished(utteranceId)
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) = finished(utteranceId)
+            override fun onError(utteranceId: String?, errorCode: Int) = finished(utteranceId)
+        })
+    }
+
+    private fun finished(id: String?) {
+        done.remove(id ?: return)?.invoke()
+        if (done.isEmpty()) audio.abandonAudioFocusRequest(focus)
+    }
+
+    override val available: Boolean get() = ready
+
+    private fun offline(): List<android.speech.tts.Voice> = runCatching { tts.voices.orEmpty() }.getOrDefault(emptySet()).filter { v ->
+        !v.isNetworkConnectionRequired &&
+            TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in v.features.orEmpty() &&
+            TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS !in v.features.orEmpty()
+    }
+
+    override fun voices(): List<TalkVoice> {
+        if (!ready) return emptyList()
+        val device = java.util.Locale.getDefault()
+        return offline()
+            .sortedWith(compareBy({ it.locale.language != device.language }, { it.locale.displayName }, { it.name }))
+            .map { TalkVoice(it.name, "${it.locale.getDisplayName(java.util.Locale.ENGLISH)} · ${it.name}") }
+    }
+
+    override fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit) {
+        // Nothing is read during a phone call (talk-mode.md "Audio, screen and battery").
+        if (inCall(audio)) { onDone(); return }
+        val go = {
+            if (voice.isNotBlank()) offline().firstOrNull { it.name == voice }?.let { tts.voice = it }
+            tts.setSpeechRate(rate)
+            tts.setPitch(pitch)
+            val id = "talk-${ids.incrementAndGet()}"
+            done[id] = onDone
+            audio.requestAudioFocus(focus)
+            if (tts.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), id) != TextToSpeech.SUCCESS) finished(id)
+        }
+        val now = synchronized(waiting) { if (!ready) { waiting += go; false } else true }
+        if (now) go()
+    }
+
+    override fun stop() {
+        synchronized(waiting) { waiting.clear() }
+        runCatching { tts.stop() }
+        val pending = done.values.toList()
+        done.clear()
+        pending.forEach { it() }
+        audio.abandonAudioFocusRequest(focus)
+    }
+
+    fun release() {
+        stop()
+        runCatching { tts.shutdown() }
+    }
+}
+
+internal fun inCall(audio: AudioManager): Boolean =
+    audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION || audio.mode == AudioManager.MODE_RINGTONE
+
+@Composable
+actual fun rememberSpeechOutput(): SpeechOutput {
+    val context = LocalContext.current
+    val output = remember { AndroidSpeechOutput(context) }
+    DisposableEffect(output) { onDispose { output.release() } }
+    return output
+}
+
+@Composable
+actual fun KeepScreenOn(enabled: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, enabled) {
+        view.keepScreenOn = enabled
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
+/**
+ * A media session that takes the headset's play/pause button while Talk mode is on. Android sends
+ * media buttons to the session that played audio last; whether every headset reaches mux while
+ * another app last played is unverified (talk-mode.md).
+ */
+@Composable
+actual fun HeadsetTalkButton(enabled: Boolean, onPress: () -> Unit) {
+    if (!enabled) return
+    val context = LocalContext.current
+    val press by rememberUpdatedState(onPress)
+    DisposableEffect(context) {
+        val session = MediaSession(context.applicationContext, "mux-talk")
+        session.setCallback(object : MediaSession.Callback() {
+            override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                @Suppress("DEPRECATION")
+                val key = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
+                if (key.action != KeyEvent.ACTION_DOWN || key.repeatCount > 0) return true
+                return when (key.keyCode) {
+                    KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                    KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { press(); true }
+                    else -> false
+                }
+            }
+        })
+        session.setPlaybackState(PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE)
+            .setState(PlaybackState.STATE_PAUSED, 0, 1f)
+            .build())
+        session.isActive = true
+        onDispose {
+            session.isActive = false
+            session.release()
+        }
+    }
+}

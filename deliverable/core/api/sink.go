@@ -51,9 +51,17 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 			it.MentionsMe = false
 		}
 	}
+	if notify && !it.FromMe && it.Kind == "message" && it.RelationType == "" && it.SenderIdentityID != nil {
+		// Their message ends their typing indicator (views.md "Channel view").
+		s.Typing(ctx, localmx.Typing{ConversationID: it.ConversationID, IdentityID: *it.SenderIdentityID})
+	}
 	if notify && !it.FromMe {
 		// The mux assistant rules see committed live items only (mux-ai.md "Event path").
 		go c.muxAIEvaluate(it, conv, notify)
+	}
+	var call *CallDetails
+	if it.Kind == "call" {
+		call = c.callDetails(ctx, it, conv)
 	}
 	evt := map[string]any{
 		"type": "item.added", "conversation_id": it.ConversationID, "item": it,
@@ -64,6 +72,11 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// networks; a muted account or profile still silences it (chat-networks.md "Mentions").
 		"conversation": conv, "notify": notify && (!conv.Muted || it.MentionsMe) && !(conv.Archived && isEmailNetwork(conv.Network)) &&
 			!c.accountMuted(ctx, it.AccountID) && !c.emailSenderMuted(ctx, it),
+	}
+	if call != nil && call.State == "ringing" {
+		// A ringing call follows the incoming-call switches, not the chat's or the account's
+		// message mute (chat-networks.md "Incoming calls"); profiles still apply below.
+		evt["notify"] = notify && call.Alert
 	}
 	category, noticeTS := c.itemNoticeCategory(ctx, conv, it)
 	if category != "" {
@@ -125,11 +138,9 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	if it.FromMe && it.Kind == "message" && it.RelationType == "" {
 		go c.noteSentItem(it)
 	}
-	if it.Kind == "call" {
-		if d := c.callDetails(ctx, it, conv); d != nil {
-			evt["call"] = d
-			c.noteCall(it, conv, d)
-		}
+	if call != nil {
+		evt["call"] = call
+		c.noteCall(ctx, it, conv, call)
 	}
 	// A GitHub thread names why the user is notified (github.md "Sync").
 	if reason := c.githubReason(conv); reason != "" {

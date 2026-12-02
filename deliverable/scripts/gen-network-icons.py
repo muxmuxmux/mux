@@ -52,6 +52,11 @@ NETWORKS = {
     "androidsms": "chat",
     "marketplace": "tag",
     "muxai": "muxai",
+    "gphotos": "googlephotos",
+    "macphotos": "gallery",
+    "gcal": "googlecalendar",
+    "calendar": "event",
+    "tracking": "parcel",
 }
 
 OFFICIAL_MARKS = {"slack": "Slack", "linkedin": "LinkedInMonochrome", "quickshare": "QuickShare"}

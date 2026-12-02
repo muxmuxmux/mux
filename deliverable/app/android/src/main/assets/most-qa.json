@@ -1,7 +1,17 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-order-out-for-delivery-live-update",
+  "buildId": "android-20261202-calls-voice-phone-app-mux-profile",
   "items": [
+    {
+      "id": "connect-nfc-tap-share",
+      "description": "Share your Connect code by tapping phones over NFC",
+      "destination": "inbox"
+    },
+    {
+      "id": "connect-nfc-tap-read",
+      "description": "Read a tapped phone or NFC tag on Connect like a scanned code",
+      "destination": "inbox"
+    },
     {
       "id": "email-thread-participant-changes",
       "description": "Email threads show participant changes once",
@@ -1389,7 +1399,7 @@
     },
     {
       "id": "mux-composer-model-button",
-      "description": "Choose mux's model from a button in the composer",
+      "description": "Choose mux's account and model from its chat menu",
       "destination": "inbox"
     },
     {
@@ -1411,6 +1421,231 @@
       "id": "export-live-merge-suggested",
       "description": "People you chat with on LinkedIn, Instagram or Messenger are now suggested for merging with the contact that holds their imported connection",
       "destination": "graph"
+    },
+    {
+      "id": "arriving-today-out-for-delivery",
+      "description": "Read 'arriving today' delivery emails as out for delivery, not delivered",
+      "destination": "inbox"
+    },
+    {
+      "id": "typing-bubble-names",
+      "description": "Chats show a dots bubble with who is typing, and it clears when their message arrives",
+      "destination": "inbox"
+    },
+    {
+      "id": "typing-hub-and-person",
+      "description": "Inbox rows and the person view show typing while someone types",
+      "destination": "inbox"
+    },
+    {
+      "id": "typing-sent-slack-discord-x",
+      "description": "Your typing shows on Slack, Discord and X outside Incognito",
+      "destination": "inbox"
+    },
+    {
+      "id": "phone-app-role-prompt",
+      "description": "Phone account settings offer to make mux your phone app, and list your SIMs",
+      "destination": "accounts"
+    },
+    {
+      "id": "phone-app-in-call-screen",
+      "description": "As your phone app, mux rings for cellular calls and shows the in-call screen",
+      "destination": "accounts"
+    },
+    {
+      "id": "phone-app-search-dial-pad",
+      "description": "As your phone app, the empty search shows a dial pad that matches contacts",
+      "destination": "inbox"
+    },
+    {
+      "id": "phone-app-live-captions",
+      "description": "Transcribe on the in-call screen shows live captions of your voice",
+      "destination": "accounts"
+    },
+    {
+      "id": "chat-call-shared-ringing-screen",
+      "description": "Chat-network calls ring on the same screen as phone calls",
+      "destination": "inbox"
+    },
+    {
+      "id": "localsend-kde-delivered-seen",
+      "description": "LocalSend messages show Sent while open on the other device and Seen once it is closed there; LocalSend and KDE Connect files show Delivered",
+      "destination": "inbox"
+    },
+    {
+      "id": "export-logins-to-mac",
+      "description": "Move mail, Slack and GitHub sign-ins to the Mac with an encrypted sign-in file",
+      "destination": "settings"
+    },
+    {
+      "id": "calls-ring-full-screen",
+      "description": "Calls on WhatsApp, Telegram, Signal and Discord now ring full screen, and Answer opens that app",
+      "destination": "inbox"
+    },
+    {
+      "id": "call-history-labels",
+      "description": "Call history names the network, the call type and the account, as in \"Missed WhatsApp video call\"",
+      "destination": "inbox"
+    },
+    {
+      "id": "messenger-call-history",
+      "description": "Missed and ended Messenger calls now appear in chat history",
+      "destination": "inbox"
+    },
+    {
+      "id": "line-x-call-history",
+      "description": "LINE and X calls now appear in chat history",
+      "destination": "inbox"
+    },
+    {
+      "id": "facebook-import-selects-file",
+      "description": "Fix Facebook archive imports when mux selects the file",
+      "destination": "accounts"
+    },
+    {
+      "id": "import-screen-simplified",
+      "description": "Simplify the import screen with a back arrow, one ⋯ menu and a Close button when done",
+      "destination": "accounts"
+    },
+    {
+      "id": "profile-detail-density",
+      "description": "Tighter contact profile details with icons on one line",
+      "destination": "graph"
+    },
+    {
+      "id": "gphotos-logo-to-face",
+      "description": "Contacts whose only picture was a company logo now get a face from Google Photos",
+      "destination": "graph"
+    },
+    {
+      "id": "gphotos-shuffle-face",
+      "description": "Shuffle picks another Google Photos picture for a contact",
+      "destination": "graph"
+    },
+    {
+      "id": "custom-emoji-images",
+      "description": "Custom emoji from Telegram, Discord, Slack and LINE show as images in messages and reactions",
+      "destination": "inbox"
+    },
+    {
+      "id": "telegram-group-themes",
+      "description": "Telegram groups and channels show their chat theme colours",
+      "destination": "inbox"
+    },
+    {
+      "id": "telegram-dm-themes",
+      "description": "Telegram direct chats show their theme when you open them",
+      "destination": "inbox"
+    },
+    {
+      "id": "discord-server-nicknames",
+      "description": "Discord messages show the sender's server nickname",
+      "destination": "inbox"
+    },
+    {
+      "id": "signal-contact-nicknames",
+      "description": "Signal contacts show the nickname you set in Signal",
+      "destination": "inbox"
+    },
+    {
+      "id": "animated-stickers",
+      "description": "Animated stickers and custom emoji move, including Telegram's animated stickers",
+      "destination": "inbox"
+    },
+    {
+      "id": "jumbo-emoji",
+      "description": "Messages of only emoji show large, without a bubble",
+      "destination": "inbox"
+    },
+    {
+      "id": "direct-action-send",
+      "description": "Ask mux to send a message and it sends it once you approve",
+      "destination": "inbox"
+    },
+    {
+      "id": "phone-tools-no-popup",
+      "description": "mux runs the phone actions you ask for, such as reading aloud, the flashlight or a timer, without a confirmation popup",
+      "destination": "inbox"
+    },
+    {
+      "id": "approval-defaults-local",
+      "description": "Reading aloud and other phone tools no longer ask by default; drafts and archive changes don't either",
+      "destination": "settings"
+    },
+    {
+      "id": "suggested-replies-every-chat",
+      "description": "Suggested replies now send in every chat, including the mux assistant",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-assistant-avatar",
+      "description": "The mux assistant has a smiling Pocket TV avatar and monochrome account icons",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-profile",
+      "description": "mux has a profile with all its settings, opened from its chat header",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-inbox-first-reminder",
+      "description": "Calendar events appear in Inbox at their first reminder",
+      "destination": "calendar"
+    },
+    {
+      "id": "multi-box-live-updates",
+      "description": "Show a Live Update for each box of a multi-box order on its delivery day",
+      "destination": "inbox"
+    },
+    {
+      "id": "linkedin-background-slug-join",
+      "description": "LinkedIn connections you chat with now merge with your imported LinkedIn contacts automatically",
+      "destination": "graph"
+    },
+    {
+      "id": "import-match-summary",
+      "description": "Imports now match people with your contacts automatically and show how many joined",
+      "destination": "accounts"
+    },
+    {
+      "id": "card-link-joins",
+      "description": "A LinkedIn, Instagram or other profile link on a contact card, in an email signature or in a bio links or suggests the matching person",
+      "destination": "graph"
+    },
+    {
+      "id": "shake-foreground-only",
+      "description": "Shake to send feedback only listens while mux is open and the phone is unlocked",
+      "destination": "settings"
+    },
+    {
+      "id": "inline-voice-panel",
+      "description": "Record voice inline with a live transcript added to your message, and send it as voice or text",
+      "destination": "inbox"
+    },
+    {
+      "id": "voice-clear-keeps-typed-text",
+      "description": "Clear in the voice panel removes only the recording's text",
+      "destination": "inbox"
+    },
+    {
+      "id": "talk-mode-hold-to-talk",
+      "description": "Talk mode: hold to talk in any chat and hear replies read aloud",
+      "destination": "inbox"
+    },
+    {
+      "id": "floating-mux-button",
+      "description": "A floating mux button beside + opens mux chat or Talk mode",
+      "destination": "settings"
+    },
+    {
+      "id": "mux-markdown-status",
+      "description": "mux replies render Markdown and show what mux is doing while it works",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-send-feedback",
+      "description": "Ask the mux assistant to send feedback with a redacted report from your email account",
+      "destination": "inbox"
     }
   ]
 }

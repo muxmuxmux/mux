@@ -5,7 +5,8 @@ The mux assistant is added from **Accounts → Add account → mux**. It is a re
 conversation sorts, mutes, archives and counts unread like any other chat. The assistant reads the
 user's mux data through private in-process tools and carries out the actions the user asks for,
 under the user's approval settings: by default each change waits for the user's approval in that
-chat.
+chat. The mux contact uses the smiling Pocket TV avatar
+in the hub, chat header, contact profile and Android notifications.
 
 **Name.** The assistant's name is lowercase **mux**, the brand. The contact, the chat title and the
 network name in pickers are exactly "mux", and the assistant calls itself mux. Other surfaces say
@@ -233,6 +234,9 @@ OpenAI API key or another OpenAI-compatible endpoint.
 - None of these values ever go in the database, the settings, the log, crash reports, the portable
   backup or a chat transcript. Errors that reach the log carry only the error code and the
   provider's message.
+- The opt-in [sign-in file](data-exports.md#sign-ins-between-devices) never copies a ChatGPT
+  sign-in: its refresh token is single-use, so a copy would sign one device out at the next
+  refresh. The other device signs in again.
 
 ### Failure modes
 
@@ -260,9 +264,10 @@ OpenAI API key or another OpenAI-compatible endpoint.
 The mux assistant conversation is ordinary: it appears in the hub, the Chats rail and search inside mux,
 with read state, mute, archive and notifications. It holds:
 
-- the user's messages, typed in its composer;
-- assistant replies, streamed as they arrive; each records its account, model and usage, shown in
-  the reply's long-press **Info**;
+- the user's messages, typed in its composer or sent by tapping a
+  [suggested reply](suggested-replies.md#where-learned-suggestions-appear);
+- assistant replies, streamed as they arrive and rendered as Markdown (see [Replies](#replies));
+  each records its account, model and usage, shown in the reply's long-press **Info**;
 - the files, photos and locations the user attaches (see [Attachments](#attachments));
 - **tool cards**: the tool, its arguments and the sources of its result, collapsed by default;
 - **approval cards**: the exact action, account, destination and content, with **Allow once**,
@@ -275,6 +280,74 @@ with read state, mute, archive and notifications. It holds:
 
 A **Stop** control cancels a running turn. The rule list and the scheduled follow-ups are in the
 [mux profile](#profile).
+
+### Talk mode
+
+The mux chat supports Talk mode like any chat (see [talk-mode.md](talk-mode.md)): the user holds
+to speak, the release sends the transcript as a normal turn, and the reply is read aloud as it
+streams, sentence by sentence, or once it is complete (a Talk setting). Approval and tool cards are
+not read; approvals still need a tap in the timeline. The hub's optional floating mux button can
+open this chat directly in Talk mode.
+
+### Replies
+
+The mux assistant's replies render as Markdown on Android and the Mac. The user's own messages stay
+plain text.
+
+- **Elements.** Headings, bold, italic, strikethrough, inline code, bulleted and numbered lists
+  (nested by indentation), block quotes, horizontal rules, links and tables.
+- **Code blocks.** A fenced code block is monospace, keeps its lines unwrapped and scrolls
+  horizontally. Its **Copy** button copies the code alone.
+- **Tables.** A table keeps its columns aligned and scrolls horizontally when it is wider than the
+  bubble.
+- **Links.** Tapping a link opens it through the app's link handling, with its warnings for
+  suspicious and blocked links (see [links.md](links.md)). Only `http`, `https` and `mailto` links
+  are links.
+- **Untrusted output.** A reply is model output, so it is data, never markup the app obeys. Raw
+  HTML shows as its literal text. An image is never loaded: it shows as its alt text, linked to its
+  address. GitHub's `@mention` and `#123` links do not apply.
+- **Copying.** A reply's long-press menu has **Copy**, which copies the raw Markdown, and **Copy
+  text**, which copies the text without Markdown marks.
+
+**Streaming.** A reply renders progressively as it streams, with the same renderer as the stored
+reply. The renderer reads only the text, so a given text renders the same way while streaming and
+after it is stored. It reads incomplete Markdown so nothing flickers or breaks:
+
+- an unclosed code fence is a code block to the end of the text;
+- an unclosed `**`, `*`, `_`, `~~` or backtick in the last block applies its style to the end of
+  the text, and a marker with no text after it yet shows nothing;
+- a table whose header row has arrived renders as a table before its separator row and further
+  rows arrive;
+- a link still missing its closing parenthesis shows its label as plain text;
+- a last line that holds only the start of a block marker (`#`, `-`, `1.`, `>`, or one or two
+  backticks) is held back until more text arrives.
+
+**One bubble.** The streaming reply and the stored reply are the same bubble, with the same width
+rules, padding, text style and renderer. Core names the stored item before its first token streams,
+so the timeline keys the bubble by that name from its first frame to the stored item. The stored
+item takes over the bubble once it is loaded, so the text stops growing in place, with no swap and
+no change in width or position. While the user is at the newest message, the timeline stays there
+as the reply grows.
+
+**Live status.** While a turn runs, the reply bubble shows what the mux assistant is doing:
+
+| State | Label | Where in the bubble |
+|---|---|---|
+| Before the first token | **Thinking…** | The bubble's text |
+| A tool runs | A label for the tool (see below) | The bubble's text |
+| A proposal waits for its approval | **Waiting for your approval** | The bubble's text |
+| Text streams | **Typing…** | A small chip over the bubble's bottom edge, outside its layout |
+
+A tool's label comes only from trusted metadata: the tool's name and, for a chat read, the title
+of that chat when it is in the turn's profile. It never quotes tool arguments the model wrote.
+Examples: **Searching email…**, **Reading email…**, **Reading chat with Alice…**, **Searching
+chats…**, **Searching messages…**, **Looking up contacts…**, **Checking your calendar…**,
+**Sending…**, **Adding to your calendar…**, **Updating a chat…** and **Using your device…**. Any other tool reads **Working…**.
+
+The chat header's subtitle and the mux assistant's hub row preview show the same label while the
+turn runs. The status clears when the turn completes, fails or is stopped. **Waiting for your
+approval** stays until the approval is decided. A background rule turn shows a quiet **Working…**
+on the hub row only, since its result arrives later as a rule run card.
 
 ### Attachments
 
@@ -334,7 +407,8 @@ person grouping, routing and broadcast audiences, so the assistant never ingests
 The mux assistant has a profile, like a contact. Tapping the mux chat's title or avatar opens it,
 the same way a 1:1 chat's header opens the other person's contact profile. The mux account's row
 in Settings → Accounts opens a settings page with one **mux assistant** row, which opens the same
-profile. The profile is the one place for the assistant's settings: Settings and the chat keep no
+profile. Where People or contact search finds the assistant's own person, opening it opens this
+profile too, not a generic contact profile. The profile is the one place for the assistant's settings: Settings and the chat keep no
 second copy, and the chat's **⋯** menu has no Account, Model or Rules items.
 
 The header shows the assistant's avatar, the name **mux**, and one line naming the selected
@@ -452,7 +526,7 @@ user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **
 |---|---|---|
 | Read | Search and read chats, messages, mail, People, calendars, stories, Graph, drafts and Blasts; mux's own [scheduled follow-ups](#scheduled-follow-ups) | Allow |
 | Mux-only changes | Drafts, archive, reminders and saved Blast audiences: changes inside mux that send nothing | Allow |
-| Send messages and replies | Messages, email replies and new email, Blast sends | Ask |
+| Send messages and replies | Messages, email replies and new email, Blast sends, feedback reports | Ask |
 | Reactions and edits | Reactions and edits of the user's own messages on the network | Ask |
 | Contacts | Creating, editing and merging contacts | Ask |
 | Delete | Deleting messages for everyone, contacts or chats | Ask |
@@ -474,6 +548,15 @@ user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **
   network or to a chat in Incognito is not taken, and a background delete is never taken: the user
   is not there to tap a card, so the run reports it instead. See
   [Sending from background turns](#sending-from-background-turns).
+- A feedback report (`mux.send_feedback`, see
+  [login-and-health.md](login-and-health.md#from-the-mux-assistant)) always gets a card, even
+  under Allow, because its logs can hold private details. Its card offers only **Allow once** and
+  **Decline**, never **Always allow**, so approving it never changes the Send setting; **Never**
+  still blocks it, and a background turn never sees it. The
+  card shows the recipient, the from account, the user's text, the included parts, the log line
+  count and time span, and the attachment size, and the report sent is exactly that one. Only
+  the mux assistant has this tool, in interactive turns: MCP clients and background turns never
+  see it.
 - Allow never widens a turn's intent. An action the user's message did not ask for is still
   refused with a note, whatever the group's setting (see
   [Prompt-injection safety](#prompt-injection-safety)).
@@ -507,7 +590,12 @@ receipt, so it never reaches a later turn or a summary.
 
 ## Prompt-injection safety
 
-Only a composer submit in the mux assistant conversation is an instruction. Everything else is data:
+Only a composer submit in the mux assistant conversation is an instruction. A tapped suggested reply
+is a composer submit: the user chose its exact text, and it goes through the same send. Suggested
+replies come only from the user's own sent messages and pinned replies, never from the assistant's
+text or the data it quotes. Its ranking reads the assistant's last reply, though, so in this chat
+Core offers only phrases with no action words (those that would start a read-only turn), and each
+chip shows its whole text. Everything else is data:
 mail, messages from any network (the user's own messages elsewhere included), calendar text,
 stories, device input, tool output, compaction entries, host cards, and the files, photos and
 locations the user attaches.
@@ -525,9 +613,11 @@ locations the user attaches.
   message: that message carries the quoted-data envelope and the file part and no instruction text
   (see [Attachments](#attachments)).
 - **Intent scope.** Before any model call, Core reads action words from the user's own composer
-  text: replies and sends, drafts, calendar changes, rules and device actions. A prompt without
-  them is read-only. When the model calls a draft, write or device tool outside the scope, Core
-  refuses the call before any approval exists, so there is no approval card. A note the user
+  text: replies and sends, drafts, calendar changes, rules, device actions and feedback reports.
+  A feedback report needs a request with a verb, such as "send feedback", "report a bug" or "send
+  the logs"; a message that only mentions feedback or a bug report does not ask for one. A
+  prompt without them is read-only. When the model calls a draft, write or device tool outside
+  the scope, Core refuses the call before any approval exists, so there is no approval card. A note the user
   cannot act on appears in the chat instead: **mux wanted to <action>. Reply to ask for it if
   you want it.** The note names only the kind of action, never the call's arguments. The user's
   next message sets a new scope if they want it. Model output, tool data and compaction entries

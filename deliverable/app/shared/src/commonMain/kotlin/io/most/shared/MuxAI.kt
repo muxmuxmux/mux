@@ -175,7 +175,13 @@ data class MuxAIProposal(
     val detail: JsonElement? = null,
     /** The action group (mux-ai.md "Approval settings"), for the card's Always allow choice. */
     val group: String = "",
+    /** A card that always shows, such as a feedback report's: it offers no Always allow. */
+    @kotlinx.serialization.SerialName("always_card") val alwaysCard: Boolean = false,
 )
+
+/** The card's Always allow label, or null when the card offers none (mux-ai.md "Approval settings"). */
+internal fun proposalAlwaysAllowLabel(p: MuxAIProposal?): String? =
+    if (p == null || p.alwaysCard) null else alwaysAllowLabel(p.group)
 
 @Serializable
 data class MuxAIApproval(
@@ -329,21 +335,6 @@ fun muxAIApprovalStateLabel(state: String): String = when (state) {
     else -> ""
 }
 
-/** The reply streaming in and whether a turn runs, from the mux assistant's events (core-api.md "mux assistant"). */
-data class MuxAIStream(val text: String = "", val running: Boolean = false) {
-    /** The next state after [evt], for the mux assistant conversation [conversationId]. */
-    fun after(evt: JsonObject, conversationId: Long): MuxAIStream {
-        if (evt.long("conversation_id") != conversationId) return this
-        return when (evt.type()) {
-            "muxai.delta" -> copy(text = text + ((evt["text"] as? JsonPrimitive)?.content.orEmpty()), running = true)
-            "muxai.turn" -> MuxAIStream()
-            // The stored reply, or the tool call that follows its text, replaces the streamed text.
-            "item.added" -> if ((evt["item"] as? JsonObject)?.get("from_me") == JsonPrimitive(true)) this else copy(text = "")
-            else -> this
-        }
-    }
-}
-
 /** The mux assistant conversation's live state: the streamed reply, the running turn and the providers. */
 @Stable
 class MuxAIChatState {
@@ -371,15 +362,6 @@ fun rememberMuxAIChat(api: Api, conversationId: Long): MuxAIChatState {
         }
     }
     return state
-}
-
-/** The reply as it streams, before Core stores it. Plain text only. */
-@Composable
-fun MuxAIStreamingBubble(text: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(text, modifier = Modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp))
-    }
 }
 
 /** A reply's account, model and usage, in its long-press Info. Nothing for other items. */
@@ -497,7 +479,7 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
                 OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Decline") }
             }
             val group = v.approval.proposal?.group.orEmpty()
-            alwaysAllowLabel(group)?.let { label ->
+            proposalAlwaysAllowLabel(v.approval.proposal)?.let { label ->
                 TextButton(enabled = !busy, onClick = { decide(true, alwaysGroup = group) }) { Text(label) }
             }
         } else {
@@ -728,6 +710,7 @@ fun MuxAISettingsSection(api: Api, onChanged: (MuxAIProviders) -> Unit = {}) {
                 onClick = { act { api.muxAISelect(p.id, "") } }).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = selected, onClick = null, enabled = p.ready)
+                NetworkIcon(MuxAINetwork, 20)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.label.ifBlank { muxAIKindLabel(p.kind) })

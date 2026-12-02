@@ -396,6 +396,14 @@ func New(cfg Config) (*Core, error) {
 		return nil, err
 	}
 
+	if id, account, err := c.Store.ConversationIDByNativeID(c.ctx, muxai.ConversationNativeID); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to find the mux assistant chat")
+	} else if account == muxai.HostAccountID {
+		if err := c.ensureMuxAssistantAvatar(id); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to set the mux assistant avatar")
+		}
+	}
+
 	if err = c.openSecrets(); err != nil {
 		c.closeDB()
 		c.closeLog()
