@@ -120,3 +120,29 @@ func TestEstimatorCalibrates(t *testing.T) {
 		t.Fatalf("calibrated %d", got)
 	}
 }
+
+// A host card stored between a tool call and its result (a rule run or a scheduled follow-up
+// posting in the background) moves after the result in the payload, so every call is directly
+// followed by its result.
+func TestHostCardWhileCallsOpenMovesAfterTheirResults(t *testing.T) {
+	turn := &Turn{}
+	items := []Item{
+		{ID: "u1", Kind: KindUser, Trust: TrustUserInstruction, Text: "In 2 hours check my mail"},
+		{ID: "t1", Kind: KindToolCall, CallID: "c1", Tool: "mux.schedule_followup"},
+		{ID: "t2", Kind: KindToolCall, CallID: "c2", Tool: "mux.search_email"},
+		{ID: "card1", Kind: KindCard, Trust: TrustHostCard, Text: "Follow-up set"},
+		{ID: "r1", Kind: KindToolResult, CallID: "c1"},
+		{ID: "card2", Kind: KindCard, Trust: TrustHostCard, Text: "Rule run"},
+		{ID: "r2", Kind: KindToolResult, CallID: "c2"},
+		{ID: "a1", Kind: KindAssistant, Text: "Done."},
+		{ID: "card3", Kind: KindCard, Trust: TrustHostCard, Text: "Later card"},
+	}
+	p, _ := turn.assemble(&loopState{restricted: map[string]json.RawMessage{}}, items)
+	var ids []string
+	for _, it := range p {
+		ids = append(ids, it.ID)
+	}
+	if got := strings.Join(ids, ","); got != "u1,t1,t2,r1,r2,card1,card2,a1,card3" {
+		t.Fatalf("payload order %s", got)
+	}
+}

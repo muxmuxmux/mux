@@ -554,3 +554,52 @@ func (s *SQLStore) Prune(ctx context.Context, now time.Time, keep int) error {
 	}
 	return nil
 }
+
+// ReserveRun reserves one background run that no rule claims, such as a scheduled follow-up's
+// (mux-ai.md "Scheduled follow-ups"): one of dailyRuns for scope and key, and tokens against the
+// provider account's daily budget, in one transaction. reason names the budget that is used up,
+// and nothing is reserved then.
+func (s *SQLStore) ReserveRun(ctx context.Context, day, scope, key string, dailyRuns int, account string,
+	tokens, accountDaily int) (reason string, err error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err != nil || reason != "" {
+			_ = tx.Rollback()
+		}
+	}()
+	var runs, used int
+	if err = tx.QueryRowContext(ctx, `SELECT runs FROM most_muxai_budget WHERE day = ? AND scope = ? AND key = ?`,
+		day, scope, key).Scan(&runs); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if err = tx.QueryRowContext(ctx, `SELECT tokens FROM most_muxai_budget WHERE day = ? AND scope = 'account' AND key = ?`,
+		day, account).Scan(&used); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	err = nil
+	switch {
+	case runs >= dailyRuns:
+		return scope + "_daily_runs", nil
+	case used+tokens > accountDaily:
+		return "account_daily_tokens", nil
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, runs) VALUES (?, ?, ?, 1)
+		ON CONFLICT(day, scope, key) DO UPDATE SET runs = runs + 1`, day, scope, key); err != nil {
+		return "", err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, tokens) VALUES (?, 'account', ?, ?)
+		ON CONFLICT(day, scope, key) DO UPDATE SET tokens = tokens + excluded.tokens`, day, account, tokens); err != nil {
+		return "", err
+	}
+	return "", tx.Commit()
+}
+
+// SettleRun returns the unused part of a ReserveRun token reservation.
+func (s *SQLStore) SettleRun(ctx context.Context, day, account string, reserved, used int) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_muxai_budget SET tokens = MAX(0, tokens - ? + ?)
+		WHERE day = ? AND scope = 'account' AND key = ?`, reserved, max(0, used), day, account)
+	return err
+}
