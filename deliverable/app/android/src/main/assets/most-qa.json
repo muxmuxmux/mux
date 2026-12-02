@@ -1041,6 +1041,11 @@
       "id": "profile-switch-scrolls-to-top",
       "description": "Switching profiles scrolls the Inbox, stories strip and People list back to the top.",
       "destination": "inbox"
+    },
+    {
+      "id": "story-viewer-progress-autoplay",
+      "description": "Stories show progress bars, play through each person automatically and move on to the next person; tap, hold and swipe to navigate.",
+      "destination": "graph"
     }
   ]
 }
