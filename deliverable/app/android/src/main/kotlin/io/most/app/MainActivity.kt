@@ -174,7 +174,11 @@ class MainActivity : ComponentActivity() {
         mainOpened = true
         PortableBackup.code = ""
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        // Hooks the screens use; none of them needs the core.
+        // Hooks the screens use; none of them needs the core. Some are read while composing (the
+        // Calendar channel), so they are in place before the first frame.
+        settingsExchange.bind()
+        McpAndroid.install(applicationContext)
+        CalendarWorkspaceAndroid.connect(this)
         io.most.shared.StorageBackupHook.export = { DataArchivePanel.open(DataArchivePanel.Screen.Export) }
         io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
         io.most.shared.StorageBackupHook.importData = { DataArchivePanel.open(DataArchivePanel.Screen.Import) }
@@ -330,9 +334,7 @@ class MainActivity : ComponentActivity() {
             coreStartError = startError
             return
         }
-        settingsExchange.bind()
         phoneToolsHost = phoneTools.start()
-        McpAndroid.install(applicationContext)
         BackupSchedulePanel.ensureRegistration(applicationContext)
         if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             Notifications.appResumed = true
@@ -344,7 +346,6 @@ class MainActivity : ComponentActivity() {
         Arrivals.start(this)
         GooglePhotos.start(this)
         GooglePhotos.matchDaily(this)
-        CalendarWorkspaceAndroid.connect(this)
         PhoneCalendar.start(this)
         // Contacts' street addresses, only while Find exact addresses on the map is on (graph.md "Exact addresses").
         ExactAddresses.start(this)
