@@ -16,7 +16,7 @@ import (
 
 const blastAddressPrefix = "address:"
 
-var errReviewedAddressUnavailable = errors.New("the reviewed address is no longer available")
+var errReviewedAddressUnavailable = outbound.RouteUnavailable("the reviewed address is no longer available")
 
 // Address route IDs are an encoding of an exact choice, not an authorization token.
 // The choice is compared with the currently available routes and checked again before send.
@@ -116,7 +116,7 @@ func (s *broadcastSender) readyBlastAddress(ctx context.Context, lane *store.Bro
 			return outbound.ErrOffline
 		}
 		if !acc.CanSend() {
-			return errors.New("the reviewed email account can no longer send")
+			return outbound.RouteUnavailable("the reviewed email account can no longer send")
 		}
 		return nil
 	}

@@ -513,3 +513,172 @@ func TestPersonMultiSendWaitsOnlyWhenDisconnectionPrecedesAllNativeAttempts(t *t
 		t.Fatal("an accepted route submitted again")
 	}
 }
+
+// laneSender is a reviewed sender whose readiness is set per account.
+type laneSender struct {
+	*fakeReviewedSender
+	offline  map[string]bool  // account -> offline
+	readyErr map[string]error // account -> readiness error
+	checks   map[string]int   // account -> readiness checks
+}
+
+func (f *laneSender) ReadyReviewed(_ context.Context, conv *store.Conversation, lane *store.BroadcastRecipient) error {
+	f.checks[lane.FrozenAccountID]++
+	if f.offline[lane.FrozenAccountID] {
+		return fmt.Errorf("%s: %w", lane.FrozenAccountID, ErrOffline)
+	}
+	return f.readyErr[lane.FrozenAccountID]
+}
+
+func (f *laneSender) Ready(_ context.Context, conv *store.Conversation) error {
+	if f.offline[conv.AccountID] {
+		return fmt.Errorf("%s: %w", conv.AccountID, ErrOffline)
+	}
+	return nil
+}
+
+func newLaneFixture(t *testing.T) (*fixture, *laneSender) {
+	t.Helper()
+	f := newFixture(t)
+	_ = f.st.UpsertAccount(context.Background(), &store.Account{ID: "whatsapp:2", Kind: "chat", Network: "whatsapp"})
+	sender := &laneSender{fakeReviewedSender: &fakeReviewedSender{fakeSender: f.sender, st: f.st},
+		offline: map[string]bool{}, readyErr: map[string]error{}, checks: map[string]int{}}
+	f.r.Sender = sender
+	return f, sender
+}
+
+func (f *fixture) accountConv(t *testing.T, account, name string) *store.Conversation {
+	t.Helper()
+	ctx := context.Background()
+	id, _, err := f.st.EnsureConversation(ctx, "!"+name+":"+account, account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.convs[name] = id
+	conv, err := f.st.GetConversation(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conv
+}
+
+// reviewedDispatch queues one reviewed lane per conversation, in order.
+func (f *fixture) reviewedDispatch(t *testing.T, key string, convs ...*store.Conversation) int64 {
+	t.Helper()
+	ctx := context.Background()
+	owner := &store.CalendarNotice{EventKey: key, ProfileID: "everything", Proof: "{}", GroupID: 7, RoomID: 8}
+	if err := f.st.RecordCalendarNoticeSave(ctx, *owner); err != nil {
+		t.Fatal(err)
+	}
+	var lanes []*store.BroadcastRecipient
+	for _, conv := range convs {
+		lanes = append(lanes, &store.BroadcastRecipient{ConversationID: conv.ID, Network: conv.Network, Text: "Event: Book club",
+			FrozenAccountID: conv.AccountID, FrozenConversationNativeID: conv.NativeID})
+	}
+	id, err := f.st.CreateCalendarNoticeDispatch(ctx, owner, key+"-review", "Event: Book club", lanes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (f *fixture) recipients(t *testing.T, id int64) []*store.BroadcastRecipient {
+	t.Helper()
+	b, err := f.st.GetBroadcast(context.Background(), id)
+	if err != nil || b == nil {
+		t.Fatalf("broadcast %d: %+v, %v", id, b, err)
+	}
+	return b.Recipients
+}
+
+func TestWaitingAccountDoesNotBlockAnotherAccountOnTheNetwork(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	bob := f.accountConv(t, "whatsapp:2", "bob")
+	carol := f.accountConv(t, "whatsapp:2", "carol")
+	sender.offline["whatsapp:1"] = true
+	id := f.reviewedDispatch(t, "fixture-lanes", alice, bob, carol)
+
+	f.step(t)
+	r := f.recipients(t, id)
+	if r[0].Status != "waiting" || r[1].Status != "accepted" || r[2].Status != "queued" || sender.attempts != 1 {
+		t.Fatalf("a waiting account held back another account: %s %s %s, attempts %d", r[0].Status, r[1].Status, r[2].Status, sender.attempts)
+	}
+	// The network throttle still allows only one send at a time on WhatsApp.
+	f.now = f.now.Add(10 * time.Second)
+	f.step(t)
+	if sender.attempts != 1 {
+		t.Fatal("sent before the network throttle delay")
+	}
+	f.now = f.now.Add(31 * time.Second)
+	f.step(t)
+	if r = f.recipients(t, id); r[0].Status != "waiting" || r[2].Status != "accepted" || sender.attempts != 2 {
+		t.Fatalf("after the delay: %s %s, attempts %d", r[0].Status, r[2].Status, sender.attempts)
+	}
+	sender.offline["whatsapp:1"] = false
+	f.now = f.now.Add(time.Minute)
+	f.step(t)
+	if r = f.recipients(t, id); r[0].Status != "accepted" || sender.attempts != 3 {
+		t.Fatalf("the reconnected account did not send: %s, attempts %d", r[0].Status, sender.attempts)
+	}
+}
+
+func TestLegacyWaitingAccountDoesNotBlockAnotherAccount(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	f.accountConv(t, "whatsapp:1", "alice")
+	f.accountConv(t, "whatsapp:2", "bob")
+	sender.offline["whatsapp:1"] = true
+	id := f.broadcast(t, [2]string{"alice", "Hi Alice"}, [2]string{"bob", "Hi Bob"})
+	f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "queued" || r[1].Status != "sent" || len(f.sender.sent) != 1 {
+		t.Fatalf("legacy lanes: %s %s, sent %v", r[0].Status, r[1].Status, f.sender.sent)
+	}
+}
+
+func TestTransientReadinessErrorKeepsLaneQueued(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	id := f.reviewedDispatch(t, "fixture-transient", alice)
+
+	next := f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "queued" || r[0].Error != "" || sender.attempts != 0 {
+		t.Fatalf("a transient readiness error changed the lane: %+v, attempts %d", r[0], sender.attempts)
+	}
+	if want := f.now.Add(OfflineRetry); !next.Equal(want) {
+		t.Fatalf("next = %v, want %v", next, want)
+	}
+	f.now = f.now.Add(OfflineRetry)
+	next = f.step(t)
+	if want := f.now.Add(2 * OfflineRetry); !next.Equal(want) || sender.checks["whatsapp:1"] != 2 {
+		t.Fatalf("backoff next = %v, want %v, checks %d", next, want, sender.checks["whatsapp:1"])
+	}
+	f.now = f.now.Add(OfflineRetry)
+	f.step(t)
+	if sender.checks["whatsapp:1"] != 2 {
+		t.Fatal("checked again before the backoff elapsed")
+	}
+	delete(sender.readyErr, "whatsapp:1")
+	f.now = f.now.Add(OfflineRetry)
+	f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "accepted" || sender.attempts != 1 {
+		t.Fatalf("the lane did not send once the check passed: %+v, attempts %d", r[0], sender.attempts)
+	}
+}
+
+func TestRouteValidationErrorFailsLane(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	sender.readyErr["whatsapp:1"] = fmt.Errorf("check: %w", RouteUnavailable("the reviewed chat is no longer in this profile"))
+	id := f.reviewedDispatch(t, "fixture-route", alice)
+	f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "failed" || r[0].Error != "the reviewed route is no longer available" || sender.attempts != 0 {
+		t.Fatalf("a route-validation error did not fail the lane: %+v, attempts %d", r[0], sender.attempts)
+	}
+}
+
+func TestCheckBackoffIsCapped(t *testing.T) {
+	if checkBackoff(1) != OfflineRetry || checkBackoff(2) != 2*OfflineRetry || checkBackoff(100) != MaxCheckRetry {
+		t.Fatal("unexpected backoff")
+	}
+}

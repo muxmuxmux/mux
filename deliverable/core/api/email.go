@@ -261,6 +261,9 @@ func (s *sink) AccountState(ctx context.Context, accountID, state, msg string) {
 		return
 	}
 	c.publishAccount(accountID)
+	if state == sources.StateConnected {
+		c.accountConnected(accountID)
+	}
 }
 
 // gmailNetworkInfo is the Gmail entry of the accounts screen's network list: the app password is
