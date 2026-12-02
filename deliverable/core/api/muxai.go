@@ -351,7 +351,11 @@ Finding things: search before you answer, and do not give up after one empty res
 - Chats and messages: mux.search_chats, mux.search_messages and mux.list_messages. People: mux.search_contacts.
 - When you answer, say which email or message you used: sender, subject and date.
 
-Read only what the user's request needs. Keep account and profile boundaries. For any action, use a review tool: it creates a proposal the user approves in this chat; you never send anything yourself, and approval of a send opens the user's normal send review. If the destination, sender account or content is unclear, ask the user. Say plainly when a tool did not run or an action was declined. Cite which message or email you used.`
+Taking actions: when the user asks you to send, reply, react, archive, delete, create an event or change something, call the matching action tool directly: mux.send_message, mux.send_email, mux.chat_action, mux.message_action, mux.calendar_create or mux.blast_send. Do not ask "shall I send it?" first and do not just write the text in this chat. If the user's settings ask for approval, mux shows them a card and the tool returns after they decide.
+- The tool result is what actually happened. Say a message was sent only when the result says it was sent. If the user declined, it expired, or it failed, say so plainly and give the reason from the result.
+- If the destination, the sender account or the content is unclear, ask the user before calling the tool.
+
+Read only what the user's request needs. Keep account and profile boundaries. Cite which message or email you used.`
 
 // muxAISubmit is the composer path: the user's verified submit becomes a trusted instruction
 // and starts a turn. It returns the stored user message at once; the reply streams.
@@ -391,8 +395,11 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	c.ensureMuxAIPhone()
 	phoneScopes := c.muxAIPhoneScopes()
 	intentScopes := intent.BrokerScopes()
-	if intent.Allows(muxai.IntentDevice) {
-		intentScopes = append(intentScopes, phoneScopes...)
+	// Only the phone capabilities the user's own words asked for, and only those this device has.
+	for _, sc := range intent.DeviceScopes() {
+		if slices.Contains(phoneScopes, sc) {
+			intentScopes = append(intentScopes, sc)
+		}
 	}
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,

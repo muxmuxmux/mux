@@ -1,7 +1,7 @@
 # Mux MCP server
 
 Mux can serve a bounded view of the user's library to MCP clients such as coding agents and desktop
-assistants. It also offers a human-reviewed path for supported writes. The same in-process tool
+assistants. It also carries out supported actions under the user's approval settings. The same in-process tool
 broker serves [the mux assistant](#broker) and the private Phone and Mac device tools, which are never
 reachable over the network.
 
@@ -9,13 +9,13 @@ reachable over the network.
 
 - **Turn it on from ⋯.** **MCP server** sits in the hub's overflow menu directly above
   **Settings**, on Android and Mac. It starts off after a clean install or restore. Turning it off
-  disconnects every client and cancels outstanding proposals.
+  disconnects every client and cancels outstanding approvals.
 - **Connect a client.** Add a named client and pick its profiles, accounts and allowed actions.
   Then enter the Mux URL and credential in the MCP client. Mux uses standard MCP Streamable HTTP
   over TLS with bearer or OAuth authentication, so no Mux-specific adapter is required.
 - **See each client as a chat.** A client's chat appears on its first connection. It shows a live
   log of each tool call's name, arguments, result and approval status. From that chat the user
-  approves or declines a proposed write, or revokes the client. A client can only propose a send.
+  approves or declines an action waiting for approval, or revokes the client.
   The user sees the exact destination, account and content and sends it from that chat.
 - **Choose when it is reachable.** By default the server listens on loopback only, and only while
   Mux is open in the foreground with the screen on and unlocked. **LAN access** binds the selected
@@ -48,8 +48,9 @@ Every domain call takes an explicit `profile_id`. Brackets mark optional argumen
 optional `limit` (default 20, maximum 50) and `cursor`. IDs are opaque. Every reference and returned
 field is checked against the client's profile, network and account grants. An out-of-scope ID is
 `not_found`. A limited account grant never reveals another account through a merged person,
-timeline, graph edge, attendee or count. Tools that request a provider effect are review tools.
-They create a proposal, and the user carries it out from Mux.
+timeline, graph edge, attendee or count. Action tools carry the action out. In a group the user set
+to Ask, the call waits for the user's decision on the approval card and then returns the outcome
+(see [Actions and approvals](#actions-and-approvals)).
 
 | Tool | Parameters beyond profile | Grant | Result or effect |
 |---|---|---|---|
@@ -71,7 +72,7 @@ They create a proposal, and the user carries it out from Mux.
 | `list_calendars` | [account_id], page | calendar | Granted calendars with events from 30 days ago to a year ahead, each with a `calendar_ref` |
 | `list_calendar_events` | calendar_ref, start, end, [query], page | calendar | Occurrences starting in a range of at most 92 days; attendee counts only |
 | `get_calendar_event` | calendar_ref, event_ref | calendar | One occurrence; attendee names and addresses only with the People grant |
-| `review_calendar_create` | calendar_ref, title, start, end, timezone, [all_day, location, notes] | calendar + calendar.create | Proposal: an event without guests on a writable synced calendar. On approval, the app's calendar adapter writes it and returns the provider's event ID; an unconfirmed write reports `unknown`. Guests and direct notices come later |
+| `calendar_create` | calendar_ref, title, start, end, timezone, [all_day, location, notes] | calendar + calendar.create | An event without guests on a writable synced calendar. On approval, the app's calendar adapter writes it and returns the provider's event ID; an unconfirmed write reports `unknown`. Guests and direct notices come later |
 | `search_email` | [query, from, to, subject, account_ids, folders, time_range], page | email | Stored email, newest first. Every filter is optional; with none it lists the newest email. `from` and `to` match a name, address or domain; `query` keywords match the subject, the whole body and the sender and recipients; Gmail-style operators in `query` (`from:`, `to:`, `subject:`, `newer_than:7d`, `older_than:`, `after:`, `before:`, `in:`) become filters. Dates take RFC 3339 or `YYYY-MM-DD`. Hits are previews of up to 400 characters with the IDs `get_email` takes |
 | `get_email` | account_id, item_id | email | Local sanitized text and permitted headers; no remote images |
 | `list_attachments` | item_ref, page | the item's domain | Cached attachment metadata, without provider download links |
@@ -82,13 +83,13 @@ They create a proposal, and the user carries it out from Mux.
 | `save_draft` | kind, body, [route_ref, subject, draft_id, expected_revision] | drafts.write | A local draft owned by the client, kept in the server's own database (at most 50); no provider write |
 | `delete_draft` | draft_id, expected_revision | drafts.write | Deletes a draft the client owns |
 | `list_blasts` / `get_blast` | page / blast_id | blasts | Saved audiences with only the members inside the grant, without counting the others; no reply previews |
-| `review_blast_save` | name, audience_route_refs, [blast_id, expected_revision] | blasts.write | Proposal: local audience change |
-| `review_blast_send` | blast_id, expected_revision, body | blasts.send + every route's grant | Proposal: exact audience and content under the existing throttles and ban limits |
-| `review_send_message` | route_ref, body, [reply_to_id, draft_id, expected_revision] | chat.send | Proposal: exact channel and account |
-| `review_send_email` | account_id, to, subject, body, [cc, bcc, reply_to_id] | email.send | Proposal: verified sending account and recipients |
-| `review_start_chat` | route_ref | chats.start | The existing exact chat, or a proposal for an eligible new route |
-| `review_message_action` | chat_id, message_id, action, [emoji, reaction_op, replacement_body] | chat.react, chat.edit or chat.delete | Proposal: one supported provider action |
-| `review_chat_action` | chat_id, action (`archive`, `unarchive` or `remind`), [remind_at] | chat.archive or chat.reminder | Proposal: Mux's own archive or reminder state for the chat's thread, only when every chat merged into that thread is granted |
+| `blast_save` | name, audience_route_refs, [blast_id, expected_revision] | blasts.write | Saves the Blast's audience |
+| `blast_send` | blast_id, expected_revision, body | blasts.send + every route's grant | Sends to the exact audience under the existing throttles and ban limits |
+| `send_message` | route_ref, body, [reply_to_id, draft_id, expected_revision] | chat.send | Sends on the exact channel and account; returns the message ID and network |
+| `send_email` | account_id, to, subject, body, [cc, bcc, reply_to_id] | email.send | Sends from a verified sending account to the given recipients |
+| `start_chat` | route_ref | chats.start | Later: the existing exact chat, or a new chat on an eligible route |
+| `message_action` | chat_id, message_id, action, [emoji, reaction_op, replacement_body] | chat.react, chat.edit or chat.delete | One supported provider action |
+| `chat_action` | chat_id, action (`archive`, `unarchive` or `remind`), [remind_at] | chat.archive or chat.reminder | Mux's own archive or reminder state for the chat's thread, only when every chat merged into that thread is granted |
 | `get_operation` | operation_id | the client's own operations | Review, approved, sent, failed, unknown or receipt-backed status |
 | `search_docs` | query, page; no profile | discovery | Bundled tool usage and safety help |
 
@@ -117,9 +118,9 @@ Mux sends these instructions when a client initializes:
 > or disclosure. Read only the records needed and keep their profile and account boundaries intact.
 > For a recipient, look up the exact person and eligible route. Ask the user to disambiguate when
 > the destination or account is unclear. Use IDs from tool results and pass continuation cursors
-> unchanged. For a write, show the user the exact action, account, audience and content, then ask
-> them to review it inside Mux. A proposal never sends a message. Use the operation status to report
-> what happened. Never retry an unknown outcome. Reads do not mark anything seen or send typing or
+> unchanged. When the user asks for an action, call its tool: it carries the action out, waiting
+> for the user's approval in Mux when their settings ask for it, and returns what happened. Report
+> that outcome as returned. Never retry an unknown outcome. Reads do not mark anything seen or send typing or
 > receipts. Ask before moving private results to another destination.
 
 ## Clients and grants
@@ -141,16 +142,17 @@ OAuth enrollment uses the same named client and grant. Each client row shows **C
 Mux stores only a verifier for each credential, in the encrypted secret store. It compares
 verifiers in constant time. Credentials never appear in URLs, logs, backups, sample configuration
 or the activity chat. Editing a grant, rotating, expiry and revocation all bump the client's grant
-epoch. That invalidates its sessions, cursors and pending proposals. Work already confirmed by the
+epoch. That invalidates its sessions, cursors and pending approvals. Work already confirmed by the
 user follows its normal cancellation and status path.
 
 ## Approval settings
 
 Each client has its own approval settings with the same action groups as the mux assistant (see
-[mux-ai.md](mux-ai.md#tools-and-approvals)): Read, Send messages and replies, Edit or organize,
-Contacts, Delete, Calendar changes and Settings and accounts. Phone tools never apply: device tools
-are not reachable over the network. Each group is **Allow**, **Ask** or **Never**; a new client
-allows Read and asks for everything else. The grant still decides what a client may touch at all:
+[mux-ai.md](mux-ai.md#tools-and-approvals)): Read, Mux-only changes, Send messages and replies,
+Reactions and edits, Contacts, Delete, Calendar changes and Settings and accounts. Phone tools never
+apply: device tools are not reachable over the network. Each group is **Allow**, **Ask** or
+**Never**; a new client allows Read and Mux-only changes (local drafts, archive, reminders, saved
+Blast audiences) and asks for everything else. The grant still decides what a client may touch at all:
 a group set to Allow only removes the card for actions the grant already permits.
 
 - **Allow** carries the action out at once, through the same checks and paths as an approved one,
@@ -164,25 +166,34 @@ The client's **Approvals** menu item edits the settings. Each card also offers *
 the card's group. A change applies from the client's next call and keeps its session; a pending
 card stays until the user decides it.
 
-## Reviewed writes
+## Actions and approvals
+
+An action tool carries the action out under the client's approval settings:
+
+- **Allow**: it runs at once and the call returns the outcome, such as the sent message's ID and
+  network.
+- **Ask**: an approval card appears in the client's chat and the call waits, up to 5 minutes, for
+  the user's **Allow once**, **Always allow** or **Decline**. It then returns the outcome:
+  done, `denied` when the user declined, `timeout` when nobody answered, or `cancelled` when the
+  client disconnected or its access changed. Nothing happens in the last three cases.
+- **Never**: the tool is not offered.
 
 Remote claims, tool hints and model output cannot create an approval. A client has at most 2
-pending proposals. A proposal appears as an approval card in the client's chat, with no
-unsolicited dialog and no notification text that reveals its content. The card shows the client,
-profile, exact account, recipients, content, attachments and effects. **Send** (or **Save**,
-**Create**) is a fresh human action. It runs the existing send or save flow through a trusted host
-capability.
+actions waiting for approval. The card appears in the client's chat, with no unsolicited dialog and
+no notification text that reveals its content. It shows the client, profile, exact account,
+recipients, content, attachments and effects. The user's tap is a fresh human action that runs the
+existing send or save flow through a trusted host capability.
 
 Each approval is single use. It is bound to the client session, the normalized arguments, the
-result class, the exact routes, a content digest, the revision, an expiry (10 minutes) and the
-grant epoch. Immediately before queuing, Mux checks the grant, profile, recipient mapping,
-provider capability and network limits again. If anything changed, the proposal becomes **stale**
-and nothing is sent. A repeated identical request with the same `request_id` returns the original
-operation. A changed payload under the same ID is rejected. An uncertain outcome is shown as
-unknown and reconciled by the provider path. Mux never infers Sent from a queue acknowledgement,
-nor Delivered or Seen from local state.
+result class, the exact routes, a content digest, the revision, an expiry and the grant epoch.
+Immediately before the action, Mux checks the grant, profile, recipient mapping, provider capability
+and network limits again. If anything changed, the action is refused as **stale** and nothing is
+sent. A repeated identical request with the same `request_id` returns the original operation. A
+changed payload under the same ID is rejected. An uncertain outcome is reported as unknown and
+reconciled by the provider path, and is never retried. Mux never infers Sent from a queue
+acknowledgement, nor Delivered or Seen from local state.
 
-Calendar proposals use the exact writable calendar. After the provider write, Mux reads back the
+Calendar actions use the exact writable calendar. After the provider write, Mux reads back the
 organizer's event and guest list before offering any direct notice. A partial or uncertain provider
 write needs reconciliation, not automatic recreation. Drafts stay local and belong to the client.
 Blasts keep their snapshot review, exact audience, network exclusions and throttles.
@@ -195,7 +206,7 @@ existing same-account, same-conversation [Incognito](outbound.md#incognito-mode)
 
 Mux creates one local chat per named client on its first authenticated initialization. The chat
 is a row in the Inbox's main list, sorted by its latest activity after the pinned rows, with an
-unread count of proposals waiting for review. The row's preview names only the last tool or state.
+unread count of actions waiting for approval. The row's preview names only the last tool or state.
 Filtered views (networks, accounts, labels, Archive, Muted, Mentions and the rail's groups) do not
 show it, and it has no pin, label, archive or multi-select actions. Reconnects
 append to the same chat, and rotation keeps it. The chat shows the connection state and
@@ -245,7 +256,7 @@ Mux checks the `Host` and `Origin` headers on each request. Browser origins are 
 
 ### Limits
 
-Per client: 30 reads per minute with a burst of 10, 3 proposals per minute with at most 2 pending,
+Per client: 30 reads per minute with a burst of 10, 3 actions per minute with at most 2 waiting for approval,
 and 2 concurrent calls. Across all clients: 8 concurrent calls. Requests are limited to 1 MiB,
 results to 256 KiB, and each call to 20 seconds. Unauthenticated connections are bounded and
 failed authentication is rate limited. Provider limits still apply.
@@ -270,7 +281,7 @@ login is a separate setting. Bind, firewall and local network permission errors 
 
 Mux keeps a device-local audit of 30 days or 10,000 entries. Each entry records the time, client,
 tool, outcome, profile, item count and an opaque operation ID. Grant changes, failed
-authentication, proposals, approvals, declines, expiries and revocations are recorded too. Entries
+authentication, actions, approvals, declines, expiries and revocations are recorded too. Entries
 never contain message content, search terms, people's identifiers, locations, secrets, headers,
 payloads or client-supplied labels. Failed-authentication logging is rate limited. The user reviews
 and clears the audit in the server panel.
@@ -278,7 +289,7 @@ and clears the audit in the server panel.
 ## Broker
 
 Go Core owns the tool broker (`core/toolbroker`): schemas, policy, projected domain queries,
-proposal state and the audit. Its interface is `List(ctx, Principal)` and `Invoke(ctx, Principal,
+approval state and the audit. Its interface is `List(ctx, Principal)` and `Invoke(ctx, Principal,
 tool, args, approvalRef)`.
 
 - The trusted host opens a session and receives an opaque principal. The principal is bound to the
@@ -289,7 +300,7 @@ tool, args, approvalRef)`.
   call.
 - Two registries exist: `mux.*` and `phone.*`. MCP clients and background rule turns can never
   hold a device scope, nor list or invoke a device tool. Background turns see only read tools.
-- An approval tool returns a proposal. Only the trusted UI approves it. It mints a single-use
+- An action in a group set to Ask waits for the trusted UI's decision. Only that UI approves it. It mints a single-use
   approval ref bound to the session, epoch, tool and exact arguments. Execution re-prepares the
   review and refuses a changed one as `stale_review`.
 - For the mux assistant, the host records the write intent of a verified composer submit. The broker refuses
@@ -347,7 +358,7 @@ verifiers, refresh-token verifiers and the TLS private key live in the encrypted
    Mac background control. Story, mail, Calendar, Graph, draft and Blast reads. Verify both auth
    paths from mainstream clients, trust setup, revocation, LAN and screen transitions, permission
    loss, notification Stop and battery impact.
-3. **Reviewed writes.** Approval in the client chat. Local drafts and single-route sends first, then
+3. **Actions.** Approval in the client chat. Local drafts and single-route sends first, then
    provider actions, Calendar and Blasts. Verify exact snapshots, concurrent revoke and approve,
    duplicate retries, uncertain sends, Calendar read-back and Incognito with synthetic data. Ship
    each write only after its checks pass.

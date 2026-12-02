@@ -1,7 +1,14 @@
 package io.most.shared
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,7 +27,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -103,11 +114,26 @@ fun PhoneToolsOverlay(host: PhoneToolsHost) {
         null -> {}
     }
 
-    effects.firstOrNull()?.let { effect ->
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(effect.title) },
-            confirmButton = { TextButton(onClick = effect.stop) { Text("Stop") } },
-        )
+    effects.firstOrNull()?.let { PhoneEffectIndicator(it) }
+}
+
+/**
+ * A small non-modal "Speaking… ■" indicator above the composer. It never blocks the screen; only
+ * its Stop button takes touches (phone-tools.md "Tool catalog").
+ */
+@Composable
+private fun PhoneEffectIndicator(effect: PhoneEffect) {
+    Box(
+        Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(bottom = 88.dp),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Surface(shape = RoundedCornerShape(50), tonalElevation = 3.dp, shadowElevation = 3.dp) {
+            Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${effect.title}…", style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = effect.stop, modifier = Modifier.semantics { contentDescription = "Stop" }) {
+                    Text("■")
+                }
+            }
+        }
     }
 }
