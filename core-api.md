@@ -665,6 +665,9 @@ It also offers the actions the hub, person view and merge screens need:
   signals for the policy; `timers.next` answers the next wake-up's `due_ts` and whether it is `exact`. The
   core publishes `nearby.visible`, the app's visibility with the grace period, which Bitchat's radio
   and the multicast lock follow
+- Diagnostics (see [diagnostics.md](diagnostics.md#core-api)): the health summary and recent issues
+  (`diagnostics.snapshot`), an issue the platform saw (`diagnostics.record`) and clearing the issues
+  (`diagnostics.clear`).
 - Connect (see [people.md](people.md#connect-codes)): the user's own identifiers per account
   (`connect.self`, with the signed Bitchat verification code), the persons a scanned code matches
   (`connect.match`, on the device only), saving a scanned code as a contact card, optionally linked

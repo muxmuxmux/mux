@@ -2785,8 +2785,9 @@ The groups, in order, and what each page holds:
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
-- **Developer:** local experimental switches and **Logs**, including the app and network logs
-  and debug level.
+- **Developer:** local experimental switches, **Logs**, including the app and network logs
+  and debug level, and **Diagnostics**, the health summary and recent issues (see
+  [diagnostics.md](diagnostics.md#settings--developer--diagnostics)).
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 
 ### Storage settings
