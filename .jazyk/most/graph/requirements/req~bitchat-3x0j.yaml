@@ -9,5 +9,5 @@ sources:
 - doc: bitchat.md
   section: /bitchat-nearby-mesh
   quote: |-
-    Phones nearby that run Bitchat (iOS or Android) or `most` exchange public and
+    Phones nearby that run Bitchat (iOS or Android) or `mux` exchange public and
     private messages without internet, accounts or servers.

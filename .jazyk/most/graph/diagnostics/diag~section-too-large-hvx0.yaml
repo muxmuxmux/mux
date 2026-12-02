@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - email.md#/email/rendering
-message: email.md#/email/rendering is 8072 chars (cap 6000); split the section
+message: email.md#/email/rendering is 9390 chars (cap 6000); split the section

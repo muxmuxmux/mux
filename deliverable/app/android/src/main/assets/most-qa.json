@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-cold-start-battery-blast-routes-localsend",
+  "buildId": "android-20261202-muxai-network-mark",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1275,6 +1275,11 @@
     {
       "id": "gphotos-import-progress-fix",
       "description": "Fix rare wrong progress while importing Google Photos",
+      "destination": "accounts"
+    },
+    {
+      "id": "muxai-network-mark",
+      "description": "Mux AI shows the mux mark as its network icon",
       "destination": "accounts"
     }
   ]

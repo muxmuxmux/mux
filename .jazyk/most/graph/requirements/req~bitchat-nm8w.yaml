@@ -13,5 +13,5 @@ sources:
 - doc: bitchat.md
   section: /bitchat-nearby-mesh
   quote: |-
-    `most` is a native peer on the [Bitchat](https://github.com/permissionlesstech/bitchat) Bluetooth
+    `mux` is a native peer on the [Bitchat](https://github.com/permissionlesstech/bitchat) Bluetooth
     Low Energy mesh.

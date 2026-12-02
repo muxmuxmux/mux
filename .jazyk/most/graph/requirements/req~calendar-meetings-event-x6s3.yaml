@@ -9,6 +9,5 @@ sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders
   quote: |-
-    They
-      are set on a calendar account's settings: a global **Event reminders** switch, and a **Remind**
-      switch per calendar that overrides it.
+    In a calendar account's settings,
+      the **Remind** switch for each shown calendar overrides the global **Event reminders** switch.

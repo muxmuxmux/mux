@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: battery.md
   section: /battery/inputs
-  quote: '| Do Not Disturb | `NotificationManager.getCurrentInterruptionFilter`, and whether a message channel of `most` may bypass it | Focus state, when readable |'
+  quote: '| Do Not Disturb | `NotificationManager.getCurrentInterruptionFilter`, and whether a message channel of `mux` may bypass it | Focus state, when readable |'

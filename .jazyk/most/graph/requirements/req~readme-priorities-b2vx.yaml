@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/priorities
+  section: /mux/priorities
   quote: '- **P1** is the MVP and is built first.'

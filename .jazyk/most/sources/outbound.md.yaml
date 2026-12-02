@@ -14,7 +14,7 @@ sections:
   /outbound-features/broadcasts:
     title: Broadcasts
     kind: heading
-    order: 0
+    order: 2
     parent: /outbound-features
     raw: |
       ## Broadcasts
@@ -25,7 +25,7 @@ sections:
   /outbound-features/broadcasts/ban-safety:
     title: Ban safety
     kind: heading
-    order: 5
+    order: 6
     parent: /outbound-features/broadcasts
     raw: |
       ### Ban safety
@@ -37,8 +37,8 @@ sections:
       - A hard cap limits broadcast sends per network per hour: 30 on Meta networks (WhatsApp, Messenger,
         Instagram) and 60 on every other network. Sends over the cap wait for the next hour.
       - A warning appears when a broadcast has more than 20 recipients on Meta networks.
-      - A broadcast never sends to an identity the user has no prior conversation with: the recipient's
-        conversation must already hold at least one message.
+      - Saved Blasts may use an exact verified chat or a reviewed phone or email route on a supported
+        account. Existing one-off broadcast history keeps its original recipient behavior.
       - A broadcast never sends on Discord, which treats bulk messages from a user account as self-bot use
         (see [safety.md](safety.md)). The default channel of a recipient is then another network's, and
         a recipient reachable only on Discord is shown as not eligible: "Discord chats never get broadcasts".
@@ -61,11 +61,11 @@ sections:
         at the moment of sending, so a queued send would fail or go to whoever is nearby later. A
         recipient reachable only there is shown as not eligible: "Bitchat chats never get broadcasts",
         and the same for LocalSend, KDE Connect and Bonjour.
-    hash: 419721dd4c6d2677
+    hash: 686df8459cb89373
   /outbound-features/broadcasts/blast-replies:
     title: Blast replies
     kind: heading
-    order: 1
+    order: 2
     parent: /outbound-features/broadcasts
     raw: |
       ### Blast replies
@@ -78,19 +78,21 @@ sections:
         inference, including an own-device message identified on sync. An outbound in another chat
         leaves the destination's window as it was. Missing or ambiguous evidence leaves the message
         in its source. A later sync can reconcile the Blast projection silently.
-      - The Blast timeline shows the source chat, sender and original message. **Reply** opens that
-        exact DM or group chat and uses the native quote or original email reply when supported.
+      - The Blast timeline shows the source chat, sender and original message. Received chat messages
+        use the group layout with the sender's contact avatar and source network badge. Email keeps its
+        email header. **Reply directly** opens the exact DM or group chat and uses the native quote or
+        original email reply when supported.
         Otherwise it opens the source composer. A removed source is unavailable. Only Send in that
         composer sends a direct reply.
       - Each associated incoming message uses the Blast notification destination and keeps the source
         mute, profile and delivery settings. The usual source alert is the fallback when association is
         uncertain at notification time. Reconciliation gives no second alert. Viewing a Blast marks its
         local timeline seen without reading unrelated messages or sending a source read receipt.
-    hash: 8c1ab95b45163a94
+    hash: 896f9999971f9434
   /outbound-features/broadcasts/earlier-one-off-broadcasts:
     title: Earlier one-off broadcasts
     kind: heading
-    order: 2
+    order: 3
     parent: /outbound-features/broadcasts
     raw: |
       ### Earlier one-off broadcasts
@@ -110,10 +112,38 @@ sections:
       - Email recipients get individual emails, never one email with every recipient in To or BCC.
       - The body supports `{first_name}`: the first word of the person's name, or "everyone" in a group.
     hash: c20fc3dc1330690d
+  /outbound-features/broadcasts/one-person-on-multiple-networks:
+    title: One person on multiple networks
+    kind: heading
+    order: 0
+    parent: /outbound-features/broadcasts
+    raw: |
+      ### One person on multiple networks
+
+      One explicit Send validates and freezes the exact person, profile, routes, and shared content in
+      a durable dispatch. A repeated request returns that dispatch. Email carries the optional subject.
+      A chat may carry the shared text as an attachment caption only when that route accepts it. A
+      deferred address route opens the exact destination using the chosen account after Send. Calendar,
+      Phone history and native SMS handoff are outside this flow. The queue checks each original route
+      individually, so a changed conversation on one network does not block another still-verified
+      route. If the chosen account disconnects before the first submission and there is no recorded
+      send attempt, that route waits for the same account. Sent requires provider acknowledgement.
+      An uncertain attempt is never retried automatically or manually. A definite failure may be
+      explicitly retried on the original route. Device notifications can offer Retry for a specific
+      currently retryable route, including when its connector confirms a failure after submission.
+      The notification action applies to the exact reviewed failure and expires when that route's
+      failure changes. In delivery details, **Discard** removes that failed route and its failed
+      local message attempts. Other destinations stay in the summary and keep their status. The
+      summary disappears when its last failed route is discarded.
+
+      Android posts a [failure notification](apps.md#android-notifications) while an exact route remains
+      available for retry. **Retry** queues only the failed attempt shown in that notification, with
+      its original account, destination and content.
+    hash: 47d34b768eee37b1
   /outbound-features/broadcasts/review-and-confirm:
     title: Review and confirm
     kind: heading
-    order: 3
+    order: 4
     parent: /outbound-features/broadcasts
     raw: |
       ### Review and confirm
@@ -134,7 +164,7 @@ sections:
   /outbound-features/broadcasts/saved-blast-groups:
     title: Saved Blast groups
     kind: heading
-    order: 0
+    order: 1
     parent: /outbound-features/broadcasts
     raw: |
       ### Saved Blast groups
@@ -147,35 +177,59 @@ sections:
         its current audience: known people on the list and known members of its selected group chats.
         A saved group channel choice limits that part of the collage to the chosen channel. Each
         canonical person appears once. Unavailable members do not add placeholder people.
-      - At each send, a person gets a separate message in one existing 1:1 chat even when several people
-        are on one network. A selected existing group gets one message in one exact group chat. Saving
-        individual people never forms a new remote group. Each member can keep a preferred conversation.
+        **Edit Blast** shows the contact avatar or group picture beside each selected route.
+      - A send uses one exact route per person. A verified direct chat can receive a Blast before
+        its first message. Google Messages can start an individual chat from a reviewed phone number,
+        and sending mail accounts can address a new message to a reviewed email address. A selected
+        existing group gets one message in one exact group chat. Saving the audience and previewing
+        messages leave provider chats untouched. Only the confirmed queue starts a new chat or message.
+        Each member can keep a preferred route. Adding a typed phone number creates a local,
+        profile-scoped recipient reference. It does not create a provider conversation or modify the
+        device address book.
         The same concrete destination appears once in Preview. The review can warn when a person is
         also in a selected group. A missing or ineligible route is named so the user can fix it.
       - **Preview** opens a popup showing every destination, route, resolved text and relevant warning.
         Its actions are **Back** and **Send**. Only Send confirms the reviewed send. This queues the
         exact text and destination snapshot once. A changed route or audience requires a new preview.
         Retries keep the reviewed text and route. The existing per-network limits and eligibility apply.
-      - During a send the Blast bubble shows, for example, **Sending · 3 of 8 sent**. Counts survive
-        restarts and distinguish pending/accepted work from the network acknowledging the send.
-        Delivery and reading appear for a route only with the network's own receipt. Failed destinations
-        can be explicitly retried. An uncertain outcome offers the source conversation to check first.
+      - During a send, the status below the Blast bubble shows, for example, **Sending · 3 of 8 sent**.
+        Its **Details** action expands the route statuses and actions below the message. Counts survive
+        restarts and distinguish pending work from the network acknowledging the send.
+        **Delivered** and **Seen** appear per route only with the network's own receipt.
+        The aggregate shows how many routes were sent. Failed destinations
+        can be explicitly retried or individually discarded from the saved Blast. Discard removes the
+        failed route and its failed local message attempts. Other recipients keep their status. An
+        uncertain outcome offers the source conversation to check first.
       - The composer offers **Greeting**, **Recipient**, and **Network** buttons that insert the
         corresponding fields in the draft. Each button is available when the field can be resolved
         for every selected destination. A group greeting can use “everyone”. A group preview carries
         no person-specific value. The draft shows one read-only example rendered for an actual selected
         destination. **Preview** still displays the complete resolved messages for all destinations.
-    hash: e5a350cb17d87b26
+    hash: 8fe161e5c7d818c7
   /outbound-features/broadcasts/sending-status-and-retry:
     title: Sending, status and retry
     kind: heading
-    order: 4
+    order: 5
     parent: /outbound-features/broadcasts
     raw: |
       ### Sending, status and retry
 
       - The core sends each message through the same path as Send, one recipient at a time per network,
-        in the review's order.
+        in the review's order. Each sending account keeps that order for its own recipients, so a
+        recipient waiting for a disconnected account does not hold back recipients of another account
+        on the same network. The network's throttle and hourly cap still apply across its accounts.
+      - Just before a reviewed route is handed to the network, the core checks it again. A route that
+        no longer passes that check fails with "the reviewed route is no longer available". A check that
+        cannot finish for a local reason, such as a busy or failing database, keeps the recipient pending
+        and checks again later with a growing delay of up to 10 minutes. Meanwhile the Blast and message
+        status shows **Waiting** with a short reason, for example "Waiting: the app's storage is busy" or
+        "Waiting: checking the route", never a raw database error.
+      - After 8 such checks, or 30 minutes after the first one, whichever comes first, the recipient
+        **Needs attention**. It is not failed and nothing was sent. **Retry** starts the checks again from
+        the beginning, and **Cancel** stops only that recipient. The check count and the time of the
+        first failed check survive an app restart. Saved Blasts, contact multi-send and Calendar chat
+        notices all offer these actions. Once anything has been handed to the network, an error or
+        uncertain outcome is never retried automatically.
       - The broadcast's screen lists every recipient with its status: queued, sending, sent or failed with the
         error, and delivered or read where the network reports it.
       - **Retry failed** puts only the failed recipients back in the queue; sent ones are never sent
@@ -184,32 +238,57 @@ sections:
         whose account is not connected waits, and is sent once the account is back.
       - A send that was in progress when the core stopped is never repeated on its own. It is marked
         failed ("interrupted; check the chat before retrying"), so a restart cannot send a duplicate.
-    hash: 1d83b0895537e81f
-  /outbound-features/incognito-mode:
-    title: Incognito mode
+    hash: 2f5f12793bf9aa09
+  /outbound-features/failed-chat-sends:
+    title: Failed chat sends
+    kind: heading
+    order: 0
+    parent: /outbound-features
+    raw: |
+      ## Failed chat sends
+
+      A confirmed Send from a chat keeps the submitted message and attachments in its timeline, including
+      when the selected route is offline. Definite failures show **Failed** on the message after later
+      sends and restarts. A failure whose delivery cannot be ruled out shows **Unconfirmed**. Input
+      validation and unsupported or unauthorized destinations stay in the composer.
+
+      A definite failure offers **Retry** on that message when its original route can be used. Retry
+      reuses the saved content and destination, checks the original account and current profile access,
+      and cannot dispatch twice while that message is in flight. The same timeline item reflects the
+      new attempt. An unconfirmed attempt and a failure without saved proof of non-delivery are
+      ineligible. Portable backup and restore carry no pending dispatch or retry authorization.
+    hash: 4e41df4c4d2bca3f
+  /outbound-features/failed-email-and-github-sends:
+    title: Failed email and GitHub sends
     kind: heading
     order: 1
     parent: /outbound-features
     raw: |
+      ## Failed email and GitHub sends
+
+      A definite failure with a saved original submission offers **Retry** on the same timeline item.
+      Core validates the active profile and original account and claims the item before dispatching.
+      Concurrent requests cannot claim the same attempt. An interrupted attempt with no recorded
+      outcome becomes **Unconfirmed** after restart. Sync can confirm it using an exact provider
+      identifier. Unconfirmed sends and failures without an original submission cannot be retried.
+      The private submission records are excluded from portable backups.
+    hash: 5046229cae582804
+  /outbound-features/incognito-mode:
+    title: Incognito mode
+    kind: heading
+    order: 3
+    parent: /outbound-features
+    raw: |
       ## Incognito mode
 
-      The receipt policy is built and described in [chat-networks.md](chat-networks.md#incognito): the
-      Normal, Incognito and Manual modes, the typing switch, per-network modes and per-chat overrides. The
-      rest of this section is P2:
-
-      - When incognito is switched off, the user chooses whether the withheld read receipts are sent or
-        stay unsent.
-      - The UI tells the user that sending a reply implicitly marks the chat read on most networks
-        (WhatsApp, Messenger).
-      - The UI tells the user that some networks (Telegram) show "online" and "last seen" from any active
-        session, regardless of receipts. Each connector is checked for whether presence can be suppressed,
-        through bridgev2 presence settings and Telegram's privacy settings.
-      - For email, incognito also blocks remote images, which are blocked by default anyway.
-    hash: baa174151890efd9
+      The [Incognito receipt policy](chat-networks.md#incognito) keeps local unread state and provider
+      receipts separate. A successful post through Mux releases the earlier receipt in that same
+      conversation and account. Pending, failed and cancelled posts do not release receipts.
+    hash: b14c73710c330b4e
   /outbound-features/send-later:
     title: Send later
     kind: heading
-    order: 2
+    order: 4
     parent: /outbound-features
     raw: |
       ## Send later
@@ -224,10 +303,10 @@ sections:
     raw: |-
       ### Network-native scheduling (P2)
 
-      Where the network supports scheduling natively, `most` will use it, so the send happens even when
+      Where the network supports scheduling natively, `mux` will use it, so the send happens even when
       the device is off. Telegram schedules messages server-side; whether bridgev2 exposes it is
       **[unverified]** and is checked per connector.
-    hash: 5cf619a5a8a178d6
+    hash: f4dd790e66c36802
   /outbound-features/send-later/send-later-on-the-device-p1:
     title: Send later on the device (P1)
     kind: heading
@@ -241,6 +320,10 @@ sections:
         Tomorrow 9:00, Monday 9:00) and a custom date and time; a time in the past is refused (see
         [views.md](views.md#composer)). Send then schedules the composer's text on the composer's
         channel, and the composer clears.
+      - For a new scheduled message, **Randomize up to 5 minutes after this time** starts off. Turn it
+        on to choose a time uniformly between the selected time and five minutes after it when
+        scheduling is confirmed. The queue saves that chosen time, and retries and restarts keep it.
+        **Edit** and **Change time** use the exact pending or newly chosen time.
       - Send later combines with the composer's translate mode: what is scheduled is the translation the
         preview shows, not the original. The scheduled message is sent as the translated text; it
         remembers that it was translated, and keeps the original only for that mark.
@@ -265,14 +348,21 @@ sections:
       - A message that cannot be sent (for example while its network is still connecting) is tried again
         every minute for an hour after its time, then marked **failed** with the error. A failed message
         is sent again only when the user taps **Send now**.
-      - A message that was being sent when `most` stopped is marked failed, not sent again, because it may
+      - A message that was being sent when `mux` stopped is marked failed, not sent again, because it may
         already have gone out; the user checks the conversation and decides.
       - In a conversation, **Send later…** is in the Send menu of the person and merged-group composers,
         and is a **Later** button beside Send in the channel view.
-      - A **Scheduled** screen, reached from the hub's overflow menu (while messages are scheduled) and
-        from Settings → Messaging, lists every pending message with its
-        conversation, time and text. Each can be edited (text and time), sent now or cancelled. Sent,
-        failed and cancelled messages stay listed for a week, with the error for a failed one.
+      - **Send later** in the hub's channel rail shows scheduled outgoing messages inline, scoped to
+        the active profile. The hub overflow’s **Scheduled** shortcut and Settings → Messaging →
+        **Send later** both select that list. Rows use the Inbox conversation layout with the scheduled
+        message preview and its status. Tapping a pending, sending or failed row opens its exact
+        conversation and the scheduled message panel. The panel offers edit, reschedule, send now and
+        cancel while pending, and **Retry** after failure. A sent row opens the exact sent message
+        in its conversation, using the stored item ID. Cancelled rows open their conversation.
+        Sent, failed and cancelled messages stay listed for a week.
+      - When a scheduled nearby send creates a failed conversation row, the Scheduled list links to that
+        attempt. Retry uses the same row and exact route. An unconfirmed delivery cannot be retried from
+        the Scheduled list.
       - Scheduled email is sent with plain SMTP at the due time, because Gmail's native schedule-send is
         not available over IMAP and SMTP.
-    hash: 53085741d9b46f64
+    hash: 4edfef7bf73fa25d

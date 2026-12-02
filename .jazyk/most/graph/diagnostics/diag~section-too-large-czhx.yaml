@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - chat-networks.md#/chat-networks/x-p1
-message: chat-networks.md#/chat-networks/x-p1 is 6665 chars (cap 6000); split the section
+message: chat-networks.md#/chat-networks/x-p1 is 6814 chars (cap 6000); split the section

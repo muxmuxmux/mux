@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - login-and-health.md#/login-and-health/login-flows
-message: login-and-health.md#/login-and-health/login-flows is 10666 chars (cap 6000); split the section
+message: login-and-health.md#/login-and-health/login-flows is 10661 chars (cap 6000); split the section

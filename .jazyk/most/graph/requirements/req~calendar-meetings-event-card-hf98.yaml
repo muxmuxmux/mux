@@ -18,6 +18,4 @@ edges:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1/event-card
-  quote: |-
-    An event item shows as an event card in the person view, a group or merged group, All activity and
-    the channel view:
+  quote: The person view, group or merged group, All activity, and channel view show compact event cards.

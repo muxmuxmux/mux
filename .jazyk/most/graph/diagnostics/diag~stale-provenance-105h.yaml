@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-105h
+rule: stale-provenance
+severity: warning
+subjects:
+- req:calendar-meetings-google-0xzg
+message: req:calendar-meetings-google-0xzg's quote no longer locates in calendar-meetings.md#/calendar-and-meetings/google-calendar-api-deferred
+lifecycle: resolved
