@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-arriving-today-out-for-delivery",
+  "buildId": "android-20261202-local-device-delivery-status",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1415,6 +1415,11 @@
     {
       "id": "arriving-today-out-for-delivery",
       "description": "Read 'arriving today' delivery emails as out for delivery, not delivered",
+      "destination": "inbox"
+    },
+    {
+      "id": "localsend-kde-delivered-seen",
+      "description": "LocalSend messages show Sent while open on the other device and Seen once it is closed there; LocalSend and KDE Connect files show Delivered",
       "destination": "inbox"
     }
   ]
