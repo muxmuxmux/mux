@@ -825,3 +825,79 @@ func TestNeedsAttentionRetryResumesAndCancelStops(t *testing.T) {
 		t.Fatal("a cancelled recipient was rechecked")
 	}
 }
+
+func TestCheckBackoffSurvivesRestart(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	bob := f.accountConv(t, "whatsapp:2", "bob")
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	sender.readyErr["whatsapp:2"] = errors.New("database is locked")
+	id := f.reviewedDispatch(t, "fixture-restart", alice)
+	for i := 0; i < 3; i++ {
+		f.step(t)
+		f.now = f.now.Add(checkBackoff(sender.checks["whatsapp:1"]))
+	}
+	if sender.checks["whatsapp:1"] != 3 {
+		t.Fatalf("setup checks = %d", sender.checks["whatsapp:1"])
+	}
+	restart := func() {
+		r := NewRunner(f.st, sender)
+		r.Now = func() time.Time { return f.now }
+		r.Delay = func() time.Duration { return 30 * time.Second }
+		f.r = r
+	}
+
+	// A new runner keeps the count: five more checks reach the cap of eight.
+	restart()
+	for i := 0; i < 20 && f.recipients(t, id)[0].Status != "attention"; i++ {
+		f.step(t)
+		f.now = f.now.Add(checkBackoff(sender.checks["whatsapp:1"]))
+		if i == 1 {
+			restart()
+		}
+	}
+	if r := f.recipients(t, id); r[0].Status != "attention" || sender.checks["whatsapp:1"] > AttentionChecks {
+		t.Fatalf("the count restarted: %s after %d checks", r[0].Status, sender.checks["whatsapp:1"])
+	}
+
+	// A new runner keeps the first-failure time: past 30 minutes the next check needs attention.
+	second := f.reviewedDispatch(t, "fixture-restart-time", bob)
+	f.step(t)
+	f.now = f.now.Add(AttentionAfter)
+	restart()
+	f.step(t)
+	if r := f.recipients(t, second); r[0].Status != "attention" || sender.checks["whatsapp:2"] != 2 {
+		t.Fatalf("the first-failure time restarted: %s after %d checks", r[0].Status, sender.checks["whatsapp:2"])
+	}
+	if saved, err := f.st.BlastChecks(context.Background()); err != nil || len(saved) != 0 {
+		t.Fatalf("lanes that need attention kept saved backoff: %v, %v", saved, err)
+	}
+}
+
+func TestRecheckClearsSavedBackoff(t *testing.T) {
+	ctx := context.Background()
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	id := f.reviewedDispatch(t, "fixture-recheck-saved", alice)
+	f.step(t)
+	lane := f.recipients(t, id)[0]
+	if err := f.st.SetBlastCheck(ctx, lane.ID, store.BlastCheck{Failures: 7, FirstTS: f.now.UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.MarkRecipientNeedsAttention(ctx, lane.ID, WaitStorageBusy); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.RecheckRecipient(ctx, id, lane.ID); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := f.st.BlastChecks(ctx); len(saved) != 0 {
+		t.Fatalf("Retry kept the old backoff: %v", saved)
+	}
+	f.r = NewRunner(f.st, sender)
+	f.r.Now = func() time.Time { return f.now }
+	f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "waiting" {
+		t.Fatalf("a fresh check after Retry needed attention at once: %+v", r[0])
+	}
+}

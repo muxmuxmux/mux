@@ -32,7 +32,8 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		return res, true, err
 
 	case "calendar.direct_notice_record_save", "calendar.direct_notice_preview", "calendar.direct_notice_confirm",
-		"calendar.direct_notice_get", "calendar.direct_notice_retry":
+		"calendar.direct_notice_get", "calendar.direct_notice_retry",
+		"calendar.direct_notice_recheck", "calendar.direct_notice_cancel":
 		res, err := c.handleCalendarDirectNotice(method, params)
 		return res, true, err
 

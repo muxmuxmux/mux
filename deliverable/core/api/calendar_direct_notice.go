@@ -149,6 +149,22 @@ func (c *Core) handleCalendarDirectNotice(method string, params json.RawMessage)
 		}
 		return nil, errors.New("the selected notice is unavailable")
 	}
+	if method == "calendar.direct_notice_recheck" || method == "calendar.direct_notice_cancel" {
+		if len(p.RecipientIDs) != 1 {
+			return nil, errors.New("choose one notice that needs attention")
+		}
+		b, err := c.calendarNoticeStatus(n)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(b.Recipients, func(r *store.BroadcastRecipient) bool { return r.ID == p.RecipientIDs[0] }) {
+			return nil, errors.New("the selected notice is unavailable")
+		}
+		if err := c.leaveRouteAttention(n.DispatchID, p.RecipientIDs[0], method == "calendar.direct_notice_recheck"); err != nil {
+			return nil, err
+		}
+		return c.calendarNoticeStatus(n)
+	}
 	return c.calendarNoticeStatus(n)
 }
 

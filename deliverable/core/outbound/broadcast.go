@@ -111,6 +111,14 @@ type checkRetry struct {
 	at       time.Time
 }
 
+// forgetCheck drops a recipient's readiness-check backoff, in memory and in the store.
+func (r *Runner) forgetCheck(ctx context.Context, id int64) {
+	if _, ok := r.checks[id]; ok {
+		delete(r.checks, id)
+		_ = r.Store.ClearBlastCheck(ctx, id)
+	}
+}
+
 // checkBackoff is the wait after the given number of consecutive transient readiness failures.
 func checkBackoff(failures int) time.Duration {
 	d := OfflineRetry
@@ -143,7 +151,15 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 		r.nextAt, r.inited = map[string]time.Time{}, map[string]bool{}
 	}
 	if r.checks == nil {
-		r.checks = map[int64]checkRetry{}
+		// The backoff and its caps continue across restarts.
+		saved, err := r.Store.BlastChecks(ctx)
+		if err != nil {
+			return time.Time{}, err
+		}
+		r.checks = make(map[int64]checkRetry, len(saved))
+		for id, c := range saved {
+			r.checks[id] = checkRetry{failures: c.Failures, first: time.UnixMilli(c.FirstTS), at: time.UnixMilli(c.NextTS)}
+		}
 	}
 	queued, err := r.Store.QueuedRecipients(ctx)
 	if err != nil || len(queued) == 0 {
@@ -161,7 +177,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 	}
 	for id := range r.checks {
 		if !live[id] {
-			delete(r.checks, id)
+			r.forgetCheck(ctx, id)
 		}
 	}
 	tried := map[[2]string]bool{} // network and account lanes that had their turn this step
@@ -244,10 +260,10 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			if frozen {
 				switch {
 				case errors.Is(err, ErrOffline):
-					delete(r.checks, rc.ID)
+					r.forgetCheck(ctx, rc.ID)
 					err = r.Store.MarkSavedRecipientWaiting(ctx, rc.ID)
 				case errors.Is(err, ErrRouteUnavailable):
-					delete(r.checks, rc.ID)
+					r.forgetCheck(ctx, rc.ID)
 					err = r.Store.FailRecipient(ctx, rc.ID, ErrRouteUnavailable.Error())
 				default:
 					// Nothing has been handed to a provider yet, so checking again later
@@ -260,10 +276,13 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 					}
 					c.at = now.Add(checkBackoff(c.failures))
 					r.checks[rc.ID] = c
+					// Persisting is best effort: the lane still waits in memory if it fails.
+					_ = r.Store.SetBlastCheck(ctx, rc.ID, store.BlastCheck{Failures: c.failures,
+						FirstTS: c.first.UnixMilli(), NextTS: c.at.UnixMilli()})
 					reason := waitReason(err)
 					if c.failures >= AttentionChecks || now.Sub(c.first) >= AttentionAfter {
 						if r.Store.MarkRecipientNeedsAttention(ctx, rc.ID, reason) == nil {
-							delete(r.checks, rc.ID)
+							r.forgetCheck(ctx, rc.ID)
 							continue
 						}
 					} else {
@@ -279,7 +298,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			later(retry)
 			continue
 		}
-		delete(r.checks, rc.ID)
+		r.forgetCheck(ctx, rc.ID)
 		ok, err := r.Store.MarkRecipientSending(ctx, rc.ID)
 		if err != nil {
 			return next, err

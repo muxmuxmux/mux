@@ -348,7 +348,8 @@ func (s *Store) leaveAttention(ctx context.Context, broadcastID, recipientID int
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return errors.New("this route no longer needs attention")
 	}
-	return nil
+	// Retry starts the checks from the beginning.
+	return s.ClearBlastCheck(ctx, recipientID)
 }
 
 func (s *Store) IsBlastAttempt(ctx context.Context, nativeID string) bool {
