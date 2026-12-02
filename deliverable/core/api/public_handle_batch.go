@@ -53,7 +53,7 @@ func (c *Core) readBackgroundPublicHandles() {
 			continue
 		}
 		login := bridge.login
-		_, _ = c.publicHandleBatch(c.ctx, bridge, func(ctx context.Context, ids []string) (map[string]string, error) {
+		_, _ = c.publicHandleBatch(c.ctx, bridge, false, func(ctx context.Context, ids []string) (map[string]string, error) {
 			return n.PublicHandles(ctx, login, ids)
 		})
 	}
@@ -72,10 +72,13 @@ func (c *Core) publicHandleSettled(accountID string) bool {
 // in an open suggestion with a person holding the account's imported connection, and first-degree
 // members. It respects the daily cap, the gap between batches and the account's lookup budget and
 // backoff, and returns how many members it read.
-func (c *Core) publicHandleBatch(ctx context.Context, target directory.Target,
+//
+// An import's matching step (importRun) also reads members with an imported connection's exact
+// name, and is bounded by the import instead of the background cap and gap.
+func (c *Core) publicHandleBatch(ctx context.Context, target directory.Target, importRun bool,
 	fetch func(context.Context, []string) (map[string]string, error)) (int, error) {
 	account := target.AccountID()
-	candidates, err := c.publicHandleCandidates(ctx, account)
+	candidates, err := c.publicHandleCandidates(ctx, account, importRun)
 	if err != nil || len(candidates) == 0 {
 		return 0, err
 	}
@@ -88,7 +91,7 @@ func (c *Core) publicHandleBatch(ctx context.Context, target directory.Target,
 	if st.Day != day {
 		st = publicHandleBatchState{Day: day, Last: st.Last}
 	}
-	if st.Count >= publicHandleBatchesPerDay || now.Sub(time.UnixMilli(st.Last)) < publicHandleBatchGap {
+	if !importRun && (st.Count >= publicHandleBatchesPerDay || now.Sub(time.UnixMilli(st.Last)) < publicHandleBatchGap) {
 		return 0, errPublicHandleDeferred
 	}
 	if len(candidates) > publicHandleBatchSize {
@@ -117,10 +120,12 @@ func (c *Core) publicHandleBatch(ctx context.Context, target directory.Target,
 	if errors.Is(err, directory.ErrLookupLimited) {
 		return 0, errPublicHandleDeferred
 	}
-	st.Count++
-	st.Last = now.UnixMilli()
-	if serr := c.Store.SetSourceStateJSON(ctx, account, publicHandleBatchKey, st); serr != nil {
-		return 0, serr
+	if !importRun {
+		st.Count++
+		st.Last = now.UnixMilli()
+		if serr := c.Store.SetSourceStateJSON(ctx, account, publicHandleBatchKey, st); serr != nil {
+			return 0, serr
+		}
 	}
 	if err != nil {
 		return 0, err
@@ -148,7 +153,7 @@ type publicHandleCandidate struct {
 // publicHandleCandidates lists the account's live LinkedIn members worth a background read, in a
 // stable order: suggested against a person holding the account's imported connection first, then
 // first-degree members. Members already read, or with a public handle, are left out.
-func (c *Core) publicHandleCandidates(ctx context.Context, account string) ([]publicHandleCandidate, error) {
+func (c *Core) publicHandleCandidates(ctx context.Context, account string, sameName bool) ([]publicHandleCandidate, error) {
 	imports := store.FileImportAccountID(account)
 	known := func(ii *people.IdentityInfo) bool {
 		return slices.ContainsFunc(ii.Sources, func(s *store.IdentitySource) bool { return s.AccountID == account })
@@ -217,6 +222,31 @@ func (c *Core) publicHandleCandidates(ctx context.Context, account string) ([]pu
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return nil, err
+	}
+	if sameName {
+		// Live members with the exact name of one of the account's imported connections.
+		nrows, err := c.Store.DB.QueryContext(ctx, `SELECT DISTINCT i.id, i.native_id FROM most_identity i
+			JOIN most_identity_source s ON s.identity_id = i.id AND s.account_id = ?
+			WHERE i.network = 'linkedin' AND i.native_id NOT LIKE 'owner/%' AND lower(trim(i.display_name)) IN (
+				SELECT lower(trim(e.display_name)) FROM most_identity e JOIN most_identity_source es ON es.identity_id = e.id
+				WHERE e.network = 'linkedin' AND e.native_id LIKE 'owner/%' AND es.account_id = ? AND trim(e.display_name) <> '')
+			ORDER BY i.id`, account, imports)
+		if err != nil {
+			return nil, err
+		}
+		for nrows.Next() {
+			ii := &people.IdentityInfo{Network: "linkedin"}
+			if err = nrows.Scan(&ii.ID, &ii.NativeID); err != nil {
+				nrows.Close()
+				return nil, err
+			}
+			firstDegree = append(firstDegree, ii)
+			ids = append(ids, ii.ID)
+		}
+		nrows.Close()
+		if err = nrows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	sources, err := c.Store.IdentitySources(ctx, ids)
 	if err != nil {

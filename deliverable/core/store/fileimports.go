@@ -33,6 +33,35 @@ type FileImportStatus struct {
 	// Sections are fixed lowercase file names joined by commas.
 	SkippedRows     int    `json:"skipped_rows,omitempty"`
 	SkippedSections string `json:"skipped_sections,omitempty"`
+	// Match is the outcome of the import's matching step (data-exports.md "Matching after an
+	// import"), or nil before it ran.
+	Match *ImportMatch `json:"match,omitempty"`
+}
+
+// ImportMatch counts an import's records by how they matched the user's other contacts.
+type ImportMatch struct {
+	Joined    int `json:"joined"`
+	Suggested int `json:"suggested"`
+	Unmatched int `json:"unmatched"`
+}
+
+// SetFileImportMatch records the matching step's counts on an owner's import status.
+func (s *Store) SetFileImportMatch(ctx context.Context, owner string, match ImportMatch) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	id := FileImportAccountID(owner)
+	status, err := loadFileImportStatus(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	status.Match = &match
+	if err = writeFileImportStatus(ctx, tx, id, status); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) FileImportStatus(ctx context.Context, id string) (FileImportStatus, error) {

@@ -343,6 +343,10 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 			return nil, ok, err
 		}
 		c.fileImportChanged(p.AccountID)
+		// The standard last step of an import (data-exports.md "Matching after an import").
+		if match, merr := c.matchImport(p.AccountID); merr == nil {
+			res.Match = &match
+		}
 		return res, ok, nil
 
 	case "directory.linkedin_archive_imported":
