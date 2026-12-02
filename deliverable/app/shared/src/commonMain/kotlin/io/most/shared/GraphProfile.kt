@@ -526,7 +526,7 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                     Text(if (loadingStory) "Loading…" else "Load story", color = Color.White)
                 }
                 if (privateViewing) {
-                    if (s.canMarkSeen && !s.stub && !s.receiptRequested && (receipt == null || receipt.canSubmit)) {
+                    if (s.network != "instagram" && s.canMarkSeen && !s.stub && !s.receiptRequested && (receipt == null || receipt.canSubmit)) {
                         TextButton(onClick = { requestReceipt(s, automatic = false) }) {
                             Text("Mark seen on " + networkLabel(s.network), color = Color.White)
                         }

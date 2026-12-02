@@ -89,3 +89,10 @@ retained log does not distinguish HTML from an anti-XSSI prefix. The reader
 accepts the exact prefix used by the pinned Meta web connector and emits a
 fixed reason for an empty, HTML, compressed or otherwise invalid response.
 It never logs response bytes and does not retry or follow redirects.
+
+
+The tray and seen requests use the linked browser header profile. Tray
+diagnostics record only allowlisted header names and a response content-type
+class. The seen request uses the same Story Incognito gate as the viewer,
+with one attempt per displayed item. Live receipt acknowledgement remains
+to be verified.

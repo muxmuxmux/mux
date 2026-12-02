@@ -162,6 +162,7 @@ func (g *Graph) providerStories(ctx context.Context, source, network string, acc
 		}
 		var story InstagramStory
 		if json.Unmarshal([]byte(raw), &story) == nil {
+			story.CanMarkSeen = story.Reel != "" && story.Media != "" && !story.Stub && story.BlobRef != "" && !story.Viewed
 			visit(account, network+"/"+story.Identity, story)
 		}
 	}
@@ -259,4 +260,37 @@ func (g *Graph) RemoveInstagramStoryStub(ctx context.Context, account, key strin
 	_, err = db.ExecContext(ctx, `DELETE FROM g_observation WHERE source = ? AND account_id = ? AND source_ref = ?
 		AND json_extract(raw, '$.stub') = 1`, SourceInstagramStories, account, key)
 	return err
+}
+
+func (g *Graph) instagramSeenTarget(ctx context.Context, key string, accounts map[string]bool) (*SeenTarget, error) {
+	var account, anchor string
+	var target InstagramStory
+	err := g.instagramStories(ctx, accounts, func(a, subject string, story InstagramStory) {
+		if story.Key == key && story.CanMarkSeen {
+			account, anchor, target = a, subject, story
+		}
+	})
+	if err != nil || account == "" {
+		return nil, errUnknown("story", "")
+	}
+	persons, err := g.loadPeople(ctx, nil, []string{"instagram"})
+	if err != nil {
+		return nil, err
+	}
+	person := persons.byAnchor[anchor]
+	if person == nil {
+		return nil, errUnknown("story", "")
+	}
+	items, err := g.PersonStoriesInAccounts(ctx, person.ID, accounts)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		if item.Key == key && item.CanMarkSeen {
+			return &SeenTarget{Network: "instagram", AccountID: account, ItemNativeID: target.Media,
+				InstagramOwner: target.Author, InstagramReel: target.Reel,
+				InstagramTaken: item.TS, Expires: item.Expire}, nil
+		}
+	}
+	return nil, errUnknown("story", "")
 }

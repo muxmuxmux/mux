@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/responses"
+	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2"
 )
 
@@ -80,16 +82,18 @@ func InstagramStoryTray(ctx context.Context, login *bridgev2.UserLogin) (Instagr
 	if err != nil {
 		return InstagramTray{}, "preflight", 0, err
 	}
-	status, body, err := instagramReadOnce(ctx, client, http.MethodGet, instagramStoryTrayURL, nil, nil)
-	if err != nil {
-		return InstagramTray{}, "request", status, err
+	var diagnostic instagramHTTPDiagnostics
+	status, body, err := instagramReadOnce(ctx, client, http.MethodGet, instagramStoryTrayURL, nil, nil, &diagnostic, nil)
+	tray := InstagramTray{}
+	stage := "request"
+	if err == nil {
+		if status == http.StatusOK {
+			stage = "parse"
+		}
+		tray, err = parseInstagramStoryTray(status, body)
 	}
-	if status != http.StatusOK {
-		_, err := parseInstagramStoryTray(status, body)
-		return InstagramTray{}, "request", status, err
-	}
-	tray, err := parseInstagramStoryTray(status, body)
-	return tray, "parse", status, err
+	tray.HeaderNames, tray.ContentType = diagnostic.headerNames, diagnostic.contentType
+	return tray, stage, status, err
 }
 
 type InstagramStoryBackoff struct{ Wait time.Duration }
@@ -97,7 +101,7 @@ type InstagramStoryBackoff struct{ Wait time.Duration }
 func (e InstagramStoryBackoff) Error() string { return ErrInstagramStoryRateLimit.Error() }
 func (e InstagramStoryBackoff) Unwrap() error { return ErrInstagramStoryRateLimit }
 
-func instagramReadOnce(ctx context.Context, client *instameow.Client, method, endpoint string, form url.Values, extra http.Header) (int, []byte, error) {
+func instagramReadOnce(ctx context.Context, client *instameow.Client, method, endpoint string, form url.Values, extra http.Header, diagnostic *instagramHTTPDiagnostics, permit StoryReceiptPermit) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, method, endpoint, strings.NewReader(form.Encode()))
@@ -112,6 +116,9 @@ func instagramReadOnce(ctx context.Context, client *instameow.Client, method, en
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("X-Requested-With", "XMLHttpRequest")
 	request.Header.Set("Referer", "https://www.instagram.com/")
+	if request.URL.Host == "www.instagram.com" {
+		applyInstagramWebHeaders(request.Header, client.GetCookies().Get(cookies.IGCookieCSRFToken), client.GetCookies().GetWWWClaim())
+	}
 	if request.Header.Get("X-IG-App-ID") == "" {
 		request.Header.Set("X-IG-App-ID", "936619743392459")
 	}
@@ -123,11 +130,20 @@ func instagramReadOnce(ctx context.Context, client *instameow.Client, method, en
 	}
 	httpClient := *transport.GetHTTPClient()
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if diagnostic != nil {
+		diagnostic.headerNames = instagramHeaderNames(request.Header)
+	}
+	if permit != nil && !permit() {
+		return 0, nil, errInstagramStoryReceiptWithheld
+	}
 	response, err := httpClient.Do(request)
 	if err != nil {
 		return 0, nil, ErrInstagramStoryResponse
 	}
 	defer response.Body.Close()
+	if diagnostic != nil {
+		diagnostic.contentType = instagramContentType(response.Header.Get("Content-Type"))
+	}
 	if response.StatusCode == http.StatusTooManyRequests {
 		return response.StatusCode, nil, InstagramStoryBackoff{Wait: instagramRetryAfter(response.Header.Get("Retry-After"), time.Now())}
 	}
@@ -137,6 +153,54 @@ func instagramReadOnce(ctx context.Context, client *instameow.Client, method, en
 		return response.StatusCode, nil, ErrInstagramStoryResponse
 	}
 	return response.StatusCode, body, nil
+}
+
+type instagramHTTPDiagnostics struct {
+	headerNames []string
+	contentType string
+}
+
+func applyInstagramWebHeaders(headers http.Header, csrf, claim string) {
+	headers.Set("Origin", "https://www.instagram.com")
+	headers.Set("Referer", "https://www.instagram.com/")
+	headers.Set("Sec-Fetch-Site", "same-origin")
+	headers.Set("Sec-Fetch-Mode", "cors")
+	headers.Set("Sec-Fetch-Dest", "empty")
+	headers.Set("X-CSRFToken", csrf)
+	if claim == "" {
+		claim = "0"
+	}
+	headers.Set("X-IG-WWW-Claim", claim)
+	headers.Set("X-ASBD-ID", useragent.ASBDID)
+	headers.Set("X-IG-App-ID", "936619743392459")
+}
+
+func instagramHeaderNames(headers http.Header) []string {
+	var names []string
+	for _, name := range []string{"Accept", "Cookie", "Origin", "Referer", "Sec-Fetch-Site", "Sec-Fetch-Mode",
+		"Sec-Fetch-Dest", "User-Agent", "X-ASBD-ID", "X-CSRFToken", "X-IG-App-ID", "X-IG-WWW-Claim", "X-Requested-With"} {
+		if headers.Get(name) != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func instagramContentType(value string) string {
+	if value == "" {
+		return "none"
+	}
+	kind, _, _ := mime.ParseMediaType(value)
+	switch {
+	case kind == "application/json" || strings.HasSuffix(kind, "+json"):
+		return "json"
+	case kind == "text/html" || kind == "application/xhtml+xml":
+		return "html"
+	case strings.HasPrefix(kind, "text/"):
+		return "text"
+	default:
+		return "other"
+	}
 }
 
 func instagramRetryAfter(value string, now time.Time) time.Duration {
@@ -154,6 +218,8 @@ type InstagramTray struct {
 	Reels                      []responses.ReelInfo
 	Returned, Items, Malformed int
 	ParseReason                string
+	HeaderNames                []string
+	ContentType                string
 }
 
 func instagramJSONBody(body []byte) []byte {
@@ -324,7 +390,7 @@ func InstagramStoryReel(ctx context.Context, login *bridgev2.UserLogin, reelID s
 		return nil, err
 	}
 	endpoint := "https://i.instagram.com/api/v1/feed/reels_media/?" + url.Values{"reel_ids": {reelID}}.Encode()
-	status, body, err := instagramReadOnce(ctx, client, http.MethodGet, endpoint, nil, nil)
+	status, body, err := instagramReadOnce(ctx, client, http.MethodGet, endpoint, nil, nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -39,7 +39,7 @@ func InstagramNotes(ctx context.Context, login *bridgev2.UserLogin) ([]Instagram
 		"variables": {`{"should_fetch_friend_map_user":true,"should_fetch_friend_map_entrypoint":false,"should_fetch_comment_info":false,"request":{"include_quicksnap_pog":false,"include_friend_map_pog":false,"inbox_tray_item_ids_on_client":[]},"is_saved_media_on_map_enabled":false,"is_location_likes_v2_enabled":true}`},
 	}
 	headers := http.Header{"X-Fb-Friendly-Name": {name}, "X-Client-Doc-Id": {doc}, "X-Root-Field-Name": {root}}
-	status, body, err := instagramReadOnce(ctx, client, http.MethodPost, "https://i.instagram.com/graphql/query", form, headers)
+	status, body, err := instagramReadOnce(ctx, client, http.MethodPost, "https://i.instagram.com/graphql/query", form, headers, nil, nil)
 	if err != nil {
 		return nil, err
 	}

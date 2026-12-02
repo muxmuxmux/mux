@@ -846,6 +846,9 @@ func (g *Graph) telegramStories(ctx context.Context, anchors []string, accounts 
 
 // SeenTarget is what the API needs to send one seen receipt.
 type SeenTarget struct {
+	InstagramOwner  string
+	InstagramReel   string
+	InstagramTaken  int64
 	SignalAuthor    string
 	SignalTimestamp int64
 	SignalGroupID   int64
@@ -874,6 +877,9 @@ func (g *Graph) SeenTargetInAccounts(ctx context.Context, key string, accounts m
 	}
 	if strings.HasPrefix(key, "fb:") {
 		return g.messengerStorySeenTarget(ctx, key, accounts)
+	}
+	if strings.HasPrefix(key, "ig:") {
+		return g.instagramSeenTarget(ctx, key, accounts)
 	}
 	if strings.HasPrefix(key, "sg:") {
 		return g.signalSeenTarget(ctx, key, accounts)
