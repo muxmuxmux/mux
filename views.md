@@ -790,6 +790,9 @@ Network identity is shown by each network's icon:
   - The cluster is described as one item listing the networks: "WhatsApp and Telegram",
     "WhatsApp, Telegram and Signal", or with 4 or more the first two and the rest counted,
     "WhatsApp, Telegram and 2 more".
+  - A story ring sits behind the badges. Every badge and its surface-coloured stroke stays on top of
+    the ring, for any badge count and in both its new and viewed states. This applies on hub rows,
+    pins, story tiles, chat headers and the contact profile.
 - With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
   on a coloured surface, such as the Send button, it sits in the same neutral circle.
 - Android message notifications' avatars carry the same badge and follow the same setting (see
