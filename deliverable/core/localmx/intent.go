@@ -136,12 +136,15 @@ func (i *Intent) MarkUnread(ctx context.Context, roomID id.RoomID, unread bool) 
 	if err != nil || convID == 0 {
 		return err
 	}
+	set := func() error { return i.c.Store.SetConversationUnread(ctx, convID, unread) }
 	if i.c.snapshotsChatState() {
-		if apply, err := i.c.networkFlagChanged(ctx, roomID, "unread", unread); err != nil || !apply {
+		if applied, err := i.c.applyNetworkFlag(ctx, roomID, "unread", unread, set); err != nil || !applied {
+			if applied {
+				i.c.Sink.ConversationChanged(ctx, convID)
+			}
 			return err
 		}
-	}
-	if err = i.c.Store.SetConversationUnread(ctx, convID, unread); err != nil {
+	} else if err = set(); err != nil {
 		return err
 	}
 	i.c.Sink.ConversationChanged(ctx, convID)
@@ -486,12 +489,15 @@ func (i *Intent) MuteRoom(ctx context.Context, roomID id.RoomID, until time.Time
 		return err
 	}
 	muted := !until.IsZero() && until.After(time.Now())
+	set := func() error { return i.c.Store.SetConversationMuted(ctx, convID, muted) }
 	if i.c.snapshotsChatState() {
-		if apply, err := i.c.networkFlagChanged(ctx, roomID, "mute", muted); err != nil || !apply {
+		if applied, err := i.c.applyNetworkFlag(ctx, roomID, "mute", muted, set); err != nil || !applied {
+			if applied {
+				i.c.Sink.ConversationChanged(ctx, convID)
+			}
 			return err
 		}
-	}
-	if err = i.c.Store.SetConversationMuted(ctx, convID, muted); err != nil {
+	} else if err = set(); err != nil {
 		return err
 	}
 	i.c.Sink.ConversationChanged(ctx, convID)
