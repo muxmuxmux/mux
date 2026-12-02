@@ -59,6 +59,8 @@ data class ChatFeatures(
     /** The message the chat was marked unread from, while it is unread. */
     val unreadFrom: String = "",
     val media: MediaFeatures? = null,
+    /** The chat's theme, quick reaction and nicknames from its network (chat-networks.md "Chat customizations"). */
+    val customization: ChatCustomization? = null,
     /** False for a stand-in while the core has not answered (loading, or the request failed). */
     @Transient val known: Boolean = true,
 ) {

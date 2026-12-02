@@ -64,6 +64,9 @@ type Features struct {
 	Chat bool `json:"chat"`
 	// Media is what the network takes for sending (chat-networks.md "Sending media").
 	Media *MediaFeatures `json:"media,omitempty"`
+	// Customization is the chat's theme, quick reaction and nicknames from its network
+	// (chat-networks.md "Chat customizations").
+	Customization *ChatCustomization `json:"customization,omitempty"`
 }
 
 // chatRoom is a bridge conversation with its running bridge, portal and login.
@@ -132,6 +135,7 @@ func (c *Core) features(convID int64) (*Features, error) {
 	if conv.UnreadCount > 0 {
 		f.UnreadFrom = c.unreadFrom(convID)
 	}
+	f.Customization = c.chatCustomization(c.ctx, conv)
 	// The chat in the network's own app, for Open in app and for cards whose buttons only work
 	// there (views.md "Open in app").
 	f.OpenURL = c.chatLink(conv)

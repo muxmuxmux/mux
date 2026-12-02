@@ -57,6 +57,8 @@ data class NetworkSpec(
     val presence: Presence,
     /** Whether mux ever sends your own presence here; mirrors presence_broadcast (safety.md "Incognito and presence"). */
     val presenceBroadcast: Feature,
+    /** Which chat customizations (theme, quick reaction, nicknames) mux shows; mirrors chat_customization (chat-networks.md "Chat customizations"). */
+    val chatCustomization: Feature = Feature.No("No chat customizations reach mux"),
 )
 
 /** How a network delivers others' online presence. */
@@ -93,11 +95,13 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("messenger", "Messenger", NetworkKind.Chat, Color(0xFF8A5CF6), RailGroup.Chats,
         connectCode = Feature.Yes("https://m.me/<username or id>"), connectScan = Feature.Yes("m.me, messenger.com/t, facebook.com/profile.php?id="),
         callApp = Feature.Yes("https://m.me/<username or id>"),
-        liveLocation = startOnly("Messenger"), receiptNote = "Marks end-to-end encrypted chats read when you send in them.", stories = Feature.Yes("Stories from the linked account"), presence = Presence.Passive("Active status from the existing connection"), presenceBroadcast = NoOwnPresence),
+        liveLocation = startOnly("Messenger"), receiptNote = "Marks end-to-end encrypted chats read when you send in them.", stories = Feature.Yes("Stories from the linked account"), presence = Presence.Passive("Active status from the existing connection"), presenceBroadcast = NoOwnPresence,
+        chatCustomization = Feature.Yes("the chat's theme, bubble colour, quick reaction and nicknames")),
     NetworkSpec("instagram", "Instagram", NetworkKind.Chat, Color(0xFFD62976), RailGroup.Social,
         connectCode = Feature.Yes("https://www.instagram.com/<username>"), connectScan = Feature.Yes("instagram.com/<username>"),
         callApp = viaChat("https://ig.me/m/<username>"),
-        liveLocation = startOnly("Instagram"), receiptNote = "Marks the chat read whenever you send anything in it.", stories = Feature.Yes("Stories from the linked account"), presence = NoPresence, presenceBroadcast = NoOwnPresence),
+        liveLocation = startOnly("Instagram"), receiptNote = "Marks the chat read whenever you send anything in it.", stories = Feature.Yes("Stories from the linked account"), presence = NoPresence, presenceBroadcast = NoOwnPresence,
+        chatCustomization = Feature.Yes("nicknames set in the chat")),
     NetworkSpec("telegram", "Telegram", NetworkKind.Chat, Color(0xFF2AABEE), RailGroup.Chats,
         connectCode = Feature.Yes("https://t.me/<username>, https://t.me/+<number>"), connectScan = Feature.Yes("t.me, tg://resolve"),
         callApp = Feature.Yes("https://t.me/<username>, tg://openmessage?user_id="),
