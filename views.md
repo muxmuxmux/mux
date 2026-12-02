@@ -736,7 +736,21 @@ scrolling page.
   - Before anything is typed, search on a network or account shows its saved local contacts in the
     active profile, including people with no chat. More contacts load as you scroll. An empty
     query makes no live network request. Otherwise the results area says what search finds
-    ("Search people, chats and messages"). A search that finds nothing says **No results for
+    ("Search people, chats and messages"). On Android, while `mux` is the phone app (see
+    [phone.md](phone.md#default-phone-app)), the empty All search shows the **dial pad** there
+    instead:
+    - The digits typed on it go into the search field. Each digit narrows a list of people above
+      the pad. A person matches when one of their phone numbers contains the digits, or when a
+      word of their name starts with letters on those keys (T9: 2 = ABC, … 9 = WXYZ). Accented
+      letters match their base letter.
+    - Each match shows its name, the matching number and **Call** and **Message**. **Call** opens
+      the dial pad's call for that number. **Message** opens the person's existing conversation
+      on a route that can send to the number, or New chat with the number when none exists.
+    - Below the pad, **Call** places a call to the typed number, as on the dial pad (see
+      [phone.md](phone.md#placing-a-call)). A ⌫ key deletes a digit, and holding it clears them.
+      Holding 0 types +.
+    - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
+      pad again. **Hide dial pad** under the pad shows the usual empty state until search closes. A search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
   - Entering and leaving search fade the hub list and the results into each other.
 - **System Back** (gesture or button) in search mode dismisses search in one step, whether the
@@ -1472,7 +1486,9 @@ icon.
 ### Call
 
 The **Call** button collects the ways the user can call the person and hands the call to the app
-that places it. `mux` never places a call itself and never dials on its own.
+that places it. `mux` never dials on its own. When `mux` is the phone app (see
+[phone.md](phone.md#default-phone-app)), a phone number opens `mux`'s own dial pad with the number
+filled in, and the user taps **Call** there.
 
 - The options, in this order:
   - each of the person's phone numbers, from any identity (the phone's contacts, call history,
@@ -1502,7 +1518,7 @@ that places it. `mux` never places a call itself and never dials on its own.
 
   | Option | Link | Opens | Verified |
   |---|---|---|---|
-  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in | Android docs; the same intent as Call back |
+  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in (`mux`'s dial pad when it is the phone app) | Android docs; the same intent as Call back |
   | WhatsApp | `https://wa.me/<number>`, digits only | the chat | link: WhatsApp docs; on the phone: unverified |
   | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
   | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
@@ -1546,7 +1562,7 @@ that places it. `mux` never places a call itself and never dials on its own.
   glyph for a video call, in the error colour when missed, declined or blocked) and its state with
   the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
   phone call offers **Call back**, which opens the dialer and never places the call itself (see
-  [phone.md](phone.md)).
+  [phone.md](phone.md)). When `mux` is the phone app, that dialer is its own dial pad.
 - A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
   bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see

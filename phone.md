@@ -1,8 +1,13 @@
 # Phone call history (Android)
 
 `mux` shows the phone's own call history (cellular calls made and received in the phone's dialer)
-in each person's timeline, beside their chats. It is P1, at the user's request. `mux` never places
-a call; it only reads the history and offers to open the dialer.
+in each person's timeline, beside their chats. It is P1, at the user's request.
+
+`mux` can also be the phone's default phone app, if the user chooses it in Android's settings (see
+[Default phone app](#default-phone-app)). It then rings for cellular calls, shows the in-call
+screen and places the calls the user dials. A cellular call is only placed when the user taps
+**Call** on the dial pad. `mux` never dials by itself. When `mux` is not the phone app, it only
+reads the history and opens the phone's dialer.
 
 ## Access
 
@@ -73,7 +78,8 @@ The call history is a network like the others, named **Phone**, with the phone g
 
 A saved number can be used for **Call** and **Message** regardless of whether it came from a
 contact card, the call log, WhatsApp, or Google Messages. The Call action opens the device dialer
-with the number filled in. New chat offers an in-app route through a connected Google Messages
+with the number filled in. When `mux` is the phone app, that is `mux`'s dial pad, and the user
+taps **Call** there. New chat offers an in-app route through a connected Google Messages
 account that can start chats by number. The connected sender must belong to the active profile.
 Google Chat is a separate service that uses email addresses, and has no phone-number route.
 
@@ -88,7 +94,8 @@ history retains **Open in app** as a separate system utility.
   (see [views.md](views.md#bubbles)). The hub row's preview shows the same mark when the call is
   the latest item.
 - Tapping a phone call row offers **Call back**, which opens the phone's dialer with the number
-  filled in (`ACTION_DIAL`). The user places the call in the dialer.
+  filled in (`ACTION_DIAL`). The user places the call in the dialer. When `mux` is the phone app,
+  that dialer is `mux`'s own dial pad.
 - If Android provides its blocked-number settings for the current user, that same dialog offers
   **Manage blocked numbers**. It opens Android's list, where the user can enter the number and
   manage the block. Mux leaves the list and its contents to Android.
@@ -98,3 +105,105 @@ history retains **Open in app** as a separate system utility.
 - Missed phone calls do not notify by default, because the phone's dialer already does. The
   account's settings have **Notify missed calls**, which posts a normal message notification for a
   missed call less than an hour old.
+
+## Default phone app
+
+`mux` can take Android's phone-app role (`ROLE_DIALER`), at the user's request. It is optional.
+Without the role, everything above works as described and the phone's own dialer handles calls.
+
+### Becoming the phone app
+
+- The Phone card on Accounts and the Phone account's settings have **Make mux your phone app**.
+  It shows only on Android, when the role is available and `mux` does not hold it. The row explains what changes and what the user gives up
+  (below), and its button opens Android's own confirmation
+  (`RoleManager.createRequestRoleIntent(ROLE_DIALER)`). `mux` never takes the role any other way.
+- While `mux` holds the role, the same place shows **mux is your phone app**, with a button that
+  opens Android's Default apps settings, where the user can choose another phone app.
+- Android grants the phone app the phone, call log and contacts permissions. `mux` asks for the
+  phone permission (`CALL_PHONE`, `READ_PHONE_STATE`) itself if Android has not granted it, before
+  it places a call.
+- **What the user gives up on a Samsung phone:** while another app is the phone app, Samsung
+  Phone's call recording and Bixby Text Call are not available. Smart Call caller ID and Samsung's
+  in-call indicators may also be lost **[unverified]**. Choosing Samsung Phone again in Default
+  apps restores them.
+
+### The Phone account
+
+- The account `androidcalllog:device` is the phone. Its settings list the phone's SIMs (Android's
+  call-capable phone accounts), each with its label and, when Android provides it, its number. The
+  list needs the phone permission. Without it, **Show SIMs** asks for it.
+- The call log stays the source of the history (see [Sync](#sync)). A call `mux` placed or
+  answered reaches the history through the call log, like any other.
+- The Phone account carries no SMS sending. Being the phone app does not make `mux` the SMS app.
+  Phone-number messaging uses the paired Google Messages account, or the Android SMS handoff (see
+  [chat-networks.md](chat-networks.md)).
+
+### Placing a call
+
+- `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the empty search; see
+  [views.md](views.md#hub-search)) places the call with `TelecomManager.placeCall` when the user taps
+  **Call**.
+- **SIM choice:** with one SIM, or when Android has a default SIM for calls, the call uses it. With
+  several SIMs and no default, a sheet asks which SIM to use. The user can also hold **Call** to
+  pick a SIM.
+- **Emergency numbers are never held back.** When Android reports the number as an emergency number
+  (`TelephonyManager.isEmergencyNumber`), `mux` places it at once with no SIM sheet, no prompt and no
+  check of its own. Android hands every emergency call to the phone's built-in dialer, and falls
+  back to it if `mux` fails. `mux` never blocks, delays, screens or rewrites an emergency call.
+  Tests never place a real emergency call.
+- Codes such as `*#06#` and USSD go to Android unchanged, through the same `placeCall`.
+
+### In-call screen
+
+The in-call screen is `mux`'s `InCallService` UI. One ringing screen serves both cellular calls and
+calls from chat networks (see [apps.md](apps.md#android-incoming-calls)). They differ only in what
+**Answer** and **Decline** do.
+
+- **Ringing (cellular):** the caller's name (from Android's caller information, or the phone's
+  contacts when `mux` may read them) and number, the SIM's label when there are several, and
+  **Answer** and **Decline**. It opens full screen over the lock screen and turns the screen on. When full-screen
+  alerts are off it is a heads-up notification with the same buttons.
+- **In a call:**
+  - the person, the call's state and its duration;
+  - **Mute**;
+  - **Audio**: the earpiece, speaker, wired headset and Bluetooth, as Android offers them;
+  - **Hold**;
+  - **Keypad**: touch tones (DTMF);
+  - **Add call**, which opens the dial pad;
+  - **Merge** and **Swap** when two calls are up;
+  - **Transcribe** (see [Live transcription](#live-transcription));
+  - **End**.
+- **Conference:** a merged call lists its participants. Each one can be split off into its own
+  call or ended when the network allows it.
+- **Call waiting:** a second ringing call shows **Hold and answer**, **End and answer** and
+  **Decline**.
+- An ongoing call keeps a notification with **Mute**, **Speaker** and **End**. Tapping it returns to
+  the in-call screen.
+- The proximity sensor turns the screen off while the phone is at the ear and the earpiece is in
+  use.
+- `mux` acts on a call only through these buttons. It never answers, declines, ends, mutes or merges
+  a call by itself.
+
+### Live transcription
+
+- **Transcribe** on the in-call screen starts live captions for that call. It is off at the start of
+  every call, and nothing transcribes automatically.
+- The captions come from the microphone, transcribed on the phone by the on-device speech engine
+  (see [apps.md](apps.md#transcription-whispercpp)). Nothing is uploaded.
+- Android gives other apps no access to call audio, so **only your own voice is captured unless the
+  call is on speaker**. On speaker, the other person's voice reaches the microphone and is
+  transcribed too, at lower quality. The screen says this whenever transcription is on.
+- The captions update every few seconds while the call goes on. **Stop** ends them. When the call
+  ends, the transcript so far is saved with the call's item in the history, marked as a partial,
+  microphone-only transcript. There is no second pass after the call.
+- Transcription needs a downloaded speech model. When none is installed, **Transcribe** offers the
+  download, and the call goes on meanwhile.
+
+### Call recording
+
+- `mux` does not record calls. Since Android 10, an app that is not part of the system cannot read
+  call audio. Being the phone app does not change this. A recording made from the microphone
+  alone would capture only the user's voice.
+- Whether any non-root route exists on Samsung phones is being researched (see
+  [plan/RESEARCH.md](plan/RESEARCH.md)). Recording will be documented here before it is built.
+  Its notice will say that recording laws differ and that some places require everyone's consent.

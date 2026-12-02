@@ -453,6 +453,9 @@ no updates.
 
 ### Android incoming calls
 
+- **Cellular calls** ring in `mux` only while it is the phone app (see
+  [phone.md](phone.md#in-call-screen)). They use the same ringing screen as chat networks' calls,
+  with **Answer** and **Decline** acting on the call itself.
 - When a call rings (see [chat-networks.md](chat-networks.md#incoming-calls-p1)), the app checks
   whether the network's own app is installed:
   - **Not installed:** a CallStyle incoming-call notification rings on the "Calls" channel, with
