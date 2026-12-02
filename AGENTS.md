@@ -77,7 +77,11 @@ AGENTS.md is agent guidance, not part of the document set.
   the same next version. Test the exact migration and its repeat on an isolated copy of a verified
   prior database. Check integrity, expected schema changes, and representative data fingerprints
   without starting Core or connectors on that copy. Use queue state and delivery evidence to tell
-  settled receipts from pending sends before interrupting the live app.
+  settled receipts from pending sends before interrupting the live app. A route whose single
+  message ended as uncertain is settled, because it is never retried, so it must not hold the
+  idle gate. Copy the gate's queue probe from
+  [MuxReleaseState.java](deliverable/scripts/release-handset/MuxReleaseState.java) and run the
+  release ops scripts with the login shell's Python 3.15.
 - After installation, verify the on-device APK hash, app startup, bridge and mail readiness,
   existing QA state, and any relevant job or migration status. Use read-only checks and synthetic
   behavior tests. Publication should identify the exact verified installed commit and preserve the
