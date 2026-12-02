@@ -504,6 +504,12 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 				_ = acct.SignOut(c.ctx)
 			}
 		}
+		if ps[idx].Kind == "chatgpt" {
+			// Revokes at OpenAI when it can; the local tokens are deleted either way.
+			if err := c.chatgptSignOut(c.ctx, p.ID); err != nil {
+				return nil, err
+			}
+		}
 		ps = slices.Delete(ps, idx, idx+1)
 		if err := c.saveMuxAIProviders(ps); err != nil {
 			return nil, err
