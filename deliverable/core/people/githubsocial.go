@@ -85,14 +85,60 @@ func loadSocial(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			}
 		}
 	}
-	return rows.Err()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	return loadSignatureLinks(ctx, db, snap)
+}
+
+// loadSignatureLinks adds the profile links found in at least two of a sender's email signatures,
+// except those the user marked not right, to the identities with the sender's email key (people.md
+// "Identifier matching").
+func loadSignatureLinks(ctx context.Context, db *sql.DB, snap *snapshot) error {
+	rows, err := db.QueryContext(ctx, `SELECT f.address, f.value FROM most_signature_field f
+		WHERE f.type IN ('linkedin', 'x', 'github', 'website') AND f.count >= 2
+		AND NOT EXISTS (SELECT 1 FROM most_signature_decision d
+			WHERE d.address = f.address AND d.type = f.type AND d.value = f.value AND d.state = 'rejected')`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	links := map[string][]string{}
+	for rows.Next() {
+		var address, value string
+		if err = rows.Scan(&address, &value); err != nil {
+			return err
+		}
+		if k := CanonicalKey(value); k != "" {
+			links[MatchEmail(address)] = append(links[MatchEmail(address)], k)
+		}
+	}
+	if err = rows.Err(); err != nil || len(links) == 0 {
+		return err
+	}
+	for i := range snap.idents {
+		r := &snap.idents[i]
+		for _, k := range r.Keys {
+			address, ok := strings.CutPrefix(k, "email:")
+			if !ok {
+				continue
+			}
+			for _, link := range links[MatchEmail(address)] {
+				r.social = append(r.social, socialRef{link, "signature"})
+			}
+		}
+	}
+	return nil
 }
 
 // socialReason says why a text link suggests a merge (people.md "Identifier matching").
 func socialReason(ref socialRef) string {
 	label := keyNetworkLabel(ref.key)
-	if ref.from == "card" {
+	switch ref.from {
+	case "card":
 		return label + " profile on their contact card"
+	case "signature":
+		return label + " profile in their email signature"
 	}
 	return "Same " + label + " account on GitHub"
 }

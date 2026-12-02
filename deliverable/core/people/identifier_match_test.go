@@ -73,3 +73,38 @@ func TestContactCardUnrelatedLinkSuggestsNothing(t *testing.T) {
 		t.Error("an unrelated link suggested a merge")
 	}
 }
+
+// A profile link seen in at least two of a sender's email signatures suggests the merge with the
+// identity it names; one the user marked not right does not.
+func TestEmailSignatureLinkSuggests(t *testing.T) {
+	f := newFixture(t)
+	mail := f.ident("gmail", "erin@example.com", "Erin Mail", "email:erin@example.com")
+	live := f.chatIdent("linkedin:me", "linkedin", "ACoAAErin1", "Someone Else")
+	_ = f.s.SetIdentityHandle(f.ctx, live, "erin-example")
+	other := f.chatIdent("x:me", "x", "44001", "Another Person")
+	_ = f.s.SetIdentityHandle(f.ctx, other, "erinexample")
+	_ = f.s.AddIdentitySource(f.ctx, mail, "gmail:me", store.OriginEmail, "", 0)
+	for _, q := range []string{
+		`INSERT INTO most_signature_field (address, type, value, base, count, first_ts, last_ts) VALUES ('erin@example.com', 'linkedin', 'https://www.linkedin.com/in/erin-example', 0.9, 3, 1, 2)`,
+		`INSERT INTO most_signature_field (address, type, value, base, count, first_ts, last_ts) VALUES ('erin@example.com', 'x', 'https://x.com/erinexample', 0.9, 3, 1, 2)`,
+		`INSERT INTO most_signature_decision (address, type, value, state, ts) VALUES ('erin@example.com', 'x', 'https://x.com/erinexample', 'rejected', 3)`,
+	} {
+		if _, err := f.s.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.recompute()
+	var reason string
+	pa, pb := f.personOf(mail), f.personOf(live)
+	for _, s := range f.e.Suggestions() {
+		if s.PersonIDs == [2]int64{pa, pb} || s.PersonIDs == [2]int64{pb, pa} {
+			reason = s.Reason
+		}
+	}
+	if reason != "LinkedIn profile in their email signature" {
+		t.Errorf("reason = %q", reason)
+	}
+	if f.suggested(mail, other) {
+		t.Error("a signature link the user marked not right suggested a merge")
+	}
+}
