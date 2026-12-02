@@ -399,7 +399,11 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     if (forwarding) {
         ForwardDialog(api, onPick = { t -> forwarding = false; actions.onForward?.invoke(item, t.conversationId) }, onDismiss = { forwarding = false })
     }
-    if (info) MessageInfoDialog(item, onDismiss = { info = false }, extra = { LanguageInfoLines(api, item) })
+    if (info) MessageInfoDialog(item, onDismiss = { info = false }, extra = {
+        LanguageInfoLines(api, item)
+        // A mux assistant reply's account, model and usage (mux-ai.md "Choosing a model").
+        MuxAIInfoLines(item)
+    })
     if (raw) RawDataDialog(item) { raw = false }
     if (reactionPicker) {
         EmojiPickerDialog(api = api, allowed = actions.features.allowedReactions, keepOpen = false,

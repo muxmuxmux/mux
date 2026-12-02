@@ -416,9 +416,12 @@ func TestMuxAIChatGPTUsesThePlansModelAndShowsProviderErrors(t *testing.T) {
 		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"model\":\"gpt-plan-default\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n")
 	})
 	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Hi", "profile_id": "everything"})
-	until(t, "the reply", func() bool {
+	until(t, "the reply and the end of the turn", func() bool {
+		c.muxai.mu.Lock()
+		running := c.muxai.running != nil
+		c.muxai.mu.Unlock()
 		items := muxAIItems(t, c)
-		return len(items) == 2 && items[1].Kind == muxai.KindAssistant
+		return !running && len(items) == 2 && items[1].Kind == muxai.KindAssistant
 	})
 	script.mu.Lock()
 	body := script.bodies[0]

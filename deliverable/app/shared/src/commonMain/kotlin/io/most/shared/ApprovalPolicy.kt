@@ -84,7 +84,7 @@ fun ApprovalPolicyEditor(policy: Map<String, String>, groups: List<ApprovalGroup
     }
 }
 
-/** Mux AI's approval settings, in its settings section. */
+/** The mux assistant's approval settings, in its settings section. */
 @Composable
 fun AssistantApprovalSettings(api: Api) {
     var policy by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -97,7 +97,7 @@ fun AssistantApprovalSettings(api: Api) {
         }
     }
     Column(Modifier.fillMaxWidth()) {
-        Text("What Mux AI may do without asking", style = MaterialTheme.typography.titleSmall,
+        Text("What mux may do without asking", style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         Text("Allow runs the action at once, Ask shows a card, Never blocks it. Every action is still recorded.",
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))

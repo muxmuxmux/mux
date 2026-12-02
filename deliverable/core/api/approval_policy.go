@@ -10,12 +10,12 @@ import (
 	tb "most/core/toolbroker"
 )
 
-// The user's approval settings for Mux AI (mux-ai.md "Approval settings"). MCP clients keep their
+// The user's approval settings for the mux assistant (mux-ai.md "Approval settings"). MCP clients keep their
 // own per client (mcp-server.md "Approval settings").
 
 const assistantPolicyKey = "approval_policy:assistant"
 
-// AssistantApprovalPolicy returns Mux AI's approval settings; unset groups take the defaults.
+// AssistantApprovalPolicy returns the mux assistant's approval settings; unset groups take the defaults.
 func (c *Core) AssistantApprovalPolicy() tb.Policy {
 	raw, err := c.reads.Meta(c.ctx, assistantPolicyKey)
 	if err != nil || raw == "" {

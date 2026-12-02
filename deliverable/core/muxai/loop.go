@@ -87,6 +87,9 @@ type Turn struct {
 	Eligible func(Item) bool
 	// Estimator calibrates payload estimates; shared across turns of a conversation.
 	Estimator *Estimator
+	// LoadAttachment reads an attached file for a request. Nil sends every attached file as
+	// unreadable; locations need no loading.
+	LoadAttachment AttachmentLoader
 	// ApprovalTTL bounds a pending approval. 0 = 10 minutes.
 	ApprovalTTL time.Duration
 	Now         func() time.Time
@@ -220,6 +223,7 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			}
 			return res(StatusFailed, err, nil)
 		}
+		payload = prepareAttachments(ctx, t.Provider, payload, t.LoadAttachment)
 		req := Request{Instructions: t.Instructions, Items: payload, Tools: wireTools(tools),
 			Model: t.Model, MaxOutput: t.MaxOutput}
 		var text []byte
@@ -274,10 +278,14 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 		if len(calls) == 0 {
 			return res(StatusCompleted, nil, nil)
 		}
-		for _, c := range calls {
+		for i, c := range calls {
 			it := Item{ID: newID("call_"), Kind: KindToolCall, Trust: TrustModelOutput, CallID: c.CallID,
 				Tool: c.Tool, Args: c.Args, AccountID: t.Principal.Account, Provider: t.Provider.Name(),
 				Model: done.Model, ModelWithheld: done.Model == ""}
+			if i == 0 && len(text) == 0 {
+				// A call that wrote no reply keeps its usage on its first tool call.
+				it.Usage = usageOf(done)
+			}
 			if it.CallID == "" {
 				it.CallID = newID("c_")
 			}
@@ -312,11 +320,20 @@ func wireTools(ds []ToolDescriptor) []ToolSpec {
 func (t *Turn) appendAssistant(ctx context.Context, text string, done Event, partial bool) error {
 	it := Item{ID: newID("msg_"), Kind: KindAssistant, Trust: TrustModelOutput, Text: text,
 		AccountID: t.Principal.Account, Provider: t.Provider.Name(), Model: done.Model,
-		ModelWithheld: done.Model == ""}
+		ModelWithheld: done.Model == "", Usage: usageOf(done)}
 	if partial {
 		it.Text += "\n\n(cancelled)"
 	}
 	return t.Session.Append(ctx, it)
+}
+
+// usageOf is a model call's reported usage, or nil when the provider reported none.
+func usageOf(done Event) *Usage {
+	if !done.Usage.reported() {
+		return nil
+	}
+	u := done.Usage.withTotal()
+	return &u
 }
 
 // cancelled writes a synthetic result for every call that has none, so the next turn's payload

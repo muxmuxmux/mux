@@ -142,7 +142,7 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 	return r, p.ID
 }
 
-// checkIntent checks a change's per-call action grants and, for Mux AI, that the turn's verified
+// checkIntent checks a change's per-call action grants and, for the mux assistant, that the turn's verified
 // intent covers every non-read scope. Allow and Ask both pass through it.
 func (b *Broker) checkIntent(t *Tool, c *Call, ss *session) *Error {
 	needed := slices.Clone(t.Scopes)

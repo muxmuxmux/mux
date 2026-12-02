@@ -50,7 +50,7 @@ func (e *Estimator) Observe(n, tokens int) {
 func estimateBytes(instructions string, items []Item, tools []ToolDescriptor) int {
 	n := len(instructions)
 	for _, it := range items {
-		n += len(it.Text) + len(it.Args) + len(it.Result) + len(it.Tool) + 64
+		n += len(it.Text) + len(it.Args) + len(it.Result) + len(it.Tool) + 64 + attachmentEstimateBytes(it.Attachment)
 	}
 	for _, d := range tools {
 		n += len(d.Name) + len(d.Description) + len(d.Schema) + 32
@@ -252,8 +252,13 @@ func (t *Turn) compact(ctx context.Context, st *loopState, items []Item, covered
 		data.PreviousSummary = prev.Text
 	}
 	for _, it := range span {
-		b, _ := json.Marshal(map[string]any{"id": it.ID, "kind": it.Kind, "trust": it.Trust, "text": it.Text,
-			"tool": it.Tool, "args": it.Args, "result": it.Result})
+		entry := map[string]any{"id": it.ID, "kind": it.Kind, "trust": it.Trust, "text": it.Text,
+			"tool": it.Tool, "args": it.Args, "result": it.Result}
+		if a := it.Attachment; a != nil {
+			// The summary keeps an attachment's name and type, never its content.
+			entry["attachment"] = map[string]any{"kind": a.Kind, "name": a.Name, "mime": a.Mime, "location": a.Location}
+		}
+		b, _ := json.Marshal(entry)
 		data.Items = append(data.Items, b)
 	}
 	b, _ := json.Marshal(data)

@@ -126,7 +126,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectScan = Feature.No("the mux assistant has no code to scan"),
         callApp = Feature.No("there is nothing to call"),
         liveLocation = NoLive,
-        receiptNote = "The mux assistant sends your messages and the data its tools read to the provider of the account you pick. It sends no receipts.",
+        receiptNote = "The mux assistant sends your messages, the files, photos and locations you attach, and the data its tools read to the provider of the account you pick. It sends no receipts.",
         presence = NoPresence, presenceBroadcast = NoOwnPresence),
     NetworkSpec("steam", "Steam", NetworkKind.Chat, Color(0xFF1B75B9), RailGroup.Chats,
         connectCode = Feature.No("Steam supplies a Friends directory without publishing profile codes"),
