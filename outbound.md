@@ -158,8 +158,10 @@ Nothing is sent until the user confirms the review.
   "Waiting: checking the route", never a raw database error.
 - After 8 such checks, or 30 minutes after the first one, whichever comes first, the recipient
   **Needs attention**. It is not failed and nothing was sent. **Retry** starts the checks again from
-  the beginning, and **Cancel** stops only that recipient. Once anything has been handed to the
-  network, an error or uncertain outcome is never retried automatically.
+  the beginning, and **Cancel** stops only that recipient. The check count and the time of the
+  first failed check survive an app restart. Saved Blasts, contact multi-send and Calendar chat
+  notices all offer these actions. Once anything has been handed to the network, an error or
+  uncertain outcome is never retried automatically.
 - The broadcast's screen lists every recipient with its status: queued, sending, sent or failed with the
   error, and delivered or read where the network reports it.
 - **Retry failed** puts only the failed recipients back in the queue; sent ones are never sent
