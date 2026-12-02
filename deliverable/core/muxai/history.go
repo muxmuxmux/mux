@@ -1,0 +1,180 @@
+package muxai
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"most/core/sources"
+	"most/core/store"
+)
+
+// Network is the network ID of Mux AI (mux-ai.md "Network declarations").
+const Network = "muxai"
+
+// HostAccountID is the one account row of the Mux AI network. It holds the conversation; the
+// provider accounts behind the contact are credentials listed in its settings, never rows.
+const HostAccountID = Network + ":assistant"
+
+// ConversationNativeID is the native ID of the one Mux AI conversation.
+const ConversationNativeID = HostAccountID + "/chat"
+
+// Title is the contact's and the conversation's name.
+const Title = "Mux AI"
+
+// Item kinds in the Store. Messages render as ordinary bubbles; cards are tool, approval,
+// compaction, usage and rule cards.
+const (
+	StoreKindMessage = "message"
+	StoreKindCard    = "muxai_card"
+)
+
+// payload is the stored item payload: an ordinary text body for the timeline, plus the
+// provider-neutral history item.
+type payload struct {
+	MsgType string `json:"msgtype,omitempty"`
+	Body    string `json:"body,omitempty"`
+	MuxAI   Item   `json:"muxai"`
+}
+
+// History is the Store-backed Session for the Mux AI conversation.
+type History struct {
+	Store *store.Store
+	Sink  sources.Sink
+	// ConvID is the conversation, from EnsureHost.
+	ConvID int64
+	mu     sync.Mutex
+	now    func() time.Time
+}
+
+// EnsureHost creates the Mux AI account row and its conversation when missing and returns the
+// conversation ID.
+func EnsureHost(ctx context.Context, st *store.Store) (int64, error) {
+	if err := st.UpsertAccount(ctx, &store.Account{ID: HostAccountID, Kind: Network, Network: Network,
+		RemoteName: Title, State: "CONNECTED"}); err != nil {
+		return 0, err
+	}
+	id, created, err := st.EnsureConversation(ctx, ConversationNativeID, HostAccountID, "dm")
+	if err == nil && created {
+		err = st.SetConversationTitle(ctx, id, Title)
+	}
+	return id, err
+}
+
+func (h *History) clock() time.Time {
+	if h.now != nil {
+		return h.now()
+	}
+	return time.Now()
+}
+
+// Items returns the conversation's history items in order. Items deleted in the app are gone
+// from the Store and so from the payload; redacted ones are hidden.
+func (h *History) Items(ctx context.Context) ([]Item, error) {
+	rows, err := h.Store.DB.QueryContext(ctx, `
+		SELECT id, payload, relation_type FROM most_item
+		WHERE conversation_id = ? AND kind IN (?, ?) AND relation_type = ''
+		ORDER BY ts, id`, h.ConvID, StoreKindMessage, StoreKindCard)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Item
+	for rows.Next() {
+		var id int64
+		var raw []byte
+		var rel string
+		if err := rows.Scan(&id, &raw, &rel); err != nil {
+			return nil, err
+		}
+		var p payload
+		if json.Unmarshal(raw, &p) != nil || p.MuxAI.Kind == "" {
+			continue
+		}
+		out = append(out, p.MuxAI)
+	}
+	return out, rows.Err()
+}
+
+// Append stores one history item. User and assistant text are messages; everything else is a
+// card. Timestamps are strictly increasing so history order is stable.
+func (h *History) Append(ctx context.Context, it Item) error {
+	_, err := h.insert(ctx, it, false)
+	return err
+}
+
+func (h *History) insert(ctx context.Context, it Item, notify bool) (*store.Item, error) {
+	if h.ConvID == 0 {
+		return nil, errors.New("the Mux AI conversation is missing")
+	}
+	h.mu.Lock()
+	ts := h.clock().UnixMilli()
+	var last int64
+	_ = h.Store.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(ts), 0) FROM most_item WHERE conversation_id = ?`, h.ConvID).Scan(&last)
+	if ts <= last {
+		ts = last + 1
+	}
+	p := payload{MuxAI: it}
+	kind := StoreKindCard
+	summary := cardSummary(it)
+	if it.Kind == KindUser || it.Kind == KindAssistant {
+		kind, p.MsgType, p.Body, summary = StoreKindMessage, "m.text", it.Text, it.Text
+	}
+	raw, _ := json.Marshal(p)
+	si := &store.Item{AccountID: HostAccountID, ConversationID: h.ConvID, Kind: kind,
+		NativeID: ConversationNativeID + "/" + it.ID, EventType: "m.room.message",
+		FromMe: it.Kind == KindUser, TS: ts, Summary: summary, Payload: raw}
+	_, err := h.Store.InsertItem(ctx, si, notify)
+	h.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if h.Sink != nil {
+		h.Sink.ItemAdded(ctx, si, notify)
+		h.Sink.ConversationChanged(ctx, h.ConvID)
+	}
+	return si, nil
+}
+
+// AppendNotify stores an item that counts as unread and notifies (an assistant reply that
+// finished while the user was elsewhere, a rule card).
+func (h *History) AppendNotify(ctx context.Context, it Item) error {
+	_, err := h.insert(ctx, it, true)
+	return err
+}
+
+// UpdateCard rewrites a stored card's item (an approval's state).
+func (h *History) UpdateCard(ctx context.Context, it Item) error {
+	raw, _ := json.Marshal(payload{MuxAI: it})
+	var id int64
+	if err := h.Store.DB.QueryRowContext(ctx, `SELECT id FROM most_item WHERE native_id = ?`,
+		ConversationNativeID+"/"+it.ID).Scan(&id); err != nil {
+		return err
+	}
+	if err := h.Store.SetItemPayload(ctx, id, raw); err != nil {
+		return err
+	}
+	if h.Sink != nil {
+		h.Sink.ItemChanged(ctx, h.ConvID, ConversationNativeID+"/"+it.ID)
+	}
+	return nil
+}
+
+// cardSummary is the card's one-line text for the hub and search. It never carries tool data,
+// only the tool name or host text.
+func cardSummary(it Item) string {
+	switch it.Kind {
+	case KindToolCall:
+		return "Used " + it.Tool
+	case KindToolResult:
+		if it.IsError {
+			return it.Tool + " did not run"
+		}
+		return it.Tool + " finished"
+	case KindCompaction:
+		return "Earlier messages summarized for the model"
+	}
+	return it.Text
+}
