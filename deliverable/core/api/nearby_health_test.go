@@ -38,7 +38,13 @@ func (f *fakeWatch) counts() (open, closed int) {
 
 func alwaysLocalSend(t *testing.T, probes, keys *atomic.Int32) (*Core, *fakeWatch) {
 	t.Helper()
-	c, _ := newBareCore(t)
+	return alwaysLocalSendAt(t, nil, probes, keys)
+}
+
+// alwaysLocalSendAt is alwaysLocalSend on a given clock (nil for the real one).
+func alwaysLocalSendAt(t *testing.T, now func() time.Time, probes, keys *atomic.Int32) (*Core, *fakeWatch) {
+	t.Helper()
+	c, _ := newBareCoreWith(t, now, nil)
 	w := &fakeWatch{}
 	c.nearbyHealth.watch = w.watch
 	bus := localsend.NewMemoryBus()
@@ -100,6 +106,28 @@ func TestNearbyMaintainIsThrottledAndBackgroundOnly(t *testing.T) {
 	if probes.Load() != 1 {
 		t.Fatalf("maintenance not throttled: %d probes", probes.Load())
 	}
+}
+
+// The throttle counts wall-clock time, so minutes the phone spent asleep count toward it.
+func TestNearbyMaintainThrottleUsesWallClock(t *testing.T) {
+	var probes, keys atomic.Int32
+	var clock atomic.Int64
+	clock.Store(time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC).UnixNano())
+	now := func() time.Time { return time.Unix(0, clock.Load()) }
+	c, _ := alwaysLocalSendAt(t, now, &probes, &keys)
+	call(t, c, "localsend.configure", map[string]any{"enabled": true, "mode": "always"})
+	c.nearbyMaintain()
+	waitNearby(t, "the first background probe", func() bool { return probes.Load() == 1 })
+	clock.Add(int64(14 * time.Minute))
+	c.nearbyMaintain()
+	time.Sleep(50 * time.Millisecond)
+	if probes.Load() != 1 {
+		t.Fatalf("maintenance ran within 15 minutes: %d probes", probes.Load())
+	}
+	// Barely any process time passed, but 15 wall-clock minutes did (the phone slept).
+	clock.Add(int64(time.Minute))
+	c.nearbyMaintain()
+	waitNearby(t, "the probe after 15 wall-clock minutes", func() bool { return probes.Load() == 2 })
 }
 
 func waitNearby(t *testing.T, what string, f func() bool) {

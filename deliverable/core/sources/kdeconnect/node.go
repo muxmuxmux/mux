@@ -30,9 +30,12 @@ const (
 )
 
 const (
-	defaultPairTimeout   = 30 * time.Second
-	allowedClockSkew     = 30 * time.Minute
-	announceEvery        = 5 * time.Minute
+	defaultPairTimeout = 30 * time.Second
+	allowedClockSkew   = 30 * time.Minute
+	// announceEvery is the on-screen announcement timer; the background has none.
+	announceEvery = 5 * time.Minute
+	// wakeAnnounceEvery limits background wake-ups' announcements, in wall-clock time.
+	wakeAnnounceEvery    = 15 * time.Minute
 	identityTimeout      = 5 * time.Second
 	handshakeTimeout     = 10 * time.Second
 	payloadAcceptTimeout = 30 * time.Second
@@ -174,6 +177,8 @@ type Node struct {
 	running bool
 	stop    chan struct{}
 	kick    chan struct{}
+	// mode wakes the announcement loop when the app goes on or off screen.
+	mode    chan struct{}
 	wg      sync.WaitGroup
 	rateIP  map[string]time.Time
 	rateDev map[string]time.Time
@@ -186,6 +191,8 @@ type Node struct {
 	netKey     string
 	foreground bool
 	kicks      int
+	// lastWakeAnnounce is the last background wake-up's announcement, without a monotonic reading.
+	lastWakeAnnounce time.Time
 }
 
 // NewNode builds a node; Start runs it.
@@ -253,13 +260,14 @@ func (n *Node) Start() error {
 	n.running = true
 	n.stop = make(chan struct{})
 	n.kick = make(chan struct{}, 1)
+	n.mode = make(chan struct{}, 1)
 	n.health = make(chan struct{}, 1)
 	n.tcpRetry, n.udpRetry, n.probeFails, n.kicks = backoff{}, backoff{}, 0, 0
 	n.netKey = n.networkKey()
 	n.rateIP, n.rateDev = map[string]time.Time{}, map[string]time.Time{}
 	n.wg.Add(3)
 	go n.acceptLoop(tcp)
-	go n.announceLoop(n.stop, n.kick)
+	go n.announceLoop(n.stop, n.kick, n.mode)
 	go n.supervise(n.stop, n.health)
 	if n.udp != nil {
 		n.wg.Add(1)
@@ -396,18 +404,38 @@ func (n *Node) Announce() {
 	}
 }
 
-func (n *Node) announceLoop(stop, kick chan struct{}) {
+// announceLoop announces when kicked and, only while the app is on screen, every announceEvery
+// (kdeconnect.md "Announcement"). In the background no timer runs.
+func (n *Node) announceLoop(stop, kick, mode chan struct{}) {
 	defer n.wg.Done()
-	t := time.NewTicker(announceEvery)
-	defer t.Stop()
 	n.announce()
 	for {
+		n.mu.Lock()
+		fg := n.foreground
+		n.mu.Unlock()
+		var timer Timer
+		var tick <-chan time.Time
+		if fg {
+			timer = n.newTimer(announceEvery)
+			tick = timer.C()
+		}
+		var stopped, send bool
 		select {
 		case <-stop:
-			return
-		case <-t.C:
-			n.announce()
+			stopped = true
+		case <-tick:
+			send = true
 		case <-kick:
+			send = true
+		case <-mode:
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		if stopped {
+			return
+		}
+		if send {
 			n.announce()
 		}
 	}
