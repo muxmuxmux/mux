@@ -442,8 +442,9 @@ sections are hidden.
   profile’s Slack accounts and has no provider seen receipt. GitHub status comes from the active
   profile's GitHub accounts while the GitHub people source is on, counts as posted at GitHub's
   update time, and has no provider seen receipt (see [github.md](github.md#profiles-and-pictures)). A tile or ring opens the viewer at the
-  first unviewed story. A preview or thumbnail opens its exact story. Tap the author's name to close the
-  viewer and open their contact profile.
+  first unviewed story. A preview or thumbnail opens its exact story. Tapping the author's name in
+  the viewer's header closes the viewer and opens the chat with that person (see
+  [views.md](views.md#story-viewer-header)).
 - The viewer plays a person's stories in order. One bar per story along the top fills as it
   plays: a video's bar follows its playback position and length, and a photo or text story
   shows for five seconds. A video that is still loading does not move its bar. When a story

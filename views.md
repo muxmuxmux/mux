@@ -1014,6 +1014,16 @@ The user pins the chats and groups they care about to the top of the hub.
 - A network's own pinned or favourite flag on a chat is kept on the conversation, and its changes
   reach the hub pins. See [Network pins and archives](#network-pins-and-archives).
 
+#### Story viewer header
+
+- The story viewer's header shows the author's network and name, the story's time and the ✕.
+  Tapping the name closes the viewer and opens that person's chat: the merged person
+  conversation when the person has a chat route, otherwise their contact profile. Opened from a
+  profile, it uses that profile's **Message**. Opened from inside a chat with that person, it just
+  closes the viewer and returns to the chat.
+- The header takes its own taps and holds. They never move to the next or previous story, which
+  only the story area beneath it does.
+
 ### Drafts
 
 Text typed in any composer is kept as a draft until it is sent.
