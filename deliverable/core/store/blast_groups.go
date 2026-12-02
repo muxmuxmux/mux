@@ -308,9 +308,47 @@ func (s *Store) BlastHasMessages(ctx context.Context, conversationID int64) (boo
 }
 
 func (s *Store) MarkSavedRecipientWaiting(ctx context.Context, recipientID int64) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'waiting', updated_ts = MAX(updated_ts + 1, ?)
-		WHERE id = ? AND status = 'queued'`, now(), recipientID)
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'waiting', error = '', updated_ts = MAX(updated_ts + 1, ?)
+		WHERE id = ? AND status IN ('queued', 'waiting') AND NOT (status = 'waiting' AND error = '')`, now(), recipientID)
 	return err
+}
+
+// MarkRecipientCheckWaiting shows a pending reviewed recipient as waiting for a short, user-facing reason
+// while its readiness check is retried (outbound.md "Sending, status and retry").
+func (s *Store) MarkRecipientCheckWaiting(ctx context.Context, recipientID int64, reason string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'waiting', error = ?, updated_ts = MAX(updated_ts + 1, ?)
+		WHERE id = ? AND status IN ('queued', 'waiting') AND NOT (status = 'waiting' AND error = ?)`, reason, now(), recipientID, reason)
+	return err
+}
+
+// MarkRecipientNeedsAttention parks a reviewed recipient whose readiness check kept failing. Nothing
+// was handed to a provider; the user can retry the check or cancel the recipient.
+func (s *Store) MarkRecipientNeedsAttention(ctx context.Context, recipientID int64, reason string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'attention', error = ?, updated_ts = MAX(updated_ts + 1, ?)
+		WHERE id = ? AND status IN ('queued', 'waiting')`, reason, now(), recipientID)
+	return err
+}
+
+// RecheckRecipient queues a recipient that needs attention for a fresh readiness check.
+func (s *Store) RecheckRecipient(ctx context.Context, broadcastID, recipientID int64) error {
+	return s.leaveAttention(ctx, broadcastID, recipientID, "queued")
+}
+
+// CancelAttentionRecipient stops a recipient that needs attention.
+func (s *Store) CancelAttentionRecipient(ctx context.Context, broadcastID, recipientID int64) error {
+	return s.leaveAttention(ctx, broadcastID, recipientID, "cancelled")
+}
+
+func (s *Store) leaveAttention(ctx context.Context, broadcastID, recipientID int64, status string) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = ?, error = '', updated_ts = MAX(updated_ts + 1, ?)
+		WHERE blast_id = ? AND id = ? AND status = 'attention' AND item_native_id = ''`, status, now(), broadcastID, recipientID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return errors.New("this route no longer needs attention")
+	}
+	return nil
 }
 
 func (s *Store) IsBlastAttempt(ctx context.Context, nativeID string) bool {

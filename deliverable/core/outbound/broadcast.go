@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"time"
 
@@ -55,7 +56,28 @@ const (
 	OfflineRetry = 30 * time.Second
 	// MaxCheckRetry caps the backoff after readiness checks that failed for a transient reason.
 	MaxCheckRetry = 10 * time.Minute
+	// A reviewed recipient needs attention after this many transient readiness failures, or
+	// this long after the first one, whichever comes first.
+	AttentionChecks = 8
+	AttentionAfter  = 30 * time.Minute
 )
+
+// User-facing reasons for a reviewed recipient waiting on a transient readiness failure.
+const (
+	WaitStorageBusy = "the app's storage is busy"
+	WaitCheckRoute  = "checking the route"
+)
+
+// waitReason is a short reason for a transient readiness error; raw errors stay out of the UI.
+func waitReason(err error) string {
+	msg := strings.ToLower(err.Error())
+	for _, busy := range []string{"database is locked", "database table is locked", "sqlite_busy", "busy"} {
+		if strings.Contains(msg, busy) {
+			return WaitStorageBusy
+		}
+	}
+	return WaitCheckRoute
+}
 
 // MetaNetworks are the networks with Meta's bulk-send detection.
 var MetaNetworks = map[string]bool{"whatsapp": true, "messenger": true, "instagram": true}
@@ -85,6 +107,7 @@ type Runner struct {
 
 type checkRetry struct {
 	failures int
+	first    time.Time
 	at       time.Time
 }
 
@@ -228,11 +251,25 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 					err = r.Store.FailRecipient(ctx, rc.ID, ErrRouteUnavailable.Error())
 				default:
 					// Nothing has been handed to a provider yet, so checking again later
-					// cannot duplicate a send. The lane stays queued with a growing backoff.
+					// cannot duplicate a send. The lane waits with a growing backoff, then
+					// needs the user's attention.
 					c := r.checks[rc.ID]
 					c.failures++
+					if c.first.IsZero() {
+						c.first = now
+					}
 					c.at = now.Add(checkBackoff(c.failures))
 					r.checks[rc.ID] = c
+					reason := waitReason(err)
+					if c.failures >= AttentionChecks || now.Sub(c.first) >= AttentionAfter {
+						if r.Store.MarkRecipientNeedsAttention(ctx, rc.ID, reason) == nil {
+							delete(r.checks, rc.ID)
+							continue
+						}
+					} else {
+						// The status is informative; a failed write leaves the lane pending.
+						_ = r.Store.MarkRecipientCheckWaiting(ctx, rc.ID, reason)
+					}
 					retry, err = c.at, nil
 				}
 				if err != nil {

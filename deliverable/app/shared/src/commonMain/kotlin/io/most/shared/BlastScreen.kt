@@ -267,7 +267,19 @@ fun BlastScreen(
                     entry.broadcast?.let { broadcast ->
                         Box(searchHighlightModifier(entry.key == searchTarget)) {
                             BlastSendBubble(broadcast, reveal, onRetry = { retry = broadcast },
-                                onDiscard = { discard = broadcast.id to it }, onOpenSource = onOpenSource)
+                                onDiscard = { discard = broadcast.id to it }, onOpenSource = onOpenSource,
+                                onAttention = { route, recheck ->
+                                    scope.launch {
+                                        try {
+                                            api.leaveBlastRouteAttention(blastId, broadcast.id, route.id, recheck)
+                                            error = null
+                                            refresh.trySend(Unit)
+                                        } catch (e: Exception) {
+                                            e.rethrowCancellation()
+                                            error = e.message
+                                        }
+                                    }
+                                })
                         }
                     }
                     entry.item?.let { item ->
@@ -489,6 +501,7 @@ private fun BlastSendBubble(
     onRetry: () -> Unit,
     onDiscard: (BroadcastRecipient) -> Unit,
     onOpenSource: (Long, String, BlastReply?) -> Unit,
+    onAttention: (BroadcastRecipient, Boolean) -> Unit = { _, _ -> },
 ) {
     var expanded by rememberSaveable(broadcast.id) { mutableStateOf(false) }
     RevealRow(reveal, broadcast.createdTs) {
@@ -501,7 +514,7 @@ private fun BlastSendBubble(
                 )
                 val status = blastSendStatus(broadcast)
                 val tone = when {
-                    broadcast.failed > 0 -> DeliveryTone.Error
+                    broadcast.failed > 0 || broadcast.attention > 0 -> DeliveryTone.Error
                     blastSending(broadcast) || broadcast.recipients.any { it.status == "uncertain" } -> DeliveryTone.Active
                     else -> DeliveryTone.Quiet
                 }
@@ -532,6 +545,10 @@ private fun BlastSendBubble(
                                 TextButton(onClick = { onOpenSource(route.conversationId, route.name, null) }) { Text("Check source chat") }
                             }
                             if (route.status == "failed") TextButton(onClick = { onDiscard(route) }) { Text("Discard") }
+                            if (route.status == "attention") Row {
+                                TextButton(onClick = { onAttention(route, true) }) { Text("Retry") }
+                                TextButton(onClick = { onAttention(route, false) }) { Text("Cancel") }
+                            }
                         }
                         if (broadcast.recipients.any { it.status == "failed" }) {
                             TextButton(onClick = onRetry) { Text("Retry failed") }
@@ -554,13 +571,14 @@ private fun blastRouteLabel(route: BroadcastRecipient): DeliveryLabel = when (ro
     "failed" -> DeliveryLabel.Failed
     "uncertain" -> DeliveryLabel.CheckSource
     "cancelled" -> DeliveryLabel.Stopped
+    "attention" -> DeliveryLabel.NeedsAttention
     else -> DeliveryLabel.Waiting
 }
 
 internal fun blastRouteStatus(route: BroadcastRecipient): String {
     val status = blastRouteLabel(route)
     val reminder = route.error.ifBlank { route.itemError }.takeIf { status.tone != DeliveryTone.Quiet }.orEmpty()
-    return listOf(status.text, reminder).filter { it.isNotBlank() }.joinToString(" · ")
+    return deliveryLabelWithReason(status, reminder)
 }
 
 private fun blastSending(broadcast: Broadcast): Boolean =
@@ -573,4 +591,5 @@ internal fun blastSendStatus(broadcast: Broadcast): String = buildString {
     val uncertain = broadcast.recipients.count { it.status == "uncertain" }
     if (uncertain > 0) append(" · ${uncertain} to check")
     if (broadcast.cancelled > 0) append(" · ${broadcast.cancelled} stopped")
+    if (broadcast.attention > 0) append(" · ${broadcast.attention} need attention")
 }

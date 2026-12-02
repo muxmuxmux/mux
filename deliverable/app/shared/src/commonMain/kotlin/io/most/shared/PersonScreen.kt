@@ -567,7 +567,21 @@ fun PersonScreen(
                                     onRetry = { route -> retryRoute = dispatch to route },
                                     onDiscard = { route -> discardRoute = dispatch.id to route },
                                     showDelivery = deliveryTail?.multiSend?.id == dispatch.id,
-                                    readers = multiSendReadPositions(dispatch, seenPositions))
+                                    readers = multiSendReadPositions(dispatch, seenPositions),
+                                    onAttention = { route, recheck ->
+                                        if (profileNow == profileId) scope.launch {
+                                            try {
+                                                val updated = api.leavePersonMultiSendAttention(personId, profileId, dispatch.id, route.id, recheck)
+                                                val projection = updated.filtered(nets, initialAccountIds)
+                                                entries = entries.map { if (it.multiSend?.id == updated.id) it.copy(multiSend = projection) else it }
+                                                error = null
+                                                refresh.trySend(Unit)
+                                            } catch (e: Exception) {
+                                                e.rethrowCancellation()
+                                                error = e.message
+                                            }
+                                        }
+                                    })
                             }
                             if (i > 0) MomentLines(api, momentsBetween(moments, e.ts, reversed[i - 1].ts))
                         }

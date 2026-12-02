@@ -108,6 +108,7 @@ data class Broadcast(
     val sent: Int = 0,
     val failed: Int = 0,
     val cancelled: Int = 0,
+    val attention: Int = 0,
     val recipients: List<BroadcastRecipient> = emptyList(),
     val blastGroupId: Long = 0,
 )

@@ -424,6 +424,25 @@ func (c *Core) discardReviewedRecipient(broadcastID, recipientID int64) error {
 	return nil
 }
 
+// leaveRouteAttention retries the readiness check of a recipient that needs attention, or
+// cancels just that recipient. It never touches a route that was handed to a provider.
+func (c *Core) leaveRouteAttention(broadcastID, recipientID int64, recheck bool) error {
+	var err error
+	if recheck {
+		err = c.Store.RecheckRecipient(c.ctx, broadcastID, recipientID)
+	} else {
+		err = c.Store.CancelAttentionRecipient(c.ctx, broadcastID, recipientID)
+	}
+	if err != nil {
+		return err
+	}
+	if recheck {
+		c.wakeBroadcasts()
+	}
+	c.publish(map[string]any{"type": "broadcasts.changed"})
+	return nil
+}
+
 // broadcastLoop sends confirmed broadcasts' queues, throttled (outbound.md "Ban safety").
 func (c *Core) broadcastLoop() {
 	defer c.peopleWG.Done()
