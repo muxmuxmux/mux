@@ -485,7 +485,11 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 		Summary: mapped.Summary, Payload: raw, RelatesTo: mapped.RelatesTo, RelationType: mapped.RelationType,
 	}
 	if mapped.Kind == "call" {
-		it.Payload = WithCallFields(raw, CallInfoOf(evt.Type.Type, raw))
+		info := CallInfoOf(evt.Type.Type, raw)
+		it.Payload = WithCallFields(raw, info)
+		if fromMe {
+			it.Payload, it.Summary = OwnCall(it.Payload, info, it.Summary)
+		}
 	}
 	if hash := blobHash(mapped.MediaURL); hash != "" {
 		it.BlobRef = hash

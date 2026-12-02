@@ -80,3 +80,31 @@ func TestMessengerCallMessages(t *testing.T) {
 		t.Fatalf("mapped: %+v", m)
 	}
 }
+
+// A call the user placed that LINE (or Telegram) labels missed is an unanswered outgoing call.
+func TestOwnMissedCallIsOutgoing(t *testing.T) {
+	raw := []byte(`{"msgtype":"m.notice","body":"Missed voice call","com.beeper.action_message":{"type":"call","call_type":"voice"}}`)
+	info := CallInfoOf("m.room.message", raw)
+	payload, summary := OwnCall(WithCallFields(raw, info), info, "Missed voice call")
+	var got map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["most.call_state"] != "ended" || got["most.call_direction"] != "outgoing" || summary != "Outgoing voice call" {
+		t.Fatalf("%v %q", got, summary)
+	}
+	ended := []byte(`{"msgtype":"m.notice","body":"Voice call (1m05s)","com.beeper.action_message":{"type":"call","call_type":"voice"}}`)
+	if p, s := OwnCall(ended, CallInfoOf("m.room.message", ended), "Voice call (1m05s)"); string(p) != string(ended) || s != "Voice call (1m05s)" {
+		t.Fatalf("an answered call is unchanged: %s %q", p, s)
+	}
+}
+
+// LINE's and mautrix's call lengths in the message text become the call's length.
+func TestCallLengthFromText(t *testing.T) {
+	for body, want := range map[string]int{"Voice call (1m05s)": 65, "Video call (45s)": 45, "Voice call ended (2 minutes and 5 seconds)": 125, "Missed voice call": 0} {
+		raw, _ := json.Marshal(map[string]any{"msgtype": "m.notice", "body": body, "com.beeper.action_message": map[string]string{"type": "call"}})
+		if info := CallInfoOf("m.room.message", raw); info == nil || info.DurationSec != want {
+			t.Errorf("%q: %+v", body, info)
+		}
+	}
+}
