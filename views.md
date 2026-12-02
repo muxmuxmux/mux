@@ -1709,7 +1709,8 @@ The same composer serves the channel view, the person view and the merged group 
   channel view the target chat is the channel; in the person and merged group views it is the chat
   the Send dropdown targets, and only that chat's messages count. Tapping a chip immediately sends
   that exact text to the selected existing conversation/account route, using the normal validated
-  send path. Long-press deliberately edits it in an empty composer. Generation never sends.
+  send path. Long-press deliberately edits it in an empty composer. A chip shows its whole text, never
+  shortened, and the row scrolls sideways. Generation never sends.
   Revalidate the active profile, route and incoming turn at activation; never choose a fallback
   route or transmit stale reply/edit/attachment context. Keep unsent custom drafts and show send
   failures. Disable repeated activation while in flight and suppress the accepted chip for that

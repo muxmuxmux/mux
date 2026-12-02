@@ -517,7 +517,9 @@ fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> 
                     onLongClickLabel = "Edit reply",
                 ),
             ) {
-                Text(s.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // The whole text, never shortened: a tap sends exactly what the chip shows. The row
+                // scrolls, so a long pinned reply stays one full line.
+                Text(s.text, style = MaterialTheme.typography.bodyMedium, softWrap = false,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
         }

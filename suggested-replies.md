@@ -286,7 +286,8 @@ about ten features and compares one vector with each answered message, from an i
   the chat the Send dropdown targets in the person and merged group views; the suggestions are
   ranked for that chat, with its language and contact. Tap a chip to send its text to the selected
   existing chat, exactly as if the user had typed it and pressed Send; in the mux assistant chat it
-  is the user's next message. Chips show only in chats whose Send works now, so a read-only,
+  is the user's next message, so there only phrases without action words are offered (see
+  [mux-ai.md](mux-ai.md#prompt-injection-safety)). Chips show only in chats whose Send works now, so a read-only,
   disconnected or history-only chat shows none. Long-press the chip to edit the text in the composer. The row hides while the user
   types, replies to or edits a message, and once the user sends. **Show in chats** turns it off.
 - **In notifications:** the suggestions become the Reply action's choices

@@ -441,7 +441,11 @@ receipt, so it never reaches a later turn or a summary.
 ## Prompt-injection safety
 
 Only a composer submit in the mux assistant conversation is an instruction. A tapped suggested reply
-is a composer submit: the user chose its exact text, and it goes through the same send. Everything else is data:
+is a composer submit: the user chose its exact text, and it goes through the same send. Suggested
+replies come only from the user's own sent messages and pinned replies, never from the assistant's
+text or the data it quotes. Its ranking reads the assistant's last reply, though, so in this chat
+Core offers only phrases with no action words (those that would start a read-only turn), and each
+chip shows its whole text. Everything else is data:
 mail, messages from any network (the user's own messages elsewhere included), calendar text,
 stories, device input, tool output, compaction entries, host cards, and the files, photos and
 locations the user attaches.
