@@ -108,7 +108,11 @@ func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescripto
 				td.Action = string(s)
 			}
 		}
-		if d.NeedsApproval {
+		// A change in a group the user allowed is still a write for the intent check, but runs
+		// without a card. Device tools keep their own consent path.
+		allowedChange := !d.NeedsApproval && !td.Device && d.Group != "" && d.Group != toolbroker.GroupRead
+		if d.NeedsApproval || allowedChange {
+			td.AutoApproved = allowedChange
 			td.Class = ClassWrite
 			if td.Action == "" && !td.Device {
 				// Tools whose action scope comes from the call's arguments

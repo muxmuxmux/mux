@@ -868,3 +868,33 @@ func TestEveryBrokerToolHasAnActionGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestAssistantApprovalPolicyRPC(t *testing.T) {
+	f := newMCPFixture(t)
+	call := func(method string, params any) (map[string]any, error) {
+		raw, _ := json.Marshal(params)
+		res, _, err := f.c.handleApprovalPolicy(method, raw)
+		b, _ := json.Marshal(res)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		return m, err
+	}
+	got, err := call("approval.policy.get", nil)
+	pol, _ := got["policy"].(map[string]any)
+	if err != nil || pol["read"] != "allow" || pol["send"] != "ask" || pol["phone"] != "ask" || len(pol) != len(tb.Groups) {
+		t.Fatalf("defaults = %v %v", got, err)
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "allow"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.c.AssistantApprovalPolicy().Decide(tb.GroupSend) != tb.DecisionAllow {
+		t.Fatal("setting not persisted")
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "maybe"}); err == nil {
+		t.Fatal("bad decision accepted")
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "ask"}); err != nil ||
+		f.c.AssistantApprovalPolicy().Decide(tb.GroupSend) != tb.DecisionAsk {
+		t.Fatal("ask every time not saved")
+	}
+}

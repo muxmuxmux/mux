@@ -405,7 +405,8 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	}
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,
-			Scopes: append(append(append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...), muxai.ScopeRuleCreate), phoneScopes...)}})
+			Scopes: append(append(append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...), muxai.ScopeRuleCreate), phoneScopes...),
+			Policy: c.AssistantApprovalPolicy()}})
 	if err == nil {
 		err = c.muxAIBroker().SetIntent(bp, intentScopes)
 	}
