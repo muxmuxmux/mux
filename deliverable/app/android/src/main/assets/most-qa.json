@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-ig-fb-story-autoload-refresh",
+  "buildId": "android-20261201-ig-fb-story-video-open-refresh",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1024,7 +1024,12 @@
     },
     {
       "id": "ig-fb-story-autoload-and-refresh",
-      "description": "Opening an Instagram or Facebook story loads it automatically; pulling down in the Inbox fetches new stories.",
+      "description": "Opening an Instagram or Facebook story loads it automatically",
+      "destination": "graph"
+    },
+    {
+      "id": "ig-fb-story-video-start-and-open-refresh",
+      "description": "Instagram and Facebook story videos start reliably and get marked seen; new stories are fetched when you open mux.",
       "destination": "graph"
     }
   ]
