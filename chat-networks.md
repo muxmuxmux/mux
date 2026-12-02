@@ -605,7 +605,8 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 - **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
   name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
   phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
-  or a manual merge (see [people.md](people.md#merge-rules)).
+  or a manual merge (see [people.md](people.md#merge-rules)). A member's headline and pronouns from
+  the conversation's participant info show on the person (see [contact-fields.md](contact-fields.md)).
 - **People with no conversation** are found through the connector's messaging typeahead search while
   the user types in a search field, and through the user's `Connections.csv` export (see
   [directory.md](directory.md)). `mux` does not page through connections.
@@ -1090,6 +1091,8 @@ terms (see [safety.md](safety.md)).
   suggestion or a manual merge (see [people.md](people.md#merge-rules)). X has no directory sync and
   no name search; typing an @handle in people search looks that one user up on X, on the strict
   default limits of [directory.md](directory.md#rate-limits).
+  The bio, location and verified mark on the user objects X sends show on the person (see
+  [contact-fields.md](contact-fields.md)); they are never keys.
 - **Capabilities** come from the connector's room features, which differ per chat:
   - every chat: text up to 10,000 characters, replies, reactions, delete for me, deleting the chat on
     this side, images (5 MB), videos (15 MB) and GIFs, and accepting message requests;

@@ -14,7 +14,8 @@ github.com/muxmuxmux/telegram  v0.2611.1-0.20261201170310-040aaeed0319  040aaeed
 # the received contact presence observer, and contact username, phone, email and work fields on ghost profiles.
 go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202020025-34bdf59909f5  34bdf59909f527cd60f0b9ac26439d35766b4576  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
-go.mau.fi/mautrix-linkedin   v0.2611.0  c79135a23c50358d3b4547c2ae4712099ea0158a  https://github.com/mautrix/linkedin
+# Member headline and pronouns on ghost profiles, forked from mautrix/linkedin v0.2611.0 (c79135a23c50358d3b4547c2ae4712099ea0158a).
+go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202021506-faec9c5ce98f  faec9c5ce98fe3b37a0c2482ce7cb5048a6fdf52  https://github.com/muxmuxmux/linkedin
 # Slack RTM status observer and title and pronouns on ghost profiles, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
 go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202020132-2f5938d559b5  2f5938d559b56e7fc502e2bdf3e72677626244d2  https://github.com/muxmuxmux/slack
 # Signal story callback fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).
@@ -48,7 +49,8 @@ github.com/bwmarrin/discordgo => github.com/muxmuxmux/discordgo v0.0.0-202612011
 # update", 31b7d59) requires a mautrix-go pseudo-version past v0.33.0, which would move every other
 # connector off the release set. bump-release.sh keeps it unless TWITTER_COMMIT names another.
 # branch_pin: go.mau.fi/mautrix-twitter main
-go.mau.fi/mautrix-twitter  v0.2609.1-0.20261120142329-e388dd1f370c  e388dd1f370cf77186e495270085bec61523fa5f  https://github.com/mautrix/twitter
+# Bio, location and verified mark on ghost profiles, forked from that main commit (e388dd1f370cf77186e495270085bec61523fa5f).
+go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb  e0dedb7584bba3c3ffdbd78c56d9a77e17d3bf07  https://github.com/muxmuxmux/twitter
 
 # Main-commit pin, outside the monthly release set (chat-networks.md "LINE"): Beeper's LINE
 # connector (MIT) has no Go module tags; its 1.2.0 release (2026-05-17) lags six months of fixes.
