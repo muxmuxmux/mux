@@ -373,7 +373,7 @@ func (s *broadcastSender) Ready(ctx context.Context, conv *store.Conversation) e
 	}
 	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	if !ok {
-		return errors.New("this conversation cannot be sent to")
+		return outbound.RouteUnavailable("this conversation cannot be sent to")
 	}
 	if _, err := c.bridge(bridgeID); err != nil {
 		return fmt.Errorf("%v: %w", err, outbound.ErrOffline)

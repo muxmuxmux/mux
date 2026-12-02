@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"most/core/outbound"
 	"most/core/people"
 	"most/core/store"
 )
@@ -810,5 +811,5 @@ func (c *Core) validateCalendarAudienceLane(proof calendarNoticeProof, lane *sto
 			return nil
 		}
 	}
-	return errors.New("the reviewed Calendar destination is no longer eligible")
+	return outbound.RouteUnavailable("the reviewed Calendar destination is no longer eligible")
 }
