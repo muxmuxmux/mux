@@ -241,8 +241,8 @@ notification that says the server is available and offers **Stop**. Mux never re
 alarms or at boot. Approvals still need the unlocked client chat. If the OS stops the service, the
 panel says so when the user returns.
 
-On the Mac, **Background access** keeps serving while the app runs in the background, with a menu
-bar status and **Stop**. The server suspends on sleep or Core exit and rebinds on wake. Launch at
+On the Mac, **Background access** keeps serving while the app runs in the background, with an
+**MCP** menu bar item that shows the state and offers **Stop MCP server**. Stop turns the server off. The server suspends on sleep or Core exit and rebinds on wake. Launch at
 login is a separate setting. Bind, firewall and local network permission errors appear in the panel.
 
 ## Audit
