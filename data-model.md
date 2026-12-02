@@ -701,7 +701,7 @@ The store has at least these indexes:
 
 ## Secrets
 
-- OAuth refresh tokens and bridge session keys are encrypted with a key wrapped by the Android
+- OAuth refresh tokens and bridge session keys are encrypted with a key protected by the Android
   Keystore or the macOS Keychain.
 - Native sources keep their credentials (email app passwords, GitHub tokens) in a secret store
   outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
@@ -723,16 +723,53 @@ The store has at least these indexes:
   AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
   in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start
   and hands it to the core in memory; it is never written in the clear or logged.
-- Elsewhere (macOS until the Keychain wrapping lands, and tests), the secret store is `secrets.json`,
-  a file only the app can read, relying on the operating system's file encryption.
+- On the Mac, the secret store is the same `secrets.enc`, in the Mac data directory. Its random
+  32-byte data key is a generic-password item in the user's login Keychain (service
+  `io.most.desktop`, account `core-wrapping-key`) that stays on this Mac. The Mac helper creates it
+  with the system's secure random generator on the first start, reads it through Security.framework
+  at each start, and hands it to the core in memory. The key never appears in a file, a command
+  line, a pipe or the log.
+  - The Keychain item is the key's only protected copy, so no wrapped key file sits beside the store.
+    The login Keychain is already encrypted under the user's login password and asks before another
+    app reads the item. Wrapping the data key with a second Keychain key would add a file without
+    adding protection.
+  - `/usr/bin/security` is not used: its `-w` and `-X` options put the key in the process arguments,
+    and reading through it passes the key through a pipe.
+- The development host (`mostd`) and tests start the core without a key. They use the plaintext
+  `secrets.json`, a file only the app can read, relying on the operating system's file encryption.
 - Moving to the encrypted store keeps every secret:
-  - Secrets in a plaintext `secrets.json` are copied into `secrets.enc`, and `secrets.json` is
-    deleted only after the copy reads back.
+  - At a start with a key, the secrets in a plaintext `secrets.json` are merged into `secrets.enc`
+    in one atomic write. So are entries found only in a leftover `secrets.json.tmp`, the trace of an
+    unfinished plaintext write. A plaintext value replaces an older encrypted one, because a
+    keyless start wrote it later.
+  - The new file is decrypted again from disk and every key and value is compared. Only then is each
+    plaintext file overwritten with zeros, synced and deleted. On a copy-on-write disk the overwrite
+    may not reach the old blocks, so FileVault remains their protection.
+  - If any step fails, the plaintext files and the previous `secrets.enc` stay as they were, the log
+    notes the failure without any value, and the next start tries again.
+  - A repeated start finds no plaintext file and changes nothing.
   - An `api_hash` found in `settings.json` is moved to the secret store the same way: it is written
     and read back first, and only then removed from `settings.json`. Telegram's login lives in the
     database and is not touched.
-  - If the encrypted store cannot be opened (for example the Keystore key is gone), the unreadable
-    file is kept aside, and the user enters what is lost again; nothing is logged out.
+- Losing the key never logs anyone out:
+  - On Android, if the Keystore key that wrapped `secrets.key` is gone, the app keeps that file
+    aside as `secrets.key.unreadable-<time>` and creates a new data key.
+  - On the Mac, only a Keychain item that is absent leads to a new data key. A locked Keychain,
+    denied access, any other Keychain error, or an item that is not 32 bytes stops the helper
+    without replacing the item; the app asks the user to unlock the login Keychain, and the next
+    start tries again.
+  - When `secrets.enc` cannot be decrypted with the key it receives, the core renames it to
+    `secrets.enc.unreadable-<time>` and starts an empty store. It never deletes the kept file.
+    Accounts stay in the database, and the user enters only the lost secrets again.
+  - To recover, quit mux and restore the old key: on the Mac, the original Keychain item from a
+    Keychain or Time Machine backup in place of the new one. Then move the current `secrets.enc`
+    aside and rename the kept file back to `secrets.enc`.
+- The store's file format (`most-secrets-v1`) is shared by every build, so an older or newer build
+  that receives the same key reads the same store. Every Mac build has passed its Keychain key to
+  the core, so a downgraded Mac build keeps reading the store. A Mac build older than this
+  behavior refuses to start, rather than create a key, when the item is absent and the data
+  directory is not empty. A build or tool that starts the core without a key leaves `secrets.enc`
+  untouched and keeps new secrets in `secrets.json`; the next start with a key moves them in.
 - bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
   operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
   decided during Phase 1.
