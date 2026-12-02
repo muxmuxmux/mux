@@ -736,7 +736,7 @@ const conversationSelect = `
 	LEFT JOIN most_account a ON a.id = c.account_id
 	LEFT JOIN most_item p ON p.id = CASE WHEN c.kind = 'event' THEN (
 		SELECT it.id FROM most_item it WHERE it.conversation_id = c.id AND it.kind = 'event'
-			AND it.relation_type = '' AND ` + eventSurface + ` = c.last_activity_ts
+			AND it.relation_type = '' AND it.ts = c.last_activity_ts
 		ORDER BY it.ts DESC, it.id DESC LIMIT 1)
 		WHEN c.native_id LIKE 'tracking/trip/%' THEN (
 		SELECT id FROM most_item WHERE conversation_id IN (SELECT tt.conversation_id FROM most_tracking_trip tt WHERE tt.trip_conversation_id = c.id)

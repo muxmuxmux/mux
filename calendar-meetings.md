@@ -248,13 +248,18 @@ automatically. When the sent mailbox supplies the same message ID, mux reconcile
 
 ### Surfacing
 
-- An event instance **surfaces** (enters the inbox) one hour before it starts. An instance of a
-  daily series, and an all-day event, surfaces at the midnight its day starts, in the phone's time
-  zone. Other recurring series surface like single events, one hour before each instance.
+- A timed event instance **surfaces** (enters the inbox) at its earliest alert time, the same
+  moment its first reminder fires: with alerts at 10 and 5 minutes it surfaces 10 minutes before it
+  starts. An instance with no alerts surfaces when it starts. Every instance of a recurring series,
+  daily or not, follows the same rule. An all-day event surfaces at the midnight its day starts, in
+  the phone's time zone. The alert times come from the event, whether or not its calendar's
+  reminders are on.
 - Before it surfaces, an instance is absent from the hub and messaging timelines. It remains visible in Calendar.
-- An event conversation's hub time is the surface time of its latest surfaced instance, so the
-  thread rises to the top of the inbox when the event surfaces. The core's shared timer wakes at the
-  next surface time and re-sorts the hub.
+- An event conversation's hub time is the start of its latest surfaced instance, so the thread
+  rises to the top of the inbox when it surfaces and stays there, sorted by that start time, while
+  newer activity is older than the start. Each later alert of the instance posts its reminder
+  while the row is still at its start time. The core's shared timer wakes at the next surface time
+  and re-sorts the hub.
 - When the Inbox preview is an event, its time label shows the surfaced occurrence’s start in
   the device’s time zone, or **All day**. Other previews show their usual activity time.
 - Events never count as unread and never notify as messages.
