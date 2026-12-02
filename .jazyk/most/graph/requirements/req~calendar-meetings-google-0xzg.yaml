@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/google-calendar-api-deferred
-  quote: The user adds them to their own consent screen; `most` shows the steps.
+  quote: The user adds them to their own consent screen; `mux` shows the steps.

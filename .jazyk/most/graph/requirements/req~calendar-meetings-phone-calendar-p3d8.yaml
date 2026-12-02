@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1
-  quote: '**Which calendars.** By default `most` reads every visible calendar the user owns or can edit.'
+  quote: '**Which calendars.** By default `mux` reads every visible calendar the user owns or can edit.'

@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - views.md#/views/one-time-codes
-message: views.md#/views/one-time-codes is 6739 chars (cap 6000); split the section
+message: views.md#/views/one-time-codes is 6321 chars (cap 6000); split the section

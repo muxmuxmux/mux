@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - email.md#/email/gmail-p1
-message: email.md#/email/gmail-p1 is 7620 chars (cap 6000); split the section
+message: email.md#/email/gmail-p1 is 9723 chars (cap 6000); split the section

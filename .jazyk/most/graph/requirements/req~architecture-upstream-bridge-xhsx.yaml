@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: architecture.md
   section: /architecture/upstream-bridge-code
-  quote: '- Differences between upstream and what `most` needs are adapted in `localmx`.'
+  quote: '- Differences between upstream and what `mux` needs are adapted in `localmx`.'

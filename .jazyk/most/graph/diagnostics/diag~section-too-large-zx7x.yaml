@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - apps.md#/apps/android-app/android-notifications
-message: apps.md#/apps/android-app/android-notifications is 10100 chars (cap 6000); split the section
+message: apps.md#/apps/android-app/android-notifications is 11860 chars (cap 6000); split the section

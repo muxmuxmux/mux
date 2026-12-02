@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - views.md#/views/person-view/composer
-message: views.md#/views/person-view/composer is 6037 chars (cap 6000); split the section
+message: views.md#/views/person-view/composer is 7681 chars (cap 6000); split the section

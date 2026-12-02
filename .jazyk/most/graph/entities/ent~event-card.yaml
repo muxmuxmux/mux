@@ -3,7 +3,3 @@
 id: ent:event-card
 name: Event Card
 definition: The card an event item shows as in the person view, groups, All activity and the channel view.
-mentions:
-- doc: calendar-meetings.md
-  section: /calendar-and-meetings/phone-calendar-on-android-p1/event-card
-  quote: An event item shows as an event card in the person view, a group or merged group, All activity and

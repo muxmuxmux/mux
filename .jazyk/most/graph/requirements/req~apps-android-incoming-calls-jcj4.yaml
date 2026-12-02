@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-incoming-calls
-  quote: It opens full screen over the lock screen, on a screen that says the call cannot be answered here, with **Dismiss** and **Open chat** (the conversation in `most`).
+  quote: It opens full screen over the lock screen, on a screen that says the call cannot be answered here, with **Dismiss** and **Open chat** (the conversation in `mux`).

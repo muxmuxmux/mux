@@ -9,14 +9,40 @@ sections:
       # Chat networks
 
       Chat networks run through the open mautrix **bridgev2** network connectors, embedded as libraries in
-      the Go core. `most` replaces only the Matrix side of the bridges. Where no usable connector exists,
-      `most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
+      the Go core. `mux` replaces only the Matrix side of the bridges. Where no usable connector exists,
+      `mux` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
       IRC's (see [irc.md](irc.md)), Matrix's (see [matrix.md](matrix.md)) and Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).
-    hash: cfb52a69fc28ac7a
+    hash: 29a994112d8afe8d
+  /chat-networks/account-history-sync:
+    title: Account history sync
+    kind: heading
+    order: 1
+    parent: /chat-networks
+    raw: |
+      ## Account history sync
+
+      Live delivery, reconnect catch-up and the connector's initial sync run independently of optional
+      older history. Shared chat connector limits are 50 messages on creation and 500 on forward
+      catch-up per conversation, subject to what the provider gives that login. Discord and Google
+      Chat use 20 and 100. These are count limits. They do not promise any particular date range.
+
+      Accounts has a default for extra older-history fetches. Supported accounts inherit it and
+      can override it. **On demand** is the default and only fetches when the user chooses a chat.
+      **Weekly** also attempts one page from one known conversation per week, rotating among eligible
+      chats. The job uses the ordinary wake policy. **Off** pauses extra history fetches and leaves
+      existing history and live sync available. Settings changes preserve the connector's initial
+      and forward sync policy.
+
+      Extra history is currently available for Matrix and Reddit chats whose exact login is connected
+      and already has a history anchor. The provider controls retention, visibility and decryption.
+      Each request is for one page, up to 25 messages. A provider cursor is kept for the next page.
+      Older pages do not create unread counts or arrival notifications. Other providers keep their
+      existing behavior.
+    hash: e5709efca68bd5ae
   /chat-networks/building-connectors:
     title: Building connectors
     kind: heading
-    order: 12
+    order: 14
     parent: /chat-networks
     raw: |
       ## Building connectors
@@ -36,7 +62,7 @@ sections:
   /chat-networks/chat-actions:
     title: Chat actions
     kind: heading
-    order: 2
+    order: 3
     parent: /chat-networks
     raw: |
       ## Chat actions
@@ -61,7 +87,31 @@ sections:
         the error. A new message in a deleted chat starts it again.
       - Where the connector cannot delete a chat (some Telegram topics and channels), Delete chat removes
         it from this device only, and the confirmation says it stays on the network.
-      - Archive is local and belongs to the hub (see [views.md](views.md)); it never reaches a network.
+      - Archive belongs to the hub (see [views.md](views.md#archive)); archiving in `mux` never reaches a
+        network. A network's own pins and archives come in and act on the hub only when they change on the
+        network (see [views.md](views.md#network-pins-and-archives)). `mux` asks the connectors for
+        `m.favourite` (pinned) and `m.lowpriority` (archived) through bridgev2's `only_bridge_tags`, and
+        WhatsApp reports its archived chats as `m.lowpriority`.
+      - A chat's mute on the network follows every change the connector reports, not only at creation
+        (bridgev2's `mute_only_on_create` stays off), except where a network section says otherwise.
+    hash: 5adddfe35bdfbb10
+  /chat-networks/chat-actions/block-and-report-spam:
+    title: Block and report spam
+    kind: heading
+    order: 1
+    parent: /chat-networks/chat-actions
+    raw: |
+      #### Block and report spam
+
+      In a direct chat, the header menu can block or unblock the exact other account on WhatsApp,
+      Telegram, or paired Google Messages. The connector must be signed in on the account that owns
+      that chat in the active profile. The same person’s chats on other accounts stay as they are. Mux
+      keeps the chat and its history after a block. The menu uses the block state known by the connector.
+
+      Google Messages also offers **Block and report spam** on a direct chat. The confirmation discloses
+      that Google Messages may share message and sender details when filing the report. This action
+      blocks the sender and files the report together. WhatsApp and Telegram reports are available in
+      their own apps. Mux shows an error for an unconfirmed result and leaves another attempt to the user.
 
       Message actions that stay on this device:
 
@@ -71,23 +121,78 @@ sections:
         or the same media file. No network forwards natively through bridgev2, so the copy carries no
         "Forwarded" label.
       - **Info** shows what the store knows: when it was sent, its status, and the network and account.
-    hash: 8c7c08d00e4ec844
+    hash: 4fb2e46ee3c73271
+  /chat-networks/chat-actions/chat-state:
+    title: Chat state
+    kind: heading
+    order: 0
+    parent: /chat-networks/chat-actions
+    raw: |
+      #### Chat state
+
+      Room state that the connectors send but that is not a message is kept and shown in
+      [Chat info](views.md#chat-info): the topic (`m.room.topic`), pinned messages (`m.room.pinned_events`),
+      the disappearing timer (`com.beeper.disappearing_timer`) and admins-only sending (power levels whose
+      `events_default` is above the default user level). This covers every bridgev2 network and the IRC
+      topic, Matrix rooms and XMPP group chats. None of the pinned connectors sends a pinned-message list
+      yet; their pins appear as pin notices in the timeline, and Chat info lists pins once a connector
+      sends `m.room.pinned_events`.
+
+      Group membership follows `m.room.member`: only a joined member is a participant of the
+      conversation. Someone invited who has not joined, or who asked to join (`knock`), is not; one who
+      leaves, is removed or is banned stops being one.
+    hash: 01f829beb897198d
+  /chat-networks/contact-presence:
+    title: Contact presence
+    kind: heading
+    order: 9
+    parent: /chat-networks
+    raw: |
+      ## Contact presence
+
+      The hub strip's online tier (see [Pinning](views.md#pinning)) shows people a connected account
+      currently reports as online. [Incognito and presence](safety.md#incognito-and-presence) decides
+      when mux may announce the user's own presence. Others' presence is read whenever it arrives,
+      including in Incognito. Presence is shown only for identities mux already knows on the active
+      profile's receiving accounts. Only *online* counts. Every network's idle, away, busy, do not
+      disturb, invisible, recently and offline states count as not online.
+
+      | Network | Receive | Broadcast | Source and notes |
+      |---|---|---|---|
+      | WhatsApp | Requires own broadcast | Yes | Outside Incognito, while the app is in the foreground, mux sends *available* on the linked session. It then subscribes to up to 50 contacts from the account's most recent one-to-one chats, at most once every 10 minutes per account, and again on resume. `available` counts as online. `unavailable` and last seen do not. Backgrounding or Incognito sends *unavailable* and stops new subscriptions. Updates WhatsApp still delivers are kept. If the user's own **Last seen and online** privacy is Nobody, WhatsApp sends no one's presence, and the tier shows no WhatsApp contacts |
+      | Messenger / Facebook | Passive | No | LightSpeed `deleteThenInsertContactPresence` rows on the existing socket. Active until the row's expiry or a newer row. `truncatePresenceDatabase` clears the account's presence. The active status value is **[unverified]** |
+      | Telegram | Passive | No | `updateUserStatus` and the status of each full user that arrives with an update batch, on the existing session. An explicit `updateUserStatus` in the same batch wins. `userStatusOnline` counts until its `expires` time. Recently, last week, last month, offline and hidden states do not. Min users and users without a status leave presence unchanged |
+      | Discord | Passive | No | Friend `PRESENCE_UPDATE` on the linked gateway (see [Discord](#discord-p1)). `online` only |
+      | Steam | Passive | No | Persona state from the connected friends session. `Online` only. In-game friends appear as statuses |
+      | XMPP | Requires own broadcast | Yes | Roster contacts' presence, which the server sends only to a session that announced itself available. Outside Incognito mux stays available, in the background too, because XMPP delivers messages only then (see [XMPP](xmpp.md#receipts-typing-and-incognito)). Any available presence counts as online, whatever its show value, until unavailable, a new session, or 12 hours. In Incognito the session is quiet and no presence arrives |
+      | Matrix | Passive | No | `m.presence` in sync, which stays `set_presence=offline`. `online` counts for 30 minutes or until a newer event. `unavailable` and `offline` do not |
+      | Instagram | No | No | The Instagram connector receives no contact presence |
+      | Others | No | No | No presence from the linked connector |
+
+      Messenger and Telegram presence lives in memory and is lost on restart. A Messenger row without an
+      expiry stops counting 15 minutes after it arrives unless a newer row confirms it. The mux fork of
+      mautrix-meta exposes the rows through a read-only `PresenceObserver` on the connector. The
+      WhatsApp connector sets the user *unavailable* when it connects, so mux sends *available* again
+      after a reconnect while the app is in the foreground.
+    hash: f9e1371c7e452022
   /chat-networks/cross-network-group-merging:
     title: Cross-network group merging
     kind: heading
-    order: 26
+    order: 29
     parent: /chat-networks
     raw: |-
       ## Cross-network group merging
 
       The same group on two networks (for example "Fords Adam Nadja Eve" on both WhatsApp and Messenger)
-      can be merged manually into one hub row; `most` only suggests such merges (see
+      can be merged manually into one hub row; `mux` only suggests such merges (see
       [views.md](views.md#merged-groups) and [people.md](people.md#group-merging)).
-    hash: 2d0186ed31a3dab7
+
+      Bonjour display-name changes in DNS-SD TXT records update the nearby entry, existing chat title and automatic contact name for the same service instance. A different service instance is a separate endpoint. Preserve conversation history and custom contact names when the display name changes.
+    hash: 01cc2aa719a9486e
   /chat-networks/discord-p1:
     title: Discord (P1)
     kind: heading
-    order: 19
+    order: 21
     parent: /chat-networks
     raw: |
       ## Discord (P1)
@@ -106,12 +211,19 @@ sections:
         raises the older versions the commit asks for to the release set's. A release-set bump keeps the
         pinned commit and rebuilds and tests against it; moving the commit is a separate, deliberate step
         (see [architecture.md](architecture.md)). The connector's own replace of `bwmarrin/discordgo` by
-        Beeper's fork is copied into `core/go.mod`, like mautrix-meta's.
+        Beeper's fork is pinned through mux's maintained Discord gateway fork in `core/go.mod`.
+      - **Friend status.** The linked login receives friend presence from its existing gateway session.
+        mux uses the relationship roster to scope custom text, emoji, provider expiry, online state,
+        and playing, listening and streaming labels. It applies account-wide updates in gateway order
+        and removes status when the relationship ends or a fresh session replaces the roster. The status
+        is read-only and uses the same receiving account and profile boundaries as the existing status
+        surfaces. The profile and strip show status for identities mux already knows. Discord custom
+        emoji with an ID use their shortcode; standard emoji use their Unicode glyph.
       - **Login** offers three of the connector's flows, in this order (see
         [login-and-health.md](login-and-health.md#login-flows)):
         - **QR code** (recommended). The connector opens Discord's remote-auth gateway and the step shows
           its code, a `https://discord.com/ra/…` link. The user scans it with the Discord app on their
-          phone (Settings → Scan QR Code) and confirms the sign-in there. On the phone that runs `most`,
+          phone (Settings → Scan QR Code) and confirms the sign-in there. On the phone that runs `mux`,
           where the code cannot be scanned, the step also offers **Open in Discord on this device**,
           which opens the link in the Discord app; whether the app accepts the link this way is
           **[unverified]**. If Discord asks for a CAPTCHA when the login is redeemed, it runs as a
@@ -133,12 +245,12 @@ sections:
         named by its Discord name or, without one, by up to four of its members ("Ana, Ben, Eva +2").
         A DM from someone who is not a friend arrives as a message request.
       - **Guilds (servers) are bridged only when the user picks them.** The connector bridges only the
-        guilds listed in the login's own record of bridged guilds, and `most` lists none by default. The
+        guilds listed in the login's own record of bridged guilds, and `mux` lists none by default. The
         account's settings list the account's guilds, from what Discord sent when it connected (no
         request), each with a switch. A change takes effect when the account next connects, so the
         settings offer **Reconnect** once after any number of changes. In a bridged guild:
         - each text channel the user can see is one group conversation, named "Guild · #channel";
-        - the guild and its categories become bridgev2 spaces, which `most` does not show as
+        - the guild and its categories become bridgev2 spaces, which `mux` does not show as
           conversations. Each channel's conversation carries its guild's ID and name, read from its
           room's `m.bridge` state, which the channel rail uses (see
           [views.md](views.md#channel-rail));
@@ -146,8 +258,8 @@ sections:
           deletes them.
       - **Mute.** Guild channels start muted on this device, like Slack's channels; DMs and group DMs
         notify. A channel or guild that is muted in Discord also starts muted. This starting mute is
-        local and never sent to Discord. After a conversation is created, its mute follows `most`: muting
-        or unmuting it in `most` mutes or unmutes the channel in Discord, and later changes made in the
+        local and never sent to Discord. After a conversation is created, its mute follows `mux`: muting
+        or unmuting it in `mux` mutes or unmutes the channel in Discord, and later changes made in the
         Discord app are not followed (bridgev2's mute-only-on-create).
       - **Threads** work like Slack's: thread messages appear in their channel's timeline in time order,
         each quoting the thread's first message, and replying to a message in a thread posts the reply in
@@ -176,11 +288,11 @@ sections:
         API, because `localmx` serves none; that line is expected, so the core writes it at debug level.
       - Whether Discord's web client loads and stays signed in inside the phone's webview with the
         desktop user agent is **[unverified]** until the first Browser login on the phone.
-    hash: 0702ad76c6ff958c
+    hash: 412bd803ffbc4f5b
   /chat-networks/facebook-marketplace:
     title: Facebook Marketplace
     kind: heading
-    order: 10
+    order: 12
     parent: /chat-networks
     raw: |
       ## Facebook Marketplace
@@ -188,34 +300,34 @@ sections:
       Messenger delivers Marketplace chats as group portals with the thread type Marketplace (`5`) under
       the parent portal `-12`.
 
-      - `most` classifies them as Marketplace threads (see [views.md](views.md#marketplace-threads)) by
+      - `mux` classifies them as Marketplace threads (see [views.md](views.md#marketplace-threads)) by
         reading the portal's thread type and parent from bridgev2's `portal` table, without writing.
       - bridgev2 logs "Failed to create parent portal" for these chats, because the `-12` parent is not a
-        real thread. It is harmless upstream behaviour, and `most` leaves it alone.
+        real thread. It is harmless upstream behaviour, and `mux` leaves it alone.
       - Marketplace offers ("Saber offered you CA$250"), shipping updates, "marked as sold" and other
         system cards arrive from mautrix-meta as XMA cards. Their text is in the event's
         `com.beeper.meta.full_post_title` and `com.beeper.meta.caption_body_text` fields, and the body
         holds the listing photo's file name or the card's link. `localmx` uses the card's title and
         caption as the item's text, so the card is shown, searched and notified like a message.
       - Accept, Decline and other card buttons work only in Messenger itself: mautrix-meta does not bridge
-        them, and `most` never accepts or declines anything. A card shows its title and caption with
+        them, and `mux` never accepts or declines anything. A card shows its title and caption with
         **Open in Messenger**, which opens the chat at `https://www.messenger.com/t/<thread>/`; an offer
         says "Open in Messenger to accept or decline".
       - Messenger admin messages without a card (people joining or leaving) are dropped by mautrix-meta
-        itself and never reach `most`. Notices that do arrive (`m.notice`) are stored and shown like
+        itself and never reach `mux`. Notices that do arrive (`m.notice`) are stored and shown like
         messages.
-    hash: cc9ba1fa7fd8fb68
+    hash: a973eed211af34c9
   /chat-networks/google-chat-p1:
     title: Google Chat (P1)
     kind: heading
-    order: 21
+    order: 23
     parent: /chat-networks
     raw: |
       ## Google Chat (P1)
 
       Google Chat runs through a community connector, `github.com/Deniel9204/mautrix-googlechat`, a Go
       bridgev2 port of mautrix-googlechat under the AGPL-3.0, pulled forward from P3 at the user's
-      request after he was told the account risks. `most`'s network ID is `googlechat` and its label is
+      request after he was told the account risks. `mux`'s network ID is `googlechat` and its label is
       "Google Chat". The connector talks to Google Chat's private web API the way `chat.google.com` does
       (protobuf requests to its `/api/` endpoints and its WebChannel event stream), with the cookies of a
       signed-in browser session. Google offers no API for a personal account's chats: the official Google
@@ -223,7 +335,7 @@ sections:
       accounts **[unverified for consumer accounts]**, so there is no sanctioned path. Those cookies are
       the session of the **whole Google account**, not just Chat, which is why the login warns and the
       cookies live only in the secret store.
-    hash: 3f66bafa09612429
+    hash: 1e91a6284b521b42
   /chat-networks/google-chat-p1/conversations-identities-and-capabilities:
     title: Conversations, identities and capabilities
     kind: heading
@@ -235,19 +347,19 @@ sections:
       - **Conversations:** a DM is a `dm` conversation, keyed by the space Google gives it; group DMs and
         spaces are groups. An invitation to a space arrives only as a realtime membership change of the
         user's own (never in the chat list sync); the connector then creates the space's portal with the
-        user invited, not joined, and without history. `most` shows it in Requests as "Invitation to a
+        user invited, not joined, and without history. `mux` shows it in Requests as "Invitation to a
         space" with **Accept** and **Decline** (see [requests.md](requests.md)); nothing accepts it but
         the user. Accept is the user's join, which the connector answers with Google Chat's
         `create_membership` and then syncs the space; Decline is the user's leave, answered with
         `remove_memberships` for the invited membership, and the conversation goes. Invitations Google
-        files as spam are ignored by the connector. An invitation that arrived while `most` was not
+        files as spam are ignored by the connector. An invitation that arrived while `mux` was not
         connected is not seen until Google sends another membership change.
       - **Identities** are Google users, keyed by their Google ID and named by their Google name, without
         the connector's " (Google Chat)" suffix. Each carries the user's email, so Google Chat identities
         join persons by that exact key.
       - **Directory and search:** the connector lists no contacts and has no user search, so there is no
         directory sync and people search never reaches it. New 1:1 chats start only on the user's tap,
-        with identities `most` already has or with an email address on [Connect](views.md#connect):
+        with identities `mux` already has or with an email address on [Connect](views.md#connect):
         the connector opens a DM from an email (`create_dm` with the address as the invitee) but has no
         lookup that only checks one, so the tap itself asks Google.
       - **Connect code:** the account's Google email, which the connector reads at login into the login's
@@ -263,7 +375,7 @@ sections:
         the chat read, is **[unverified]**.
       - **Cost on the phone:** the connector grows the arm64 `libmost.so` by about 2.3 MB (139.9 MB to
         142.2 MB in the first build with it).
-    hash: 100382a39db1151b
+    hash: 8ff392aad448e8f0
   /chat-networks/google-chat-p1/login:
     title: Login
     kind: heading
@@ -285,7 +397,7 @@ sections:
             never comes. The webview therefore loads `chat.google.com` pages, and only those, with the
             connector's own desktop Chrome user agent and matching desktop client hints, in the wide
             viewport every cookie step uses. Every other page, sign-in included, keeps the webview's own
-            user agent. This user-agent switch is the only thing `most` changes; it does nothing else to
+            user agent. This user-agent switch is the only thing `mux` changes; it does nothing else to
             hide that it is a webview beyond what every cookie step does (no `X-Requested-With` header).
           - **The app page** is recognised by its text ("standalone app", "Install the Google Chat") or
             its link to Google Chat's Play Store page (`com.google.android.apps.dynamite`). A tap on that
@@ -311,7 +423,7 @@ sections:
             the data `/mole/world` must return. The paste flow's user agent is passed unchanged.
           - **Which account:** the connector always uses account 0, the first Google account signed in:
             its API, event stream and token URLs are fixed to `chat.google.com/u/0`, and the override is
-            not exported, so `most` cannot point it at `/u/N` without changing it. So the step runs in its
+            not exported, so `mux` cannot point it at `/u/N` without changing it. So the step runs in its
             own webview profile and starts signed out, and the user signs in to only the account they
             mean. Nothing is submitted until the user confirms the account the dialog names (see
             [login-and-health.md](login-and-health.md#confirming-the-account)). If several accounts are
@@ -338,10 +450,10 @@ sections:
             cause in one sentence, such as "Google sent its app download page instead of Chat, as it does
             for phones." The connector itself only says "Failed to log into Google Chat with the provided
             cookies".
-        - **Paste from a desktop browser**: `most`'s own step, for when Google refuses the webview. On a
+        - **Paste from a desktop browser**: `mux`'s own step, for when Google refuses the webview. On a
           computer, the user opens a private window, signs in at `chat.google.com`, copies any request to
           it from the developer tools with **Copy as cURL (bash)**, and closes the window without signing
-          out; a browser session that stays in use rotates the cookies and signs `most` out. The step
+          out; a browser session that stays in use rotates the cookies and signs `mux` out. The step
           takes the copied command, a `Cookie` header, or a JSON object of the cookies (also a cookie
           editor's array of names and values), plus an optional user agent, which a cURL command already
           carries. The text is masked like a password. The step asks the user to move it to the phone
@@ -355,9 +467,9 @@ sections:
         sign-in, as it does for a desktop browser, is **[unverified]** until the first login on the
         phone; when every cookie is present but the page never reaches a signed-in page, Continue submits
         by hand.
-      - **The warning:** the sign-in sheet and both steps say that signing in gives `most` the session of
+      - **The warning:** the sign-in sheet and both steps say that signing in gives `mux` the session of
         the whole Google account, that whoever holds these cookies can use Gmail, Drive and everything
-        else, that `most` keeps them only on this device in its secret store, that Google may sign the
+        else, that `mux` keeps them only on this device in its secret store, that Google may sign the
         session out, ask the user to verify it's them, or lock the account, and to use a secondary Google
         account if the user has one.
       - The connector checks the cookies with Google (`/mole/world` for the XSRF token, then
@@ -389,7 +501,7 @@ sections:
         conversation, whichever account sees it: it belongs to the first of the logins in it, by login
         ID, and replies go out through that login. A space two of the user's Google accounts share
         therefore shows once, not once per account as on other networks.
-    hash: fe2031634997151b
+    hash: dc6c85b81db4c795
   /chat-networks/google-chat-p1/sync-history-and-pacing:
     title: Sync, history and pacing
     kind: heading
@@ -403,18 +515,18 @@ sections:
         replays what it missed through `catch_up_user` from its stored watermark, at most 100 pages, and
         bridgev2 catches up at most **100** messages per chat (shared: 500). Thread replies get no
         history of their own and there is no background backfill queue.
-      - The connector has no request pacing of its own, and `most` cannot add one without changing it.
+      - The connector has no request pacing of its own, and `mux` cannot add one without changing it.
         It retries rate limits (HTTP 429, honouring `Retry-After`) and server errors with an exponential
         backoff, never retries a message create after a server error, backs a broken event stream off
         from 4 seconds to 60, and after a fatal session error waits 5 minutes, growing to an hour, before
-        trying again. `most` sends only what the user sends.
+        trying again. `mux` sends only what the user sends.
       - Link chips' media (a GIF, a preview image) come from third-party sites, so the connector fetches
         them only with **Fetch link previews** on (see [Link previews](#link-previews)).
       - **Health:** the connector keeps its own event stream and reports a dead session as bad
         credentials, so it has no wake check. When Google ends the session, the account turns red with
         "log in again". Whether the session survives Android's Doze and network changes without a wake
         check is **[unverified]** until the first login on the phone.
-    hash: abbc0d6da9b14261
+    hash: e1d54a66a7ffd0f9
   /chat-networks/google-chat-p1/the-pin:
     title: The pin
     kind: heading
@@ -429,9 +541,9 @@ sections:
       asks for mautrix-go v0.31.0 and go.mau.fi/util v0.10.1 and builds unmodified on the release set's
       v0.33.0 and v0.11.1 with `-tags goolm`; it adds no other module. `bump-release.sh` keeps it unless
       `GOOGLECHAT_COMMIT` names another, and `fetch-sources.sh` checks it out for reading. The connector is
-      used unmodified; `most` wraps it in its own `GoogleChatConnector` for the paste flow and the secret
+      used unmodified; `mux` wraps it in its own `GoogleChatConnector` for the paste flow and the secret
       store, and it needs nothing `localmx` lacked.
-    hash: d1f5cc3af5142eec
+    hash: 4ee10b894a9ffa19
   /chat-networks/google-chat-p1/why-this-connector:
     title: Why this connector
     kind: heading
@@ -453,30 +565,30 @@ sections:
   /chat-networks/google-messages-sms-mms-and-rcs-p1:
     title: 'Google Messages: SMS, MMS and RCS (P1)'
     kind: heading
-    order: 13
+    order: 15
     parent: /chat-networks
     raw: |
       ## Google Messages: SMS, MMS and RCS (P1)
 
-      Google Messages stays the phone's default SMS app. `most` reaches all texting (SMS, MMS and RCS)
-      through mautrix-gmessages, which uses Google Messages' "Messages for Web" pairing. `most` never
+      Google Messages stays the phone's default SMS app. `mux` reaches all texting (SMS, MMS and RCS)
+      through mautrix-gmessages, which uses Google Messages' "Messages for Web" pairing. `mux` never
       takes the default-SMS role, so RCS keeps working normally.
 
       - **The phone relays everything.** Google Messages on the phone must be online, and every message
-        passes through it, even when `most` runs on the Mac.
+        passes through it, even when `mux` runs on the Mac.
       - **Login** uses Google account cookies, then a confirmation by tapping an emoji on the phone. The
         cookie step runs in an embedded webview and maps onto the generic login steps (see
         [login-and-health.md](login-and-health.md)). The Accounts sheet lists **Google account** as the
         only method, marked Recommended ("The only method Google accepts; you confirm with an emoji on
         your phone"). QR pairing no longer works: the pinned mautrix-gmessages has commented its QR flow
-        out of the flows it offers, and `most` hides it even if a later pin offers it again, until it is
+        out of the flows it offers, and `mux` hides it even if a later pin offers it again, until it is
         shown to work.
       - SMS and RCS identities are E.164 phone numbers, so they auto-merge with WhatsApp, Signal and
         Telegram identities that share the number.
-      - Running gmessages on the phone itself works through a loop: `most` talks to Google's relay, which
-        talks to Google Messages on the same phone. It is the only way to show RCS inside `most` on
+      - Running gmessages on the phone itself works through a loop: `mux` talks to Google's relay, which
+        talks to Google Messages on the same phone. It is the only way to show RCS inside `mux` on
         Android.
-    hash: 85501fe8fc67d376
+    hash: 8bd1d8856fe93a9f
   /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-fallback-android:
     title: Native SMS fallback (Android)
     kind: heading
@@ -496,13 +608,13 @@ sections:
       They keep the phone’s timestamp and are grouped with people by a normalized phone number when
       available. A phone copy is removed only when an existing Google Messages item matches its number,
       exact timestamp, direction and text unambiguously. Other copies stay on this device. Remove Phone
-      SMS from Accounts to stop the import and remove its most copies. It leaves the phone’s SMS
+      SMS from Accounts to stop the import and remove its copies in mux. It leaves the phone’s SMS
       provider alone.
 
       The Phone SMS timeline is read-only. **Open SMS app** opens a compose window in the default SMS
       app for the exact number. The user chooses whether to send and which SIM to use there. Short codes
       and alphanumeric sender IDs without a routable phone number have no compose action.
-    hash: 392e84ce51abeb18
+    hash: 382fc454dbc0fd92
   /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs:
     title: Where gmessages runs
     kind: heading
@@ -522,75 +634,59 @@ sections:
   /chat-networks/incognito:
     title: Incognito
     kind: heading
-    order: 4
+    order: 5
     parent: /chat-networks
     raw: |
       ## Incognito
 
-      The core's receipt policy decides, for every chat, whether opening it marks it read and whether a
-      read receipt goes to the network. It is set on the Incognito page (see [views.md](views.md#incognito))
-      and kept in the core's settings.
+      Incognito applies to the normal inbox and conversation views. The global switch affects all
+      chats. **Always use Incognito** keeps it active for a selected native conversation even when the
+      global switch is off. A merged row keeps the choice per constituent conversation.
+      Incognito has three global controls: **Suppress read receipts**, **Suppress typing indicators**,
+      and **Show Send receipts now**. The suppressions apply while Incognito is active, including when
+      opening a chat from a notification. Opening a conversation always clears its local unread mark.
+      The scope of a read and the message it points to stay with that conversation and account.
 
-      **Read receipt modes:**
+      With receipts suppressed, a local read records the covered incoming message on this device.
+      **Send receipts now** explicitly sends the latest covered receipt for the open chat. Switching
+      Incognito or its options does not flush previously withheld receipts. Typing resumes with the
+      next composer edit after suppression ends. A confirmed outgoing post
+      from Mux sends a receipt through the same account for incoming messages that were present before
+      the post in that conversation, including in Incognito. Failed or pending sends, reactions, edits,
+      deletions, drafts and scheduled posts waiting to send cannot trigger that receipt. A repeated
+      acknowledgment and unrelated conversations cannot advance it. Mux's bridge integration handles
+      this rule after confirmation. Logins that lack a receipt capability have no receipt action.
 
-      | Mode | Opening a chat | Read receipt |
-      |---|---|---|
-      | **Normal** | marks it read | sent |
-      | **Incognito** | marks it read on this device only | never sent |
-      | **Manual** | leaves it unread | sent only with **Mark as read** |
+      A read receipt that cannot reach the provider, for example while its account reconnects, stays
+      owed for that conversation and account. Only the latest owed position is kept. Mux sends it when
+      the account is connected again, or with the next read of that conversation. The Incognito policy
+      is checked again at that moment: a receipt Incognito would then withhold is dropped, not sent.
 
-      - In **Manual** mode a chat stays unread until the user taps **Mark as read**, which clears the
-        unread count and sends the receipt together.
-      - The hub's **Incognito** toggle switches between the user's chosen mode (Incognito or Manual) and
-        Normal.
-      - **Per network:** each network can follow the global mode or have its own.
-      - **Per chat:** a chat can follow the policy, **Always send receipts here** or **Never send receipts
-        here**. The choice is kept by the chat's stable thread key in `most_pref`, so it survives a
-        re-created portal.
-      - **Send read receipt now**, from the chat's banner, sends a receipt for that chat once, whatever the
-        mode. It is always an explicit tap. The receipt is for the newest message someone else sent, and
-        the core hands it to the connector directly rather than through bridgev2's queue, so the tap
-        learns whether it went out: no such message, a disconnected account, a network without read
-        receipts or the connector's own error is reported back.
-      - **Typing** has its own switch, on by default. It is always off in Incognito mode.
-      - Email is still marked `\Seen` whenever a thread is marked read, as before.
-      - The core never uses bridgev2's `ChatViewing`, whatever the mode.
-      - Nothing is ever sent automatically in Incognito or Manual mode: no receipt and no typing, except
-        for what the networks below send on their own.
-
-      Some networks reveal activity on their own, and the Incognito page says so next to each one:
-
-      - **WhatsApp**, **Signal** and **Instagram** mark a chat read whenever the user sends anything in
-        it: a message, a reaction, an edit or a delete. bridgev2 sends this implicit receipt because the
-        connector declares `ImplicitReadReceipts`, and the connector has no option to turn it off.
-      - **Messenger** does the same in end-to-end encrypted chats, but not in normal chats.
-      - **Telegram** shows "online" and "last seen" from any active session, regardless of receipts.
-      - **Google Messages** sends reads only through receipts, so the modes cover it fully.
-      - **Matrix** reveals reads only through receipts too (public `m.read`, or `m.read.private` with
-        Private read receipts on; see [matrix.md](matrix.md#messages)).
-      - **Google Chat**'s connector does not declare implicit receipts, so bridgev2 sends none. Whether
-        Google Chat marks a chat read when the user posts in it, and shows the user as active while the
-        connector's event stream is open, is **[unverified]** (see [Google Chat](#google-chat-p1)).
-    hash: b19ecf937e9dddce
+      A pending message request sends neither reads nor typing. Email normally synchronizes IMAP
+      `\Seen`. Link preview fetches remain off in Incognito. The core does not send bridgev2
+      `ChatViewing`. A provider may still show independent presence, such as Telegram's online and last
+      seen information, while the session is connected.
+    hash: b2cc07caebd0c66e
   /chat-networks/incoming-calls-p1:
     title: Incoming calls (P1)
     kind: heading
-    order: 25
+    order: 28
     parent: /chat-networks
     raw: |
       ## Incoming calls (P1)
 
-      `most` never handles call audio or video. When a call arrives through a bridge, it tells the user and
+      `mux` never handles call audio or video. When a call arrives through a bridge, it tells the user and
       hands the call off to the network's own app.
 
       What the pinned connectors surface:
 
       | Network | While it rings | After it ends |
       |---|---|---|
-      | WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer | Nothing from the connector. `most` listens to whatsmeow's `CallTerminate` and `CallAccept` itself |
+      | WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer | Nothing from the connector. `mux` listens to whatsmeow's `CallTerminate` and `CallAccept` itself |
       | Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
       | Messenger | Nothing: the connector does not surface ringing calls | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
       | Google Messages | Not applicable | Not applicable |
+      | Matrix | `m.call.invite`, and MatrixRTC `m.rtc.notification` or `m.call.notify` asking to ring, become an "Incoming call" item within the call's lifetime | `mux`'s own Matrix connector adds a missed, declined or ended item from `m.call.hangup`, `m.call.reject` and the last `m.call.member` leaving (see [matrix.md](matrix.md#calls)) |
 
       - These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
         with the call's state (`ringing`, `missed`, `ended`, `rejected`) and type (`voice`, `video`).
@@ -603,21 +699,27 @@ sections:
           another device may show as missed.
         - Telegram: from its "Call missed" notice.
         - Messenger: from its missed-call log.
+        - Matrix: when someone else's 1:1 call ends unanswered, or a ringing group call ends without the
+          user's account joining it (see [matrix.md](matrix.md#calls)).
       - The caller's name and picture come from the person the caller's identity belongs to (see
         [people.md](people.md)).
-    hash: 4d7d0afee619c0b0
+    hash: 4108f6f2dcd98ce6
   /chat-networks/instagram-p1:
     title: Instagram (P1)
     kind: heading
-    order: 16
+    order: 18
     parent: /chat-networks
     raw: |
       ## Instagram (P1)
 
+      The [Instagram stories and Notes](graph.md#instagram-stories-and-notes)
+      source is on by default and reads the linked account's active Stories and available
+      inbox Notes for the person viewer.
+
       Instagram DMs run through `igconnector` (`go.mau.fi/mautrix-meta/pkg/igconnector`), the connector
       that mautrix-meta builds as `mautrix-instagram`, added at the user's request. Since v26.07 the
       module's Messenger connector is Messenger-only and Instagram is this separate connector on the
-      `instameow` client. It lives in the same pinned mautrix-meta module Messenger uses, so `most` adds
+      `instameow` client. It lives in the same pinned mautrix-meta module Messenger uses, so `mux` adds
       no module: it registers it as its own network, `instagram`, beside `messenger`. Both keep their
       connector tables in the shared `meta_*` schema, told apart by bridge ID.
 
@@ -629,14 +731,14 @@ sections:
         The step reads `sessionid`, `csrftoken` and `ds_user_id` (required) and `rur`, `shbid`, `shbts`,
         `mid` and `ig_did` (optional) from the cookie store of `instagram.com`, and is submitted once
         they are present and the page is Instagram's signed-in home, inbox or "save your login info"
-        page. Links to the `instagram:` app scheme are ignored. `most` keeps only the cookies the
+        page. Links to the `instagram:` app scheme are ignored. `mux` keeps only the cookies the
         connector stores, never a password.
       - **The connector's two password flows are hidden.** "Native Android" signs in as an emulated
         Instagram Android app (its own installation identity and Android user agent), which Instagram
         lists as a new phone and is the pattern its checkpoints watch for; "Native Web" posts the
         password from outside a browser, cannot show Instagram's CAPTCHA, and hands over to a webview
         after a refusal anyway. The Browser flow covers every check Instagram can ask for, on its own
-        page, with no password passing through `most` (see [safety.md](safety.md)).
+        page, with no password passing through `mux` (see [safety.md](safety.md)).
       - **Several accounts** are several logins, one per Instagram account, keyed by the account's Meta
         ID. Logging in the same account again replaces this device's link to it. The account is named by
         the Instagram name, else the username.
@@ -645,10 +747,12 @@ sections:
         not follow) are left for the user to accept in Instagram; whether they arrive as conversations
         before that is **[unverified]** until the first login.
       - **Identities** are Instagram users, keyed by their Meta user ID and named by their display name,
-        else their username. The username is the identity's handle, so people search finds it. The
-        connector reports no phones or emails of other users (its only identifier is `instagram:<username>`,
-        which is not a cross-network key), so Instagram identities carry no keys and join persons only by
-        a name suggestion or a manual merge (see [people.md](people.md#merge-rules)). There is no directory
+        else their username. The username (`instagram:<username>`) is the identity's handle, so people
+        search finds it, but it is not a cross-network key. When Meta's contact row carries a phone number
+        or email, the connector reports it as a `tel:` or `mailto:` identifier, which becomes a key.
+        Without one, an Instagram identity joins a person only by a name suggestion or a manual merge (see
+        [people.md](people.md#merge-rules)). The contact row's work company and job title show on the
+        person (see [contact-fields.md](contact-fields.md)). There is no directory
         sync; people search uses the connector's search on the strict default limits of
         [directory.md](directory.md#rate-limits).
       - **Capabilities** come from the connector's room features: text up to 1,000 characters with
@@ -658,7 +762,7 @@ sections:
         where ffmpeg is available). Captions are dropped, and other files cannot be sent. Groups can be
         renamed, given a picture, gain and lose members, and be left. 1:1 chats start through
         `ResolveIdentifier` on the identity's ghost, and groups can be created with at least 2 others.
-        `most` never blocks anyone on Instagram.
+        `mux` never blocks anyone on Instagram.
       - **Chat sync and history** come from the inbox the connector loads at connect. Thread backfill
         of older conversations stays off (the connector's default); conversations backfill within the
         shared human-like limits, and XMA media (shared reels, posts and stories) is not fetched during
@@ -669,17 +773,17 @@ sections:
         finishes the check in the Instagram app before logging in again.
       - Whether instagram.com's desktop site signs in and stays signed in inside the phone's webview is
         **[unverified]** until the first Browser login on the phone.
-    hash: 7321454beedb3e04
+    hash: e4150d4d2f2adaed
   /chat-networks/line-p1:
     title: LINE (P1)
     kind: heading
-    order: 22
+    order: 24
     parent: /chat-networks
     raw: |
       ## LINE (P1)
 
       LINE runs through Beeper's LINE connector (`github.com/beeper/line`), a pure Go bridgev2 connector
-      under the MIT licence, pulled forward from P3 at the user's request. `most`'s network ID is `line`
+      under the MIT licence, pulled forward from P3 at the user's request. `mux`'s network ID is `line`
       and its label is "LINE". The connector talks to LINE's own servers the way LINE's Chrome extension
       does: it presents itself as that extension (application type `CHROMEOS`), speaks LINE's
       Thrift-over-HTTPS API, and handles Letter Sealing, LINE's end-to-end encryption, with LINE's own
@@ -687,11 +791,28 @@ sections:
       LINE has no official API for personal accounts (its Messaging API is for bot and business
       accounts), so there is no sanctioned path. Using a personal account through an unofficial client
       is outside LINE's terms (see [safety.md](safety.md)).
-    hash: 2660b8c5e7e42faa
+    hash: af0efc6c5cff5b9c
+  /chat-networks/line-p1/contact-status-messages:
+    title: Contact status messages
+    kind: heading
+    order: 2
+    parent: /chat-networks/line-p1
+    raw: |
+      ### Contact status messages
+
+      The linked LINE account passes the contact's status message to mux when it reads the contact
+      profile, including after LINE's contact update operation. A successful contact response with an
+      empty status clears the text. Failed or mismatched responses leave the last status intact.
+      The status appears on the exact direct chat and on the person's profile within the current mux
+      profile's accounts. The direct chat also offers a status refresh through its receiving LINE account.
+
+      The linked connector exposes no profile music or Stories path. LINE discontinued VOOM Stories
+      in Japan, Taiwan, and Thailand. See [LINE's regional notice](https://help.line.me/line/smartphone?contentId=200001630&lang=en).
+    hash: 290b6a386840efd0
   /chat-networks/line-p1/conversations-identities-and-capabilities:
     title: Conversations, identities and capabilities
     kind: heading
-    order: 3
+    order: 4
     parent: /chat-networks/line-p1
     raw: |
       ### Conversations, identities and capabilities
@@ -705,7 +826,7 @@ sections:
       - **Directory and search:** there is no directory sync (no LINE policy, so the default of none) and
         people search never calls the connector's search, because it looks every query up as a LINE ID
         and reloads the whole friends list; LINE limits ID searches. Friends appear as their chats sync.
-        At this pin the connector resolves only MIDs, so new 1:1 chats start only with identities `most`
+        At this pin the connector resolves only MIDs, so new 1:1 chats start only with identities `mux`
         already has.
       - **Capabilities** come from the connector's room features: text up to 10,000 characters, replies,
         one reaction per person from LINE's set of about 120 emoji, deletes within 24 hours, read
@@ -728,45 +849,45 @@ sections:
       - Whether the connector keeps its session through Android's Doze and network changes without a
         wake check, and whether LINE accepts the login from a phone's IP, is **[unverified]** until the
         first login on the phone.
-    hash: c97d6e69c9501448
+    hash: 896a0ef547fbb5db
   /chat-networks/line-p1/login-and-the-one-desktop-class-session:
     title: Login and the one desktop-class session
     kind: heading
-    order: 2
+    order: 3
     parent: /chat-networks/line-p1
     raw: |
       ### Login and the one desktop-class session
 
       - LINE allows one primary phone and a few secondary logins, at most one of each kind. The
-        connector takes the **Chrome extension** slot. Logging in to `most` signs out LINE's Chrome
-        extension, and logging in to the extension signs `most` out (Beeper's README says so). Whether it
+        connector takes the **Chrome extension** slot. Logging in to `mux` signs out LINE's Chrome
+        extension, and logging in to the extension signs `mux` out (Beeper's README says so). Whether it
         also signs out LINE for Windows or Mac is **[unverified]**: one Japanese guide counts the Chrome
         extension, Windows and Mac apps as one "PC" kind with a single slot, while Beeper names only the
         extension. The iPad and a second Android phone use other slots and are not affected.
       - Because each device logs in to each account on its own (see
         [login-and-health.md](login-and-health.md#login-flows)), the Android and macOS apps would each
-        take that one slot: **only one `most` install can hold a LINE account at a time.** LINE on the Mac
+        take that one slot: **only one `mux` install can hold a LINE account at a time.** LINE on the Mac
         later needs the user to choose which device keeps it.
       - In LINE on the phone, **Settings → Account → Allow login** must be on, or LINE refuses every
         secondary login.
       - **Flows**, in this order:
         - **QR code** (recommended): the core shows LINE's QR code; the user scans it with LINE on the
-          phone, then types the PIN `most` shows into the LINE app. No password passes through `most`. The
+          phone, then types the PIN `mux` shows into the LINE app. No password passes through `mux`. The
           code is a `line.me` link, so the step also offers **Open in LINE on this device**, since LINE is
-          usually on the same phone as `most`; whether LINE accepts its own login link opened that way
+          usually on the same phone as `mux`; whether LINE accepts its own login link opened that way
           is **[unverified]**. The connector's QR login needs the account to have a Letter Sealing key
           chain, which LINE accounts have by default; if LINE signs the new QR session out at once, the
           connector asks for the email login instead.
         - **Email and password**: the email set in LINE (Settings → Account → Email address) and the
           password, then a PIN shown here to type into the LINE app. **The connector keeps the email and
           password in the login's record on the device** (the core's database), to sign in again when
-          LINE asks; `most`'s note on the step says so. Accounts created with a phone number or Google
+          LINE asks; `mux`'s note on the step says so. Accounts created with a phone number or Google
           have no email until the user sets one.
-      - `most` adds its own hint to the QR step (turn on Allow login; signing in here signs out the Chrome
+      - `mux` adds its own hint to the QR step (turn on Allow login; signing in here signs out the Chrome
         extension) and to the email step (the password is kept on this device).
       - **Several accounts** are several logins, one per LINE account, named by the LINE display name.
         Each one takes that account's Chrome slot.
-    hash: e15778f1c95930fd
+    hash: f56122a4eb647423
   /chat-networks/line-p1/the-pin:
     title: The pin
     kind: heading
@@ -776,8 +897,8 @@ sections:
       ### The pin
 
       The connector's releases (`1.2.0`, 2026-05-17) are not Go module tags and lag six months of fixes,
-      so `deps.lock` pins one commit of `main` as a branch-commit pin beside the monthly release set, like
-      X's (see [architecture.md](architecture.md)). The pinned commit (`1941271`, 2026-11-19) is the last
+      so `deps.lock` pins the `muxmuxmux/line` profile status branch beside the monthly release set (see
+      [architecture.md](architecture.md)). The upstream base (`1941271`, 2026-11-19) is the last
       one that builds on the release set's mautrix-go v0.33.0; the next commit asks for a newer
       mautrix-go pseudo-version, which would move every connector off the release set. The pinned commit
       lacks three later fixes, which arrive when the release set moves past v0.33.0:
@@ -789,7 +910,7 @@ sections:
         readable by LINE's servers, instead of waiting for them (fixed in `a037325`);
       - removing the login disconnects without logging out of LINE (fixed in `332d8cb`), so the session
         stays listed in LINE until LINE expires it or the user logs it out in the LINE app.
-    hash: 9e468aa259385dd6
+    hash: 417642f0f692fc24
   /chat-networks/line-p1/why-beeper-s-connector:
     title: Why Beeper's connector
     kind: heading
@@ -807,16 +928,17 @@ sections:
         for self-bots.
       - **It fits `localmx` unchanged.** The connector starts only when the Matrix side implements
         `MatrixConnectorWithServer`; it uses neither of its methods, so `localmx` implements the
-        interface with no public address and a router nothing serves. The connector is used unmodified.
+        interface with no public address and a router nothing serves. The mux fork exports LINE contact
+        status messages.
       - **The fallback** is the NotificationListener (see
         [NotificationListener fallback](#notificationlistener-fallback-p3-android)): receive-only, no
         history, no media, no session taken from LINE. It stays P3 and is the path to take if LINE
         starts suspending accounts that use the connector.
-    hash: a1c65464fee22d45
+    hash: 692226685e332baf
   /chat-networks/linkedin-p1:
     title: LinkedIn (P1)
     kind: heading
-    order: 14
+    order: 16
     parent: /chat-networks
     raw: |
       ## LinkedIn (P1)
@@ -831,7 +953,7 @@ sections:
           two-step verification or security check LinkedIn shows, and the step is submitted when the
           feed loads.
         - **Email and password (may not work)**, listed second. The user types their LinkedIn email or phone number
-          and password into `most`'s own form. The step's hint says once that LinkedIn may ask the user to
+          and password into `mux`'s own form. The step's hint says once that LinkedIn may ask the user to
           verify it's them, because the connector signs in from a non-browser client, which LinkedIn is
           likelier to challenge (see [safety.md](safety.md)). LinkedIn's follow-up checks are generic
           login steps:
@@ -844,10 +966,10 @@ sections:
           This flow often fails at its first request. The connector reads only LinkedIn's newer sign-in
           page, the one that carries its form in a `__como_rehydration__` script, and LinkedIn does not
           serve that page to every client. On another page the connector reports `unsupported_bootstrap`
-          and offers the webview instead. `most` cannot change this without changing the connector, so the
+          and offers the webview instead. `mux` cannot change this without changing the connector, so the
           flow's label says it may not work.
 
-          The password is used only for that sign-in. It is never stored or logged, by `most` or by the
+          The password is used only for that sign-in. It is never stored or logged, by `mux` or by the
           connector, which keeps only the session cookies and browser headers LinkedIn returns.
       - The cookie step loads LinkedIn with a desktop Chrome user agent, the same one mautrix-meta keeps
         current, so the connector's later requests carry the browser headers it expects. LinkedIn's
@@ -865,10 +987,11 @@ sections:
       - **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
         name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
         phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
-        or a manual merge (see [people.md](people.md#merge-rules)).
+        or a manual merge (see [people.md](people.md#merge-rules)). A member's headline and pronouns from
+        the conversation's participant info show on the person (see [contact-fields.md](contact-fields.md)).
       - **People with no conversation** are found through the connector's messaging typeahead search while
         the user types in a search field, and through the user's `Connections.csv` export (see
-        [directory.md](directory.md)). `most` does not page through connections.
+        [directory.md](directory.md)). `mux` does not page through connections.
       - **Capabilities:** text, replies, reactions, edits and deletes within 60 minutes, typing
         notifications, read receipts, images, videos, files and voice messages up to 20 MB, and message
         requests. Formatting other than mentions is dropped. 1:1 chats start through `ResolveIdentifier`
@@ -880,10 +1003,10 @@ sections:
         backoff, so it has no wake check. When LinkedIn ends the session, the account turns red with
         "log in again".
       - In a phone emulator, LinkedIn's sign-in page shows its email-and-password form with either user
-        agent, under a banner "An unexpected error has occurred", which also appears without `most`'s
+        agent, under a banner "An unexpected error has occurred", which also appears without `mux`'s
         page script. Whether the banner blocks signing in, and whether the page sends both `X-LI-*`
         headers, is **[unverified]** until the first cookie login on the phone.
-    hash: c99a6d1958f45315
+    hash: e242f4d62b91ddf0
   /chat-networks/localmx:
     title: '`localmx`'
     kind: heading
@@ -893,7 +1016,7 @@ sections:
       ## `localmx`
 
       bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and the Matrix-facing
-      `MatrixConnector` / `MatrixAPI`. `localmx` is `most`'s own implementation of `MatrixConnector` and
+      `MatrixConnector` / `MatrixAPI`. `localmx` is `mux`'s own implementation of `MatrixConnector` and
       `MatrixAPI`.
 
       - `localmx` writes rooms, ghosts and events into the local store instead of a homeserver.
@@ -906,11 +1029,11 @@ sections:
         typing included, so bridgev2 always resolves the user it acts for.
 
       whyyor/tuimessenger's `matrixconn` is public prior art for this seam.
-    hash: 10683acc5689eb26
+    hash: b0b560d70a919574
   /chat-networks/message-features:
     title: Message features
     kind: heading
-    order: 1
+    order: 2
     parent: /chat-networks
     raw: |
       ## Message features
@@ -930,10 +1053,17 @@ sections:
       - The UI offers an action only where the conversation's connector supports it: the core reads the
         connector's room features (`GetCapabilities` for the portal) and its optional interfaces, and
         passes them to the UI with the conversation (see [core-api.md](core-api.md)).
+      - **People mentions** use the joined participants of the selected Slack, Discord, Telegram,
+        WhatsApp, Signal, Messenger, Instagram or LinkedIn conversation when its current room features
+        allow native user links. Only the explicitly selected person is mentioned. The picker uses
+        the exact sending account and saved membership. Text typed without a selection stays plain
+        text. A person who left the room or an unavailable sending account requires a fresh selection.
+        Signal needs the person's account identifier (ACI). Telegram needs the person's access hash
+        under the sending account. The picker reads these from existing sync data.
       - On a network that allows one reaction per person, a new reaction replaces the user's previous
         one; bridgev2 redacts the old reaction itself.
       - **Keep deleted messages** is local to this device. It applies to confirmed **Delete for everyone**
-        actions from most on WhatsApp, Signal and Telegram, and to incoming WhatsApp and Signal revokes
+        actions from mux on WhatsApp, Signal and Telegram, and to incoming WhatsApp and Signal revokes
         whose bridge events distinguish a revoke from other deletion types. View-once and disappearing
         content, delete-for-me, chat/history removal and expiration never qualify. The app keeps text and
         media already available at deletion and never fetches removed content. A deletion event received
@@ -958,7 +1088,7 @@ sections:
         | Google Messages | no |
         | Reddit | no |
 
-      - Only text messages are edited from `most`; a media caption is not.
+      - Only text messages are edited from `mux`; a media caption is not.
       - Edits, reactions and deletes the user makes are stored at once as related items, like those that
         arrive from the network. If the network rejects one, it is marked failed and no longer shown, and
         the UI shows the error.
@@ -972,7 +1102,53 @@ sections:
         message to `delivered`.
       - **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
         messages up to that point as `read`; in a group, the first member's receipt does. Telegram
-        reports them only in 1:1 chats, and Google Messages groups only approximately.
+        names the reader only in 1:1 chats. In basic groups and channels its read outbox says only
+        that someone read up to a message. `mux`'s Telegram fork passes that on through a hook, and it
+        marks the user's own messages up to that point as `read`. Google Messages groups report reads
+        only approximately.
+      - **Group reader avatars** show who read up to which message. They come only from receipts that
+        name one reader. Each receipt also names that reader's exact message or that reader's own read
+        watermark:
+        - WhatsApp, Signal, LINE, LinkedIn and X send message-target receipts.
+        - Telegram sends message-target receipts, but only in the chats where it reports them.
+        - Google Messages RCS groups send the names on one message's "Read by" status.
+        - Messenger, Instagram and Google Chat send a per-member read watermark, placed at the latest
+          message at or before it.
+        - Matrix supplies public, unthreaded receipts with a stored message target.
+
+        The reader and the account must be joined to the same group. Aggregate read status that names no
+        reader still serves its usual purpose and does not create a reader avatar. This includes
+        Telegram's "someone read it" in groups. mux never sends a receipt to get any of these, so a
+        network that withholds read status from a user who hides their own receipts shows nothing
+        (see [Incognito](#incognito)).
+      - **Mentions** of the user arrive in the event's `m.mentions.user_ids`. A connector names the user
+        there when someone mentions them, and bridgev2 adds the sender of a replied-to message, so a
+        reply to the user's message counts too. This applies to Slack, Discord, Telegram, Messenger,
+        Instagram, Google Chat and Matrix. A mention of the whole room (`@room`, `@channel`, `@here`,
+        `@everyone`) does not count. The item is marked as mentioning the user, which affects
+        [notifications](#notifications) and the [hub](views.md#hub-list).
+      - **Polls** are one timeline item each, showing the question, the options and the live results
+        that arrived:
+        - The poll start is either a `poll.start` event or a message that carries one. WhatsApp and
+          Signal send the message form, and the item is summarized as "Poll: <question>".
+        - Each vote (`poll.response`) belongs to its poll, like a reaction. A voter's latest vote counts,
+          and an empty vote withdraws it.
+        - A newer snapshot of the poll is an `m.replace` of its `poll.start`. Meta sends one on every
+          change. It updates the options in place, is never a new item, and is not marked "edited".
+        - A `poll.end` closes the poll.
+
+        - Some networks report aggregate counts rather than each vote. These arrive as
+          `io.most.poll.results` (total voters, closed, and per option its count and whether the user
+          chose it), on the poll message or on a quiet edit of it, and set the poll's results.
+        - **Telegram:** `mux`'s fork puts the poll's structure and Telegram's results on the poll
+          message. It applies each `UpdateMessagePoll` as such an edit.
+        - **Signal:** the fork delivers poll ends.
+        - **Discord:** mautrix-discord drops messages that hold only a poll. `mux` queues those itself
+          from the discordgo gateway observer, under the same message ID, with any results Discord
+          included. Discord's per-vote gateway events are not used.
+
+        Votes, snapshots and result edits never notify or count as unread. Results show only what the
+        network delivered; `mux` never votes or opens a poll to fetch results.
       - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
         as an event that expires after the connector's timeout.
       - **Edits from the network** arrive as `m.replace` events that name the edited message's part as
@@ -982,11 +1158,11 @@ sections:
       - **`com.beeper.dont_render_edited`** at the top level of an edit means the connector replaced the
         content for a technical reason (a message that decrypted late, an HD photo replacing its preview).
         The new content is shown, but the message is not marked "edited".
-    hash: b47fb66a0adfce95
+    hash: 2d11501b0a44093b
   /chat-networks/networks-and-priorities:
     title: Networks and priorities
     kind: heading
-    order: 5
+    order: 6
     parent: /chat-networks
     raw: |
       ## Networks and priorities
@@ -999,24 +1175,24 @@ sections:
       | **P1** | Google Messages (SMS, MMS, RCS) | mautrix-gmessages | See below |
       | **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
       | **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
-      | **P1** | Reddit | `most`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
-      | **P1** | Matrix (any homeserver) | `most`'s own `matrix` connector (Matrix client, mautrix-go `crypto` with goolm) | The user's real Matrix accounts, with end-to-end encryption; at the user's request. Signs in with a username, Matrix ID or email and password, or single sign-on. Not `localmx`. See [matrix.md](matrix.md#login) |
+      | **P1** | Reddit | `mux`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
+      | **P1** | Matrix (any homeserver) | `mux`'s own `matrix` connector (Matrix client, mautrix-go `crypto` with goolm) | The user's real Matrix accounts, with end-to-end encryption; at the user's request. Signs in with a username, Matrix ID or email and password, or single sign-on. Not `localmx`. See [matrix.md](matrix.md#login) |
       | **P1** | Signal | mautrix-signal | Links the Rust `libsignal-ffi`; pulled forward from P2 at the user's request. See below |
       | **P1** | Discord | mautrix-discord (`megadiscord` bridgev2 port, one pinned commit) | Pure Go; pulled forward from P2 at the user's request. ToS risk; the port is unreleased. See below |
       | **P1** | X (Twitter) DMs | mautrix-twitter (one pinned `main` commit) | Pure Go, with X Chat end-to-end encryption; pulled forward from P3 at the user's request. Suspension risk. See below |
       | **P1** | Instagram (DMs) | mautrix-meta's `igconnector` (mautrix-instagram) | Pure Go, in the module Messenger already uses; P1 at the user's request. Meta checkpoint risk, no E2EE. See below |
-      | **P1** | IRC | `most`'s own `irc` connector (ergochat/irc-go) | Direct servers (Libera.Chat, OFTC, any other) or the user's bouncer (soju, ZNC); P1 at the user's request. See [irc.md](irc.md) |
+      | **P1** | IRC | `mux`'s own `irc` connector (ergochat/irc-go) | Direct servers (Libera.Chat, OFTC, any other) or the user's bouncer (soju, ZNC); P1 at the user's request. See [irc.md](irc.md) |
       | **P1** | LINE | Beeper's `beeper/line` (one pinned `main` commit) | Pure Go, MIT; pulled forward from P3 at the user's request. One desktop-class session, unofficial-client risk. See below |
       | **P1** | Google Chat | Deniel9204/mautrix-googlechat (community, one pinned `main` commit) | Pure Go, AGPL; pulled forward from P3 at the user's request. The cookies are the whole Google account's session, kept only in the secret store; account-lock risk. See below |
       | **P1** | XMPP (Jabber) | keplersj/mautrix-xmpp (community, one pinned release) | Pure Go on mellium.im/xmpp; P1 at the user's request. No OMEMO yet. See [xmpp.md](xmpp.md) |
-      | **P1** | Bonjour chat (link-local XMPP) | `most`'s own `bonjour` connector | mDNS and direct streams on the Wi-Fi, only while the app is open by default; P1 at the user's request. See [xmpp.md](xmpp.md#bonjour-chat) |
+      | **P1** | Bonjour chat (link-local XMPP) | `mux`'s own `bonjour` connector | mDNS and direct streams on the Wi-Fi, only while the app is open by default; P1 at the user's request. See [xmpp.md](xmpp.md#bonjour-chat) |
       | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
       | P3 | Teams | beeper/teams | Personal accounts only |
-    hash: 2a28c9281e2dd9ac
+    hash: 6fb9fa8d7f9b88fb
   /chat-networks/notificationlistener-fallback-p3-android:
     title: NotificationListener fallback (P3, Android)
     kind: heading
-    order: 23
+    order: 25
     parent: /chat-networks
     raw: |
       ## NotificationListener fallback (P3, Android)
@@ -1031,7 +1207,7 @@ sections:
   /chat-networks/notifications:
     title: Notifications
     kind: heading
-    order: 11
+    order: 13
     parent: /chat-networks
     raw: |
       ## Notifications
@@ -1044,9 +1220,19 @@ sections:
         history from before the conversation's oldest message, and less than an hour old.
       - Backward history and anything older than an hour never notify. A message already stored never
         notifies again.
-      - Only the user's mute silences a chat: a mute set in `most`, or the chat's own mute on the network.
-        Archiving in `most` does not silence it, because a new message unarchives the thread (see
+      - A fresh reaction from someone else to the user's own message in a chat counts once as unread
+        activity and can notify through the same chat notification policy. A thumbs-up on a photo reads
+        “liked your photo”; other reactions name the kind of item and may show the emoji. The reaction
+        remains attached to its message in the timeline. Own reactions, backfill, repeated deliveries,
+        replacements of an existing reaction and removals do not add unread activity or notify. Reading
+        the chat clears the reaction activity together with its other unread activity. The notification
+        contains no quoted message text or copy of the photo.
+      - Only the user's mute silences a chat: a mute set in `mux`, or the chat's own mute on the network.
+        Archiving in `mux` does not silence it, because a new message unarchives the thread (see
         [views.md](views.md#archive)).
+      - A message that [mentions the user](#message-features) or replies to them notifies through the
+        chat's own mute, as on the networks themselves; this matters for Slack channels and Discord
+        guild channels, which start muted. A muted account or a muted profile still silences it.
       - A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
         the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
       - A pending message request (bridgev2's message-request flag on the portal) never notifies as a
@@ -1055,9 +1241,9 @@ sections:
       - A message that notifies carries the reply suggestions for its notification (see
         [suggested-replies.md](suggested-replies.md)): whether the system may add its own smart replies
         and actions (on by default), the learned suggestions that clear the confidence threshold (also
-        on by default), and the Reply action's note when replying would reveal a read in Incognito or
-        Manual mode. Suggestions are computed only then, never in the background.
-    hash: 2f576932620bc7e8
+        on by default), and the Reply action's note when a successful post can release a read receipt
+        in Incognito. Suggestions are computed only for the notification.
+    hash: ed930b1f97fc595c
   /chat-networks/notifications/profiles-and-notifications:
     title: Profiles and notifications
     kind: heading
@@ -1085,7 +1271,7 @@ sections:
       - **Summaries.** At the start of a profile's next schedule window, or at the end of quiet hours, the
         core announces a summary: the profile (or quiet hours) and its conversations that got messages
         while held and are still unread, with how many. Nothing is announced when they were all read
-        meanwhile. A summary is announced once, even across restarts. When `most` was off across several
+        meanwhile. A summary is announced once, even across restarts. When `mux` was off across several
         windows or quiet-hours periods, the next start announces one combined summary covering every held
         period since the last summary, so nothing held is left out.
       - Reminders the user set always notify; they are explicit requests.
@@ -1093,20 +1279,20 @@ sections:
         schedule a call is delivered silently, so it is seen but not heard.
       - Schedules and quiet hours are wall-clock times in the phone's current time zone, which the app
         tells the core at start and whenever it changes.
-    hash: 373f23c138bb256c
+    hash: 5daca64327a0585a
   /chat-networks/reddit-p1:
     title: Reddit (P1)
     kind: heading
-    order: 17
+    order: 19
     parent: /chat-networks
     raw: |
       ## Reddit (P1)
 
       Reddit Chat runs on Matrix: Reddit's own homeserver is `https://matrix.redditspace.com`, and its web
-      client at `www.reddit.com/chat` is a Matrix client. `most` adds Reddit at the user's request through
+      client at `www.reddit.com/chat` is a Matrix client. `mux` adds Reddit at the user's request through
       its own bridgev2 connector, `reddit` in the core (`core/networks/reddit`), which talks to that
       homeserver with mautrix-go's Matrix client (MPL-2.0), the way the web client does.
-    hash: 4840256da1848d14
+    hash: 97cb7bcb724466db
   /chat-networks/reddit-p1/capabilities:
     title: Capabilities
     kind: heading
@@ -1117,7 +1303,7 @@ sections:
 
       - Text, quoted replies, reactions (any emoji), deleting the user's own messages, typing
         notifications and marking read, each only on the user's tap. Edits are shown when they arrive; the
-        user can't edit from `most`.
+        user can't edit from `mux`.
       - Images, videos, audio and files arrive as media, downloaded from the homeserver. The user can send
         images and files; Reddit's acceptance of non-image files is **[unverified]**.
       - Marking read sends the private read receipt and the read marker (`m.read.private` and
@@ -1126,9 +1312,9 @@ sections:
       - **History:** the first sync loads the last 20 messages of each room, the way the web client opens.
         After a gap (the phone was offline long enough that Reddit's sync skips messages), the chat
         catches up from the homeserver within the shared human-like backfill limits.
-      - `most` starts no Reddit chats and creates no Reddit groups, and hides those actions for Reddit.
+      - `mux` starts no Reddit chats and creates no Reddit groups, and hides those actions for Reddit.
         It never leaves rooms, blocks or reports anyone on Reddit.
-    hash: dc5d22cd2bab921f
+    hash: d99c6f1869338c96
   /chat-networks/reddit-p1/conversations:
     title: Conversations
     kind: heading
@@ -1178,9 +1364,9 @@ sections:
         who the user is. The login is keyed by the user's `t2_` ID, and the account is named by the
         Reddit username ("Reddit · u/name"). Logging in to the same account again refreshes its login.
       - The connector keeps the cookies and the current chat token in its login data, never a password.
-      - `most` does not offer a username-and-password form: Reddit's sign-in page needs a CAPTCHA, which
+      - `mux` does not offer a username-and-password form: Reddit's sign-in page needs a CAPTCHA, which
         the webview handles by letting the user sign in on the page itself.
-    hash: 5f57d47d5f685918
+    hash: a86ea5e6646309b8
   /chat-networks/reddit-p1/session-renewal-and-health:
     title: Session renewal and health
     kind: heading
@@ -1196,7 +1382,8 @@ sections:
         after about six months, or the password changed), the account turns red with "log in again".
         Network errors keep the account amber and retry with backoff.
       - The connector keeps a long-poll `/sync` running, like the web client, so it has no wake check.
-    hash: 9f53c6bf17f6fd15
+        Every sync sends `set_presence=offline`, so polling never marks the user online.
+    hash: 413481ceb2ed653b
   /chat-networks/reddit-p1/why-this-path:
     title: Why this path
     kind: heading
@@ -1209,8 +1396,8 @@ sections:
       |---|---|
       | beeper/reddit (bridgev2, the same Matrix-client approach) | Has **no licence**, so its code can't be embedded or copied |
       | raymand211092/mautrix-reddit (MIT, January 2026) | Unusable: three commits in one day, built on mautrix-go v0.20 (not v0.33), it polls the legacy private-message inbox through the official Data API, needs a Reddit "script" app's client ID and secret plus the password, and does not touch Reddit Chat at all |
-      | The official Reddit Data API | Not Reddit Chat. Since the Responsible Builder Policy (November 2025) new API access needs Reddit's approval and personal scripts are rarely approved; `most` would also have to create a Reddit app, which it never does (see [safety.md](safety.md)) |
-      | **A Matrix client against `matrix.redditspace.com`** | **Chosen.** Licence-clean (`most`'s own code on mautrix-go), the same protocol and endpoints as Reddit's web client, no Reddit app, and the groundwork for a general Matrix network later |
+      | The official Reddit Data API | Not Reddit Chat. Since the Responsible Builder Policy (November 2025) new API access needs Reddit's approval and personal scripts are rarely approved; `mux` would also have to create a Reddit app, which it never does (see [safety.md](safety.md)) |
+      | **A Matrix client against `matrix.redditspace.com`** | **Chosen.** Licence-clean (`mux`'s own code on mautrix-go), the same protocol and endpoints as Reddit's web client, no Reddit app, and the groundwork for a general Matrix network later |
 
       Facts about Reddit's homeserver that the connector depends on:
 
@@ -1227,11 +1414,11 @@ sections:
         `@t2_1qwk:reddit.com` is Reddit's own system account.
       - Reddit's server refuses to let a user leave a 1:1 room. Chat requests from strangers arrive as
         invites.
-    hash: 7bbb498d6af796cc
+    hash: 07204efc074e820c
   /chat-networks/sending-media:
     title: Sending media
     kind: heading
-    order: 3
+    order: 4
     parent: /chat-networks
     raw: |
       ## Sending media
@@ -1274,9 +1461,9 @@ sections:
       - A received GIF is a looping video marked `fi.mau.gif`, `fi.mau.loop` or `fi.mau.autoplay`, or an
         image of type `image/gif`.
 
-      Live locations, what each connector bridges of them and where most sends them, are in
+      Live locations, what each connector bridges of them and where mux sends them, are in
       [location-sharing.md](location-sharing.md).
-    hash: 9e58eeb9874a158d
+    hash: 44144eb9eeb1be3e
   /chat-networks/sending-media/albums:
     title: Albums
     kind: heading
@@ -1294,11 +1481,11 @@ sections:
         as its own event with the same time.
       - **Telegram** does not bridge its media-group id.
 
-      So `most` groups them itself: at least two photos or videos in a row in one conversation, from one
+      So `mux` groups them itself: at least two photos or videos in a row in one conversation, from one
       sender, each within 60 seconds of the one before, with no other message between them. A caption on
       the first or the last does not break an album, and nor does a WhatsApp album notice just before it.
       Stickers and GIFs never join an album.
-    hash: bec37e125e0e0e6a
+    hash: a3cd438bc69a0623
   /chat-networks/sending-media/gif-search:
     title: GIF search
     kind: heading
@@ -1323,17 +1510,16 @@ sections:
 
       - When the network sends a preview with a message, the connector bridges it as
         `com.beeper.linkpreviews` (MSC4095): the link, its title, description, site name and picture,
-        which the connector uploads into the blob store. `most` shows these previews as they are; they
+        which the connector uploads into the blob store. `mux` shows these previews as they are; they
         cost nothing extra, as the network made them.
-      - For a link without one, `most` can fetch the page's OpenGraph tags (`og:title`, `og:description`,
+      - For a link without one, `mux` can fetch the page's OpenGraph tags (`og:title`, `og:description`,
         `og:image`, `og:site_name`) on the device. This is **off by default**: fetching tells the site
         this phone's IP address and that someone received the link. A Privacy setting turns it on.
-      - Even when it is on, nothing is fetched in chats whose receipt mode is Incognito or Manual, or in
-        Bitchat chats. Only `http` and `https` pages are fetched, with the app's `User-Agent`, reading at
+      - Fetching stays off while Incognito is active and in Bitchat chats. Only `http` and `https` pages are fetched, with the app's `User-Agent`, reading at
         most the first 256 KB, and each result is cached on the device for a week.
       - YouTube links show a video card with the video's thumbnail; the thumbnail comes from YouTube
         (`i.ytimg.com`) only when fetching is on.
-    hash: c1c3216303ef7e3e
+    hash: d2a22af83123677b
   /chat-networks/sending-media/maps:
     title: Maps
     kind: heading
@@ -1359,24 +1545,45 @@ sections:
   /chat-networks/signal-p1:
     title: Signal (P1)
     kind: heading
-    order: 18
+    order: 20
     parent: /chat-networks
     raw: |
       ## Signal (P1)
+
+      A direct chat can show Signal About text and its emoji under the person's name when the receiving
+      account already has the decrypted profile in its local recipient cache. Opening the chat does not
+      fetch a profile from Signal or change the local recipient cache. An absent, blocked, or empty
+      cached profile leaves the line blank.
 
       Signal runs through mautrix-signal (`go.mau.fi/mautrix-signal`), a bridgev2 connector from the same
       monthly release set as the other connectors, pulled forward from P2 at the user's request. Its
       protocol code is signalmeow (Go) on top of Signal's own Rust library, `libsignal-ffi`, which it
       links through cgo.
 
+      Signal personal and group stories belong to the receiving linked account. Personal stories
+      use Signal's delivery decision; the recipient does not receive the author's distribution
+      lists. Group stories retain their exact Signal group scope, separate from personal stories
+      and chat messages. Copies of the user's own stories delivered by linked-device sync carry
+      the distribution metadata Signal supplies. Stories expire 24 hours after the original send.
+      Viewing a story can send a Signal viewed receipt to its author only when Signal story view
+      receipts are enabled and neither global nor story Incognito is active. Loading a story or
+      its attachment alone sends no viewed receipt.
+
+      The Signal story connection requests delivery with `X-Signal-Receive-Stories: true`.
+      The fork exposes decrypted story envelopes and linked-device sent syncs separately from
+      ordinary chats. Signal can deliver a recipient update separately from the story content.
+      Delivery on an existing linked account and story availability after reconnect still need
+      provider verification. See the [Signal Server delivery gate](https://github.com/signalapp/Signal-Server/blob/main/service/src/main/java/org/whispersystems/textsecuregcm/websocket/WebSocketConnection.java)
+      and [Signal Desktop receiver](https://github.com/signalapp/Signal-Desktop/blob/main/ts/textsecure/MessageReceiver.preload.ts).
+
       - **Login** offers only the connector's linked-device QR flow, named **Link as a device** and
-        recommended (see [login-and-health.md](login-and-health.md#sign-in-methods)). `most` becomes one of
+        recommended (see [login-and-health.md](login-and-health.md#sign-in-methods)). `mux` becomes one of
         the account's linked devices, like Signal Desktop; the phone stays the primary device and keeps the
-        number. The QR step shows the code in the generic QR step, with `most`'s own instructions: "On your
+        number. The QR step shows the code in the generic QR step, with `mux`'s own instructions: "On your
         phone, open Signal, go to Settings → Linked devices → Link a new device, and scan this code." The
         code refreshes every 45 seconds, up to 20 times. Signal > Linked devices then lists the device
-        under the device name from the network settings ("most" by default).
-      - **Registering `most` as the primary device is never offered.** It would move the user's number
+        under the device name from the network settings ("mux" by default).
+      - **Registering `mux` as the primary device is never offered.** It would move the user's number
         off their phone. Any such flow, or any flow other than the linked-device QR login, is hidden and
         refused (see [safety.md](safety.md)). The user links the device himself.
       - **Several accounts** are several logins, one per Signal account, keyed by the account's ACI.
@@ -1387,11 +1594,17 @@ sections:
         key, so Signal identities auto-merge with WhatsApp, Google Messages and Telegram identities that
         share the number (see [people.md](people.md#merge-rules)). A Signal username is not a key. Names
         are the phone's contact name, else the Signal profile name, else the phone number or username.
+      - **Chat state from linked-device sync:** Signal's storage service carries each chat's archive,
+        mute, marked-unread and pinned state. `mux`'s fork of the connector reads them on every storage
+        sync and reports them like other connectors: pinned and archived as network tags (see
+        [views.md](views.md#network-pins-and-archives)), mute as the chat's mute, and marked unread as
+        the chat's unread mark. Changes made in `mux` are not written back to Signal's storage service.
+        Group requests to join and pending invites are not participants (see [Chat state](#chat-state)).
       - **Capabilities** come from the connector: text with formatting, replies, reactions, edits,
         deletes, read receipts, typing, disappearing messages (shown with their timer), polls, voice
         messages, images, videos and files, 1:1 chats through `ResolveIdentifier`, and group creation.
         Note to Self is a conversation like any other.
-      - **History:** `most` links with message-history transfer allowed, as bridgev2 backfill is on. While
+      - **History:** `mux` links with message-history transfer allowed, as bridgev2 backfill is on. While
         linking, Signal on the phone offers to transfer recent message history; if the user accepts, the
         phone sends an encrypted backup once, and each conversation backfills from it within the shared
         human-like limits. If the user declines, messages start at linking. Contacts and groups arrive
@@ -1413,14 +1626,23 @@ sections:
         `build-core-android.sh` run the script. The release bump stops when a new mautrix-signal needs
         another libsignal. A macOS build of the core uses the same script's host build; the macOS app's
         own packaging of it is still to do. Signal adds about 18 MB to `libmost.so`.
-    hash: a28d8e2b2a0f7d8c
+    hash: 4dad0abd84156682
   /chat-networks/slack-p1:
     title: Slack (P1)
     kind: heading
-    order: 15
+    order: 17
     parent: /chat-networks
     raw: |
       ## Slack (P1)
+
+      A Slack direct chat can show the other person's custom status from that workspace under their
+      name. **Load Slack status** reads it through the receiving account after verifying the direct
+      conversation's peer. **Refresh Slack status** updates or clears it on demand. The existing Slack
+      connection also updates or clears custom status for peers of known one-to-one DMs on the
+      receiving account and workspace. The chat header and contact details use the saved status until
+      Slack clears it or its expiry passes. Recent statuses can appear in the stories and statuses
+      strip, with the same 24-hour window as other entries and an earlier cutoff when Slack sets one.
+      Workspace directory and channel membership alone do not qualify a person for the strip.
 
       Slack runs through mautrix-slack (`go.mau.fi/mautrix-slack`), a pure Go bridgev2 connector from the
       same monthly release set as the other connectors. It uses the Slack web client's own API and
@@ -1440,7 +1662,7 @@ sections:
             storage, for the workspace whose ID is in the page's `/client/<team>` address, or else from a
             page's `boot_data`;
           - the `d` session cookie (`xoxd-`) of `slack.com`, from the webview's cookie store.
-        - **Email code**, in `most`'s own form. The user types their Slack email address and the
+        - **Email code**, in `mux`'s own form. The user types their Slack email address and the
           six-character code Slack emails them, in a text field because the code has letters, then picks
           the workspace when the address belongs to several. Slack may first ask for a CAPTCHA, which runs as a cookie step on `slack.com/signin`: the
           connector covers the page with the reCAPTCHA, and solving it continues the flow, so the user
@@ -1448,10 +1670,10 @@ sections:
           a workspace with two-factor sign-in asks for its six-digit code; a workspace that needs single
           sign-on or a browser sign-in continues as the Browser step above.
         - The connector's "Slack app" flow is hidden: it needs a Slack app with bot and app tokens, a cloud
-          resource `most` never creates (see [safety.md](safety.md)).
+          resource `mux` never creates (see [safety.md](safety.md)).
       - The Browser step loads Slack with the same desktop Chrome user agent as LinkedIn's cookie step,
         because Slack's web client does not run in a phone browser and sends it to the app store instead.
-        The connector's own requests with that session use a browser user agent too; `most` sets it to the
+        The connector's own requests with that session use a browser user agent too; `mux` sets it to the
         same desktop Chrome one, so Slack sees one browser.
       - **Several workspaces** are several logins, one per workspace (see
         [login-and-health.md](login-and-health.md#several-accounts-per-network)). Each login is keyed by
@@ -1462,7 +1684,7 @@ sections:
       - **Conversations:** each channel, DM and group DM the user is in is one conversation. Public
         channels are named `#name` and private ones `name`; DMs are `dm` conversations with the other
         person; group DMs and channels are groups. The workspace itself becomes a bridgev2 space, which
-        `most` does not show. Channels start muted, the way Slack notifies by default only for DMs and
+        `mux` does not show. Channels start muted, the way Slack notifies by default only for DMs and
         mentions; DMs and group DMs notify. Mute is per device for Slack.
       - **Threads:** Slack thread replies appear in their channel's timeline in time order, each as a
         reply quoting the thread's first message. Replying to any message in a thread posts the reply in
@@ -1473,7 +1695,8 @@ sections:
         The connector reports only Slack's internal user ID as an identifier, not the profile email, so
         Slack identities carry no keys and join persons only by a name suggestion or a manual merge (see
         [people.md](people.md#merge-rules)). Workspace members with no conversation come from the
-        workspace's member list (see [directory.md](directory.md)).
+        workspace's member list (see [directory.md](directory.md)). A live profile change also updates
+        the person's time zone, title and pronouns (see [contact-fields.md](contact-fields.md)).
       - **Capabilities:** text with Slack formatting, threads, reactions with Slack's and the workspace's
         custom emoji, edits and deletes (within the workspace's own limits), typing notifications, marking
         read, and images, videos, audio, voice messages and files. Slack has no read receipts to show.
@@ -1486,16 +1709,16 @@ sections:
       - Whether Slack's sign-in page in a phone's webview shows the desktop sign-in and lets the user
         pick another workspace while already signed in to one is **[unverified]** until the first login
         on the phone.
-    hash: 6c1e342fa6cce039
+    hash: cad1ad616cef5656
   /chat-networks/starting-chats-and-groups:
     title: Starting chats and groups
     kind: heading
-    order: 6
+    order: 7
     parent: /chat-networks
     raw: |
       ## Starting chats and groups
 
-      `most` starts 1:1 chats and creates groups only when the user taps the action that does it (see
+      `mux` starts 1:1 chats and creates groups only when the user taps the action that does it (see
       [views.md](views.md#new-conversation) and [views.md](views.md#reply-channel)). The core uses
       bridgev2's own provisioning paths, so every connector behaves the way its upstream bridge does:
 
@@ -1504,8 +1727,10 @@ sections:
         connector that implements `GhostDMCreatingNetworkAPI` (WhatsApp) uses `CreateChatWithGhost`.
         Google Messages user IDs are per-login participant IDs, so for Google Messages the identifier is
         the identity's phone number.
-      - **Groups** go through `GroupCreatingNetworkAPI.CreateGroup`, via `provisionutil.CreateGroup`,
-        with the group type `group`.
+      - **Groups** go through `GroupCreatingNetworkAPI.CreateGroup`, via `provisionutil.CreateGroup`.
+        Google Chat uses its advertised named Space type. Google Messages can also create a
+        group from the selected recipients’ verified phone numbers. Each route is checked against
+        the selected account and active profile before creation.
       - The resulting portal reaches `localmx` through `CreateRoom` like any other portal, and becomes a
         conversation.
       - **Contact lists and user search** use the same provisioning paths: `provisionutil.GetContactList`
@@ -1521,20 +1746,20 @@ sections:
       interfaces. Their group limits differ: Messenger and Google Messages groups need at least 2 other
       people, Telegram groups need a name, Signal groups need a name of at most 32 characters, LinkedIn
       groups need both a name and at least 2 other people, and Slack groups are group DMs with 2 to 8 other
-      people. `most` never creates Slack channels. Reddit starts no chats or groups in `most` (see
+      people. `mux` never creates Slack channels. Reddit starts no chats or groups in `mux` (see
       [Reddit](#reddit-p1)). Discord starts 1:1 chats only with the user's Discord friends and creates no
       groups (see [Discord](#discord-p1)). LINE groups need a name of 1 to 50 characters and at least one
       other person (see [LINE](#line-p1)).
-    hash: 8a726472f87c338d
+    hash: 52721edcb3e0bdd3
   /chat-networks/telegram-keepalive:
     title: Telegram keepalive
     kind: heading
-    order: 24
+    order: 27
     parent: /chat-networks
     raw: |
       ## Telegram keepalive
 
-      Telegram drops a connection in two ways, and both hit `most` while the phone's CPU sleeps with the
+      Telegram drops a connection in two ways, and both hit `mux` while the phone's CPU sleeps with the
       screen off, because Go's timers (and so every library's keepalive) stop during that sleep:
 
       - **`ping_delay_disconnect`.** gotd, the MTProto library in mautrix-telegram, pings with
@@ -1545,7 +1770,7 @@ sections:
         about 115 s: with a 270 s interval, no pong ever came and every drop was 114–115 s after the last
         activity.
 
-      So `most` keeps Telegram's connection itself:
+      So `mux` keeps Telegram's connection itself:
 
       - gotd's ping interval is set so long (ten years) that gotd never sends `ping_delay_disconnect`,
         and no disconnect deadline is ever armed.
@@ -1569,7 +1794,7 @@ sections:
         the pings are answered.
       - The same keepalive pass also sends WhatsApp's keepalive and the keepalive of Messenger's
         encrypted-chat (whatsmeow) connection, so they also survive the sleep instead of reconnecting.
-    hash: a0e3d7c48a2190c3
+    hash: d2f227e0ee541c05
   /chat-networks/telegram-keepalive/battery-trade-off:
     title: Battery trade-off
     kind: heading
@@ -1584,17 +1809,30 @@ sections:
       mostly idle; on mobile data each wake-up and each reconnect keeps the radio in its high-power state
       for some seconds, so the per-minute ping costs about as many radio wake-ups as the old reconnects
       did, but each is far smaller. Whether the net effect is a saving is **[unverified]** and is measured
-      on the test phone: battery use of `most` per night with the screen off, before and after, from
+      on the test phone: battery use of `mux` per night with the screen off, before and after, from
       Settings → Battery & background.
 
       Doze limits how often an app may use allow-while-idle alarms. Whether a battery-exempt app's alarm
       still fires every minute in deep Doze is **[unverified]**; if not, connections may again drop in
       Doze and reconnect at its maintenance windows.
-    hash: 5371f2cb5fede186
+    hash: bef6b9d09eb74784
+  /chat-networks/telegram-profile-bio:
+    title: Telegram profile bio
+    kind: heading
+    order: 26
+    parent: /chat-networks
+    raw: |
+      ## Telegram profile bio
+
+      A Telegram direct chat can show the other person's profile bio under their name. **Load Telegram
+      bio** fetches one profile through that chat's receiving account, using the peer already known to
+      the connection. **Refresh Telegram bio** updates or clears the saved value. Opening the chat uses
+      the stored value. The fetch shares Telegram's story loading and flood backoff limits.
+    hash: da318e8a4092652c
   /chat-networks/whatsapp-lids:
     title: WhatsApp LIDs
     kind: heading
-    order: 8
+    order: 10
     parent: /chat-networks
     raw: |
       ## WhatsApp LIDs
@@ -1607,7 +1845,7 @@ sections:
   /chat-networks/whatsapp-messages-waiting-for-decryption:
     title: WhatsApp messages waiting for decryption
     kind: heading
-    order: 9
+    order: 11
     parent: /chat-networks
     raw: |
       ## WhatsApp messages waiting for decryption
@@ -1642,32 +1880,51 @@ sections:
       - Placeholders stored before `localmx` knew the marker are converted when the core starts: their
         kind and text change, but the unread count they already added stays.
     hash: 2eeff6526d3db5c2
+  /chat-networks/whatsapp-messages-waiting-for-decryption/whatsapp-messages-with-only-delivery-metadata:
+    title: WhatsApp messages with only delivery metadata
+    kind: heading
+    order: 0
+    parent: /chat-networks/whatsapp-messages-waiting-for-decryption
+    raw: |
+      ### WhatsApp messages with only delivery metadata
+
+      If the connector reports an unknown message and its retained WhatsApp event contains only message
+      context, the timeline shows **WhatsApp message unavailable**. The item keeps its own timestamp
+      and reactions. Nearby photos stay in their own stack. Other unsupported WhatsApp messages keep
+      their connector notice.
+    hash: 2fd153af7005fd1e
   /chat-networks/whatsapp-status-and-about:
     title: WhatsApp status and About
     kind: heading
-    order: 7
+    order: 8
     parent: /chat-networks
     raw: |
       ## WhatsApp status and About
 
       The exact WhatsApp `status@broadcast` portal supplies [stories](graph.md#stories-and-statuses)
       for the accounts that already receive them. It is kept out of chats and notifications. A status
-      quoted or shared in an ordinary chat stays in that chat.
+      quoted or shared in an ordinary chat stays in that chat. Statuses WhatsApp queues and delivers on
+      reconnect use the same route and expire 24 hours after their original posting time. The linked
+      connector exposes no supported way to enumerate all missed Statuses.
 
-      When the connected account receives a WhatsApp About update for a known identity, the chat
-      header can show that About under the person's name. A newer update replaces it and a cleared
-      value hides it. It is separate from temporary status posts. Opening a chat makes no About lookup.
-    hash: 6a8d51d754cff316
+      When the connected account receives a WhatsApp About update for a known identity, the contact
+      profile and chat header show that About under the person's name. A newer update replaces it and a cleared
+      value hides it. The linked-device update has no expiry field, so mux stops showing WhatsApp
+      About 24 hours after its source timestamp, including in an open header. Expiry or a clear never
+      reveals an older value. A one-to-one chat shows only About received by that chat's account.
+      The merged contact uses About received by the active profile's accounts. Opening a chat or
+      contact makes no WhatsApp About lookup. Story captions and About are separate provider fields.
+    hash: c823f21ec6375495
   /chat-networks/x-p1:
     title: X (P1)
     kind: heading
-    order: 20
+    order: 22
     parent: /chat-networks
     raw: |
       ## X (P1)
 
       X (formerly Twitter) direct messages run through mautrix-twitter (`go.mau.fi/mautrix-twitter`), a
-      pure Go bridgev2 connector, pulled forward from P3 at the user's request. `most`'s network ID is
+      pure Go bridgev2 connector, pulled forward from P3 at the user's request. `mux`'s network ID is
       `x` and its label is "X". The connector talks to x.com's own web APIs with the user's session
       cookies, as the X web client does, and handles both kinds of X DMs: the older plaintext DMs and X
       Chat, X's end-to-end-encrypted chats. X's official DM API is paid and delivers through webhooks to a
@@ -1694,21 +1951,21 @@ sections:
           from the cookie store, not from the page. It is submitted once a signed-in page opens
           (`x.com/home`, `x.com/messages` or `x.com/i/chat`), so `ct0` is the one X set at sign-in, not
           the signed-out page's; **Continue** submits by hand on another page once both cookies are there;
-        - the step's text is `most`'s own ("Sign in to X below…"), not the connector's instructions for
+        - the step's text is `mux`'s own ("Sign in to X below…"), not the connector's instructions for
           copying cookies out of a desktop browser's developer tools.
         - The connector's username-and-password flow is hidden. It drives X's sign-in API from the core
           and needs the Beeper client to run hidden x.com pages for X's Castle anti-bot token and a
-          browser fingerprint, which `most` does not provide.
+          browser fingerprint, which `mux` does not provide.
       - **X Chat passcode.** After the cookies, the connector always asks for the account's X Chat
         passcode, a 4-digit PIN, in a user-input step. X Chat keeps each account's encryption keys in
         Juicebox, a set of key-recovery servers that release the keys only for the right PIN and allow
         only a few wrong guesses; the connector's `juiceboxgo` client recovers the keys with it. Then:
         - the step shows the connector's own text and how many guesses remain after a wrong one, plus
-          `most`'s note that X allows only a few wrong passcodes before X Chat locks. A locked X Chat
+          `mux`'s note that X allows only a few wrong passcodes before X Chat locks. A locked X Chat
           needs "Forgot passcode" on x.com or in the X app, which may give up older encrypted history;
         - when the account has no X Chat passcode yet, the step asks the user to create one instead.
           Creating it registers new X Chat keys for the account, as opening Chat on x.com for the first
-          time would, so `most`'s note says so and asks the user to use the same passcode in the X app;
+          time would, so `mux`'s note says so and asks the user to use the same passcode in the X app;
         - the PIN is used only for that recovery. It is never stored or logged; the connector keeps the
           recovered keys in the login's own record, with the cookies.
       - **Several accounts** are several logins, one per X user, each named by the user's @handle.
@@ -1724,6 +1981,8 @@ sections:
         suggestion or a manual merge (see [people.md](people.md#merge-rules)). X has no directory sync and
         no name search; typing an @handle in people search looks that one user up on X, on the strict
         default limits of [directory.md](directory.md#rate-limits).
+        The bio, location and verified mark on the user objects X sends show on the person (see
+        [contact-fields.md](contact-fields.md)); they are never keys.
       - **Capabilities** come from the connector's room features, which differ per chat:
         - every chat: text up to 10,000 characters, replies, reactions, delete for me, deleting the chat on
           this side, images (5 MB), videos (15 MB) and GIFs, and accepting message requests;
@@ -1741,53 +2000,17 @@ sections:
         has no wake check. When X ends the session, the account turns red with "log in again".
       - Whether x.com signs in and stays signed in inside the phone's webview with the desktop user agent,
         and whether X asks for extra checks there, is **[unverified]** until the first login on the phone.
-    hash: e2bd5e8fa8eebea9
+    hash: 5cd26f7e083760d7
 coverage:
-  /chat-networks:
-    state: covered
-    note: req:chat-networks-4dtj (connectors embedded in core), req:chat-networks-qmve (most replaces only Matrix side), plus new "Where no usable mautrix connector exists..." (own connectors for Reddit, IRC, Matrix, Bonjour chat).
-    claimedBy: g22
-  /chat-networks/chat-actions:
-    state: covered
-    note: Every sentence, table row and bullet carried by req:chat-networks-chat-actions-* (m47n, egmt, vetr, v15v, j3c3, 8mvt, gjb0, nt2t, epd6, 6dn6, hgyd, eaqh, 3z0f, rrh5, s533, 5rbh, s2ps, 43vs, rpe7). The lead-in "Message actions that stay on this device:" is carried by the item requirements (5rbh, s2ps, 43vs, rpe7).
-    claimedBy: g23
   /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs:
     state: covered
     note: Lead-in plus both outcome bullets.
     claimedBy: g13
-  /chat-networks/incognito:
-    state: covered
-    note: Receipt policy (5tf4, wagz); mode table rows Normal/Incognito/Manual (39w4, p6h6, v5x0) under the "**Read receipt modes:**" label and header row, which only name the table; Manual Mark as read (gzrt); hub toggle (j6m9); per network (z7q5); per chat (r1nn, gg5p); Send read receipt now (n7pj, nbm3, 1jye); typing (s4mb, jthz); email \Seen (cz47); ChatViewing (eg5a); nothing automatic (0rpy); Incognito page network notes (jb9q); WhatsApp/Signal/Instagram (h2jy, 6twa); Messenger (b7gz); Telegram (vjgh); Google Messages (b3h7); Matrix (kfh7); Google Chat (nb7h, kamv).
-    claimedBy: g25
-  /chat-networks/localmx:
-    state: covered
-    note: Existing 9af5, vx96, eg2q, exs5, 3rxy, 5gxs unchanged; new "Every event localmx hands to QueueMatrixEvent names the owner..." The tuimessenger prior-art sentence is a reference to outside work, no obligation.
-    claimedBy: g22
-  /chat-networks/networks-and-priorities:
-    state: covered
-    note: 'Rows: Messenger c2h5, WhatsApp t3m5, Telegram pxf4, Google Messages xtks (unchanged); LinkedIn ky11, Slack zz0h, Signal tbzk, Discord y3ed, X s436, Instagram 9y8f, LINE 5wn5, Google Chat pn9j (revised to P1); Reddit dfmk, Matrix pyk9 and 8j17, IRC a24n, XMPP nx25, Bonjour cyt9 (new); Google Voice arvq, Teams yx66 (unchanged). The header row only names the columns.'
-    claimedBy: g25
-  /chat-networks/sending-media:
-    state: covered
-    note: Sentences, bullets and every table row carried by req:chat-networks-sending-media-* (ehm7, nk8r, 0m2x, y6fy, m0ne, w4xm, rg1y, abn0, bg1v, 5kpm, nmh5, j9b2, pdtp, k0fz, 8dha, b3dy, y32k, gt5b, q46c, rhcd, sh9x, v6en, zqse, 6nb6, mh7c, pt2b). The closing "Live locations ... are in [location-sharing.md]" sentence is navigation only.
-    claimedBy: g23
-  /chat-networks/sending-media/albums:
-    state: covered
-    note: Album display req:chat-networks-albums-986h; WhatsApp notice/separate messages mkk8, notice shown as part dsbx; Signal/Messenger ht73; Telegram 5n3r; grouping rule 2gw6; captions/notice yj19; stickers/GIFs 0bda. The lead-in "What the pinned connectors pass on:" introduces the connector bullets carried by mkk8, ht73, 5n3r.
-    claimedBy: g24
   /chat-networks/sending-media/gif-search:
     state: covered
     note: Optional GIFs tab with Giphy key 5cy1; key in core settings nn2r; received GIFs without key c3pr; user obtains key q75z; core never creates one 1f40; voice-note duration limit za8n.
-    claimedBy: g24
-  /chat-networks/sending-media/link-previews:
-    state: covered
-    note: Bridged previews e3e9, shown as-is s1b9; OpenGraph fetch fb98; off by default xha1; Privacy setting fj97; Incognito/Manual/Bitchat exclusion zv3m; http/https, User-Agent, 256 KB 8drf; week cache jr58; YouTube card nj3p.
     claimedBy: g24
   /chat-networks/sending-media/maps:
     state: covered
     note: Lead-in and bullets carried by seven requirements staged this session (Locations use OpenStreetMap; map picker draws OSM raster tiles; tile usage policy; no keyed tile provider used; Android Geocoder; Nominatim fallback; Google Maps SDK not used). "This suits one person's use." is rationale with no separate obligation.
     claimedBy: g23
-  /chat-networks/starting-chats-and-groups:
-    state: covered
-    note: User-initiated only (x3at); provisioning paths (qdf4); 1:1 chats (6bcm, vc7k, 8qda); groups (94nj); portal to localmx (rjqm); contact list and search (51f5, 7zsm); capabilities (brn5); UI hides unsupported (adzg); seven P1 connectors (92ay); group limits (shhp, 371g, 90wx, nbb4, 8vn2); no Slack channels (3amq); Reddit (2c1n); Discord (9j8v); LINE (g2pf).
-    claimedBy: g25

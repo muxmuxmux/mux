@@ -11,5 +11,5 @@ sources:
     `most` never
     takes the default-SMS role, so RCS keeps working normally.
 - doc: README.md
-  section: /most/non-goals
-  quote: '- `most` never becomes Android''s default SMS app.'
+  section: /mux/non-goals
+  quote: '- `mux` never becomes Android''s default SMS app.'

@@ -11,10 +11,63 @@ sections:
       Email is a native source, not a bridge. It keeps email shapes in the store and is never converted
       into Matrix events.
     hash: 93fa97ec77cbb1dd
+  /email/auto-replies-and-out-of-office:
+    title: Auto-replies and out of office
+    kind: heading
+    order: 10
+    parent: /email
+    raw: |
+      ## Auto-replies and out of office
+
+      Every email source (Gmail, Outlook, generic IMAP and POP3) recognises automatic replies on the
+      device from the message's own headers, subject and text. Nothing is fetched or sent for it.
+
+      - **Auto-reply:** a received email is an auto-reply when any of these holds:
+        - `Auto-Submitted: auto-replied` (RFC 3834);
+        - `Auto-Submitted` with another value other than `no` (such as `auto-generated`) on a message
+          that answers another one (it has `In-Reply-To` or `References`) or carries one of the subject
+          prefixes below. A stand-alone automatic message, such as a one-time code, receipt or
+          notification, is not an auto-reply;
+        - an `X-Autoreply` or `X-Autorespond` header whose value is not `no` or `false`;
+        - `Precedence: auto_reply`;
+        - a subject that starts with "Automatic reply:", "Auto-Reply:", "Autoreply:", "Out of Office",
+          "Abwesend", "Réponse automatique", "Automatická odpoveď" (Slovak) or "Automatická odpověď"
+          (Czech), on a message that answers another one.
+
+        `X-Auto-Response-Suppress` is not a signal: it asks others not to answer automatically. A person
+        writing a subject like "Out of office plans" in a new email, without automatic headers, is not an
+        auto-reply.
+      - An auto-reply keeps its place in its thread and shows a small **Auto-reply** label. It never raises
+        a notification. `mux` never answers any email automatically.
+      - **Out of office:** an auto-reply is an out-of-office reply when its subject or opening text says
+        so ("out of office", "out of the office", "OOO", "on vacation", "on holiday", "on leave", "away
+        from the office, desk or email", "Abwesenheit", "absent", "mimo kancelárie", "dovolenk…") or
+        its subject starts with "Automatic reply:", "Out of Office", "Abwesend", "Réponse automatique", "Automatická odpoveď" or
+        "Automatická odpověď". The sender's email identity on that account then gets a status in the
+        person's About line (see [core-api.md](core-api.md)):
+        - "Out of office until Dec 12" for phrasings such as "until December 12", "through 12/12" or "till
+          Dec 12th"; "Out of office, back Dec 15" for "back on 12/15/2026", "returning Monday, Jan 5" or
+          "return on 15 December". The year is shown only when it differs from the email's year.
+        - The status expires at the end of the parsed day in the email's own time zone. A date without a
+          year is its next occurrence on or after the email's date. Numeric dates are read month first
+          (US style) unless the first number is greater than 12; ISO dates (2026-12-15) also count. A
+          weekday alone ("back Monday") is its next occurrence after the email's day ("until Friday"
+          includes the email's own day). The reply's own text is read before its subject, without its
+          quoted history.
+        - With no date found, the status reads "Out of office" and expires 7 days after the email's date.
+        - A reply that names a year-dated day before the email's date, or more than a year after it, sets
+          no status: it is a stale or implausible notice. A status already expired when the email is
+          stored is not recorded.
+        - A later out-of-office reply from the same sender replaces it. A later normal email from the
+          sender does not clear it, because people still send mail while away: it lapses at its expiry.
+        - The user's own out-of-office replies never set a status.
+        - Dates are read only from English phrasings, with English month and weekday names. Other
+          languages still mark the auto-reply and set the 7-day "Out of office" status.
+    hash: b0204e42493d4ef3
   /email/generic-imap-and-pop3:
     title: Generic IMAP and POP3
     kind: heading
-    order: 9
+    order: 11
     parent: /email
     raw: |-
       ## Generic IMAP and POP3
@@ -23,21 +76,36 @@ sections:
         password or app password, and an optional username if it differs from the email address.
         The port can be changed and defaults to 993 for IMAP or 995 for POP3. Sign-in verifies the
         server and its TLS certificate before saving the credential in the encrypted store.
-      - These accounts receive mail. They offer no compose, reply, or broadcast route. They never
-        move or delete mail on the server. Removing an account removes its local copy and sign-in.
+      - Outgoing mail is optional. During setup or in the individual account’s **Outgoing mail**
+        settings, enter the SMTP hostname, port, TLS mode (implicit TLS or STARTTLS), username,
+        and password or app password supplied by the provider. Setup verifies the SMTP certificate
+        and authenticates without sending mail. SMTP credentials are stored encrypted and the app
+        never falls back to incoming credentials or a different security mode.
+      - With SMTP configured, the account is available in Compose within its profile and can reply
+        to email. The recipient address can come from any source. Without SMTP, the account receives
+        mail only. Removing outgoing settings leaves incoming sync active. These accounts never move
+        or delete mail on the server and are excluded from broadcasts. Removing the account removes
+        its local copy and both sign-ins.
       - IMAP follows Inbox by UID and UIDVALIDITY and reads the discovered Sent mailbox, if present.
-        It uses IDLE where available and reconnects or polls when needed. Marking read or starred
+        It uses IDLE where available and reconnects when needed. A server without IDLE is checked every
+        minute while the app is open, the screen is on, or the wake policy keeps 60 s (Instant,
+        charging); otherwise at the wake policy's connection interval, or every 5 minutes when no chat
+        connection needs a check, and never less often than every 5 minutes, so new mail is at most
+        5 minutes late. A device wake checks it at once. Marking read or starred
         synchronizes those IMAP flags where the mailbox permits. A message already kept locally
-        stays available when it disappears from Inbox.
+        stays available when it disappears from Inbox. A message that cannot be stored is retried or
+        quarantined as described in [Messages that fail to store](#messages-that-fail-to-store), so
+        it never blocks the Inbox.
       - POP3 polls every five minutes and on wake. It requires UIDL to distinguish messages across
         sessions, keeps read and star state on this device, and leaves every message on the server.
         An initial sync brings in the newest 200 Inbox messages without arrival notifications.
       - Both share the local email timeline, search, authentication metadata, attachment protection,
         one-time code detection and on-device signature reading. Threads prefer References and
         In-Reply-To and can fall back to the normalized subject and participants. IMAP can fetch
-        an Inbox attachment on demand. POP3 can open attachments in the locally cached raw message.
-        Large messages can show a partial preview within the download limit.
-    hash: e26d16e873e2d439
+        a deferred attachment on demand from its saved mailbox. POP3 opens attachments from its locally
+        retained original. POP3 TOP returns only the headers and a body prefix, so it cannot enumerate
+        MIME attachments. mux keeps the existing POP3 retrieval and partial-preview limits.
+    hash: 6022b75d0aca4fa0
   /email/gmail-p1:
     title: Gmail (P1)
     kind: heading
@@ -46,7 +114,7 @@ sections:
     raw: |
       ## Gmail (P1)
 
-      `most` supports several Gmail accounts at once, each its own account.
+      `mux` supports several Gmail accounts at once, each its own account.
 
       - **Protocol:** IMAP (`imap.gmail.com:993`) and SMTP (`smtp.gmail.com:465`), using Gmail's IMAP
         extensions: `X-GM-THRID` (thread id), `X-GM-MSGID` (stable message id) and `X-GM-LABELS` (labels).
@@ -82,6 +150,18 @@ sections:
       - **Sending:** a message typed in an email thread is a reply-all over SMTP, with the threading
         headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
         only when the user taps Send.
+      - **Send status:** Gmail, Outlook and configured SMTP keep the submitted email in the thread.
+        **Failed** means submission stopped before the end of DATA or the SMTP server explicitly
+        rejected the message. **Unconfirmed** means the final DATA reply was lost or unusable, leaving
+        acceptance unknown. A positive final DATA reply means **Sent**, even if connection cleanup
+        fails. A provider Sent copy from the same account and with the exact Message-ID can confirm the
+        same local email. On startup, a pending email whose previous process recorded no outcome
+        becomes **Unconfirmed**. This recovery does not queue another submission.
+      - **Retry:** before the first submission, save its original profile, account, sender, SMTP
+        submission identity and full envelope, including any Bcc recipients. Bcc is envelope-only.
+        Keep the exact MIME bytes in protected storage, including the subject, threading headers,
+        stable Message-ID and attachments. Retry a definite failure with those bytes and envelope
+        through the same submission identity, updating the original email.
       - **Replying to one message:** an email's **Reply** and **Reply all** answer that message, not the
         thread's latest: Reply goes to its `Reply-To` or sender, Reply all also to everyone else on it
         except the user. The reply carries that message's `In-Reply-To` and `References` and is sent from
@@ -90,27 +170,38 @@ sections:
         stored at once in a new `email_thread` conversation of the sending account. When Gmail files the
         sent message in All Mail, the item moves by `Message-ID` into the conversation of its Gmail thread
         and the provisional conversation is removed.
-      - **Sending account:** for a new email to a contact, the default account is the Gmail account the
-        user last sent to that address from; otherwise the primary account, the Gmail account added
-        first. The user can pick another.
+      - **Sending account:** for a new email to a contact, the default is the send-capable account last used for
+        that address, otherwise the first available account in Gmail, Outlook, IMAP and POP3 order.
+        The user can pick another.
+        In the New conversation picker, a directly typed email address opens the ordinary contact
+        conversation page with an inline email composer for that exact recipient. It shows the
+        accessible contact name and picture when the exact address has one unambiguous local match,
+        and the address when it does not. The timeline shows stored mail from or sent to that address
+        in the active profile. Opening it creates no contact, conversation, draft or send. The sender
+        choices are the active profile’s connected email accounts that support sending, including IMAP
+        and POP3 accounts with SMTP configured. The last eligible account used for that address is the
+        default when known, otherwise the first eligible account. The conversation shows when no sender
+        is available. Sending requires an explicit tap and rechecks the selected account. An autosaved
+        draft stays in the account that created it, even if the user chooses a different sender for
+        delivery. The composer shows the draft account when it differs from the sender.
       - **Drafts** sync with Gmail's Drafts mailbox (the `\Drafts` special-use mailbox), text only:
-        - **Kinds:** a draft that replies in a Gmail thread is that thread's composer draft in `most` (the
+        - **Kinds:** a draft that replies in a Gmail thread is that thread's composer draft in `mux` (the
           channel view's draft of the email thread). A draft of a new email is a standalone draft with its
           account, To, Cc, Subject and body, which the Drafts view lists.
-        - **Export:** a draft typed in `most` is saved to Gmail 10 seconds after typing stops, never on
+        - **Export:** a draft typed in `mux` is saved to Gmail 10 seconds after typing stops, never on
           every keystroke: the new version is appended to Drafts with `\Draft`, and the previous version
           moves to Trash. A reply draft carries the thread's `In-Reply-To` and `References` and goes to
-          the reply-all recipients. Clearing the draft in `most` deletes it in Gmail; sending removes it.
+          the reply-all recipients. Clearing the draft in `mux` deletes it in Gmail; sending removes it.
         - **Import:** Gmail's drafts are read on connect and every 5 minutes, on a connection of their own.
-          A draft deleted in Gmail is deleted in `most` unless it was edited there since.
+          A draft deleted in Gmail is deleted in `mux` unless it was edited there since.
         - **Identity:** each saved draft is remembered by its Gmail UID and its `Message-ID`. When Gmail
           does not show a just-saved draft at once, the `Message-ID` still finds it: the next import learns
           its UID, and a draft deleted in Gmail before its UID was known is still recognised as deleted,
           so no draft is left orphaned or saved twice.
         - **Conflicts:** the newest edit wins. When both sides changed since the last sync, the Gmail
-          version is kept and the `most` version is saved as a separate standalone draft, so no text is
+          version is kept and the `mux` version is saved as a separate standalone draft, so no text is
           lost.
-        - **Scope:** drafts carry text only; attachments of Gmail drafts are not imported and `most`
+        - **Scope:** drafts carry text only; attachments of Gmail drafts are not imported and `mux`
           does not attach files to drafts. Draft messages in All Mail are never shown as emails. Only email
           drafts sync; chat drafts stay on the device.
         - The person view's composer, while it targets **Email · <address>**, keeps the new email as a
@@ -120,7 +211,7 @@ sections:
         - A **Reply** or **Reply all** started from an email bubble in the person view writes into that
           email thread's draft, the same draft as the thread's channel view, so it syncs like any reply
           draft. Closing the reply bar keeps that draft; sending removes it.
-      - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
+      - **Archive** removes the Inbox label. A thread is archived in `mux` when none of its messages
         carries the Inbox label and at least one of them is from someone else; a thread of only the user's
         own messages stays visible.
       - **Read state** syncs through IMAP `\Seen` both ways: opening a thread sets `\Seen` on its unseen
@@ -128,27 +219,27 @@ sections:
       - **Unread count:** as in Gmail's Inbox, only Inbox threads count as unread. A thread's unread count is
         the number of its unseen messages while it is in the Inbox, and 0 once it is archived: mail that
         filters skip the Inbox with, or that was archived unread, stays unseen in Gmail but is not unread
-        in `most`. Its messages keep their real `\Seen` state, so moving the thread back to the Inbox
+        in `mux`. Its messages keep their real `\Seen` state, so moving the thread back to the Inbox
         counts them again.
 
       - **Deletions:** a message expunged from All Mail on the server (deleted, moved to Trash or Spam
-        elsewhere) is removed from `most` at the next check: on an expunge reported during IDLE and at
+        elsewhere) is removed from `mux` at the next check: on an expunge reported during IDLE and at
         every full refresh. A thread left without messages is removed too.
       - **Waking:** when the device reports a network change, the screen turning on or the end of Doze,
         each Gmail connection is checked: IDLE is ended, and a connection that does not answer within
         10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,
         unless its login was rejected.
-    hash: 56938ff432037289
+    hash: 5e5ee4497d8c0ac0
   /email/gmail-p1/actions:
     title: Actions
     kind: heading
-    order: 1
+    order: 2
     parent: /email/gmail-p1
     raw: |
       ### Actions
 
       Email threads and single messages offer these actions. Each runs only on the user's tap, takes
-      effect in `most` at once and is applied to Gmail over IMAP, queued until the connection is up:
+      effect in `mux` at once and is applied to Gmail over IMAP, queued until the connection is up:
 
       | Action | On Gmail | On a thread |
       |---|---|---|
@@ -166,11 +257,11 @@ sections:
       - Marking an email or a thread unread keeps the view open and shows the unread divider at the
         marked message. The mark stays through refreshes and leaving the view. A later opening clears
         the mark according to the read-receipt policy, as does an explicit **Mark read**.
-    hash: fc107574b67b7b8c
+    hash: 1d1f5d9fcbb39a94
   /email/gmail-p1/login:
     title: Login
     kind: heading
-    order: 3
+    order: 4
     parent: /email/gmail-p1
     raw: |
       ### Login
@@ -186,12 +277,14 @@ sections:
       - There is no Google sign-in (OAuth): it would need the user's own Google Cloud project and OAuth
         client, which is not worth its setup here.
       - **Calendar invites:** `text/calendar` parts are indexed as activity keys (see
-        [dedup.md](dedup.md)). Once the matching event exists, the invitation email is hidden from the hub.
-    hash: 0c276b34e54c16b1
+        [dedup.md](dedup.md)). A meeting request shows its details and response actions in the email.
+        If the matching event hides the invitation from the hub, its details still offer the response.
+        See [Replying to meeting invitations](calendar-meetings.md#replying-to-meeting-invitations).
+    hash: b7484d61bd608344
   /email/gmail-p1/lookback-for-tracking:
     title: Lookback for Tracking
     kind: heading
-    order: 0
+    order: 1
     parent: /email/gmail-p1
     raw: |
       ### Lookback for Tracking
@@ -205,37 +298,72 @@ sections:
       authentication result. It runs as a poll, never in Doze or offline, and resumes after an
       interruption because stored messages are skipped by Message-ID.
     hash: 0869a117a0332cff
+  /email/gmail-p1/messages-that-fail-to-store:
+    title: Messages that fail to store
+    kind: heading
+    order: 0
+    parent: /email/gmail-p1
+    raw: |
+      ### Messages that fail to store
+
+      Gmail, Outlook and generic IMAP sync every mailbox they read (All Mail or the Inbox, Sent
+      Items or the Sent mailbox) the same way. A message counts as synced only once it is stored or
+      quarantined, and one message never stops the messages after it.
+
+      - **Retry:** a message that fails to store for a transient reason, such as a database error or a
+        body the server did not return, goes on that mailbox's retry list in the account's source
+        state, with its UID, attempt count and error class. Later messages keep arriving. Each later
+        pass fetches it again once its backoff has passed: 1, 4, 16 and then 60 minutes after the
+        failure. A message the server returned without its body is fetched again on its own, the way a
+        large message is (see Attachments under [Rendering](#rendering)). A message gone from the
+        server leaves the list. A new UIDVALIDITY clears it.
+      - **Unreadable messages:** a message that can never be read is quarantined at once: its MIME
+        does not parse, or its header exceeds the 256 KiB preview limit. A message that still fails on
+        its fifth attempt is quarantined too. Quarantine stores a placeholder `email` item titled
+        **Unreadable message** whose text notes the message's raw size. It goes into the account's
+        **Unreadable messages** conversation for that mailbox, one per mailbox. It keeps the message's
+        UID, flags and labels, so read state and the account's usual actions still apply to the
+        message on the server. No original is cached and it never notifies.
+      - **Log:** a pass that leaves messages on a retry list warns once per error class, with the
+        account, the number of messages and the class (`store` or `missing`). A quarantined message
+        warns with the account, its UID and its raw size only. Neither names subjects, addresses or
+        message text.
+    hash: b3064cf63f10c22d
   /email/gmail-p1/report-an-email:
     title: Report an email
     kind: heading
-    order: 2
+    order: 3
     parent: /email/gmail-p1
     raw: |
       ### Report an email
 
-      Each email bubble and its full-screen reader offer **Report**. The popup checks the selected
-      message and its receiving account. The choices start unchecked. **Apply** runs only the selected
-      actions and reports their outcomes separately.
+      The email bubble and full-screen reader offer the same outlined octagon with an exclamation
+      mark and the accessible name **Report email**. The popup checks the
+      selected message and its receiving account. The choices start unchecked. **Apply** runs only the
+      selected actions and reports their outcomes separately.
 
       - **Unsubscribe** is offered when the selected email's cached headers pass the authentication
         gate and provide a trusted unsubscribe method. The popup describes an email sent from the
         receiving account or a browser page the user needs to finish. The action uses the selected
         email's method. The thread menu still offers the sender's usual Unsubscribe flow.
-      - **Mute this thread in most** silences future alerts in this thread on this device. Mail still
+      - **Mute this thread in mux** silences future alerts in this thread on this device. Mail still
         arrives. The action creates no rule for other messages from the sender.
       - **Archive this email** appears for a message in an active Inbox with a verified archive route.
         Gmail removes its Inbox label. Outlook uses its existing IMAP Archive folder, retaining the
         local message. **Report spam** moves a Gmail message to Spam. It requires the account's Spam
         mailbox and server support for IMAP UID MOVE. Outlook Junk is outside the popup's supported
-        routes. IMAP and POP3 accounts keep their receive-only provider access.
-      - Selecting both Archive and Report spam issues one move to Spam. The core verifies the exact
-        account and mailbox UID before changing it. A confirmed action is kept when another action
-        fails. An unconfirmed external action is shown separately so the user can check its outcome.
-    hash: 586d18a8393c5770
+        routes. IMAP and POP3 accounts keep their existing incoming server access.
+      - When Gmail's **Report spam** is selected, the available **Archive this email** option
+        becomes checked and disabled. Its description explains that moving to Spam removes the email
+        from Inbox. Clearing Spam restores the user's previous Archive choice. **Apply** issues one
+        move to Spam for these effects and runs any selected independent actions. The core verifies
+        the exact account and mailbox UID before changing it. A confirmed action is kept when another
+        action fails. An unconfirmed external action is shown so the user can check its outcome.
+    hash: 29331213fe2df863
   /email/message-segmentation:
     title: Message segmentation
     kind: heading
-    order: 4
+    order: 5
     parent: /email
     raw: |
       ## Message segmentation
@@ -288,7 +416,7 @@ sections:
   /email/notifications:
     title: Notifications
     kind: heading
-    order: 8
+    order: 9
     parent: /email
     raw: |
       ## Notifications
@@ -306,19 +434,18 @@ sections:
         [Rendering](#rendering)), whitespace runs within a line collapsed and blank-line runs kept to one,
         cut at a word boundary to at most 600 characters with an ellipsis. An email without stored text
         uses its summary.
-      - **Picture:** the sender's, exactly as the app shows them: the contact's or network photo, else the
-        sender logo (BIMI or website icon, following the sender-logo settings, see
-        [sender-logos.md](sender-logos.md#picture-priority)), else the app's letter avatar, with the
-        network badge (see [apps.md](apps.md#android-notifications), Avatars). It is the conversation's
-        picture, so Android shows it in the notification's icon slot, never the app's icon.
-      - **One new email:** a one-to-one conversation with the sender: the title is the sender, the message
-        the subject in bold, then the body.
-      - **Several new emails in the thread:** each email is a message from its sender, the subject in bold;
+      - **Picture:** each email shows its sender's contact or network photo, sender logo, or letter avatar,
+        with the network badge (see [sender-logos.md](sender-logos.md#picture-priority) and
+        [apps.md](apps.md#android-notifications)). When the in-app thread shows multiple participant
+        pictures, the private notification's conversation picture and shortcut show their collage.
+        Other email notifications use the newest sender's picture.
+      - **One new email:** the title is the sender and the message shows the subject at regular weight, then the
+        body. A thread with a participant collage is a group conversation even with one unread sender.
+      - **Several new emails in the thread:** each email is a message from its sender, the subject at regular weight;
         the newest also shows its body. With more than one sender, the conversation's title lists the
-        distinct senders, newest first, joined with commas, and its picture is the newest sender's.
-        Up to the last 7 emails show.
+        distinct senders, newest first, joined with commas. Up to the last 7 emails show.
       - A reply sent from the notification, or why it failed, shows as the user's own message.
-    hash: 175142b2bd2e94ba
+    hash: d4cf62873726dd96
   /email/outlook-p1-at-the-user-s-request:
     title: Outlook (P1, at the user's request)
     kind: heading
@@ -327,12 +454,12 @@ sections:
     raw: |
       ## Outlook (P1, at the user's request)
 
-      `most` supports several Outlook accounts at once, each its own account: personal Microsoft accounts
+      `mux` supports several Outlook accounts at once, each its own account: personal Microsoft accounts
       (outlook.com, hotmail.com, live.com, msn.com) and, where the work tenant allows it, Microsoft 365
       work or school accounts. Outlook runs the same email code as Gmail: the same items, rendering,
       attachments, read state, notifications, replies and new emails. Only what Outlook's IMAP server lacks
       differs, as listed below.
-    hash: 08b6ac5ab70c9058
+    hash: e925a9127f09983b
   /email/outlook-p1-at-the-user-s-request/login:
     title: Login
     kind: heading
@@ -403,17 +530,17 @@ sections:
         Drafts).
       - **Threads** come from `References` and `In-Reply-To`: a message joins the conversation of any
         stored message it refers to, else the thread of the first `References` entry, else a thread of its
-        own. A new email sent from `most` stays in its own conversation, which replies join.
+        own. A new email sent from `mux` stays in its own conversation, which replies join.
       - **Participants** are `outlook` identities, keyed by the lowercased address with its `email` key,
         so they merge with the same person's Gmail and chat identities by email.
       - **Sent copies:** Outlook files a message sent over SMTP in Sent Items itself, with the same
         `Message-ID` **[unverified]**; a sent copy whose `Message-ID` is already stored is not stored again.
       - **Archive and leaving the Inbox:** a message that leaves the Inbox elsewhere (archived, moved to
-        a folder, deleted) stays in `most` as archived, because the Inbox connection cannot tell where it
-        went. **Delete** in `most` still deletes it.
+        a folder, deleted) stays in `mux` as archived, because the Inbox connection cannot tell where it
+        went. **Delete** in `mux` still deletes it.
       - **Unread count** and archive state follow the Gmail rules, with "in the Inbox" meaning in
         Outlook's Inbox folder.
-      - **Drafts** stay on the device: Outlook drafts are not imported, and drafts typed in `most` are not
+      - **Drafts** stay on the device: Outlook drafts are not imported, and drafts typed in `mux` are not
         saved to Outlook.
       - **Actions:**
 
@@ -426,10 +553,10 @@ sections:
       | Star, Unstar | sets or clears `\Flagged` (Outlook's flag) | star: the latest message; unstar: every message |
       | Report spam | moves the message to Junk Email (`\Junk`) | every message in the Inbox |
 
-        Move to Inbox and labels are not offered: Outlook has folders, not labels, and `most` does not
+        Move to Inbox and labels are not offered: Outlook has folders, not labels, and `mux` does not
         track messages outside the Inbox. Messages that are not in the Inbox (sent copies, archived
-        messages) change only in `most`.
-    hash: bb6e445f453e7d98
+        messages) change only in `mux`.
+    hash: 00d46aa9c1c374d8
   /email/outlook-p1-at-the-user-s-request/why-oauth:
     title: Why OAuth
     kind: heading
@@ -457,20 +584,20 @@ sections:
         SMTP is not affected.
 
       So Outlook signs in with OAuth 2.0 (XOAUTH2 over IMAP and SMTP). That needs a Microsoft Entra app
-      registration with a client ID, and `most` never creates one (see [safety.md](safety.md)). The user
+      registration with a client ID, and `mux` never creates one (see [safety.md](safety.md)). The user
       registers their own, following [outlook-setup.md](outlook-setup.md). Until a client ID is entered,
       the Outlook login stops at its first step and nothing is sent to Microsoft.
 
       - Public client IDs of other mail apps (for example Thunderbird's) would work technically, but using
         another publisher's registration breaks Microsoft's terms and that publisher's, and the consent
-        screen would name the other app. `most` does not use them.
+        screen would name the other app. `mux` does not use them.
       - Microsoft Graph mail would need the same app registration and adds nothing that IMAP lacks for
         this source, so it is not used.
-    hash: 828320a9a368a31e
+    hash: 6acbcb4e2a704232
   /email/reading-signatures:
     title: Reading signatures
     kind: heading
-    order: 7
+    order: 8
     parent: /email
     raw: |
       ## Reading signatures
@@ -512,14 +639,19 @@ sections:
         HTML tags count as markup: plain text keeps its angle brackets, and `<https://…>` links and
         `<name@host>` addresses lose only their brackets. Stored summaries that still hold markup or
         bracketed links are cleaned once when the core starts.
-      - The email header shows the stored sender name and address, the subject, and CC addresses when
-        present. BCC appears only for the user's own outgoing mail when its exact cached message
-        headers retain the BCC list. An email without that stored evidence omits BCC. See
-        [views.md](views.md#bubbles) for the header layout.
+      - The bubble and full-screen reader use the same subject and participant layout. Received mail
+        shows its sender outside the bubble in the standard clickable sender row. The header groups
+        recipients by uniquely matched visible contact, with their name and local avatar. Opening a
+        participant shows the addresses used on the message and provides copy and contact profile actions.
+        Bcc is available only for the user's own outgoing mail when the cached header retains it.
+        **Report email** is available beside the subject. Which participants a bubble lists follows
+        [Thread participants](#thread-participants). The thread profile lists every participant of the
+        thread with their address and roles. See [views.md](views.md#bubbles).
       - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
         email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
-      - **HTML emails** render in the same bubble as the subject, through the platform's web engine.
-        The view is mounted when its bubble comes on screen. The list reuses views as it scrolls.
+      - **HTML emails** render in the same bubble as the subject on Android and macOS, through the
+        platform's web engine. The view is mounted when its bubble comes on screen. The list reuses views
+        as it scrolls.
       - **Stable preview height:** an inline HTML body reserves 60% of the screen height, capped at
         480 dp, from the moment the bubble appears. Loading, fitting to width, and image arrival leave
         that height fixed. A cached-text fallback uses the same space. Body content that exceeds the
@@ -550,6 +682,9 @@ sections:
       - **Sandbox:** the web view has JavaScript, file access, content access and storage off. The page
         carries the core's Content-Security-Policy, which forbids scripts, frames and forms and, unless
         remote images were allowed, every remote load; the web view also blocks network loads until then.
+        On macOS the email viewer uses an ephemeral web data store, separate from account sign-in.
+        The live view supports native selection and accessibility. A preview temporarily uses a rendered
+        snapshot when the timeline clips it or a Compose control covers it.
       - **Remote images** are blocked by default. One prompt covers the whole view, never one per email:
         when any email in a thread or a person view has blocked remote images, a small banner at the top
         of the timeline offers:
@@ -566,8 +701,8 @@ sections:
       - A person approved for remote images shows "Remote images: always load" with **Revoke** in their
         contact profile's **⋮ → Remote images** dialog.
       - **Links** never open inside the web view. Tapping one opens it at once, in the in-app browser or
-        the browser app, unless it looks suspicious, which shows the warning sheet first; long-pressing one
-        shows the link sheet with its full real address (see [links.md](links.md)). The core compares each
+        the browser app (the system browser on macOS). A suspicious link shows the warning sheet first.
+        Long-pressing or right-clicking a link shows its full address in the link sheet (see [links.md](links.md)). The core compares each
         link's text in the email's HTML with its address, and a link in an email that failed DMARC always
         warns (see [links.md](links.md#suspicious-links)). Plain-text emails' links behave the same.
       - **Width:** an HTML email's bubble uses the timeline's full width. The HTML body runs edge to edge
@@ -586,27 +721,33 @@ sections:
       - **Attachments** show under the email's body, one card each: a file-type icon, the file name and
         its size. Images shown inside the HTML through `cid:` are not listed, unless the email also marks
         them as attachments.
+        - Gmail, Outlook and generic IMAP keep the original of a message up to 256 KiB on the wire.
+          For larger messages, the core fetches the MIME structure, headers and bounded sections of
+          the body. It keeps plain text, HTML, small calendar parts and small images referenced by the
+          HTML. It records each deferred attachment's original part number and wire size separately.
+          A missing MIME structure can leave a header-only preview.
         - **Previews:** an image attachment shows a thumbnail and a PDF its first page, but only when the
           email's raw MIME is already cached on the device; otherwise the card shows the icon. Nothing is
           downloaded for a preview.
         - **Tap** opens the attachment in the system viewer. The core takes it from the cached raw MIME,
-          or else fetches just that MIME part over IMAP (`BODY.PEEK[<part>]`) on a separate connection,
-          streaming it to a file in the app's storage, up to 50 MB. The card shows the download's
-          progress and any error.
+          or else fetches just that MIME part over IMAP (`BODY.PEEK[<part>]`) on a separate connection.
+          A deferred part uses the saved mailbox, UID and UIDVALIDITY of its own account, including
+          Sent Items. If that exact location is no longer valid, the download reports an error.
+          The card shows progress and writes the decoded file to app storage, up to 50 MB.
         - **Long-press or "⋯"** offers Save to Downloads, Share and Open with.
         - Saved attachment files are a cache, removed with the app's other caches.
       - **Dark mode:** the HTML body has a light background in both themes. Inverting colours breaks many
-        designed emails and their images, so `most` does not transform them.
-    hash: 62701e2e80aa42b2
+        designed emails and their images, so `mux` does not transform them.
+    hash: 74b37778d254a901
   /email/signature-fields:
     title: Signature fields
     kind: heading
-    order: 6
+    order: 7
     parent: /email
     raw: |
       ## Signature fields
 
-      From each signature `most` reads the sender's contact details (`mailtext.Extract`). Every field
+      From each signature `mux` reads the sender's contact details (`mailtext.Extract`). Every field
       carries a confidence for that one signature; the same field in the signatures of several of the
       sender's emails raises it (see [people.md](people.md#email-signatures)).
 
@@ -625,16 +766,16 @@ sections:
         1 − (1 − c) × 0.5^(n − 1), where c is its confidence in one signature.
       - Signature fields are kept per sender, never the emails' text (see
         [data-model.md](data-model.md#email-signatures)).
-    hash: 638b52cb3b2d7d3f
+    hash: c76be310df023c29
   /email/signatures:
     title: Signatures
     kind: heading
-    order: 5
+    order: 6
     parent: /email
     raw: |
       ## Signatures
 
-      Within an email's new text (see [Message segmentation](#message-segmentation)), `most` finds the
+      Within an email's new text (see [Message segmentation](#message-segmentation)), `mux` finds the
       sender's signature and how sure it is of it (`mailtext.Detect`). Signatures inside quoted or
       forwarded blocks belong to other people and are never read as the sender's.
 
@@ -677,7 +818,56 @@ sections:
         (`noreply@`, `notifications@`, `info@`, `support@`, `sales@` and the like, and GitHub's system
         addresses), and only when the user has written to the sender or the signature names the sender.
         The user's own emails are not read.
-    hash: b764f0d0dd5c9429
+    hash: 57fd635830d78abd
+  /email/thread-participants:
+    title: Thread participants
+    kind: heading
+    order: 4
+    parent: /email
+    raw: |
+      ## Thread participants
+
+      An email thread's participants are shown once and then only where they change, so a long thread
+      does not repeat the same recipient list on every bubble.
+
+      - **Participants of a message:** every address in `From`, `To` and `Cc`, plus `Bcc` when it is
+        known. Bcc is known only on the user's own sent mail whose cached header retains it. Addresses
+        compare by their normalised form. An address listed in several fields takes the first of From,
+        To, Cc and Bcc.
+      - **Roles for comparison:** From and To count as one role, so a reply that swaps sender and
+        recipient is not a change. Cc and Bcc are their own roles. The sender of a message keeps the
+        role they had on the previous message, so a Cc participant who replies is not a change. A chip shows the role the
+        participant has on that message (From, To, Cc or Bcc).
+      - **Unknown is not removed:** a message whose Bcc is unknown keeps the Bcc participants of the
+        message before it, unless they appear in From, To or Cc. The user's own address keeps its
+        previous role on a message that does not list it, such as a blind copy or a mailing list.
+      - **Baseline:** the thread's first visible message by time defines the baseline participants.
+        The first bubble lists them in full, and the thread profile marks them as the thread's original
+        participants.
+      - **Change points:** a later bubble shows participant chips only when its participants differ
+        from the previous visible message's. The chips state the difference from the **baseline**, not
+        from the previous message:
+        - **added:** "+ Carol (Cc)" for a participant not in the baseline;
+        - **removed:** the baseline participant's name struck through, marked "removed";
+        - **moved:** "Bob: To → Cc" for a baseline participant whose role changed.
+
+        A change point whose participants equal the baseline again shows one "Original participants"
+        chip. Later messages that keep the same participants show no chips, so each change is marked
+        once, on the first bubble where it happens.
+      - **The user's own addresses** (the account address, addresses marked as the user's own and the
+        self person's addresses) count as one participant, "You". The baseline list and a per-message
+        list show "You" only under Cc or Bcc. A change chip for the user appears only when the user's
+        role differs from the baseline, for example "You: To → Cc".
+      - **Without a thread:** views that show emails from several threads, such as the person view and
+        Blast results, show each message's full participant list grouped by role ("To", "Cc", "Bcc"),
+        with the same rule for the user's own addresses. The full-screen reader always shows the
+        message's full list.
+      - Each name opens the participant's addresses and roles, with Copy and the contact profile when
+        the address uniquely matches a visible contact.
+      - The core computes the baseline and the change points for the whole thread in the active
+        profile, so a timeline that has loaded only recent messages still compares against the real
+        first message.
+    hash: 42a9120930a1bab0
   /email/unsubscribe:
     title: Unsubscribe
     kind: heading
@@ -686,10 +876,10 @@ sections:
     raw: |
       ## Unsubscribe
 
-      Newsletters and other list mail name in their headers how to stop receiving them. `most` offers
+      Newsletters and other list mail name in their headers how to stop receiving them. `mux` offers
       **Unsubscribe** for such mail, on Gmail and Outlook alike. It acts only on the user's tap and after
       a confirmation, never by itself and never in the background.
-    hash: 79d6640b000b6bb7
+    hash: 7a2534d7acd74f7d
   /email/unsubscribe/confirmation-and-after:
     title: Confirmation and after
     kind: heading
@@ -698,7 +888,7 @@ sections:
     raw: |
       ### Confirmation and after
 
-      - **Confirmation:** "Unsubscribe from <sender>?" with "most will ask <domain> to stop sending you
+      - **Confirmation:** "Unsubscribe from <sender>?" with "mux will ask <domain> to stop sending you
         these emails." For an email it adds "This sends an email from <account>."; for a web page,
         "<domain>'s unsubscribe page opens in the browser." Two check boxes, both off: **Also archive
         their emails** and **Mute their future emails**. Nothing happens before **Unsubscribe** is tapped.
@@ -714,10 +904,10 @@ sections:
       - **Still receiving:** senders may take days to stop. When an email from the sender arrives more than
         7 days after the unsubscribe, the thread's line becomes "Still receiving after unsubscribing on
         <date>", with **Mute** (while not muted) and **Report spam** (the thread's Report spam, see
-        [Actions](#actions)). `most` has no block or filter of its own for email.
+        [Actions](#actions)). `mux` has no block or filter of its own for email.
       - Unsubscribe stays in the thread's "⋯" after unsubscribing, labelled **Unsubscribe again…**, while
         the latest email still offers it.
-    hash: 7606abc5e47b0d9a
+    hash: dc62217e4b0a22a6
   /email/unsubscribe/detection:
     title: Detection
     kind: heading
@@ -740,12 +930,12 @@ sections:
         [tracking.md](tracking.md#the-authentication-gate)): the topmost `Authentication-Results` header,
         written by the account provider's receiving server, says `dmarc=pass` with an aligned
         `header.from` (`AuthResult.Authenticated` in `sources/gmail/authresults.go`). A fail, `none`, an
-        unaligned pass or no header offers nothing, so a spoofed email can never make `most` send a request
+        unaligned pass or no header offers nothing, so a spoofed email can never make `mux` send a request
         or an email.
       - **Privacy:** unsubscribe URIs carry tokens that identify the user. They are read from the cached
         message only when needed, are not stored anywhere else, and are never logged; errors name at most
         the host. Only the URI of the browser way goes to the app, to open it.
-    hash: 9903f09ff2f265c6
+    hash: 564d696e7f09c1be
   /email/unsubscribe/several-senders-at-once:
     title: Several senders at once
     kind: heading

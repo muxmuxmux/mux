@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-notifications
-  quote: '**Mark read** marks the conversation read on its network and dismisses the notification.'
+  quote: '**Mark read** clears the local mark and dismisses the notification.'

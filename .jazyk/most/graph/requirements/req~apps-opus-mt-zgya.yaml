@@ -8,7 +8,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
-  quote: |-
-    For English → Mongolian, the dedicated `eng-mon` model scores 10.2
-      against 8.5, but it exists only in Marian's own format; converting and hosting it would need a
-      server, which `most` does not have.
+  quote: For English → Mongolian, the dedicated `eng-mon` model scores 10.2 against 8.5, but it exists only in Marian's own format; converting and hosting it would need a server, which `mux` does not have.

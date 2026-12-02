@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/goals
+  section: /mux/goals
   quote: Everything is stored locally on each device

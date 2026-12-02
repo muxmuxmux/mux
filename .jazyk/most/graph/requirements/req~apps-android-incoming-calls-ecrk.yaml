@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-incoming-calls
-  quote: '`most` posts a silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp** (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.'
+  quote: '`mux` posts a silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp** (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.'

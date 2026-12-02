@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-notifications
-  quote: While `most` is in the foreground, no code notification is posted; the in-app banner shows the code.
+  quote: While `mux` is in the foreground, no code notification is posted; the in-app banner shows the code.
