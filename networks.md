@@ -136,7 +136,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | Gmail, Outlook | Y | N (email chip) | N (mailto) | – | – | Y | Y | Y (correspondents) |
 | IMAP, POP3 | Y | N (email chip) | N (mailto) | N (email only) | N | N (individual email only) | Y | Y (correspondents) |
 | GitHub | Y | Y | Y | Y | – | – | – | Y (people pass) |
-| Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
+| Phone (call history) | Y | N (phone chip) | N (tel) | – | N (its numbers are the Phone options: the dialer, or `mux`'s dial pad when it is the phone app) | – | – | – |
 | Phone SMS | Y | N (phone chip) | N (sms number) | N | N | N | N (device provider) | N |
 | mux | Y | N | N | N | N | N | N | N |
 

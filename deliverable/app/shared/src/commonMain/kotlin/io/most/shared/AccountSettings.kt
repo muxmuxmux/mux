@@ -236,6 +236,7 @@ fun AccountSettingsScreen(
                 AccountDirectorySection(api, acc.id, acc.network, acc.prefs.contactsSync) { mode -> act { api.setContactsSync(acc.id, mode) } }
             }
             if (acc.network == "androidcalllog") {
+                PhoneAppSection()
                 var notifyMissed by remember { mutableStateOf<Boolean?>(null) }
                 LaunchedEffect(acc.id) { notifyMissed = runCatching { api.callHistoryNotifyMissed() }.getOrNull() }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {

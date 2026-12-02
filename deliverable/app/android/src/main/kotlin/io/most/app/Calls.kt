@@ -149,6 +149,7 @@ object Calls {
                     .putExtra(IncomingCallActivity.EXTRA_WHAT, listOf(what, account).filter { it.isNotBlank() }.joinToString(" · "))
                     .putExtra(IncomingCallActivity.EXTRA_ANSWER_LABEL, answerLabel)
                     .putExtra(IncomingCallActivity.EXTRA_HANDOFF, handoff)
+                    .putExtra(IncomingCallActivity.EXTRA_NETWORK, network)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )

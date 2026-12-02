@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"most/core/sources/calllog"
@@ -99,6 +100,33 @@ func (c *Core) handleCallLog(method string, params json.RawMessage) (result any,
 		}
 		c.publishAccount(calllog.AccountID)
 		return nil, ok, nil
+
+	case "calllog.put_transcript":
+		// A live call transcript (phone.md "Live transcription"), saved on the call's item by its
+		// call-log row, which may not be synced yet.
+		p, err := parse[struct {
+			CallID int64  `json:"call_id"`
+			Lang   string `json:"lang"`
+			Text   string `json:"text"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		text := strings.TrimSpace(p.Text)
+		if p.CallID <= 0 || text == "" {
+			return nil, ok, fmt.Errorf("a call and its transcript are required")
+		}
+		t := store.ItemText{Kind: "transcript", Lang: p.Lang, Text: text, Engine: calllog.LiveTranscriptEngine}
+		itemID, err := c.Store.PutItemTextByNative(c.ctx, calllog.NativeID(p.CallID), &t)
+		if err != nil {
+			return nil, ok, err
+		}
+		if itemID != 0 {
+			if it, err := c.Store.GetItem(c.ctx, itemID); err == nil && it != nil {
+				c.publishItemText(it.ConversationID, itemID, t.Kind)
+			}
+		}
+		return map[string]any{"item_id": itemID}, ok, nil
 
 	case "calllog.set_notify":
 		p, err := parse[struct {
