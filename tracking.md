@@ -577,6 +577,7 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
 | Kind | Default | Starts | Ends |
 |---|---|---|---|
 | Delivery | on | the delivery is **Out for delivery**, or its expected day is today (the last day of a range) | **Delivered**, an **exception** or a cancellation, or the end of its day |
+| Order without a parcel | on (the Delivery switch) | as for a delivery, from the order's own stage and expected day, when no parcel of its own is tracked (a shop's "out for delivery" email with no tracking number) | as for a delivery |
 | Flight | on | **check-in opens**: departure minus the airline's check-in window (see [Reminders](#reminders-and-notifications)); 4 hours before departure when the airline is not in `mux`'s table and no check-in link is known | **30 minutes after landing** (the actual, else the estimated, else the scheduled arrival), or a cancellation |
 | Ride | off | **60 minutes before a scheduled ride's pick-up** | the pick-up time, the driver on the way (**Arriving**), Completed or a cancellation |
 
@@ -586,6 +587,8 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
   ends quietly, while the chat and its card keep the stage. So a parcel whose delivered message
   never comes (no email or text says so, and no tracking service is set up) never keeps a
   notification overnight.
+- An order counts as a delivery only while no parcel of its own is tracked; once a parcel is, the
+  parcel's Live Update covers it, so the two never show at once.
 - **Trips** get no Live Update of their own: the flight's covers the trip. Stays, rentals, trains,
   buses, events and orders get none.
 - **Rides:** only rides booked ahead (Scheduled), never an on-demand ride. Once the driver is on

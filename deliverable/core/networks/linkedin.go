@@ -5,6 +5,7 @@ package networks
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 
 	linkedin "go.mau.fi/mautrix-linkedin/pkg/connector"
@@ -85,6 +86,10 @@ func linkedInPublicHandle(ctx context.Context, login *bridgev2.UserLogin, userID
 // linkedInSlug keeps a public profile slug: letters, digits, "-" and "_", never a member URN.
 func linkedInSlug(s string) string {
 	s = strings.TrimSpace(s)
+	// A slug with non-ASCII letters can arrive percent-encoded, as in its profile URL.
+	if decoded, err := url.PathUnescape(s); err == nil {
+		s = decoded
+	}
 	if s == "" || strings.HasPrefix(s, "ACoA") || strings.HasPrefix(s, "urn:") {
 		return ""
 	}

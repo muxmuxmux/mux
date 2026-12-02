@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -710,6 +711,17 @@ func (c *Core) recordPublicHandle(target directory.Target, identityID int64, use
 		slug, err = fetch(ctx)
 		return err
 	})
+	outcome := "saved"
+	switch {
+	case errors.Is(err, directory.ErrLookupLimited):
+		outcome = "limited"
+	case err != nil:
+		outcome = "error"
+	case slug == "":
+		outcome = "none"
+	}
+	// The outcome class only: never the member, the handle or the error text.
+	c.log.Info().Str("network", target.Network()).Str("outcome", outcome).Msg("Read an opened member's public handle")
 	if err != nil {
 		return
 	}
@@ -718,5 +730,55 @@ func (c *Core) recordPublicHandle(target directory.Target, identityID int64, use
 	}
 	if c.Store.SetIdentityHandle(c.ctx, identityID, slug) == nil {
 		c.markPeopleDirty()
+	}
+}
+
+// publicHandleRead is one live identity whose public handle an account can read.
+type publicHandleRead struct {
+	identity *people.IdentityInfo
+	account  string
+}
+
+// publicHandleReads lists, for a person the user opened, the live LinkedIn identities worth a
+// public-handle read and the accounts that know them: only a member LinkedIn reports as
+// first-degree, or one the user explicitly looked up, can be the user's connection.
+func publicHandleReads(identities []*people.IdentityInfo, degree func(int64) int) []publicHandleRead {
+	var out []publicHandleRead
+	for _, ii := range identities {
+		if ii.Network != "linkedin" || store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
+			continue
+		}
+		if degree(ii.ID) != 1 && !slices.ContainsFunc(ii.Sources, func(src *store.IdentitySource) bool { return src.Origin == store.OriginLookup }) {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, src := range ii.Sources {
+			if seen[src.AccountID] || strings.HasPrefix(src.AccountID, store.FileImportAccountID("")) {
+				continue
+			}
+			seen[src.AccountID] = true
+			out = append(out, publicHandleRead{ii, src.AccountID})
+		}
+	}
+	return out
+}
+
+// readPersonPublicHandles reads, for a person the user opened, the public handle of each live
+// identity on a network that has one to read and lacks it (LinkedIn's public profile slug)
+// (data-exports.md "File imports"). Each member is read at most once per account, under the
+// lookup budget.
+func (c *Core) readPersonPublicHandles(d *people.PersonDetail) {
+	if d == nil || d.IsSelf {
+		return
+	}
+	degree := func(id int64) int {
+		var n int
+		_ = c.Store.IdentityExtraField(c.ctx, id, store.ConnectionDegreeField, &n)
+		return n
+	}
+	for _, read := range publicHandleReads(d.Identities, degree) {
+		if bridge, ok := c.directoryTarget(read.account).(*bridgeTarget); ok {
+			c.readPublicHandle(bridge, read.identity.ID, read.identity.NativeID)
+		}
 	}
 }
