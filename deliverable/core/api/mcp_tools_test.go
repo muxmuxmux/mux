@@ -565,3 +565,41 @@ func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPBlastReadsHideOutOfScopeMembers(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	var members []store.BlastMember
+	for _, conv := range []int64{f.signal, f.group} {
+		tk, err := f.s.ThreadKeyFor(ctx, "c:"+idStr(conv))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ck, err := f.s.ConversationKey(ctx, conv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		members = append(members, store.BlastMember{ThreadKey: tk, ConversationKey: ck})
+	}
+	gid, err := f.s.SaveBlastGroup(ctx, 0, 0, "Climbing crew", members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := struct{ ID int64 }{gid}
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts}})
+	r := f.call(t, p, "mux.get_blast", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(g.ID)})
+	if r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	raw, _ := json.Marshal(r)
+	if strings.Contains(string(raw), "telegram") || !strings.Contains(string(raw), `"chat_id":"`+idStr(f.signal)+`"`) {
+		t.Fatalf("get_blast = %s", raw)
+	}
+	none := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"gmail:none"}, Scopes: []tb.Scope{tb.ScopeBlasts}})
+	if x := f.call(t, none, "mux.get_blast", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(g.ID)}); x.Error == nil || x.Error.Class != tb.ErrNotFound {
+		t.Fatalf("Blast without in-scope members = %+v", x.Error)
+	}
+	if l := f.call(t, none, "mux.list_blasts", map[string]any{"profile_id": store.GlobalProfile}); len(l.Records) != 0 {
+		t.Fatal("listed a Blast with no members in access")
+	}
+}
