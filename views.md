@@ -2015,6 +2015,16 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
   and the first line of its text, or "Original message not loaded" when it is not on this device.
   Tapping the quote scrolls to the quoted message when it is loaded.
+- **Jumbo emoji.** A message whose text is only emoji, one to six of them with spaces ignored, shows
+  them large with no bubble behind them, as Messenger does. The emoji themselves are the bubble.
+  Unicode emoji count as one each, including ZWJ sequences, skin tones, flags and keycaps. So does a
+  network's custom emoji (see [chat customizations](chat-networks.md#chat-customizations)) when the
+  message is only emoji. One emoji shows at 56 sp, two at 48 sp, three at 40 sp, and four to six at
+  32 sp. Animated custom emoji keep moving at that size. Everything around the bubble stays: the
+  network indicator, the sender's name and avatar in groups, the time and delivery status, reactions
+  anchored to the emoji, the long-press menu, the edited mark and the search highlight. A reply
+  (which shows a quote), seven or more emoji, or any text, link or media beside the emoji shows a
+  normal bubble.
 - Reactions show as chips that overlap the bubble's bottom edge, one per emoji with its count when
   more than one person used it, with the emoji large enough to read at a glance. The user's own
   reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
