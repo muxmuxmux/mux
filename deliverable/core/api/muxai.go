@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"most/core/chatgptauth"
 	"most/core/muxai"
 	"most/core/networks"
 	"most/core/phonetools"
@@ -81,6 +82,44 @@ type muxAIState struct {
 type muxAIChatGPT interface {
 	Token(ctx context.Context) (string, error)
 	HTTPClient() *http.Client
+	Models(ctx context.Context) ([]chatgptauth.Model, error)
+}
+
+// muxAIModel returns the model a turn sends: the selection, else the provider's own model, else
+// for a ChatGPT sign-in the first model its plan lists, which is then saved as the provider's
+// model. A request never carries an empty model.
+func (c *Core) muxAIModel(ctx context.Context, prov *muxAIProvider, selected string) (string, error) {
+	if m := strings.TrimSpace(selected); m != "" {
+		return m, nil
+	}
+	if m := strings.TrimSpace(prov.Model); m != "" {
+		return m, nil
+	}
+	if prov.Kind == "chatgpt" && c.muxai.chatgpt != nil {
+		if acct := c.muxai.chatgpt(prov.ID); acct != nil {
+			lctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			models, err := acct.Models(lctx)
+			if err != nil {
+				return "", fmt.Errorf("the ChatGPT model list is unavailable: %w", err)
+			}
+			if len(models) > 0 {
+				c.setMuxAIProviderModel(prov.ID, models[0].Slug)
+				return models[0].Slug, nil
+			}
+		}
+	}
+	return "", errors.New("choose a model for this Mux AI account")
+}
+
+func (c *Core) setMuxAIProviderModel(id, model string) {
+	ps, _ := c.muxAIProviders()
+	for i := range ps {
+		if ps[i].ID == id && ps[i].Model == "" {
+			ps[i].Model = model
+		}
+	}
+	_ = c.saveMuxAIProviders(ps)
 }
 
 func endpointSecretKey(id string) string { return "muxai/endpoint/" + id }
@@ -226,6 +265,10 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	if err != nil {
 		return nil, err
 	}
+	model, err := c.muxAIModel(c.ctx, prov, sel.Model)
+	if err != nil {
+		return nil, err
+	}
 	s := &c.muxai
 	s.mu.Lock()
 	if s.running != nil {
@@ -265,7 +308,7 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	}
 	turn := &muxai.Turn{
 		Principal: muxai.Principal{Profile: profileID, Account: prov.ID, TurnID: turnID, Epoch: 1, Intent: intent},
-		Provider:  provider, Model: sel.Model, Instructions: muxAIInstructions,
+		Provider:  provider, Model: model, Instructions: muxAIInstructions,
 		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Intent: intentScopes}},
 		Session:    h, Estimator: &s.estimator,
 		Eligible: func(it muxai.Item) bool { return !it.Hidden },
@@ -275,7 +318,7 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	if s.egress == nil {
 		s.egress = map[string]phonetools.Egress{}
 	}
-	s.egress[turnID] = phonetools.Egress{Provider: prov.Label, Model: sel.Model}
+	s.egress[turnID] = phonetools.Egress{Provider: prov.Label, Model: model}
 	s.mu.Unlock()
 	go func() {
 		defer cancel()
@@ -375,6 +418,18 @@ func muxAIErrorCard(err error) muxai.Item {
 	kind := "error"
 	var pe *muxai.ProviderError
 	if errors.As(err, &pe) {
+		// The provider's own words, so the user sees why, not only a status.
+		text = "The provider refused the request: " + pe.Message
+		if pe.Status != 0 {
+			text += fmt.Sprintf(" (HTTP %d", pe.Status)
+			if pe.Code != "" {
+				text += ", " + pe.Code
+			}
+			if pe.Param != "" {
+				text += ", " + pe.Param
+			}
+			text += ")"
+		}
 		switch pe.Class {
 		case muxai.ErrUsageLimit:
 			kind, text = "usage", "The provider's usage limit was reached. "+pe.Message
