@@ -28,7 +28,13 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 ## macOS app
 
-- The Go core runs in a login-item helper, so connections survive closing the window.
+- The Go core runs in a login-item helper. mux and the helper quit together: Cmd-Q, the Dock's
+  Quit, closing the window, a quit sent to mux's bundle ID, logout, restart and shutdown stop
+  both. A quit is never cancelled, so logout and shutdown are never held up. With **Launch at
+  Login** on, the helper keeps syncing after the window quits. Without it, the helper also
+  stops on its own shortly after the window disappears without quitting. While the window
+  runs, it starts the helper again whenever it cannot reach it. The helper is never an app of
+  its own, so quit requests for mux always reach the window.
 - A small Swift helper provides iMessage, Contacts.framework, the menu bar and the login item.
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
 - Notifications go through the Swift helper.

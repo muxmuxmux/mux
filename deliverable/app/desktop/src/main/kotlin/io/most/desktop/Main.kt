@@ -45,8 +45,8 @@ fun main(args: Array<String>) {
     val uid = ProcessBuilder("/usr/bin/id", "-u").start().inputReader().use { it.readText().trim() }
     val client = HostClient(Path.of(synthetic ?: "/private/tmp/io.most.desktop-$uid/core.sock"), synthetic != null)
     val prefs = if (synthetic == null) Preferences.userNodeForPackage(HostClient::class.java) else null
-    // The Mac host owns MCP Background access: it reports its awake state to Core and shows the
-    // menu bar status with Stop while the server is on with Background access (mcp-server.md).
+    // MCP Background access on the Mac: the host reports the background mode while this app runs and
+    // the Mac is awake, and this app shows the menu bar item with Stop (mcp-server.md).
     io.most.shared.McpPlatform.hooks = object : io.most.shared.McpPlatformHooks {
         override val backgroundSupported = true
         override fun setBackground(on: Boolean) {}
@@ -55,12 +55,15 @@ fun main(args: Array<String>) {
     val launcher = System.getProperty("jpackage.app-path")?.let(Path::of)
     val executable = System.getenv("MUX_HOST_EXECUTABLE")?.let(Path::of) ?: launcher?.resolveSibling("mux-host")
 
+    MacLifecycle.install(client, synthetic != null)
+
     application {
+        if (synthetic == null) McpMenuBarItem(client)
         val state = rememberWindowState(
             width = (testWidth ?: prefs?.getInt("width", 1160) ?: 1160).coerceIn(350, 2400).dp,
             height = (testHeight ?: prefs?.getInt("height", 760) ?: 760).coerceIn(320, 1800).dp,
         )
-        Window(onCloseRequest = ::exitApplication, title = "mux", state = state) {
+        Window(onCloseRequest = { MacLifecycle.quit(client, synthetic != null, ::exitApplication) }, title = "mux", state = state) {
             window.minimumSize = if (synthetic == null) java.awt.Dimension(660, 480) else java.awt.Dimension(350, 320)
             LaunchedEffect(state.size) {
                 delay(250)
@@ -188,7 +191,7 @@ private fun FrameWindowScope.CoreWindow(
 
     LaunchedEffect(retry, paused) {
         if (paused) return@LaunchedEffect
-        var launched = false
+        var lastLaunch = 0L
         while (true) {
             try {
                 client.collectEvents {
@@ -197,13 +200,16 @@ private fun FrameWindowScope.CoreWindow(
                     scope.launch {
                         background = runCatching { client.call("desktop.background.status").toString() == "true" }
                             .getOrDefault(false)
+                        MacLifecycle.launchAtLogin = background
                     }
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 connected = false
-                if (!launched && executable != null && Files.isExecutable(executable)) {
-                    launched = true
+                // The window never runs without the host: start it again while it stays unreachable.
+                val now = System.currentTimeMillis()
+                if (executable != null && Files.isExecutable(executable) && MacLifecycle.relaunchDue(lastLaunch, now, paused)) {
+                    lastLaunch = now
                     withContext(Dispatchers.IO) { runCatching { ProcessBuilder(executable.toString()).start() } }
                 }
                 message = "Waiting for the local Core. Check Login Items and unlock the login Keychain if needed."
@@ -226,6 +232,7 @@ private fun FrameWindowScope.CoreWindow(
             Item(if (background) "Disable Launch at Login" else "Enable Launch at Login", enabled = connected) {
                 action(if (background) "desktop.background.disable" else "desktop.background.enable") {
                     background = client.call("desktop.background.status").toString() == "true"
+                    MacLifecycle.launchAtLogin = background
                 }
             }
             Item(if (paused) "Resume Sync" else "Pause Sync", enabled = paused || connected) {
