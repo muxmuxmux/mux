@@ -117,6 +117,35 @@ object PhoneRole {
         }
     }
 
+    /** The phone's contacts with their numbers, for the dial pad's matches; empty without access. */
+    suspend fun dialContacts(context: Context): List<Pair<String, List<String>>> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return@withContext emptyList()
+        }
+        val byContact = LinkedHashMap<Long, Pair<String, MutableList<String>>>()
+        runCatching {
+            context.contentResolver.query(
+                android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+                    android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ),
+                null, null, android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val name = c.getString(1).orEmpty()
+                    val number = c.getString(2).orEmpty()
+                    if (number.isBlank()) continue
+                    val entry = byContact.getOrPut(id) { name to mutableListOf() }
+                    if (entry.second.none { it.filter(Char::isDigit) == number.filter(Char::isDigit) }) entry.second += number
+                }
+            }
+        }
+        byContact.values.map { (n, nums) -> n to nums.toList() }
+    }
+
     /** The phone's built-in dialer with the number filled in. */
     fun openSystemDialer(context: Context, number: String) {
         val pkg = runCatching { context.getSystemService(TelecomManager::class.java).systemDialerPackage }.getOrNull()

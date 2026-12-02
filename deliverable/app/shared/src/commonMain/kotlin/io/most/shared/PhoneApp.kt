@@ -42,6 +42,9 @@ object PhoneAppHook {
 
     /** Places a call the user tapped Call for, by number; [pickSim] when they held Call. */
     var placeCall: ((number: String, pickSim: Boolean) -> Unit)? = null
+
+    /** The phone's contacts with their numbers, for the dial pad's T9 matches; empty without access. */
+    var dialContacts: (suspend () -> List<Pair<String, List<String>>>)? = null
 }
 
 /** Which SIM a call uses (phone.md "Placing a call"). */

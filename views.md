@@ -739,13 +739,15 @@ scrolling page.
     ("Search people, chats and messages"). On Android, while `mux` is the phone app (see
     [phone.md](phone.md#default-phone-app)), the empty All search shows the **dial pad** there
     instead:
-    - The digits typed on it go into the search field. Each digit narrows a list of people above
-      the pad. A person matches when one of their phone numbers contains the digits, or when a
-      word of their name starts with letters on those keys (T9: 2 = ABC, … 9 = WXYZ). Accented
-      letters match their base letter.
-    - Each match shows its name, the matching number and **Call** and **Message**. **Call** opens
-      the dial pad's call for that number. **Message** opens the person's existing conversation
-      on a route that can send to the number, or New chat with the number when none exists.
+    - The search opens without the keyboard. The digits typed on the pad go into the search
+      field. Each digit narrows a list of the phone's contacts above the pad (it needs contacts
+      access). A contact matches when one of its phone numbers contains the digits, or when a
+      word of its name starts with letters on those keys (T9: 2 = ABC, … 9 = WXYZ). Number
+      matches come first. Accented letters match their base letter.
+    - Each match shows its name, the matching number and **Call** and **Message**. Tapping the
+      row puts the number in the field. **Call** places the call as the pad's Call does.
+      **Message** hides the pad and searches for the number, so the person and their
+      conversations show as usual.
     - Below the pad, **Call** places a call to the typed number, as on the dial pad (see
       [phone.md](phone.md#placing-a-call)). A ⌫ key deletes a digit, and holding it clears them.
       Holding 0 types +.

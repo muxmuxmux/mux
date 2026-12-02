@@ -47,6 +47,10 @@ class DialActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         number = savedInstanceState?.getString(KEY_NUMBER) ?: numberFrom(intent)
+        // The empty search's Call, already tapped by the user: place it (or ask for the SIM) now.
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_PLACE, false) && number.isNotEmpty()) {
+            call(number, intent.getBooleanExtra(EXTRA_PICK_SIM, false))
+        }
         setContent {
             MostTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -111,6 +115,8 @@ class DialActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_ADD_CALL = "io.most.app.ADD_CALL"
+        const val EXTRA_PLACE = "io.most.app.PLACE_CALL"
+        const val EXTRA_PICK_SIM = "io.most.app.PICK_SIM"
         private const val KEY_NUMBER = "number"
     }
 }

@@ -17,7 +17,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -186,5 +193,44 @@ fun DialPadPanel(number: String, onNumber: (String) -> Unit, onCall: (String, Bo
             Spacer(Modifier.width(24.dp))
             DialBackspace(onDelete = { onNumber(number.dropLast(1)) }, onClear = { onNumber("") }, enabled = number.isNotEmpty())
         }
+    }
+}
+
+/**
+ * The dial pad as the empty All search while mux is the phone app (views.md "Hub search"): digits
+ * go into the search field, the phone's contacts that match sit above the pad.
+ */
+@Composable
+fun DialSearch(
+    query: String,
+    onQuery: (String) -> Unit,
+    onMessage: (String) -> Unit,
+    onHide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contacts by produceState<List<Pair<String, List<String>>>>(emptyList()) {
+        value = runCatching { PhoneAppHook.dialContacts?.invoke() }.getOrNull().orEmpty()
+    }
+    val digits = query.filter { it in '0'..'9' }
+    val matches = remember(contacts, digits) { dialMatches(contacts, digits) }
+    fun call(number: String, pick: Boolean) {
+        PhoneAppHook.placeCall?.invoke(number, pick) ?: PhoneAppHook.openDialPad?.invoke(number)
+    }
+    Column(modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(matches, key = { it.name + "|" + it.number }) { m ->
+                Row(Modifier.fillMaxWidth().clickable { onQuery(dialable(m.number)) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(m.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                        Text(m.number, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { onMessage(m.number) }) { Text("Message") }
+                    TextButton(onClick = { call(m.number, false) }) { Text("Call") }
+                }
+            }
+        }
+        DialPadPanel(query, onNumber = onQuery, onCall = ::call, showNumber = false)
+        TextButton(onClick = onHide, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Hide dial pad") }
     }
 }

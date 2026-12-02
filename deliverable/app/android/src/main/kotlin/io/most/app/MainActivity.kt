@@ -211,6 +211,14 @@ class MainActivity : ComponentActivity() {
             io.most.shared.PhoneAppHook.requestPhonePermission = {
                 phonePermission.launch(arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.CALL_PHONE))
             }
+            io.most.shared.PhoneAppHook.placeCall = { number, pickSim ->
+                runCatching {
+                    startActivity(android.content.Intent(this, DialActivity::class.java)
+                        .setData(android.net.Uri.fromParts("tel", number, null))
+                        .putExtra(DialActivity.EXTRA_PLACE, true).putExtra(DialActivity.EXTRA_PICK_SIM, pickSim))
+                }
+            }
+            io.most.shared.PhoneAppHook.dialContacts = { PhoneRole.dialContacts(applicationContext) }
             io.most.shared.PhoneAppHook.openDialPad = { number ->
                 runCatching {
                     startActivity(android.content.Intent(this, DialActivity::class.java)
