@@ -215,10 +215,10 @@ type blastSendDetail struct {
 
 func (c *Core) registerMuxBlastWriteTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_blast_send", Group: tb.GroupSend, Title: "Propose a Blast send",
-		Description: "Proposes sending one message to every member of a saved Blast, at the Blast's expected_revision. " +
-			"Every member must be inside this client's access. Sends are throttled with the usual ban-safety limits, " +
-			"and nothing is sent until the user approves it.",
+		Name: "mux.blast_send", Group: tb.GroupSend, Title: "Send a Blast",
+		Description: "Sends one message to every member of a saved Blast, at the Blast's expected_revision. " +
+			"Every member must be inside this client's access. Sends are throttled with the usual ban-safety limits." +
+			" If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
 		Scopes:      []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsSend},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true},
@@ -356,9 +356,9 @@ func (c *Core) mcpSaveBlast(p blastGroupParams) (int64, error) {
 
 func (c *Core) registerMuxBlastSaveTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_blast_save", Group: tb.GroupOrganize, Title: "Propose a Blast audience",
-		Description: "Proposes creating a saved Blast, or replacing an existing one's audience at its expected_revision, " +
-			"from exact chat routes. It sends nothing. An existing Blast can only be changed when all its members are inside this client's access.",
+		Name: "mux.blast_save", Group: tb.GroupLocal, Title: "Save a Blast audience",
+		Description: "Creates a saved Blast, or replaces an existing one's audience at its expected_revision, " +
+			"from exact chat routes. It sends nothing. An existing Blast can only be changed when all its members are inside this client's access. If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
 		Scopes:   []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsWrite},
 		Approval: tb.ApprovalAlways,
 		Input: schema(pProfile+`,"name":{"type":"string","minLength":1},"audience_route_refs":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":100},`+

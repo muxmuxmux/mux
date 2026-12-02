@@ -253,10 +253,12 @@ fun LinkText(
     style: TextStyle = LocalTextStyle.current,
     color: Color = Color.Unspecified,
     itemId: Long = 0,
+    /** Images placed in the text, such as custom emoji (CustomEmoji.kt). */
+    inlineContent: Map<String, androidx.compose.foundation.text.InlineTextContent> = emptyMap(),
 ) {
     val hasLinks = remember(text) { text.getStringAnnotations(LINK_TAG, 0, text.length).isNotEmpty() }
     if (!hasLinks) {
-        Text(text, modifier, color = color, style = style)
+        Text(text, modifier, color = color, style = style, inlineContent = inlineContent)
         return
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -296,6 +298,7 @@ fun LinkText(
         },
         color = color,
         style = style,
+        inlineContent = inlineContent,
         onTextLayout = { layout = it },
     )
 }

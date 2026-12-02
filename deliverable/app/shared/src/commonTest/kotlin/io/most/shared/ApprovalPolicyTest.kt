@@ -7,8 +7,8 @@ import kotlin.test.assertNull
 
 class ApprovalPolicyTest {
     @Test
-    fun readIsAllowedAndEveryChangeAsksByDefault() {
-        for (g in approvalGroups) assertEquals(if (g.id == "read") "allow" else "ask", approvalDecision(emptyMap(), g.id), g.id)
+    fun readLocalAndPhoneAreAllowedAndTheRestAsksByDefault() {
+        for (g in approvalGroups) assertEquals(if (g.id in setOf("read", "local", "phone")) "allow" else "ask", approvalDecision(emptyMap(), g.id), g.id)
         assertEquals("never", approvalDecision(mapOf("send" to "never"), "send"))
         // An unknown stored value falls back to the default.
         assertEquals("ask", approvalDecision(mapOf("send" to "sometimes"), "send"))

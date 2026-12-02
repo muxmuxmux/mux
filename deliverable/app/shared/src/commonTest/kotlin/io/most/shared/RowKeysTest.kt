@@ -18,6 +18,20 @@ class RowKeysTest {
     }
 
     @Test
+    fun rowsWithAContentTypeAreRecordedToo() {
+        val keys = RowKeys()
+        keys.rows(null) {
+            item(key = "typing") {}
+            for (id in ids) item(key = id, contentType = "message") {}
+            items(2, key = { "more-$it" }, contentType = { "email" }) {}
+        }
+        // The quoted message and a search hit, as the chat finds them.
+        assertEquals(3, keys.indexOf(103L))
+        assertEquals(1, keys.indexOf(105L))
+        assertEquals(7, keys.indexOf("more-1"))
+    }
+
+    @Test
     fun aSearchHitIsFoundByKeyWhateverSitsBelowIt() {
         val keys = RowKeys()
         emit(keys, pending = false, moments = false)

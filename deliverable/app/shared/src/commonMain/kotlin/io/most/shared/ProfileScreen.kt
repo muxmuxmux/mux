@@ -113,6 +113,8 @@ internal fun ProfileScreen(
     api: Api,
     personId: Long,
     onBack: () -> Unit,
+    /** The mux assistant's person (People search finds it) opens the mux profile instead. */
+    onOpenMuxProfile: () -> Unit = {},
     onMessage: (Long) -> Unit,
     onMessageSteam: (Long, NewChatOption) -> Unit,
     onAllActivity: (Long) -> Unit,
@@ -187,6 +189,10 @@ internal fun ProfileScreen(
             return
         }
         if (loadFailed) { error = null; loadFailed = false }
+        if (isMuxAssistantPerson(p)) {
+            onOpenMuxProfile()
+            return
+        }
         person = p
         devices = if (p.identities.any { it.isNearbyDeviceIdentity() }) {
             try { api.nearbyDevices(personId, profileId) } catch (e: Exception) { e.rethrowCancellation(); devices }
@@ -694,6 +700,12 @@ private fun ProfileChoosePhoto(api: Api, p: PersonDetail, onReload: () -> Unit, 
         onDismiss = onDismiss,
         logoTiles = personLogoTiles(logoOptions), riskNote = showsWebsiteIconRisk(logoOptions),
         brandLogoNote = showsBrandLogoNote(logoOptions),
+        onShuffle = automaticAvatar(p.avatar, chosen = p.photo != null, identities = p.identities).let { auto ->
+            val facesNow = GPhotosHook.facesNow
+            if (facesNow != null && canShuffleGooglePhotosFace(auto, p.identities)) {
+                { if (api.gphotosShuffleFace(p.id)) facesNow(); onReload() }
+            } else null
+        },
         googlePhotos = googlePhotos, automatic = automaticAvatar(p.avatar, chosen = p.photo != null, identities = p.identities))
 }
 
@@ -764,7 +776,7 @@ private fun IdentityRowItem(
     route: PersonDefaultRoute?, isDefault: Boolean, onSetDefault: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = ProfileCardInset, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(row.network, 20)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -805,7 +817,7 @@ private fun IdentityRowItem(
 private fun ProfileDefaultRouteRow(route: PersonDefaultRoute, selected: Boolean, onSet: () -> Unit, onRemove: (() -> Unit)?) {
     var menu by remember(route) { mutableStateOf(false) }
     val sender = defaultRouteSender(LocalAccounts.current, route)
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = ProfileCardInset, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(route.network, 20)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

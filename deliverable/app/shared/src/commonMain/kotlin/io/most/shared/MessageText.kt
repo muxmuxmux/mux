@@ -60,8 +60,13 @@ fun MessageText(api: Api, item: Item, ownMenu: Boolean = true) {
                 }
             } else {
                 val shown = st.shownText(item, item.summary)
-                // Links open on a tap and show the link sheet on a long-press (links.md).
-                LinkText(remember(shown.text) { linkify(shown.text) }, itemId = item.id)
+                // Links open on a tap and show the link sheet on a long-press (links.md). Custom emoji
+                // show as images in the original text (chat-networks.md "Chat customizations").
+                val emoticons = remember(item.payload) { item.emoticons() }
+                val (text, placed) = remember(shown.text, emoticons) {
+                    withEmoticons(linkify(shown.text), if (shown.text == item.summary) emoticons else emptyList())
+                }
+                LinkText(text, itemId = item.id, inlineContent = emoticonContent(api, placed))
                 TranslationNote(st, item, shown)
             }
             if (translation && st.texts.containsKey(item.id)) {

@@ -107,7 +107,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             appliedBlastReply = true
         }
     }
-    val typers = rememberTypers(api, conversationId)
     val reveal = rememberTimeReveal()
     val chatActions = rememberChatActions(api) { onBack() }
     val opener = rememberUnreadOpener(conversationId, scope)
@@ -156,6 +155,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         items = older + latest
     }
 
+    // Opening a direct chat lets the core read its theme where the network offers that, at most once
+    // a day and under the network's pacing (chat-networks.md "Telegram").
+    LaunchedEffect(conversationId, conv?.kind) {
+        if (conv?.kind == "dm") try { api.openedChatLook(conversationId) } catch (e: Exception) { e.rethrowCancellation() }
+    }
     LaunchedEffect(conversationId, profileId) {
         launch {
             api.client.events.collect { evt ->
@@ -516,6 +520,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 },
             ) }
+            // What a call row's tap and menu open (views.md "Bubbles"): the 1:1 person's call options
+            // and this chat's Open in app link.
+            val rowPersonId = conv?.takeIf { it.kind == "dm" }?.threadPersonId
+            val rowPerson by produceState<PersonDetail?>(null, rowPersonId) {
+                value = rowPersonId?.let { id -> runCatching { api.person(id) }.getOrNull() }
+            }
+            val callRowContext = remember(rowPerson, conv?.network, conv?.accountId, features.openUrl) {
+                val links = conv?.let { c -> openInAppEntries(listOf(OpenInAppSource(c.network, c.accountId, c.lastActivityTs, features.openUrl))) }.orEmpty()
+                CallRowContext(rowPerson?.let { callOptions(it.identities, conv?.network.orEmpty(), chatLinks = links) }.orEmpty(), links)
+            }
             Box(Modifier.weight(1f).fillMaxWidth().chatThemeBackground(features)) {
             LazyColumn(
                 state = listState, reverseLayout = true,
@@ -525,7 +539,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
                 val isGroup = conv?.kind != "dm"
-                item(key = "typing") { TypingLine(typers, isGroup) }
+                // The label is read inside the row, so a typing change recomposes only this row.
+                item(key = "typing") {
+                    val typing by rememberTypingLabel(api.typingStore, listOf(conversationId), isGroup)
+                    TypingBubble(typing)
+                }
                 muxAI?.stream?.text?.takeIf { it.isNotEmpty() }?.let { streamed ->
                     item(key = "muxai-stream") { MuxAIStreamingBubble(streamed) }
                 }
@@ -554,7 +572,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 onMarkedUnread = opener::apply)
                         }
                         else if (item.kind == "event") CalendarEventCard(item)
-                        else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
+                        else if (item.kind == "call") CompositionLocalProvider(LocalCallRowContext provides callRowContext) { CallRow(item, conv?.network.orEmpty()) }
                         else if (item.kind == MuxAICardKind) MuxAICard(api, item, items, muxAI, onSettings = onOpenMuxProfile)
                         // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
                         else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
@@ -630,7 +648,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             // Suggested replies above the composer while the last message is theirs (views.md "Composer").
             val replySettings = rememberReplySettings(api)
-            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null) && pendingSends.editing == null && emailReply == null
+            // Only where the composer's Send works now (the core's send flag), so a tap never fails on routing.
+            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null) && pendingSends.editing == null &&
+                emailReply == null && features.replySendBlock() == null
             val replyChips = rememberReplySuggestions(api, conversationId, items.lastOrNull()?.id, chipsShown, items.lastOrNull()?.replyTurnHash())
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},
                 draft = draft, onDraft = { draft = it },
@@ -652,7 +672,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 conv?.accountId == channel.accountId && conv?.network == channel.network &&
                                 draft.isBlank() && replyingTo == null && editing == null && emailReply == null && pendingSends.editing == null
                         }, onEdit = { draft = it }, normalSend = { convId, text -> api.sendMessage(convId, text, profileId = profileId) },
-                        accepted = { error = null; reloadLatest(); toNewest() }, onError = { error = it },
+                        // Like typed text: in the mux assistant chat the reply starts the assistant's next turn.
+                        accepted = { error = null; muxAI?.started(); reloadLatest(); toNewest() }, onError = { error = it },
                         ownerKey = listOf("channel", conversationId, profileId))
                     replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
                     editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
@@ -663,7 +684,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         ComposerMediaButtons(api, conversationId, composerMedia(features).takeUnless { threadWithoutFiles },
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
                             onSent = { replyingTo = null; scope.launch { reloadLatest(); toNewest() } },
-                            onError = { error = it }, captionLast = muxAI != null)
+                            onError = { error = it }, captionLast = muxAI != null,
+                            talkGroup = conv?.kind == "group", talkMux = muxAI != null)
                     }
                 },
                 onSend = { mentions ->

@@ -30,16 +30,43 @@ expect fun rememberPicker(
     onGalleryPicked: ((List<PickedFile>) -> Unit)? = null,
 ): (PickSource) -> Unit
 
-/** Records one voice note as Ogg Opus, asking for the microphone permission first. */
+/**
+ * Records for the composer's voice panel (views.md "Voice"): one microphone capture that is encoded
+ * as a voice note and kept as 16 kHz speech for the live transcript, asking for the microphone
+ * permission first. Pausing stops the capture; the note continues seamlessly on resume.
+ */
 interface VoiceRecorder {
-    /** Starts recording; [onStarted] runs once the permission is granted and recording runs. */
-    fun start(onStarted: () -> Unit, onError: (String) -> Unit)
-    /** Stops and returns the note, or null when nothing was recorded. */
+    /** Whether this platform can record at all; the microphone button shows only then. */
+    val available: Boolean
+    /**
+     * Starts recording. [format] is the voice note's container, or null to keep only the speech
+     * audio (a chat that takes no voice notes). [onStarted] runs once the permission is granted and
+     * the microphone runs.
+     */
+    fun start(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit)
+    fun pause()
+    fun resume()
+    /** Stops and returns the note, or null when nothing was recorded or no format was asked for. */
     fun stop(): PickedFile?
+    /** Stops and deletes everything recorded. */
     fun cancel()
-    /** The current input level, 0–100, for the recording indicator. */
+    /** Deletes a note [stop] returned. */
+    fun discard(file: PickedFile)
+    /** The current input level, 0–100. */
     fun level(): Int
+    /** Recorded time, without the pauses. */
+    val elapsedMs: Long
+    /** 16 kHz speech samples recorded so far, counting dropped ones. */
+    val speechSampleCount: Long
+    /** The speech samples from [from] (absolute) to now. */
+    fun speechSamples(from: Long): FloatArray
+    /** Lets the recorder forget the speech samples before [index]. */
+    fun dropSpeechBefore(index: Long)
 }
+
+/** Pauses things that must not run in the background: runs [onBackground] when the app leaves the screen. */
+@Composable
+expect fun OnAppBackground(onBackground: () -> Unit)
 
 @Composable
 expect fun rememberVoiceRecorder(): VoiceRecorder

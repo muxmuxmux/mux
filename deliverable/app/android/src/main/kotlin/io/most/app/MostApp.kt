@@ -42,6 +42,7 @@ class MostApp : Application() {
         }
         Notifications.createChannels(this)
         Calls.createChannels(this)
+        CallNotifications.createChannels(this)
         CodeNotifications.createChannel(this)
         // The in-app banner's Copy marks the clip sensitive too (views.md "One-time codes").
         io.most.shared.OneTimeCodeClipboard.copy = { code, label -> CodeNotifications.copySensitive(this, code, label) }

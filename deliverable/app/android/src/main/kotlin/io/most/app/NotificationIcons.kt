@@ -36,6 +36,7 @@ import io.most.shared.brandBackgroundOn
 import io.most.shared.bundledMark
 import io.most.shared.drawInstagramGradient
 import io.most.shared.networkGlyph
+import io.most.shared.networkIconSource
 import io.most.shared.notificationBadgeColours
 import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -49,19 +50,19 @@ import androidx.compose.ui.graphics.Color as ComposeColor
  */
 object NotificationIcons {
     /** The status-bar and header icon of a network. */
-    fun smallIcon(network: String): Int = when (network) {
+    fun smallIcon(network: String): Int = when (networkIconSource(network)) {
         "whatsapp" -> R.drawable.ic_net_whatsapp
         "messenger" -> R.drawable.ic_net_messenger
         "telegram" -> R.drawable.ic_net_telegram
         "gmessages" -> R.drawable.ic_net_gmessages
-        "androidsms" -> R.drawable.ic_net_androidsms
+        "androidsms", "imessage" -> R.drawable.ic_net_androidsms
         "linkedin" -> R.drawable.ic_net_linkedin
         "slack" -> R.drawable.ic_net_slack
         "github" -> R.drawable.ic_net_github
         "steam" -> R.drawable.ic_net_steam
         "reddit" -> R.drawable.ic_net_reddit
         "matrix" -> R.drawable.ic_net_matrix
-        "instagram" -> R.drawable.ic_net_instagram
+        "instagram", "igexport" -> R.drawable.ic_net_instagram
         "signal" -> R.drawable.ic_net_signal
         "discord" -> R.drawable.ic_net_discord
         "x" -> R.drawable.ic_net_x
@@ -75,8 +76,13 @@ object NotificationIcons {
         "irc" -> R.drawable.ic_net_irc
         "gmail" -> R.drawable.ic_net_gmail
         "outlook" -> R.drawable.ic_net_outlook
-        "email", "imap", "pop3" -> R.drawable.ic_net_mail
-        "androidcontacts", "maccontacts" -> R.drawable.ic_net_contacts
+        "email", "imap", "pop3", "smtp", "emailsig" -> R.drawable.ic_net_mail
+        "androidcontacts", "maccontacts", "qrcontacts" -> R.drawable.ic_net_contacts
+        "gphotos" -> R.drawable.ic_net_gphotos
+        "macphotos" -> R.drawable.ic_net_macphotos
+        "gcal" -> R.drawable.ic_net_gcal
+        "androidcalendar", "maccalendar" -> R.drawable.ic_net_calendar
+        "tracking" -> R.drawable.ic_net_tracking
         "marketplace" -> R.drawable.ic_net_marketplace
         "androidcalllog" -> R.drawable.ic_net_phone
         "quickshare" -> R.drawable.ic_net_quickshare

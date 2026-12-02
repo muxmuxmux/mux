@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +78,8 @@ fun AccountsScreen(
     var importAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
+    // Accounts a sign-in file listed for linking or signing in again (data-exports.md).
+    var loginChecklist by remember { mutableStateOf<List<LoginItem>>(emptyList()) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(api) {
@@ -89,6 +92,10 @@ fun AccountsScreen(
                 }
                 error = null
                 trackingSupported = platformCapabilities.deviceSources && runCatching { api.trackingStatus() }.isSuccess
+                loginChecklist = try { pendingLoginChecklist(api.loginsChecklist()) } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    emptyList()
+                }
             } catch (e: Exception) {
                 error = e.message
             }
@@ -163,8 +170,32 @@ fun AccountsScreen(
                     icon = MenuGlyphs.Settings, onClick = onGlobalSettings)
             }
             item(key = "mux-account") {
-                SettingsRow("Mux", "Backup and settings outbox", icon = MuxLogo, iconTint = Color.Unspecified,
+                SettingsRow("Mux", "Backup and settings outbox",
+                    icon = if (NetworkLogos.colour) MuxLogo else networkGlyph(MuxAINetwork),
+                    iconTint = if (NetworkLogos.colour) Color.Unspecified else MaterialTheme.colorScheme.onSurface,
                     onClick = onMuxAccount)
+            }
+            if (loginChecklist.isNotEmpty()) {
+                item(key = "login-checklist") { AccountsGroupHeading("Finish setting up this device") }
+                val plan = loginChecklistPlan(loginChecklist, accounts, nowMillis())
+                items(plan, key = { "login:${it.item.network}:${it.item.account}" }) { step ->
+                    val row = step.item
+                    val net = netById[row.network]
+                    // One tap: the recommended sign-in, or the network's own setup when it needs one first.
+                    val signIn: (() -> Unit)? = net?.takeIf { step.canSignIn }?.let { n ->
+                        val flow = loginChecklistFlow(n)
+                        if (n.needsConfig.isNotEmpty() || n.id == MuxAINetwork || flow == null) { { add(n) } }
+                        else { { onLogin(n.id, flow) } }
+                    }
+                    LoginChecklistRow(row, step.waitUntilMs, waitingForMeta = !step.canSignIn && row.network in MetaLoginNetworks,
+                        onSignIn = signIn,
+                        onDismiss = {
+                            scope.launch {
+                                try { loginChecklist = pendingLoginChecklist(api.loginsChecklistDismiss(row)) }
+                                catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                            }
+                        })
+                }
             }
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
             if (nets.isEmpty()) item(key = "starting") { Text("Starting networks…", modifier = Modifier.padding(16.dp)) }
@@ -186,14 +217,14 @@ fun AccountsScreen(
             items(layout.imports, key = { "import:${it.owner.id}" }) { entry ->
                 val owner = entry.owner
                 if (entry.provider == GPhotosNetwork) {
-                    SettingsRow("Takeout import", entry.ownerLabel.orEmpty(), onClick = { open(owner) })
+                    AccountImportEntry("Takeout import", entry.ownerLabel, icon = { NetworkIcon(GPhotosNetwork, 20) }, onOpen = { open(owner) })
                 } else {
                     FileImportRow(api, owner, entry.provider, entry.ownerLabel) { importAccountId = owner.id }
                 }
             }
             item(key = "mux-import") {
                 AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
-                    icon = { Icon(MuxLogo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(20.dp)) },
+                    icon = { NetworkIcon(MuxAINetwork, 20) },
                     onOpen = onMuxImport)
             }
         }
@@ -506,3 +537,25 @@ fun TelegramSetupScreen(
         SignInSheet(network, hasAccount, onDismiss = onDone, onPick = onSignIn)
     }
 }
+
+@Composable
+private fun LoginChecklistRow(
+    item: LoginItem, waitUntilMs: Long?, waitingForMeta: Boolean, onSignIn: (() -> Unit)?, onDismiss: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(listOf(accountNetworkLabel(item.network), item.label).filter { it.isNotBlank() }.joinToString(" · "),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(loginChecklistSummary(item), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (waitingForMeta) {
+            Text(if (waitUntilMs != null) "Available ${metaWaitLabel(waitUntilMs, nowMillis())}, a few days after the last Meta account."
+                else "Available a few days after the Meta account above is linked.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row {
+            if (onSignIn != null) TextButton(onClick = onSignIn) { Text("Sign in") }
+            TextButton(onClick = onDismiss) { Text("Dismiss") }
+        }
+    }
+}
+

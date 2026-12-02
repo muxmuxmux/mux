@@ -784,17 +784,36 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 	defer s.cancel()
 	pin := ""
 	sent := map[string]bool{}
+	// shown holds text the offer itself carried to the device's screen (localsend.md "Sending").
+	shown := map[string]bool{}
+	var mu sync.Mutex
+	offered := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, f := range s.files {
+			if f.Text != nil && !shown[f.ID] && !sent[f.ID] {
+				shown[f.ID] = true
+				_ = in.SetStatus(c.ctx, s.items[f.ID], "sent", "")
+			}
+		}
+	}
 	progress := func(fileID string) {
+		mu.Lock()
 		sent[fileID] = true
-		_ = in.SetStatus(c.ctx, s.items[fileID], "sent", "")
+		n := len(sent)
+		mu.Unlock()
+		// The receiver answered the upload, or took the text from the offer.
+		_ = in.SetStatus(c.ctx, s.items[fileID], "delivered", "")
 		c.localsend.mu.Lock()
-		s.info.Sent = len(sent)
+		s.info.Sent = n
 		c.localsend.mu.Unlock()
 		c.localsendSetState(s, "sending", "", false)
 	}
 	failRest := func(state, msg, status string, result *localsend.SendResult) {
+		mu.Lock()
+		defer mu.Unlock()
 		for id, native := range s.items {
-			if !sent[id] {
+			if !sent[id] && !shown[id] {
 				itemStatus := status
 				if status == "uncertain" && result != nil && id != "text" && !result.UploadStarted[id] {
 					itemStatus = "failed"
@@ -826,12 +845,21 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 			return
 		}
 		c.localsendSetState(s, "waiting", "", false)
-		res, err := peer.Send(ctx, device, s.files, pin, progress)
+		res, err := peer.SendWith(ctx, device, s.files, pin, localsend.SendHooks{Offered: offered, Uploaded: progress})
 		switch {
 		case err == nil:
 			for _, id := range res.Accepted {
-				if !sent[id] {
+				mu.Lock()
+				done := sent[id]
+				mu.Unlock()
+				if !done {
 					progress(id)
+				}
+			}
+			if res.Seen {
+				// A person on the receiver acknowledged it (localsend.md "Acknowledgement").
+				for _, id := range res.Accepted {
+					_ = in.SetStatus(c.ctx, s.items[id], "read", "")
 				}
 			}
 			if len(res.Skipped) > 0 {

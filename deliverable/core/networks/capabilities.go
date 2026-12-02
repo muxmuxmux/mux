@@ -52,9 +52,18 @@ type Capabilities struct {
 	// PresenceBroadcast is whether mux ever sends the user's own presence on the network, always
 	// through presence.MayBroadcast (safety.md "Incognito and presence").
 	PresenceBroadcast Capability `json:"presence_broadcast"`
+	// IncomingCalls: whether a 1:1 call ringing on the network raises the incoming-call alert
+	// (chat-networks.md "Incoming calls"), or why the connector surfaces no ringing call.
+	IncomingCalls Capability `json:"incoming_calls"`
 	// ChatCustomization: which chat customizations (theme or colour, quick reaction, nicknames,
 	// custom emoji and stickers) reach mux, or why none do (chat-networks.md "Chat customizations").
 	ChatCustomization Capability `json:"chat_customization"`
+	// TypingReceive is whether others' typing reaches mux (chat-networks.md "Typing indicators").
+	// It is shown, never stored.
+	TypingReceive Capability `json:"typing_receive"`
+	// TypingSend is whether mux sends the user's own typing, always through presence.MayBroadcast
+	// (safety.md "Incognito and presence").
+	TypingSend Capability `json:"typing_send"`
 }
 
 // PresenceMode is how a network delivers others' presence.
@@ -94,7 +103,8 @@ const noPresenceBroadcast = "mux never sends the user's own presence on this net
 func (c Capabilities) fields() map[string]Capability {
 	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory,
 		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend, "start_by_email": c.StartByEmail, "realtime_custom_status": c.CustomStatus, "stories": c.Stories,
-		"presence_broadcast": c.PresenceBroadcast, "chat_customization": c.ChatCustomization}
+		"presence_broadcast": c.PresenceBroadcast, "incoming_calls": c.IncomingCalls, "chat_customization": c.ChatCustomization,
+		"typing_receive": c.TypingReceive, "typing_send": c.TypingSend}
 }
 
 // BroadcastRefusal returns why broadcasts never send on a network, or "" when they may: a bridge
@@ -110,6 +120,18 @@ func BroadcastRefusal(network string) string {
 		return ""
 	}
 	return c.Reason
+}
+
+// typingWithoutRoomFeature lists the networks whose connector sends typing (it implements
+// HandleMatrixTyping) but whose room features omit TypingNotifications. The core treats their chats
+// as typing-capable (chat-networks.md "Typing indicators").
+var typingWithoutRoomFeature = map[string]bool{"slack": true, "discord": true, "x": true}
+
+// SendsTypingWithoutRoomFeature reports whether a network's chats send typing although their room
+// features do not say so.
+func SendsTypingWithoutRoomFeature(network string) bool {
+	n, ok := registry[network]
+	return ok && typingWithoutRoomFeature[network] && n.Caps.TypingSend.Supported
 }
 
 // StartsByEmail reports whether a network's connector starts a 1:1 from an email address.
@@ -143,7 +165,10 @@ var IncomingMailCapabilities = Capabilities{
 	Stories:             No("no story viewer source in mux"),
 	PresenceReceive:     PresenceNone("email has no presence"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
+	IncomingCalls:       No("email has no calls"),
 	ChatCustomization:   No("email has no chat customizations"),
+	TypingReceive:       No("email has no typing"),
+	TypingSend:          No("email has no typing"),
 }
 
 // SteamCapabilities describes the Android Steam Friends source.
@@ -159,7 +184,10 @@ var SteamCapabilities = Capabilities{
 	Stories:             No("no story viewer source in mux"),
 	PresenceReceive:     PresencePassive("persona state from the connected friends session; Online only"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
+	IncomingCalls:       No("Steam Friends voice chat is not bridged"),
 	ChatCustomization:   No("Steam Friends text carries no chat customizations"),
+	TypingReceive:       Yes("the friend's typing entry from the Android Friends session, 10 seconds"),
+	TypingSend:          No("mux never sends typing to Steam"),
 }
 
 var MacMessagesCapabilities = Capabilities{
@@ -174,7 +202,10 @@ var MacMessagesCapabilities = Capabilities{
 	Stories:             No("no story viewer source in mux"),
 	PresenceReceive:     PresenceNone("the Messages store carries no presence"),
 	PresenceBroadcast:   No(noPresenceBroadcast),
+	IncomingCalls:       No("FaceTime calls ring on the Mac itself"),
 	ChatCustomization:   No("the Mac source imports plain message content"),
+	TypingReceive:       No("the Messages store carries no typing"),
+	TypingSend:          No("sending stays in Messages"),
 }
 
 // Source capabilities are declared separately from bridge registration and connector hooks.
@@ -194,7 +225,10 @@ var sourceCapabilities = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("SMS has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("the phone's dialer rings for phone calls"),
 		ChatCustomization:   No("SMS has no chat customizations"),
+		TypingReceive:       No("SMS has no typing"),
+		TypingSend:          No("SMS has no typing"),
 	},
 }
 
@@ -212,7 +246,10 @@ var MuxAICapabilities = Capabilities{
 	Stories:             No("the assistant shares no stories"),
 	PresenceReceive:     PresenceNone("the assistant has no presence"),
 	PresenceBroadcast:   No("mux never sends the user's presence to a model provider"),
+	IncomingCalls:       No("the assistant never calls"),
 	ChatCustomization:   No("the assistant chat has mux's own look"),
+	TypingReceive:       No("the assistant's progress shows as its own status, not as typing"),
+	TypingSend:          No("the assistant needs no typing from the user"),
 }
 
 // Reasons shared by several networks.
@@ -243,7 +280,10 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("statuses delivered to the linked account"),
 		PresenceReceive:     PresenceRequiresOwnBroadcast("WhatsApp delivers subscribed contacts' presence only while the user is available, and not when their own Last seen and online privacy hides them"),
 		PresenceBroadcast:   Yes("available while the app is in the foreground outside Incognito, through presence.MayBroadcast"),
+		IncomingCalls:       Yes("CallOffer becomes a ringing call item; whatsmeow CallTerminate and CallAccept end it"),
 		ChatCustomization:   No("the per-chat wallpaper lives only in the history sync and the connector does not read it"),
+		TypingReceive:       Yes("composing, paused and recording chat presence"),
+		TypingSend:          Yes("composing and paused through the connector"),
 	},
 	"telegram": {
 		Broadcasts:          Yes("throttled"),
@@ -257,7 +297,10 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("stories from the linked account’s contacts"),
 		PresenceReceive:     PresencePassive("updateUserStatus on the existing session; userStatusOnline until it expires"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("the connector drops chat themes, wallpapers and peer colours; custom emoji are not rendered yet"),
+		IncomingCalls:       Yes("updatePhoneCall (requested) becomes a ringing call item for a 1:1 call"),
+		ChatCustomization:   Yes("custom and premium emoji in text and reactions; group, channel and direct chat themes and wallpaper colours through the fork's ChatLookObserver and UserChatLook"),
+		TypingReceive:       Yes("typing, recording and uploading actions"),
+		TypingSend:          Yes("setTyping through the connector"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -271,7 +314,10 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("Stories from the linked account"),
 		PresenceReceive:     PresencePassive("LightSpeed contact presence rows on the existing socket [unverified status value]"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("Messenger's fb:call events are seen only as missed or ended; whether one arrives while a call rings is unverified, and the fork logs their types to find out"),
 		ChatCustomization:   Yes("theme, bubble colour, chat emoji and nicknames through the Meta fork's chatcustom observer"),
+		TypingReceive:       Yes("LightSpeed typing activity, 5 seconds"),
+		TypingSend:          Yes("typing activity through the connector"),
 	},
 	"instagram": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -285,7 +331,10 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("stories from the linked account"),
 		PresenceReceive:     PresenceNone("the Instagram connector receives no contact presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("Instagram delivers only a call record after a call ends, never a ringing call"),
 		ChatCustomization:   Yes("nicknames from thread info; the connector's thread query carries no theme or chat emoji"),
+		TypingReceive:       Yes("typing activity, 6 seconds"),
+		TypingSend:          Yes("typing activity through the connector"),
 	},
 	"gmessages": {
 		Broadcasts:          Yes("throttled"),
@@ -299,7 +348,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("SMS and RCS give the phone no contact presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("SMS and RCS carry no calls; the phone's dialer rings for phone calls"),
 		ChatCustomization:   No("Google Messages has no per-chat theme the connector exposes"),
+		TypingReceive:       Yes("RCS typing events; SMS and MMS carry none"),
+		TypingSend:          Yes("RCS chats only, when the phone shows typing indicators"),
 	},
 	"signal": {
 		Broadcasts:          Yes("throttled"),
@@ -313,7 +365,10 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("linked-device personal and group stories"),
 		PresenceReceive:     PresenceNone("Signal has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them"),
+		IncomingCalls:       Yes("a 1:1 call offer becomes a ringing call item with its type; the fork's hangups end it"),
+		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them (contact nicknames name the contact)"),
+		TypingReceive:       Yes("Signal typing messages"),
+		TypingSend:          Yes("Signal typing messages through the connector"),
 	},
 	"linkedin": {
 		Broadcasts:          Yes("throttled"),
@@ -327,7 +382,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("the connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("LinkedIn messaging has no calls in the connector"),
 		ChatCustomization:   No("LinkedIn messaging has no chat customizations"),
+		TypingReceive:       Yes("realtime typing indicators"),
+		TypingSend:          Yes("typing indicators through the connector"),
 	},
 	"slack": {
 		Broadcasts:          Yes("throttled"),
@@ -341,7 +399,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("mux reads Slack custom status only; presence would need a subscription"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("workspace custom emoji are not rendered yet"),
+		IncomingCalls:       No("the connector maps no huddle ring event; a huddle shows only as a notice"),
+		ChatCustomization:   Yes("workspace custom emoji in text and reactions"),
+		TypingReceive:       Yes("RTM user_typing, 5 seconds"),
+		TypingSend:          Yes("RTM typing, repeated every 5 seconds; the connector omits the room feature, so typingWithoutRoomFeature enables it"),
 	},
 	"discord": {
 		GatewayFriendStatus: Yes("friend custom status, presence and activity from the linked session"),
@@ -356,7 +417,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresencePassive("friend PRESENCE_UPDATE on the linked gateway; online only"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("server emoji and stickers are not rendered yet"),
+		IncomingCalls:       Yes("mux reads the user gateway's CALL_CREATE and CALL_UPDATE ringing list for DMs and group DMs, and stops on CALL_UPDATE or CALL_DELETE"),
+		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images; server nicknames from per-message profiles"),
+		TypingReceive:       Yes("TYPING_START, 12 seconds"),
+		TypingSend:          Yes("channel typing, repeated every 10 seconds as Discord's client does (discordTypingRepeat); the connector omits the room feature, so typingWithoutRoomFeature enables it"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -370,7 +434,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("Reddit chat has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("Reddit chat has no calls"),
 		ChatCustomization:   No("Reddit chat has no chat customizations"),
+		TypingReceive:       Yes("Matrix m.typing from the Reddit chat homeserver"),
+		TypingSend:          Yes("m.typing to the Reddit chat homeserver"),
 	},
 	"x": {
 		Broadcasts:          No("X chats never get broadcasts"),
@@ -384,7 +451,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("X DMs have no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("the fork bridges X Chat call events; whether AVCallStarted arrives while a call rings is unverified"),
 		ChatCustomization:   No("X Chat has no chat customizations"),
+		TypingReceive:       Yes("dm_typing stream events, 3 seconds"),
+		TypingSend:          Yes("DM and XChat typing notifications, once per typing burst; the connector omits the room feature, so typingWithoutRoomFeature enables it"),
 	},
 	"line": {
 		Broadcasts:          No("LINE chats never get broadcasts"),
@@ -398,7 +468,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("the LINE connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("LINE stickers and reactions are not rendered yet"),
+		IncomingCalls:       No("the connector bridges only the call record after a 1:1 call, never a ringing call"),
+		ChatCustomization:   Yes("reactions as images with their shortcode; stickers as images"),
+		TypingReceive:       No("the connector bridges no typing events; whether LINE delivers them to linked clients is [unverified]"),
+		TypingSend:          No("the connector sends no typing"),
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
@@ -412,7 +485,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("the connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("the connector bridges only Meet links, never a ringing call"),
 		ChatCustomization:   No("custom emoji reactions are not rendered yet"),
+		TypingReceive:       Yes("typing state events"),
+		TypingSend:          Yes("set_typing_state through the connector"),
 	},
 	"matrix": {
 		Broadcasts:          Yes("throttled"),
@@ -426,7 +502,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresencePassive("m.presence in sync, which stays offline; online until a newer presence or 30 minutes"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       Yes("m.call.invite and MatrixRTC ring notifications become a ringing call item (matrix.md)"),
 		ChatCustomization:   No("MSC2545 image packs are not read yet"),
+		TypingReceive:       Yes("m.typing ephemeral events"),
+		TypingSend:          Yes("m.typing with a 20 second timeout"),
 	},
 	"irc": {
 		Broadcasts:          No("IRC chats never get broadcasts"),
@@ -440,7 +519,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("IRC has no contact presence in mux"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("IRC has no calls"),
 		ChatCustomization:   No("IRC has no chat customizations"),
+		TypingReceive:       Yes("the IRCv3 +typing client tag where the server relays it"),
+		TypingSend:          Yes("+typing where the server allows client tags"),
 	},
 	"xmpp": {
 		Broadcasts:          Yes("throttled"),
@@ -454,7 +536,10 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceRequiresOwnBroadcast("the server sends roster contacts' presence only to a session that sent available presence, so none arrives in Incognito"),
 		PresenceBroadcast:   Yes("available presence outside Incognito, in the background too, because XMPP delivers messages only to an available session; none in Incognito, through presence.MayBroadcast"),
+		IncomingCalls:       No("the connector has no Jingle call support"),
 		ChatCustomization:   No("XMPP has no chat customizations"),
+		TypingReceive:       Yes("XEP-0085 chat states in 1:1 chats; group chats carry none"),
+		TypingSend:          Yes("XEP-0085 chat states in 1:1 chats"),
 	},
 	"bonjour": {
 		Broadcasts:          No("Bonjour chats never get broadcasts"),
@@ -468,6 +553,9 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("a peer's mDNS record is shown as a nearby endpoint, not presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
+		IncomingCalls:       No("Bonjour chat has no calls"),
 		ChatCustomization:   No("Bonjour chat has no chat customizations"),
+		TypingReceive:       Yes("XEP-0085 chat states"),
+		TypingSend:          Yes("XEP-0085 chat states on an open stream"),
 	},
 }
