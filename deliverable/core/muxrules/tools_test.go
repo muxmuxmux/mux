@@ -46,7 +46,7 @@ func TestProposeRuleThroughBroker(t *testing.T) {
 	ctx := context.Background()
 	p := openTurn(t, b, toolbroker.SourceMuxAI, "Whenever Alice emails me, draft a reply saying I will get back to her")
 
-	res := b.Invoke(ctx, p, ToolProposeRule, json.RawMessage(proposeArgsJSON), "")
+	res := b.Propose(ctx, p, ToolProposeRule, json.RawMessage(proposeArgsJSON))
 	if res.Error != nil || res.Proposal == nil {
 		t.Fatalf("no proposal: %+v", res.Error)
 	}
@@ -81,7 +81,7 @@ func TestProposeRuleThroughBroker(t *testing.T) {
 
 	// A new revision through the tool is saved at revision 2 once approved.
 	rev := strings.Replace(proposeArgsJSON, `"profile_id":"p1",`, `"profile_id":"p1","rule_id":"`+rules[0].ID+`","limits":{"daily_runs":5},`, 1)
-	res = b.Invoke(ctx, p, ToolProposeRule, json.RawMessage(rev), "")
+	res = b.Propose(ctx, p, ToolProposeRule, json.RawMessage(rev))
 	if res.Error != nil {
 		t.Fatal(res.Error)
 	}
@@ -101,7 +101,7 @@ func TestProposeRuleRefusals(t *testing.T) {
 
 	// A read-only prompt has no rule intent; no proposal is created.
 	ro := openTurn(t, b, toolbroker.SourceMuxAI, "Summarize my email from Alice")
-	if res := b.Invoke(ctx, ro, ToolProposeRule, json.RawMessage(proposeArgsJSON), ""); res.Error == nil ||
+	if res := b.Propose(ctx, ro, ToolProposeRule, json.RawMessage(proposeArgsJSON)); res.Error == nil ||
 		res.Error.Class != toolbroker.ErrApprovalRequired {
 		t.Fatalf("read-only prompt: %+v", res)
 	}
@@ -111,7 +111,7 @@ func TestProposeRuleRefusals(t *testing.T) {
 	if ds, _ := b.List(ctx, bg); len(ds) != 0 {
 		t.Fatalf("background turn sees %+v", ds)
 	}
-	if res := b.Invoke(ctx, bg, ToolProposeRule, json.RawMessage(proposeArgsJSON), ""); res.Error == nil ||
+	if res := b.Propose(ctx, bg, ToolProposeRule, json.RawMessage(proposeArgsJSON)); res.Error == nil ||
 		res.Error.Class != toolbroker.ErrNotFound {
 		t.Fatalf("background: %+v", res)
 	}
@@ -125,7 +125,7 @@ func TestProposeRuleRefusals(t *testing.T) {
 		"other profile": strings.Replace(proposeArgsJSON, `"p1"`, `"p2"`, 1),
 	}
 	for name, args := range bad {
-		res := b.Invoke(ctx, ok, ToolProposeRule, json.RawMessage(args), "")
+		res := b.Propose(ctx, ok, ToolProposeRule, json.RawMessage(args))
 		if res.Error == nil {
 			t.Errorf("%s: accepted", name)
 		}
@@ -133,7 +133,7 @@ func TestProposeRuleRefusals(t *testing.T) {
 
 	// An account outside the session grant is refused.
 	narrow := openTurn(t, b, toolbroker.SourceMuxAI, "Whenever Alice emails me, draft a reply", chatAcct)
-	if res := b.Invoke(ctx, narrow, ToolProposeRule, json.RawMessage(proposeArgsJSON), ""); res.Error == nil ||
+	if res := b.Propose(ctx, narrow, ToolProposeRule, json.RawMessage(proposeArgsJSON)); res.Error == nil ||
 		res.Error.Class != toolbroker.ErrInvalidArgument {
 		t.Fatalf("outside grant: %+v", res)
 	}
@@ -146,7 +146,7 @@ func TestProposalStaleWhenRuleChanged(t *testing.T) {
 	r := f.addRule(mailSpec(draftAction()))
 	p := openTurn(t, b, toolbroker.SourceMuxAI, "From now on, group notifications from Alice instead")
 	rev := strings.Replace(proposeArgsJSON, `"profile_id":"p1",`, `"profile_id":"p1","rule_id":"`+r.ID+`",`, 1)
-	res := b.Invoke(ctx, p, ToolProposeRule, json.RawMessage(rev), "")
+	res := b.Propose(ctx, p, ToolProposeRule, json.RawMessage(rev))
 	if res.Error != nil {
 		t.Fatal(res.Error)
 	}

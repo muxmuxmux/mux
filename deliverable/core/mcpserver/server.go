@@ -339,7 +339,7 @@ func (s *Server) rebind() {
 			TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert.TLS}},
 			ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout:       30 * time.Second,
-			WriteTimeout:      40 * time.Second,
+			WriteTimeout:      approvalDeadline + 30*time.Second,
 			IdleTimeout:       90 * time.Second,
 			MaxHeaderBytes:    32 << 10,
 			ErrorLog:          nil,

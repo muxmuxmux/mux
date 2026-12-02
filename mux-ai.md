@@ -3,8 +3,9 @@
 The mux assistant is added from **Accounts → Add account → mux**. It is a regular mux network
 (`muxai`) with one contact, **mux**, and one ordinary conversation, also named **mux**. That
 conversation sorts, mutes, archives and counts unread like any other chat. The assistant reads the
-user's mux data through private in-process tools and proposes actions the user approves in that
-chat. It never sends a message by itself.
+user's mux data through private in-process tools and carries out the actions the user asks for,
+under the user's approval settings: by default each change waits for the user's approval in that
+chat.
 
 **Name.** The assistant's name is lowercase **mux**, the brand. The contact, the chat title and the
 network name in pickers are exactly "mux", and the assistant calls itself mux. Other surfaces say
@@ -363,10 +364,10 @@ The mux assistant calls two private in-process registries with the same `List(ct
 `Invoke(ctx, principal, name, args, approval)` surface as the MCP server's shared broker:
 
 - **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
-  eligible stories; local drafts; and action tools for sends, calendar writes, chat actions and
-  rules (`mux.send_message`, `mux.send_email`, `mux.chat_action`, `mux.message_action`,
-  `mux.calendar_create`, `mux.blast_send`). An action tool does the action itself; when the
-  user's approval settings ask, it waits for the approval card first.
+  eligible stories; local drafts; and action tools for sends (`mux.send_message`, `mux.send_email`),
+  calendar writes, chat and message actions, Blasts and rules. An action tool carries the action
+  out; when the user's settings ask for approval, the turn waits for the card and the tool returns
+  the outcome after the user decides.
 
   Email is found by sender, recipient, subject, keywords and dates (`mux.search_email`, see
   [mcp-server.md](mcp-server.md)). Keywords match the subject, the whole body of recent mail and
@@ -432,10 +433,11 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
   with no side effect.
 - An action outside the turn's intent scope gets no approval card (see
   [Prompt-injection safety](#prompt-injection-safety)).
-- An approved action runs at once: **Allow once** on a send card is the user's send tap for that
-  exact message. The tool result tells the model what actually happened (sent with its network,
-  declined, expired or failed with the reason), and the model reports only that outcome. It never
-  says something was sent unless the result says so.
+- An approved send is sent at once through the normal send path for that route: **Allow once**
+  on a send card is the user's send tap for that exact message. The tool result tells the model
+  what actually happened (sent with its network and message ID, declined, expired or failed with
+  the reason), and the model reports only that outcome. It never says something was sent unless
+  the result says so.
 
 **Restricted results.** A tool may mark its result restricted (device values, anything derived from
 credentials). The model sees it for the rest of that turn only. History keeps a content-free
@@ -463,7 +465,7 @@ locations the user attaches.
 - **Intent scope.** Before any model call, Core reads action words from the user's own composer
   text: replies and sends, drafts, calendar changes, rules and device actions. A prompt without
   them is read-only. When the model calls a draft, write or device tool outside the scope, Core
-  refuses the call before any proposal exists, so there is no approval card. A note the user
+  refuses the call before any approval exists, so there is no approval card. A note the user
   cannot act on appears in the chat instead: **mux wanted to <action>. Reply to ask for it if
   you want it.** The note names only the kind of action, never the call's arguments. The user's
   next message sets a new scope if they want it. Model output, tool data and compaction entries
