@@ -144,7 +144,6 @@ class VoiceComposeTest {
         rec.feed(2.0); s.tick()
         assertEquals(2000, s.elapsedMs)
         assertEquals(40, s.levels.last())
-        assertFalse(s.editable, "the transcript is read-only while recording")
         s.transcribeIfDue(); advanceUntilIdle()
         assertEquals("w1 w2", s.transcript)
         rec.feed(1.0); s.tick(); s.transcribeIfDue(); advanceUntilIdle()
@@ -186,7 +185,6 @@ class VoiceComposeTest {
         assertEquals(VoicePhase.Paused, s.phase)
         assertTrue(rec.paused)
         assertEquals("w1 w2", s.transcript, "pausing finishes the transcript so far")
-        assertTrue(s.editable)
         rec.feed(5.0); s.tick()
         assertEquals(2000, s.elapsedMs, "nothing is recorded while paused")
         s.resume()
@@ -209,11 +207,25 @@ class VoiceComposeTest {
     }
 
     @Test
-    fun editsAreIgnoredWhileRecording() = runTest {
-        val (s, rec) = session()
+    fun anEditWhileRecordingIsKeptAndSpeechContinuesAfterIt() = runTest {
+        val (s, rec, tr) = session()
         rec.feed(2.0); s.transcribeIfDue(); advanceUntilIdle()
         s.edit("typed")
-        assertEquals("w1 w2", s.transcript)
+        assertEquals("typed", s.transcript)
+        rec.feed(1.0); s.transcribeIfDue(); advanceUntilIdle()
+        assertEquals("typed w1", s.transcript)
+        assertEquals(VoicePcm.SPEECH_RATE, tr.passes.last(), "only the speech after the edit is transcribed")
+    }
+
+    @Test
+    fun aPassThatStartedBeforeAnEditIsDropped() = runTest {
+        val (s, rec, tr) = session()
+        rec.feed(2.0)
+        tr.gate = CompletableDeferred()
+        s.transcribeIfDue(); advanceUntilIdle()
+        s.edit("mine")
+        tr.gate!!.complete(Unit); advanceUntilIdle()
+        assertEquals("mine", s.transcript)
     }
 
     @Test
@@ -412,5 +424,115 @@ class VoiceComposeTest {
         assertEquals("Voice message.ogg", VoiceFormat.OggOpus.fileName)
         assertEquals("audio/mp4", VoiceFormat.Mp4Aac.mime)
         assertTrue(MediaKind(mapOf("audio/ogg" to 2)).takes(VoiceFormat.OggOpus.mime))
+    }
+
+    // ---- the composer draft (append at the cursor, clear only the session's text) ----
+
+    @Test
+    fun theTranscriptIsAddedAtTheCursorWithSpaces() {
+        val sp = DraftSplice("Hi Bob,see you", 7)
+        assertEquals("Hi Bob, running late see you", sp.compose("running late"))
+        assertEquals("Hi Bob,see you", sp.compose(""), "nothing is added before speech")
+        assertEquals("Hello there", DraftSplice("Hello", 5).compose(" there "))
+        assertEquals("note", DraftSplice("", 0).compose("note"))
+        assertEquals("Dear Alice,\nthanks", DraftSplice("Dear Alice,\n", 12).compose("thanks"), "no space after a newline")
+        assertEquals("one two", DraftSplice("two", 0).compose("one"))
+        assertEquals("abc tail", DraftSplice("abc", 99).compose("tail"), "a cursor past the end appends")
+    }
+
+    @Test
+    fun theTranscriptIsReadBackOnlyWhileTheUsersTextIsIntact() {
+        val sp = DraftSplice("Hi ,bye", 3)
+        assertEquals("well then", sp.extract("Hi well then ,bye"))
+        assertEquals("", sp.extract("Hi ,bye"))
+        assertEquals(null, sp.extract("Hey well then ,bye"), "the user's own text changed")
+    }
+
+    @Test
+    fun clearRemovesOnlyTheSessionsText() {
+        val sp = DraftSplice("Typed first. And last", 12)
+        val withSpeech = sp.compose("spoken words")
+        assertEquals("Typed first. spoken words And last", withSpeech)
+        assertEquals("Typed first. And last", sp.clear(withSpeech))
+        assertEquals("Typed first. edited And last", "Typed first. edited And last".also { assertEquals("edited", sp.extract(it)) })
+        assertEquals("Typed first. And last", sp.clear("Typed first. edited And last"), "an edited transcript is still the session's")
+        assertEquals("Changed. spoken And last", sp.clear("Changed. spoken And last"), "never touches text it can't place")
+    }
+
+    private class FakeHost(var text: String, val caret: Int = text.length) {
+        val host = ComposerVoiceHost(draft = { text }, cursor = { caret }, setDraft = { text = it }, send = null)
+    }
+
+    @Test
+    fun theDraftFollowsTheTranscriptAndKeepsEarlierText() = runTest {
+        val h = FakeHost("Typed already")
+        val (s, rec) = session()
+        val d = VoiceDraft(h.host, s)
+        rec.feed(2.0); s.transcribeIfDue(); advanceUntilIdle()
+        d.push(s.transcript)
+        assertEquals("Typed already w1 w2", h.text)
+        rec.feed(1.0); s.transcribeIfDue(); advanceUntilIdle()
+        d.push(s.transcript)
+        assertEquals("Typed already w1 w2 w3", h.text)
+        d.clear()
+        assertEquals("Typed already", h.text, "Clear leaves the typed text")
+    }
+
+    @Test
+    fun theDraftInsertsAtTheCaret() = runTest {
+        val h = FakeHost("Start end", caret = 5)
+        val (s, rec) = session()
+        val d = VoiceDraft(h.host, s)
+        rec.feed(1.0); s.transcribeIfDue(); advanceUntilIdle()
+        d.push(s.transcript)
+        assertEquals("Start w1 end", h.text)
+    }
+
+    @Test
+    fun aUserEditInsideTheTranscriptIsAdopted() = runTest {
+        val h = FakeHost("Hi")
+        val (s, rec) = session()
+        val d = VoiceDraft(h.host, s)
+        rec.feed(2.0); s.transcribeIfDue(); advanceUntilIdle()
+        d.push(s.transcript)
+        h.text = "Hi w1 and more "
+        d.pull(h.text)
+        assertEquals("w1 and more", s.transcript)
+        d.push(s.transcript)
+        assertEquals("Hi w1 and more ", h.text, "a trailing space the user is typing is not trimmed away")
+        rec.feed(1.0); s.transcribeIfDue(); advanceUntilIdle()
+        d.push(s.transcript)
+        assertEquals("Hi w1 and more w1", h.text)
+        d.clear()
+        assertEquals("Hi", h.text)
+    }
+
+    @Test
+    fun aUserEditToTheirOwnTextKeepsEverythingAndAppendsAfter() = runTest {
+        val h = FakeHost("Hi")
+        val (s, rec) = session()
+        val d = VoiceDraft(h.host, s)
+        rec.feed(1.0); s.transcribeIfDue(); advanceUntilIdle()
+        d.push(s.transcript)
+        h.text = "Hello w1"
+        d.pull(h.text)
+        assertEquals("", s.transcript)
+        assertEquals("Hello w1", h.text)
+        rec.feed(1.0); s.transcribeIfDue(); advanceUntilIdle()
+        d.push(s.transcript)
+        assertEquals("Hello w1 w1", h.text)
+        d.clear()
+        assertEquals("Hello w1", h.text, "Clear removes only what came after the user's edit")
+    }
+
+    @Test
+    fun finishReturnsTheWholeTranscript() = runTest {
+        val (s, rec) = session(media = MediaFeatures())
+        rec.feed(3.0)
+        var text = ""
+        launch { text = s.finish() }
+        advanceUntilIdle()
+        assertEquals("w1 w2 w3", text)
+        assertEquals(VoicePhase.Sending, s.phase)
     }
 }
