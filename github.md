@@ -122,10 +122,12 @@ each inbox poll:
 - **App on screen:** the Android app tells the core when its activity resumes and pauses; until it
   says so, the core assumes the background cadence.
 - **Threads:** every notification whose subject is an Issue, PullRequest or Discussion is one
-  conversation of kind `thread`. Other subjects (releases, commits, check suites, security alerts)
-  are skipped. A conversation's native ID is
+  conversation of kind `thread`. A conversation's native ID is
   `github:<login>/<owner>/<repo>/<issue|pull|discussion>/<number>`, lowercased, so the same issue
-  seen from two accounts is two conversations, one per account.
+  seen from two accounts is two conversations, one per account. Check suites, security alerts and
+  releases go to the repository's own conversation (see [Repository events](#repository-events)).
+  Other subjects (commits, and repository invitations, which the invitations pass covers) are
+  skipped.
 - **Title:** "owner/repo#123 Title", updated when the title changes.
 - **Items:** when a notification is new or its `updated_at` moved, its thread is fetched with
   conditional requests (ETags):
@@ -172,6 +174,47 @@ each inbox poll:
   [chat-networks.md](chat-networks.md#notifications)): a new item from someone else in an unread
   thread notifies, titled with the thread's title and the reason label. A team-only mention the
   user ignores for its organisation never notifies (see [Team activity](#team-activity)).
+
+## Repository events
+
+Notifications about a repository rather than one issue, pull request or discussion arrive in the
+same inbox poll. Each repository has one conversation per account for them, of kind `thread` and
+classified as a standalone thread like the others. Its native ID is
+`github:<login>/<owner>/<repo>/repo`, lowercased, and its title is "owner/repo". It is created only
+when its first item arrives, and it counts as that repository's conversation for
+[Repositories](#repositories), profile members and the hub's repository filter.
+
+- **Items.** Each notification becomes one item of kind `github`, with no author and a link to
+  GitHub. A notification GitHub updates later (a check suite that fails again) adds a new item for
+  the new `updated_at`; an unchanged one adds nothing. The item's type and body:
+
+  | Subject | Item type | Body | Link |
+  |---|---|---|---|
+  | `CheckSuite` that failed | `ci_failed` | "CI failed: " + the notification's title, with the branch when known | the repository's Actions page |
+  | `RepositoryVulnerabilityAlert`, `RepositoryDependabotAlertsThread`, `RepositoryAdvisory` | `security_alert` | "Security alert: " + the title | the repository's security page |
+  | `Release` | `release` | "Released " + the release name, else its tag, else the title | the release's page |
+
+- **Detail reads.** A check suite and a release each take one conditional read (ETag) of the
+  notification's subject URL, once per new `updated_at`: the check suite for its conclusion and
+  branch, the release for its name, tag and page. When the read fails or the subject has no URL,
+  the item still shows from the notification's title. Security alerts take no extra read.
+- **Which check suites count.** A check suite is a failure when its conclusion is `failure`,
+  `timed_out`, `startup_failure` or `action_required`. Without a conclusion, a title saying the run
+  failed or timed out counts. A successful, cancelled, skipped or neutral check suite adds no item
+  and makes no conversation.
+- **Notifications.** Only a new check suite failure from an unread notification notifies, under
+  the usual rules and only once the account's first sync is done. Security alerts and releases
+  arrive silently.
+- **Read and done.** The conversation's unread count is the number of its notifications with an
+  item that are unread on GitHub. Opening it marks each of them read on GitHub
+  (`PATCH /notifications/threads/{id}`). **Done** marks each of them done
+  (`DELETE /notifications/threads/{id}`) and archives the conversation, which comes back with the
+  next new item. A notification marked done elsewhere is treated as done at the next full
+  reconciliation, and the conversation is archived once all of its notifications are done.
+  Notifications older than the first sync window that are read or done are forgotten.
+- **Actions.** **Done** and **Open in browser** work as above. **Unsubscribe**, **Refresh**,
+  **Reply** and **React** are not available in a repository conversation; `mux` writes nothing
+  else to GitHub for it.
 
 ## Team activity
 
@@ -347,6 +390,18 @@ messages, explicit saved contacts, identity decisions and other accounts' eviden
 - The profile's name fills the identity's name when GitHub has one; otherwise the login is the name.
 - The company, location, website, bio, Twitter username and social accounts are kept on the
   identity and shown in the profile's GitHub section (see [graph.md](graph.md#github)).
+- **Pronouns** from the people pass's profile read become a `profile.pronouns` fact for that
+  account and show as the contact's Pronouns detail. An empty answer clears it.
+- **User status.** The people pass's profile read also asks for the user's status: emoji, message,
+  limited availability and expiry. It becomes the person's GitHub status for that account: the
+  emoji and message, such as "🌴 On vacation", followed by " · Busy" when the user marked limited
+  availability (just "Busy" with no message). The emoji is shown as the character GitHub renders,
+  or as its `:shortcode:` for a custom emoji. The status keeps GitHub's update time and expires at
+  GitHub's `expiresAt`, never when there is none. A profile read with no status clears it. It
+  shows as the contact's Status detail while unexpired and in the statuses strip (see
+  [graph.md](graph.md#stories-and-statuses)). Because the profile is read at the people pass's
+  refresh interval, a status cleared on GitHub without an expiry stays until the next read of that
+  profile. Nothing is sent back and nobody is told it was seen.
 - **The avatar** is downloaded from `avatars.githubusercontent.com` at 2× the profile picture size
   (the `s=` parameter) into the blob store, once per avatar URL (GitHub changes its `v=` when the
   user uploads a new picture), and becomes the identity's picture.
