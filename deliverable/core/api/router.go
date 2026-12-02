@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
+
+	"github.com/rs/zerolog"
 
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -29,6 +32,12 @@ type Response struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// logCallPanic records a recovered API panic with the method and the goroutine stack, so the log
+// says where it happened. Neither holds request parameters or message text.
+func logCallPanic(log zerolog.Logger, method string, r any, stack []byte) {
+	log.Error().Str("method", method).Any("panic", r).Str("stack", string(stack)).Msg("Panic in API call")
+}
+
 // Call performs one JSON request and returns the JSON response. It never panics into the caller.
 func (c *Core) Call(reqJSON []byte) (out []byte) {
 	c.callMu.Lock()
@@ -39,13 +48,13 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 	c.callWG.Add(1)
 	c.callMu.Unlock()
 	defer c.callWG.Done()
+	var req Request
 	defer func() {
 		if r := recover(); r != nil {
-			c.log.Error().Any("panic", r).Msg("Panic in API call")
+			logCallPanic(c.log, req.Method, r, debug.Stack())
 			out, _ = json.Marshal(Response{Error: fmt.Sprintf("internal error: %v", r)})
 		}
 	}()
-	var req Request
 	if err := json.Unmarshal(reqJSON, &req); err != nil {
 		out, _ = json.Marshal(Response{Error: "invalid request: " + err.Error()})
 		return out

@@ -80,8 +80,17 @@ func (c *Core) runEmailMosaics() {
 			if n := c.refreshEmailMosaics(c.ctx); n > 0 {
 				c.publishHubChanged()
 			}
-			if c.ctx.Err() != nil || !c.mosaic.again.Load() {
+			if c.ctx.Err() != nil {
 				c.mosaic.running.Store(false)
+				return
+			}
+			if c.mosaic.again.Load() {
+				continue
+			}
+			c.mosaic.running.Store(false)
+			// A kick between the check and the release found the pass still running and only set
+			// again: take the pass back for it, unless another run already has.
+			if !c.mosaic.again.Load() || !c.mosaic.running.CompareAndSwap(false, true) {
 				return
 			}
 		}

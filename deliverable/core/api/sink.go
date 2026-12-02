@@ -33,7 +33,12 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		c.sigsSoonAfterMail()
 	}
 	conv, err := c.Store.GetConversation(ctx, it.ConversationID)
-	if err != nil || conv == nil {
+	if err != nil {
+		// The item is stored; only its live event is lost. The next list refresh shows it.
+		c.log.Warn().Err(err).Int64("item", it.ID).Msg("Failed to read the conversation of a new item")
+		return
+	}
+	if conv == nil {
 		return
 	}
 	if conv.Network == "gmessages" && it.Kind == "message" && it.RelationType == "" {

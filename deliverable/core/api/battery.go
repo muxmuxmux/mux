@@ -125,7 +125,7 @@ func (c *Core) setBatterySettings(level *string, maxMinutes *int, night *string,
 	c.battery.mu.Lock()
 	c.battery.settings = &s
 	c.battery.mu.Unlock()
-	c.log.Info().Str("level", s.Level).Int("max_minutes", s.MaxMinutes).Str("night", s.Night).
+	c.log.Info().Str("wake_level", s.Level).Int("max_minutes", s.MaxMinutes).Str("night", s.Night).
 		Int("nearby_minutes", s.NearbyMinutes).Msg("Wake-up settings changed")
 	c.batteryChanged()
 	// A new grace applies to one that is running.
@@ -299,7 +299,7 @@ func (c *Core) keepDecision(d wakepolicy.Decision) {
 	b.loggedKey = key
 	b.mu.Unlock()
 	if changed {
-		c.log.Info().Str("level", d.Level).Int64("connection_s", d.ConnectionSec).Bool("exact", d.Exact).
+		c.log.Info().Str("wake_level", d.Level).Int64("connection_s", d.ConnectionSec).Bool("exact", d.Exact).
 			Str("poll_mode", d.PollMode).Strs("active", active).Int("muted_accounts", muted).
 			Str("reason", d.ConnectionReason).Str("polls", d.PollReason).Msg("Wake policy")
 	}
