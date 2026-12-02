@@ -42,7 +42,6 @@ class MuxInCallService : InCallService() {
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         CellularCalls.service = this
-        if (CellularCalls.current().isEmpty()) LiveCallTranscriber.prepare(this)
         CellularCalls.onCallAdded(this, call)
         ensureWatching()
         val locked = !getSystemService(PowerManager::class.java).isInteractive ||
@@ -59,10 +58,7 @@ class MuxInCallService : InCallService() {
     override fun onCallRemoved(call: Call) {
         super.onCallRemoved(call)
         CellularCalls.onCallRemoved(call)
-        if (CellularCalls.current().isEmpty()) {
-            CallNotifications.cancel(this)
-            LiveCallTranscriber.callEnded(this)
-        }
+        if (CellularCalls.current().isEmpty()) CallNotifications.cancel(this)
     }
 
     override fun onCallAudioStateChanged(audioState: CallAudioState?) {

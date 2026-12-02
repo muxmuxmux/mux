@@ -146,9 +146,6 @@ object CellularCalls {
         }.getOrDefault("")
     }
 
-    /** The front call's number and when it began, for its live transcript. */
-    fun primaryNumberAndStart(): Pair<String, Long>? = pair().first?.let { number(it) to it.details.creationTimeMillis }
-
     fun callId(call: Call): String = System.identityHashCode(call).toString()
 
     fun number(call: Call): String = call.details.handle?.schemeSpecificPart.orEmpty()

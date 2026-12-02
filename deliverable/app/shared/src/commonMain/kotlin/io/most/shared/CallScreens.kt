@@ -92,8 +92,6 @@ interface InCallActions {
     fun split(childId: String)
     fun holdAndAnswer(waitingId: String)
     fun endAndAnswer(waitingId: String)
-    /** Starts or stops live captions for this call (phone.md "Live transcription"). */
-    fun transcribe(on: Boolean)
 }
 
 /** A second call ringing while the first is up. */
@@ -180,7 +178,7 @@ private fun RoundAction(label: String, colour: Color, onClick: () -> Unit) {
 
 /** The in-call screen for cellular calls. */
 @Composable
-fun InCallScreen(ui: InCallUi, actions: InCallActions, nowMs: () -> Long, transcript: LiveTranscriptUi = LiveTranscriptUi()) {
+fun InCallScreen(ui: InCallUi, actions: InCallActions, nowMs: () -> Long) {
     val primary = ui.primary ?: return
     onlyRinging(ui)?.let { ringing ->
         RingingScreen(
@@ -251,9 +249,6 @@ fun InCallScreen(ui: InCallUi, actions: InCallActions, nowMs: () -> Long, transc
                     add(Triple("Add call", ui.secondary == null) { actions.addCall() })
                     if (ui.canMerge) add(Triple("Merge", true) { actions.merge() })
                     if (ui.canSwap) add(Triple("Swap", true) { actions.swap() })
-                    add(Triple(if (transcript.on) "Stop" else "Transcribe", transcript.available || transcript.on) {
-                        actions.transcribe(!transcript.on)
-                    })
                 }
                 for (row in controls.chunked(3)) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -266,24 +261,6 @@ fun InCallScreen(ui: InCallUi, actions: InCallActions, nowMs: () -> Long, transc
                         for (r in ui.routes) {
                             if (r == ui.route) Button(onClick = {}) { Text(r.label) }
                             else OutlinedButton(onClick = { actions.route(r) }) { Text(r.label) }
-                        }
-                    }
-                }
-            }
-            if (transcript.on || transcript.error != null || !transcript.available) {
-                Spacer(Modifier.height(12.dp))
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        when {
-                            transcript.error != null -> Text(transcript.error, color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall)
-                            !transcript.available && !transcript.on -> Text(LiveTranscriptNoModel, style = MaterialTheme.typography.bodySmall)
-                            else -> {
-                                Text(LiveTranscriptMicNote, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                for (line in transcript.lines.takeLast(6)) Text(line, style = MaterialTheme.typography.bodyMedium)
-                                if (transcript.lines.isEmpty()) Text("Listening…", style = MaterialTheme.typography.bodyMedium)
-                            }
                         }
                     }
                 }

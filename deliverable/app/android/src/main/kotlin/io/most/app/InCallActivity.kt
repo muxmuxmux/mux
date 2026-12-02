@@ -1,13 +1,11 @@
 package io.most.app
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.PowerManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,23 +38,6 @@ class InCallActivity : ComponentActivity() {
         override fun split(childId: String) = CellularCalls.split(childId)
         override fun holdAndAnswer(waitingId: String) = CellularCalls.holdAndAnswer(waitingId)
         override fun endAndAnswer(waitingId: String) = CellularCalls.endAndAnswer(waitingId)
-        override fun transcribe(on: Boolean) {
-            if (!on) { LiveCallTranscriber.stop(); return }
-            if (!LiveCallTranscriber.hasMicrophone(this@InCallActivity)) {
-                microphone.launch(Manifest.permission.RECORD_AUDIO)
-                return
-            }
-            startTranscribing()
-        }
-    }
-
-    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startTranscribing()
-    }
-
-    private fun startTranscribing() {
-        val (number, startedAt) = CellularCalls.primaryNumberAndStart() ?: return
-        LiveCallTranscriber.start(this, number, startedAt)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,8 +52,7 @@ class InCallActivity : ComponentActivity() {
                 val atEar = ui.primary?.phase.let { it == CallPhase.Active || it == CallPhase.Dialing || it == CallPhase.Connecting } &&
                     ui.route == AudioRouteUi.Earpiece
                 LaunchedEffect(atEar) { setProximity(atEar) }
-                val transcript by LiveCallTranscriber.ui.collectAsState()
-                InCallScreen(ui, actions, nowMs = System::currentTimeMillis, transcript = transcript)
+                InCallScreen(ui, actions, nowMs = System::currentTimeMillis)
             }
         }
     }

@@ -1458,11 +1458,6 @@
       "destination": "inbox"
     },
     {
-      "id": "phone-app-live-captions",
-      "description": "Transcribe on the in-call screen shows live captions of your voice",
-      "destination": "accounts"
-    },
-    {
       "id": "chat-call-shared-ringing-screen",
       "description": "Chat-network calls ring on the same screen as phone calls",
       "destination": "inbox"

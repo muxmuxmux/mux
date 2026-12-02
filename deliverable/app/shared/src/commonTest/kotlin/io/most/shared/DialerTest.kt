@@ -100,23 +100,4 @@ class DialerTest {
         assertEquals(ringing, callWaiting(waiting))
         assertNull(callWaiting(InCallUi(primary = active, secondary = active.copy(id = "3", phase = CallPhase.Holding))))
     }
-
-    @Test
-    fun captionsSkipSilenceAndNonSpeechMarkers() {
-        assertEquals(0f, rms(FloatArray(0)))
-        assertTrue(rms(FloatArray(1600)) < silenceRms)
-        assertTrue(rms(FloatArray(1600) { if (it % 2 == 0) 0.2f else -0.2f }) > silenceRms)
-        assertNull(captionLine("  "))
-        assertNull(captionLine("[BLANK_AUDIO]"))
-        assertNull(captionLine("(silence)"))
-        assertEquals("Hello Bob", captionLine(" Hello Bob "))
-    }
-
-    @Test
-    fun savedTranscriptSaysWhatItIs() {
-        assertNull(savedCallTranscript(emptyList()))
-        assertNull(savedCallTranscript(listOf("[BLANK_AUDIO]")))
-        assertEquals("Live transcript, partial, microphone only:\nHi Bob\nSee you at five",
-            savedCallTranscript(listOf("Hi Bob", "[BLANK_AUDIO]", "See you at five")))
-    }
 }

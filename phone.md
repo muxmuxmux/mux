@@ -172,7 +172,6 @@ calls from chat networks (see [apps.md](apps.md#android-incoming-calls)). They d
   - **Keypad**: touch tones (DTMF);
   - **Add call**, which opens the dial pad;
   - **Merge** and **Swap** when two calls are up;
-  - **Transcribe** (see [Live transcription](#live-transcription));
   - **End**.
 - **Conference:** a merged call lists its participants. Each one can be split off into its own
   call or ended when the network allows it.
@@ -185,31 +184,15 @@ calls from chat networks (see [apps.md](apps.md#android-incoming-calls)). They d
 - `mux` acts on a call only through these buttons. It never answers, declines, ends, mutes or merges
   a call by itself.
 
-### Live transcription
+### Call recording and transcription
 
-- **Transcribe** on the in-call screen starts live captions for that call. It is off at the start of
-  every call, and nothing transcribes automatically.
-- The captions come from the microphone, transcribed on the phone by the on-device speech engine
-  (see [apps.md](apps.md#transcription-whispercpp)). Nothing is uploaded.
-- Android gives other apps no access to call audio, so **only your own voice is captured unless the
-  call is on speaker**. On speaker, the other person's voice reaches the microphone and is
-  transcribed too, at lower quality. The screen says this whenever transcription is on.
-- The microphone is read in windows of a few seconds. Each window is transcribed and shown as a
-  caption line, and then discarded. Silent windows are skipped. No call audio is stored.
-- **Stop** ends the captions. When the call ends, the captions are saved as the transcript of the
-  call's item in the history, under the heading "Live transcript, partial, microphone only". The
-  call-log row may reach `mux` after the call ends; the transcript is stored under the row's ID and
-  shows on the item once the row is synced. There is no second pass after the call.
-- The base speech model is used when it is installed, because it keeps up with live audio. When no
-  speech model is installed, **Transcribe** is off and the screen says to download one in
-  Settings › Messaging › Voice and translation.
-- The first tap asks for the microphone permission if Android has not granted it.
-
-### Call recording
-
-- `mux` does not record calls. Since Android 10, an app that is not part of the system cannot read
-  call audio. Being the phone app does not change this. A recording made from the microphone
-  alone would capture only the user's voice.
-- Whether any non-root route exists on Samsung phones is being researched (see
-  [plan/RESEARCH.md](plan/RESEARCH.md)). Recording will be documented here before it is built.
-  Its notice will say that recording laws differ and that some places require everyone's consent.
+- `mux` neither records nor transcribes calls. Since Android 10, an app that is not part of the
+  system cannot read call audio, and being the phone app does not change this. On a phone without
+  root, such as a Samsung Galaxy S23, the other person's voice (the downlink) is out of reach. A
+  recording or transcript made from the microphone would hold only the user's voice, which misses
+  the point of both.
+- One route is still being tested: a helper started over wireless debugging that runs as Android's
+  shell user, which may read call audio, as the scrcpy tool does (see
+  [plan/RESEARCH.md](plan/RESEARCH.md)). Recording and live transcription may return if it proves to
+  capture the other side. They will be documented here before they are built. A recording's notice
+  will say that recording laws differ and that some places require everyone's consent.
