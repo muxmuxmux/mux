@@ -49,6 +49,13 @@ internal enum class StoryVideoFailure {
     NoBlob, CacheLookup, CacheLookupTimeout, NativePlayer, FirstFrameTimeout,
 }
 
+/** What the story viewer does when a video has shown no frame in time (graph.md "Stories and statuses"). */
+internal enum class StoryVideoStall { Retry, Unavailable }
+
+/** A silent stall restarts the player once; a player error or a second silent stall is final. */
+internal fun storyVideoStall(attempt: Int, playerError: Boolean): StoryVideoStall =
+    if (!playerError && attempt == 0) StoryVideoStall.Retry else StoryVideoStall.Unavailable
+
 internal expect suspend fun logStoryVideoFailure(
     stage: StoryVideoFailure, path: String?, mime: String, what: Int?, extra: Int?,
 )
