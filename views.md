@@ -757,7 +757,8 @@ scrolling page.
 ### Network branding
 
 Network identity is shown by each network's icon. mux uses the mux mark in both styles,
-with a white mark on mux teal (#17645A) in colour mode.
+with a white mark on mux teal (#17645A) in colour mode. The Mux backup, archive import
+and assistant provider rows in Accounts follow the same appearance setting.
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google

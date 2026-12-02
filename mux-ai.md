@@ -5,7 +5,8 @@ The mux assistant is added from **Accounts → Add account → mux**. It is a re
 conversation sorts, mutes, archives and counts unread like any other chat. The assistant reads the
 user's mux data through private in-process tools and carries out the actions the user asks for,
 under the user's approval settings: by default each change waits for the user's approval in that
-chat.
+chat. The mux contact uses the smiling Pocket TV avatar
+in the hub, chat header, contact profile and Android notifications.
 
 **Name.** The assistant's name is lowercase **mux**, the brand. The contact, the chat title and the
 network name in pickers are exactly "mux", and the assistant calls itself mux. Other surfaces say

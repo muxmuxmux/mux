@@ -242,6 +242,11 @@ func (c *Core) muxAIHistory() (*muxai.History, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.blobs != nil {
+		if err := c.ensureMuxAssistantAvatar(convID); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to set the mux assistant avatar")
+		}
+	}
 	h := &muxai.History{Store: c.Store, Sink: (*sink)(c), ConvID: convID, BlobURI: func(hash string) string {
 		if c.blobs == nil {
 			return ""
