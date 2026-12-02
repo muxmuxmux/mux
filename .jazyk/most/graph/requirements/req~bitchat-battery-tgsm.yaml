@@ -8,4 +8,6 @@ entities:
 sources:
 - doc: bitchat.md
   section: /bitchat-nearby-mesh/battery
-  quote: Advertising uses the low-power mode in the background.
+  quote: |-
+    Advertising
+      uses the low-power mode whenever the app is not on screen.

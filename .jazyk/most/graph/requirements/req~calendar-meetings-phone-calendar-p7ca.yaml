@@ -7,7 +7,7 @@ entities:
 - ent:macos-app
 sources:
 - doc: calendar-meetings.md
-  section: /calendar-and-meetings/phone-calendar-on-macos-p2
+  section: /calendar-and-meetings/calendar-on-macos
   quote: |-
-    This gives the Mac every account the Mac's
-    Calendar app syncs, without Google sign-in.
+    **Mac Calendar** in Accounts reads calendars already available in the Mac's Calendar app through
+    EventKit, using the `maccalendar` network and requiring no separate provider sign-in.

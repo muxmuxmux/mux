@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:section-too-large-c5at
+rule: section-too-large
+severity: warning
+subjects:
+- views.md#/views/channel-view/attachments-and-emoji
+message: views.md#/views/channel-view/attachments-and-emoji is 6104 chars (cap 6000); split the section

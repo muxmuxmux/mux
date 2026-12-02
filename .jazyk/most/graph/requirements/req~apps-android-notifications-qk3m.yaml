@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-notifications
-  quote: Its actions are **Copy 123 456**, **Why?** and **Not a code**. **Why?** and **Not a code** open `most` at the code's source view; **Not a code** opens it with the rule choices shown.
+  quote: Its actions are **Copy 123 456** and **Not a code**.

@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-pzz8
+rule: stale-provenance
+severity: warning
+subjects:
+- req:apps-reminders-and-alarms-77c6
+message: req:apps-reminders-and-alarms-77c6's quote no longer locates in apps.md#/apps/android-app/reminders-and-alarms-android
+lifecycle: resolved

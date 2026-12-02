@@ -12,5 +12,5 @@ not_about:
 definition: A user-facing contact that groups all of one human's identities across networks.
 mentions:
 - doc: README.md
-  section: /most
+  section: /mux
   quote: grouped by **person**

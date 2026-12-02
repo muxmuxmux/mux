@@ -19,4 +19,4 @@ edges:
 sources:
 - doc: architecture.md
   section: /architecture
-  quote: '`most` is one Go core, linked as a library into a thin UI on each platform.'
+  quote: '`mux` is one Go core, linked as a library into a thin UI on each platform.'

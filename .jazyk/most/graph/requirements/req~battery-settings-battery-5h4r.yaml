@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: battery.md
   section: /battery/settings-battery-background
-  quote: '- IRC direct connections (open while `most` is open, or Always);'
+  quote: '- IRC direct connections (open while `mux` is open, or Always);'

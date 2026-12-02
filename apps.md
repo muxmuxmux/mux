@@ -176,7 +176,8 @@ and Quick Share uses the opposing arrows from its launch mark. Bitchat uses the 
 from its public-domain app artwork. KDE Connect uses the standalone KDE gear. The shared UI
 tints the marks with the current theme and Android notification icons use the same geometry
 as a white mask. Colour network icons use the brand artwork where available (see
-[Network branding](views.md#network-branding)). Outlook's owner's marks are not in Simple Icons and its
+[Network branding](views.md#network-branding)). Instagram's and Telegram's gradients are taken
+from their official brand files. Outlook's owner's marks are not in Simple Icons and its
 official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `mux` is not
 affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
 icon is mux's own mark. `deliverable/NOTICE` records the sources, licences and this
@@ -196,9 +197,11 @@ disclaimer.
   below).
 - Signed Android APKs can be installed directly. All release channels use the same displayed name
   and launcher mark.
+- The app is sideloaded for personal use, so Play Store policy does not constrain it.
 - The C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`
   (see [chat-networks.md](chat-networks.md#building-connectors)).
-- The launcher icon shows the mux mark in white on a deep teal background.
+- The launcher icon shows the mux mark in white on a deep teal background. It shows no third-party
+  brand.
   - The adaptive icon has a vector foreground and a monochrome layer for themed icons.
   - Legacy and round launcher assets and the notification icon use the same mark.
 - Google Messages pairs on the phone only when gmessages runs there (see

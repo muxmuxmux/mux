@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/priorities
+  section: /mux/priorities
   quote: 'Every feature carries a priority:'

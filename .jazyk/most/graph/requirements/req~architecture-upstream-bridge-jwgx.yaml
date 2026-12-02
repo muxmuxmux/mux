@@ -9,6 +9,6 @@ sources:
 - doc: architecture.md
   section: /architecture/upstream-bridge-code
   quote: |-
-    - When `most` imports mautrix-meta as a library, its build adds the replace directive
+    - When `mux` imports mautrix-meta as a library, its build adds the replace directive
       `github.com/imroc/req/v3` → `github.com/beeper/req/v3`, because replace directives in dependencies
       do not propagate.

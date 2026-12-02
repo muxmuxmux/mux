@@ -7,7 +7,7 @@ entities:
 - ent:item
 sources:
 - doc: README.md
-  section: /most
+  section: /mux
   quote: |-
     Each device
     fetches from every source itself, the way Beeper's on-device mode does.

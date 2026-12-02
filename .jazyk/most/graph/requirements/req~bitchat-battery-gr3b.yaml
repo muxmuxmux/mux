@@ -9,5 +9,5 @@ sources:
 - doc: bitchat.md
   section: /bitchat-nearby-mesh/battery
   quote: |-
-    Scanning is duty-cycled: 5 seconds on, 10 seconds off in Always mode, and continuous while the
-      app is on screen.
+    Scanning is continuous only while the app is on screen. Otherwise, in Always mode and in the
+      grace period after leaving the app, it is duty-cycled: 5 seconds on, 10 seconds off.

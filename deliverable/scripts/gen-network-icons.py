@@ -51,6 +51,7 @@ NETWORKS = {
     "quickshare": "quickshare",
     "androidsms": "chat",
     "marketplace": "tag",
+    "muxai": "muxai",
 }
 
 OFFICIAL_MARKS = {"slack": "Slack", "linkedin": "LinkedInMonochrome", "quickshare": "QuickShare"}
@@ -187,6 +188,20 @@ internal val OfficialKdeGear: ImageVector = ImageVector.Builder("kdeconnect", 24
 '''
 
 
+def mux_vector():
+    source = ET.parse(os.path.join(ROOT, "brand", "mux-mark.svg")).getroot()
+    path = source.find("{*}path").attrib["d"]
+    return (
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+        '    android:width="24dp" android:height="24dp"\n'
+        '    android:viewportWidth="954" android:viewportHeight="954">\n'
+        '    <group android:translateX="-42.81" android:translateY="235.14">\n'
+        f'        <path android:fillColor="#FFFFFFFF" android:pathData="{path}"/>\n'
+        '    </group>\n'
+        '</vector>\n'
+    )
+
+
 def main():
     src = open(GLYPHS).read()
     brands = open(BRANDS).read() if os.path.exists(BRANDS) else ""
@@ -195,6 +210,8 @@ def main():
         with open(os.path.join(OUT, "ic_net_%s.xml" % network), "w") as f:
             if network == "kdeconnect":
                 f.write(kde_gear())
+            elif network == "muxai":
+                f.write(mux_vector())
             elif network in OFFICIAL_MARKS:
                 f.write(official_vector(official, OFFICIAL_MARKS[network]))
             else:

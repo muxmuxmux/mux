@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-as07
+rule: stale-provenance
+severity: warning
+subjects:
+- req:bitchat-what-the-user-sees-hny8
+message: req:bitchat-what-the-user-sees-hny8's quote no longer locates in bitchat.md#/bitchat-nearby-mesh/what-the-user-sees
+lifecycle: resolved

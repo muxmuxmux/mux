@@ -10,4 +10,4 @@ sources:
   section: /bitchat-nearby-mesh/what-the-user-sees
   quote: |-
     - Sent private messages show sent, delivered and read, from Bitchat's delivery and read receipts.
-      Opening a DM sends read receipts unless Incognito is on.
+      Opening a DM sends read receipts unless Incognito suppresses them.

@@ -11,13 +11,13 @@ sections:
       Chats and contacts are separate. A chat network's conversations come from its chat sync (see
       [chat-networks.md](chat-networks.md)); its **directory** is the people the account knows: the
       address book WhatsApp synced, Telegram contacts, Messenger friends, LinkedIn connections, Slack
-      workspace members, the phone's contacts, and the people the user emails. `most` imports directories
+      workspace members, the phone's contacts, and the people the user emails. `mux` imports directories
       as identities without creating any conversation, so everyone can be searched, merged into persons and
       messaged, chat or no chat. Nothing is started or sent until the user taps.
 
       How directory identities group into persons is in [people.md](people.md); where provenance and sync
       state are stored is in [data-model.md](data-model.md); the screens are in [views.md](views.md).
-    hash: 814bde0968844054
+    hash: 28c691c2c879b7d6
   /contact-directories-and-people-search/directory-sources:
     title: Directory sources
     kind: heading
@@ -31,10 +31,11 @@ sections:
       | WhatsApp | The phone's address book as WhatsApp synced it, with push names | The connector's `GetContactList`, which reads whatsmeow's local contact store | none | `address_book` |
       | Telegram | The user's Telegram contacts | `GetContactList`: one `contacts.getContacts` call with a hash, which answers "not modified" when nothing changed | 1 request | `contact` |
       | Google Messages | The paired phone's contacts | `GetContactList`, relayed through the phone in one response | 1 relayed request | `address_book` |
+      | Steam | Confirmed Friends | The Steam session delivers a complete roster and relationship changes, with persona names as they arrive (see [Steam](steam.md#friends-in-graph)) | No separate directory request | `friend` |
       | Slack | Workspace members | Slack's `users.list` through the connector's Slack client, 200 per page | 1 request per page | `member` |
       | Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
-      | LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. Active paging of connections is not done (see [safety.md](safety.md)) | none | `connection` |
-      | GitHub | Co-contributors, teammates and, optionally, organization members | The people pass (see [github.md](github.md#people-from-github)), weekly by default, paced at a tenth of GitHub's limits | REST and GraphQL, paced | `collaborator`, `team`, `org_member` |
+      | LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. The selected LinkedIn account owns the export's connections and archive history. See [File imports](#file-imports) and [safety.md](safety.md). | none | `connection` |
+      | GitHub | Participants in issues or pull requests the authenticated user also took part in | Saved Inbox activity for the exact account. Only qualifying people can use the existing paced profile refresh. | No new roster requests | `discussion` |
       | Email | Frequent correspondents | Local: the addresses the user has sent mail to, counted from stored items | none | `correspondent` |
       | Phone contacts (including the Google contacts the phone syncs) | Cards | The existing source ([contacts.md](contacts.md)) | existing | `card` |
 
@@ -44,6 +45,12 @@ sections:
         networks by phone (see [people.md](people.md#merge-rules)).
       - Avatars of directory identities are fetched only when the identity is first shown, never during a
         pass.
+      - Google Chat profile refresh uses the photo supplied by the connector inside the same bounded
+        refresh. LinkedIn has no connector profile lookup. Its existing messaging updates supply live
+        photos, and choosing a current live-search result can use the avatar the same account already
+        returned. Saving the avatar shares the contact refresh cooldown. Viewing an archive-only
+        contact or browsing Graph does not request an avatar. A saved bridge photo can be shown again
+        from its existing local file. Search can show a temporary thumbnail under the limits below.
       - Large Slack workspaces: above 2,000 members, a pass keeps only members the user shares a
         conversation with; everyone else is found through live search.
       - Google Messages is skipped on the device that also reads the phone's contacts directly, because it
@@ -54,7 +61,7 @@ sections:
       - Google Chat has no directory sync and no live search: its connector lists no contacts and has no
         user search (see [chat-networks.md](chat-networks.md#google-chat-p1)). Google Chat users become
         identities, with their email, as their chats sync.
-    hash: 735b085bbca8e048
+    hash: 3bc5e124fc9f521b
   /contact-directories-and-people-search/file-imports:
     title: File imports
     kind: heading
@@ -63,11 +70,12 @@ sections:
     raw: |-
       ## File imports
 
-      LinkedIn connections and Facebook friends from a user's own export are directory identities with
-      relation `connection` or `friend`. See [Data exports](data-exports.md) for account setup, supported
+      LinkedIn connections, Facebook friends and Instagram followers and following from the user's own
+      exports are directory identities. Instagram records whether an account follows the user, the user
+      follows it, or both. See [Data exports](data-exports.md) for account setup, supported
       files and the data each import keeps. Google Photos names are directory identities on `gphotos`
       with relation `photo` (see [Google Photos Takeout](google-photos.md)).
-    hash: 93ba2a52649a2b5d
+    hash: 38491021c1ef24e4
   /contact-directories-and-people-search/people-search:
     title: People search
     kind: heading
@@ -88,7 +96,7 @@ sections:
     raw: |
       ### Live search
 
-      While the user types in Hub search, New conversation or the People directory, `most` also asks the
+      While the user types in Hub search, New conversation or the People directory, `mux` also asks the
       networks, for every logged-in account
       whose network can search and that is in the search's profile scope (a custom profile's member
       accounts; for Global, the accounts no custom profile claims; every account for Everything, see
@@ -99,18 +107,28 @@ sections:
       - `ResolveIdentifier` when the query is a complete identifier: an international phone number
         (WhatsApp, Telegram, Google Messages, Signal, see
         [Signal contact discovery](#signal-contact-discovery)), a Telegram `@username` or `t.me/` link, or
-        an email address (Slack, Google Messages).
+        an email address (Slack). Google Messages only resolves phone numbers.
       - Each request obeys its network's minimum length, debounce, per-minute cap and daily budget. A
-        request whose query changed before it answered is cancelled. A query that extends one asked in the
-        last 5 minutes filters the cached results instead of asking again.
+        request whose query changed before it answered is cancelled. LinkedIn searches each settled query
+        within its budget and reuses responses for an identical query for up to five minutes. Its typeahead
+        can return different results for a full name than for either word. Other networks with prefix
+        reuse can filter the cached results of an earlier query for up to five minutes.
       - When a network's budget is spent or it is backing off, its section shows **Search <network> for
         "<query>"**; tapping it runs one request outside the per-minute cap, within a hard daily ceiling
         of twice the budget.
       - Every result is stored as an identity with `search` provenance, so the next search finds it
         locally; a tapped result becomes `lookup`.
+      - Live and cached network results can show an on-device avatar for the exact identity when the
+        searching account already knows it from a chat or its directory. When an active typed search
+        settles, results appear immediately. If the same connector login supplied pictures for these
+        exact users, Mux can then show temporary thumbnails for up to four displayed results per account
+        that lack a saved picture. Requests share the account's backoff, with 24 attempts per account per
+        local day, two downloads at a time across the app, and a short deadline. Changing or closing the
+        search cancels pending thumbnails. Search does not save these previews to contacts, photos or the
+        Graph. An avatar remains optional when the connector supplies none or its download fails.
       - Live search runs only in search fields, only for networks the user is logged in to, and never for
         message-text search. **Search networks while typing** (on by default) turns it off everywhere.
-    hash: 4b60d052a07e7690
+    hash: 6a9c94f393faa32a
   /contact-directories-and-people-search/people-search/local-search:
     title: Local search
     kind: heading
@@ -122,7 +140,12 @@ sections:
       - Persons and identities are searched instantly through the full-text index: person names, identity
         names and handles (usernames, email addresses, LinkedIn profile names), and phone digits when the
         query has at least 3 digits.
-    hash: d01c7e2cdd8961a3
+      - Local people pickers also match display names with a typing error. Exact names and name prefixes
+        rank ahead of typo matches. Typo matching applies to names. Email addresses, phone numbers and
+        provider account identifiers keep their existing literal lookup and exact routing.
+      - People pickers apply the current profile and the picker's contact eligibility before limiting
+        their local results. An empty query starts with eligible conversations and saved contacts.
+    hash: 931ab2df1950dd66
   /contact-directories-and-people-search/people-search/results:
     title: Results
     kind: heading
@@ -158,7 +181,7 @@ sections:
       ### Signal contact discovery
 
       Signal finds out whether a phone number has a Signal account through its contact discovery service
-      (CDSI). `most` asks it for one number at a time, only when the user asks: a tapped **Message on
+      (CDSI). `mux` asks it for one number at a time, only when the user asks: a tapped **Message on
       Signal** for a scanned number (see [views.md](views.md#connect)), or a complete phone number typed
       in a search field. It never sends the address book, a directory pass or any batch of numbers.
 
@@ -167,18 +190,18 @@ sections:
         mautrix-signal) open a websocket to `cdsi.signal.org` and send the number, encrypted, to a
         service running in a secure enclave whose code the client checks by its attestation before
         sending. Signal states that this design keeps the numbers queried hidden from Signal's own
-        servers; `most` relies on that claim and has not verified it. The answer is the account's IDs
+        servers; `mux` relies on that claim and has not verified it. The answer is the account's IDs
         (ACI and PNI) or nothing.
       - **Privacy.** A lookup reveals to Signal's service that this account asked about the number (the
         request is authenticated with the account's credentials), and a found number's account is saved
         as a Signal contact on the device. A number not on Signal leaves nothing behind.
       - **Rate limits.** Signal meters lookups per account and answers an over-limit request by closing
-        the connection with code 4008 and a wait. `most` adds its own limits on top: at most 10 lookups a
+        the connection with code 4008 and a wait. `mux` adds its own limits on top: at most 10 lookups a
         day per Signal account, at least 30 seconds apart. A rate-limit answer puts the account into the
         usual backoff (see [Rate limits](#rate-limits)), and **Message on Signal** says so.
       - **Result.** A registered number starts the 1:1 and opens it. Otherwise the card says **Not on
         Signal**.
-    hash: ac49e41c3aee309f
+    hash: 382637fa19fbf788
   /contact-directories-and-people-search/provenance:
     title: Provenance
     kind: heading
@@ -187,13 +210,13 @@ sections:
     raw: |
       ## Provenance
 
-      Every identity records, per account, how `most` knows it (`identity_source`, see
+      Every identity records, per account, how `mux` knows it (`identity_source`, see
       [data-model.md](data-model.md#identity-sources)):
 
       | Origin | Meaning | Shown as |
       |---|---|---|
       | `chat` | a participant of a conversation of that account | "Chatted on WhatsApp" |
-      | `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts", "Named in your Google Photos", "Co-contributor on GitHub" |
+      | `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts", "Named in your Google Photos", "Shared an issue or pull request on GitHub" |
       | `email` | an address the user has sent email to, from an email account | "You emailed them 14 times" |
       | `search` | returned by a live search | "Found by search" |
       | `lookup` | resolved by an explicit action: a typed phone number or username, a tapped search result, a refreshed profile | "Looked up by you" |
@@ -203,14 +226,15 @@ sections:
         `person_identity.source` (see [people.md](people.md#contact-profile)).
       - Knowledge accumulates: what chats, searches, lookups and partial directory passes learn stays in
         the store.
-      - A directory pass that finishes removes that account's `directory` rows it did not see. An
-        unfinished pass removes nothing.
+      - Only a completed, authoritative directory pass removes that account's `directory` rows it did
+        not see. A partial list, a safety cap, a failed fetch or a failed finalization keeps existing
+        contacts. Contacts observed in a partial or capped list may still be added.
       - A `search` row that has no other origin and was never used (tapped, merged, messaged) expires
         after 90 days.
       - An identity is deleted only when it has no provenance, no conversation and no item. Merge ops
         name identities by `(network, native_id)`, so an identity imported again rejoins its manual
         grouping.
-    hash: b485c7c3fa36790b
+    hash: e4355f4410f68bc0
   /contact-directories-and-people-search/rate-limits:
     title: Rate limits
     kind: heading
@@ -220,7 +244,7 @@ sections:
       ## Rate limits
 
       Slow is fine. Directory steps trickle in, stop at the first sign of trouble, and never compete with
-      chat sync. These are `most`'s own limits, below anything the networks are known to enforce.
+      chat sync. These are `mux`'s own limits, below anything the networks are known to enforce.
 
       | Network | Pass page | Pause between pages | Directory requests per day | Triggered step: minimum interval | Live search: min characters, debounce | Live search per minute, per day | Lookups per day |
       |---|---|---|---|---|---|---|---|
@@ -247,7 +271,7 @@ sections:
       - **Budgets** count per account per local day.
       - Each account's settings show its directory: its mode, count, last full pass, the next step,
         today's budget use and the last error. Settings → People & contacts shows one status line per account.
-    hash: 5d3a742c12d062c5
+    hash: 5eca564090e14663
   /contact-directories-and-people-search/scheduler:
     title: Scheduler
     kind: heading
@@ -261,9 +285,15 @@ sections:
         that came due while the phone slept runs when the core is next awake.
       - Each step runs one page, writes its identities in one transaction, saves the cursor, and computes
         the next due time from the pause and the budget. Person grouping is recomputed once per page.
+        A source marks a terminal page as complete, partial, or capped. Only a completed pass whose
+        finalization succeeds advances the last full sync. A failed finalization is retried locally
+        using the saved generation and consumes no provider requests.
       - Its state is kept per account in the source state (see [data-model.md](data-model.md)), so it
         survives restarts and is per device.
-    hash: e547191b40eb3f90
+      - Cached contact lists without proof of completeness can supply new observations. This includes a
+        paired Google Messages phone that can no longer supply an updated address book. Slack's safety
+        cap does not imply the workspace's list is exhausted.
+    hash: af16f7332f0c9d52
   /contact-directories-and-people-search/sync-modes:
     title: Sync modes
     kind: heading
@@ -297,7 +327,9 @@ sections:
 
       - a search that finds no person locally, for a query of the minimum length;
       - opening New conversation;
-      - opening a contact profile, which refreshes the person's identities on their networks, at most once
-        per identity per 7 days;
+      - opening a contact profile, which refreshes the person's chat identities through the specific
+        connected accounts that know them and belong to the active profile. An explicitly selected
+        account limits the refresh to that account. Each account and identity has its own seven-day
+        cooldown, including failed attempts. An out-of-scope or disconnected account is skipped;
       - a new login, once its chat sync has settled.
-    hash: bb3ccf6b6f969888
+    hash: 0283077e9041c658

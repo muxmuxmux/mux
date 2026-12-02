@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-z0s6
+rule: stale-provenance
+severity: warning
+subjects:
+- req:architecture-upstream-bridge-jwgx
+message: req:architecture-upstream-bridge-jwgx's quote no longer locates in architecture.md#/architecture/upstream-bridge-code
+lifecycle: resolved
