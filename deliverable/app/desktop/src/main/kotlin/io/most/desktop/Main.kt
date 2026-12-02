@@ -63,7 +63,31 @@ fun main(args: Array<String>) {
             width = (testWidth ?: prefs?.getInt("width", 1160) ?: 1160).coerceIn(350, 2400).dp,
             height = (testHeight ?: prefs?.getInt("height", 760) ?: 760).coerceIn(320, 1800).dp,
         )
-        Window(onCloseRequest = { MacLifecycle.quit(client, synthetic != null, ::exitApplication) }, title = "mux", state = state) {
+        // Closing the window hides it; mux keeps running, with its Dock icon, until it quits. The
+        // Dock icon or opening mux again shows the window (apps.md "macOS app").
+        var shown by remember { mutableStateOf(true) }
+        if (synthetic == null) {
+            DisposableEffect(Unit) {
+                val reopen = java.awt.desktop.AppReopenedListener { shown = true }
+                if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().addAppEventListener(reopen)
+                onDispose { if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().removeAppEventListener(reopen) }
+            }
+            // Core's "While Mux is open" follows the window, not the process.
+            suspend fun tellVisible(visible: Boolean) {
+                runCatching { client.call("app.visible", kotlinx.serialization.json.buildJsonObject {
+                    put("visible", kotlinx.serialization.json.JsonPrimitive(visible)) }) }
+            }
+            LaunchedEffect(shown) { tellVisible(shown) }
+            // A host that starts again marks the app visible when the window subscribes; correct it.
+            val current by rememberUpdatedState(shown)
+            LaunchedEffect(Unit) {
+                client.events.collect { if (it.type() == "desktop.connected" && !current) tellVisible(false) }
+            }
+        }
+        Window(
+            onCloseRequest = { if (synthetic == null) shown = false else MacLifecycle.quit(client, true, ::exitApplication) },
+            visible = shown, title = "mux", state = state,
+        ) {
             window.minimumSize = if (synthetic == null) java.awt.Dimension(660, 480) else java.awt.Dimension(350, 320)
             LaunchedEffect(state.size) {
                 delay(250)
