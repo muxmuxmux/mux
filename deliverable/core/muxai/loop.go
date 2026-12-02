@@ -422,7 +422,14 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			if pr, ok := reg.(Proposer); ok {
 				prop, err := pr.Propose(ctx, t.Principal, call.Tool, call.Args)
 				if err != nil {
-					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err), "The approval card could not be created. Nothing was sent or changed.")); err != nil {
+					msg := "The approval card could not be created. Nothing was sent or changed."
+					var te *toolbroker.Error
+					if errors.As(err, &te) && te.Class == toolbroker.ErrInvalidArgument && te.Message != "" {
+						// The host's own words about the arguments, so the model can fix the call or
+						// ask the user (mux.send_feedback lists the accounts that can send).
+						msg = "The approval card could not be created: " + te.Message + ". Nothing was sent or changed."
+					}
+					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err), msg)); err != nil {
 						return nil, err
 					}
 					continue
@@ -611,6 +618,8 @@ func actionPhrase(d ToolDescriptor) string {
 		return "change your calendar"
 	case strings.HasPrefix(d.Action, "rule"):
 		return "create a rule"
+	case strings.HasPrefix(d.Action, "feedback"):
+		return "send a feedback report"
 	case strings.HasPrefix(d.Action, "blasts"):
 		return "prepare a broadcast"
 	}

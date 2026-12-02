@@ -60,6 +60,20 @@ var deviceWords = []struct {
 	{"phone.sensors", regexp.MustCompile(`\b(accelerometer|gyroscope|light sensor|light level|sensors?)\b`)},
 }
 
+// ScopeFeedbackSend is the action scope of mux.send_feedback (login-and-health.md "From the mux
+// assistant"). MCP clients are never granted it.
+const ScopeFeedbackSend toolbroker.Scope = "feedback.send"
+
+// feedbackWords ask to send a feedback report. They need a verb: a bare "feedback" or "bug
+// report" can be the subject of a question ("give me feedback on this draft", "summarize Bob's bug
+// report").
+var feedbackWords = []struct {
+	scope toolbroker.Scope
+	re    *regexp.Regexp
+}{
+	{ScopeFeedbackSend, regexp.MustCompile(`\b(send (my |some |a |this |the )?(feedback|bug report)|(report|file) (a |an |this |the )?(bug|problem|issue)|send (the |my )?logs)\b`)},
+}
+
 // DeriveIntent reads action families from one trusted composer submit. Replies and sends also
 // allow drafts, because the default outcome of a reply request is a draft the user sends.
 func DeriveIntent(instruction string) IntentScope {
@@ -73,6 +87,11 @@ func DeriveIntent(instruction string) IntentScope {
 	for _, w := range deviceWords {
 		if w.re.MatchString(text) {
 			s.Actions[w.scope] = true
+		}
+	}
+	for _, w := range feedbackWords {
+		if w.re.MatchString(text) {
+			s.Actions[string(w.scope)] = true
 		}
 	}
 	if s.Actions[IntentChat] || s.Actions[IntentEmail] {
@@ -110,6 +129,18 @@ func (s IntentScope) DeviceScopes() []toolbroker.Scope {
 	for _, w := range deviceWords {
 		if s.Actions[w.scope] {
 			out = append(out, toolbroker.Scope(w.scope))
+		}
+	}
+	return out
+}
+
+// FeedbackScopes returns the feedback scope when the user's words asked to send feedback, for
+// toolbroker.SetIntent.
+func (s IntentScope) FeedbackScopes() []toolbroker.Scope {
+	var out []toolbroker.Scope
+	for _, w := range feedbackWords {
+		if s.Actions[string(w.scope)] {
+			out = append(out, w.scope)
 		}
 	}
 	return out

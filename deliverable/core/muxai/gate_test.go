@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"most/core/toolbroker"
 )
 
 // gatedRegistry is fakeRegistry with sends allowed by the user's settings, but the broker's safety
@@ -138,4 +140,39 @@ func TestGatedAllowedSendInBackgroundIsRefused(t *testing.T) {
 	if len(reg.declined) != 1 {
 		t.Fatalf("the proposal was not withdrawn: %v", reg.declined)
 	}
+}
+
+// rejectingRegistry refuses the card's arguments with the host's own reason.
+type rejectingRegistry struct{ *fakeRegistry }
+
+func (r *rejectingRegistry) Propose(context.Context, Principal, string, json.RawMessage) (Proposal, error) {
+	return Proposal{}, toolbroker.Errorf(toolbroker.ErrInvalidArgument, "from_account is required; ask the user which account to send from: gmail:me (alice@example.com)")
+}
+func (r *rejectingRegistry) Approve(string) (string, error) { return "", nil }
+func (r *rejectingRegistry) Decline(string) error           { return nil }
+
+// An invalid_argument refusal tells the model why, so it can ask the user (mux.send_feedback's
+// eligible accounts); nothing is proposed or sent.
+func TestRejectedCardArgumentsReachTheModel(t *testing.T) {
+	m := newMockAPI(t,
+		reply{calls: []scriptedCall{{"call_1", "mux__send_message", `{"text":"Hi","to":"alice"}`}}, model: "m"},
+		reply{text: "Which account?", model: "m"},
+	)
+	s := &memSession{}
+	prompt := "Send Alice hi"
+	s.user(prompt)
+	reg := &rejectingRegistry{&fakeRegistry{t: t}}
+	res := newTurn(adapters(m)["responses"], s, reg, prompt).Run(context.Background())
+	if res.Status != StatusCompleted || len(reg.sideEffects()) != 0 {
+		t.Fatalf("%s %v effects %v", res.Status, res.Err, reg.sideEffects())
+	}
+	for _, it := range s.items {
+		if it.Kind == KindToolResult && it.CallID == "call_1" {
+			if !strings.Contains(string(it.Result), "gmail:me (alice@example.com)") || !strings.Contains(string(it.Result), "invalid_argument") {
+				t.Fatalf("result = %s", it.Result)
+			}
+			return
+		}
+	}
+	t.Fatal("no tool result")
 }
