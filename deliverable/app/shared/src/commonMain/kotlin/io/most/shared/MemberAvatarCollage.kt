@@ -171,10 +171,29 @@ internal fun ThreadPicture(thread: Thread, title: String, api: Api, size: Int = 
 
 @Composable
 internal fun EmailThreadPicture(title: String, members: List<AvatarMember>, api: Api, size: Int, networks: List<String>) {
-    if (members.isNotEmpty()) {
-        GroupPicture(title, "", members, api, size, networks)
-    } else {
-        ThreadPicturePlaceholder(Glyphs.Mail, size, networks)
+    when (val shown = emailThreadFaces(members)) {
+        EmailThreadFaces.GitHub -> ThreadPicturePlaceholder(BrandMarks.GitHub, size, networks)
+        EmailThreadFaces.Mail -> ThreadPicturePlaceholder(Glyphs.Mail, size, networks)
+        is EmailThreadFaces.People -> GroupPicture(title, "", shown.members, api, size, networks)
+    }
+}
+
+/** A thread face that stands for GitHub itself; the core sends it for GitHub's notification addresses. */
+internal const val GitHubMarkAvatar = "brand:github"
+
+internal sealed interface EmailThreadFaces {
+    data object GitHub : EmailThreadFaces
+    data object Mail : EmailThreadFaces
+    data class People(val members: List<AvatarMember>) : EmailThreadFaces
+}
+
+/** People faces first; GitHub's own addresses show the GitHub mark; only no participants at all shows the mail glyph. */
+internal fun emailThreadFaces(members: List<AvatarMember>): EmailThreadFaces {
+    val people = members.filter { it.avatar != GitHubMarkAvatar }
+    return when {
+        people.isNotEmpty() -> EmailThreadFaces.People(people)
+        members.isNotEmpty() -> EmailThreadFaces.GitHub
+        else -> EmailThreadFaces.Mail
     }
 }
 
