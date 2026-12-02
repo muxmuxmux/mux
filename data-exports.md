@@ -359,6 +359,10 @@ Without a stable provider archive ID, a fresh selection rechecks bounded content
 inheriting another collection’s completed parts or labeling the row Imported. The original bound
 collection survives same-session retries and password returns; earlier receipts remain visible.
 An empty supported-data part can be recorded as checked without replacing earlier relationships.
+Starting a new collection marks the account's earlier failed collections that have no verified
+file as superseded. They stay in **Import history** with their failure evidence and **Not
+imported** label, but no longer count as partial or keep the import waiting. A collection with any
+verified file stays resumable.
 Partial collections add data; they do not replace the account's existing directory. Neither a
 file selection nor a failure creates a new provider export.
 
