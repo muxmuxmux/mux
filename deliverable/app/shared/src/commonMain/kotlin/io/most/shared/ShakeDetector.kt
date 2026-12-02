@@ -1,0 +1,33 @@
+package io.most.shared
+
+/**
+ * Recognises a deliberate shake from accelerometer magnitudes (login-and-health.md "Feedback"):
+ * two firm jolts within [windowMs], then nothing again for [cooldownMs]. A single bump, walking or
+ * a phone set down on a table stays below it.
+ */
+class ShakeDetector(
+    private val thresholdG: Float = 2.7f,
+    private val windowMs: Long = 1_000,
+    private val minGapMs: Long = 120,
+    private val cooldownMs: Long = 3_000,
+) {
+    private var firstJolt = -1L
+    private var lastJolt = -1L
+    private var lastShake = Long.MIN_VALUE / 2
+
+    /** Feeds one sample, [g] in multiples of gravity at [timeMs]; true when it completes a shake. */
+    fun sample(g: Float, timeMs: Long): Boolean {
+        if (g < thresholdG) return false
+        if (timeMs - lastShake < cooldownMs) return false
+        if (lastJolt >= 0 && timeMs - lastJolt < minGapMs) return false // the same jolt, still above
+        if (firstJolt < 0 || timeMs - firstJolt > windowMs) {
+            firstJolt = timeMs
+            lastJolt = timeMs
+            return false
+        }
+        firstJolt = -1
+        lastJolt = -1
+        lastShake = timeMs
+        return true
+    }
+}

@@ -425,8 +425,9 @@ where a stuck login or a dropped connection can be diagnosed:
   ignoring case.
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
-- The visible entries can be copied as text, or shared as a text file through the system share
-  sheet. Nothing leaves the device unless the user shares it.
+- The visible entries can be copied as text, or shared as a text file: through the system share
+  sheet on Android, and saved to Downloads on the Mac. Nothing leaves the device unless the user
+  shares it.
 - The app's own log is the app process's recent log lines: on Android its own logcat lines, on
   the Mac the app's recent console output kept in memory. Its lines show under **App**.
 - On Android, the log also records each change of the phone's state: screen on or off, Doze, power

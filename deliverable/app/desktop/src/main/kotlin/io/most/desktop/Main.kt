@@ -29,6 +29,8 @@ import java.nio.file.Path
 import java.util.prefs.Preferences
 
 fun main(args: Array<String>) {
+    // The app's recent console output, in memory, for Logs → App and feedback reports.
+    io.most.shared.AppConsoleLog.install()
     // Compose popups and dialogs must paint above embedded AppKit email views.
     System.setProperty("compose.layers.type", "WINDOW")
     val synthetic = args.firstOrNull()?.takeIf { it.startsWith("/private/tmp/mux-test.") && it.endsWith("/core.sock") }
@@ -232,6 +234,9 @@ private fun FrameWindowScope.CoreWindow(
                 if (paused) paused = false else action("desktop.stop") { paused = true; connected = false }
             }
             Item("Retry Connection", enabled = !connected && !paused) { retry++ }
+        }
+        Menu("Help") {
+            Item("Send Feedback…", enabled = started) { io.most.shared.FeedbackHost.open() }
         }
     }
 

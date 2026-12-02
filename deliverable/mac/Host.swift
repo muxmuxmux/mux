@@ -364,6 +364,27 @@ private final class Host {
         case "desktop.background.status":
             let enabled = !synthetic && SMAppService.agent(plistName: launchAgent).status == .enabled
             _ = writeFrame(Data((enabled ? #"{"ok":true,"result":true}"# : #"{"ok":true,"result":false}"#).utf8), to: fd)
+        case "desktop.feedback.compose":
+            // Opens the system email composer with a staged feedback ZIP attached. The user sends
+            // it; mux never sends email (login-and-health.md "Feedback").
+            let params = payload["params"] as? [String: Any] ?? [:]
+            guard !synthetic, let path = params["path"] as? String,
+                  let url = feedbackAttachment(path) else {
+                _ = writeFrame(Data(#"{"ok":false,"error":"The feedback report is unavailable."}"#.utf8), to: fd)
+                return false
+            }
+            let body = (params["body"] as? String) ?? ""
+            let opened: Bool = DispatchQueue.main.sync {
+                guard let service = NSSharingService(named: .composeEmail) else { return false }
+                service.recipients = ["mux.feedback@smotana.com"]
+                service.subject = "mux feedback"
+                let items: [Any] = [body, url]
+                guard service.canPerform(withItems: items) else { return false }
+                service.perform(withItems: items)
+                return true
+            }
+            _ = writeFrame(Data((opened ? #"{"ok":true}"#
+                : #"{"ok":false,"error":"No email composer is available."}"#).utf8), to: fd)
         case "desktop.ping":
             _ = writeFrame(Data(#"{"ok":true,"result":1}"#.utf8), to: fd)
         default:
@@ -453,6 +474,21 @@ private var currentHost: Host?
 
 private let applicationSupport = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support", isDirectory: true)
+
+/// A staged feedback ZIP the app wrote: a regular file named mux-feedback-*.zip in the app's
+/// private mux-feedback-<pid> folder under the temporary directory. Anything else is refused.
+private func feedbackAttachment(_ path: String) -> URL? {
+    let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    let name = url.lastPathComponent
+    let folder = url.deletingLastPathComponent()
+    let temp = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath()
+    guard name.hasPrefix("mux-feedback-"), name.hasSuffix(".zip"), !name.contains("/"),
+          folder.lastPathComponent.hasPrefix("mux-feedback-"),
+          folder.deletingLastPathComponent().path == temp.path,
+          let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+          values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+    return url
+}
 
 private func validLibrary(_ id: String) -> Bool {
     UUID(uuidString: id)?.uuidString.lowercased() == id
