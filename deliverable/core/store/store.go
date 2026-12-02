@@ -836,6 +836,9 @@ type Reaction struct {
 	FromMe bool   `json:"from_me"`
 	// MyEventID is the user's own reaction event, which removing the reaction redacts.
 	MyEventID string `json:"my_event_id,omitempty"`
+	// Shortcode names a custom emoji reaction whose key is an image (com.beeper.reaction.shortcode,
+	// chat-networks.md "Chat customizations"), for its fallback and accessibility label.
+	Shortcode string `json:"shortcode,omitempty"`
 }
 
 // ReplyPreview is what a reply quotes: the target's sender and text.
@@ -1366,7 +1369,8 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 				AND COALESCE(json_extract(CAST(r.payload AS TEXT), '$."com.beeper.dont_render_edited"'), 0) = 1,
 			CASE WHEN r.relation_type = 'live' THEN CAST(r.payload AS TEXT) ELSE '' END,
 			r.conversation_id, r.send_status,
-			CASE WHEN r.relation_type IN ('edit', 'vote') THEN CAST(r.payload AS TEXT) ELSE '' END,
+			CASE WHEN r.relation_type IN ('edit', 'vote') OR (r.relation_type = 'reaction' AND r.summary LIKE 'mxc://%')
+				THEN CAST(r.payload AS TEXT) ELSE '' END,
 			COALESCE(r.sender_identity_id, 0),
 			CASE WHEN r.relation_type = 'redaction' THEN EXISTS (SELECT 1 FROM most_deleted_content k
 				WHERE k.item_id = (SELECT id FROM most_item target WHERE target.native_id = r.relates_to)) ELSE 0 END
@@ -1474,7 +1478,7 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 				}
 			}
 			if !found {
-				r := Reaction{Key: summary, Count: 1, FromMe: fromMe}
+				r := Reaction{Key: summary, Count: 1, FromMe: fromMe, Shortcode: reactionShortcode(relPayload)}
 				if fromMe {
 					r.MyEventID = nativeID
 				}
@@ -1696,4 +1700,18 @@ func (s *Store) RoomsWithMember(ctx context.Context, userID string) ([]string, e
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// reactionShortcode reads the shortcode a bridge put on an image reaction, or "".
+func reactionShortcode(payload string) string {
+	if payload == "" {
+		return ""
+	}
+	var v struct {
+		Shortcode string `json:"com.beeper.reaction.shortcode"`
+	}
+	if json.Unmarshal([]byte(payload), &v) != nil {
+		return ""
+	}
+	return strings.TrimSpace(v.Shortcode)
 }

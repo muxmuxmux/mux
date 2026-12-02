@@ -267,7 +267,7 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresencePassive("updateUserStatus on the existing session; userStatusOnline until it expires"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		IncomingCalls:       Yes("updatePhoneCall (requested) becomes a ringing call item for a 1:1 call"),
-		ChatCustomization:   No("the connector drops chat themes, wallpapers and peer colours; custom emoji are not rendered yet"),
+		ChatCustomization:   Yes("custom and premium emoji in text and reactions; chat themes, wallpapers and peer colours stay in Telegram"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -357,7 +357,7 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("mux reads Slack custom status only; presence would need a subscription"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		IncomingCalls:       No("the connector maps no huddle ring event; a huddle shows only as a notice"),
-		ChatCustomization:   No("workspace custom emoji are not rendered yet"),
+		ChatCustomization:   Yes("workspace custom emoji in text and reactions"),
 	},
 	"discord": {
 		GatewayFriendStatus: Yes("friend custom status, presence and activity from the linked session"),
@@ -373,7 +373,7 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresencePassive("friend PRESENCE_UPDATE on the linked gateway; online only"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		IncomingCalls:       No("the connector turns a DM call into a text emote and maps no ring event"),
-		ChatCustomization:   No("server emoji and stickers are not rendered yet"),
+		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -418,7 +418,7 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("the LINE connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		IncomingCalls:       No("the connector bridges only the call record after a 1:1 call, never a ringing call"),
-		ChatCustomization:   No("LINE stickers and reactions are not rendered yet"),
+		ChatCustomization:   Yes("reactions as images with their shortcode; stickers as images"),
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),

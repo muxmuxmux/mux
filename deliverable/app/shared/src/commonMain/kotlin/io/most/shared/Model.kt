@@ -42,7 +42,7 @@ data class Conversation(
 )
 
 @Serializable
-data class Reaction(val key: String, val count: Int = 1, val fromMe: Boolean = false, val myEventId: String = "")
+data class Reaction(val key: String, val count: Int = 1, val fromMe: Boolean = false, val myEventId: String = "", val shortcode: String = "")
 
 @Serializable
 data class Item(
