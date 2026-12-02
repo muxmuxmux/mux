@@ -416,16 +416,66 @@ accounts that need attention by account ID, network and reason code.
 ## Diagnostic log
 
 The core writes one log for itself and every bridge. The app shows it on a **Logs** screen, reached
-from **Settings → Developer → Logs**, where a stuck login or a dropped connection can be diagnosed:
+from **Diagnostics → Logs** in the hub's overflow menu and from **Settings → Developer → Logs**,
+where a stuck login or a dropped connection can be diagnosed:
 
 - The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn,
-  Slack, Reddit) or to the core alone, and to warnings and errors only.
+  Slack, Reddit), to the core alone or to the app's own log, and to warnings and errors only.
+- A search field keeps only the entries whose message, error or bridge contains the typed text,
+  ignoring case.
 - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
 - A debug switch raises the log detail until the app restarts.
-- The visible entries can be copied as text, to share them for diagnosis.
+- The visible entries can be copied as text, or shared as a text file through the system share
+  sheet. Nothing leaves the device unless the user shares it.
+- The app's own log is the app process's recent log lines: on Android its own logcat lines, on
+  the Mac the app's recent console output kept in memory. Its lines show under **App**.
 - On Android, the log also records each change of the phone's state: screen on or off, Doze, power
   saving, charging and the network type.
 - The log never contains passwords, cookies, tokens or message text.
+
+## Diagnostics
+
+**Diagnostics**, in the hub's overflow menu, is one page with:
+
+- **Logs**, the [diagnostic log](#diagnostic-log);
+- **Send feedback**, which opens the [feedback sheet](#feedback);
+- the performance and battery diagnostics, when available.
+
+## Feedback
+
+Feedback is a report the user emails to `mux.feedback@smotana.com` themselves. mux never sends
+it, and never sends email on its own.
+
+- **Opening it:** on Android, shaking the phone opens the feedback sheet from any screen. It
+  also opens from **Diagnostics → Send feedback**. On the Mac it opens from **Help → Send
+  Feedback…** in the menu bar and from Diagnostics.
+- **Shake:** two firm shakes within about a second. Shaking does nothing while the keyboard is
+  open, while a video plays, while the feedback sheet is already open, or within a few seconds
+  of the last shake. **Settings → Developer → Shake to send feedback**, on by default, turns
+  it off.
+- **The sheet** has a text box for what happened, and these choices:
+  - **Screenshot**, the screen as it was just before the sheet opened, on by default when one
+    was taken. A shake on Android takes it. Opening the sheet from a menu takes none.
+  - **Recent logs**: the newest core, bridge and app log lines. On by default.
+  - **Diagnostics snapshot**: the performance and battery snapshot, when available. On by
+    default.
+  - **App version**: version name, build number, the What's new build ID and the git commit.
+    Always included.
+  - **Device and OS**: maker, model and OS version. On by default.
+  - **Network and account health**: for each network, the number of accounts and how many need
+    attention, with their reason codes. It holds no account IDs, names or addresses. On by
+    default.
+  - **Include phone numbers, emails and message text**: off by default. While it is off, the
+    report masks phone numbers and email addresses and drops message text fields from logs.
+- **Preview** lists every file the report will hold, with its size, and shows each file's exact
+  text as it will be attached, after redaction.
+- **Send** builds one ZIP and opens the system email composer, addressed to
+  `mux.feedback@smotana.com` with the subject "mux feedback" and the ZIP attached. On Android
+  this is the share-to-email handoff. On the Mac the helper opens the system's email sharing
+  service with the ZIP attached. If no composer is available, the ZIP is saved and its location
+  is shown so the user can attach it themselves.
+- **Redaction:** passwords, tokens, cookies, session keys, API keys, authorization headers and
+  similar secrets are always masked in every attached text file, whatever the toggle.
 
 ## Background checks (Android)
 
