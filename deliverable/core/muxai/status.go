@@ -81,8 +81,12 @@ func toolLabel(tool, chatTitle string) string {
 		return "Working on a draft…"
 	case tool == "mux.propose_rule":
 		return "Drafting a rule…"
-	case strings.HasPrefix(tool, "mux.review_"):
-		return "Preparing a proposal…"
+	case tool == "mux.send_message" || tool == "mux.send_email" || tool == "mux.blast_send":
+		return "Sending…"
+	case tool == "mux.calendar_create":
+		return "Adding to your calendar…"
+	case tool == "mux.chat_action" || tool == "mux.message_action" || tool == "mux.blast_save":
+		return "Updating a chat…"
 	case strings.HasPrefix(tool, "phone.") || strings.HasPrefix(tool, "mac."):
 		return "Using your device…"
 	}

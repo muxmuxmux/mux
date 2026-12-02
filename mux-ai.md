@@ -338,7 +338,7 @@ A tool's label comes only from trusted metadata: the tool's name and, for a chat
 of that chat when it is in the turn's profile. It never quotes tool arguments the model wrote.
 Examples: **Searching email…**, **Reading email…**, **Reading chat with Alice…**, **Searching
 chats…**, **Searching messages…**, **Looking up contacts…**, **Checking your calendar…**,
-**Preparing a proposal…** and **Using your device…**. Any other tool reads **Working…**.
+**Sending…**, **Adding to your calendar…**, **Updating a chat…** and **Using your device…**. Any other tool reads **Working…**.
 
 The chat header's subtitle and the mux assistant's hub row preview show the same label while the
 turn runs. The status clears when the turn completes, fails or is stopped. **Waiting for your

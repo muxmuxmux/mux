@@ -152,7 +152,7 @@ func TestStatusClearsOnErrorAndCancel(t *testing.T) {
 	t.Run("approval then resume", func(t *testing.T) {
 		args := `{"text":"Running late.","to":"alice@example.com"}`
 		m := newMockAPI(t,
-			reply{calls: []scriptedCall{{"c9", "mux__review_send_email", args}}, model: "m"},
+			reply{calls: []scriptedCall{{"c9", "mux__send_email", args}}, model: "m"},
 			reply{text: "Ready to send.", model: "m"},
 		)
 		s := &memSession{}
@@ -197,7 +197,10 @@ func TestStatusLabels(t *testing.T) {
 		{StateTool, "mux.search_messages", "", "Searching messages…"},
 		{StateTool, "mux.search_contacts", "", "Looking up contacts…"},
 		{StateTool, "mux.list_calendar_events", "", "Checking your calendar…"},
-		{StateTool, "mux.review_send_message", "", "Preparing a proposal…"},
+		{StateTool, "mux.send_message", "", "Sending…"},
+		{StateTool, "mux.send_email", "", "Sending…"},
+		{StateTool, "mux.calendar_create", "", "Adding to your calendar…"},
+		{StateTool, "mux.chat_action", "", "Updating a chat…"},
 		{StateTool, "phone.location.current", "", "Using your device…"},
 		{StateTool, "mux.something_new", "", "Working…"},
 		// A title is one short line.
