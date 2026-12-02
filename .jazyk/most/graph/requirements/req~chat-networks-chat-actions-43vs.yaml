@@ -7,5 +7,5 @@ entities:
 - ent:bridge-connectors
 sources:
 - doc: chat-networks.md
-  section: /chat-networks/chat-actions
+  section: /chat-networks/chat-actions/block-and-report-spam
   quote: No network forwards natively through bridgev2, so the copy carries no "Forwarded" label.

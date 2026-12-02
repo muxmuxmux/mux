@@ -13,7 +13,4 @@ edges:
 sources:
 - doc: chat-networks.md
   section: /chat-networks
-  quote: |-
-    Where no usable connector exists,
-    `most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
-    IRC's (see [irc.md](irc.md)), Matrix's (see [matrix.md](matrix.md)) and Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).
+  quote: Where no usable connector exists, `mux` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and IRC's (see [irc.md](irc.md)), Matrix's (see [matrix.md](matrix.md)) and Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).

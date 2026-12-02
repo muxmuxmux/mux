@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:core-api-c-abi-c7mm
 message: req:core-api-c-abi-c7mm's quote no longer locates in core-api.md#/core-api/c-abi
+lifecycle: resolved

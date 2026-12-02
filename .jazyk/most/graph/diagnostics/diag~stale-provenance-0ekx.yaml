@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-starting-chats-and-94nj
 message: req:chat-networks-starting-chats-and-94nj's quote no longer locates in chat-networks.md#/chat-networks/starting-chats-and-groups
+lifecycle: resolved

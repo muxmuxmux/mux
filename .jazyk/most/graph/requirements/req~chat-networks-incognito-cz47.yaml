@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: Email is still marked `\Seen` whenever a thread is marked read, as before.
+  quote: Email normally synchronizes IMAP `\Seen`.

@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/google-messages-sms-mms-and-rcs-p1
-  quote: |-
-    `most` reaches all texting (SMS, MMS and RCS)
-    through mautrix-gmessages, which uses Google Messages' "Messages for Web" pairing.
+  quote: '`mux` reaches all texting (SMS, MMS and RCS) through mautrix-gmessages, which uses Google Messages'' "Messages for Web" pairing.'

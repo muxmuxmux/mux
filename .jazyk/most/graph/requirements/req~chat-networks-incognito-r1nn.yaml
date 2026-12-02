@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: '**Per chat:** a chat can follow the policy, **Always send receipts here** or **Never send receipts here**.'
+  quote: '**Always use Incognito** keeps it active for a selected native conversation even when the global switch is off.'

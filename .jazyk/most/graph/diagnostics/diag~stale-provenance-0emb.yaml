@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:login-and-health-connection-kyfh
 message: req:login-and-health-connection-kyfh's quote no longer locates in login-and-health.md#/login-and-health/background-checks-android
+lifecycle: resolved

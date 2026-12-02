@@ -1614,7 +1614,8 @@ sections:
     raw: |
       ### Network branding
 
-      Network identity is shown by each network's icon:
+      Network identity is shown by each network's icon. Mux AI uses the mux mark in both styles,
+      with a white mark on mux teal (#17645A) in colour mode.
 
       - Text labels for networks use the normal secondary text colour, never the network's brand colour.
       - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
@@ -1686,7 +1687,7 @@ sections:
         "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on the channel
         view's header, the Send dropdown's entries and the channel rail, which then has one
         entry per account of that network. With a single account per network, nothing extra shows.
-    hash: 0ada90c9da1aa03b
+    hash: 7ba6692169d02c0d
   /views/hub-list/network-pins-and-archives:
     title: Network pins and archives
     kind: heading

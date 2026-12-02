@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-incognito-s4mb
 message: req:chat-networks-incognito-s4mb's quote no longer locates in chat-networks.md#/chat-networks/incognito
+lifecycle: resolved

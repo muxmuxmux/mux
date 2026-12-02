@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-networks-and-cyt9
 message: req:chat-networks-networks-and-cyt9's quote no longer locates in chat-networks.md#/chat-networks/networks-and-priorities
+lifecycle: resolved

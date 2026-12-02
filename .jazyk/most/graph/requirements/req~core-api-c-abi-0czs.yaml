@@ -16,4 +16,4 @@ edges:
 sources:
 - doc: core-api.md
   section: /core-api/c-abi
-  quote: Android binds these functions through JNI. Compose Desktop on macOS binds them through JNA.
+  quote: Android binds these functions through JNI.

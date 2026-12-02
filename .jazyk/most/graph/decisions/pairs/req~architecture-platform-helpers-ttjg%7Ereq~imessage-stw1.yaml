@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:architecture-platform-helpers-ttjg~req:imessage-stw1
-verdict: consistent
-statements:
-  req:architecture-platform-helpers-ttjg: 1041390601af53c9
-  req:imessage-stw1: df4422db912087a2

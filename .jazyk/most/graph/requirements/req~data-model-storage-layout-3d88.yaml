@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/storage-layout
-  quote: |-
-    - `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
-      Raw email stays on the server, so local MIME is only a cache.
+  quote: '`blobs/` holds retained media and raw MIME content-addressed by SHA-256.'

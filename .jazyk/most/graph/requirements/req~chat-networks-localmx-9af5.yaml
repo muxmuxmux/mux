@@ -8,7 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/localmx
-  quote: |-
-    bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and the Matrix-facing
-    `MatrixConnector` / `MatrixAPI`. `localmx` is `most`'s own implementation of `MatrixConnector` and
-    `MatrixAPI`.
+  quote: 'bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and the Matrix-facing `MatrixConnector` / `MatrixAPI`. `localmx` is `mux`''s own implementation of `MatrixConnector` and `MatrixAPI`.'
