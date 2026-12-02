@@ -158,29 +158,71 @@ Without the role, everything above works as described and the phone's own dialer
 
 The in-call screen is `mux`'s `InCallService` UI. One ringing screen serves both cellular calls and
 calls from chat networks (see [apps.md](apps.md#android-incoming-calls)). They differ only in what
-**Answer** and **Decline** do.
+**Answer** and **Decline** do. Both follow the app's light or dark theme and the system font size.
+Every button is at least 48 dp, and nothing overlaps from 360 dp wide upwards. On short screens the
+middle part scrolls, and **End** stays in place.
 
-- **Ringing (cellular):** the caller's name (from Android's caller information, or the phone's
-  contacts when `mux` may read them) and number, the SIM's label when there are several, and
-  **Answer** and **Decline**. It opens full screen over the lock screen and turns the screen on. When full-screen
-  alerts are off it is a heads-up notification with the same buttons.
-- **In a call:**
-  - the person, the call's state and its duration;
-  - **Mute**;
-  - **Audio**: the earpiece, speaker, wired headset and Bluetooth, as Android offers them;
-  - **Hold**;
-  - **Keypad**: touch tones (DTMF);
-  - **Add call**, which opens the dial pad;
-  - **Merge** and **Swap** when two calls are up;
-  - **End**.
-- **Conference:** a merged call lists its participants. Each one can be split off into its own
-  call or ended when the network allows it.
-- **Call waiting:** a second ringing call shows **Hold and answer**, **End and answer** and
-  **Decline**.
+**Ringing.** The screen opens full screen over the lock screen and turns the screen on.
+
+- A large avatar (the contact's photo, or the initials or a number's last digits) fills the upper
+  half. Below it are the name in large type, the number or the network's call kind ("WhatsApp
+  video call"), and the SIM's label when there are several. A chat network's call shows its network
+  badge on the avatar.
+- At the bottom are a green **Answer** and a red **Decline**, each a large round button. They act
+  on a tap, or on a sideways swipe of the Answer button: right to answer, left to decline.
+- A chat network's call says where Answer goes: **Answer in WhatsApp** (or Telegram, Messenger,
+  …), or **Open chat** when that app is not installed. Its Decline only stops `mux`'s ring.
+- The caller's name comes from Android's caller information, or the phone's contacts when `mux`
+  may read them.
+- When full-screen alerts are off, the call is a heads-up notification with the same buttons.
+
+**In a call.** The screen has three parts.
+
+- **Top:** a large avatar, the name in large type, the number (or label) and the SIM's label. Below
+  them are the call state: "Calling…", the running time ("00:42"), "On hold" or "Call ended". Under
+  the state is the active audio route, when it is not the phone's earpiece. It shows an icon with
+  the device name ("Pixel Buds", "Speaker", "Wired headset").
+- **Middle:** a grid of round, labelled buttons, three per row, all the same size. A button that is
+  on is filled. Buttons that do not apply are hidden, not greyed out, and the rest close up. The
+  buttons, in order:
+  - **Mute**, on or off.
+  - **Keypad**.
+  - **Speaker**, on or off. Turning it off returns to the route used before it: the earpiece, the
+    wired headset or a Bluetooth device.
+  - **Audio**, shown only when a route other than the earpiece and speaker exists (Bluetooth, a
+    wired headset, a car, a hearing aid or a watch). It opens a sheet listing every route Android
+    offers, by device name ("Phone", "Speaker", "Wired headset", each Bluetooth device by its
+    name), with a check on the active one. Picking one switches to it.
+  - **Add call**, which opens the dial pad. It is hidden while two calls are up.
+  - **Hold**, on or off, when the network allows holding.
+  - **More**, shown only when it has something in it. It opens a menu with **Merge**, **Swap**
+    and **Manage conference** when they apply, **Message** (the number in the SMS app) and
+    **Contact info** (the phone's contact card, or Android's add-contact screen for an unknown
+    number).
+- **Bottom:** one large red **End** button, centred.
+- **Keypad** replaces the grid where it was. The touch tones typed so far show above it, and
+  **Hide** returns to the grid.
+- **Two calls:** a compact card above the grid lists both calls, each with its name and its state
+  ("On hold", the running time), with **Swap** and **Merge** when the network allows them. A merged
+  call shows "Conference call" with the number of people. **Manage conference** lists them, and
+  each can be split off into its own call or ended when the network allows it.
+- **Call waiting:** a second ringing call shows a card with the caller, **Hold and answer**, **End
+  and answer** and **Decline**.
+
+**Audio routes.** The screen follows Android's audio route at all times.
+
+- Android moves the call to a Bluetooth device when it connects during the call, and back to the
+  earpiece (or the wired headset) when it disconnects. The screen's route line and buttons follow.
+- `mux` switches routes only from the user's taps: **Speaker**, or a pick in **Audio**. On Android
+  14 and later it uses the call endpoints (`requestCallEndpointChange`). On earlier versions it
+  uses `setAudioRoute` with `requestBluetoothAudio` for a named Bluetooth device.
+- The proximity sensor turns the screen off while the phone is at the ear. That applies only while
+  the earpiece is the active route and the call is dialing or active.
+
+**Elsewhere.**
+
 - An ongoing call keeps a notification with **Mute**, **Speaker** and **End**. Tapping it returns to
   the in-call screen.
-- The proximity sensor turns the screen off while the phone is at the ear and the earpiece is in
-  use.
 - `mux` acts on a call only through these buttons. It never answers, declines, ends, mutes or merges
   a call by itself.
 
