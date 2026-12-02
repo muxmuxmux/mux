@@ -268,6 +268,7 @@ func TestDeriveIntent(t *testing.T) {
 		"Whenever mail from Alice arrives, notify me": "rule.create",
 		"When mail from Alice arrives, summarize it":  "rule.create",
 		"Send Bob a message saying hi":                "chat.send",
+		"Change my rule so it groups notifications":   "rule.create",
 	}
 	for p, action := range writes {
 		if !DeriveIntent(p).Allows(action) {

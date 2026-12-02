@@ -41,6 +41,9 @@ func (c *Core) muxAIRules() (*muxrules.Service, error) {
 		if r.err == nil {
 			r.err = muxrules.RegisterTools(c.muxAIBroker(), r.svc)
 		}
+		if r.err == nil {
+			go c.pruneMuxAIRunLog(r.svc)
+		}
 	})
 	return r.svc, r.err
 }
@@ -304,4 +307,18 @@ func (c *Core) handleMuxAIRules(method string, raw json.RawMessage) (any, error)
 		return nil, svc.ClearLog(c.ctx, p.ProfileID)
 	}
 	return nil, fmt.Errorf("unknown method %s", method)
+}
+
+// pruneMuxAIRunLog keeps the run log to 7 days or 1,000 entries while Core runs.
+func (c *Core) pruneMuxAIRunLog(svc *muxrules.Service) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		_ = svc.Prune(c.ctx)
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }

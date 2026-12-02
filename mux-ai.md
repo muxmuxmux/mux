@@ -329,7 +329,7 @@ typed **rule proposal** card the user approves.
 | Event | New incoming mail or message, the owning account and the route. |
 | Conditions | AND/OR predicates over approved fields: exact account, exact sender address or provider ID, conversation, and active hours. People resolve to exact senders during review. Display names, aliases, mailing lists and Reply-To differences stay ambiguous until the user resolves them. No scripts and no prompt-based matching. |
 | Actions | **Group notifications**, **Draft on match**, or a **background AI turn** that posts a summary card or a local draft. |
-| Limits | Per-rule caps, cooldown and expiry. A "wait for" rule is one-shot with an expiry by default. A recurring rule names its frequency and grouping. |
+| Limits | Per-rule caps, cooldown and expiry. A "wait for" rule is one-shot and its proposal names an explicit expiry. A recurring rule names its frequency and grouping. |
 | Authority | Approval binds the revision, profile, accounts, conditions, route, action, AI budget and expiry. Editing any of them creates an inactive revision awaiting approval. |
 
 No rule sends a message. **Draft on match** and background turns leave a draft in the matched
@@ -371,7 +371,8 @@ accounts may both run background turns.
 
 **Rules** lists each rule's state, next eligible match, last outcome, trigger and action. The user
 can edit, test against a synthetic preview, pause, resume or delete a rule, or pause all rules.
-A substantive edit asks for approval again.
+A substantive edit asks for approval again; the rule does not run until the user approves the new
+revision.
 
 The run log records the time, rule and revision, an item reference, the decision, the action
 status and, for AI turns, the provider, model and token use. It holds references, never message
