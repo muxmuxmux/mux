@@ -49,10 +49,16 @@ func stageOfText(s string) string {
 		return StageException
 	case has("ready for pickup", "available for pickup", "ready for pick up", "ready to pick up"):
 		return StagePickup
-	case has("out for delivery"):
+	case has("out for delivery", "arriving today", "will be delivered today", "scheduled for delivery today",
+		"scheduled to be delivered today", "delivery is scheduled for today"):
 		return StageOutForDelivery
-	case has("was delivered", "been delivered", "delivered:", "delivered today", "package delivered", "parcel delivered",
-		"order delivered", "your delivery is complete", "is delivered", "delivered to"):
+	case has("was delivered", "been delivered", "delivered:", "package delivered", "parcel delivered",
+		"order delivered", "your delivery is complete", "is delivered"):
+		return StageDelivered
+	// "Delivered to" and "delivered today" also appear in notices about a delivery still to come
+	// ("will be delivered to your address", "scheduled"); those are not Delivered.
+	case has("delivered today", "delivered to") &&
+		!has("will be delivered", "to be delivered", "scheduled", "estimated delivery", "expected delivery"):
 		return StageDelivered
 	case has("in transit", "on its way", "on the way", "on their way", "en route"):
 		return StageInTransit
