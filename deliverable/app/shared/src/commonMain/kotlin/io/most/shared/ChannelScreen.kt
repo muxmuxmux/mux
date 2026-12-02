@@ -672,7 +672,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         ComposerMediaButtons(api, conversationId, composerMedia(features).takeUnless { threadWithoutFiles },
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
                             onSent = { replyingTo = null; scope.launch { reloadLatest(); toNewest() } },
-                            onError = { error = it }, captionLast = muxAI != null)
+                            onError = { error = it }, captionLast = muxAI != null,
+                            talkGroup = conv?.kind == "group", talkMux = muxAI != null)
                     }
                 },
                 onSend = { mentions ->

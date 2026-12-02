@@ -928,6 +928,8 @@ a checkmark. Selected recipients stay at the top while searching. Other matching
 search order. Selecting and clearing a row keeps the search controls and results in place. A new
 search starts at the top when its results arrive. Returning from **Select network** keeps the
 list position.
+Beside the plus button, an optional mux button opens the mux assistant's chat, or opens it in Talk mode
+(Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
 
 Calendar audience, contact and group linking, Merge contacts, Search everyone, Blast audience,
 Graph connection, Connect, and profile rules use the same search field and person rows.
@@ -2198,10 +2200,50 @@ The composer has an attachment button and an emoji button in channel, group and 
   permission the first time), and offers **New event**: a form with title, start, end and
   location. Picking an event or saving the form shows the event before Send, which sends it as an
   `.ics` file.
-- A microphone button sits next to the attachment button where the network takes voice notes.
-  Tapping it records a voice note (asking for the microphone permission the first time) in a
-  dialog with the elapsed time, the input level, **Cancel** and **Send**. Recording stops at the
-  network's maximum length.
+- **Voice.** A microphone button sits at the end of the toolbar of every composer that can send
+  text: chats on every network, SMS, email threads and email bodies, GitHub threads, nearby
+  devices and the mux assistant. Tapping it opens no dialog: the toolbar and Send turn into an
+  inline **voice panel** above the text field, and recording starts (asking for the microphone
+  permission the first time). The panel holds:
+  - a red recording dot, the elapsed time and a live level display: bars that scroll in from the
+    right as the microphone's level is sampled, about ten times a second. While paused the bars
+    stop and the dot turns grey;
+  - the live transcript, which goes straight into the composer's text field as the user speaks.
+    It is **added** at the cursor where recording started, joined to the text around it by a
+    space, and never replaces text already there. The user can edit it in the field at any time;
+    an edit inside the transcript becomes the transcript, and new speech continues after it. An
+    edit to the user's own text around it keeps everything typed so far and adds new speech at the
+    end. Without a speech model the panel says so and offers **Get a speech model**, the same model
+    choice and download that Transcribe offers; the recording works without one;
+  - **Pause** (then **Resume**), **Stop** and **Clear**. Pause stops both the recording and the
+    transcript; Resume continues the same recording. Stop ends the recording and finishes the
+    transcript; nothing is sent. Clear discards the audio and removes only this recording's
+    transcript from the field, leaving text the user typed before or around it, and closes the
+    panel; when there is more than 10 seconds of audio or an edited transcript it asks first;
+  - two send buttons, each sending only on the user's tap:
+    - **Send text** finishes the transcript ("Finishing transcript…"), closes the panel and sends
+      the whole text field with the composer's own Send, so it goes as the reply, email body,
+      scheduled or translated message the composer would send, with any earlier text included.
+    - **Send voice** sends the audio as a voice note (see
+      [chat-networks.md](chat-networks.md#sending-media)), replying to the message being replied
+      to, if any, and removes this recording's transcript from the field, leaving the user's own
+      text. It is disabled, with the reason on hover or long-press, where the chat takes no voice
+      notes ("This chat doesn't take voice messages") or takes them only in a format the app can't
+      record ("This chat takes voice messages only as …"). There the panel records for the
+      transcript alone and keeps no audio file.
+  Recording stops at the network's maximum voice-note length, or after 30 minutes where there is
+  none, and the panel says so. Leaving the app (the app going to the background) pauses the
+  recording. Leaving the chat or switching the Send channel discards the panel; the transcript
+  already in the field stays there. The voice panel sends no typing or recording indicator to the
+  chat, so it needs nothing from Incognito; the system's own microphone indicator shows while it
+  records. Media pauses while it records, and it does not record during a phone call. Audio stays on the device until a send.
+- **Talk.** Beside the microphone, a **Talk** button (a head with sound waves) turns the chat's
+  composer into Talk mode: one large hold-to-talk button that sends on release, with replies read
+  aloud (see [talk-mode.md](talk-mode.md)).
+- **Dictate** below the body of the email compose dialog opens the same panel for the body alone:
+  the subject and recipients are never touched, Send voice is disabled ("Voice notes can't be sent
+  by email"), and **Insert** takes the place of Send text: it finishes the transcript, leaves it
+  in the body and closes the panel. The dialog's own Send sends the email.
 - The emoji button opens one picker with three tabs: **Emoji** (tapping one inserts it into the
   draft), **Stickers** and **GIFs** (tapping one asks to send it). Emoji uses the bundled Unicode 17
   catalog, with category buttons and **Search** for names, keywords and pasted emoji. Search

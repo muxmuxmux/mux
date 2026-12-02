@@ -441,6 +441,44 @@ object Glyphs {
         }
     }
 
+    /** Talk mode (talk-mode.md): a head in profile with sound waves coming from the mouth. */
+    val Talk: ImageVector = glyph("talk") {
+        stroked(1.8f) {
+            moveTo(13f, 20f); lineTo(13f, 17f); lineTo(11f, 17f)
+            arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 9f, 15f)
+            lineTo(9f, 13.5f); lineTo(7.5f, 13f); lineTo(9f, 10.5f)
+            lineTo(9f, 9.5f)
+            arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 20f, 9.5f)
+            curveTo(20f, 12.5f, 18.5f, 14f, 18.5f, 16f); lineTo(18.5f, 20f)
+            moveTo(5.5f, 8f); curveTo(4.5f, 9f, 4.5f, 11f, 5.5f, 12f)
+            moveTo(3f, 6f); curveTo(1f, 8.2f, 1f, 11.8f, 3f, 14f)
+        }
+    }
+
+    /** The voice panel's controls (views.md "Voice"): pause, stop and discard. */
+    val Pause: ImageVector = glyph("pause") {
+        stroked(2.2f) {
+            moveTo(9f, 6.5f); lineTo(9f, 17.5f)
+            moveTo(15f, 6.5f); lineTo(15f, 17.5f)
+        }
+    }
+
+    val Stop: ImageVector = glyph("stop") {
+        stroked(1.8f) {
+            moveTo(7.5f, 7.5f); lineTo(16.5f, 7.5f); lineTo(16.5f, 16.5f); lineTo(7.5f, 16.5f); close()
+        }
+    }
+
+    val Discard: ImageVector = glyph("discard") {
+        stroked(1.8f) {
+            moveTo(5f, 7f); lineTo(19f, 7f)
+            moveTo(10f, 7f); lineTo(10f, 5f); lineTo(14f, 5f); lineTo(14f, 7f)
+            moveTo(7f, 7f); lineTo(8f, 19f); lineTo(16f, 19f); lineTo(17f, 7f)
+            moveTo(10.5f, 10.5f); lineTo(10.5f, 15.5f)
+            moveTo(13.5f, 10.5f); lineTo(13.5f, 15.5f)
+        }
+    }
+
     val Mic: ImageVector = glyph("mic") {
         stroked(1.8f) {
             moveTo(9.5f, 6f)
