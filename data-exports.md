@@ -334,7 +334,10 @@ and its CDNs, or facebook.com hosts, `fbcdn.net` and `fbsbx.com`. The archive is
 ZIP before Core imports the local file; Core never fetches a Facebook delivery itself. Diagnostics
 record a fixed host class for the destination, never a hostname or path.
 A login or checkpoint stops the download and asks the user to sign in again on the provider page.
-Download hosts do not expand where the WebView can browse or sign in.
+Download hosts do not expand where the WebView can browse or sign in. A selected file stays bound
+across the provider's redirect from its front-host download link to the file host. Only that
+redirect, within a few seconds and before any further input, can take the selection. A file tap
+while another file is still downloading says so instead of starting a second transfer.
 The transfer requests the complete response once without a range header and streams a response
 with a ZIP signature into an unlinked app-private temporary file, subject to available space.
 Core verifies the ZIP and records the receipt for the exact verified file using that open
