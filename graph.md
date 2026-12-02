@@ -420,6 +420,11 @@ sections are hidden.
   while Graph is on. The profile shows a
   ring and one thumbnail per story, oldest first, with its source glyph and time. New stories get
   a bright ring and viewed stories stay available on the profile until they expire.
+- Pulling the Inbox down to open search also requests a refresh of the polled story trays,
+  currently Instagram and Messenger/Facebook. Each tray reads at most once per five minutes
+  from a pull, and the pull never bypasses a rate-limit deferral or a challenge stop. The pull
+  returns at once; new stories appear when a tray answers. Telegram stories keep their own
+  45-minute spacing and are not read by a pull.
 - Discord friend status appears on the contact and chat profile. The unfiltered hub can show a
   recent Discord status preview when Graph is on. Its tile opens the contact profile and has no
   provider read receipt. If the person has an active story, the story keeps its viewer shortcut.

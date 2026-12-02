@@ -645,6 +645,13 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	case "graph.instagram_stories.refresh":
 		return nil, ok, c.refreshInstagramStories(ctx, true)
 
+	case "graph.stories.refresh":
+		// The user's pull: each polled provider tray reads once in the background under its
+		// manual spacing, backoff and challenge stop; the reply does not wait for providers.
+		c.requestInstagramStoryRefresh()
+		c.requestMessengerStoryRefresh()
+		return nil, ok, nil
+
 	case "graph.story.load":
 		p, err := parse[struct {
 			PersonID  int64  `json:"person_id"`

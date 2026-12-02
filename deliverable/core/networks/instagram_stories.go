@@ -457,9 +457,15 @@ func instagramWebState(client *instameow.Client) instagramWeb {
 			Jazoest            string
 			WebSessionID       string
 			BrowserConfigTable *struct {
-				DTSGInitData         struct{ Token string `json:"token"` }
-				DTSGInitialData      struct{ Token string `json:"token"` }
-				InstagramWebPushInfo struct{ RolloutHash string `json:"rollout_hash"` }
+				DTSGInitData struct {
+					Token string `json:"token"`
+				}
+				DTSGInitialData struct {
+					Token string `json:"token"`
+				}
+				InstagramWebPushInfo struct {
+					RolloutHash string `json:"rollout_hash"`
+				}
 			}
 		}
 	}

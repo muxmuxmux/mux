@@ -50,11 +50,24 @@ func (g *Graph) MessengerStoryForLoad(ctx context.Context, personID int64, key s
 }
 
 func (g *Graph) MessengerStoryReadStart(ctx context.Context, account string, media bool) (bool, error) {
+	return g.messengerStoryReadStart(ctx, account, media, false)
+}
+
+// MessengerStoryManualStart spaces a user-requested tray read five minutes after the last tray
+// read, keeping the same challenge stop, backoff and first-minute grace as the hourly poll.
+func (g *Graph) MessengerStoryManualStart(ctx context.Context, account string) (bool, error) {
+	return g.messengerStoryReadStart(ctx, account, false, true)
+}
+
+func (g *Graph) messengerStoryReadStart(ctx context.Context, account string, media, manual bool) (bool, error) {
 	now := g.now()
 	if !g.metaTime(ctx, "fb/story/challenge/"+account).IsZero() || now.Before(g.metaTime(ctx, "fb/story/backoff/"+account)) {
 		return false, nil
 	}
 	key, spacing := "fb/story/poll/"+account, time.Hour
+	if manual {
+		spacing = 5 * time.Minute
+	}
 	if media {
 		key, spacing = "fb/story/media/"+account, 3*time.Second
 	} else {
