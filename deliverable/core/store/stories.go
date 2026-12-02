@@ -203,6 +203,21 @@ func (s *Store) profileAboutFor(ctx context.Context, personID, conversationID, n
 	return value, nil
 }
 
+// DiscordStatus is the snapshot's custom status and activity without its presence, for the
+// hub strip's status tier. Online, idle, do not disturb and offline are presence, not status.
+func DiscordStatus(body string, nowMS int64) ProfileAboutValue {
+	var snapshot map[string]any
+	if json.Unmarshal([]byte(body), &snapshot) != nil {
+		return ProfileAboutValue{}
+	}
+	delete(snapshot, "presence")
+	stripped, err := json.Marshal(snapshot)
+	if err != nil {
+		return ProfileAboutValue{}
+	}
+	return DiscordPresenceAbout(string(stripped), nowMS)
+}
+
 // DiscordPresenceAbout renders the Discord snapshot with the custom status's own expiry.
 // Removing custom text leaves the independently reported presence and activity available.
 func DiscordPresenceAbout(body string, nowMS int64) ProfileAboutValue {

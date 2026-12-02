@@ -320,6 +320,30 @@ those accounts.
   text and time. It drops every other notification unread, never logs notification text and never
   dismisses or acts on a notification.
 
+## Incognito and presence
+
+One rule decides when mux announces anything about the user, on every network:
+
+- **In Incognito mux never broadcasts the user's own state.** It sends no online or available
+  presence and no typing. It sends no automatic read or story receipt. The only receipts
+  Incognito sends are ones the user explicitly asks for with **Send receipts now** or
+  **Mark seen**. A Suppress switch the user turned off also still applies (see
+  [chat-networks.md](chat-networks.md#incognito)).
+- **Outside Incognito, own presence is sent only while the app is in the foreground**, and only
+  on networks whose `presence_broadcast` capability is Yes. Today that means WhatsApp. While mux
+  is open there, the user shows as online on WhatsApp, as when WhatsApp itself is open on the
+  phone. When the app goes to the background or Incognito turns on, mux sends *unavailable* and
+  starts no new presence subscriptions.
+- **Others' presence is always read when it arrives without a broadcast**, including in
+  Incognito. Messenger, Telegram, Discord and Steam deliver it passively. WhatsApp subscriptions
+  made earlier keep delivering if WhatsApp still sends updates. When a network withholds presence
+  because the user is not broadcasting, or because the user's own **Last seen and online**
+  privacy hides them, the online tier simply shows no one from that network.
+- The Core has one gate for this, `presence.MayBroadcast`. Every path that sends presence, typing
+  or receipts asks it first. Tests fail when a path sends while Incognito forbids it. Each network
+  declares in its capabilities what it receives passively and whether mux broadcasts presence on it
+  (see [networks.md](networks.md#capabilities)).
+
 ## Session limits
 
 | Network | Limit and handling |

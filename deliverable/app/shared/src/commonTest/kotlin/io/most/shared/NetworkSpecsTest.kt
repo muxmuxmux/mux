@@ -29,6 +29,21 @@ class NetworkSpecsTest {
     }
 
     @Test
+    fun everyNetworkDeclaresPresence() {
+        for (s in NetworkSpecs) {
+            val reason = when (val p = s.presence) {
+                is Presence.Passive -> p.how
+                is Presence.RequiresOwnBroadcast -> p.how
+                is Presence.No -> p.reason
+            }
+            assertTrue(reason.isNotBlank(), "${s.id}.presence has no reason")
+            // Only a network that needs your broadcast to receive presence sends yours (safety.md).
+            assertEquals(s.presence is Presence.RequiresOwnBroadcast, s.presenceBroadcast.supported, s.id)
+        }
+        assertEquals(setOf("whatsapp"), yes { it.presenceBroadcast })
+    }
+
+    @Test
     fun everyNetworkHasItsNameColourMarkAndRailGroup() {
         for (s in NetworkSpecs) {
             assertEquals(s.label, networkLabel(s.id), s.id)

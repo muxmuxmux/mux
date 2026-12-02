@@ -709,6 +709,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if method == "presence.online" {
+			return c.handlePresence(params)
+		}
 		if method == "nearby.endpoints" || method == "nearby.endpoint.open" {
 			return c.handleNearbyEndpoints(method, params)
 		}
@@ -836,7 +839,7 @@ func (c *Core) markRead(convID int64, auto bool) error {
 	c.clearFiredReminder(convID)
 	(*sink)(c).ConversationChanged(c.ctx, convID)
 	if !withhold && !c.receiptsDisabled() && p.ID != 0 {
-		if err := c.dispatchReadReceipt(conv, p); err != nil {
+		if err := c.dispatchReadReceipt(conv, p, false); err != nil {
 			c.log.Debug().Err(err).Int64("conversation_id", convID).Msg("Could not send a read receipt")
 		}
 	}

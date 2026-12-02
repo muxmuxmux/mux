@@ -7,6 +7,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/presence"
 	"most/core/store"
 )
 
@@ -28,11 +29,19 @@ type ReceiptPolicy struct {
 func defaultOn(v *bool) bool { return v == nil || *v }
 
 func (p ReceiptPolicy) mode(conv *store.Conversation) ReceiptMode {
-	if conv.Request || p.Incognito && p.SuppressRead {
+	if conv.Request || !presence.MayBroadcast(presence.Receipt, p.state(false)) {
 		return ModeNever
 	}
 	return ModeNormal
 }
+
+// state is the presence gate's input for this policy (safety.md "Incognito and presence").
+func (p ReceiptPolicy) state(explicit bool) presence.State {
+	return presence.State{Incognito: p.Incognito, SuppressRead: p.SuppressRead, SuppressType: p.SuppressType, Explicit: explicit}
+}
+
+// errIncognitoWithheld is returned when the presence gate refuses a send.
+var errIncognitoWithheld = errors.New("Incognito withholds this")
 
 func (c *Core) receiptPolicy() ReceiptPolicy {
 	c.mu.Lock()
@@ -105,13 +114,19 @@ func (c *Core) sendReceiptNow(convID int64) error {
 	if p.ID == 0 {
 		return errors.New("there are no withheld read receipts")
 	}
-	return c.dispatchReadReceipt(conv, p)
+	return c.dispatchReadReceipt(conv, p, true)
 }
 
 // dispatchReadReceipt serializes exact cumulative targets while the connector confirms the receipt.
-func (c *Core) dispatchReadReceipt(conv *store.Conversation, p store.ReceiptPosition) error {
+// It is the one path to a native read receipt, so it asks the presence gate: explicit is a user
+// action that asked for this receipt (Send receipts now, a confirmed post).
+func (c *Core) dispatchReadReceipt(conv *store.Conversation, p store.ReceiptPosition, explicit bool) error {
 	if p.ID == 0 {
 		return nil
+	}
+	policy, _ := c.chatPrivacy(conv)
+	if !presence.MayBroadcast(presence.Receipt, policy.state(explicit)) {
+		return errIncognitoWithheld
 	}
 	if c.receiptsDisabled() {
 		return errors.New("read receipts are turned off in the core's config")
@@ -200,7 +215,7 @@ func (c *Core) receiptAfterPost(convID int64, nativeID string) error {
 	if err != nil {
 		return err
 	}
-	return c.dispatchReadReceipt(conv, p)
+	return c.dispatchReadReceipt(conv, p, true)
 }
 
 func (c *Core) privacyView() map[string]any {
@@ -259,6 +274,9 @@ func (c *Core) setPrivacy(p privacyParams) error {
 		if err = c.Store.SetKeepDeletedMessages(c.ctx, *p.KeepDeletedMessages); err != nil {
 			return err
 		}
+	}
+	if p.Incognito != nil {
+		c.ownPresenceChanged("")
 	}
 	c.publish(map[string]any{"type": "settings.changed", "settings": c.settingsView()})
 	return nil

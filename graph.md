@@ -421,10 +421,16 @@ sections are hidden.
   ring and one thumbnail per story, oldest first, with its source glyph and time. New stories get
   a bright ring and viewed stories stay available on the profile until they expire.
 - Discord friend status appears on the contact and chat profile. The unfiltered hub can show a
-  recent Discord status preview when Graph is on. Its tile opens the contact profile and has no
+  recent Discord or LINE status preview when Graph is on. The strip preview carries only the
+  custom text and emoji or the playing, listening or streaming activity. It never shows online,
+  idle, do not disturb or offline as a status. Its tile opens the contact profile and has no
   provider read receipt. If the person has an active story, the story keeps its viewer shortcut.
 - The unfiltered hub shows active stories posted in the last 24 hours directly on matching
-  person pins. It appends separate tiles for every other person with such a story, WhatsApp Status or Slack custom status, ordered by their newest current post, most recent first. A provider's earlier expiry
+  person pins. Every other person with such a story or WhatsApp Status gets a story tile. Slack,
+  Discord and LINE custom statuses get status tiles after the stories. The order follows
+  [Pinning](views.md#pinning): stories round-robin across networks, newest first within each
+  network. A story outranks a status for the same person, and the preview names the network of
+  that newest story. A provider's earlier expiry
   or deletion still removes its story. Viewed state only dims the ring. WhatsApp About remains a
   separate profile field. Slack custom status comes from existing one-to-one DMs on the active
   profile’s Slack accounts and has no provider seen receipt. A tile or ring opens the viewer at the
@@ -1272,7 +1278,12 @@ knows, which answers "Who do I know at…":
   holds names, dates or addresses from Graph), is never sent anywhere except contacts' address
   text to the phone's geocoder while exact addresses are on, and is deleted whole with
   **Delete Graph's data**, per source with **Forget**, or per person with **Hide from Graph**.
-- Graph keeps no track of where anyone is and polls no presence or last-seen. Places are city
+- Graph keeps no track of where anyone is and polls no presence or last-seen. The hub's online
+  tier uses the presence the connected sessions receive (see
+  [contact presence](chat-networks.md#contact-presence)). The user's own presence follows
+  [Incognito and presence](safety.md#incognito-and-presence): in Incognito nothing of the user's
+  is broadcast, and others' presence is still read when it arrives. Presence is held in memory or
+  in the existing provider status snapshot and is never a Graph fact. Places are city
   centroids from the gazetteer; the one precise point Graph keeps is a contact card's own address,
   geocoded only while the user has turned on [exact addresses](#exact-addresses). The Google
   Photos index keeps a photo's city and its location rounded to about 10 km, never the precise

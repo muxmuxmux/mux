@@ -4,6 +4,7 @@ package networks
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"most/core/localmx"
@@ -17,6 +18,8 @@ import (
 )
 
 func init() {
+	OwnPresence.WhatsAppSend = WhatsAppSendPresence
+	OwnPresence.WhatsAppSubscribe = WhatsAppSubscribePresence
 	register(&Network{ID: "whatsapp", DisplayName: "WhatsApp", New: newWhatsApp, Wake: wakeWhatsApp, Reset: resetWhatsApp,
 		Recommended: "qr", RecommendReason: "Most reliable"})
 }
@@ -48,6 +51,7 @@ func newWhatsApp(s *Settings) (bridgev2.NetworkConnector, error) {
 	wa := &waConnector{WhatsAppConnector: connector}
 	if s != nil {
 		wa.profileAbout = s.ProfileAbout
+		wa.contactPresence = s.ContactPresence
 	}
 	return wa, nil
 }
@@ -56,7 +60,8 @@ func newWhatsApp(s *Settings) (bridgev2.NetworkConnector, error) {
 // connector ignores (CallAccept, CallReject, CallTerminate). Every other method is the connector's.
 type waConnector struct {
 	*whatsapp.WhatsAppConnector
-	profileAbout func(ProfileAboutEvent)
+	profileAbout    func(ProfileAboutEvent)
+	contactPresence func(ContactPresenceEvent)
 }
 
 func (wa *waConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
@@ -97,6 +102,27 @@ func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLo
 						}
 					}
 					wa.profileAbout(about)
+				}
+				return
+			case *events.Presence:
+				if wa.contactPresence != nil {
+					if p, ok := whatsAppPresence(v, time.Now()); ok {
+						if alt, err := wc.GetStore().GetAltJID(context.Background(), v.From.ToNonAD()); err == nil && !alt.IsEmpty() {
+							if id := waid.MakeUserID(alt); id != "" {
+								other := p.Contacts[0]
+								other.NativeID = string(id)
+								p.Contacts = append(p.Contacts, other)
+							}
+						}
+						p.Login = login
+						wa.contactPresence(p)
+					}
+				}
+				return
+			case *events.Connected:
+				// The connector sets the user unavailable as it connects; the core decides again.
+				if wa.contactPresence != nil {
+					wa.contactPresence(ContactPresenceEvent{Network: "whatsapp", Login: login, Connected: true})
 				}
 				return
 			case *events.CallAccept:
@@ -280,4 +306,57 @@ func sendWhatsAppStatusReceipt(ctx context.Context, client whatsAppStatusReceipt
 		return WhatsAppReceiptUnconfirmed
 	}
 	return result
+}
+
+// whatsAppPresenceTTL bounds an available update; WhatsApp sends unavailable when the contact
+// leaves, and mux subscribes again on resume.
+const whatsAppPresenceTTL = 30 * time.Minute
+
+// whatsAppPresence maps a contact's presence update. Only available counts as online; last seen
+// is not presence (chat-networks.md "Contact presence").
+func whatsAppPresence(v *events.Presence, now time.Time) (ContactPresenceEvent, bool) {
+	id := waid.MakeUserID(v.From.ToNonAD())
+	if id == "" {
+		return ContactPresenceEvent{}, false
+	}
+	p := ContactPresence{NativeID: string(id), Online: !v.Unavailable}
+	if p.Online {
+		p.Expires = now.Add(whatsAppPresenceTTL)
+	}
+	return ContactPresenceEvent{Network: "whatsapp", Contacts: []ContactPresence{p}}, true
+}
+
+// WhatsAppSendPresence sends the user's own available or unavailable presence on the linked
+// session. Callers ask presence.MayBroadcast first (safety.md "Incognito and presence").
+func WhatsAppSendPresence(ctx context.Context, login *bridgev2.UserLogin, available bool) error {
+	wc, ok := login.Client.(*whatsapp.WhatsAppClient)
+	if !ok || wc.Client == nil || !wc.Client.IsLoggedIn() {
+		return errors.New("WhatsApp is not connected")
+	}
+	presence := types.PresenceUnavailable
+	if available {
+		presence = types.PresenceAvailable
+	}
+	return wc.Client.SendPresence(ctx, presence)
+}
+
+// WhatsAppSubscribePresence asks WhatsApp for these contacts' presence. WhatsApp answers only
+// while the user is available and their own Last seen and online privacy allows it.
+func WhatsAppSubscribePresence(ctx context.Context, login *bridgev2.UserLogin, nativeIDs []string) (int, error) {
+	wc, ok := login.Client.(*whatsapp.WhatsAppClient)
+	if !ok || wc.Client == nil || !wc.Client.IsLoggedIn() {
+		return 0, errors.New("WhatsApp is not connected")
+	}
+	n := 0
+	for _, native := range nativeIDs {
+		jid := waid.ParseUserID(networkid.UserID(native))
+		if jid.IsEmpty() || (jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer) {
+			continue
+		}
+		if err := wc.Client.SubscribePresence(ctx, jid); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }

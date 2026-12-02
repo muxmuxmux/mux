@@ -14,6 +14,7 @@ import (
 	"most/core/graph"
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/presence"
 	"most/core/store"
 )
 
@@ -342,7 +343,9 @@ func (c *Core) startTelegramProfileRead(ctx context.Context) (func(), error) {
 }
 
 func (c *Core) storyReceiptAllowedLocked(automatic bool) bool {
-	return !c.receiptsDisabled() && (!automatic || !c.storyPrivacyUnknown && !c.settings.Incognito && !c.settings.StoryIncognito)
+	// Story Incognito always withholds automatic receipts; Mark seen is the explicit request.
+	state := presence.State{Incognito: c.settings.Incognito || c.settings.StoryIncognito, SuppressRead: true, Explicit: !automatic}
+	return !c.receiptsDisabled() && presence.MayBroadcast(presence.Receipt, state) && (!automatic || !c.storyPrivacyUnknown)
 }
 
 // markStorySeen uses the same exact provider route for an explicit tap and for normal viewing.

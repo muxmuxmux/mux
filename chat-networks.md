@@ -365,6 +365,31 @@ reveals an older value. A one-to-one chat shows only About received by that chat
 The merged contact uses About received by the active profile's accounts. Opening a chat or
 contact makes no WhatsApp About lookup. Story captions and About are separate provider fields.
 
+## Contact presence
+
+The hub strip's online tier (see [Pinning](views.md#pinning)) shows people a connected account
+currently reports as online. [Incognito and presence](safety.md#incognito-and-presence) decides
+when mux may announce the user's own presence. Others' presence is read whenever it arrives,
+including in Incognito. Presence is shown only for identities mux already knows on the active
+profile's receiving accounts. Only *online* counts. Every network's idle, away, busy, do not
+disturb, invisible, recently and offline states count as not online.
+
+| Network | Receive | Broadcast | Source and notes |
+|---|---|---|---|
+| WhatsApp | Requires own broadcast | Yes | Outside Incognito, while the app is in the foreground, mux sends *available* on the linked session. It then subscribes to up to 50 contacts from the account's most recent one-to-one chats, at most once every 10 minutes per account, and again on resume. `available` counts as online. `unavailable` and last seen do not. Backgrounding or Incognito sends *unavailable* and stops new subscriptions. Updates WhatsApp still delivers are kept. If the user's own **Last seen and online** privacy is Nobody, WhatsApp sends no one's presence, and the tier shows no WhatsApp contacts |
+| Messenger / Facebook | Passive | No | LightSpeed `deleteThenInsertContactPresence` rows on the existing socket. Active until the row's expiry or a newer row. `truncatePresenceDatabase` clears the account's presence. The active status value is **[unverified]** |
+| Telegram | Passive | No | `updateUserStatus` and the status of each full user that arrives with an update batch, on the existing session. An explicit `updateUserStatus` in the same batch wins. `userStatusOnline` counts until its `expires` time. Recently, last week, last month, offline and hidden states do not. Min users and users without a status leave presence unchanged |
+| Discord | Passive | No | Friend `PRESENCE_UPDATE` on the linked gateway (see [Discord](#discord-p1)). `online` only |
+| Steam | Passive | No | Persona state from the connected friends session. `Online` only. In-game friends appear as statuses |
+| Instagram | No | No | The Instagram connector receives no contact presence |
+| Others | No | No | No presence from the linked connector |
+
+Messenger and Telegram presence lives in memory and is lost on restart. A Messenger row without an
+expiry stops counting 15 minutes after it arrives unless a newer row confirms it. The mux fork of
+mautrix-meta exposes the rows through a read-only `PresenceObserver` on the connector. The
+WhatsApp connector sets the user *unavailable* when it connects, so mux sends *available* again
+after a reconnect while the app is in the foreground.
+
 ## WhatsApp LIDs
 
 WhatsApp names some users by a LID (`lid-<n>` ghosts) instead of their phone JID, so one WhatsApp

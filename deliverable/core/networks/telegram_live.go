@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"time"
 	"unsafe"
 
@@ -34,6 +35,7 @@ func init() {
 // tgConnector adds most's update handler to each login. Every other method is the connector's.
 type tgConnector struct {
 	*telegram.TelegramConnector
+	presence func(ContactPresenceEvent)
 }
 
 func (c *tgConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
@@ -41,15 +43,16 @@ func (c *tgConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLog
 		return err
 	}
 	if tc, ok := login.Client.(*telegram.TelegramClient); ok {
-		teeTelegramUpdates(gotdClient(tc), login)
+		teeTelegramUpdates(gotdClient(tc), login, c.presence)
 	}
 	return nil
 }
 
 // liveTee passes every update on to the connector's handler and reads the live locations in it.
 type liveTee struct {
-	next  gotd.UpdateHandler
-	login *bridgev2.UserLogin
+	next     gotd.UpdateHandler
+	login    *bridgev2.UserLogin
+	presence func(ContactPresenceEvent)
 }
 
 func (t *liveTee) Handle(ctx context.Context, u tg.UpdatesClass) error {
@@ -57,7 +60,60 @@ func (t *liveTee) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		e.Login = t.login
 		emitLive(e)
 	}
+	if t.presence != nil {
+		if p, ok := telegramPresence(u); ok {
+			p.Login = t.login
+			t.presence(p)
+		}
+	}
 	return t.next.Handle(ctx, u)
+}
+
+// telegramPresence reads a batch's presence (chat-networks.md "Contact presence"): the status of
+// each full user the batch carries, then updateUserStatus, so the explicit update wins. Only
+// userStatusOnline counts, until its expiry; every other status is not online. A user without a
+// status (a min user) says nothing.
+func telegramPresence(u tg.UpdatesClass) (ContactPresenceEvent, bool) {
+	evt := ContactPresenceEvent{Network: "telegram"}
+	add := func(userID int64, status tg.UserStatusClass) {
+		p := ContactPresence{NativeID: strconv.FormatInt(userID, 10)}
+		if online, ok := status.(*tg.UserStatusOnline); ok && online.Expires > 0 {
+			p.Online, p.Expires = true, time.Unix(int64(online.Expires), 0)
+		}
+		evt.Contacts = append(evt.Contacts, p)
+	}
+	var users []tg.UserClass
+	switch v := u.(type) {
+	case *tg.Updates:
+		users = v.Users
+	case *tg.UpdatesCombined:
+		users = v.Users
+	}
+	for _, uc := range users {
+		user, ok := uc.(*tg.User)
+		if !ok || user.ID == 0 || user.Self || user.Min || user.Status == nil {
+			continue
+		}
+		add(user.ID, user.Status)
+	}
+	for _, up := range telegramUpdateList(u) {
+		if s, ok := up.(*tg.UpdateUserStatus); ok && s.UserID != 0 && s.Status != nil {
+			add(s.UserID, s.Status)
+		}
+	}
+	return evt, len(evt.Contacts) > 0
+}
+
+func telegramUpdateList(u tg.UpdatesClass) []tg.UpdateClass {
+	switch v := u.(type) {
+	case *tg.Updates:
+		return v.Updates
+	case *tg.UpdatesCombined:
+		return v.Updates
+	case *tg.UpdateShort:
+		return []tg.UpdateClass{v.Update}
+	}
+	return nil
 }
 
 // gotdHandlerField is the gotd client's update handler, read and replaced by reflection as
@@ -74,7 +130,7 @@ func gotdHandlerField(cli *gotd.Client) *gotd.UpdateHandler {
 }
 
 // teeTelegramUpdates installs the tee once, before the client connects.
-func teeTelegramUpdates(cli *gotd.Client, login *bridgev2.UserLogin) {
+func teeTelegramUpdates(cli *gotd.Client, login *bridgev2.UserLogin, presence func(ContactPresenceEvent)) {
 	h := gotdHandlerField(cli)
 	if h == nil || *h == nil {
 		return
@@ -82,21 +138,13 @@ func teeTelegramUpdates(cli *gotd.Client, login *bridgev2.UserLogin) {
 	if _, done := (*h).(*liveTee); done {
 		return
 	}
-	*h = &liveTee{next: *h, login: login}
+	*h = &liveTee{next: *h, login: login, presence: presence}
 }
 
 // telegramLiveEvents reads the live locations in an update batch: new and edited messages whose
 // media is messageMediaGeoLive.
 func telegramLiveEvents(u tg.UpdatesClass, receiver networkid.UserLoginID) []LiveEvent {
-	var list []tg.UpdateClass
-	switch v := u.(type) {
-	case *tg.Updates:
-		list = v.Updates
-	case *tg.UpdatesCombined:
-		list = v.Updates
-	case *tg.UpdateShort:
-		list = []tg.UpdateClass{v.Update}
-	}
+	list := telegramUpdateList(u)
 	var out []LiveEvent
 	for _, up := range list {
 		var m tg.MessageClass

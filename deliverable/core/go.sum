@@ -163,8 +163,8 @@ github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c h1:bZbUL0POipP
 github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c/go.mod h1:ATQaN5n/cY4rxHFSsp4UOB1cxf4gdtreFt5NXmlVTmc=
 github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881 h1:vV2tYYcdoBvuDWX+nf62tlfAhaR41JhoQ5/x6T++pqI=
 github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881/go.mod h1:eN7lowcNWkjpwyEnPipJK+1eRAKopsuOHjXgaNA7uJA=
-github.com/muxmuxmux/meta v0.2611.1-0.20261202003615-40d9a54a2afa h1:cPzK3OkVp0DxEev0tk1Aw2RDSp7Zt0VRlQrOn/K3KB8=
-github.com/muxmuxmux/meta v0.2611.1-0.20261202003615-40d9a54a2afa/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
+github.com/muxmuxmux/meta v0.2611.1-0.20261202020207-a6351e97c3b3 h1:XPDtSJr0Ubad8VCGWOBQ45kMRNaMqHOvzdqayRnR6lQ=
+github.com/muxmuxmux/meta v0.2611.1-0.20261202020207-a6351e97c3b3/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
 github.com/muxmuxmux/signal v0.2611.1-0.20261201170552-7bc611bf016e h1:+d9Vm7hliaKGp3ip8jwGcNKy14SAZWvT9G4uLM6HWVc=
 github.com/muxmuxmux/signal v0.2611.1-0.20261201170552-7bc611bf016e/go.mod h1:QhRdzCuWNMyumN/c//s9N5YJloUQP+sQ8Jwi33QCUUg=
 github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe h1:0JUuHT7Nw41DV4sYl/oKf3zXuyHZ3YHbahlNP65Og2o=

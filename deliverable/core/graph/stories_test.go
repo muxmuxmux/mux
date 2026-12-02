@@ -445,7 +445,8 @@ func TestSlackStatusStripUsesReceivingDMAndExpiry(t *testing.T) {
 	record(other, "Channel-only", ts, false)
 	record(receiving, "On the train", ts, true)
 	rings, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{receiving: true})
-	if err != nil || len(rings) != 1 || rings[0].Person.ID != person || rings[0].Preview.Expires != expire {
+	if err != nil || len(rings) != 1 || rings[0].Person.ID != person || rings[0].Preview.Expires != expire ||
+		!rings[0].Preview.Status || rings[0].Preview.Network != "slack" {
 		t.Fatalf("rings %+v: %v", rings, err)
 	}
 	stories, err := f.g.PersonStoriesInAccounts(f.ctx, person, map[string]bool{receiving: true})
@@ -523,23 +524,73 @@ func TestDiscordStatusPreviewFollowsAccountExpiryAndClear(t *testing.T) {
 	if rows, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{"discord:other": true}); err != nil || len(rows) != 0 {
 		t.Fatalf("the other account saw the snapshot: %+v, %v", rows, err)
 	}
-	read := func(want string) {
+	// The strip preview is the status alone; the profile also names the presence.
+	read := func(strip, profile string) {
 		t.Helper()
 		rows, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{account: true})
-		if err != nil || len(rows) != 1 || rows[0].Person.ID != person || rows[0].Preview.Text != want ||
-			rows[0].UnseenTS != 0 || rows[0].Preview.Key != "" {
+		if err != nil || len(rows) != 1 || rows[0].Person.ID != person || rows[0].Preview.Text != strip ||
+			rows[0].UnseenTS != 0 || rows[0].Preview.Key != "" || !rows[0].Preview.Status || rows[0].Preview.Network != "discord" {
 			t.Fatalf("status preview = %+v, %v", rows, err)
 		}
 		about, err := f.st.ProfileAboutInAccounts(f.ctx, person, 0, f.now.UnixMilli(), map[string]bool{account: true})
-		if err != nil || about.Text != want {
+		if err != nil || about.Text != profile {
 			t.Fatalf("profile status = %+v, %v", about, err)
 		}
 	}
-	read("📚 Reading · Online · Playing Chess")
+	read("📚 Reading · Playing Chess", "📚 Reading · Online · Playing Chess")
 	f.now = expiry
-	read("Online · Playing Chess")
+	read("Playing Chess", "Online · Playing Chess")
+	for _, presence := range []string{"Online", "Idle", "Do not disturb", "Offline"} {
+		f.now = f.now.Add(time.Second)
+		bare, _ := json.Marshal(map[string]any{"presence": presence})
+		if changed, err := f.st.RecordProfileAbout(f.ctx, account, "discord", []string{"22"}, string(bare), f.now.UnixMilli(), 0); err != nil || !changed {
+			t.Fatalf("record %s = %t, %v", presence, changed, err)
+		}
+		if rows, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{account: true}); err != nil || len(rows) != 0 {
+			t.Fatalf("presence %q became a strip status: %+v, %v", presence, rows, err)
+		}
+	}
 	record("")
 	if rows, err := f.g.StoryPeople(f.ctx); err != nil || len(rows) != 0 {
 		t.Fatalf("cleared status remained visible: %+v, %v", rows, err)
+	}
+}
+
+func TestLineStatusPreviewIsAStatusInTheReceivingAccount(t *testing.T) {
+	f := newFixture(t)
+	person := f.person("Bob", "engaged", "line/u-bob")
+	f.on()
+	const account = "line:fixture"
+	if err := f.st.UpsertAccount(f.ctx, &store.Account{ID: account, Kind: "chat", Network: "line"}); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := f.st.RecordProfileAbout(f.ctx, account, "line", []string{"u-bob"}, "At the beach", f.now.UnixMilli(), 0); err != nil || !changed {
+		t.Fatalf("record = %t, %v", changed, err)
+	}
+	rows, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{account: true})
+	if err != nil || len(rows) != 1 || rows[0].Person.ID != person || rows[0].Preview.Text != "At the beach" ||
+		rows[0].Preview.Kind != "line_status" || !rows[0].Preview.Status || rows[0].Preview.Network != "line" ||
+		len(rows[0].Networks) != 1 || rows[0].Networks[0] != "line" {
+		t.Fatalf("line status = %+v, %v", rows, err)
+	}
+	if rows, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{"line:other": true}); err != nil || len(rows) != 0 {
+		t.Fatalf("another account saw the status: %+v, %v", rows, err)
+	}
+	f.now = f.now.Add(storyWindow + time.Minute)
+	if rows, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{account: true}); err != nil || len(rows) != 0 {
+		t.Fatalf("a day-old status stayed: %+v, %v", rows, err)
+	}
+}
+
+func TestPreviewStoryPrefersAStoryOverANewerStatus(t *testing.T) {
+	story := Story{Key: "wa:1", Network: "whatsapp", TS: 10}
+	older := Story{Key: "tg:1", Network: "telegram", TS: 5}
+	status := Story{Key: "slack:1", Network: "slack", TS: 20}
+	if got, isStatus := previewStory([]Story{status, older, story}); got.Key != story.Key || isStatus {
+		t.Fatalf("preview = %+v, status %v", got, isStatus)
+	}
+	newer := Story{Key: "slack:2", Network: "slack", TS: 30}
+	if got, isStatus := previewStory([]Story{status, newer}); got.Key != newer.Key || !isStatus {
+		t.Fatalf("status-only preview = %+v, status %v", got, isStatus)
 	}
 }

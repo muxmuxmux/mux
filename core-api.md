@@ -527,6 +527,10 @@ It also offers the actions the hub, person view and merge screens need:
   `nearby.endpoint.open` rechecks the exact network, account and endpoint in that profile before
   opening or preparing its local conversation. It sends no message and starts no pairing or
   discovery operation.
+- `presence.online` lists the people a connected account in `profile_id` currently reports as
+  online (see [contact presence](chat-networks.md#contact-presence)). Each row has the person
+  ID, name, avatar and the networks reporting them. It reads only presence already received and
+  sends nothing. `presence.changed` follows a change.
 - Battery (see [battery.md](battery.md#core-api)): the wake policy's inputs, decision with reasons,
   schedules and background features (`battery.status`), the in-memory wake history
   (`battery.history`) and the Wake-ups settings (`battery.set`). `device.state` carries the phone's

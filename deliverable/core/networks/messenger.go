@@ -4,6 +4,8 @@ package networks
 
 import (
 	"context"
+	"strconv"
+	"time"
 
 	meta "go.mau.fi/mautrix-meta/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2"
@@ -23,7 +25,35 @@ func newMessenger(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}
+	if s != nil && s.ContactPresence != nil {
+		publish := s.ContactPresence
+		connector.PresenceObserver = func(login *bridgev2.UserLogin, update meta.ContactPresenceUpdate) {
+			publish(messengerPresenceEvent(login, update, time.Now()))
+		}
+	}
 	return &messengerConnector{MetaConnector: connector}, nil
+}
+
+// messengerPresenceActive is the LightSpeed contact presence status for "active now".
+// [unverified] It matches the legacy Messenger presence value; check it on a live session.
+const messengerPresenceActive = 2
+
+// messengerPresenceTTL bounds a row that carries no expiry of its own.
+const messengerPresenceTTL = 15 * time.Minute
+
+func messengerPresenceEvent(login *bridgev2.UserLogin, update meta.ContactPresenceUpdate, now time.Time) ContactPresenceEvent {
+	evt := ContactPresenceEvent{Network: "messenger", Login: login, Reset: update.Truncate}
+	for _, c := range update.Contacts {
+		p := ContactPresence{NativeID: strconv.FormatInt(c.ContactID, 10), Online: c.Status == messengerPresenceActive}
+		if p.Online {
+			p.Expires = now.Add(messengerPresenceTTL)
+			if c.ExpirationTimestampMs > 0 {
+				p.Expires = time.UnixMilli(c.ExpirationTimestampMs)
+			}
+		}
+		evt.Contacts = append(evt.Contacts, p)
+	}
+	return evt
 }
 
 type messengerConnector struct{ *meta.MetaConnector }

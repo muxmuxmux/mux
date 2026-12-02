@@ -76,6 +76,11 @@ type StoryPreview struct {
 	TS          int64  `json:"ts"`
 	Expires     int64  `json:"expires,omitempty"`
 	AfterExpiry string `json:"after_expiry,omitempty"`
+	// Network is the network of the previewed story or status.
+	Network string `json:"network,omitempty"`
+	// Status marks a custom status (Slack, Discord, LINE) rather than a story; the hub strip
+	// places it in its status tier (views.md "Pinning").
+	Status bool `json:"status,omitempty"`
 }
 
 // StoryPerson is a person's active sources and the newest story still unseen on this device.
@@ -420,7 +425,7 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 	if err != nil {
 		return nil, err
 	}
-	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack", "discord", "instagram", "signal", "messenger"})
+	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack", "discord", "line", "instagram", "signal", "messenger"})
 	if err != nil {
 		return nil, err
 	}
@@ -451,17 +456,15 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		}
 		row := StoryPerson{Person: p}
 		networks := map[string]bool{}
-		var preview Story
 		for _, s := range stories {
 			networks[s.Network] = true
 			if !s.Viewed && !seen.viewed(s.Key) && s.TS > row.UnseenTS {
 				row.UnseenTS = s.TS
 			}
-			if s.TS > preview.TS || s.TS == preview.TS && s.Key > preview.Key {
-				preview = s
-			}
 		}
-		row.Preview = StoryPreview{Key: preview.Key, Kind: preview.Kind, Text: preview.Text, TS: preview.TS, Expires: preview.Expire}
+		preview, previewStatus := previewStory(stories)
+		row.Preview = StoryPreview{Key: preview.Key, Kind: preview.Kind, Text: preview.Text, TS: preview.TS, Expires: preview.Expire,
+			Network: preview.Network, Status: previewStatus}
 		for network := range networks {
 			row.Networks = append(row.Networks, network)
 		}
@@ -473,7 +476,7 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 		if p == nil || p.self || p.hidden(hidden) || len(storiesByPerson[id]) != 0 {
 			continue
 		}
-		out = append(out, StoryPerson{Person: p, Networks: []string{"discord"}, Preview: preview})
+		out = append(out, StoryPerson{Person: p, Networks: []string{preview.Network}, Preview: preview})
 	}
 	out = append(out, signalGroupStoryRings(signal, seen)...)
 	sort.Slice(out, func(i, j int) bool {
@@ -556,18 +559,70 @@ func (g *Graph) discordStatusPreviews(ctx context.Context, accounts map[string]b
 		if (accounts != nil && !accounts[account]) || out[person].TS != 0 {
 			continue
 		}
-		about := store.DiscordPresenceAbout(body, now.UnixMilli())
+		about := store.DiscordStatus(body, now.UnixMilli())
 		if about.Text == "" {
 			continue
 		}
-		preview := StoryPreview{Kind: "discord_status", Text: about.Text, TS: updated}
+		preview := StoryPreview{Kind: "discord_status", Text: about.Text, TS: updated, Network: "discord", Status: true}
 		if about.RemainingMS > 0 {
 			preview.Expires = now.UnixMilli() + about.RemainingMS
-			preview.AfterExpiry = store.DiscordPresenceAbout(body, preview.Expires).Text
+			preview.AfterExpiry = store.DiscordStatus(body, preview.Expires).Text
 		}
 		out[person] = preview
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, g.lineStatusPreviews(ctx, accounts, out)
+}
+
+// storyIsStatus reports whether a story row is a custom status rather than a story.
+func storyIsStatus(s Story) bool { return s.Network == "slack" }
+
+// previewStory picks a person's newest story, or their newest status when they have no story
+// (views.md "Pinning"), and reports whether the pick is a status.
+func previewStory(stories []Story) (Story, bool) {
+	var preview Story
+	previewStatus := true
+	for _, s := range stories {
+		status := storyIsStatus(s)
+		if previewStatus && !status || status == previewStatus && (s.TS > preview.TS || s.TS == preview.TS && s.Key > preview.Key) {
+			preview, previewStatus = s, status
+		}
+	}
+	return preview, previewStatus
+}
+
+// lineStatusPreviews adds LINE status messages received in the last day for people without a
+// Discord status. They preview like Discord status and open the contact profile.
+func (g *Graph) lineStatusPreviews(ctx context.Context, accounts map[string]bool, out map[int64]StoryPreview) error {
+	now := g.now()
+	rows, err := g.main.QueryContext(ctx, `
+		SELECT pi.person_id, b.account_id, b.body, b.updated_ts, b.expires_ts
+		FROM most_profile_about b
+		JOIN most_identity i ON i.id = b.identity_id
+		JOIN most_person_identity pi ON pi.identity_id = i.id
+		WHERE i.network = 'line' AND b.body <> '' AND b.updated_ts > ? AND b.updated_ts <= ?
+			AND (b.expires_ts = 0 OR b.expires_ts > ?)
+		ORDER BY b.updated_ts DESC, b.account_id, b.identity_id`,
+		now.Add(-storyWindow).UnixMilli(), now.UnixMilli(), now.UnixMilli())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var person, updated, expires int64
+		var account, body string
+		if err := rows.Scan(&person, &account, &body, &updated, &expires); err != nil {
+			return err
+		}
+		if (accounts != nil && !accounts[account]) || out[person].TS != 0 {
+			continue
+		}
+		out[person] = StoryPreview{Kind: "line_status", Text: strings.TrimSpace(body), TS: updated, Expires: expires,
+			Network: "line", Status: true}
+	}
+	return rows.Err()
 }
 
 const telegramReadPrefix = "tg-read:"

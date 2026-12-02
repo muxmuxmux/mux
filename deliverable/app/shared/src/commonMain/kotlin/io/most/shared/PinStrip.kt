@@ -136,20 +136,17 @@ fun PinStrip(
     onOpenEndpoint: (NearbyEndpoint) -> Unit = {},
     steamPlaying: List<SteamPlayingContact> = emptyList(),
     onOpenSteamContact: (Long) -> Unit = {},
+    online: List<OnlineContact> = emptyList(),
+    onOpenPerson: (Long) -> Unit = onOpenSteamContact,
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
     val state = rememberLazyListState()
     val more by remember { derivedStateOf { state.canScrollForward } }
     val density = LocalDensity.current
     val storyByScope = remember(stories) { stories.associateBy { it.stripId } }
-    val pinnedStoryScopes = remember(pins) { pins.mapNotNull { it.personId ?: (-it.conversationId).takeIf { id -> id < 0 } }.toSet() }
-    val storyTiles = remember(pinnedStoryScopes, stories) { unpinnedStoryPeople(stories, pinnedStoryScopes) }
-    val endpointTiles = remember(pins, endpoints) { nearbyEndpointTiles(endpoints, pins) }
-    val showStoryLine = steamPlaying.isNotEmpty() || stories.any { it.preview.hasPreview }
-    val positions = remember(pins, storyTiles, endpointTiles, steamPlaying) {
-        pinStripPositions(pins.map { it.id }, storyTiles.map { it.stripId },
-            steamPlaying.map { it.key } + endpointTiles.map { it.key })
-    }
+    val tiles = remember(pins, stories, steamPlaying, online, endpoints) { stripTiles(pins, stories, steamPlaying, online, endpoints) }
+    val showStoryLine = steamPlaying.isNotEmpty() || online.isNotEmpty() || stories.any { it.preview.hasPreview }
+    val positions = remember(pins, tiles) { pinStripPositions(pins.map { it.id }, emptyList(), tiles.map { it.key }) }
     val unread = remember(pins) { pins.filter { it.unreadCount > 0 }.map { it.id }.toSet() }
     val badgeWidths = remember { mutableStateMapOf<String, Int>() }
     val edges by remember(positions, unread, density) {
@@ -174,12 +171,14 @@ fun PinStrip(
                 PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, story, showStoryLine,
                     { key -> story?.let { onOpenStory(it, key) } }, { badgeWidths[t.id] = it }, menu)
             }
-            items(storyTiles, key = { storyPinKey(it.stripId) }) { story -> StoryPin(api, story, showStoryLine) { onOpenStory(story, null) } }
-            items(steamPlaying, key = { it.key }) { friend ->
-                SteamPlayingPin(api, friend) { onOpenSteamContact(friend.personId) }
-            }
-            items(endpointTiles, key = { it.key }) { endpoint ->
-                NearbyEndpointPin(endpoint, api, showStoryLine) { onOpenEndpoint(endpoint) }
+            items(tiles, key = { it.key }) { tile ->
+                when (tile) {
+                    is StripTile.Story -> StoryPin(api, tile.entry, showStoryLine) { onOpenStory(tile.entry, null) }
+                    is StripTile.Status -> StoryPin(api, tile.entry, showStoryLine) { onOpenStory(tile.entry, null) }
+                    is StripTile.Playing -> SteamPlayingPin(api, tile.friend) { onOpenSteamContact(tile.friend.personId) }
+                    is StripTile.Online -> OnlinePin(api, tile.contact, showStoryLine) { onOpenPerson(tile.contact.personId) }
+                    is StripTile.Nearby -> NearbyEndpointPin(tile.endpoint, api, showStoryLine) { onOpenEndpoint(tile.endpoint) }
+                }
             }
         }
         if (more) Box(Modifier.align(Alignment.CenterEnd).width(24.dp).fillMaxHeight()
@@ -209,6 +208,30 @@ private fun SteamPlayingPin(api: Api, friend: SteamPlayingContact, onOpen: () ->
             modifier = Modifier.padding(horizontal = 4.dp))
     }
 }
+
+@Composable
+private fun OnlinePin(api: Api, contact: OnlineContact, showStoryLine: Boolean, onOpen: () -> Unit) {
+    val name = contact.name.ifBlank { "Unknown" }
+    val networks = contact.networks.joinToString(", ") { networkLabel(it) }
+    Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
+        .clickable(onClickLabel = "Open $name’s profile, online on $networks", onClick = onOpen)
+        .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            Avatar(name, "", contact.avatar, api, size = PinAvatar)
+            Box(Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
+                .background(OnlineGreen))
+        }
+        Text(name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+        if (showStoryLine) Text("Online", style = MaterialTheme.typography.labelSmall, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+/** The online dot's colour. */
+private val OnlineGreen = Color(0xFF31A24C)
 
 @Composable
 private fun NearbyEndpointPin(endpoint: NearbyEndpoint, api: Api, showStoryLine: Boolean, onOpen: () -> Unit) {

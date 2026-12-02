@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/presence"
 	"most/core/secrets"
 	"most/core/sources/androidsms"
 	"most/core/sources/github"
@@ -119,7 +120,7 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.ShowInIncognito = saved
 	f.ReceiptMode = string(policy.mode(conv))
 	f.Incognito = policy.Incognito || conv.Request
-	f.SendTyping = !conv.Request && !(policy.Incognito && policy.SuppressType)
+	f.SendTyping = !conv.Request && presence.MayBroadcast(presence.Typing, policy.state(false))
 	f.ReceiptBanner = policy.Incognito && policy.SuppressRead && policy.ShowBanner && !c.receiptsDisabled()
 	f.FetchLinkPreviews = policy.LinkPreviews && !f.Incognito && !bitchatConversation(conv)
 	if store.IncognitoEligible(conv) {

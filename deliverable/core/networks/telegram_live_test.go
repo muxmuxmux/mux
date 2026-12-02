@@ -109,8 +109,8 @@ func TestLiveTeePassesEverythingOn(t *testing.T) {
 func TestTeeInstallsOnce(t *testing.T) {
 	cli := gotd.NewClient(1, "hash", gotd.Options{UpdateHandler: &recordingHandler{}})
 	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "login"}}
-	teeTelegramUpdates(cli, login)
-	teeTelegramUpdates(cli, login)
+	teeTelegramUpdates(cli, login, nil)
+	teeTelegramUpdates(cli, login, nil)
 	h := *gotdHandlerField(cli)
 	tee, ok := h.(*liveTee)
 	if !ok {
@@ -119,7 +119,7 @@ func TestTeeInstallsOnce(t *testing.T) {
 	if _, twice := tee.next.(*liveTee); twice {
 		t.Fatal("the tee was installed twice")
 	}
-	if _, ok = interface{}(&tgConnector{&telegram.TelegramConnector{}}).(bridgev2.NetworkConnector); !ok {
+	if _, ok = interface{}(&tgConnector{TelegramConnector: &telegram.TelegramConnector{}}).(bridgev2.NetworkConnector); !ok {
 		t.Fatal("tgConnector is not a connector")
 	}
 }
