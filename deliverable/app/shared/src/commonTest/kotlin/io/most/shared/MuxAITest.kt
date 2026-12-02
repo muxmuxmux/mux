@@ -149,4 +149,59 @@ class MuxAITest {
         assertEquals(raw["when"], edited["when"])
         assertEquals(raw["future_field"], edited["future_field"])
     }
+
+    @Test
+    fun modelListDecodesAndReduces() {
+        val list = MostJson.decodeFromString(MuxAIModelList.serializer(),
+            """{"models":[{"id":"model-a","name":"Model A"},{"id":"model-b","name":"model-b"}],"current":"model-a","base_url":"https://example.com/v1"}""")
+        assertEquals("https://example.com/v1", list.baseUrl)
+        assertEquals("model-a", list.current)
+
+        var st: MuxAIModelsState = MuxAIModelsState.Idle
+        assertNull(muxAIModelsStatus(st))
+        assertEquals("Enter the base URL", muxAIModelsStatus(st, "Enter the base URL"))
+        st = st.after(MuxAIModelsEvent.Started)
+        assertEquals(MuxAIModelsState.Loading, st)
+        assertEquals("Loading models…", muxAIModelsStatus(st))
+        st = st.after(MuxAIModelsEvent.Listed(list.models + MuxAIModel("model-a", "dup") + MuxAIModel(" ", "")))
+        assertEquals(listOf("model-a", "model-b"), st.listed.map { it.id })
+        assertNull(muxAIModelsStatus(st))
+        assertEquals("No models listed", muxAIModelsStatus(MuxAIModelsState.Idle.after(MuxAIModelsEvent.Listed(emptyList()))))
+        val failed = st.after(MuxAIModelsEvent.Failed("The provider did not list its models: Incorrect API key (HTTP 401, invalid_api_key)"))
+        assertIs<MuxAIModelsState.Failed>(failed)
+        assertTrue(muxAIModelsStatus(failed)!!.contains("Incorrect API key"))
+        assertTrue(failed.listed.isEmpty())
+        assertEquals("The models could not be listed.", (st.after(MuxAIModelsEvent.Failed(null)) as MuxAIModelsState.Failed).message)
+        assertEquals(MuxAIModelsState.Idle, failed.after(MuxAIModelsEvent.Cleared))
+    }
+
+    @Test
+    fun modelOptionsAndPick() {
+        val ms = listOf(MuxAIModel("gpt-plan-a", "Plan A"), MuxAIModel("gpt-plan-b", "Plan B"))
+        assertEquals(ms, muxAIModelOptions(ms, "gpt-plan-b"))
+        assertEquals(ms, muxAIModelOptions(ms, ""))
+        // A custom or no longer listed choice stays visible, first.
+        assertEquals(listOf("my-custom", "gpt-plan-a", "gpt-plan-b"), muxAIModelOptions(ms, "my-custom").map { it.id })
+        assertEquals("Plan B", muxAIModelName(ms, "gpt-plan-b"))
+        assertEquals("other", muxAIModelName(ms, "other"))
+
+        assertEquals("gpt-plan-a", muxAIPickAfterList(ms, "", custom = false))
+        assertEquals("gpt-plan-b", muxAIPickAfterList(ms, "gpt-plan-b", custom = false))
+        assertEquals("gpt-plan-a", muxAIPickAfterList(ms, "gone-model", custom = false))
+        assertEquals("my-custom", muxAIPickAfterList(ms, "my-custom", custom = true))
+        assertEquals("", muxAIPickAfterList(emptyList(), "", custom = false))
+    }
+
+    @Test
+    fun discoverableBaseUrls() {
+        assertTrue(muxAIDiscoverable("https://example.com"))
+        assertTrue(muxAIDiscoverable(" https://example.com/v1/ "))
+        assertTrue(muxAIDiscoverable("http://127.0.0.1:11434"))
+        assertFalse(muxAIDiscoverable(""))
+        assertFalse(muxAIDiscoverable("https://"))
+        assertFalse(muxAIDiscoverable("example.com/v1"))
+        assertFalse(muxAIDiscoverable("ftp://example.com"))
+        assertFalse(muxAIDiscoverable("https://exa mple.com"))
+        assertEquals(600L, MuxAIDiscoverDebounceMs)
+    }
 }
