@@ -268,32 +268,20 @@ Manual **Download** on a verified file row also imports that exact file. Passwor
 stays on the provider page; a return must match the original archive and file collection.
 A changed account, ambiguous file list or unrelated ready archive cannot reuse this authorization.
 
-A foreground Instagram file selection can hand its HTTPS request to the bounded ZIP reader.
-The linked profile, ready archive and file stay bound throughout the import. This applies to
-every verified file in a ready archive, including all numbered parts. Each GET and redirect hop
-uses only cookies the current Instagram WebView jar returns for that exact request URL. The
-download may use HTTPS on instagram.com and its subdomains, including bigzipfiles.instagram.com,
-or subdomains of fbcdn.net and cdninstagram.com. Mux validates every hop before consulting the
-jar, caps redirects, and sends no referrer. Cookie values stay in memory and out of logs and
-import receipts. A login or checkpoint response stops the import and asks the user to sign in
-again on the provider page. Download hosts do not expand where the WebView can browse or sign in.
-For verified Instagram delivery, an initial
-HTTP 200 response can use the existing 256 MiB ZIP transfer budget. Mux consumes that
-same response once into a private temporary file, checks its ZIP signature before streaming
-the remaining bytes, and verifies ZIP structure before reading supported entries locally.
-A known length must match exactly. An unknown-length or chunked response must end cleanly
-within that same budget; one extra byte detects overflow and rejects the import. Mux removes
-temporary storage when finished, cancelled or failed; storage failure stops the import. Oversized,
-encoded and malformed partial responses cannot trigger this fallback. A later
-full response cannot replace an archive already accepted through ranges. Range failures
-record fixed HTTP/range reason classes. If the bounded delivery response fails ZIP signature
-validation and its prefix looks like HTML, Mux says **Instagram returned a webpage instead of
-the archive** and offers **Back to exports**. It keeps prior receipts and records no completed
-part for that response. This generic message applies when the response has no recognized login or checkpoint marker.
-The diagnostic reads at most 512 response body bytes for a rejected signature. It records only
-the final host category, redirect count category, Set-Cookie presence, and any login,
-checkpoint, consent or error marker found in a complete HTML title or meta refresh target.
-No URL, header value, cookie, HTML or extracted text is recorded.
+A foreground Instagram file selection can hand its verified WebView navigation to the Android
+download transport. Mux keeps the linked profile, ready archive and file bound throughout the
+import. The transport reuses the URL, WebView user agent, and available navigation headers.
+Where Android does not expose them, Mux uses browser navigation defaults and an origin-only
+referrer from the verified provider page. It reads destination-scoped cookies directly from
+the WebView jar for each hop. Redirects stay on approved Instagram and Meta download hosts.
+A login or checkpoint stops the download and asks the user to sign in again on the provider page.
+Download hosts do not expand where the WebView can browse or sign in.
+The transfer requests the complete response once without a range header and streams a response
+with a ZIP signature into an unlinked app-private temporary file, subject to available space.
+Core verifies the ZIP and records the receipt for the exact verified file using that open
+descriptor. HTML or invalid ZIP responses preserve earlier receipts. Mux logs approved request
+header names, cookie count, final host category, status, declared media and body prefix
+classes. URL values, request header values, cookies and response text stay out of logs.
 
 Mux imports the supported data in each part through bounded authenticated ZIP reads when the
 provider supports them. It never downloads a large archive solely to find out whether it can

@@ -134,7 +134,7 @@ those accounts.
 - For verified Instagram data export downloads, Mux uses the current in-app WebView jar to read
   destination-scoped cookies in memory. It checks every HTTPS download destination against the
   provider allowlist before looking up cookies and never carries a previous hop’s cookie header
-  or referrer forward. The importer neither records cookie values nor writes download response
+  forward. The browser download may send the verified provider origin as a referrer. The importer neither records cookie values nor writes download response
   cookies back to the WebView jar. A login or checkpoint stops the download for the user.
 - Unsubscribing from email (see [email.md](email.md#unsubscribe)) happens only on the user's tap
   and its confirmation, and only for mail that passed DMARC for its own domain, so a spoofed email
