@@ -146,6 +146,16 @@ protocol; no code is copied from those GPL projects.
   certificate checks. The sender stops waiting after 30 seconds. `mux` accepts files up to
   512 MiB; a larger one is refused, with a notice in the conversation. A notification's icon is not
   fetched.
+- **Self-healing:** KDE Connect recovers without an app restart while it runs.
+  - The TCP listener is supervised. If it stops with an error, or a self-probe of its port every
+    30 seconds fails, it is reopened with exponential backoff from 1 second to 1 minute, on the
+    same port when possible, and the device announces again.
+  - The UDP discovery socket is supervised the same way. A socket that closes with an error is
+    rebound with backoff. When UDP 1716 was taken, binding is retried every 30 seconds while the
+    device keeps announcing.
+  - The interfaces and their IPv4 addresses are checked every 30 seconds where the platform lists
+    them, and a change makes the device announce again.
+  - Each failure, retry, recovery and network change is logged under the `kdeconnect` network.
 - **Liveness:** TCP keepalive (30 seconds idle, 10 between probes), so a device that leaves the
   network shows "Not connected" within about a minute.
 
@@ -159,7 +169,9 @@ protocol; no code is copied from those GPL projects.
 - No runtime permission is asked. Newer Android versions may put local network access behind a
   runtime permission **[unverified]**; if the test phone shows that, the setup step asks for it on
   **Add**, before anything listens.
-- A network change (Wi-Fi joined) makes the core announce again.
+- A network change (Wi-Fi joined, or its addresses changed) makes the core announce again.
+- Every KDE Connect state the app receives is applied, even if it repeats the previous state, so
+  the multicast lock is acquired again if it was lost.
 
 ## Privacy
 
@@ -188,6 +200,8 @@ The setup step and the account's settings state these before KDE Connect is turn
 - Two in-process `mux` devices over loopback check discovery, the TLS roles, the identity
   exchange, pairing with matching keys, rejection and timeout, unpairing, a pinned certificate
   that changed, text, ping, a file in both directions and a desktop notification.
+- Self-healing tests replace the listeners and the interface list. They check that a failed
+  listener is reopened and that a network change makes the device announce again.
 - Shared Kotlin tests check device actions and the inline request’s pending and expired states.
 
 A paired device's announced name follows its existing nearby entry, chat title and automatic contact name once its paired certificate is authenticated. Pairing, the device ID, conversation history and custom contact names are preserved.
