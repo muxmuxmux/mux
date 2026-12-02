@@ -184,7 +184,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     val profiles = rememberProfileState(api)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
     // Graph (graph.md): its rail entry and settings show only while the core says it is on.
-    val graph = rememberGraphState(api, profiles.scopeId)
+    val graph = rememberGraphState(api, profiles.scopeId) { profiles.loaded }
     // The colour or one-colour network icons, as last chosen (views.md "Network branding").
     androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.observe(api) }
     // Google Photos exports: the hub chips, the import bars and Settings share one status.

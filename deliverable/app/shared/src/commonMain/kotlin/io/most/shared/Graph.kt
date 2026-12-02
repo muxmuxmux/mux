@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -155,6 +157,7 @@ suspend fun Api.graphAct(key: String, action: String, lastTs: Long = 0) {
 }
 suspend fun Api.graphHidePerson(personId: Long) {
     client.call("graph.hide_person", buildJsonObject { put("person_id", personId) })
+    StripSnapshot.forgetPerson(personId)
 }
 suspend fun Api.graphShowPerson(identities: List<String>): GraphStatus =
     client.request("graph.show_person", buildJsonObject { put("identities", JsonArray(identities.map { JsonPrimitive(it) })) })
@@ -197,26 +200,54 @@ val MapGlyph: ImageVector = ImageVector.Builder("graph_map", 24.dp, 24.dp, 24f, 
 }.build()
 
 /** The app's view of Graph: its state, today's moments and who has a story, for the hub and rail. */
-class GraphUiState(val api: Api, val profileId: String? = null) {
+class GraphUiState(val api: Api, val profileId: String? = null, private val profilesLoaded: () -> Boolean = { true }) {
     var state by mutableStateOf("off")
-    /** The persons with a status or story now, for the rings (graph.md "Stories and statuses"). */
-    var storyPeople by mutableStateOf<List<GraphStoryPerson>>(emptyList())
+    /**
+     * The persons with a status or story now, for the rings (graph.md "Stories and statuses"). Until
+     * the core first answers it is this profile's strip snapshot (views.md "Opening the app").
+     */
+    var storyPeople by mutableStateOf(StripSnapshot.entry(profileId, profilesLoaded(), nowMillis())?.stories.orEmpty())
         private set
 
-    suspend fun refreshStories() {
-        storyPeople = if (state == "on") {
-            try { api.graphStoryPeople(profileId).people } catch (e: Exception) {
-                e.rethrowCancellation()
-                storyPeople
-            }
-        } else emptyList()
+    /** Whether [storyPeople] came from the core rather than the snapshot. */
+    var storiesLive by mutableStateOf(false)
+        private set
+
+    /** Fills [storyPeople] from a snapshot loaded after this state was made, until the core answers. */
+    fun seedFromSnapshot() {
+        if (!storiesLive) StripSnapshot.entry(profileId, profilesLoaded(), nowMillis())?.let { storyPeople = it.stories }
     }
+
+    suspend fun refreshStories() {
+        // Stories are scoped to the active profile; until it is known the snapshot stays.
+        if (!profilesLoaded()) return
+        if (state != "on") {
+            // An answer that Graph is off is live too: an empty strip replaces the snapshot.
+            if (statusKnown) acceptStories(emptyList())
+            return
+        }
+        try {
+            acceptStories(api.graphStoryPeople(profileId).people)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+        }
+    }
+
+    private fun acceptStories(people: List<GraphStoryPerson>) {
+        storyPeople = people
+        storiesLive = true
+        StripSnapshot.saveStories(profileId, people, nowMillis())
+    }
+
+    /** Whether Graph's state came from the core yet; before that "off" is only the default. */
+    private var statusKnown = false
     /** Today's moments per person, for the hub's lifts and moment lines (graph.md "Moments"). */
     var decorations by mutableStateOf<Map<Long, GraphDecoration>>(emptyMap())
 
     suspend fun refresh() {
         val st = runCatching { api.graphStatus() }.getOrNull() ?: return
         state = st.state
+        statusKnown = true
         refreshStories()
         decorations = if (st.state == "on") runCatching { api.graphDecorate().associateBy { it.personId } }.getOrDefault(decorations)
             else emptyMap()
@@ -228,8 +259,18 @@ class GraphUiState(val api: Api, val profileId: String? = null) {
  * the phone's contacts again when the core says so (graph.md "On and off").
  */
 @Composable
-fun rememberGraphState(api: Api, profileId: String? = null): GraphUiState {
-    val g = remember(api, profileId) { GraphUiState(api, profileId) }
+fun rememberGraphState(api: Api, profileId: String? = null, profilesLoaded: () -> Boolean = { true }): GraphUiState {
+    val g = remember(api, profileId) { GraphUiState(api, profileId, profilesLoaded) }
+    // A snapshot read from the file after the first frame still fills the strip, until the core answers.
+    LaunchedEffect(g) {
+        snapshotFlow { StripSnapshot.saved }.first { it != null }
+        g.seedFromSnapshot()
+    }
+    // Stories wait for the active profile; ask as soon as it is known.
+    LaunchedEffect(g) {
+        snapshotFlow { profilesLoaded() }.first { it }
+        g.refreshStories()
+    }
     LaunchedEffect(g) {
         val stories = Channel<Unit>(Channel.CONFLATED)
         launch {

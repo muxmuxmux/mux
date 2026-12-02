@@ -21,6 +21,17 @@ class MostApp : Application() {
             }
         }
         io.most.shared.HubSnapshot.preload()
+        // The last pin strip per profile, likewise (views.md "Opening the app").
+        val stripFile = filesDir.resolve("strip-snapshot.json")
+        io.most.shared.StripSnapshot.storage = object : io.most.shared.HubSnapshot.Storage {
+            override fun read(): String? = stripFile.takeIf { it.exists() }?.readText()
+            override fun write(text: String) {
+                val tmp = filesDir.resolve("strip-snapshot.json.tmp")
+                tmp.writeText(text)
+                tmp.renameTo(stripFile)
+            }
+        }
+        io.most.shared.StripSnapshot.preload()
         // Start-up timing for the log: rows only, never their content.
         io.most.shared.HubTiming.report = { rows, fromSnapshot ->
             val ms = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
