@@ -3,7 +3,6 @@ package io.most.shared
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -53,6 +52,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -267,8 +268,17 @@ private fun rememberPersonStoryFeed(api: Api, personId: Long, groupId: Long = 0)
 fun Modifier.storyRing(on: Boolean, unseen: Boolean = true): Modifier {
     if (!on) return this
     val colors = listOf(Color(0xFF25D366), Color(0xFF2AABEE), Color(0xFFD62976), Color(0xFF25D366))
-    return border(2.5.dp, Brush.sweepGradient(colors.map { it.copy(alpha = if (unseen) 1f else 0.45f) }), CircleShape).padding(3.dp)
+    val brush = Brush.sweepGradient(colors.map { it.copy(alpha = if (unseen) 1f else 0.45f) })
+    // Behind the content, so the avatar's network badges and their surface stroke always sit on
+    // top of the ring, whatever the badge count (views.md "Avatar badges").
+    return drawBehind {
+        val stroke = StoryRingWidth.toPx()
+        drawCircle(brush, radius = size.minDimension / 2 - stroke / 2, style = Stroke(stroke))
+    }.padding(StoryRingInset)
 }
+
+internal val StoryRingWidth = 2.5.dp
+internal val StoryRingInset = 3.dp
 
 /** Whether a person has a status or story now, for the rings on hub rows and headers. */
 @Composable
