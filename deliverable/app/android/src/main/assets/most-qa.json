@@ -1046,6 +1046,11 @@
       "id": "story-viewer-progress-autoplay",
       "description": "Stories show progress bars, play through each person automatically and move on to the next person; tap, hold and swipe to navigate.",
       "destination": "graph"
+    },
+    {
+      "id": "stories-strip-instant-on-open",
+      "description": "Opening mux shows your stories strip right away instead of empty.",
+      "destination": "inbox"
     }
   ]
 }
