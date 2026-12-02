@@ -1377,6 +1377,8 @@ into one chat.
   and 1:1 events and meetings, collapsed by activity and sorted by `ts`.
 - It never shows group chats, group email threads or group events. Those are in the contact
   profile's shared groups and in [All activity](#all-activity).
+- When the person was merged into another one or no longer exists, the view closes. Any other
+  failure to load it keeps the view open with the error and a **Retry** action.
 
 ### Opening a person
 
@@ -1699,6 +1701,9 @@ The contact profile shows who a person is and what links their identities. It op
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
 group chat. It is one calm page: a compact header with a few actions, everything else in one ⋮ menu,
 and a short, fixed list of titled sections.
+
+It closes when the person was merged into another one or no longer exists. Any other failure to load
+it, from the core or the connection to it, keeps the page open with the error and a **Retry** action.
 
 ### Header
 
