@@ -1336,6 +1336,11 @@
       "id": "linkedin-open-recognizes-connection",
       "description": "LinkedIn recognizes your connections when you open them from search, and your 1st-degree chat partners",
       "destination": "graph"
+    },
+    {
+      "id": "chats-open-faster",
+      "description": "Chats open faster on large libraries",
+      "destination": "inbox"
     }
   ]
 }
