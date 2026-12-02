@@ -152,9 +152,14 @@ Nothing is sent until the user confirms the review.
   on the same network. The network's throttle and hourly cap still apply across its accounts.
 - Just before a reviewed route is handed to the network, the core checks it again. A route that
   no longer passes that check fails with "the reviewed route is no longer available". A check that
-  cannot finish for a local reason, such as a busy or failing database, leaves the recipient queued
-  and checks again later with a growing delay of up to 10 minutes. Once anything has been handed to
-  the network, an error or uncertain outcome is never retried automatically.
+  cannot finish for a local reason, such as a busy or failing database, keeps the recipient pending
+  and checks again later with a growing delay of up to 10 minutes. Meanwhile the Blast and message
+  status shows **Waiting** with a short reason, for example "Waiting: the app's storage is busy" or
+  "Waiting: checking the route", never a raw database error.
+- After 8 such checks, or 30 minutes after the first one, whichever comes first, the recipient
+  **Needs attention**. It is not failed and nothing was sent. **Retry** starts the checks again from
+  the beginning, and **Cancel** stops only that recipient. Once anything has been handed to the
+  network, an error or uncertain outcome is never retried automatically.
 - The broadcast's screen lists every recipient with its status: queued, sending, sent or failed with the
   error, and delivered or read where the network reports it.
 - **Retry failed** puts only the failed recipients back in the queue; sent ones are never sent
