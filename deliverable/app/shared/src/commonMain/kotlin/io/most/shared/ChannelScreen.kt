@@ -460,6 +460,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             // The standard chat status bar takes its own room above the timeline, so the email stays
             // readable below it (views.md "Chat status bar").
             if (exportHere) GPhotosExportBar(api, conversationId)
+            val timelineNetwork = conv?.network.orEmpty()
+            val firstUnreadId = unread?.firstUnreadId
+            val timeline = remember(items, timelineNetwork, firstUnreadId, seenPositions) {
+                chatTimelineRows(items, timelineNetwork, firstUnreadId, seenPositions)
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
@@ -503,12 +508,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                     },
                 )
-                // Photos and videos sent together show as one album (views.md "Albums").
-                val albums = groupAlbums(items)
-                val entries = items.map { TimelineEntry("item", it.ts, conv?.network.orEmpty(), it) }
-                val runs = timelineMessageRuns(entries, albums, unread?.firstUnreadId)
-                val deliveryTail = chatMessageTail(entries)?.item
-                val readers = visibleChatReadPositions(seenPositions, items, albums)
+                val albums = timeline.albums
+                val runs = timeline.runs
+                val deliveryTail = timeline.deliveryTail
+                val readers = timeline.readers
                 items.asReversed().forEach { item ->
                     item(key = item.id) { Column(searchHighlightModifier(item.id == searchHighlight)) {
                         // A tracking chat or trip gathers the emails and texts themselves (tracking.md "What is in a chat").

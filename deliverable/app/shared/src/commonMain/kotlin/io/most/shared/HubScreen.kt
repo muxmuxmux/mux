@@ -148,7 +148,7 @@ fun HubScreen(
     LaunchedEffect(api) {
         val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
         launch { api.client.events.collect { if (it.type() in AccountListEvents) again.trySend(Unit) } }
-        launch { while (true) { delay(5 * 60_000L); again.trySend(Unit) } }
+        launch { while (true) { delay(5 * 60_000L); AppForeground.await(); again.trySend(Unit) } }
         for (u in again) {
             try { accounts = api.accounts() } catch (e: Exception) { e.rethrowCancellation() }
             delay(2_000) // Google Photos progress arrives often while a part is read

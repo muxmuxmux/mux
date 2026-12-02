@@ -364,6 +364,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        io.most.shared.AppForeground.set(true)
         if (mainOpened) PhoneContacts.refreshWriteAccess(this)
         if (!mainOpened) return
         lifecycleScope.launch { AccountExportFolders.scan(applicationContext, AndroidCore) }
@@ -371,6 +372,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { MetaMonthlyExports.scan(applicationContext) }
         Notifications.appResumed = true
         tellAppVisible(true)
+        AppDiagnostics.watchFrames(this)
         phoneTools.onResumed(true)
         // Back from Settings (restricted settings, Call logs permission): pick up a change of access.
         if (CallHistoryHook.access.value != io.most.shared.CallHistoryAccess.Unavailable) CallHistory.start(this)
@@ -382,7 +384,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        io.most.shared.AppForeground.set(false)
         Notifications.appResumed = false
+        AppDiagnostics.stopFrames(this)
         if (mainOpened) tellAppVisible(false)
         phoneTools.onResumed(false)
         super.onPause()

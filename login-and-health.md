@@ -438,9 +438,10 @@ where a stuck login or a dropped connection can be diagnosed:
 
 **Diagnostics**, in the hub's overflow menu, is one page with:
 
+- **Performance & battery**, the same page as Settings → Developer → Performance & battery (see
+  [diagnostics.md](diagnostics.md#settings--developer--performance--battery));
 - **Logs**, the [diagnostic log](#diagnostic-log);
-- **Send feedback**, which opens the [feedback sheet](#feedback);
-- the performance and battery diagnostics, when available.
+- **Send feedback**, which opens the [feedback sheet](#feedback).
 
 ## Feedback
 
@@ -458,8 +459,8 @@ it, and never sends email on its own.
   - **Screenshot**, the screen as it was just before the sheet opened, on by default when one
     was taken. A shake on Android takes it. Opening the sheet from a menu takes none.
   - **Recent logs**: the newest core, bridge and app log lines. On by default.
-  - **Diagnostics snapshot**: the performance and battery snapshot, when available. On by
-    default.
+  - **Diagnostics snapshot**: the core's diagnostics snapshot (see
+    [diagnostics.md](diagnostics.md)), when available. On by default.
   - **App version**: version name, build number, the What's new build ID and the git commit.
     Always included.
   - **Device and OS**: maker, model and OS version. On by default.

@@ -134,7 +134,7 @@ fun AlbumStack(api: Api, album: Album, onLongClick: () -> Unit) {
     ) {
         shown.reversed().forEachIndexed { i, item ->
             val thumb by produceState<ImageBitmap?>(null, item.blobRef) {
-                value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { if (item.isVideo()) loadVideoFrame(it, 480) else loadImageFile(it, 480) }
+                value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { if (item.isVideo()) decodeVideoFrame(it, 480) else decodeImageFile(it, 480) }
             }
             val shift = (i - (shown.size - 1)) * 8
             Box(Modifier.fillMaxSize().offset(x = shift.dp, y = (-shift / 2).dp).rotate(turns[i]).clip(RoundedCornerShape(12.dp))
@@ -175,7 +175,7 @@ fun AlbumGridHost(api: Api) {
                         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         itemsIndexed(album.items, key = { _, it -> it.id }) { i, item ->
                             val thumb by produceState<ImageBitmap?>(null, item.blobRef) {
-                                value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { if (item.isVideo()) loadVideoFrame(it, 480) else loadImageFile(it, 480) }
+                                value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { if (item.isVideo()) decodeVideoFrame(it, 480) else decodeImageFile(it, 480) }
                             }
                             Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable { MediaViewerState.openList(album.items.map { it.toViewerMedia() }, i) }) {

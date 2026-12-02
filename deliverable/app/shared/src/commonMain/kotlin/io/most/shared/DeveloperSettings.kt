@@ -73,6 +73,7 @@ internal fun rememberDeveloperFlags(api: Api): DeveloperFlags {
 @Composable
 internal fun DeveloperSettingsRows(api: Api, nav: SettingsNav) {
     SettingsLinkRow("logs", nav, summary = SettingsSection.Logs.summary)
+    SettingsLinkRow("app-health", nav, summary = SettingsSection.Performance.summary)
     val scope = rememberCoroutineScope()
     if (feedbackPlatform == "android") {
         SettingsSwitchRow("Shake to send feedback", "Shake the phone to open a feedback report you can email",

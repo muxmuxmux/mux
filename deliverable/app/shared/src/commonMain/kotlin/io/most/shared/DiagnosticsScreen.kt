@@ -22,12 +22,12 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiagnosticsScreen(onBack: () -> Unit, onLogs: () -> Unit) {
+fun DiagnosticsScreen(onBack: () -> Unit, onLogs: () -> Unit, onPerformance: () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(title = { Text("Diagnostics") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
-            // Performance and battery rows (owned by the diagnostics recorder) go here, first.
+            DiagnosticsRow(SettingsSection.Performance.title, SettingsSection.Performance.summary, onPerformance)
 
             DiagnosticsRow("Logs", "Core, bridge and app logs: filter, search, copy and share", onLogs)
             DiagnosticsRow(

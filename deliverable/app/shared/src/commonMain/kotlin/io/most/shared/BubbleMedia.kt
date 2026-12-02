@@ -63,7 +63,7 @@ fun BubbleMedia(api: Api, item: Item, onLongClick: (() -> Unit)? = null, onError
     val path = blobPath(api, item)
     val open = rememberFileOpener(onError)
     val frame by produceState<ImageBitmap?>(null, path) {
-        value = path?.let { if (item.isPicture()) loadImageFile(it, 720) else loadVideoFrame(it, 720) }
+        value = path?.let { if (item.isPicture()) decodeImageFile(it, 720) else decodeVideoFrame(it, 720) }
     }
     val img = frame
     // Known proportions fix the height before the picture loads, so the list does not shift (the

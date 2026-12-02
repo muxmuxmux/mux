@@ -420,7 +420,7 @@ private fun openMediaList(items: List<Item>, index: Int) {
 internal fun SearchThumb(api: Api, item: Item, modifier: Modifier, onClick: () -> Unit) {
     val frame by produceState<ImageBitmap?>(null, item.blobRef) {
         val path = if (item.blobRef.isBlank()) null else runCatching { api.mediaPath("mxc://most.local/${item.blobRef}") }.getOrNull()
-        value = path?.let { if (item.isVideo()) loadVideoFrame(it, 320) else loadImageFile(it, 320) }
+        value = path?.let { if (item.isVideo()) decodeVideoFrame(it, 320) else decodeImageFile(it, 320) }
     }
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable(onClick = onClick),
         contentAlignment = Alignment.Center) {

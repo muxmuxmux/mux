@@ -164,6 +164,7 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
     }
     LaunchedEffect(filter, warningsOnly, autoRefresh, reload) {
         while (true) {
+            AppForeground.await()
             try {
                 if (filter == APP_LOG_FILTER) {
                     entries = readAppLog(1000).map(::appLogEntry).filter { !warningsOnly || levelRank(it.level) >= 3 }

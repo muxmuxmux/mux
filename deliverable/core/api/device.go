@@ -53,6 +53,10 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 	if prev == nil || prev.Network != st.Network {
 		c.syncLanguageModel()
 	}
+	// The battery used per hour with the screen off and on (diagnostics.md).
+	if p.BatteryPct != nil {
+		c.diag.Battery(*p.BatteryPct, st.Charging, st.ScreenOn)
+	}
 	// The screen turning off starts the nearby grace like leaving the app does.
 	c.noteScreen(st.ScreenOn)
 	if changed || policyChanged {

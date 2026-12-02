@@ -67,6 +67,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -580,8 +581,10 @@ fun rememberTypers(api: Api, conversationId: Long): List<String> {
                 if (typing) typers[who] = name to nowMillis() + timeout else typers.remove(who)
             }
         }
-        while (true) {
-            delay(1_000)
+        // Sleeps until the next entry expires, and not at all while nobody is typing.
+        snapshotFlow { typers.values.minOfOrNull { it.second } }.collectLatest { next ->
+            if (next == null) return@collectLatest
+            delay((next - nowMillis()).coerceAtLeast(0L) + 1)
             val now = nowMillis()
             typers.entries.filter { it.value.second < now }.forEach { typers.remove(it.key) }
         }
