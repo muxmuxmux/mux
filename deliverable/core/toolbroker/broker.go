@@ -121,8 +121,8 @@ func (b *Broker) Open(s Session) (Principal, error) {
 	}
 	lim := s.Limits.withDefaults(s.Source)
 	ss := &session{src: s.Source, id: s.ID, grant: s.Grant.clone(), epoch: 1, limits: lim,
-		reads: newBucket(lim.ReadsPerMinute, lim.ReadBurst),
-		props: newBucket(lim.ProposalsPerMinute, lim.ProposalsPerMinute),
+		reads:   newBucket(lim.ReadsPerMinute, lim.ReadBurst),
+		props:   newBucket(lim.ProposalsPerMinute, lim.ProposalsPerMinute),
 		running: make(chan struct{}, lim.Concurrent), requests: map[string]string{}}
 	key := randomID(16)
 	b.mu.Lock()
