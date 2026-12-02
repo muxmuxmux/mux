@@ -32,6 +32,8 @@ class AndroidPhoneToolsTest {
         assertFalse(shown.precise)
         assertEquals(2000.0, shown.accuracyM, 0.0)
         assertEquals("45.42, -75.70 (about ±2 km)", shown.text)
+        assertEquals(45.42, shown.latitude, 1e-9)
+        assertEquals(-75.70, shown.longitude, 1e-9)
     }
 
     @Test

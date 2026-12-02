@@ -35,7 +35,7 @@ private class FakeCore : CoreClient {
 }
 
 private class FakePlatform : PhonePlatform {
-    override val tools = setOf("phone.battery.get", "phone.photo.pick", "phone.clipboard.paste_text", "phone.flashlight.set")
+    override val tools = setOf("phone.battery.get", "phone.photo.pick", "phone.clipboard.paste_text", "phone.flashlight.on")
     var released = 0
     var cancelledRuns = 0
     val gate = CompletableDeferred<Unit>()
@@ -51,10 +51,10 @@ private class FakePlatform : PhonePlatform {
         }
         "phone.clipboard.paste_text" -> {
             val text = ui.paste(5)
-            if (text == null) PhoneCompletion.of(PhoneOutcome.DENIED)
-            else PhoneCompletion.ok(buildJsonObject { put("chars", text.length) })
+            if (text == null || !ui.confirmSend("Pasted text", listOf(text), request.egress!!)) PhoneCompletion.of(PhoneOutcome.DENIED)
+            else PhoneCompletion.ok(buildJsonObject { put("text", text); put("chars", text.length) })
         }
-        "phone.flashlight.set" -> awaitCancellation()
+        "phone.flashlight.on" -> awaitCancellation()
         else -> error("unexpected")
     }
 }
@@ -62,6 +62,7 @@ private class FakePlatform : PhonePlatform {
 private fun request(id: String, tool: String, deadline: Long = 10_000) = buildJsonObject {
     put("type", "phone.request"); put("request_id", id); put("tool", tool)
     put("args", JsonObject(emptyMap())); put("deadline_ms", deadline)
+    put("egress", buildJsonObject { put("provider", "ExampleAI"); put("model", "example-1"); put("on_device", false) })
 }
 
 class PhoneToolsHostTest {
@@ -117,7 +118,7 @@ class PhoneToolsHostTest {
     @Test
     fun deadlineGivesTimeout() = runTest {
         val (host, core, _) = host()
-        host.handle(request("r1", "phone.flashlight.set", deadline = 1_000)); runCurrent()
+        host.handle(request("r1", "phone.flashlight.on", deadline = 1_000)); runCurrent()
         advanceTimeBy(1_001); runCurrent()
         assertEquals("timeout", core.last("phonetools.host.complete")["outcome"]!!.jsonPrimitive.content)
     }
@@ -135,15 +136,24 @@ class PhoneToolsHostTest {
     }
 
     @Test
-    fun pastePromptAnswersAndDeclines() = runTest {
+    fun pasteSendsOnlyAfterReview() = runTest {
         val (host, core, _) = host()
         host.handle(request("r1", "phone.clipboard.paste_text")); runCurrent()
         assertTrue(host.prompt.value is PhonePrompt.Paste)
         host.answerPaste("hello world"); runCurrent()
+        val review = host.prompt.value as PhonePrompt.Send
+        assertEquals(listOf("hello"), review.lines)
+        assertEquals("ExampleAI example-1", review.egress.label)
+        assertEquals(0, core.count("phonetools.host.complete"))
+        host.answerSend(true); runCurrent()
         assertNull(host.prompt.value)
-        val done = core.last("phonetools.host.complete")
-        assertEquals(5, done["result"]!!.jsonObject["chars"]!!.jsonPrimitive.content.toInt())
+        assertEquals("hello", core.last("phonetools.host.complete")["result"]!!.jsonObject["text"]!!.jsonPrimitive.content)
         host.handle(request("r2", "phone.clipboard.paste_text")); runCurrent()
+        host.answerPaste("secret"); runCurrent()
+        host.answerSend(false); runCurrent()
+        assertEquals("denied", core.last("phonetools.host.complete")["outcome"]!!.jsonPrimitive.content)
+        assertNull(core.last("phonetools.host.complete")["result"])
+        host.handle(request("r3", "phone.clipboard.paste_text")); runCurrent()
         host.answerPaste(null); runCurrent()
         assertEquals("denied", core.last("phonetools.host.complete")["outcome"]!!.jsonPrimitive.content)
     }
@@ -154,8 +164,10 @@ class PhoneToolsHostTest {
         host.handle(buildJsonObject {
             put("type", "phone.approval"); put("proposal_id", "p1"); put("tool", "phone.tts.speak")
             put("args", buildJsonObject { put("text", "Hello Alice") }); put("expires_at", 1L)
+            put("summary", "Speak text")
         })
         assertEquals("p1", host.approval.value?.proposalId)
+        assertNull(host.approval.value?.egress)
         assertEquals(listOf("Text to speak:", "Hello Alice"), phoneApprovalDetails("phone.tts.speak", host.approval.value!!.args))
         host.handle(buildJsonObject { put("type", "phone.approval.closed"); put("proposal_id", "other") })
         assertEquals("p1", host.approval.value?.proposalId)
@@ -165,8 +177,12 @@ class PhoneToolsHostTest {
         assertEquals("p1", d["proposal_id"]!!.jsonPrimitive.content)
         assertEquals(JsonPrimitive(true), d["approve"])
         host.handle(buildJsonObject {
-            put("type", "phone.approval"); put("proposal_id", "p2"); put("tool", "phone.alarm.open_clock")
+            put("type", "phone.approval"); put("proposal_id", "p2"); put("tool", "phone.location.current")
+            put("detail", buildJsonObject {
+                put("destination", buildJsonObject { put("provider", "ExampleAI"); put("model", "example-1"); put("on_device", true) })
+            })
         })
+        assertEquals("ExampleAI example-1 (on this device)", host.approval.value?.egress?.label)
         host.handle(buildJsonObject { put("type", "phone.approval.closed"); put("proposal_id", "p2") })
         assertNull(host.approval.value)
     }

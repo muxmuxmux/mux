@@ -44,6 +44,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import io.most.shared.PhoneCompletion
+import io.most.shared.PhoneEgress
 import io.most.shared.PhoneEffect
 import io.most.shared.PhoneOutcome
 import io.most.shared.PhonePlatform
@@ -177,7 +178,7 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
             if (app.getSystemService(LocationManager::class.java) != null) add("phone.location.current")
             val pm = app.packageManager
             if (pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) add("phone.camera.capture_photo")
-            if (pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) add("phone.flashlight.set")
+            if (pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) addAll(listOf("phone.flashlight.on", "phone.flashlight.off"))
             if (ttsEngineVisible()) add("phone.tts.speak")
         }
 
@@ -194,6 +195,8 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
     override suspend fun run(request: PhoneToolRequest, ui: PhoneUi): PhoneCompletion {
         if (request.tool in FOREGROUND_TOOLS && !foreground()) return PhoneCompletion.of(PhoneOutcome.FOREGROUND_REQUIRED)
         val a = request.args
+        val egress = request.egress
+        if (request.tool in VALUE_TOOLS && egress == null) return PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
         return when (request.tool) {
             "phone.battery.get" -> battery()
             "phone.network.get" -> network()
@@ -202,14 +205,15 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
                 put("enabled", NotificationManagerCompat.from(app).areNotificationsEnabled())
             })
             "phone.sensors.sample" -> sensors(a.str("kind") ?: "", a.long("durationMs") ?: 500, a.long("rateHz") ?: 10)
-            "phone.location.current" -> location(a.str("precision") == "precise", a.long("timeoutMs") ?: 10_000, ui)
-            "phone.clipboard.paste_text" -> paste((a.long("maxChars") ?: 1024).toInt(), ui)
+            "phone.location.current" -> location(a.str("precision") == "precise", a.long("timeoutMs") ?: 10_000, ui, egress!!)
+            "phone.clipboard.paste_text" -> paste((a.long("maxChars") ?: 1024).toInt(), ui, egress!!)
             "phone.clipboard.copy_text" -> copy(a.str("text").orEmpty())
-            "phone.photo.pick" -> pickPhotos((a.long("maxItems") ?: 1).toInt())
-            "phone.camera.capture_photo" -> capture(request.id)
-            "phone.contacts.pick" -> pickContact(a.str("field") ?: "name", ui)
+            "phone.photo.pick" -> pickPhotos((a.long("maxItems") ?: 1).toInt(), ui, egress!!)
+            "phone.camera.capture_photo" -> capture(request.id, ui, egress!!)
+            "phone.contacts.pick" -> pickContact(a.str("field") ?: "name", ui, egress!!)
             "phone.alarm.open_clock" -> openClock()
-            "phone.flashlight.set" -> flashlight((a["enabled"] as? JsonPrimitive)?.contentOrNull == "true", ui)
+            "phone.flashlight.on" -> flashlight(true, ui)
+            "phone.flashlight.off" -> flashlight(false, ui)
             "phone.tts.speak" -> speak(a.str("text").orEmpty(), a.str("locale"), ui)
             else -> PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
         }
@@ -276,7 +280,7 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
 
     // --- Location ------------------------------------------------------------------------------
 
-    private suspend fun location(precise: Boolean, timeoutMs: Long, ui: PhoneUi): PhoneCompletion {
+    private suspend fun location(precise: Boolean, timeoutMs: Long, ui: PhoneUi, egress: PhoneEgress): PhoneCompletion {
         val lm = app.getSystemService(LocationManager::class.java) ?: return PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
         val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
         val coarse = fine || granted(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -294,11 +298,13 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
         if (!foreground()) return PhoneCompletion.of(PhoneOutcome.CANCELLED)
         val shown = shownLocation(fix.latitude, fix.longitude, fix.accuracy.toDouble(), precise && fine)
         val ageMs = ((android.os.SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000).coerceAtLeast(0)
-        ui.show("Your location", shown.text)
+        if (!ui.confirmSend("Your location", listOf(shown.text), egress)) return PhoneCompletion.of(PhoneOutcome.DENIED)
         return PhoneCompletion.ok(buildJsonObject {
             put("precision", if (shown.precise) "precise" else "approximate")
             put("accuracy_m", shown.accuracyM)
             put("fix_age_ms", ageMs)
+            put("latitude", shown.latitude)
+            put("longitude", shown.longitude)
         })
     }
 
@@ -318,14 +324,18 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
 
     // --- Clipboard -----------------------------------------------------------------------------
 
-    private suspend fun paste(maxChars: Int, ui: PhoneUi): PhoneCompletion {
+    private suspend fun paste(maxChars: Int, ui: PhoneUi, egress: PhoneEgress): PhoneCompletion {
         val cm = app.getSystemService(ClipboardManager::class.java)
         // The description is read without reading the clip itself.
         if (cm?.primaryClipDescription?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true) {
             return PhoneCompletion.of(PhoneOutcome.DENIED)
         }
         val text = ui.paste(maxChars) ?: return PhoneCompletion.of(PhoneOutcome.DENIED)
-        return PhoneCompletion.ok(buildJsonObject { put("chars", text.length) })
+        if (!ui.confirmSend("Pasted text", listOf(text), egress)) return PhoneCompletion.of(PhoneOutcome.DENIED)
+        return PhoneCompletion.ok(buildJsonObject {
+            put("text", text)
+            put("chars", text.length)
+        })
     }
 
     private suspend fun copy(text: String): PhoneCompletion = withContext(Dispatchers.Main) {
@@ -338,7 +348,7 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
 
     // --- Photos, camera and contacts -----------------------------------------------------------
 
-    private suspend fun pickPhotos(maxItems: Int): PhoneCompletion {
+    private suspend fun pickPhotos(maxItems: Int, ui: PhoneUi, egress: PhoneEgress): PhoneCompletion {
         val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         val launcher = when (maxItems) {
             1 -> pickOne
@@ -348,11 +358,14 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
         @Suppress("UNCHECKED_CAST")
         val uris = (handOff(launcher, req) as? List<Uri>).orEmpty().take(maxItems)
         if (uris.isEmpty()) return PhoneCompletion.of(PhoneOutcome.CANCELLED)
-        // No local consumer receives the photos yet, so only the count leaves this function.
-        return PhoneCompletion.ok(buildJsonObject { put("count", uris.size) })
+        val images = withContext(Dispatchers.IO) {
+            uris.mapNotNull { uri -> runCatching { app.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
+                .mapNotNull { encodeForModel(it) }
+        }
+        return imagesResult("count", uris.size, images, if (uris.size == 1) "Picked photo" else "Picked photos", ui, egress)
     }
 
-    private suspend fun capture(requestId: String): PhoneCompletion {
+    private suspend fun capture(requestId: String, ui: PhoneUi, egress: PhoneEgress): PhoneCompletion {
         if (!granted(Manifest.permission.CAMERA)) return PhoneCompletion.of(PhoneOutcome.PERMISSION_MISSING)
         val dir = File(app.cacheDir, "picked").apply { mkdirs() }
         val file = File(dir, "phone-capture-${requestId.take(16)}.jpg")
@@ -363,14 +376,15 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
             } catch (_: ActivityNotFoundException) {
                 return PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
             }
-            if (!taken || file.length() == 0L) PhoneCompletion.of(PhoneOutcome.CANCELLED)
-            else PhoneCompletion.ok(buildJsonObject { put("captured", true) })
+            if (!taken || file.length() == 0L) return PhoneCompletion.of(PhoneOutcome.CANCELLED)
+            val image = withContext(Dispatchers.IO) { encodeForModel(file.readBytes()) }
+            imagesResult("captured", 1, listOfNotNull(image), "Your photo", ui, egress)
         } finally {
             file.delete()
         }
     }
 
-    private suspend fun pickContact(field: String, ui: PhoneUi): PhoneCompletion {
+    private suspend fun pickContact(field: String, ui: PhoneUi, egress: PhoneEgress): PhoneCompletion {
         val (contentUri, column, title) = when (field) {
             "phone" -> Triple(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, ContactsContract.CommonDataKinds.Phone.NUMBER, "Phone number")
             "email" -> Triple(ContactsContract.CommonDataKinds.Email.CONTENT_URI, ContactsContract.CommonDataKinds.Email.ADDRESS, "Email address")
@@ -390,10 +404,38 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
             }.getOrNull()
         }
         if (value.isNullOrBlank()) return PhoneCompletion.of(PhoneOutcome.PERMISSION_MISSING)
-        ui.show(title, value.take(256))
+        val shown = value.take(256)
+        if (!ui.confirmSend(title, listOf(shown), egress)) return PhoneCompletion.of(PhoneOutcome.DENIED)
         return PhoneCompletion.ok(buildJsonObject {
             put("picked", true)
             put("field", field)
+            put("value", shown)
+        })
+    }
+
+    /**
+     * Shows the images and sends them only when the user chooses Send; otherwise the result is
+     * a receipt with the count.
+     */
+    private suspend fun imagesResult(
+        countKey: String, count: Int, images: List<EncodedImage>, title: String, ui: PhoneUi, egress: PhoneEgress,
+    ): PhoneCompletion {
+        val send = images.isNotEmpty() &&
+            ui.confirmSend(title, listOf("${images.size} photo(s), downscaled, without location or other metadata."), egress,
+                images.map { it.bytes })
+        return PhoneCompletion.ok(buildJsonObject {
+            if (countKey == "count") put("count", count) else put("captured", true)
+            put("sent", send)
+            if (send) putJsonArray("images") {
+                images.forEach { img ->
+                    add(buildJsonObject {
+                        put("mime", "image/jpeg")
+                        put("data", android.util.Base64.encodeToString(img.bytes, android.util.Base64.NO_WRAP))
+                        put("width", img.width)
+                        put("height", img.height)
+                    })
+                }
+            }
         })
     }
 
@@ -508,11 +550,15 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
             "gyroscope" to Sensor.TYPE_GYROSCOPE,
             "light" to Sensor.TYPE_LIGHT,
         )
+        private val VALUE_TOOLS = setOf(
+            "phone.location.current", "phone.clipboard.paste_text", "phone.photo.pick", "phone.camera.capture_photo",
+            "phone.contacts.pick",
+        )
         private val HANDOFF_TOOLS = setOf("phone.photo.pick", "phone.camera.capture_photo", "phone.contacts.pick", "phone.alarm.open_clock")
         private val FOREGROUND_TOOLS = setOf(
             "phone.sensors.sample", "phone.location.current", "phone.clipboard.paste_text", "phone.clipboard.copy_text",
             "phone.photo.pick", "phone.camera.capture_photo", "phone.contacts.pick", "phone.alarm.open_clock",
-            "phone.flashlight.set", "phone.tts.speak",
+            "phone.flashlight.on", "phone.flashlight.off", "phone.tts.speak",
         )
     }
 }
@@ -543,14 +589,63 @@ internal fun sensorSummary(kind: String, samples: List<FloatArray>): JsonObject 
 }
 
 /** What the user sees for a fix. An approximate fix is snapped to a grid of about 2 km. */
-internal data class ShownLocation(val text: String, val accuracyM: Double, val precise: Boolean)
+internal data class ShownLocation(
+    val text: String,
+    val accuracyM: Double,
+    val precise: Boolean,
+    val latitude: Double,
+    val longitude: Double,
+)
 
 internal fun shownLocation(lat: Double, lon: Double, accuracyM: Double, precise: Boolean): ShownLocation {
     if (precise) {
-        return ShownLocation("%.5f, %.5f (±%d m)".format(Locale.ROOT, lat, lon, accuracyM.toInt()), accuracyM, true)
+        return ShownLocation("%.5f, %.5f (±%d m)".format(Locale.ROOT, lat, lon, accuracyM.toInt()), accuracyM, true, lat, lon)
     }
     val grid = 0.02
     fun snap(v: Double) = round(v / grid) * grid
     val acc = maxOf(accuracyM, 2000.0)
-    return ShownLocation("%.2f, %.2f (about ±%d km)".format(Locale.ROOT, snap(lat), snap(lon), (acc / 1000).toInt()), acc, false)
+    val sLat = round(snap(lat) * 100) / 100
+    val sLon = round(snap(lon) * 100) / 100
+    return ShownLocation("%.2f, %.2f (about ±%d km)".format(Locale.ROOT, sLat, sLon, (acc / 1000).toInt()), acc, false, sLat, sLon)
 }
+
+/** A JPEG re-encode for the model. */
+internal class EncodedImage(val bytes: ByteArray, val width: Int, val height: Int)
+
+private const val MODEL_IMAGE_SIDE = 1600
+private const val MODEL_IMAGE_BYTES = 1_500_000
+
+/**
+ * Decodes an image upright, downscales it to at most 1,600 pixels on a side and re-encodes it as
+ * JPEG. A fresh encode carries no Exif, so no location or camera metadata leaves the device.
+ */
+internal fun encodeForModel(original: ByteArray): EncodedImage? = runCatching {
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(original, 0, original.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MODEL_IMAGE_SIDE) sample *= 2
+    val decoded = android.graphics.BitmapFactory.decodeByteArray(original, 0, original.size,
+        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val rotation = runCatching {
+        when (android.media.ExifInterface(original.inputStream()).getAttributeInt(
+            android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    }.getOrDefault(0f)
+    val scale = minOf(1f, MODEL_IMAGE_SIDE.toFloat() / maxOf(decoded.width, decoded.height))
+    val matrix = android.graphics.Matrix().apply { postScale(scale, scale); postRotate(rotation) }
+    val bitmap = android.graphics.Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+    var quality = 85
+    var out: ByteArray
+    do {
+        val buf = java.io.ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, buf)
+        out = buf.toByteArray()
+        quality -= 15
+    } while (out.size > MODEL_IMAGE_BYTES && quality >= 40)
+    if (out.size > MODEL_IMAGE_BYTES) null else EncodedImage(out, bitmap.width, bitmap.height)
+}.getOrNull()

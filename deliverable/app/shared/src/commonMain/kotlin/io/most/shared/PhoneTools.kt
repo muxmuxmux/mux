@@ -30,19 +30,31 @@ object PhoneOutcome {
     const val TIMEOUT = "timeout"
 }
 
-/** One `phone.request` the Core asks this host to run. */
-data class PhoneToolRequest(val id: String, val tool: String, val args: JsonObject, val deadlineMs: Long)
+/** Where a value tool's result goes: the Mux AI session's provider and model. */
+data class PhoneEgress(val provider: String, val model: String, val onDevice: Boolean) {
+    val label: String get() = "$provider $model" + if (onDevice) " (on this device)" else ""
+}
 
-/** One `phone.approval` card. */
+/** One `phone.request` the Core asks this host to run. */
+data class PhoneToolRequest(
+    val id: String,
+    val tool: String,
+    val args: JsonObject,
+    val deadlineMs: Long,
+    val egress: PhoneEgress? = null,
+)
+
+/** One `phone.approval` card, for one broker proposal. */
 data class PhoneToolApproval(
     val proposalId: String,
     val tool: String,
-    val description: String,
+    val summary: String,
     val args: JsonObject,
+    val egress: PhoneEgress?,
     val expiresAt: Long,
 )
 
-/** How a platform adapter ends a request. Receipt tools put only receipt fields in [result]. */
+/** How a platform adapter ends a request. [result] holds only the tool's declared fields. */
 data class PhoneCompletion(val outcome: String, val result: JsonObject? = null) {
     companion object {
         fun ok(result: JsonObject = JsonObject(emptyMap())) = PhoneCompletion(PhoneOutcome.OK, result)
@@ -57,8 +69,18 @@ sealed interface PhonePrompt {
     /** The user pastes text, sees it and confirms; null declines. */
     data class Paste(override val requestId: String, val maxChars: Int, val answer: CompletableDeferred<String?>) : PhonePrompt
 
-    /** A sensitive value shown only to the user, such as a location or a contact field. */
-    data class Show(override val requestId: String, val title: String, val value: String, val answer: CompletableDeferred<Unit>) : PhonePrompt
+    /**
+     * The exact value a value tool would return, and where it would go. The user sends it or
+     * not; nothing reaches the agent before [answer] is true.
+     */
+    data class Send(
+        override val requestId: String,
+        val title: String,
+        val lines: List<String>,
+        val images: List<ByteArray>,
+        val egress: PhoneEgress,
+        val answer: CompletableDeferred<Boolean>,
+    ) : PhonePrompt
 }
 
 /** An effect that outlives its request, with an immediate Stop (the torch, speech). */
@@ -67,7 +89,9 @@ data class PhoneEffect(val id: String, val title: String, val stop: () -> Unit)
 /** The parts of a request that need mux's own UI. */
 interface PhoneUi {
     suspend fun paste(maxChars: Int): String?
-    suspend fun show(title: String, value: String)
+
+    /** Shows the exact value and its destination; true when the user chooses Send. */
+    suspend fun confirmSend(title: String, lines: List<String>, egress: PhoneEgress, images: List<ByteArray> = emptyList()): Boolean
     fun effectStarted(effect: PhoneEffect)
     fun effectEnded(id: String)
 }
@@ -169,8 +193,9 @@ class PhoneToolsHost(
             "phone.approval" -> {
                 val id = evt.str("proposal_id") ?: return
                 val tool = evt.str("tool") ?: return
-                _approval.value = PhoneToolApproval(id, tool, evt.str("description").orEmpty(),
-                    evt["args"] as? JsonObject ?: JsonObject(emptyMap()),
+                val destination = (evt["detail"] as? JsonObject)?.get("destination") as? JsonObject
+                _approval.value = PhoneToolApproval(id, tool, evt.str("summary").orEmpty(),
+                    evt["args"] as? JsonObject ?: JsonObject(emptyMap()), destination?.egress(),
                     (evt["expires_at"] as? JsonPrimitive)?.longOrNull ?: 0L)
             }
             "phone.approval.closed" -> {
@@ -181,7 +206,8 @@ class PhoneToolsHost(
                 val id = evt.str("request_id") ?: return
                 val tool = evt.str("tool") ?: return
                 val deadline = (evt["deadline_ms"] as? JsonPrimitive)?.longOrNull ?: return
-                run(PhoneToolRequest(id, tool, evt["args"] as? JsonObject ?: JsonObject(emptyMap()), deadline))
+                run(PhoneToolRequest(id, tool, evt["args"] as? JsonObject ?: JsonObject(emptyMap()), deadline,
+                    (evt["egress"] as? JsonObject)?.egress()))
             }
             "phone.cancel" -> evt.str("request_id")?.let { id -> jobs.value[id]?.cancel() }
         }
@@ -229,10 +255,10 @@ class PhoneToolsHost(
             return answer.await()?.take(maxChars)
         }
 
-        override suspend fun show(title: String, value: String) {
-            val answer = CompletableDeferred<Unit>()
-            _prompt.value = PhonePrompt.Show(requestId, title, value, answer)
-            answer.await()
+        override suspend fun confirmSend(title: String, lines: List<String>, egress: PhoneEgress, images: List<ByteArray>): Boolean {
+            val answer = CompletableDeferred<Boolean>()
+            _prompt.value = PhonePrompt.Send(requestId, title, lines, images, egress, answer)
+            return answer.await()
         }
 
         override fun effectStarted(effect: PhoneEffect) = _effects.update { l -> l.filter { it.id != effect.id } + effect }
@@ -244,12 +270,19 @@ class PhoneToolsHost(
         (_prompt.value as? PhonePrompt.Paste)?.answer?.complete(text)
     }
 
-    fun dismissShown() {
-        (_prompt.value as? PhonePrompt.Show)?.answer?.complete(Unit)
+    /** The user's Send or Don't send on a value. */
+    fun answerSend(send: Boolean) {
+        (_prompt.value as? PhonePrompt.Send)?.answer?.complete(send)
     }
 }
 
 private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+private fun JsonObject.egress(): PhoneEgress? {
+    val provider = str("provider") ?: return null
+    val model = str("model") ?: return null
+    return PhoneEgress(provider, model, str("on_device") == "true")
+}
 
 /** A short user-facing title for each tool. */
 fun phoneToolTitle(tool: String): String = when (tool) {
@@ -265,7 +298,8 @@ fun phoneToolTitle(tool: String): String = when (tool) {
     "phone.camera.capture_photo" -> "Take a photo"
     "phone.contacts.pick" -> "Pick a contact"
     "phone.alarm.open_clock" -> "Open Clock"
-    "phone.flashlight.set" -> "Turn on the flashlight"
+    "phone.flashlight.on" -> "Turn on the flashlight"
+    "phone.flashlight.off" -> "Turn off the flashlight"
     "phone.tts.speak" -> "Speak text aloud"
     else -> tool
 }
@@ -277,15 +311,15 @@ fun phoneApprovalDetails(tool: String, args: JsonObject): List<String> {
     return when (tool) {
         "phone.location.current" -> listOf(
             if (s("precision") == "precise") "Precise location" else "Approximate location (about 2 km)",
-            "The agent gets the accuracy and age of the fix, not where you are.",
+            "You see the position before choosing whether to send it.",
         )
-        "phone.clipboard.paste_text" -> listOf("Up to ${n("maxChars") ?: 1024} characters. The agent gets the character count, not the text.")
+        "phone.clipboard.paste_text" -> listOf("Up to ${n("maxChars") ?: 1024} characters. You see the text before choosing whether to send it.")
         "phone.clipboard.copy_text" -> listOf("Text to copy:", s("text").orEmpty())
-        "phone.photo.pick" -> listOf("Up to ${n("maxItems") ?: 1} photo(s). The agent gets the count, not the photos.")
-        "phone.camera.capture_photo" -> listOf("${if (s("facing") == "front") "Front" else "Back"} camera. The photo stays on this device.")
-        "phone.contacts.pick" -> listOf("One contact's ${s("field") ?: "name"}. The agent learns only that you picked one.")
+        "phone.photo.pick" -> listOf("Up to ${n("maxItems") ?: 1} photo(s). You choose whether to send them, downscaled and without metadata.")
+        "phone.camera.capture_photo" -> listOf("${if (s("facing") == "front") "Front" else "Back"} camera. You choose whether to send the photo.")
+        "phone.contacts.pick" -> listOf("One contact's ${s("field") ?: "name"}. You see it before choosing whether to send it.")
         "phone.alarm.open_clock" -> listOf("You set the alarm or timer in Clock.")
-        "phone.flashlight.set" -> listOf("Turns off by itself after 30 seconds or when you leave mux.")
+        "phone.flashlight.on" -> listOf("Turns off by itself after 30 seconds or when you leave mux.")
         "phone.tts.speak" -> listOfNotNull("Text to speak:", s("text").orEmpty(), s("locale")?.let { "Voice: $it" })
         else -> emptyList()
     }

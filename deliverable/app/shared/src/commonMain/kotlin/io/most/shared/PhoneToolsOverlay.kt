@@ -1,6 +1,10 @@
 package io.most.shared
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +43,10 @@ fun PhoneToolsOverlay(host: PhoneToolsHost) {
                         Spacer(Modifier.height(8.dp))
                         Text(line, style = MaterialTheme.typography.bodyMedium)
                     }
+                    card.egress?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text("If you send it, it goes to ${it.label}.", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { host.decide(true) }) { Text("Allow once") } },
@@ -54,7 +62,7 @@ fun PhoneToolsOverlay(host: PhoneToolsHost) {
                 title = { Text("Paste text") },
                 text = {
                     Column {
-                        Text("Paste into the field and check it. The agent gets only the character count.",
+                        Text("Paste into the field and check it. Next you choose whether to send it.",
                             style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
@@ -69,17 +77,28 @@ fun PhoneToolsOverlay(host: PhoneToolsHost) {
                 dismissButton = { TextButton(onClick = { host.answerPaste(null) }) { Text("Cancel") } },
             )
         }
-        is PhonePrompt.Show -> AlertDialog(
-            onDismissRequest = host::dismissShown,
+        is PhonePrompt.Send -> AlertDialog(
+            onDismissRequest = { host.answerSend(false) },
             title = { Text(p.title) },
             text = {
-                Column {
-                    Text(p.value, style = MaterialTheme.typography.bodyLarge)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    p.lines.forEach { line ->
+                        Text(line, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    p.images.forEach { bytes ->
+                        val bitmap = remember(bytes) { decodeImage(bytes) }
+                        if (bitmap != null) {
+                            Image(bitmap, contentDescription = null, modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp))
+                            Spacer(Modifier.height(4.dp))
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
-                    Text("Shown only to you. The agent does not receive it.", style = MaterialTheme.typography.bodySmall)
+                    Text("Send exactly this to ${p.egress.label}?", style = MaterialTheme.typography.bodyMedium)
                 }
             },
-            confirmButton = { TextButton(onClick = host::dismissShown) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { host.answerSend(true) }) { Text("Send") } },
+            dismissButton = { TextButton(onClick = { host.answerSend(false) }) { Text("Don't send") } },
         )
         null -> {}
     }
