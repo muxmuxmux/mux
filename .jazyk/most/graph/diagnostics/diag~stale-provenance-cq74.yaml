@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:login-and-health-connection-t7pd
 message: req:login-and-health-connection-t7pd's quote no longer locates in login-and-health.md#/login-and-health/background-checks-android
+lifecycle: resolved

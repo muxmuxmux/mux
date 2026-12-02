@@ -8,5 +8,5 @@ entities:
 - ent:conversation
 sources:
 - doc: chat-networks.md
-  section: /chat-networks/chat-actions
+  section: /chat-networks/chat-actions/block-and-report-spam
   quote: '**Forward** sends a copy of a message''s content to another conversation as a new message: text, or the same media file.'

@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:imessage-shhs
 message: 'req:imessage-shhs is unjustified: its quote names imessage.md#/imessage-p2-macos-only, which no longer exists'
+lifecycle: resolved

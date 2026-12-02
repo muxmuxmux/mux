@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-chat-actions-rpe7
 message: req:chat-networks-chat-actions-rpe7's quote no longer locates in chat-networks.md#/chat-networks/chat-actions
+lifecycle: resolved

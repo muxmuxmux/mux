@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:email-gmail-p1-714r
 message: req:email-gmail-p1-714r's quote no longer locates in email.md#/email/gmail-p1
+lifecycle: resolved

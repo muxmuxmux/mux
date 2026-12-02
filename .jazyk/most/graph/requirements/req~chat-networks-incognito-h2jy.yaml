@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: '**WhatsApp**, **Signal** and **Instagram** mark a chat read whenever the user sends anything in it: a message, a reaction, an edit or a delete.'
+  quote: A confirmed outgoing post from Mux sends a receipt through the same account for incoming messages that were present before the post in that conversation, including in Incognito.

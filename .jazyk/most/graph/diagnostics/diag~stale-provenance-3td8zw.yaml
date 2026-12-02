@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-outbound-tables-p2-y439
 message: req:data-model-outbound-tables-p2-y439's quote no longer locates in data-model.md#/data-model/outbound-tables-p2
+lifecycle: resolved

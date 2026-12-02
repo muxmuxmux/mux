@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-storage-layout-638x
 message: req:data-model-storage-layout-638x's quote no longer locates in data-model.md#/data-model/storage-layout
+lifecycle: resolved

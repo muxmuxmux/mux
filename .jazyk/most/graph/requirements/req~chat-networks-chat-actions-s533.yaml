@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/chat-actions
-  quote: Archive is local and belongs to the hub (see [views.md](views.md)); it never reaches a network.
+  quote: Archive belongs to the hub (see [views.md](views.md#archive)); archiving in `mux` never reaches a network.

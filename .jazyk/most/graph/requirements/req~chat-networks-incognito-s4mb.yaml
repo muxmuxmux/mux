@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: '**Typing** has its own switch, on by default.'
+  quote: 'Incognito has three global controls: **Suppress read receipts**, **Suppress typing indicators**, and **Show Send receipts now**.'

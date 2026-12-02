@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: The core never uses bridgev2's `ChatViewing`, whatever the mode.
+  quote: The core does not send bridgev2 `ChatViewing`.

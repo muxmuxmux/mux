@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks
-  quote: '`most` replaces only the Matrix side of the bridges.'
+  quote: '`mux` replaces only the Matrix side of the bridges.'

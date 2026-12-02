@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-storage-layout-3d88
 message: req:data-model-storage-layout-3d88's quote no longer locates in data-model.md#/data-model/storage-layout
+lifecycle: resolved

@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-incognito-jthz
 message: req:chat-networks-incognito-jthz's quote no longer locates in chat-networks.md#/chat-networks/incognito
+lifecycle: resolved

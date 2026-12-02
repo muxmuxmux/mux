@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-message-features-w2nb
 message: req:chat-networks-message-features-w2nb's quote no longer locates in chat-networks.md#/chat-networks/message-features
+lifecycle: resolved

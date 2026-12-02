@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: '| **Incognito** | marks it read on this device only | never sent |'
+  quote: With receipts suppressed, a local read records the covered incoming message on this device.

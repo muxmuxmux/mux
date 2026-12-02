@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: login-and-health.md
   section: /login-and-health/background-checks-android
-  quote: '- "Put unused apps to sleep" is off, or `most` is exempt.'
+  quote: '"Put unused apps to sleep" is off, or `mux` is exempt.'

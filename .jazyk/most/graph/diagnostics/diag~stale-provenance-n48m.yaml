@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-google-messages-ew0w
 message: req:chat-networks-google-messages-ew0w's quote no longer locates in chat-networks.md#/chat-networks/google-messages-sms-mms-and-rcs-p1
+lifecycle: resolved

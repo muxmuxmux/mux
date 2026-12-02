@@ -6,5 +6,5 @@ entities:
 - ent:imessage-source
 sources:
 - doc: imessage.md
-  section: /imessage-p2-macos-only
-  quote: '- iMessage needs the Full Disk Access and Accessibility permissions.'
+  section: /imessage-macos
+  quote: Mux does not request Accessibility or Automation.
