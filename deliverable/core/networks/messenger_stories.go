@@ -314,6 +314,7 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 		}
 	}
 	var provider types.ErrorResponse
+	var partial *MessengerStoryDiagnostic
 	for _, frame := range frames {
 		var part types.ErrorResponse
 		if json.Unmarshal(frame, &part) != nil {
@@ -362,9 +363,20 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 				diag.Class, diag.cause = "auth_or_permission", ErrMessengerStorySession
 			}
 		}
-		return diag
+		if diag.Class == "" {
+			diag.Class = messengerErrorSeverity(provider.Errors)
+		}
+		// Relay responses often carry non-critical field errors next to usable data. Only a
+		// session, rate-limit or top-level provider error stops the read; otherwise the data
+		// below decides, and the provider errors explain a missing path.
+		if diag.cause != nil || provider.ErrorCode != 0 || root == nil || diag.Class == "variable" || diag.Class == "document" {
+			return diag
+		}
+		errorsSeen := diag
+		partial = &errorsSeen
+		diag = MessengerStoryDiagnostic{Keys: diag.Keys}
 	}
-	if streamErr != nil {
+	if streamErr != nil && partial == nil {
 		diag.Reason = "parse_error"
 		return diag
 	}
@@ -377,6 +389,9 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 	}
 	raw, err := json.Marshal(root)
 	if err != nil || json.Unmarshal(raw, data) != nil {
+		if partial != nil {
+			return *partial
+		}
 		diag.Reason = "parse_error"
 		return diag
 	}
@@ -399,9 +414,27 @@ func decodeMessengerStoryResponse(status int, body []byte, data any) error {
 		}
 	}
 	if diag.Reason != "" {
+		if partial != nil {
+			return *partial
+		}
 		return diag
 	}
 	return nil
+}
+
+// messengerErrorSeverity names the provider's own severity for errors no rule classified.
+func messengerErrorSeverity(issues []*types.GraphQLError) string {
+	class := "unclassified"
+	for _, issue := range issues {
+		if issue == nil {
+			continue
+		}
+		if !issue.IsNotCritical && !strings.EqualFold(issue.Severity, "WARNING") {
+			return class
+		}
+		class = "non_critical"
+	}
+	return class
 }
 
 func messengerRelayMissing(parent map[string]any, key string) string {
