@@ -57,13 +57,22 @@ func (r *Registry) get(bridgeID string) Sealer {
 // Open opens a database pool through driverName's driver, with every connection's user_login writes
 // passing through reg.
 func Open(driverName, dsn string, reg *Registry) (*sql.DB, error) {
+	c, err := NewConnector(driverName, dsn, reg)
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(c), nil
+}
+
+// NewConnector returns the connector Open opens its pool with, for a caller that wraps it further.
+func NewConnector(driverName, dsn string, reg *Registry) (driver.Connector, error) {
 	probe, err := sql.Open(driverName, "")
 	if err != nil {
 		return nil, err
 	}
 	inner := probe.Driver()
 	_ = probe.Close()
-	return sql.OpenDB(&connector{inner: inner, dsn: dsn, reg: reg}), nil
+	return &connector{inner: inner, dsn: dsn, reg: reg}, nil
 }
 
 type connector struct {
