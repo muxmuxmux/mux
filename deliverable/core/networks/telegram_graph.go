@@ -337,3 +337,11 @@ func telegramFetchBio(ctx context.Context, login *bridgev2.UserLogin, portalID n
 	}
 	return ProfileAboutSnapshot{NativeID: string(ids.MakeUserID(userID)), Text: res.FullUser.About}, nil
 }
+
+// SetTelegramGroupReadOutbox installs the consumer of "someone read up to here" in groups and
+// channels, which names no reader (chat-networks.md "Message features"), before this bridge starts.
+func (c *tgConnector) SetTelegramGroupReadOutbox(consume func(context.Context, networkid.PortalKey, networkid.MessageID)) {
+	c.GroupReadOutbox = func(ctx context.Context, _ *bridgev2.UserLogin, portal networkid.PortalKey, upTo networkid.MessageID) {
+		consume(ctx, portal, upTo)
+	}
+}

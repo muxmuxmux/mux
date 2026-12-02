@@ -13,7 +13,7 @@ import (
 // railActive reports whether the channel rail narrows the hub (views.md "Search and filters").
 func railActive(f *store.HubFilter) bool {
 	return f != nil && (len(f.Networks) > 0 || len(f.AccountIDs) > 0 || len(f.LabelIDs) > 0 || len(f.Repos) > 0 ||
-		len(f.Spaces) > 0 || len(f.Kinds) > 0 || len(f.TrackingTypes) > 0 || f.HasDraft || f.MutedOnly || f.ArchivedOnly || f.SnoozedOnly)
+		len(f.Spaces) > 0 || len(f.Kinds) > 0 || len(f.TrackingTypes) > 0 || f.HasDraft || f.MutedOnly || f.MentionsOnly || f.ArchivedOnly || f.SnoozedOnly)
 }
 
 // An empty query can browse contacts on a provider or account rail, with no narrower thread filter.

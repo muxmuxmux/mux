@@ -24,11 +24,18 @@ func (c *discordPresenceConnector) LoadUserLogin(ctx context.Context, login *bri
 	if err := c.DiscordConnector.LoadUserLogin(ctx, login); err != nil {
 		return err
 	}
-	if dc, ok := login.Client.(*connector.DiscordClient); ok && dc.Session != nil && c.publish != nil {
-		queue := discordPresenceQueue{publish: c.publish, login: login}
-		feed := discordPresenceFeed{publish: queue.enqueue}
-		dc.Session.DispatchObserver = feed.observe
-		dc.Session.DisconnectObserver = feed.disconnect
+	if dc, ok := login.Client.(*connector.DiscordClient); ok && dc.Session != nil {
+		polls := &discordPollFeed{dc: dc, login: login}
+		dc.Session.DispatchObserver = polls.observe
+		if c.publish != nil {
+			queue := discordPresenceQueue{publish: c.publish, login: login}
+			feed := discordPresenceFeed{publish: queue.enqueue}
+			dc.Session.DispatchObserver = func(evt *discordgo.Event) {
+				feed.observe(evt)
+				polls.observe(evt)
+			}
+			dc.Session.DisconnectObserver = feed.disconnect
+		}
 	}
 	return nil
 }

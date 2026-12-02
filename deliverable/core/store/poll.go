@@ -47,13 +47,76 @@ type pollStartContent struct {
 			Body string `json:"body"`
 		} `json:"answers"`
 	} `json:"org.matrix.msc3381.poll.start"`
+	// Stable is the stable MSC3381 shape (m.poll), used by Matrix clients.
+	Stable *struct {
+		Kind          string `json:"kind"`
+		MaxSelections int    `json:"max_selections"`
+		Question      struct {
+			Text []struct {
+				Body string `json:"body"`
+			} `json:"m.text"`
+		} `json:"question"`
+		Answers []struct {
+			ID   string `json:"m.id"`
+			Text []struct {
+				Body string `json:"body"`
+			} `json:"m.text"`
+		} `json:"answers"`
+	} `json:"m.poll"`
+	Results    *pollResults    `json:"io.most.poll.results"`
 	NewContent json.RawMessage `json:"m.new_content"`
+}
+
+// pollResults are a network's aggregate results, when it reports counts rather than each vote
+// (Telegram, through mux's connector fork).
+type pollResults struct {
+	TotalVoters int  `json:"total_voters"`
+	Closed      bool `json:"closed"`
+	Answers     []struct {
+		ID     string `json:"id"`
+		Voters int    `json:"voters"`
+		Chosen bool   `json:"chosen"`
+	} `json:"answers"`
+}
+
+// PollResultsOf reads a network's aggregate poll results from content or an edit's new content.
+func PollResultsOf(content []byte) *pollResults {
+	if !bytes.Contains(content, []byte("io.most.poll.results")) {
+		return nil
+	}
+	var c pollStartContent
+	if json.Unmarshal(content, &c) != nil {
+		return nil
+	}
+	if len(c.NewContent) > 0 {
+		if r := PollResultsOf(c.NewContent); r != nil {
+			return r
+		}
+	}
+	return c.Results
+}
+
+// applyResults sets the counts a network reported.
+func (p *Poll) applyResults(r *pollResults) {
+	if r == nil {
+		return
+	}
+	for i := range p.Options {
+		p.Options[i].Votes, p.Options[i].Mine = 0, false
+		for _, a := range r.Answers {
+			if a.ID == p.Options[i].ID {
+				p.Options[i].Votes, p.Options[i].Mine = a.Voters, a.Chosen
+			}
+		}
+	}
+	p.Voters = r.TotalVoters
+	p.Closed = p.Closed || r.Closed
 }
 
 // PollOf reads a poll start from event content, an edit's m.new_content included, or nil.
 // Bridges put it on m.room.message events too (WhatsApp and Signal) or on their own poll.start type.
 func PollOf(content []byte) *Poll {
-	if !bytes.Contains(content, []byte("org.matrix.msc3381.poll.start")) {
+	if !bytes.Contains(content, []byte("org.matrix.msc3381.poll.start")) && !bytes.Contains(content, []byte(`"m.poll"`)) {
 		return nil
 	}
 	var c pollStartContent
@@ -64,6 +127,19 @@ func PollOf(content []byte) *Poll {
 		if p := PollOf(c.NewContent); p != nil {
 			return p
 		}
+	}
+	if c.Poll == nil && c.Stable != nil {
+		p := &Poll{MaxSelections: c.Stable.MaxSelections, Options: []PollOption{}, Undisclosed: c.Stable.Kind == "m.undisclosed"}
+		if len(c.Stable.Question.Text) > 0 {
+			p.Question = c.Stable.Question.Text[0].Body
+		}
+		for _, a := range c.Stable.Answers {
+			if a.ID != "" && len(a.Text) > 0 {
+				p.Options = append(p.Options, PollOption{ID: a.ID, Text: a.Text[0].Body})
+			}
+		}
+		p.applyResults(c.Results)
+		return p
 	}
 	if c.Poll == nil {
 		return nil
@@ -85,6 +161,7 @@ func PollOf(content []byte) *Poll {
 	if p.Question == "" && len(p.Options) == 0 {
 		return nil
 	}
+	p.applyResults(c.Results)
 	return p
 }
 

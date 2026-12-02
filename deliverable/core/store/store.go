@@ -1377,13 +1377,20 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 			// newer snapshot of its options, not an edit by its author (chat-networks.md "Polls").
 			if !redacted {
 				if it.Poll != nil {
-					if p := PollOf([]byte(relPayload)); p != nil {
-						it.Poll.Question, it.Poll.Options, it.Poll.Undisclosed = p.Question, p.Options, p.Undisclosed
+					p, results := PollOf([]byte(relPayload)), PollResultsOf([]byte(relPayload))
+					if p != nil {
+						closed := it.Poll.Closed
+						it.Poll.Question, it.Poll.Options, it.Poll.Undisclosed, it.Poll.Voters = p.Question, p.Options, p.Undisclosed, p.Voters
+						it.Poll.Closed = closed || p.Closed
 						if p.MaxSelections > 0 {
 							it.Poll.MaxSelections = p.MaxSelections
 						}
-						quiet = true
+					} else if results != nil {
+						// Results alone keep the poll's text and summary.
+						it.Poll.applyResults(results)
+						summary = it.Summary
 					}
+					quiet = quiet || p != nil || results != nil
 				}
 				it.Summary = summary
 				it.Edited = it.Edited || !quiet

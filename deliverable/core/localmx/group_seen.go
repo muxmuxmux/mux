@@ -54,3 +54,24 @@ func (c *Connector) ObserveGroupReadPosition(ctx context.Context, roomID id.Room
 		c.Log.Warn().Err(err).Msg("Failed to save the group read position")
 	}
 }
+
+// MarkOwnReadUpTo records that someone read the user's messages up to a provider message, when the
+// network does not say who (Telegram's group and channel read outbox). It only moves the user's own
+// messages to read; it creates no reader avatar (chat-networks.md "Message features").
+func (c *Connector) MarkOwnReadUpTo(ctx context.Context, key networkid.PortalKey, upTo networkid.MessageID) {
+	room := RoomIDFor(c.BridgeID, key)
+	convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(room))
+	if err != nil || convID == 0 {
+		return
+	}
+	it, err := c.Store.ItemByNativeID(ctx, string(DeterministicEventID(room, key, upTo, "")))
+	if err != nil || it == nil || it.ConversationID != convID {
+		return
+	}
+	latest, err := c.Store.MarkOwnMessagesRead(ctx, convID, it.TS)
+	if err == nil && latest != "" {
+		c.Sink.ItemChanged(ctx, convID, latest)
+	} else if err != nil && ctx.Err() == nil {
+		c.Log.Warn().Err(err).Msg("Failed to mark own messages read")
+	}
+}

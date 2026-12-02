@@ -106,6 +106,9 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 			var nc msgContent
 			if len(c.NewContent) > 0 && json.Unmarshal(c.NewContent, &nc) == nil {
 				m.Summary, m.MediaURL = summarize(evtType, &nc), mediaURL(&nc)
+				if store.PollOf(c.NewContent) != nil {
+					m.Summary = pollSummary(c.NewContent)
+				}
 			} else {
 				m.Summary = summarize(evtType, &c)
 			}

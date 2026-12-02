@@ -134,3 +134,58 @@ func TestMessagePollFromWhatsApp(t *testing.T) {
 		t.Fatalf("vote mapped = %+v", m)
 	}
 }
+
+// TestTelegramPollResultsAndReadTick: Telegram's results arrive as a quiet edit that carries only
+// counts; the poll keeps its text. A group read outbox, which names no reader, marks the user's
+// own messages read and creates no reader position.
+func TestTelegramPollResultsAndReadTick(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newTestConnector(t)
+	key := networkid.PortalKey{ID: "chat:42", Receiver: "491700"}
+	alice := c.GhostIntent("alice")
+	room, err := c.BotIntent().CreateRoom(ctx, &mautrix.ReqCreateRoom{
+		BeeperLocalRoomID:    c.GenerateDeterministicRoomID(key),
+		BeeperInitialMembers: []id.UserID{OwnerMXID, alice.GetMXID()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	convID, _, _ := c.Store.ConversationIDByNativeID(ctx, string(room))
+	now := time.Now()
+	resp, err := alice.SendMessage(ctx, room, event.EventMessage, &event.Content{
+		Parsed: &event.MessageEventContent{MsgType: event.MsgText, Body: "Poll: Lunch?\n1. Pizza"},
+		Raw:    map[string]any{"org.matrix.msc3381.poll.start": pollStart("Lunch?", "a")},
+	}, &bridgev2.MatrixSendExtra{Timestamp: now, MessageMeta: &database.Message{ID: "7"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := &event.MessageEventContent{MsgType: event.MsgText}
+	edit.SetEdit(resp.EventID)
+	if _, err = alice.SendMessage(ctx, room, event.EventMessage, &event.Content{Parsed: edit, Raw: map[string]any{
+		"com.beeper.dont_render_edited": true,
+		"m.new_content": map[string]any{"msgtype": "m.text", "body": "",
+			"io.most.poll.results": map[string]any{"total_voters": 5, "answers": []map[string]any{{"id": "a", "voters": 5}}}},
+	}}, &bridgev2.MatrixSendExtra{Timestamp: now.Add(time.Second), MessageMeta: &database.Message{ID: "7"}}); err != nil {
+		t.Fatal(err)
+	}
+	own := &store.Item{ConversationID: convID, AccountID: AccountID("whatsapp", "491700"), Kind: "message", FromMe: true,
+		NativeID: string(DeterministicEventID(room, key, "8", "")), TS: now.Add(2 * time.Second).UnixMilli(), SendStatus: "sent"}
+	if _, err := c.Store.InsertItem(ctx, own, false); err != nil {
+		t.Fatal(err)
+	}
+	c.MarkOwnReadUpTo(ctx, key, "8")
+
+	items, _ := c.Store.ListItems(ctx, convID, 0, 50)
+	for _, it := range items {
+		switch it.NativeID {
+		case string(resp.EventID):
+			if it.Summary != "Poll: Lunch?" || it.Edited || it.Poll == nil || it.Poll.Voters != 5 || it.Poll.Options[0].Votes != 5 {
+				t.Fatalf("poll after results = %+v %+v", it, it.Poll)
+			}
+		case own.NativeID:
+			if it.SendStatus != "read" {
+				t.Fatalf("own message status = %q, want read", it.SendStatus)
+			}
+		}
+	}
+}

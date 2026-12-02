@@ -108,7 +108,10 @@ Inbound, `localmx` keeps what the connectors report:
   message to `delivered`.
 - **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
   messages up to that point as `read`; in a group, the first member's receipt does. Telegram
-  reports them only in 1:1 chats, and Google Messages groups only approximately.
+  names the reader only in 1:1 chats. In basic groups and channels its read outbox says only
+  that someone read up to a message. `mux`'s Telegram fork passes that on through a hook, and it
+  marks the user's own messages up to that point as `read`. Google Messages groups report reads
+  only approximately.
 - **Group reader avatars** show who read up to which message. They come only from receipts that
   name one reader. Each receipt also names that reader's exact message or that reader's own read
   watermark:
@@ -140,11 +143,18 @@ Inbound, `localmx` keeps what the connectors report:
     change. It updates the options in place, is never a new item, and is not marked "edited".
   - A `poll.end` closes the poll.
 
-  Votes and snapshots never notify or count as unread. Results show only what the network
-  delivered; `mux` never votes or opens a poll to fetch results. Some networks drop polls in the
-  connector, before they reach `localmx`: Signal's poll end, Telegram's result updates
-  (`UpdateMessagePoll`) and Discord's poll-only messages. Those show nothing more until their
-  connector forwards them.
+  - Some networks report aggregate counts rather than each vote. These arrive as
+    `io.most.poll.results` (total voters, closed, and per option its count and whether the user
+    chose it), on the poll message or on a quiet edit of it, and set the poll's results.
+  - **Telegram:** `mux`'s fork puts the poll's structure and Telegram's results on the poll
+    message. It applies each `UpdateMessagePoll` as such an edit.
+  - **Signal:** the fork delivers poll ends.
+  - **Discord:** mautrix-discord drops messages that hold only a poll. `mux` queues those itself
+    from the discordgo gateway observer, under the same message ID, with any results Discord
+    included. Discord's per-vote gateway events are not used.
+
+  Votes, snapshots and result edits never notify or count as unread. Results show only what the
+  network delivered; `mux` never votes or opens a poll to fetch results.
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
   as an event that expires after the connector's timeout.
 - **Edits from the network** arrive as `m.replace` events that name the edited message's part as
