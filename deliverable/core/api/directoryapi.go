@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"most/core/directory"
 	"most/core/localmx"
+	"most/core/networks"
 	"most/core/people"
 	"most/core/sources/fileimport"
 	"most/core/store"
@@ -21,12 +23,12 @@ import (
 // and the requests behind the People directory and the per-account contact settings.
 
 type dirRuntime struct {
-	mu              sync.Mutex
-	connectedSince  map[string]time.Time
-	live            *directory.Live
-	sync            *directory.Sync
-	running         atomic.Bool
-	linkedinAvatars map[providerAvatarKey]pendingProviderAvatar
+	mu             sync.Mutex
+	connectedSince map[string]time.Time
+	live           *directory.Live
+	sync           *directory.Sync
+	running        atomic.Bool
+	searchAvatars  map[providerAvatarKey]pendingProviderAvatar
 }
 
 // livePref is the global "Search networks while typing" switch (views.md "Contact settings").
@@ -153,8 +155,9 @@ func (c *Core) addLiveIdentity(accountID, userID string) (map[string]int64, erro
 		return nil, err
 	}
 	c.markPeopleDirty()
-	if bridge, ok := t.(*bridgeTarget); ok && network == "linkedin" {
-		go c.useLinkedInAvatar(bridge, networkid.UserID(userID))
+	if bridge, ok := t.(*bridgeTarget); ok {
+		go c.useSearchAvatar(bridge, networkid.UserID(userID))
+		go c.readPublicHandle(bridge, identityID, userID)
 	}
 	return map[string]int64{"identity_id": identityID, "person_id": personID}, nil
 }
@@ -667,4 +670,53 @@ func (c *Core) claimProfileRefresh(refresh profileRefresh, now time.Time) bool {
 		return false
 	}
 	return c.Store.SetSourceStateJSON(c.ctx, refresh.target.accountID, key, now.UnixMilli()) == nil
+}
+
+// publicHandleKey is the per-account source state that records a member whose public handle was
+// already read, so it is never requested again (data-exports.md "File imports").
+func publicHandleKey(userID string) string { return "public-handle/" + userID }
+
+// readPublicHandle reads the public handle of a result the user explicitly opened, on a network
+// whose search results lack it (LinkedIn's public profile slug), once per member and account,
+// under the account's lookup budget and backoff. The handle lets the exact slug link join the
+// result to the user's imported connection; a namesake stays separate.
+func (c *Core) readPublicHandle(target *bridgeTarget, identityID int64, userID string) {
+	n, err := networks.Get(target.network)
+	if err != nil || n.PublicHandle == nil || target.login == nil || target.login.Client == nil || !target.login.Client.IsLoggedIn() {
+		return
+	}
+	c.recordPublicHandle(target, identityID, userID, func(ctx context.Context) (string, error) {
+		return n.PublicHandle(ctx, target.login, userID)
+	})
+}
+
+// recordPublicHandle runs fetch at most once per member and account, under the lookup budget, and
+// saves a handle it returns.
+func (c *Core) recordPublicHandle(target directory.Target, identityID int64, userID string, fetch func(context.Context) (string, error)) {
+	// A public handle the identity already has (from a chat or a search) needs no request.
+	if handle, err := c.Store.IdentityHandle(c.ctx, identityID); err != nil || handle != "" && !strings.EqualFold(handle, userID) {
+		return
+	}
+	key := publicHandleKey(userID)
+	var done bool
+	if found, err := c.Store.SourceStateJSON(c.ctx, target.AccountID(), key, &done); err != nil || found {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, 45*time.Second)
+	defer cancel()
+	var slug string
+	err := c.live().RunLookup(ctx, target, func(ctx context.Context) error {
+		var err error
+		slug, err = fetch(ctx)
+		return err
+	})
+	if err != nil {
+		return
+	}
+	if c.Store.SetSourceStateJSON(c.ctx, target.AccountID(), key, true) != nil || slug == "" {
+		return
+	}
+	if c.Store.SetIdentityHandle(c.ctx, identityID, slug) == nil {
+		c.markPeopleDirty()
+	}
 }

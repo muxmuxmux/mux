@@ -10,8 +10,8 @@ import (
 	"most/core/localmx"
 )
 
-const linkedinAvatarLifetime = 5 * time.Minute
-const linkedinAvatarLimit = 128
+const searchAvatarLifetime = 5 * time.Minute
+const searchAvatarLimit = 128
 
 type providerAvatarKey struct {
 	account string
@@ -24,39 +24,39 @@ type pendingProviderAvatar struct {
 	at    time.Time
 }
 
-func (c *Core) rememberLinkedInAvatar(target *bridgeTarget, user networkid.UserID, photo *bridgev2.Avatar) {
+func (c *Core) rememberSearchAvatar(target *bridgeTarget, user networkid.UserID, photo *bridgev2.Avatar) {
 	if photo == nil || photo.Remove || photo.Get == nil || photo.ID == "" {
 		return
 	}
 	now := c.now()
 	c.dir.mu.Lock()
 	defer c.dir.mu.Unlock()
-	if c.dir.linkedinAvatars == nil {
-		c.dir.linkedinAvatars = make(map[providerAvatarKey]pendingProviderAvatar)
+	if c.dir.searchAvatars == nil {
+		c.dir.searchAvatars = make(map[providerAvatarKey]pendingProviderAvatar)
 	}
 	key := providerAvatarKey{target.accountID, user}
 	var oldest providerAvatarKey
 	var oldestAt time.Time
-	for candidate, avatar := range c.dir.linkedinAvatars {
-		if now.Sub(avatar.at) >= linkedinAvatarLifetime {
-			delete(c.dir.linkedinAvatars, candidate)
+	for candidate, avatar := range c.dir.searchAvatars {
+		if now.Sub(avatar.at) >= searchAvatarLifetime {
+			delete(c.dir.searchAvatars, candidate)
 		} else if oldestAt.IsZero() || avatar.at.Before(oldestAt) {
 			oldest, oldestAt = candidate, avatar.at
 		}
 	}
-	if _, ok := c.dir.linkedinAvatars[key]; !ok && len(c.dir.linkedinAvatars) >= linkedinAvatarLimit {
-		delete(c.dir.linkedinAvatars, oldest)
+	if _, ok := c.dir.searchAvatars[key]; !ok && len(c.dir.searchAvatars) >= searchAvatarLimit {
+		delete(c.dir.searchAvatars, oldest)
 	}
-	c.dir.linkedinAvatars[key] = pendingProviderAvatar{target.login, *photo, now}
+	c.dir.searchAvatars[key] = pendingProviderAvatar{target.login, *photo, now}
 }
 
-func (c *Core) takeLinkedInAvatar(target *bridgeTarget, user networkid.UserID) *bridgev2.Avatar {
+func (c *Core) takeSearchAvatar(target *bridgeTarget, user networkid.UserID) *bridgev2.Avatar {
 	c.dir.mu.Lock()
 	defer c.dir.mu.Unlock()
 	key := providerAvatarKey{target.accountID, user}
-	avatar, ok := c.dir.linkedinAvatars[key]
-	delete(c.dir.linkedinAvatars, key)
-	if !ok || avatar.login != target.login || c.now().Sub(avatar.at) >= linkedinAvatarLifetime {
+	avatar, ok := c.dir.searchAvatars[key]
+	delete(c.dir.searchAvatars, key)
+	if !ok || avatar.login != target.login || c.now().Sub(avatar.at) >= searchAvatarLifetime {
 		return nil
 	}
 	return &avatar.photo
@@ -64,13 +64,13 @@ func (c *Core) takeLinkedInAvatar(target *bridgeTarget, user networkid.UserID) *
 
 // Refresh a photo returned by the same login's recent search only after its result is chosen.
 // The provider profile cooldown also covers this connector avatar download.
-func (c *Core) useLinkedInAvatar(target *bridgeTarget, user networkid.UserID) {
+func (c *Core) useSearchAvatar(target *bridgeTarget, user networkid.UserID) {
 	login := target.login
 	mx, local := login.Bridge.Matrix.(*localmx.Connector)
 	if !local || !login.Client.IsLoggedIn() {
 		return
 	}
-	photo := c.takeLinkedInAvatar(target, user)
+	photo := c.takeSearchAvatar(target, user)
 	if photo == nil {
 		return
 	}

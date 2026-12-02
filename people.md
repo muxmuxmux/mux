@@ -210,6 +210,8 @@ calls, messages, contacts, account readiness or linked identities change.
   - in a network's own chat list (directory `chat` provenance);
   - a directory friend, connection or contact: a Facebook friend, a LinkedIn connection, a
     Telegram contact, an address-book entry;
+  - a LinkedIn chat participant whom LinkedIn reports as a first-degree connection of the user;
+    this counts as a connection like an imported one, and never as a key;
   - a face the user named in Google Photos (relation `photo`, see
     [google-photos.md](google-photos.md#people));
   - a GitHub participant who opened, commented on, or reviewed an issue or pull request where
@@ -347,6 +349,9 @@ and off (on by default).
 - Manual and automatic links recompute the person's automatic picture from the identities in the
   resulting contact. A photo whose local file is unavailable is skipped so it cannot hide another
   linked account's picture. A saved photo choice still takes priority when it is available.
+- Identity pictures include those saved for a network result the user opened (see
+  [directory.md](directory.md#live-search)), so a person who is not a contact yet still has an
+  automatic picture.
 - The person's picture is the best available identity picture: a contact card photo first, then
   WhatsApp, Telegram, Messenger, Google Messages, the rest of the chat networks except Steam, and a GitHub avatar
   after those (it is often a logo or a cartoon; default identicons are never used, see
