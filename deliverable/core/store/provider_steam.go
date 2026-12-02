@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"strings"
 
 	"most/core/knowledge"
@@ -12,6 +13,8 @@ import (
 const (
 	SteamRosterCollection   = "steam.friends"
 	SteamRequestsCollection = "steam.incoming_requests"
+	// SteamNicknamesCollection holds the user's own Steam labels for confirmed friends.
+	SteamNicknamesCollection = "steam.nicknames"
 )
 
 func isSteamAccount(account string) bool { return strings.HasPrefix(account, "steam/") }
@@ -115,4 +118,99 @@ func recordSteamAvatar(ctx context.Context, tx *sql.Tx, account string, identity
 	}
 	return applyProviderBatch(ctx, tx, knowledge.Batch{AccountID: account, Collection: SteamRosterCollection,
 		SchemaVersion: 1, Coverage: knowledge.Delta, Records: []knowledge.Record{record}})
+}
+
+// ReplaceSteamNicknames keeps the user's own Steam nickname for each confirmed friend of the
+// account. A nil map keeps the saved nicknames of current friends. It reports a change only when
+// the saved evidence differs, so frequent roster pushes do not rewrite it.
+func (s *Store) ReplaceSteamNicknames(ctx context.Context, account string, nicknames map[string]string) (bool, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	type label struct {
+		identity int64
+		nickname string
+	}
+	current := map[string]label{}
+	var exists bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_provider_stream
+		WHERE account_id=? AND collection=? AND scope='')`, account, SteamNicknamesCollection).Scan(&exists); err != nil {
+		return false, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT r.native_key, r.identity_id, f.value FROM most_provider_stream p
+		JOIN most_provider_record r ON r.stream_id=p.id
+		JOIN most_provider_fact f ON f.stream_id=r.stream_id AND f.native_key=r.native_key
+		WHERE p.account_id=? AND p.collection=? AND p.scope='' AND f.predicate='profile.nickname'
+			AND r.identity_id IS NOT NULL`, account, SteamNicknamesCollection)
+	if err != nil {
+		return false, err
+	}
+	for rows.Next() {
+		var peer string
+		var saved label
+		if err = rows.Scan(&peer, &saved.identity, &saved.nickname); err != nil {
+			rows.Close()
+			return false, err
+		}
+		current[peer] = saved
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return false, err
+	}
+	if nicknames == nil {
+		nicknames = make(map[string]string, len(current))
+		for peer, saved := range current {
+			nicknames[peer] = saved.nickname
+		}
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT DISTINCT i.native_id, i.id FROM most_identity_source src
+		JOIN most_identity i ON i.id=src.identity_id
+		WHERE src.account_id=? AND src.origin='directory' AND src.relation='friend' AND i.network='steam'
+		ORDER BY i.native_id`, account)
+	if err != nil {
+		return false, err
+	}
+	next := map[string]label{}
+	var peers []string
+	for rows.Next() {
+		var peer string
+		var id int64
+		if err = rows.Scan(&peer, &id); err != nil {
+			rows.Close()
+			return false, err
+		}
+		if nickname := nicknames[peer]; nickname != "" {
+			next[peer] = label{id, nickname}
+			peers = append(peers, peer)
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return false, err
+	}
+	if exists && maps.Equal(current, next) {
+		return false, nil
+	}
+	if !exists && len(next) == 0 {
+		return false, nil
+	}
+	batch := knowledge.Batch{AccountID: account, Collection: SteamNicknamesCollection, SchemaVersion: 1,
+		Coverage: knowledge.Snapshot, Records: make([]knowledge.Record, 0, len(next))}
+	for _, peer := range peers {
+		saved := next[peer]
+		record := knowledge.Record{NativeKey: peer, Kind: "identity", IdentityID: &saved.identity}
+		addProviderFact(&record, "profile.nickname", saved.nickname)
+		batch.Records = append(batch.Records, record)
+	}
+	if err = applyProviderBatch(ctx, tx, batch); err != nil {
+		return false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	s.identityChanged(0)
+	return true, nil
 }

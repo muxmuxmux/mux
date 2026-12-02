@@ -28,20 +28,30 @@ const typingTimeout = 15 * time.Second
 
 // handleSync turns one /sync response into bridgev2 remote events. The crypto machine sees the
 // response first, so room keys that came with it decrypt its messages. On the first sync each joined
-// room becomes a chat resync carrying its timeline for the first backfill. Invites are left alone
-// (matrix.md "Conversations").
+// room becomes a chat resync carrying its timeline for the first backfill. Invites are only kept
+// for Requests, never answered; room tags, unread marks and push-rule mutes are applied after the
+// chats they concern (matrix.md "Conversations").
 func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, since string) {
 	initial := since == ""
+	var pushRules *event.Event
 	for _, evt := range resp.AccountData.Events {
-		if evt != nil && evt.Type.Type == event.AccountDataDirectChats.Type {
+		if evt == nil {
+			continue
+		}
+		switch evt.Type.Type {
+		case event.AccountDataDirectChats.Type:
 			c.setDirect(evt)
+		case pushRulesType:
+			pushRules = evt
 		}
 	}
 	if mach := c.machine(); mach != nil {
 		mach.ProcessSyncResponse(ctx, resp, since)
 	}
+	c.noteInvites(resp)
 	for roomID := range resp.Rooms.Leave {
 		c.saveGroupRosterProof(ctx, roomID, nil)
+		c.forgetRoom(roomID)
 	}
 	for roomID, room := range resp.Rooms.Join {
 		if room == nil {
@@ -51,12 +61,18 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 		for _, evt := range room.State.Events {
 			prepare(evt, roomID)
 			state = append(state, evt)
+			if isCallMember(evt.Type.Type) {
+				c.calls.observe(evt, c.ownID(), false, time.Now())
+			}
 		}
 		evts := room.Timeline.Events
 		for _, evt := range evts {
 			prepare(evt, roomID)
 			if evt.StateKey != nil {
 				state = append(state, evt)
+				if initial && isCallMember(evt.Type.Type) {
+					c.calls.observe(evt, c.ownID(), false, time.Now())
+				}
 			}
 		}
 		c.updateState(ctx, state)
@@ -80,15 +96,19 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 				resync.BundledBackfillData = &backfillBundle{Events: evts}
 			}
 			c.queue(resync)
-			if initial {
-				continue
-			}
+		}
+		c.handleRoomAccountData(key, roomID, room.AccountData.Events, initial)
+		if initial {
+			continue
 		}
 		stateChanged := false
 		for _, evt := range evts {
 			if evt.StateKey != nil {
 				if isBeaconInfo(evt.Type.Type) {
 					c.handleBeaconInfo(key, evt)
+				}
+				if isCallMember(evt.Type.Type) {
+					c.handleCall(key, evt, true)
 				}
 				switch evt.Type.Type {
 				case event.StateMember.Type, event.StateRoomName.Type, event.StateRoomAvatar.Type, event.StateTopic.Type:
@@ -110,6 +130,9 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 			parse(evt)
 			c.handleEphemeral(key, evt)
 		}
+	}
+	if pushRules != nil {
+		c.handlePushRules(pushRules, initial)
 	}
 	c.handleProfileStatuses(resp.Presence.Events)
 }
@@ -216,20 +239,20 @@ func isMessage(evt *event.Event) bool {
 	return msg.RelatesTo == nil || msg.RelatesTo.GetReplaceID() == ""
 }
 
-// isEncryptedRelation reports whether an encrypted event is an edit or a reaction, by its cleartext
-// m.relates_to.
+// isEncryptedRelation reports whether an encrypted event is an edit, a reaction or a reference (a
+// poll response or end, a live location update), by its cleartext m.relates_to.
 func isEncryptedRelation(evt *event.Event) bool {
 	enc, ok := evt.Content.Parsed.(*event.EncryptedEventContent)
 	if !ok || enc == nil || enc.RelatesTo == nil {
 		return false
 	}
-	return enc.RelatesTo.Type == event.RelReplace || enc.RelatesTo.Type == event.RelAnnotation
+	return enc.RelatesTo.Type == event.RelReplace || enc.RelatesTo.Type == event.RelAnnotation || enc.RelatesTo.Type == event.RelReference
 }
 
 func latestMessageTS(evts []*event.Event) time.Time {
 	var latest time.Time
 	for _, evt := range evts {
-		if isMessage(evt) {
+		if isShown(evt) {
 			if ts := time.UnixMilli(evt.Timestamp); ts.After(latest) {
 				latest = ts
 			}
@@ -257,6 +280,14 @@ func (c *MatrixClient) handleTimelineEvent(ctx context.Context, key networkid.Po
 	}
 	if isBeacon(evt.Type.Type) {
 		c.handleBeacon(ctx, key, evt)
+		return
+	}
+	if isCallEvent(evt.Type.Type) {
+		c.handleCall(key, evt, true)
+		return
+	}
+	if isPollEvent(evt) {
+		c.routePollEvent(key, evt)
 		return
 	}
 	meta := simplevent.EventMeta{PortalKey: key, Sender: c.sender(evt.Sender), Timestamp: time.UnixMilli(evt.Timestamp)}
@@ -498,6 +529,9 @@ func (c *MatrixClient) backfillMessages(ctx context.Context, portal *bridgev2.Po
 	edits := map[id.EventID]*event.MessageEventContent{}
 	var reactions []*event.Event
 	var out []*bridgev2.BackfillMessage
+	var calls callTracker
+	own := c.ownID()
+	pollEdits := map[id.EventID]*event.Event{}
 	plain := make([]*event.Event, 0, len(evts))
 	for _, evt := range evts {
 		prepare(evt, roomID)
@@ -515,11 +549,25 @@ func (c *MatrixClient) backfillMessages(ctx context.Context, portal *bridgev2.Po
 		switch {
 		case evt.Type.Type == event.EventReaction.Type:
 			reactions = append(reactions, evt)
+		case isPollEdit(evt):
+			// A poll edited within the batch is stored as edited; history carries no edit of its own.
+			_, target := relation(contentMap(evt))
+			pollEdits[target] = evt
 		case evt.Type.Type == event.EventMessage.Type && !isMessage(evt):
 			if msg, ok := evt.Content.Parsed.(*event.MessageEventContent); ok && msg.NewContent != nil {
 				edits[msg.RelatesTo.GetReplaceID()] = msg.NewContent
 			}
-		case isMessage(evt):
+		case evt.StateKey == nil && isCallEvent(evt.Type.Type):
+			// History shows a 1:1 call's end, never a ringing call (matrix.md "Calls").
+			item := calls.observe(evt, own, false, time.Now())
+			if item == nil || !after.IsZero() && !time.UnixMilli(item.ts).After(after) {
+				continue
+			}
+			out = append(out, &bridgev2.BackfillMessage{
+				Sender: c.sender(item.sender), ID: networkid.MessageID(item.id), Timestamp: time.UnixMilli(item.ts),
+				ConvertedMessage: callMessage(item),
+			})
+		case isShown(evt), evt.StateKey == nil && isPollRelation(evt.Type.Type):
 			if !after.IsZero() && !time.UnixMilli(evt.Timestamp).After(after) {
 				continue
 			}
@@ -534,6 +582,13 @@ func (c *MatrixClient) backfillMessages(ctx context.Context, portal *bridgev2.Po
 		bm := byID[evt.ID]
 		if bm == nil {
 			continue
+		}
+		if pe := pollEdits[evt.ID]; pe != nil && isPollStart(evt.Type.Type) {
+			if nc, ok := contentMap(pe)["m.new_content"].(map[string]any); ok {
+				cp := *evt
+				cp.Content = event.Content{VeryRaw: mustMarshal(nc)}
+				evt = &cp
+			}
 		}
 		if edited := edits[evt.ID]; edited != nil {
 			cp := *evt

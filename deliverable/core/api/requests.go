@@ -47,6 +47,7 @@ const (
 var polledKinds = map[string][]string{
 	"discord": {store.RequestFriend},
 	"reddit":  {store.RequestChat},
+	"matrix":  {store.RequestChat},
 }
 
 // Message requests most may accept, and delete, through the connector (requests.md "What each

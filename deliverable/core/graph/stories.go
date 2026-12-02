@@ -340,6 +340,11 @@ func (g *Graph) PersonStoriesInAccounts(ctx context.Context, personID int64, acc
 		return nil, err
 	}
 	out = append(out, slack[personID]...)
+	github, err := g.githubStatuses(ctx, accounts, personID)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, github[personID]...)
 	if err := g.metaStories(ctx, accounts, func(_, anchor string, story InstagramStory) {
 		for _, a := range p.anchors {
 			if a == anchor {
@@ -421,11 +426,18 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 	for personID, statuses := range slack {
 		storiesByPerson[personID] = append(storiesByPerson[personID], statuses...)
 	}
+	github, err := g.githubStatuses(ctx, accounts, 0)
+	if err != nil {
+		return nil, err
+	}
+	for personID, statuses := range github {
+		storiesByPerson[personID] = append(storiesByPerson[personID], statuses...)
+	}
 	statuses, err := g.discordStatusPreviews(ctx, accounts)
 	if err != nil {
 		return nil, err
 	}
-	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack", "discord", "line", "instagram", "signal", "messenger"})
+	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack", "discord", "line", "instagram", "signal", "messenger", "github"})
 	if err != nil {
 		return nil, err
 	}
@@ -524,6 +536,50 @@ func (g *Graph) slackStatuses(ctx context.Context, accounts map[string]bool, per
 			continue
 		}
 		s.Key = fmt.Sprintf("slack:%s:%d:%d", account, identity, s.TS)
+		s.Expire = s.TS + storyWindow.Milliseconds()
+		if expires > 0 {
+			s.Expire = min(expires, s.Expire)
+		}
+		out[s.PersonID] = append(out[s.PersonID], s)
+	}
+	return out, rows.Err()
+}
+
+// githubStatuses are the GitHub user statuses the people pass recorded for the given accounts,
+// while the GitHub people source is on. They have no provider seen receipt.
+func (g *Graph) githubStatuses(ctx context.Context, accounts map[string]bool, personID int64) (map[int64][]Story, error) {
+	out := map[int64][]Story{}
+	if !g.SourceOn(ctx, SourceGitHub) {
+		return out, nil
+	}
+	now := g.now().UnixMilli()
+	query := `SELECT pi.person_id, b.account_id, b.identity_id, b.body, b.updated_ts, b.expires_ts
+		FROM most_profile_about b
+		JOIN most_account a ON a.id = b.account_id AND a.network = 'github'
+		JOIN most_person_identity pi ON pi.identity_id = b.identity_id
+		WHERE b.body <> '' AND b.updated_ts > ? AND b.updated_ts <= ?
+			AND (b.expires_ts = 0 OR b.expires_ts > ?)`
+	args := []any{now - storyWindow.Milliseconds(), now, now}
+	if personID != 0 {
+		query += " AND pi.person_id = ?"
+		args = append(args, personID)
+	}
+	rows, err := g.main.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		s := Story{Network: "github", Kind: "text"}
+		var account string
+		var identity, expires int64
+		if err := rows.Scan(&s.PersonID, &account, &identity, &s.Text, &s.TS, &expires); err != nil {
+			return nil, err
+		}
+		if accounts != nil && !accounts[account] {
+			continue
+		}
+		s.Key = fmt.Sprintf("gh:%s:%d:%d", account, identity, s.TS)
 		s.Expire = s.TS + storyWindow.Milliseconds()
 		if expires > 0 {
 			s.Expire = min(expires, s.Expire)

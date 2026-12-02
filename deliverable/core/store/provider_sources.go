@@ -34,6 +34,7 @@ var providerFactTypes = map[string]string{
 	"profile.workspace":        "text",
 	"profile.timezone":         "text",
 	"profile.location":         "text",
+	"profile.verified":         "text",
 	"profile.language":         "text",
 	"employment.department":    "text",
 	"employment.occupation":    "text",

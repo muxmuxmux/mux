@@ -88,4 +88,17 @@ class GitHubTest {
         // Nothing is added while another channel is selected.
         assertEquals(2, withRepoChannels(listOf(account, RailChannel("net:whatsapp", "WhatsApp", "whatsapp")), listOf(t), null).size)
     }
+
+    @Test
+    fun repoEventItems() {
+        assertEquals("CI failed", githubRepoEvent("ci_failed")?.label)
+        assertEquals("Security alert", githubRepoEvent("security_alert")?.label)
+        assertEquals("Release", githubRepoEvent("release")?.label)
+        assertNull(githubRepoEvent("comment"))
+        assertNull(githubRepoEvent("opening"))
+        val p = MostJson.decodeFromJsonElement<GitHubPayload>(MostJson.parseToJsonElement(
+            """{"type":"release","thread_type":"repo","repo":"example-org/app","body":"Released v1.2","html_url":"https://github.com/example-org/app/releases/tag/v1.2"}"""))
+        assertEquals("release", p.type)
+        assertEquals("https://github.com/example-org/app/releases/tag/v1.2", p.htmlUrl)
+    }
 }

@@ -427,13 +427,15 @@ sections are hidden.
   provider read receipt. If the person has an active story, the story keeps its viewer shortcut.
 - The unfiltered hub shows active stories posted in the last 24 hours directly on matching
   person pins. Every other person with such a story or WhatsApp Status gets a story tile. Slack,
-  Discord and LINE custom statuses get status tiles after the stories. The order follows
+  Discord, LINE and GitHub custom statuses get status tiles after the stories. The order follows
   [Pinning](views.md#pinning): stories round-robin across networks, newest first within each
   network. A story outranks a status for the same person, and the preview names the network of
   that newest story. A provider's earlier expiry
   or deletion still removes its story. Viewed state only dims the ring. WhatsApp About remains a
   separate profile field. Slack custom status comes from existing one-to-one DMs on the active
-  profile’s Slack accounts and has no provider seen receipt. A tile or ring opens the viewer at the
+  profile’s Slack accounts and has no provider seen receipt. GitHub status comes from the active
+  profile's GitHub accounts while the GitHub people source is on, counts as posted at GitHub's
+  update time, and has no provider seen receipt (see [github.md](github.md#profiles-and-pictures)). A tile or ring opens the viewer at the
   first unviewed story. A preview or thumbnail opens its exact story. Swiping or using the
   navigation controls moves through that person's stories. Tap the author's name to close the
   viewer and open their contact profile. If the viewer opened from that profile, it returns to

@@ -45,9 +45,10 @@ and names the person.
   - Google Messages (SMS, MMS and RCS): the phone or email of the handle.
   - LinkedIn: none, because LinkedIn shows no phones or emails. A LinkedIn identity joins a person
     by a name suggestion or a manual merge.
-  - Instagram: none, because the connector reports only the username (`instagram:<username>`), which
-    is the identity's handle for search but not a key. An Instagram identity joins a person by a
-    name suggestion or a manual merge.
+  - Messenger and Instagram: the phone and email Meta includes on a contact row, when it does. The
+    username (`instagram:<username>` or `facebook:<username>`) is the identity's handle for search
+    but not a key. Without a phone or email, the identity joins a person by a name or handle
+    suggestion or a manual merge.
   - Slack: none at the pinned connector, which reports only Slack's internal user ID and not the
     profile email. A Slack identity joins a person by a name suggestion or a manual merge.
   - Google Photos: none. A name the user gave a face group in Google Photos is an identity on
@@ -62,6 +63,10 @@ and names the person.
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost. An
     identifier in the network's own scheme (`instagram:<username>`, `telegram:<username>`) is not a
     key; it becomes the identity's handle, which search matches.
+  - Other ghost profile fields, such as a headline, bio, pronouns, location, timezone, job title or
+    verified mark, are display evidence on the person (see
+    [contact-fields.md](contact-fields.md)). They are never keys, and they never suggest a merge on
+    their own.
 
 - **GitHub system addresses are not identities.** `notifications@github.com`, `noreply@github.com`
   and every address on `noreply.github.com` or `reply.github.com` stand for a repository or a thread,

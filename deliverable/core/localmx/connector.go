@@ -701,6 +701,7 @@ func (c *Connector) applyMember(ctx context.Context, convID int64, userID id.Use
 	if err = c.Store.AddConversationIdentity(ctx, convID, identityID); err != nil {
 		return false, err
 	}
+	c.recordStoredGhostProfile(ctx, identityID, ghost)
 	if displayname != "" {
 		if ident, err := c.Store.GetIdentity(ctx, identityID); err == nil && ident != nil && ident.DisplayName == "" {
 			_ = c.Store.SetIdentityName(ctx, identityID, displayname)

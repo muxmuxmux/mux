@@ -1,13 +1,16 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"most/core/directory"
+	"most/core/localmx"
 	"most/core/networks"
 	"most/core/people"
 	"most/core/secrets"
@@ -40,7 +43,24 @@ type steamMessage struct {
 	Text      string `json:"text"`
 	Outgoing  bool   `json:"outgoing"`
 	Backfill  bool   `json:"backfill"`
+	// Kind is "text" (the default) or "game_invite". Game names the invited game, if known.
+	Kind string `json:"kind"`
+	Game string `json:"game"`
 }
+
+// steamReaction is one FriendMessages reaction notification. Reactor is the reacting account ID.
+type steamReaction struct {
+	Peer      string `json:"peer"`
+	Timestamp int64  `json:"timestamp"`
+	Ordinal   uint32 `json:"ordinal"`
+	Reactor   string `json:"reactor"`
+	Type      string `json:"type"`
+	Key       string `json:"key"`
+	Add       bool   `json:"add"`
+}
+
+// steamTypingTimeout is how long a Steam typing notice shows without a repeat.
+const steamTypingTimeout = 10 * time.Second
 
 func steamSecretKey(id string) string { return id + "/refresh_token" }
 
@@ -97,6 +117,9 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 		IdentityID int64                `json:"identity_id"`
 		ProfileID  string               `json:"profile_id"`
 		Messages   []steamMessage       `json:"messages"`
+		Nicknames  *map[string]string   `json:"nicknames"`
+		Reaction   *steamReaction       `json:"reaction"`
+		Timestamp  int64                `json:"timestamp"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -133,7 +156,14 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 				return nil, err
 			}
 		}
-		return nil, c.replaceSteamRoster(account, *p.Friends)
+		if p.Nicknames != nil {
+			for peer := range *p.Nicknames {
+				if !steamID(peer) {
+					return nil, errors.New("Invalid Steam nickname ID")
+				}
+			}
+		}
+		return nil, c.replaceSteamRoster(account, *p.Friends, p.Nicknames)
 	case "steam.friend_target":
 		return c.steamFriendTarget(p.ID, p.PersonID, p.IdentityID, p.ProfileID)
 	case "steam.avatar":
@@ -162,6 +192,15 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 			c.publishAccount(p.ID)
 		}
 		return nil, err
+	case "steam.typing":
+		return nil, c.steamTyping(account.ID, p.Peer)
+	case "steam.reaction":
+		if p.Reaction == nil {
+			return nil, errors.New("Invalid Steam reaction")
+		}
+		return nil, c.steamReact(account.ID, *p.Reaction)
+	case "steam.read":
+		return nil, c.steamRead(account.ID, p.Peer, p.Timestamp)
 	case "steam.ingest", "steam.sent":
 		if method == "steam.sent" && (len(p.Messages) != 1 || !p.Messages[0].Outgoing || p.Messages[0].Backfill) {
 			return nil, errors.New("Invalid Steam send confirmation")
@@ -222,7 +261,7 @@ func (c *Core) replaceSteamRequests(account *store.Account, incoming []steamRost
 	return nil
 }
 
-func (c *Core) replaceSteamRoster(account *store.Account, friends []steamRosterFriend) error {
+func (c *Core) replaceSteamRoster(account *store.Account, friends []steamRosterFriend, nicknames *map[string]string) error {
 	state, err := directory.LoadState(c.ctx, c.Store, account.ID, steamNetwork)
 	if err != nil || state.Mode == directory.ModeOff {
 		return err
@@ -251,6 +290,20 @@ func (c *Core) replaceSteamRoster(account *store.Account, friends []steamRosterF
 		return err
 	}
 	c.updateSteamPresence(account.ID, friends)
+	var labels map[string]string
+	if nicknames != nil {
+		labels = make(map[string]string, len(*nicknames))
+		for peer, nickname := range *nicknames {
+			if nickname = steamPresenceText(nickname); nickname != "" && account.ID != steamNetwork+"/"+peer {
+				labels[peer] = nickname
+			}
+		}
+	}
+	if changed, err := c.Store.ReplaceSteamNicknames(c.ctx, account.ID, labels); err != nil {
+		return err
+	} else if changed {
+		c.markPeopleDirty()
+	}
 	state.Count = len(entries)
 	state.LastFull = c.now().UnixMilli()
 	return state.Save(c.ctx, c.Store, account.ID)
@@ -285,8 +338,19 @@ func (c *Core) registerSteam(id string, creds steamCredentials) (*store.Account,
 }
 
 func (c *Core) ingestSteamMessage(account string, msg steamMessage) (*store.Item, error) {
-	if !steamID(msg.Peer) || msg.Timestamp <= 0 || msg.Timestamp > int64(^uint32(0)) || msg.Text == "" {
+	if !steamID(msg.Peer) || msg.Timestamp <= 0 || msg.Timestamp > int64(^uint32(0)) {
 		return nil, errors.New("Invalid Steam message")
+	}
+	msgtype, body := "m.text", msg.Text
+	switch msg.Kind {
+	case "", "text":
+		if body == "" {
+			return nil, errors.New("Invalid Steam message")
+		}
+	case "game_invite":
+		msgtype, body = "m.notice", steamInviteText(msg.Game, msg.Outgoing)
+	default:
+		return nil, errors.New("Invalid Steam message kind")
 	}
 	ctx := c.ctx
 	chat := account + "/" + msg.Peer
@@ -325,24 +389,157 @@ func (c *Core) ingestSteamMessage(account string, msg steamMessage) (*store.Item
 			return nil, err
 		}
 	}
-	payload, err := json.Marshal(map[string]string{"msgtype": "m.text", "body": msg.Text})
+	payload, err := json.Marshal(map[string]string{"msgtype": msgtype, "body": body})
 	if err != nil {
 		return nil, err
 	}
 	item := &store.Item{AccountID: account, ConversationID: conv, Kind: "message", EventType: "m.room.message",
-		NativeID: native, TS: time.Unix(msg.Timestamp, 0).UnixMilli(), FromMe: msg.Outgoing, Summary: msg.Text, Payload: payload}
+		NativeID: native, TS: time.Unix(msg.Timestamp, 0).UnixMilli(), FromMe: msg.Outgoing, Summary: body, Payload: payload}
 	if !msg.Outgoing {
 		item.SenderIdentityID = &identity
 	}
-	inserted, err := c.Store.InsertItem(ctx, item, msg.Backfill)
+	// A live message from the friend is new: it counts as unread and notifies. History fetched at
+	// connect may already have been read elsewhere, so it does neither (steam.md).
+	live := !msg.Outgoing && !msg.Backfill
+	inserted, err := c.Store.InsertItem(ctx, item, live)
 	if err != nil {
 		return nil, err
 	}
 	if !inserted {
 		return c.Store.ItemByNativeID(ctx, native)
 	}
-	(*sink)(c).ItemAdded(ctx, item, msg.Backfill)
+	if live {
+		// The friend's message ends their typing notice.
+		(*sink)(c).Typing(ctx, localmx.Typing{ConversationID: conv, IdentityID: identity})
+	}
+	(*sink)(c).ItemAdded(ctx, item, live)
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "hub.changed"})
 	return item, nil
+}
+
+func steamInviteText(game string, outgoing bool) string {
+	game = steamPresenceText(game)
+	if game == "" || len(game) > 120 {
+		game = "a game"
+	}
+	if outgoing {
+		return "You sent an invite to play " + game
+	}
+	return "Invited you to play " + game
+}
+
+// steamConversation finds an existing Steam conversation and its friend. Passive events never
+// create a conversation.
+func (c *Core) steamConversation(account, peer string) (conv, identity int64, err error) {
+	if !steamID(peer) {
+		return 0, 0, errors.New("Invalid Steam friend ID")
+	}
+	conv, _, err = c.Store.ConversationIDByNativeID(c.ctx, account+"/"+peer)
+	if err != nil || conv == 0 {
+		return 0, 0, err
+	}
+	err = c.Store.DB.QueryRowContext(c.ctx, `SELECT i.id FROM most_identity i
+		JOIN most_conversation_identity ci ON ci.identity_id = i.id
+		WHERE ci.conversation_id = ? AND i.network = ? AND i.native_id = ?`, conv, steamNetwork, peer).Scan(&identity)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	return conv, identity, err
+}
+
+// steamTyping shows a friend's typing notice. Nothing is stored or sent to Steam.
+func (c *Core) steamTyping(account, peer string) error {
+	conv, identity, err := c.steamConversation(account, peer)
+	if err != nil || identity == 0 {
+		return err
+	}
+	(*sink)(c).Typing(c.ctx, localmx.Typing{ConversationID: conv, IdentityID: identity, Typing: true, Timeout: steamTypingTimeout})
+	return nil
+}
+
+// steamRead applies an acknowledgement from the user's other Steam client to local read state.
+func (c *Core) steamRead(account, peer string, timestamp int64) error {
+	if timestamp <= 0 || timestamp > int64(^uint32(0)) {
+		return errors.New("Invalid Steam read time")
+	}
+	conv, _, err := c.steamConversation(account, peer)
+	if err != nil || conv == 0 {
+		return err
+	}
+	changed, err := c.Store.ReadConversationThrough(c.ctx, conv, time.Unix(timestamp, 0).UnixMilli())
+	if err != nil || !changed {
+		return err
+	}
+	(*sink)(c).ConversationChanged(c.ctx, conv)
+	c.publish(map[string]any{"type": "hub.changed"})
+	return nil
+}
+
+// steamReact adds or removes a reaction on the message named by its timestamp and ordinal.
+func (c *Core) steamReact(account string, r steamReaction) error {
+	key := strings.TrimSpace(r.Key)
+	if r.Timestamp <= 0 || r.Timestamp > int64(^uint32(0)) || !steamID(r.Reactor) ||
+		(r.Type != "emoticon" && r.Type != "sticker") || key == "" || len(key) > 128 ||
+		strings.ContainsFunc(key, unicode.IsControl) {
+		return errors.New("Invalid Steam reaction")
+	}
+	conv, identity, err := c.steamConversation(account, r.Peer)
+	if err != nil || identity == 0 {
+		return err
+	}
+	fromMe := account == steamNetwork+"/"+r.Reactor
+	if !fromMe && r.Reactor != r.Peer {
+		return errors.New("Invalid Steam reactor")
+	}
+	ctx := c.ctx
+	target := account + "/" + r.Peer + "/" + strconv.FormatInt(r.Timestamp, 10) + "/" + strconv.FormatUint(uint64(r.Ordinal), 10)
+	if it, err := c.Store.ItemByNativeID(ctx, target); err != nil || it == nil || it.ConversationID != conv {
+		return err
+	}
+	native := target + "/reaction/" + r.Reactor + "/" + r.Type + "/" + key
+	existing, err := c.Store.ItemByNativeID(ctx, native)
+	if err != nil {
+		return err
+	}
+	if !r.Add {
+		if existing == nil {
+			return nil
+		}
+		if err = c.Store.DeleteItem(ctx, existing.ID); err != nil {
+			return err
+		}
+		(*sink)(c).ItemChanged(ctx, conv, target)
+		c.publish(map[string]any{"type": "hub.changed"})
+		return nil
+	}
+	if existing != nil {
+		return nil
+	}
+	payload, err := json.Marshal(map[string]any{"m.relates_to": map[string]string{
+		"rel_type": "m.annotation", "event_id": target, "key": key}})
+	if err != nil {
+		return err
+	}
+	it := &store.Item{AccountID: account, ConversationID: conv, Kind: "message", EventType: "m.reaction",
+		NativeID: native, TS: c.now().UnixMilli(), FromMe: fromMe, Summary: key, Payload: payload,
+		RelatesTo: target, RelationType: "reaction"}
+	if !fromMe {
+		it.SenderIdentityID = &identity
+	}
+	inserted, line, err := c.Store.InsertLiveReaction(ctx, it)
+	if err != nil || !inserted {
+		return err
+	}
+	(*sink)(c).ItemChanged(ctx, conv, target)
+	if line != "" {
+		if full, err := c.Store.GetItem(ctx, it.ID); err == nil && full != nil {
+			it = full
+		}
+		// The alert carries the actor and item kind only, never the target's content.
+		notice := *it
+		notice.Summary, notice.Payload, notice.BlobRef = line, json.RawMessage("{}"), ""
+		(*sink)(c).ItemAdded(ctx, &notice, true)
+	}
+	return nil
 }

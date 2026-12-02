@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -408,5 +409,282 @@ func TestSteamFirstMessageTargetUsesExactAccountAndProfile(t *testing.T) {
 	roster(right)
 	if target(right, work.ID).OK || !target(left, "").OK {
 		t.Fatal("revocation did not respect the individual account")
+	}
+}
+
+func TestSteamPassiveFriendEvents(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	typing := make(chan map[string]any, 8)
+	c, err := New(Config{DataDir: t.TempDir(), Networks: []string{"none"}, SteamAndroid: true, SecretsKey: key,
+		OnEvent: func(raw []byte) {
+			var evt map[string]any
+			if json.Unmarshal(raw, &evt) == nil && evt["type"] == "typing" {
+				select {
+				case typing <- evt:
+				default:
+				}
+			}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+
+	const account = "steam/76561197960265770"
+	const own = "76561197960265770"
+	const peer = "76561197960265771"
+	const stranger = "76561197960265779"
+	call(t, c, "steam.register", map[string]any{"id": account, "account": steamCredentials{"fixture", "fixture-only"}})
+	ingest := func(message steamMessage) *store.Item {
+		t.Helper()
+		var saved []*store.Item
+		if err := json.Unmarshal(call(t, c, "steam.ingest", map[string]any{"id": account, "messages": []steamMessage{message}}), &saved); err != nil ||
+			len(saved) != 1 || saved[0] == nil {
+			t.Fatalf("message ingestion failed: %v", err)
+		}
+		return saved[0]
+	}
+	unread := func(conv int64) int {
+		t.Helper()
+		got, err := c.Store.GetConversation(c.ctx, conv)
+		if err != nil || got == nil {
+			t.Fatal(err)
+		}
+		return got.UnreadCount
+	}
+
+	// Typing on a chat mux does not hold creates nothing.
+	call(t, c, "steam.typing", map[string]any{"id": account, "peer": peer})
+	var chats int
+	if err := c.Store.DB.QueryRowContext(c.ctx, "SELECT COUNT(*) FROM most_conversation").Scan(&chats); err != nil || chats != 0 {
+		t.Fatalf("typing created %d chats: %v", chats, err)
+	}
+	first := ingest(steamMessage{Peer: peer, PeerName: "Bob", Timestamp: 1700000000, Ordinal: 1, Text: "Hello", Backfill: true})
+	conv := first.ConversationID
+	for len(typing) > 0 {
+		<-typing
+	}
+	call(t, c, "steam.typing", map[string]any{"id": account, "peer": peer})
+	select {
+	case evt := <-typing:
+		if evt["conversation_id"] != float64(conv) || evt["typing"] != true || evt["timeout_ms"] != float64(10000) || evt["sender_name"] != "Bob" {
+			t.Fatalf("typing event: %+v", evt)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("typing notice was not shown")
+	}
+	ingest(steamMessage{Peer: peer, Timestamp: 1700000010, Ordinal: 1, Text: "Are you there?"})
+	select {
+	case evt := <-typing:
+		if evt["typing"] != false {
+			t.Fatalf("message did not clear typing: %+v", evt)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("message did not clear typing")
+	}
+
+	invite := ingest(steamMessage{Peer: peer, Timestamp: 1700000020, Ordinal: 1, Kind: "game_invite", Game: "Fixture Quest"})
+	var payload map[string]string
+	if err := json.Unmarshal(invite.Payload, &payload); err != nil || payload["msgtype"] != "m.notice" ||
+		invite.Summary != "Invited you to play Fixture Quest" {
+		t.Fatalf("game invite notice: %q %s %v", invite.Summary, invite.Payload, err)
+	}
+	// The two live messages are unread; the history copy is not.
+	if got := unread(conv); got != 2 {
+		t.Fatalf("unread before read sync = %d", got)
+	}
+
+	// The user's other client read through the second message; the invite stays unread.
+	call(t, c, "steam.read", map[string]any{"id": account, "peer": peer, "timestamp": 1700000010})
+	if got := unread(conv); got != 1 {
+		t.Fatalf("unread after read sync = %d", got)
+	}
+	call(t, c, "steam.read", map[string]any{"id": account, "peer": stranger, "timestamp": 1700000010})
+	if err := c.Store.SetPref(c.ctx, store.UnreadFromScope, strconv.FormatInt(conv, 10), invite.NativeID); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "steam.read", map[string]any{"id": account, "peer": peer, "timestamp": 1700000030})
+	if got := unread(conv); got != 1 {
+		t.Fatalf("read sync cleared a chat marked unread in mux: %d", got)
+	}
+	if err := c.Store.ClearUnreadStart(c.ctx, conv); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "steam.read", map[string]any{"id": account, "peer": peer, "timestamp": 1700000030})
+	if got := unread(conv); got != 0 {
+		t.Fatalf("unread after full read sync = %d", got)
+	}
+
+	if own := ingest(steamMessage{Peer: peer, Timestamp: 1700000021, Ordinal: 1, Kind: "game_invite", Outgoing: true}); own.Summary != "You sent an invite to play a game" {
+		t.Fatalf("own invite notice: %q", own.Summary)
+	}
+
+	var sent []*store.Item
+	if err := json.Unmarshal(call(t, c, "steam.sent", map[string]any{"id": account, "messages": []steamMessage{{
+		Peer: peer, Timestamp: 1700000040, Ordinal: 2, Text: "Yes", Outgoing: true,
+	}}}), &sent); err != nil || len(sent) != 1 {
+		t.Fatal(err)
+	}
+	react := func(reactor, reaction string, add bool) {
+		t.Helper()
+		call(t, c, "steam.reaction", map[string]any{"id": account, "reaction": steamReaction{
+			Peer: peer, Timestamp: 1700000040, Ordinal: 2, Reactor: reactor, Type: "emoticon", Key: reaction, Add: add,
+		}})
+	}
+	reactions := func() []store.Reaction {
+		t.Helper()
+		var items []store.Item
+		if err := json.Unmarshal(call(t, c, "channel.items", map[string]any{"conversation_id": conv}), &items); err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if it.NativeID == sent[0].NativeID {
+				return it.Reactions
+			}
+		}
+		t.Fatalf("sent message missing: %+v", items)
+		return nil
+	}
+	react(peer, ":steamhappy:", true)
+	react(peer, ":steamhappy:", true)
+	react(own, ":steamhappy:", true)
+	if got := reactions(); len(got) != 1 || got[0].Key != ":steamhappy:" || got[0].Count != 2 || !got[0].FromMe {
+		t.Fatalf("reactions after add: %+v", got)
+	}
+	react(peer, ":steamhappy:", false)
+	if got := reactions(); len(got) != 1 || got[0].Count != 1 || !got[0].FromMe {
+		t.Fatalf("reactions after friend removal: %+v", got)
+	}
+	react(peer, ":steamhappy:", true)
+	if got := reactions(); len(got) != 1 || got[0].Count != 2 {
+		t.Fatalf("reaction could not be added again: %+v", got)
+	}
+	// Reactions to unknown messages and from a third account are ignored or rejected.
+	call(t, c, "steam.reaction", map[string]any{"id": account, "reaction": steamReaction{
+		Peer: peer, Timestamp: 1600000000, Ordinal: 9, Reactor: peer, Type: "emoticon", Key: ":steamsad:", Add: true,
+	}})
+	r, _ := json.Marshal(map[string]any{"method": "steam.reaction", "params": map[string]any{"id": account, "reaction": steamReaction{
+		Peer: peer, Timestamp: 1700000040, Ordinal: 2, Reactor: stranger, Type: "emoticon", Key: ":steamsad:", Add: true,
+	}}})
+	var rejected Response
+	if _ = json.Unmarshal(c.Call(r), &rejected); rejected.OK {
+		t.Fatal("a third account's reaction was accepted")
+	}
+
+	// Nicknames follow confirmed friends and disappear when Steam removes them.
+	roster := func(nicknames map[string]string) {
+		t.Helper()
+		params := map[string]any{"id": account, "friends": []steamRosterFriend{{ID: peer, Name: "Bob"}}}
+		if nicknames != nil {
+			params["nicknames"] = nicknames
+		}
+		call(t, c, "steam.roster", params)
+	}
+	nickname := func() string {
+		t.Helper()
+		var person int64
+		if err := c.Store.DB.QueryRowContext(c.ctx, `SELECT pi.person_id FROM most_person_identity pi
+			JOIN most_identity i ON i.id = pi.identity_id WHERE i.network = 'steam' AND i.native_id = ?`, peer).Scan(&person); err != nil {
+			t.Fatal(err)
+		}
+		var details contactDetails
+		if err := json.Unmarshal(call(t, c, "person.details", map[string]any{"person_id": person, "profile_id": store.EverythingProfile}), &details); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range details.Rows {
+			if row.Kind == "nickname" {
+				return row.Value
+			}
+		}
+		return ""
+	}
+	roster(map[string]string{peer: "Bobby", stranger: "Not a friend"})
+	if got := nickname(); got != "Bobby" {
+		t.Fatalf("nickname = %q", got)
+	}
+	revision := func() int64 {
+		t.Helper()
+		var page knowledge.RecordPage
+		if err := json.Unmarshal(call(t, c, "data.source_records", knowledge.RecordQuery{
+			AccountID: account, Collection: store.SteamNicknamesCollection,
+		}), &page); err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Records) > 1 {
+			t.Fatalf("nickname kept for a non-friend: %+v", page.Records)
+		}
+		return page.Revision
+	}
+	before := revision()
+	roster(nil)
+	roster(map[string]string{peer: "Bobby"})
+	if after := revision(); after != before || nickname() != "Bobby" {
+		t.Fatalf("unchanged nicknames rewrote evidence: %d -> %d", before, after)
+	}
+	roster(map[string]string{})
+	if got := nickname(); got != "" {
+		t.Fatalf("removed nickname still shown: %q", got)
+	}
+}
+
+// TestSteamLiveMessagesUnreadAndNotify checks that a friend's live message counts as unread and
+// notifies, while history fetched at connect and the user's own messages do neither (steam.md).
+func TestSteamLiveMessagesUnreadAndNotify(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	added := make(chan map[string]any, 16)
+	c, err := New(Config{DataDir: t.TempDir(), Networks: []string{"none"}, SteamAndroid: true, SecretsKey: key,
+		OnEvent: func(raw []byte) {
+			var evt map[string]any
+			if json.Unmarshal(raw, &evt) == nil && evt["type"] == "item.added" {
+				select {
+				case added <- evt:
+				default:
+				}
+			}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	const account = "steam/76561197960265770"
+	const peer = "76561197960265771"
+	call(t, c, "steam.register", map[string]any{"id": account, "account": steamCredentials{"fixture", "fixture-only"}})
+	now := time.Now().Unix()
+	ingest := func(message steamMessage) (*store.Item, bool) {
+		t.Helper()
+		var saved []*store.Item
+		if err := json.Unmarshal(call(t, c, "steam.ingest", map[string]any{"id": account, "messages": []steamMessage{message}}), &saved); err != nil ||
+			len(saved) != 1 || saved[0] == nil {
+			t.Fatalf("message ingestion failed: %v", err)
+		}
+		select {
+		case evt := <-added:
+			return saved[0], evt["notify"] == true
+		case <-time.After(5 * time.Second):
+			t.Fatal("no item.added event")
+		}
+		return nil, false
+	}
+	unread := func(conv int64) int {
+		t.Helper()
+		got, err := c.Store.GetConversation(c.ctx, conv)
+		if err != nil || got == nil {
+			t.Fatal(err)
+		}
+		return got.UnreadCount
+	}
+	history, notified := ingest(steamMessage{Peer: peer, PeerName: "Bob", Timestamp: now - 60, Ordinal: 1, Text: "Earlier", Backfill: true})
+	if notified || unread(history.ConversationID) != 0 {
+		t.Fatalf("history: notify=%v unread=%d", notified, unread(history.ConversationID))
+	}
+	if _, notified = ingest(steamMessage{Peer: peer, Timestamp: now, Ordinal: 1, Text: "Hi", Outgoing: true}); notified ||
+		unread(history.ConversationID) != 0 {
+		t.Fatalf("own message: notify=%v unread=%d", notified, unread(history.ConversationID))
+	}
+	if _, notified = ingest(steamMessage{Peer: peer, Timestamp: now + 1, Ordinal: 1, Text: "Are you there?"}); !notified ||
+		unread(history.ConversationID) != 1 {
+		t.Fatalf("live message: notify=%v unread=%d", notified, unread(history.ConversationID))
 	}
 }

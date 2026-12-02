@@ -57,6 +57,8 @@ type MatrixClient struct {
 	members   map[id.RoomID]bool
 	// beacons are the live locations (MSC3489) seen this run.
 	beacons beaconState
+	// calls follows the calls of the live sync (matrix.md "Calls").
+	calls callTracker
 }
 
 var (
@@ -230,8 +232,9 @@ func (c *MatrixClient) run(ctx context.Context, done chan struct{}) {
 	}
 }
 
-// syncFilter asks for lazy-loaded members, m.presence and m.direct account data.
-const syncFilter = `{"room":{"timeline":{"limit":20},"state":{"lazy_load_members":true}},"presence":{"types":["m.presence"]},"account_data":{"types":["m.direct"]}}`
+// syncFilter asks for lazy-loaded members, m.presence, and the m.direct and m.push_rules account
+// data. Rooms' own account data (tags, unread marks) is not filtered.
+const syncFilter = `{"room":{"timeline":{"limit":20},"state":{"lazy_load_members":true}},"presence":{"types":["m.presence"]},"account_data":{"types":["m.direct","m.push_rules"]}}`
 
 // errSpace refuses a portal for a space, which is not a chat.
 var errSpace = errors.New("the room is a space, not a chat")

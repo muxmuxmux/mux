@@ -378,7 +378,7 @@ var declared = map[string]Capabilities{
 	},
 	"matrix": {
 		Broadcasts:          Yes("throttled"),
-		Requests:            No("invites stay on the server; mux neither accepts nor declines them (matrix.md)"),
+		Requests:            Yes("room invitations from the sync, read-only: mux never accepts or declines them; Open in app (matrixRequests, requests.md)"),
 		Wake:                Yes(`wakeMatrix (matrix.md "Sync and battery")`),
 		Directory:           No("mux never queries an identity server (matrix.md)"),
 		LiveLocationReceive: Yes("MSC3489 beacon_info and beacons, stable and unstable names, in mux's Matrix connector"),

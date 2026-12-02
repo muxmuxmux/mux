@@ -1,13 +1,19 @@
 package io.most.app.steam
 
+import `in`.dragonbra.javasteam.base.ClientMsgProtobuf
+import `in`.dragonbra.javasteam.base.IPacketMsg
 import `in`.dragonbra.javasteam.enums.EClientPersonaStateFlag
+import `in`.dragonbra.javasteam.enums.EMsg
 import `in`.dragonbra.javasteam.enums.EFriendRelationship
 import `in`.dragonbra.javasteam.enums.EPersonaState
 import `in`.dragonbra.javasteam.enums.EResult
 import `in`.dragonbra.javasteam.networking.steam3.OkHttpCmConnection
 import `in`.dragonbra.javasteam.networking.steam3.ProtocolTypes
+import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesClientserverFriends.CMsgClientPlayerNicknameList
+import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesFriendmessagesSteamclient.CFriendMessages_AckMessage_Notification
 import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesFriendmessagesSteamclient.CFriendMessages_GetRecentMessages_Request
 import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesFriendmessagesSteamclient.CFriendMessages_IncomingMessage_Notification
+import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesFriendmessagesSteamclient.CFriendMessages_MessageReaction_Notification
 import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesFriendmessagesSteamclient.CFriendMessages_SendMessage_Request
 import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesFriendmessagesSteamclient.CFriendsMessages_GetActiveMessageSessions_Request
 import `in`.dragonbra.javasteam.rpc.service.FriendMessages
@@ -15,6 +21,7 @@ import `in`.dragonbra.javasteam.rpc.service.FriendMessagesClient
 import `in`.dragonbra.javasteam.steam.authentication.AuthSessionDetails
 import `in`.dragonbra.javasteam.steam.discovery.ServerRecord
 import `in`.dragonbra.javasteam.steam.handlers.steamapps.PICSRequest
+import `in`.dragonbra.javasteam.steam.handlers.ClientMsgHandler
 import `in`.dragonbra.javasteam.steam.handlers.steamapps.SteamApps
 import `in`.dragonbra.javasteam.steam.handlers.steamunifiedmessages.SteamUnifiedMessages
 import `in`.dragonbra.javasteam.steam.handlers.steamfriends.SteamFriends
@@ -48,20 +55,15 @@ import java.util.EnumSet
 
 internal class SteamCredentials(val accountName: String, val refreshToken: String)
 
-internal data class SteamFriendMessage(
-    val peerId: Long,
-    val timestampSeconds: Long,
-    val ordinal: Long,
-    val text: String,
-    val outgoing: Boolean,
-    val peerName: String? = null,
-)
-
 internal data class SteamRosterFriend(val id: Long, val name: String?, val avatarHash: String? = null,
     val status: String? = null, val game: String? = null, val inGame: Boolean = false,
     val richPresence: String? = null, val lastOnline: Long? = null,
 )
-internal data class SteamRosterSnapshot(val friends: List<SteamRosterFriend>, val incoming: List<SteamRosterFriend>)
+internal data class SteamRosterSnapshot(
+    val friends: List<SteamRosterFriend>, val incoming: List<SteamRosterFriend>,
+    /** The user's own nicknames for friends; null until Steam sends a complete list. */
+    val nicknames: Map<Long, String>? = null,
+)
 private data class SteamRosterEntry(
     val relationship: EFriendRelationship, val name: String?, val avatarHash: String?,
     val status: EPersonaState? = null, val gameId: Long = 0, val appId: Int = 0, val game: String? = null,
@@ -75,7 +77,7 @@ internal class SteamRequestException(operation: String, val result: EResult) :
 internal class SteamFriendsTransport(
     scope: CoroutineScope,
     machineId: ByteArray,
-    onMessage: (SteamFriendMessage) -> Unit,
+    onEvent: (SteamFriendEvent) -> Unit,
     private val endpoint: ServerRecord? = null,
 ) {
     private val machineId = machineId.copyOf()
@@ -104,6 +106,7 @@ internal class SteamFriendsTransport(
 
     private val rosterLock = Any()
     private var roster: MutableMap<Long, SteamRosterEntry>? = null
+    private var nicknames: Map<Long, String>? = null
     private val appNames = mutableMapOf<Int, String>()
     private val attemptedAppIds = mutableSetOf<Int>()
     private val rosterRevision = MutableStateFlow(0L)
@@ -125,18 +128,32 @@ internal class SteamFriendsTransport(
             CFriendMessages_IncomingMessage_Notification.Builder::class.java,
         ) { event ->
             val message = event.body
-            if (message.chatEntryType == TEXT_ENTRY && message.steamidFriend != 0L) {
-                onMessage(SteamFriendMessage(
-                    message.steamidFriend,
-                    message.rtime32ServerTimestamp.toUInt().toLong(),
-                    message.ordinal.toUInt().toLong(),
-                    if (message.hasMessageNoBbcode()) message.messageNoBbcode else message.message,
-                    message.localEcho,
-                    peerName(message.steamidFriend),
-                ))
-            }
+            steamIncomingEvent(message, peerName(message.steamidFriend)) { friendGame(message.steamidFriend) }
+                ?.let(onEvent)
         },
+        manager.subscribeServiceNotification(
+            FriendMessagesClient::class.java,
+            CFriendMessages_MessageReaction_Notification.Builder::class.java,
+        ) { event -> steamReactionEvent(event.body)?.let(onEvent) },
+        manager.subscribeServiceNotification(
+            FriendMessagesClient::class.java,
+            CFriendMessages_AckMessage_Notification.Builder::class.java,
+        ) { event -> steamReadAck(event.body)?.let(onEvent) },
     )
+
+    init {
+        // JavaSteam's own nickname callback drops the incremental and removal flags.
+        client.addHandler(SteamNicknameHandler { list ->
+            synchronized(rosterLock) {
+                val next = applySteamNicknames(nicknames, list)
+                if (next != nicknames) {
+                    nicknames = next
+                    rosterRevision.value++
+                }
+            }
+        })
+    }
+
     private val callbacks = scope.launch(Dispatchers.IO) {
         while (isActive && !disconnected.isCompleted) manager.runWaitCallbacks(100)
     }
@@ -265,7 +282,12 @@ internal class SteamFriendsTransport(
                 else -> Unit
             }
         }
-        SteamRosterSnapshot(friends, incoming)
+        SteamRosterSnapshot(friends, incoming, nicknames)
+    }
+
+    private fun friendGame(peer: Long): String? = synchronized(rosterLock) {
+        roster?.get(peer)?.takeIf { it.relationship == EFriendRelationship.Friend && it.gameId != 0L }
+            ?.let { it.game ?: appNames[it.appId] }
     }
 
     private fun acceptRoster(event: FriendsListCallback) = synchronized(rosterLock) {
@@ -385,5 +407,14 @@ internal class SteamFriendsTransport(
         const val DEVICE_LABEL = "mux"
         const val REQUEST_TIMEOUT_MS = 30_000L
         const val QR_TIMEOUT_MS = 300_000L
+    }
+}
+
+/** Reads PlayerNicknameList messages with their incremental and removal flags. */
+private class SteamNicknameHandler(private val onList: (CMsgClientPlayerNicknameList.Builder) -> Unit) : ClientMsgHandler() {
+    override fun handleMsg(packetMsg: IPacketMsg) {
+        if (packetMsg.msgType == EMsg.ClientPlayerNicknameList) {
+            onList(ClientMsgProtobuf<CMsgClientPlayerNicknameList.Builder>(CMsgClientPlayerNicknameList::class.java, packetMsg).body)
+        }
     }
 }

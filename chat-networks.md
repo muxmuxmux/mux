@@ -695,7 +695,8 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 - **Identities** are LinkedIn members, keyed by their member ID. Their names come from first and last
   name, or the organization's name for a company page, without a network suffix. LinkedIn exposes no
   phones or emails, so LinkedIn identities carry no keys and join persons only by a name suggestion
-  or a manual merge (see [people.md](people.md#merge-rules)).
+  or a manual merge (see [people.md](people.md#merge-rules)). A member's headline and pronouns from
+  the conversation's participant info show on the person (see [contact-fields.md](contact-fields.md)).
 - **People with no conversation** are found through the connector's messaging typeahead search while
   the user types in a search field, and through the user's `Connections.csv` export (see
   [directory.md](directory.md)). `mux` does not page through connections.
@@ -776,7 +777,8 @@ app and no workspace admin.
   The connector reports only Slack's internal user ID as an identifier, not the profile email, so
   Slack identities carry no keys and join persons only by a name suggestion or a manual merge (see
   [people.md](people.md#merge-rules)). Workspace members with no conversation come from the
-  workspace's member list (see [directory.md](directory.md)).
+  workspace's member list (see [directory.md](directory.md)). A live profile change also updates
+  the person's time zone, title and pronouns (see [contact-fields.md](contact-fields.md)).
 - **Capabilities:** text with Slack formatting, threads, reactions with Slack's and the workspace's
   custom emoji, edits and deletes (within the workspace's own limits), typing notifications, marking
   read, and images, videos, audio, voice messages and files. Slack has no read receipts to show.
@@ -827,10 +829,12 @@ connector tables in the shared `meta_*` schema, told apart by bridge ID.
   not follow) are left for the user to accept in Instagram; whether they arrive as conversations
   before that is **[unverified]** until the first login.
 - **Identities** are Instagram users, keyed by their Meta user ID and named by their display name,
-  else their username. The username is the identity's handle, so people search finds it. The
-  connector reports no phones or emails of other users (its only identifier is `instagram:<username>`,
-  which is not a cross-network key), so Instagram identities carry no keys and join persons only by
-  a name suggestion or a manual merge (see [people.md](people.md#merge-rules)). There is no directory
+  else their username. The username (`instagram:<username>`) is the identity's handle, so people
+  search finds it, but it is not a cross-network key. When Meta's contact row carries a phone number
+  or email, the connector reports it as a `tel:` or `mailto:` identifier, which becomes a key.
+  Without one, an Instagram identity joins a person only by a name suggestion or a manual merge (see
+  [people.md](people.md#merge-rules)). The contact row's work company and job title show on the
+  person (see [contact-fields.md](contact-fields.md)). There is no directory
   sync; people search uses the connector's search on the strict default limits of
   [directory.md](directory.md#rate-limits).
 - **Capabilities** come from the connector's room features: text up to 1,000 characters with
@@ -1183,6 +1187,8 @@ terms (see [safety.md](safety.md)).
   suggestion or a manual merge (see [people.md](people.md#merge-rules)). X has no directory sync and
   no name search; typing an @handle in people search looks that one user up on X, on the strict
   default limits of [directory.md](directory.md#rate-limits).
+  The bio, location and verified mark on the user objects X sends show on the person (see
+  [contact-fields.md](contact-fields.md)); they are never keys.
 - **Capabilities** come from the connector's room features, which differ per chat:
   - every chat: text up to 10,000 characters, replies, reactions, delete for me, deleting the chat on
     this side, images (5 MB), videos (15 MB) and GIFs, and accepting message requests;
@@ -1617,6 +1623,7 @@ What the pinned connectors surface:
 | Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
 | Messenger | Nothing: the connector does not surface ringing calls | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
 | Google Messages | Not applicable | Not applicable |
+| Matrix | `m.call.invite`, and MatrixRTC `m.rtc.notification` or `m.call.notify` asking to ring, become an "Incoming call" item within the call's lifetime | `mux`'s own Matrix connector adds a missed, declined or ended item from `m.call.hangup`, `m.call.reject` and the last `m.call.member` leaving (see [matrix.md](matrix.md#calls)) |
 
 - These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
   with the call's state (`ringing`, `missed`, `ended`, `rejected`) and type (`voice`, `video`).
@@ -1629,6 +1636,8 @@ What the pinned connectors surface:
     another device may show as missed.
   - Telegram: from its "Call missed" notice.
   - Messenger: from its missed-call log.
+  - Matrix: when someone else's 1:1 call ends unanswered, or a ringing group call ends without the
+    user's account joining it (see [matrix.md](matrix.md#calls)).
 - The caller's name and picture come from the person the caller's identity belongs to (see
   [people.md](people.md)).
 

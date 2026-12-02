@@ -99,7 +99,8 @@ type testEnv struct {
 	fake  *fakeHS
 }
 
-func startEnv(t *testing.T) *testEnv {
+// startEnv starts a bridge on localmx; wrap, when given, stands between the bridge and localmx.
+func startEnv(t *testing.T, wrap ...func(*localmx.Connector) bridgev2.MatrixConnector) *testEnv {
 	t.Helper()
 	ctx := context.Background()
 	log := zerolog.Nop()
@@ -128,7 +129,11 @@ func startEnv(t *testing.T) *testEnv {
 		Permissions: bridgeconfig.PermissionConfig{"*": {SendEvents: true, Login: true, DoublePuppet: true}},
 		Backfill:    bridgeconfig.BackfillConfig{Enabled: true, MaxInitialMessages: 50, MaxCatchupMessages: 500},
 	}
-	br := bridgev2.NewBridge("matrix", db, log, cfg, mx, mc, commands.NewProcessor)
+	var matrixSide bridgev2.MatrixConnector = mx
+	for _, w := range wrap {
+		matrixSide = w(mx)
+	}
+	br := bridgev2.NewBridge("matrix", db, log, cfg, matrixSide, mc, commands.NewProcessor)
 	if err = br.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

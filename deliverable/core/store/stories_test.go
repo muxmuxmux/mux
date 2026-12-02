@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUpgradePreservesOnlyExactWhatsAppStatusFeed(t *testing.T) {
@@ -239,4 +240,70 @@ func TestMatrixStatusStaysInExactDirectAccountAndFollowsWhatsAppAbout(t *testing
 		t.Fatal(err)
 	}
 	read(personID, 0, nil, "")
+}
+
+func TestEmailOutOfOfficeLeadsPersonAboutUntilExpiry(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := New(db)
+	if err = s.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const gmail, outlook, wa = "gmail:me@example.com", "outlook:me@example.org", "whatsapp:fixture"
+	for _, account := range []Account{{ID: gmail, Network: "gmail", Kind: "email"}, {ID: outlook, Network: "outlook", Kind: "email"}, {ID: wa, Network: "whatsapp", Kind: "chat"}} {
+		if err := s.UpsertAccount(ctx, &account); err != nil {
+			t.Fatal(err)
+		}
+	}
+	person, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (display_name, tier) VALUES ('Alice', 'engaged')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	personID, _ := person.LastInsertId()
+	for _, identity := range []struct{ network, native string }{{"gmail", "alice@example.com"}, {"outlook", "alice@example.net"}, {"whatsapp", "fixture-alice"}} {
+		id, _, err := s.EnsureIdentity(ctx, identity.network, identity.native, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, personID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record := func(account, network, native, body string, ts, expires int64) {
+		t.Helper()
+		if changed, err := s.RecordProfileAbout(ctx, account, network, []string{native}, body, ts, expires); err != nil || !changed {
+			t.Fatalf("status not recorded: %v %v", changed, err)
+		}
+	}
+	read := func(at int64, want string, remaining int64) {
+		t.Helper()
+		if about, err := s.ProfileAbout(ctx, personID, 0, at); err != nil || about.Text != want || about.RemainingMS != remaining {
+			t.Fatalf("about at %d = %+v, want %q remaining %d: %v", at, about, want, remaining, err)
+		}
+	}
+	record(wa, "whatsapp", "fixture-alice", "Climbing", 1000, 0)
+	record(outlook, "outlook", "alice@example.net", "Out of office until Dec 12", 900, 5000)
+	read(1001, "Out of office until Dec 12 · Climbing", 3999)
+	// A newer status on the other address that has already lapsed does not hide the current one.
+	record(gmail, "gmail", "alice@example.com", "Out of office", 950, 1001)
+	read(1001, "Out of office until Dec 12 · Climbing", 3999)
+	read(5000, "Climbing", 1000+whatsappAboutFreshness.Milliseconds()-5000)
+	fields, err := s.ContactProviderFields(ctx, personID, nil, true, time.UnixMilli(1001))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, f := range fields {
+		kinds = append(kinds, f.Network+"="+f.Kind+":"+f.Value)
+	}
+	if strings.Join(kinds, "|") != "outlook=profile.status:Out of office until Dec 12|whatsapp=profile.bio:Climbing" {
+		t.Fatalf("contact details labelled the out-of-office status wrongly: %v", kinds)
+	}
+	if about, err := s.ProfileAboutInAccounts(ctx, personID, 0, 1001, map[string]bool{gmail: true}); err != nil || about.Text != "" {
+		t.Fatalf("an out-of-office status leaked outside its profile's accounts: %+v %v", about, err)
+	}
 }

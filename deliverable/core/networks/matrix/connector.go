@@ -124,6 +124,15 @@ type UserLoginMetadata struct {
 	BackupKeys    int                 `json:"backup_keys,omitempty"`
 	// Verified is set once the recovery key cross-signed this device.
 	Verified bool `json:"verified,omitempty"`
+	// Invites are the pending room invitations, read-only Requests (requests.md): they arrive in
+	// the sync, so they are kept until the room shows up joined or left.
+	Invites map[id.RoomID]*Invite `json:"invites,omitempty"`
+	// MarkedUnread and PushMuted are the rooms another client marked unread or muted with a push
+	// rule, as last applied; only changes are applied again (matrix.md "Conversations").
+	// PushRulesSeen is set once m.push_rules was read.
+	MarkedUnread  map[id.RoomID]bool `json:"marked_unread,omitempty"`
+	PushMuted     map[id.RoomID]bool `json:"push_muted,omitempty"`
+	PushRulesSeen bool               `json:"push_rules_seen,omitempty"`
 }
 
 // MessageMetadata marks a message stored as a placeholder because its room key had not arrived:

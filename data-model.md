@@ -171,7 +171,7 @@ A conversation is a container for items, always within one account. It is one of
 - an email thread: one Gmail `X-GM-THRID`, or for Outlook and generic IMAP, one `References` chain
 - a calendar event series: one single or recurring event, whose instances are its items
 - a Zoom account's meeting list
-- a GitHub issue, pull request or discussion (see [github.md](github.md))
+- a GitHub issue, pull request or discussion, or a repository's events (see [github.md](github.md))
 - a tracked delivery, flight or booking (see [tracking.md](tracking.md))
 
 Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `event`,
@@ -215,7 +215,7 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 | `meeting` | Zoom | meeting id, occurrence id/start, topic, join_url, host, start/duration |
 | `call` | bridges (WhatsApp/Messenger/Telegram call notices), the phone's call log ([phone.md](phone.md)) | the call's state and type; phone calls add direction, duration, SIM and the number |
 | `pending` | WhatsApp (a message not decrypted yet) | the placeholder's Matrix content; silent until the real message replaces it and turns it into a `message` (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)) |
-| `github` | GitHub | type (`opening`, `comment`, `review`, `review_comment`), GitHub id and node id, markdown body, author login, `html_url`, review state, path and line, reaction counts and the user's own reactions |
+| `github` | GitHub | type (`opening`, `comment`, `review`, `review_comment`, and for a repository's events `ci_failed`, `security_alert`, `release`), GitHub id and node id, markdown body, author login, `html_url`, review state, path and line, reaction counts and the user's own reactions |
 | `tracking` | Tracking ([tracking.md](tracking.md)) | what it is (`source`: `email`, `sms`, `service` or `reminder`), the source item's ID, native ID, conversation and network, sender name, subject, whether it was authenticated, `markup` or `rules`, the stage or change it brought, and a service checkpoint's time, text and place |
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.

@@ -56,7 +56,7 @@ type contactDetails struct {
 
 var supportedContactDetails = []string{
 	"name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "phonetic_given_name", "phonetic_middle_name", "phonetic_family_name", "nickname", "pronouns", "gender", "phone", "email", "username", "im", "website", "profile_url",
-	"company", "title", "department", "occupation", "workspace", "office_location", "headline", "bio", "status", "postal", "city", "timezone", "language",
+	"company", "title", "department", "occupation", "workspace", "office_location", "headline", "bio", "verified", "status", "postal", "city", "timezone", "language",
 	"birthday", "anniversary", "contact_event", "event", "relationship", "connection_since", "follows_since", "following_since", "note", "custom",
 }
 
@@ -141,7 +141,7 @@ var providerDetailKinds = map[string]string{
 	"contact.profile_url": "profile_url", "contact.website": "website", "contact.birthday": "birthday",
 	"contact.anniversary": "anniversary", "contact.pronouns": "pronouns", "profile.pronouns": "pronouns",
 	"profile.gender": "gender", "profile.username": "username", "profile.nickname": "nickname",
-	"profile.headline": "headline", "profile.bio": "bio", "profile.status": "status", "profile.location": "city",
+	"profile.headline": "headline", "profile.bio": "bio", "profile.verified": "verified", "profile.status": "status", "profile.location": "city",
 	"profile.timezone": "timezone", "profile.workspace": "workspace", "profile.language": "language", "employment.company": "company",
 	"employment.title": "title", "employment.department": "department", "employment.occupation": "occupation",
 	"connection.date": "connection_since", "connection.followed_on": "follows_since",

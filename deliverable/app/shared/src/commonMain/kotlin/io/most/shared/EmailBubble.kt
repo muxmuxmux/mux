@@ -77,6 +77,8 @@ data class EmailPayload(
     val viewHeights: Map<String, ViewHeight> = emptyMap(),
     val labels: List<String> = emptyList(),
     val truncated: Boolean = false,
+    /** An automatic reply such as an out-of-office notice (email.md "Auto-replies and out of office"). */
+    val autoReply: Boolean = false,
 )
 
 /** A rendered height the app measured earlier, in dp at a width in dp. */
@@ -163,6 +165,7 @@ fun EmailBubble(
                                 },
                         ) {
                             EmailMetadataHeader(api, item, email, display, headerSubject, onReport)
+                            if (email.autoReply && !item.fromMe) GitHubChip("Auto-reply")
                             if (!item.fromMe && !item.redacted && (email.calendar || email.attachments.any {
                                 it.name.endsWith(".ics", ignoreCase = true) || it.type.equals("application/ics", ignoreCase = true) ||
                                     it.type.startsWith("text/calendar", ignoreCase = true)

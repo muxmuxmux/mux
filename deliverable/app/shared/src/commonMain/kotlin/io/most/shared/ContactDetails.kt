@@ -46,7 +46,7 @@ internal val detailKinds = linkedMapOf(
     "nickname" to "Nickname", "pronouns" to "Pronouns", "gender" to "Gender", "phone" to "Phone", "email" to "Email",
     "username" to "Username", "im" to "Messaging handle", "website" to "Website", "profile_url" to "Profile link",
     "company" to "Company", "title" to "Job title", "department" to "Department", "occupation" to "Occupation",
-    "workspace" to "Workspace", "office_location" to "Office location", "headline" to "Headline", "bio" to "Bio",
+    "workspace" to "Workspace", "office_location" to "Office location", "headline" to "Headline", "bio" to "Bio", "verified" to "Verified",
     "status" to "Status", "postal" to "Address", "city" to "City", "timezone" to "Time zone", "language" to "Language",
     "birthday" to "Birthday", "anniversary" to "Anniversary", "contact_event" to "Date", "event" to "Date",
     "relationship" to "Relationship", "connection_since" to "Connected since", "follows_since" to "Follows you since",

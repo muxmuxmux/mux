@@ -15,6 +15,8 @@ import (
 	"github.com/emersion/go-message/mail"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"most/core/autoreply"
 )
 
 // Address is one mailbox of a header.
@@ -50,6 +52,8 @@ type Parsed struct {
 
 	// Auth is the topmost Authentication-Results header's verdict.
 	Auth AuthResult
+	// AutoReply marks an automatic reply (email.md "Auto-replies and out of office").
+	AutoReply bool
 
 	PlainText    string
 	HTML         string
@@ -124,6 +128,7 @@ func parseMIME(raw []byte) (*Parsed, error) {
 	p.ReplyTo = addressList(h, "Reply-To")
 	p.To = addressList(h, "To")
 	p.Cc = addressList(h, "Cc")
+	p.AutoReply = autoreply.IsAutoReply(&h, p.Subject, p.InReplyTo != "" || len(p.References) > 0)
 
 	for {
 		part, perr := mr.NextPart()
