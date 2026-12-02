@@ -60,6 +60,8 @@ type BonjourConnector struct {
 	// MayReceipt decides whether an automatic delivery receipt goes out in chat; the core asks
 	// the Incognito gate (safety.md "Incognito and presence"). Nil sends none.
 	MayReceipt func(chat networkid.PortalKey) bool
+	// Away reports whether the advertised status must be away (Incognito). Nil advertises away.
+	Away func() bool
 
 	mu     sync.Mutex
 	link   *Link

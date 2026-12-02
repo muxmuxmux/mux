@@ -94,10 +94,13 @@ One flow, **JID and password**, through the generic login UI (see
   contacts' presence then feeds the online tier (see
   [Contact presence](chat-networks.md#contact-presence)).
 - In Incognito the session is quiet. It sends no presence, joins no group chats and answers no
-  receipt requests. The server then keeps new 1:1 messages for later, so `mux` reads the account's
-  archive and each bookmarked room's archive (MAM) every minute; messages arrive up to a minute
-  late. A room without MAM delivers nothing until Incognito ends. Turning Incognito on or off
-  replaces the session; the new one catches up from the archives as after a reconnect.
+  receipt requests. Where the server advertises XEP-0186, the session sends the invisible command
+  (`probe='false'`), so the server routes 1:1 messages to it without broadcasting presence.
+  Otherwise the server keeps new 1:1 messages for later. In both cases `mux` reads the account's
+  archive and each bookmarked room's archive (MAM) every minute; without invisibility messages
+  arrive up to a minute late. A room without MAM delivers nothing until Incognito ends. Turning
+  Incognito on or off replaces the session. Ending the old one tells contacts and joined rooms
+  the user went offline or left; the new one catches up from the archives as after a reconnect.
 - The `mux` fork of the connector (`github.com/muxmuxmux/mautrix-xmpp`) adds the quiet session,
   the receipt gate and contact presence. Everything else is upstream v0.2.1.
 
@@ -163,8 +166,10 @@ third-party clients take that instead. Nothing is created on the server.
 - **This device's instance** is `<name>@most-<6 hex>`: the name in lowercase letters, digits and
   dashes, and a random host label made once. Its records are the PTR of `_presence._tcp.local.`,
   the SRV (the listening port, host `most-<hex>.local.`), the TXT (`txtvers=1`, `1st`, `last`,
-  `nick`, `status=avail`, `msg`, `port.p2pj`, `node=most`, `ver`) and the A records of the Wi-Fi
+  `nick`, `status`, `msg`, `port.p2pj`, `node=most`, `ver`) and the A records of the Wi-Fi
   addresses. TTLs are 120 seconds for the SRV and A records and 75 minutes for the others.
+  `status` is `avail`, or `away` in Incognito; turning Incognito on or off announces the changed
+  record at once (see [Incognito and presence](safety.md#incognito-and-presence)).
 - **mDNS** is `mux`'s own small responder and browser on golang.org/x/net's DNS codec and multicast
   sockets, for this one service. The Go mDNS libraries (hashicorp/mdns, grandcat/zeroconf) list
   interfaces through netlink, which Android refuses. It announces at once, after 1 and 3 seconds,

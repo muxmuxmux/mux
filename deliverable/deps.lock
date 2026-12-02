@@ -81,7 +81,7 @@ github.com/Deniel9204/mautrix-googlechat  v0.2609.3-0.20261028200540-5eeada18f6e
 # which adds the Incognito gate (quiet sessions, gated delivery receipts) and contact presence
 # (safety.md "Incognito and presence"). Its XMPP stack (BSD-2-Clause), which most's own Bonjour chat
 # connector shares:
-github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp  v0.2.2-0.20261202021140-bc3f2b0ae80c  bc3f2b0ae80c642b4889cce168503e66473d137d  https://github.com/muxmuxmux/mautrix-xmpp
+github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp  v0.2.2-0.20261202023956-029fc43f3ea1  029fc43f3ea1b6f91dfe537627a6c848abd9960d  https://github.com/muxmuxmux/mautrix-xmpp
 mellium.im/xmpp                   v0.23.0  d5a1c5e32dde38485f4350c823192c76798a635d  https://codeberg.org/mellium/xmpp
 mellium.im/sasl                   v0.3.2   33407e95e7ed512504470747a1d2d34af6c07edf  https://codeberg.org/mellium/sasl
 mellium.im/xmlstream              v0.15.4  815d0dd1c3cd6f7e01356174837c34e1bfb9a9c1  https://codeberg.org/mellium/xmlstream

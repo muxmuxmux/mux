@@ -163,8 +163,8 @@ github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c h1:bZbUL0POipP
 github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c/go.mod h1:ATQaN5n/cY4rxHFSsp4UOB1cxf4gdtreFt5NXmlVTmc=
 github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881 h1:vV2tYYcdoBvuDWX+nf62tlfAhaR41JhoQ5/x6T++pqI=
 github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881/go.mod h1:eN7lowcNWkjpwyEnPipJK+1eRAKopsuOHjXgaNA7uJA=
-github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202021140-bc3f2b0ae80c h1:7Zcvshh/5RU25rFv4Kygfkx9LtwGYaFJVwtDlHtj1YI=
-github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202021140-bc3f2b0ae80c/go.mod h1:u9nh+jicn06qLT7DcznhgLfeooDf8J/qXJkYt2m4QZY=
+github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202023956-029fc43f3ea1 h1:7JgDBRV/eR/i02jJV3/PoETaUJvbCHwElFPK3gcYSHc=
+github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202023956-029fc43f3ea1/go.mod h1:u9nh+jicn06qLT7DcznhgLfeooDf8J/qXJkYt2m4QZY=
 github.com/muxmuxmux/meta v0.2611.1-0.20261202020207-a6351e97c3b3 h1:XPDtSJr0Ubad8VCGWOBQ45kMRNaMqHOvzdqayRnR6lQ=
 github.com/muxmuxmux/meta v0.2611.1-0.20261202020207-a6351e97c3b3/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
 github.com/muxmuxmux/signal v0.2611.1-0.20261202023725-ee2526f92bb5 h1:gcrG3SpuBql8fT3QOnSvCFSI2F50m7Ct8lcXFVtjYlk=

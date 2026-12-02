@@ -147,4 +147,4 @@ replace go.mau.fi/mautrix-signal => github.com/muxmuxmux/signal v0.2611.1-0.2026
 
 replace go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202020207-a6351e97c3b3
 
-replace github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202021140-bc3f2b0ae80c
+replace github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202023956-029fc43f3ea1

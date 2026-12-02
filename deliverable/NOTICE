@@ -207,7 +207,7 @@ Go modules in the core (125)
 - github.com/icholy/digest, v1.2.0, MIT, https://github.com/icholy/digest
 - github.com/imroc/req/v3 (github.com/beeper/req/v3), v3.0.0-20260925135712-b49593750e56, MIT, https://github.com/beeper/req
 - github.com/jmespath/go-jmespath, v0.4.0, Apache-2.0, https://github.com/jmespath/go-jmespath
-- github.com/keplersj/mautrix-xmpp (github.com/muxmuxmux/mautrix-xmpp), v0.2.2-0.20261202021140-bc3f2b0ae80c, MIT, https://github.com/muxmuxmux/mautrix-xmpp
+- github.com/keplersj/mautrix-xmpp (github.com/muxmuxmux/mautrix-xmpp), v0.2.2-0.20261202023956-029fc43f3ea1, MIT, https://github.com/muxmuxmux/mautrix-xmpp
 - github.com/klauspost/compress, v1.20.4, Apache-2.0 AND MIT AND BSD-3-Clause, https://github.com/klauspost/compress
 - github.com/lib/pq, v1.12.3, MIT, https://github.com/lib/pq
 - github.com/mattn/go-colorable, v0.1.15, MIT, https://github.com/mattn/go-colorable

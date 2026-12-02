@@ -258,6 +258,7 @@ func startEnv(t *testing.T) *testEnv {
 	bc := New()
 	incognito := &atomic.Bool{}
 	bc.MayReceipt = func(networkid.PortalKey) bool { return !incognito.Load() }
+	bc.Away = incognito.Load
 	bc.OpenPacketConn = func(*Link) (PacketConn, error) { return bus.open(true), nil }
 	bc.Listen = func(*Link) (net.Listener, error) { return net.Listen("tcp4", "127.0.0.1:0") }
 	cfg := &bridgeconfig.BridgeConfig{
@@ -467,8 +468,14 @@ func TestBonjourWithPidginPeer(t *testing.T) {
 		return f.find(func(m *xmppx.Message) bool { return m.ReceiptReceived != nil && m.ReceiptReceived.ID == "p1" }) != nil
 	})
 
-	// In Incognito the message still arrives, but no delivery receipt goes back.
+	if got := f.node.Peer(me).TXT["status"]; got != "avail" {
+		t.Fatalf("status outside Incognito = %q", got)
+	}
+	// In Incognito the message still arrives, but no delivery receipt goes back, and the
+	// advertisement says away.
 	e.incognito.Store(true)
+	c.RefreshBroadcast()
+	waitFor(t, "away advertised", func() bool { p := f.node.Peer(me); return p != nil && p.TXT["status"] == "away" })
 	f.send(`<message to='` + me + `' from='alice@laptop' type='chat' id='p2'><body>quiet please</body><request xmlns='urn:xmpp:receipts'/></message>`)
 	e.item(t, conv.ID, func(it *store.Item) bool { return !it.FromMe && it.Summary == "quiet please" })
 	time.Sleep(200 * time.Millisecond)
@@ -476,6 +483,8 @@ func TestBonjourWithPidginPeer(t *testing.T) {
 		t.Fatal("a delivery receipt went out in Incognito")
 	}
 	e.incognito.Store(false)
+	c.RefreshBroadcast()
+	waitFor(t, "avail advertised", func() bool { p := f.node.Peer(me); return p != nil && p.TXT["status"] == "avail" })
 
 	// An unsolicited TXT update keeps the exact DNS-SD instance and existing chat.
 	renamed := f.node.announcement(false)

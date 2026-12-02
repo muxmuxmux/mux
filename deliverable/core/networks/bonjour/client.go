@@ -155,7 +155,7 @@ func (c *BonjourClient) start(link *Link) error {
 		Port:     port,
 		IPv4:     link.IPv4,
 		TXT: map[string]string{
-			"1st": m.Nickname, "last": "", "nick": m.Nickname, "status": "avail", "msg": "",
+			"1st": m.Nickname, "last": "", "nick": m.Nickname, "status": c.status(), "msg": "",
 			"port.p2pj": fmt.Sprint(port), "node": "most", "ver": "1",
 		},
 	}
@@ -355,6 +355,23 @@ func (c *BonjourClient) refreshPeerNames(ctx context.Context, peers []*Peer, pre
 }
 
 // ---- incoming ----
+
+// status is the XEP-0174 status to advertise: "avail", or "away" in Incognito, which keeps the
+// user reachable on the Wi-Fi without announcing them as available (safety.md "Incognito and
+// presence"). Without an Away hook the status is "away".
+func (c *BonjourClient) status() string {
+	if c.bc != nil && c.bc.Away != nil && !c.bc.Away() {
+		return "avail"
+	}
+	return "away"
+}
+
+// RefreshBroadcast re-advertises the status after Incognito changes.
+func (c *BonjourClient) RefreshBroadcast() {
+	if r := c.runtime(); r != nil && r.node != nil {
+		r.node.setStatus(c.status())
+	}
+}
 
 // mayReceipt asks the connector's MayReceipt, refusing without one.
 func (c *BonjourClient) mayReceipt(chat networkid.PortalKey) bool {

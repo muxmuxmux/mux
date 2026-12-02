@@ -22,6 +22,11 @@ func init() {
 			connector.MayReceipt = func(chat networkid.PortalKey) bool {
 				return settings.mayBroadcast(presence.Receipt, bonjour.Network, chat)
 			}
+			// Advertising is how peers reach the user, so it continues in Incognito with the
+			// status away instead of avail (safety.md "Incognito and presence").
+			connector.Away = func() bool {
+				return !settings.mayBroadcast(presence.Session, bonjour.Network, networkid.PortalKey{})
+			}
 			return connector, nil
 		},
 		Recommended:     bonjour.LoginFlowID,

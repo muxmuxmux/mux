@@ -103,7 +103,9 @@ func (p *Peer) clone() *Peer {
 type mdnsNode struct {
 	conn PacketConn
 	self Service
-	log  zerolog.Logger
+	// txtMu guards self.TXT, which setStatus changes while the node runs.
+	txtMu sync.Mutex
+	log   zerolog.Logger
 	// onChange is called, outside the lock, when a peer appears, changes or goes.
 	onChange func()
 	// Timings; tests shorten them.
@@ -220,7 +222,7 @@ func (n *mdnsNode) records(goodbye bool) (ptr, srv, txt dnsmessage.Resource, add
 	}
 	txt = dnsmessage.Resource{
 		Header: dnsmessage.ResourceHeader{Name: inst, Class: unique, TTL: ttl(otherTTL)},
-		Body:   &dnsmessage.TXTResource{TXT: txtStrings(n.self.TXT)},
+		Body:   &dnsmessage.TXTResource{TXT: n.txt()},
 	}
 	for _, ip := range n.self.IPv4 {
 		if v4 := ip.To4(); v4 != nil {
@@ -236,6 +238,32 @@ func (n *mdnsNode) records(goodbye bool) (ptr, srv, txt dnsmessage.Resource, add
 }
 
 // txtStrings encodes TXT pairs in a stable order, txtvers first (XEP-0174 section 3.3).
+// txt is the advertised TXT record.
+func (n *mdnsNode) txt() []string {
+	n.txtMu.Lock()
+	defer n.txtMu.Unlock()
+	return txtStrings(n.self.TXT)
+}
+
+// setStatus changes the advertised XEP-0174 status and announces the new record, so peers see it
+// at once.
+func (n *mdnsNode) setStatus(status string) {
+	n.txtMu.Lock()
+	changed := n.self.TXT["status"] != status
+	if changed {
+		txt := make(map[string]string, len(n.self.TXT))
+		for k, v := range n.self.TXT {
+			txt[k] = v
+		}
+		txt["status"] = status
+		n.self.TXT = txt
+	}
+	n.txtMu.Unlock()
+	if changed && n.conn.Advertises() {
+		n.send(n.announcement(false))
+	}
+}
+
 func txtStrings(m map[string]string) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
