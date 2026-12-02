@@ -121,6 +121,7 @@ type Core struct {
 	muxai            muxAIState
 	muxaiRules       muxAIRulesState
 	muxaiFollowups   muxAIFollowupsState
+	autoSends        autoSendLimiter
 	steamRosterDirty atomic.Bool
 	steamPresence    sync.Map // account ID -> immutable map of friend ID to session persona
 	presenceMu       sync.Mutex

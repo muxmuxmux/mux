@@ -88,7 +88,8 @@ func TestMuxAIFollowupFromChatRunsUnderTheApprovalPolicy(t *testing.T) {
 				return &toolbroker.Result{}, nil
 			}}
 	}
-	// Drafts are in Edit or organize, set to Allow; sends keep their default, Ask.
+	// Drafts are in Edit or organize, set to Allow. Background sends are allowed whatever the Send
+	// setting, but this test send names no destination, so the safety gate refuses it.
 	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, testTool("mux.test_save_draft", toolbroker.GroupOrganize, toolbroker.ScopeDraftsWrite))
 	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, testTool("mux.test_send_note", toolbroker.GroupSend, toolbroker.ScopeChatSend))
 	call(t, c, "approval.policy.set", map[string]string{"group": "organize", "decision": "allow"})
@@ -173,8 +174,8 @@ func TestMuxAIFollowupFromChatRunsUnderTheApprovalPolicy(t *testing.T) {
 	if len(taps) != 2 || taps[0].Text != muxfollowup.TapCardText("send_message") || taps[1].Text != muxfollowup.TapCardText("other_change") {
 		t.Fatalf("needs-tap cards %+v", taps)
 	}
-	// The run's requests: the stored words are the only user text, and no tool that needs a card,
-	// and no follow-up tool, is offered.
+	// The run's requests: the stored words are the only user text, the send is offered but refused,
+	// and no follow-up tool is offered.
 	script.mu.Lock()
 	runBodies := strings.Join(script.bodies[bodies:], "\n")
 	script.mu.Unlock()
@@ -196,12 +197,12 @@ func TestMuxAIFollowupFromChatRunsUnderTheApprovalPolicy(t *testing.T) {
 	for _, tl := range first.Tools {
 		offered = append(offered, tl.Function.Name)
 	}
-	for _, hidden := range []string{"mux__test_send_note", "mux__schedule_followup", "mux__cancel_followup"} {
+	for _, hidden := range []string{"mux__schedule_followup", "mux__cancel_followup"} {
 		if slices.Contains(offered, hidden) {
 			t.Fatalf("%s offered to the background run: %v", hidden, offered)
 		}
 	}
-	for _, want := range []string{"mux__needs_tap", "mux__test_save_draft"} {
+	for _, want := range []string{"mux__needs_tap", "mux__test_save_draft", "mux__test_send_note"} {
 		if !slices.Contains(offered, want) {
 			t.Fatalf("%s not offered to the background run: %v", want, offered)
 		}

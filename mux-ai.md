@@ -482,6 +482,12 @@ user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **
   delete on a network that forbids automation (Discord, X, LINE, Google Chat, Meta networks,
   LinkedIn, Slack, Reddit and any network that refuses broadcasts) always gets a card, and so
   does a send or delete in a chat in Incognito. In a background turn such an action is not taken.
+- Background turns (reply rules and scheduled follow-ups) have their own Send setting: they may
+  send without a tap to SMS/RCS through Google Messages, Signal, Telegram, WhatsApp, Messenger and
+  email, whatever **Send messages and replies** says for the chat. A background send to any other
+  network or to a chat in Incognito is not taken, and a background delete is never taken: the user
+  is not there to tap a card, so the run reports it instead. See
+  [Sending from background turns](#sending-from-background-turns).
 - Allow never widens a turn's intent. An action the user's message did not ask for is still
   refused with a note, whatever the group's setting (see
   [Prompt-injection safety](#prompt-injection-safety)).
@@ -575,10 +581,11 @@ typed **rule proposal** card the user approves.
 | Limits | Per-rule caps, cooldown and expiry. A "wait for" rule is one-shot and its proposal names an explicit expiry. A recurring rule names its frequency and grouping. |
 | Authority | Approval binds the revision, profile, accounts, conditions, route, action, AI budget and expiry. Editing any of them creates an inactive revision awaiting approval. |
 
-A rule sends a message only when the user set **Send messages and replies** to Allow; otherwise
-**Draft on match** and background turns leave a draft in the matched conversation, and the user
-sends it with the normal send tap (see [safety.md](safety.md#rules)). Background turns never show
-an approval card: a change in a group set to Ask is left as a draft or skipped with its reason.
+A background turn may send a reply itself within the limits of
+[Sending from background turns](#sending-from-background-turns). **Draft on match** leaves a draft
+in the matched conversation, and the user sends it with the normal send tap (see
+[safety.md](safety.md#rules)). Background turns never show an approval card: any other change in a
+group set to Ask is left as a draft or skipped with its reason.
 
 **Group notifications** needs no model. Matching notifications for the rule's accounts or
 conversations collapse into one group per account or conversation over the coalescing window the
@@ -589,18 +596,37 @@ rule takes over the default notification for a matched item, so it is never show
 
 A background turn runs on a named provider account with:
 
-- Mux tools scoped to the rule's accounts: reads, and changes only in groups the user set to
-  Allow; no Phone or Mac tools;
+- Mux tools scoped to the rule's accounts: reads, sends within
+  [Sending from background turns](#sending-from-background-turns), and other changes only in
+  groups the user set to Allow; never deletes, and no Phone or Mac tools;
 - the matched event and its thread as data, not the whole conversation;
 - at most 3 model calls and 20,000 tokens per run;
 - at most 20 runs a day per rule and 200,000 tokens a day per account (defaults the user can
   lower);
 - a hard limit of 2 minutes, and no rule triggering from its own output.
 
-Its output is a card in the mux assistant chat or a local draft, never a send, a rule change or an
-approval. Before it starts, Core rechecks the account's sign-in health, the budgets and Incognito.
+Its output is a card in the mux assistant chat, a local draft or a send the rule's grant allows,
+never a rule change or an approval. Before it starts, Core rechecks the account's sign-in health, the budgets and Incognito.
 A signed-out, limited or offline provider skips the run with its reason. ChatGPT sign-in and API-key
 accounts may both run background turns.
+
+### Sending from background turns
+
+The user decided that a background turn may send without a tap. The interactive Send setting does
+not apply to it; these rules do:
+
+- **Destinations.** A send runs only when every destination is SMS/RCS through Google Messages,
+  Signal, Telegram, WhatsApp, Messenger or email. Any other network, including the networks that
+  forbid automation, and any chat in Incognito, is not sent; the run reports it and the user can
+  send it by hand.
+- **Deletes.** A background turn never deletes. Delete tools are not offered to it, whatever the
+  Delete setting.
+- **Rate limits.** At most 3 sends to one chat in an hour, 10 to one chat in a day, and 30 across
+  all chats in a day. A send over a limit is refused as rate-limited and is not retried. The same
+  limits apply to sends that run without a tap in an interactive turn or from an MCP client,
+  counted separately, and a send over them shows the approval card instead.
+- **Audit.** Every background send keeps its provenance and its audit entry, marked as sent without
+  a tap.
 
 ### Event path
 
@@ -756,7 +782,8 @@ the next occurrence falls after `until`, the follow-up is done.
    chat says plainly in the host's words: **This needs your tap: mux wanted to <action>. Nothing
    was done. Reply here to ask for it.** A change the broker refuses for want of a card gets the
    same note. The user's reply starts an ordinary turn, where the action gets its normal approval
-   card. Actions in a group the user set to Allow run as in any background turn, within the
+   card. Sends within [Sending from background turns](#sending-from-background-turns), and other
+   actions in a group the user set to Allow, run as in any background turn, within the
    instruction's intent scope.
 6. A run that cannot start, because no account is ready, the account needs sign-in, or the daily
    budget is used up, is skipped. The chat shows **Scheduled follow-up skipped: <reason>** with
