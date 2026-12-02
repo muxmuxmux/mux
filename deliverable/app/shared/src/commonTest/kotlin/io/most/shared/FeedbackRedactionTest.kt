@@ -100,4 +100,15 @@ class FeedbackRedactionTest {
         val logcat = "12-02 09:27:24.123  4321  4400 W MuxSync: retry 2 after 1500 ms (version 0.1.0, build 1, 802c6d9)"
         assertEquals(logcat, r(logcat))
     }
+
+    @Test
+    fun masksNamesAndIdentifiersInLogFieldsByDefault() {
+        val line = """{"level":"warn","network":"whatsapp","ghost_id":"16135550123","expected_name":"Alice Example","portal_receiver":"login-1","user_ids":["a","b"],"message":"Ghost profile drifted"}"""
+        val out = r(line)
+        for (leak in listOf("16135550123", "Alice Example", "login-1", "\"a\"")) assertFalse(leak in out, "leaked $leak in $out")
+        assertTrue("\"network\":\"whatsapp\"" in out)
+        assertTrue("\"message\":\"Ghost profile drifted\"" in out)
+        val kept = r(line, personal = true)
+        assertTrue("Alice Example" in kept && "16135550123" in kept)
+    }
 }

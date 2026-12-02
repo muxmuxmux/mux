@@ -43,7 +43,17 @@ internal object FeedbackRedactor {
     private const val TEXT_KEYS = "(?:body|formatted_body|text|content|caption|snippet|preview|subject|html|plain|draft|quote|reply_text)"
     private val jsonText = Regex("(\"$TEXT_KEYS\"\\s*:\\s*)\"(?:\\\\.|[^\"\\\\])*\"", RegexOption.IGNORE_CASE)
 
-    /** Masks secrets always, and phone numbers, emails and message text unless [includePersonal]. */
+    // JSON fields that name a person or identify an account, chat or contact. Bridge IDs often
+    // embed a phone number (a WhatsApp ghost's ID is the number itself).
+    private const val NAME_KEYS = "(?:[a-z_]*(?:name|nick|nickname|displayname|username|handle))"
+    private const val ID_KEYS = "(?:[a-z_]*_(?:id|ids|mxid|jid|receiver|pointer|key)|jid|mxid|sender|recipient|recipients" +
+        "|room|room_id|user|chat|phone|number|address|addresses|to|from|cc|bcc|participant|participants|login|account)"
+    private val jsonName = Regex("(\"$NAME_KEYS\"\\s*:\\s*)\"(?:\\\\.|[^\"\\\\])*\"", RegexOption.IGNORE_CASE)
+    private val jsonId = Regex("(\"$ID_KEYS\"\\s*:\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|\\d+|\\[[^\\]]*\\])", RegexOption.IGNORE_CASE)
+    const val NAME = "<name>"
+    const val ID = "<id>"
+
+    /** Masks secrets always, and phone numbers, emails, names, identifiers and message text unless [includePersonal]. */
     fun redact(text: String, includePersonal: Boolean = false): String {
         var s = text
         s = jsonSecret.replace(s) { it.groupValues[1] + "\"" + SECRET + "\"" }
@@ -55,6 +65,8 @@ internal object FeedbackRedactor {
         s = opaque.replace(s, SECRET)
         if (!includePersonal) {
             s = jsonText.replace(s) { it.groupValues[1] + "\"" + TEXT + "\"" }
+            s = jsonName.replace(s) { it.groupValues[1] + "\"" + NAME + "\"" }
+            s = jsonId.replace(s) { it.groupValues[1] + "\"" + ID + "\"" }
             s = email.replace(s, EMAIL)
             s = telUri.replace(s) { it.groupValues[1] + ":" + PHONE }
             s = phoneIntl.replace(s, PHONE)

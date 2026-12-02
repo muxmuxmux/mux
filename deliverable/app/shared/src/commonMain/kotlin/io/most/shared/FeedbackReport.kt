@@ -85,7 +85,7 @@ internal fun feedbackFiles(inputs: FeedbackInputs, choices: FeedbackChoices): Li
         put("platform", inputs.platform)
         put("version", inputs.build.versionName)
         put("build", inputs.build.versionCode)
-        inputs.buildId?.let { put("build_id", it) }
+        inputs.buildId?.let { put("whats_new_build", it) }
         inputs.build.commit?.let { put("commit", it) }
     }
     return buildList {

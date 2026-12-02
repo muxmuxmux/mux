@@ -467,7 +467,8 @@ it, and never sends email on its own.
     attention, with their reason codes. It holds no account IDs, names or addresses. On by
     default.
   - **Include phone numbers, emails and message text**: off by default. While it is off, the
-    report masks phone numbers and email addresses and drops message text fields from logs.
+    report masks phone numbers, email addresses, names and account, chat and contact
+    identifiers, and drops message text fields from logs.
 - **Preview** lists every file the report will hold, with its size, and shows each file's exact
   text as it will be attached, after redaction.
 - **Send** builds one ZIP and opens the system email composer, addressed to
