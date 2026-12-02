@@ -31,17 +31,21 @@ def ensure_ui(installed_procs, open_app):
 
 
 def quit_app(run, installed_procs, open_app, limit=QUIT_SECONDS, clock=time.monotonic, sleep=time.sleep):
-    """Ask the app to quit and wait for its UI to exit.
+    """Ask the app window process to exit by PID and wait for it.
 
     On timeout the app is reopened when its UI is gone, and RuntimeError is raised, so the
     release stops with the app usable either way.
     """
-    if UI not in installed_procs().values():
+    ui = [pid for pid, name in installed_procs().items() if name == UI]
+    if not ui:
         return
-    try:
-        run("/usr/bin/osascript", "-e", 'tell application id "io.most.desktop" to quit', timeout=limit)
-    except subprocess.TimeoutExpired:
-        pass
+    # Signal the window process by PID. The helper shares the app's bundle ID and runs its own
+    # NSApplication, so a quit Apple Event addressed to the bundle ID could reach the helper instead.
+    for pid in ui:
+        try:
+            run("/bin/kill", "-TERM", str(pid), timeout=10)
+        except subprocess.CalledProcessError:
+            pass
     if wait_until(lambda: UI not in installed_procs().values(), limit, clock, sleep):
         return
     ensure_ui(installed_procs, open_app)
