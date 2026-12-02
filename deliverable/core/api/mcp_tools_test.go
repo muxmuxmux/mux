@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rs/zerolog"
+
+	"most/core/secrets"
 	"most/core/store"
 	tb "most/core/toolbroker"
 )
@@ -343,5 +346,47 @@ func TestMCPEmailReadsAreScopedAndSanitized(t *testing.T) {
 	}
 	if r := f.call(t, p, "mux.get_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "gmail:me", "item_id": idStr(id)}); r.Error != nil || len(r.Records) != 1 {
 		t.Fatalf("get_email = %+v", r.Error)
+	}
+}
+
+func TestMCPDraftsAreClientOwned(t *testing.T) {
+	f := newMCPFixture(t)
+	f.c.cfg.DataDir = t.TempDir()
+	f.c.secrets = secrets.NewMemory()
+	f.c.log = zerolog.Nop()
+	t.Cleanup(f.c.closeMCP)
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeDrafts, tb.ScopeDraftsWrite}}
+	a := f.open(t, g)
+	b, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "other-client", Grant: g})
+	r := f.call(t, a, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message",
+		"route_ref": "chat:" + idStr(f.signal), "body": "Draft for Alice"})
+	if r.Error != nil || r.Proposal != nil {
+		t.Fatalf("save = %+v", r)
+	}
+	var saved struct {
+		DraftID  string `json:"draft_id"`
+		Revision int64  `json:"revision"`
+	}
+	_ = json.Unmarshal(r.Data, &saved)
+	if l := f.call(t, a, "mux.list_drafts", map[string]any{"profile_id": store.GlobalProfile}); len(l.Records) != 1 || l.Records[0].Body != "Draft for Alice" {
+		t.Fatalf("list = %+v", l)
+	}
+	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "draft_id": saved.DraftID})
+	if x := f.c.broker.Invoke(context.Background(), b, "mux.get_draft", raw, ""); x.Error == nil || x.Error.Class != tb.ErrNotFound {
+		t.Fatalf("other client read the draft: %+v", x.Error)
+	}
+	if x := f.call(t, a, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "v2",
+		"draft_id": saved.DraftID, "expected_revision": saved.Revision + 5}); x.Error == nil || x.Error.Class != tb.ErrStaleReview {
+		t.Fatalf("stale revision = %+v", x.Error)
+	}
+	if x := f.call(t, a, "mux.delete_draft", map[string]any{"profile_id": store.GlobalProfile, "draft_id": saved.DraftID,
+		"expected_revision": saved.Revision}); x.Error != nil {
+		t.Fatal(x.Error)
+	}
+	// Mux AI draft writes need the user's approval in its chat.
+	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-9", Grant: g})
+	raw, _ = json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "hi"})
+	if x := f.c.broker.Invoke(context.Background(), ai, "mux.save_draft", raw, ""); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
+		t.Fatalf("Mux AI saved without approval: %+v", x)
 	}
 }

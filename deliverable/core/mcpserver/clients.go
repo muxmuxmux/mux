@@ -261,6 +261,9 @@ func (s *Server) DeleteClient(ctx context.Context, id string) error {
 	if err := s.db.deleteClient(ctx, id); err != nil {
 		return err
 	}
+	if err := s.db.DeleteOwnerDrafts(ctx, DraftOwner(string(tb.SourceMCPClient), id)); err != nil {
+		return err
+	}
 	s.emitClients()
 	return nil
 }
@@ -382,3 +385,6 @@ func (s *Server) invalidate(clientID string) {
 		s.broker.Close(ss.p)
 	}
 }
+
+// DraftOwner is the owner key of a session's drafts.
+func DraftOwner(source, sessionID string) string { return source + ":" + sessionID }

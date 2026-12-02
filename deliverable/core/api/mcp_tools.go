@@ -33,6 +33,7 @@ func (c *Core) newBroker() *tb.Broker {
 		ProfileGate: c.mcpProfileGate})
 	c.registerMuxReadTools(b)
 	c.registerMuxWriteTools(b)
+	c.registerMuxDraftTools(b)
 	return b
 }
 

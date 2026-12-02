@@ -80,6 +80,9 @@ func (d *DB) upgrade(ctx context.Context) error {
 	if _, err := d.sql.ExecContext(ctx, schemaV1); err != nil {
 		return fmt.Errorf("mcp schema: %w", err)
 	}
+	if err := d.ensureDrafts(ctx); err != nil {
+		return fmt.Errorf("mcp drafts schema: %w", err)
+	}
 	_, err := d.sql.ExecContext(ctx, `INSERT INTO mcp_meta (key, value) VALUES ('schema', ?) ON CONFLICT DO NOTHING`, fmt.Sprint(schemaVersion))
 	return err
 }
