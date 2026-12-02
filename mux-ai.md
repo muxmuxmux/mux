@@ -378,9 +378,9 @@ The mux assistant calls two private in-process registries with the same `List(ct
   sentence, the newest email for "latest", and at least three broader searches before saying
   nothing was found. Each answer names the email or message it used.
 - **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
-  turns, and only when the user's message asks for a device action. Each use is approved on the
-  device's own card, which names the provider and model that will receive the value; the mux assistant posts
-  no second card for it. Sensitive values reach the model for that turn only: history and
+  turns, and only when the user's message asks for a device action. Under the default Allow they
+  run without a card. Under Ask each use is approved on the device's own card, which names the
+  provider and model that will receive the value; the mux assistant posts no second card for it. Sensitive values reach the model for that turn only: history and
   compaction keep a content-free receipt. When a turn ends or is cancelled, its pending device
   work stops.
 
@@ -401,7 +401,7 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
 | Contacts | Creating, editing and merging contacts | Ask |
 | Delete | Deleting messages for everyone, drafts, contacts or chats | Ask |
 | Calendar changes | Creating and changing events | Ask |
-| Phone tools | Location, clipboard, camera, photos, picked contacts, flashlight, Clock and speech | Ask |
+| Phone tools | Location, clipboard, camera, photos, picked contacts, flashlight, Clock and speech | Allow |
 | Settings and accounts | Rules and other settings changes | Ask |
 
 - **Allow** runs the action without a card. **Ask** shows the approval card. **Never** removes the
@@ -415,8 +415,10 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
 - Allow never widens a turn's intent. An action the user's message did not ask for is still
   refused with a note, whatever the group's setting (see
   [Prompt-injection safety](#prompt-injection-safety)).
-- Device tools that only read coarse state the user turned on for the session (battery, network,
-  device) need no card under Ask; per-use device actions follow the Phone tools setting.
+- Phone tools default to Allow: a device action the user's message asked for runs without a card,
+  and Android's own permission prompts still appear where Android requires them. Device tools that
+  only read coarse state the user turned on for the session (battery, network, device) need no
+  card even under Ask. Per-use device actions follow the Phone tools setting.
 - Every action, allowed or approved, keeps its provenance, its untrusted-data labels and its audit
   entry. An allowed action is recorded as allowed by setting.
 - Each approval card offers **Allow once**, **Always allow** the card's group, which sets that
