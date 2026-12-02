@@ -588,18 +588,3 @@ func TestCatalogNames(t *testing.T) {
 		}
 	}
 }
-
-func TestUnrequestedFlag(t *testing.T) {
-	f := setup(t, Options{})
-	f.d.FlagUnrequested("s1", "phone.alarm.open_clock")
-	a := f.invoke("phone.alarm.open_clock", `{}`, "")
-	ap := f.h.ofType("phone.approval")
-	if ap[0]["unrequested"] != true {
-		t.Fatalf("first card = %+v", ap[0])
-	}
-	f.d.DecideApproval(a.Proposal.ID, false)
-	f.invoke("phone.alarm.open_clock", `{}`, "")
-	if ap = f.h.ofType("phone.approval"); ap[1]["unrequested"] != false {
-		t.Fatalf("flag was not one-shot: %+v", ap[1])
-	}
-}

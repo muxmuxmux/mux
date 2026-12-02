@@ -69,8 +69,6 @@ type card struct {
 	review  tb.Review
 	expires time.Time
 	timer   *time.Timer
-	// unrequested marks a call the user did not ask for in this turn.
-	unrequested bool
 }
 
 type request struct {
@@ -107,8 +105,6 @@ type Device struct {
 	queue      []*request
 	cards      []*card
 	shown      *card
-	// unrequested holds session and tool pairs whose next card carries the unrequested flag.
-	unrequested map[string]bool
 }
 
 // New returns a device with no capabilities until the host reports them.
@@ -116,7 +112,7 @@ func New(opts Options) *Device {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Device{opts: opts, caps: map[string]bool{}, unrequested: map[string]bool{}}
+	return &Device{opts: opts, caps: map[string]bool{}}
 }
 
 func newID() string {
@@ -156,14 +152,6 @@ func (d *Device) OnDecision(f func(Decision)) {
 	d.mu.Lock()
 	defer d.unlock()
 	d.onDecision = f
-}
-
-// FlagUnrequested marks the session's next card for tool as a call the user did not ask for in
-// this turn. The engine calls it before it invokes the tool; the card then says so.
-func (d *Device) FlagUnrequested(sessionID, tool string) {
-	d.mu.Lock()
-	defer d.unlock()
-	d.unrequested[sessionID+"\x00"+tool] = true
 }
 
 // Register adds every phone tool to the broker's private phone registry. Session tools need their
@@ -451,11 +439,6 @@ func (d *Device) CancelSession(sessionID string) {
 			d.dropCardLocked(c.id)
 		}
 	}
-	for k := range d.unrequested {
-		if strings.HasPrefix(k, sessionID+"\x00") {
-			delete(d.unrequested, k)
-		}
-	}
 	d.showLocked()
 }
 
@@ -511,11 +494,8 @@ func (d *Device) Observe(a tb.Activity) {
 			return
 		}
 	}
-	key := p.SessionID + "\x00" + p.Tool
-	flagged := d.unrequested[key]
-	delete(d.unrequested, key)
 	d.cards = append(d.cards, &card{id: p.ID, session: p.SessionID, tool: p.Tool, args: p.Args,
-		review: p.Review, expires: p.Expires, unrequested: flagged})
+		review: p.Review, expires: p.Expires})
 	d.showLocked()
 }
 
@@ -561,7 +541,6 @@ func (d *Device) showLocked() {
 			"type": "phone.approval", "proposal_id": c.id, "session_id": c.session, "tool": c.tool,
 			"title": titles[c.tool], "args": args, "summary": c.review.Summary, "detail": c.review.Detail,
 			"result_class": c.review.ResultClass, "expires_at": c.expires.UnixMilli(),
-			"unrequested": c.unrequested,
 		})
 	}
 }
