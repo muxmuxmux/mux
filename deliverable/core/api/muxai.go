@@ -17,6 +17,7 @@ import (
 
 	"most/core/muxai"
 	"most/core/networks"
+	"most/core/phonetools"
 	"most/core/store"
 	"most/core/toolbroker"
 )
@@ -68,6 +69,9 @@ type muxAIState struct {
 	pending   map[string]*muxAIPending
 	estimator muxai.Estimator
 	broker    *toolbroker.Broker
+	// egress names each live turn's model destination for Phone tool approval cards.
+	egress    map[string]phonetools.Egress
+	phoneOnce sync.Once
 	// chatgpt returns the inference handle of a signed-in ChatGPT provider, or nil when there is
 	// no sign-in or it needs Sign in again. The ChatGPT sign-in registry owns the refresh lock.
 	chatgpt func(id string) muxAIChatGPT
@@ -243,11 +247,17 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	if _, err := c.muxAIRules(); err != nil {
 		c.log.Warn().Str("class", "muxai_rules").Msg("Mux AI rules are unavailable")
 	}
+	c.ensureMuxAIPhone()
+	phoneScopes := c.muxAIPhoneScopes()
+	intentScopes := intent.BrokerScopes()
+	if intent.Allows(muxai.IntentDevice) {
+		intentScopes = append(intentScopes, phoneScopes...)
+	}
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,
-			Scopes: append(append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...), muxai.ScopeRuleCreate)}})
+			Scopes: append(append(append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...), muxai.ScopeRuleCreate), phoneScopes...)}})
 	if err == nil {
-		err = c.muxAIBroker().SetIntent(bp, intent.BrokerScopes())
+		err = c.muxAIBroker().SetIntent(bp, intentScopes)
 	}
 	if err != nil {
 		c.endMuxAIRun(run)
@@ -256,11 +266,17 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	turn := &muxai.Turn{
 		Principal: muxai.Principal{Profile: profileID, Account: prov.ID, TurnID: turnID, Epoch: 1, Intent: intent},
 		Provider:  provider, Model: sel.Model, Instructions: muxAIInstructions,
-		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Intent: intent.BrokerScopes()}},
+		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Intent: intentScopes}},
 		Session:    h, Estimator: &s.estimator,
 		Eligible: func(it muxai.Item) bool { return !it.Hidden },
 	}
 	c.wireMuxAIHooks(turn)
+	s.mu.Lock()
+	if s.egress == nil {
+		s.egress = map[string]phonetools.Egress{}
+	}
+	s.egress[turnID] = phonetools.Egress{Provider: prov.Label, Model: sel.Model}
+	s.mu.Unlock()
 	go func() {
 		defer cancel()
 		c.finishMuxAITurn(run, turn, bp, turn.Run(ctx))
@@ -318,10 +334,14 @@ func (c *Core) finishMuxAITurn(run *muxAIRun, turn *muxai.Turn, bp toolbroker.Pr
 	ctx := context.WithoutCancel(c.ctx)
 	switch res.Status {
 	case muxai.StatusAwaiting:
-		card := muxai.Item{ID: "apr_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
-			Text: "Approval needed: " + approvalSummary(res.Pending)}
-		card.Result, _ = json.Marshal(map[string]any{"card": "approval", "state": "pending", "approval": res.Pending})
-		_ = h.AppendNotify(ctx, card)
+		var card muxai.Item
+		if !res.Pending.Device {
+			// Phone tools show their own native card, which decides through OnDecision.
+			card = muxai.Item{ID: "apr_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
+				Text: "Approval needed: " + approvalSummary(res.Pending)}
+			card.Result, _ = json.Marshal(map[string]any{"card": "approval", "state": "pending", "approval": res.Pending})
+			_ = h.AppendNotify(ctx, card)
+		}
 		c.muxai.mu.Lock()
 		if c.muxai.pending == nil {
 			c.muxai.pending = map[string]*muxAIPending{}
@@ -329,10 +349,10 @@ func (c *Core) finishMuxAITurn(run *muxAIRun, turn *muxai.Turn, bp toolbroker.Pr
 		c.muxai.pending[res.Pending.ID] = &muxAIPending{turn: turn, approval: *res.Pending, cardID: card.ID, brokerP: bp}
 		c.muxai.mu.Unlock()
 	case muxai.StatusFailed, muxai.StatusCapped:
-		c.muxAIBroker().Close(bp)
+		c.endMuxAISession(turn.Principal.TurnID, bp)
 		_ = h.AppendNotify(ctx, muxAIErrorCard(res.Err))
 	default:
-		c.muxAIBroker().Close(bp)
+		c.endMuxAISession(turn.Principal.TurnID, bp)
 	}
 	c.publish(map[string]any{"type": "muxai.turn", "conversation_id": h.ConvID, "turn_id": turn.Principal.TurnID,
 		"status": res.Status, "provider": res.Provider, "model": res.Model, "usage": res.Usage})
@@ -390,6 +410,12 @@ func (c *Core) muxAIDecide(approvalID, decision string) error {
 	if p == nil {
 		return errors.New("this approval is no longer open")
 	}
+	if p.approval.Device {
+		s.mu.Lock()
+		s.pending[approvalID] = p
+		s.mu.Unlock()
+		return errors.New("approve this on the device's own card")
+	}
 	if busy {
 		s.mu.Lock()
 		s.pending[approvalID] = p
@@ -405,6 +431,13 @@ func (c *Core) muxAIDecide(approvalID, decision string) error {
 		Text: "Approval " + state + ": " + approvalSummary(&p.approval)}
 	card.Result, _ = json.Marshal(map[string]any{"card": "approval", "state": state, "approval": p.approval})
 	_ = s.history.UpdateCard(c.ctx, card)
+	c.resumeMuxAI(p, d)
+	return nil
+}
+
+// resumeMuxAI continues a turn after its approval was decided.
+func (c *Core) resumeMuxAI(p *muxAIPending, d muxai.Decision) {
+	s := &c.muxai
 
 	ctx, cancel := context.WithTimeout(c.ctx, muxAITurnTimeout)
 	run := &muxAIRun{turnID: p.turn.Principal.TurnID, cancel: cancel, done: make(chan struct{})}
@@ -416,7 +449,81 @@ func (c *Core) muxAIDecide(approvalID, decision string) error {
 		defer cancel()
 		c.finishMuxAITurn(run, p.turn, p.brokerP, p.turn.Resume(ctx, p.approval, d))
 	}()
-	return nil
+}
+
+// endMuxAISession closes a finished turn's broker session and stops its device work.
+func (c *Core) endMuxAISession(turnID string, bp toolbroker.Principal) {
+	c.muxAIBroker().Close(bp)
+	if c.phone != nil {
+		c.phone.CancelSession(turnID)
+	}
+	c.muxai.mu.Lock()
+	delete(c.muxai.egress, turnID)
+	c.muxai.mu.Unlock()
+}
+
+// muxAIPhoneScopes are the per-use Phone tool scopes this host supports. Each use still needs the
+// user's approval on the device's own card.
+func (c *Core) muxAIPhoneScopes() []toolbroker.Scope {
+	if c.phone == nil {
+		return nil
+	}
+	var out []toolbroker.Scope
+	for _, name := range c.phone.Supported() {
+		t, ok := phonetools.Lookup(name)
+		if !ok || !t.PerUse {
+			continue
+		}
+		if s := toolbroker.Scope(t.Scope()); !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ensureMuxAIPhone connects Phone tools to Mux AI once: approval cards name the turn's model
+// destination, and the device's own card resumes the waiting turn.
+func (c *Core) ensureMuxAIPhone() {
+	if c.phone == nil {
+		return
+	}
+	c.muxai.phoneOnce.Do(func() {
+		c.phone.SetEgress(func(sessionID string) (phonetools.Egress, bool) {
+			c.muxai.mu.Lock()
+			defer c.muxai.mu.Unlock()
+			e, ok := c.muxai.egress[sessionID]
+			return e, ok
+		})
+		c.phone.OnDecision(c.muxAIDeviceDecision)
+	})
+}
+
+// muxAIDeviceDecision resumes the turn waiting on a Phone tool's native approval card.
+func (c *Core) muxAIDeviceDecision(dc phonetools.Decision) {
+	s := &c.muxai
+	s.mu.Lock()
+	var id string
+	var p *muxAIPending
+	for k, v := range s.pending {
+		if v.approval.Device && v.turn.Principal.TurnID == dc.SessionID && v.approval.Proposal != nil &&
+			v.approval.Proposal.ID == dc.ProposalID {
+			id, p = k, v
+		}
+	}
+	busy := s.running != nil
+	if p != nil && !busy {
+		delete(s.pending, id)
+	}
+	s.mu.Unlock()
+	if p == nil || busy {
+		return
+	}
+	d := muxai.Decline
+	if dc.Approved && dc.Ref != "" {
+		d = muxai.Approve
+		p.approval.ExternalRef = dc.Ref
+	}
+	c.resumeMuxAI(p, d)
 }
 
 // muxAICancel stops the running turn; calls without a result get a synthetic cancelled result.

@@ -260,8 +260,12 @@ Mux AI calls two private in-process registries with the same `List(ctx, principa
 - **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
   eligible stories; local drafts; and review proposals for sends, calendar writes, chat actions and
   rules.
-- **Phone and Mac tools**, a separate scope planned with the Phone tools work. They run
-  only in interactive turns, each use needs approval, and sensitive values never enter history.
+- **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
+  turns, and only when the user's message asks for a device action. Each use is approved on the
+  device's own card, which names the provider and model that will receive the value; Mux AI posts
+  no second card for it. Sensitive values reach the model for that turn only: history and
+  compaction keep a content-free receipt. When a turn ends or is cancelled, its pending device
+  work stops.
 
 Neither registry has a listener, socket, pipe or proxy. Mux AI has no shell, file or web tools.
 Grants are checked when tools are listed and again on every call. Hidden and deleted data, call

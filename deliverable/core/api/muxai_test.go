@@ -305,3 +305,62 @@ func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
 		}
 	}
 }
+
+// A Phone tool runs only through its own native card, names the turn's model destination, and
+// its sensitive value reaches the model for that turn only (mux-ai.md "Tools and approvals").
+func TestMuxAIPhoneToolThroughTheNativeCard(t *testing.T) {
+	c, events := newBareCore(t)
+	script := &muxAIScript{}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	call(t, c, "muxai.add_endpoint", map[string]string{"label": "ExampleAI", "base_url": srv.URL + "/v1", "model": "example-1", "key": "sk-test"})
+	call(t, c, "phonetools.host.capabilities", map[string]any{"tools": []string{"phone.location.current"}})
+	call(t, c, "phonetools.host.state", map[string]any{"visible": true, "unlocked": true})
+	script.replies = append(script.replies,
+		sseCall("example-1", "c1", "phone__location__current", `{}`),
+		sseText("example-1", "You are near the office."))
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Where am I right now?", "profile_id": "everything"})
+
+	find := func(typ string) map[string]any {
+		for _, e := range events() {
+			if e["type"] == typ {
+				return e
+			}
+		}
+		return nil
+	}
+	until(t, "the native approval card", func() bool { return find("phone.approval") != nil })
+	card := find("phone.approval")
+	if s, _ := card["summary"].(string); !strings.Contains(s, "ExampleAI") || !strings.Contains(s, "example-1") {
+		t.Fatalf("card does not name the destination: %v", card["summary"])
+	}
+	// No generic Mux AI approval card for a phone tool, and the chat's approve path refuses it.
+	for _, it := range muxAIItems(t, c) {
+		if it.Kind == muxai.KindCard && strings.HasPrefix(it.Text, "Approval needed") {
+			t.Fatal("generic card for a phone tool")
+		}
+	}
+	call(t, c, "phonetools.approval.decide", map[string]any{"proposal_id": card["proposal_id"], "approve": true})
+	until(t, "the device request", func() bool { return find("phone.request") != nil })
+	req := find("phone.request")
+	call(t, c, "phonetools.host.complete", map[string]any{"request_id": req["request_id"], "outcome": "ok",
+		"result": json.RawMessage(`{"precision":"approximate","accuracy_m":3000,"fix_age_ms":400,"latitude":45.42153,"longitude":-75.69719}`)})
+	until(t, "the reply", func() bool {
+		items := muxAIItems(t, c)
+		return items[len(items)-1].Kind == muxai.KindAssistant
+	})
+	script.mu.Lock()
+	bodies := strings.Join(script.bodies, "\n")
+	script.mu.Unlock()
+	if !strings.Contains(bodies, "45.42") {
+		t.Fatal("the model did not get the location within its turn")
+	}
+	raw, _ := json.Marshal(muxAIItems(t, c))
+	if strings.Contains(string(raw), "45.42") || strings.Contains(string(raw), "-75.7") {
+		t.Fatal("the location was stored in history")
+	}
+}
