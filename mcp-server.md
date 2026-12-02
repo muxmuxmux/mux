@@ -79,7 +79,7 @@ They create a proposal, and the user carries it out from Mux.
 | `get_graph_state` | none | graph | Graph state and allowed views; Graph off returns no data |
 | `query_graph` | view, [person_id, query, time_range], page | graph + the evidence's domains | Allowlisted connection and circle projections, without exact addresses, map locations or protected provenance |
 | `list_drafts` / `get_draft` | [kind], page / draft_id | drafts | The client's own drafts |
-| `save_draft` | kind, body, [route_ref, subject, draft_id, expected_revision] | drafts.write | A local draft owned by the client; no provider write |
+| `save_draft` | kind, body, [route_ref, subject, draft_id, expected_revision] | drafts.write | A local draft owned by the client, kept in the server's own database (at most 50); no provider write |
 | `delete_draft` | draft_id, expected_revision | drafts.write | Deletes a draft the client owns |
 | `list_blasts` / `get_blast` | page / blast_id | blasts | Saved audience and status, without out-of-scope targets |
 | `review_blast_save` | name, audience_route_refs, [blast_id, expected_revision] | blasts.write | Proposal: local audience change |
@@ -88,7 +88,7 @@ They create a proposal, and the user carries it out from Mux.
 | `review_send_email` | account_id, to, subject, body, [cc, bcc, reply_to_id] | email.send | Proposal: verified sending account and recipients |
 | `review_start_chat` | route_ref | chats.start | The existing exact chat, or a proposal for an eligible new route |
 | `review_message_action` | chat_id, message_id, action, [emoji, reaction_op, replacement_body] | chat.react, chat.edit or chat.delete | Proposal: one supported provider action |
-| `review_chat_action` | chat_id, action, [archived, remind_at] | chat.archive or chat.reminder | Proposal: the exact archive or reminder change |
+| `review_chat_action` | chat_id, action (`archive`, `unarchive` or `remind`), [remind_at] | chat.archive or chat.reminder | Proposal: Mux's own archive or reminder state for the chat's thread, only when every chat merged into that thread is granted |
 | `get_operation` | operation_id | the client's own operations | Review, approved, sent, failed, unknown or receipt-backed status |
 | `search_docs` | query, page; no profile | discovery | Bundled tool usage and safety help |
 
@@ -304,7 +304,9 @@ Events carry their payload in `data`: `mcp.status` when the listener changes, `m
 the client list changes, `mcp.activity` for each new activity entry, `mcp.proposal` when a proposal
 changes, and `mcp.oauth.request` when a client asks to be authorized.
 
-The server keeps its clients, activity and audit in `mcp.db` in the data folder. Credential
+The server keeps its clients, activity, audit and drafts in `mcp.db` in the data folder. Storage
+counts it with the main database. Deleting a profile or removing an account removes it from every
+client's grant, ends those clients' sessions and deletes drafts saved in the deleted profile. Credential
 verifiers, refresh-token verifiers and the TLS private key live in the encrypted secret store.
 
 ## Rollout

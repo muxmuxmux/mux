@@ -272,6 +272,7 @@ func (c *Core) removeAccount(id string) error {
 		c.steamRosterDirty.Store(true)
 	}
 	c.markPeopleDirty()
+	c.mcpForget("", id)
 	c.publish(map[string]any{"type": "account.removed", "account_id": id})
 	c.publish(map[string]any{"type": "hub.changed"})
 	return nil

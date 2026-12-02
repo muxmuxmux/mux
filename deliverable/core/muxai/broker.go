@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"most/core/toolbroker"
 )
@@ -35,7 +36,17 @@ func (r *BrokerRegistry) WidenIntent(action string) error {
 			return nil
 		}
 	}
-	scopes := append(append([]toolbroker.Scope(nil), r.Intent...), toolbroker.Scope(action))
+	add := []toolbroker.Scope{toolbroker.Scope(action)}
+	if !strings.Contains(action, ".") {
+		// A whole family: the call's own arguments pick the exact action scope.
+		add = nil
+		for _, s := range toolbroker.ActionScopes {
+			if strings.HasPrefix(string(s), action+".") {
+				add = append(add, s)
+			}
+		}
+	}
+	scopes := append(append([]toolbroker.Scope(nil), r.Intent...), add...)
 	if err := r.Broker.SetIntent(r.Principal, scopes); err != nil {
 		return err
 	}
@@ -76,6 +87,11 @@ func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescripto
 		}
 		if d.NeedsApproval {
 			td.Class = ClassWrite
+			if td.Action == "" && !td.Device {
+				// Tools whose action scope comes from the call's arguments
+				// (review_chat_action, review_message_action) belong to the chat family.
+				td.Action = IntentChat
+			}
 			if td.Action == string(toolbroker.ScopeDraftsWrite) {
 				td.Class = ClassDraft
 			}
@@ -116,12 +132,18 @@ func convertResult(res *toolbroker.Result) ToolResult {
 	if res.Error != nil {
 		return ToolResult{ErrorClass: string(res.Error.Class)}
 	}
+	restricted := res.Sensitive
 	b, _ := json.Marshal(struct {
 		Data       json.RawMessage     `json:"data,omitempty"`
 		Records    []toolbroker.Record `json:"records,omitempty"`
 		NextCursor string              `json:"next_cursor,omitempty"`
 		Truncated  bool                `json:"truncated,omitempty"`
 	}{res.Data, res.Records, res.NextCursor, res.Truncated})
+	if restricted {
+		// Sensitive device values reach the model for this turn only; history keeps a receipt.
+		receipt, _ := json.Marshal(map[string]any{"tool": res.Tool, "status": "done", "sensitive": true})
+		return ToolResult{Data: b, Restricted: true, Receipt: receipt}
+	}
 	return ToolResult{Data: b}
 }
 

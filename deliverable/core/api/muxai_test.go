@@ -125,7 +125,7 @@ func TestMuxAIApprovalCardThroughTheCore(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(script.serve))
 	defer srv.Close()
 	var sent []string
-	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.save_draft", Description: "Save a local draft.",
+	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.test_save_note", Description: "Save a local note (test).",
 		Scopes: []toolbroker.Scope{toolbroker.ScopeDraftsWrite}, Approval: toolbroker.ApprovalAgent,
 		Input: json.RawMessage(`{"type":"object"}`),
 		Run: func(ctx context.Context, cl *toolbroker.Call) (*toolbroker.Result, error) {
@@ -144,7 +144,7 @@ func TestMuxAIApprovalCardThroughTheCore(t *testing.T) {
 	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
 	call(t, c, "muxai.add_endpoint", map[string]string{"base_url": srv.URL + "/v1", "model": "m", "key": "sk-test"})
 	script.replies = append(script.replies,
-		sseCall("m", "c1", "mux__save_draft", `{"profile_id":"everything","text":"See you at noon."}`),
+		sseCall("m", "c1", "mux__test_save_note", `{"profile_id":"everything","text":"See you at noon."}`),
 		sseText("m", "Draft saved."))
 	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID,
 		"text": "Draft a reply to Alice saying see you at noon", "profile_id": "everything"})

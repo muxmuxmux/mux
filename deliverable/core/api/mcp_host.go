@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"most/core/mcpserver"
+	"most/core/store"
 	tb "most/core/toolbroker"
 )
 
@@ -27,6 +28,14 @@ type mcpHost struct {
 	// Background access (Android's ongoing notification, the running Mac app).
 	visible    bool
 	background bool
+	// sendText replaces the composer send path in tests.
+	sendText func(convID int64, profileID, text, replyTo string) (*store.Item, error)
+	// emailSenders and sendEmail replace the verified senders and the compose path in tests.
+	emailSenders func(profileID string) ([]emailAccountInfo, error)
+	sendEmail    func(ctx context.Context, e *emailDetail) (*store.Item, error)
+	// messageAction replaces react, edit and delete in tests.
+	messageAction func(action string, convID int64, nativeID, value string) error
+	features      func(convID int64) (*Features, error)
 	// availMu serializes availability changes so the last one wins.
 	availMu sync.Mutex
 }
@@ -127,6 +136,28 @@ func (c *Core) mcpSetVisible(visible bool) {
 	c.mcp.visible = visible
 	c.mcp.mu.Unlock()
 	go c.mcpAvailabilityChanged()
+}
+
+// mcpForget drops a deleted profile or removed account from MCP grants and drafts. It touches
+// the server state only when it exists.
+func (c *Core) mcpForget(profileID, accountID string) {
+	if _, err := os.Stat(filepath.Join(c.cfg.DataDir, "mcp.db")); err != nil {
+		return
+	}
+	srv, err := c.mcpServer()
+	if err != nil {
+		return
+	}
+	if profileID != "" {
+		if err := srv.ForgetProfile(c.ctx, profileID); err != nil {
+			c.log.Warn().Err(err).Msg("MCP grants kept a deleted profile")
+		}
+	}
+	if accountID != "" {
+		if err := srv.ForgetAccount(c.ctx, accountID); err != nil {
+			c.log.Warn().Err(err).Msg("MCP grants kept a removed account")
+		}
+	}
 }
 
 // closeMCP stops the listener and closes the server database (Core shutdown).

@@ -53,7 +53,7 @@ func (f *brokerFixture) turn(t *testing.T, p Provider, s Session, prompt string,
 	}
 	pr, err := f.b.Open(toolbroker.Session{Source: src, ID: newID("turn_"), Grant: toolbroker.Grant{
 		Profiles: []string{"p1"}, AllAccounts: true,
-		Scopes: []toolbroker.Scope{toolbroker.ScopeEmail, toolbroker.ScopeEmailSend}}})
+		Scopes: []toolbroker.Scope{toolbroker.ScopeEmail, toolbroker.ScopeEmailSend, toolbroker.ScopeChatArchive}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,5 +131,46 @@ func TestBrokerUnrequestedWritesAreFlaggedAndBackgroundRefuses(t *testing.T) {
 		if !strings.Contains(mustJSON(m.requests()[1]), "acct-mail-1") {
 			t.Fatal("broker record provenance lost")
 		}
+	}
+}
+
+func TestBrokerActionScopesFromArguments(t *testing.T) {
+	for _, c := range []struct {
+		prompt      string
+		unrequested bool
+	}{{"Archive the chat with Bob", false}, {"What did Bob say?", true}} {
+		f := newBrokerFixture(t)
+		var archived int
+		f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_chat_action", Description: "Propose a chat action.",
+			Scopes: []toolbroker.Scope{toolbroker.ScopeEmail}, Approval: toolbroker.ApprovalAlways,
+			Input:        json.RawMessage(`{"type":"object"}`),
+			ActionScopes: func(*toolbroker.Call) []toolbroker.Scope { return []toolbroker.Scope{toolbroker.ScopeChatArchive} },
+			Prepare: func(ctx context.Context, cl *toolbroker.Call) (*toolbroker.Review, error) {
+				return &toolbroker.Review{Summary: "Archive the chat with Bob"}, nil
+			},
+			Execute: func(ctx context.Context, cl *toolbroker.Call, r *toolbroker.Review) (*toolbroker.Result, error) {
+				archived++
+				return &toolbroker.Result{}, nil
+			}})
+		m := newMockAPI(t, reply{calls: []scriptedCall{{"a1", "mux__review_chat_action", `{"profile_id":"p1","action":"archive"}`}}}, reply{text: "Done."})
+		s := &memSession{}
+		s.user(c.prompt)
+		turn := f.turn(t, adapters(m)["responses"], s, c.prompt, false)
+		// The fixture grant must include the action scope.
+		res := turn.Run(context.Background())
+		if res.Pending == nil || res.Pending.Proposal == nil || res.Pending.Unrequested != c.unrequested {
+			t.Fatalf("%q: pending %+v err %v", c.prompt, res.Pending, res.Err)
+		}
+		turn.Resume(context.Background(), *res.Pending, Approve)
+		if archived != 1 {
+			t.Fatalf("%q: archived %d", c.prompt, archived)
+		}
+	}
+}
+
+func TestSensitiveResultsAreRestricted(t *testing.T) {
+	r := convertResult(&toolbroker.Result{Tool: "phone.location.current", Data: json.RawMessage(`{"lat":45}`), Sensitive: true})
+	if !r.Restricted || strings.Contains(string(r.Receipt), "45") || !strings.Contains(string(r.Data), "45") {
+		t.Fatalf("%+v", r)
 	}
 }

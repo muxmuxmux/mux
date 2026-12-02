@@ -413,3 +413,32 @@ func TestAuditBounds(t *testing.T) {
 		t.Fatalf("aged len = %d", n)
 	}
 }
+
+func TestSensitiveResultsStayOutOfActivityAndOutcomes(t *testing.T) {
+	f := newFixture(t)
+	f.b.MustRegister(RegistryPhone, Tool{Name: "phone.location.current", Description: "loc", Profile: ProfileNone, Interactive: true,
+		Scopes: []Scope{"phone.location"}, Approval: ApprovalAlways,
+		Prepare: func(ctx context.Context, c *Call) (*Review, error) { return &Review{Summary: "Share location once"}, nil },
+		Execute: func(ctx context.Context, c *Call, r *Review) (*Result, error) {
+			out := &Result{Sensitive: true}
+			_ = out.SetData(map[string]float64{"lat": 45.42, "lng": -75.69})
+			return out, nil
+		}})
+	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "t1", Grant: Grant{Scopes: []Scope{"phone.location"}}})
+	_ = f.b.SetIntent(p, []Scope{"phone.location"})
+	r := f.b.Invoke(context.Background(), p, "phone.location.current", nil, "")
+	ref, _ := f.b.Approve(r.Proposal.ID)
+	out := f.b.Invoke(context.Background(), p, "phone.location.current", nil, ref)
+	if out.Error != nil || !strings.Contains(string(out.Data), "45.42") {
+		t.Fatalf("caller lost the value: %+v", out)
+	}
+	for _, a := range f.acts {
+		b, _ := json.Marshal(a)
+		if strings.Contains(string(b), "45.42") {
+			t.Fatalf("activity leaked: %s", b)
+		}
+	}
+	if op, _ := f.b.Proposal(r.Proposal.ID); op.Outcome == nil || len(op.Outcome.Data) != 0 || !op.Outcome.Sensitive {
+		t.Fatalf("stored outcome = %+v", op.Outcome)
+	}
+}

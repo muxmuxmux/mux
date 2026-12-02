@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -261,6 +262,9 @@ func (s *Server) DeleteClient(ctx context.Context, id string) error {
 	if err := s.db.deleteClient(ctx, id); err != nil {
 		return err
 	}
+	if err := s.db.DeleteOwnerDrafts(ctx, DraftOwner(string(tb.SourceMCPClient), id)); err != nil {
+		return err
+	}
 	s.emitClients()
 	return nil
 }
@@ -381,4 +385,55 @@ func (s *Server) invalidate(clientID string) {
 	if ss != nil {
 		s.broker.Close(ss.p)
 	}
+}
+
+// DraftOwner is the owner key of a session's drafts.
+func DraftOwner(source, sessionID string) string { return source + ":" + sessionID }
+
+// ForgetProfile removes a deleted profile from every client's grant (bumping its epoch when it
+// held the profile) and deletes the drafts saved in that profile.
+func (s *Server) ForgetProfile(ctx context.Context, profileID string) error {
+	return s.forget(ctx, func(g *tb.Grant) bool {
+		n := len(g.Profiles)
+		g.Profiles = slices.DeleteFunc(g.Profiles, func(p string) bool { return p == profileID })
+		return len(g.Profiles) != n
+	}, func() error { return s.db.deleteProfileDrafts(ctx, profileID) })
+}
+
+// ForgetAccount removes a removed account from every client's explicit account allowlist.
+func (s *Server) ForgetAccount(ctx context.Context, accountID string) error {
+	return s.forget(ctx, func(g *tb.Grant) bool {
+		n := len(g.Accounts)
+		g.Accounts = slices.DeleteFunc(g.Accounts, func(a string) bool { return a == accountID })
+		return len(g.Accounts) != n
+	}, nil)
+}
+
+func (s *Server) forget(ctx context.Context, edit func(*tb.Grant) bool, after func() error) error {
+	cs, err := s.db.clients(ctx, ``)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, c := range cs {
+		if !edit(&c.Grant) {
+			continue
+		}
+		c.Epoch++
+		if err := s.db.putClient(ctx, c); err != nil {
+			return err
+		}
+		s.invalidate(c.ID)
+		s.audit(tb.AuditEntry{Event: tb.AuditGrantChange, Source: tb.SourceMCPClient, SessionID: c.ID, Outcome: "scope_removed"})
+		changed = true
+	}
+	if after != nil {
+		if err := after(); err != nil {
+			return err
+		}
+	}
+	if changed {
+		s.emitClients()
+	}
+	return nil
 }
