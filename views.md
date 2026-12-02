@@ -179,6 +179,9 @@ The hub list is the first screen.
   Me uses the same composer, Select multiple picker and message actions as other person threads.
   Existing self-chat routes use their exact logged-in account or verified device. Multi-send
   offers one destination per network, with the same delivery and retry rules as other threads.
+  Submitting clears the composer draft before sending, and the Inbox then shows message activity.
+  Source badges fit above the bubble and wrap when space is limited. A definite route failure
+  offers Retry and shows a short cause when available.
   A network filter narrows the row. Opening the person shows the full timeline within the active profile.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its

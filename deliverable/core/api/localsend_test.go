@@ -597,3 +597,55 @@ func TestLocalSendChatPINScope(t *testing.T) {
 		return slices.Equal(phone.texts, []string{"synthetic PIN transfer"})
 	})
 }
+
+func TestLocalSendRefusedConnectionIsARetryableFailure(t *testing.T) {
+	c, _ := newBareCore(t)
+	bus := localsend.NewMemoryBus()
+	c.localsend.mu.Lock()
+	c.localsend.options = func(o *localsend.Options) {
+		o.ListenAddr = "127.0.0.1:0"
+		o.Multicast = bus.Join("127.0.0.1")
+	}
+	c.localsend.mu.Unlock()
+	call(t, c, "localsend.configure", map[string]any{"enabled": true, "mode": "always"})
+	id, err := localsend.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := &phoneDevice{files: map[string][]byte{}, accept: true}
+	phone.Peer, err = localsend.NewPeer(localsend.Options{Identity: id, Alias: "Bob's phone", ListenAddr: "127.0.0.1:0",
+		Multicast: bus.Join("127.0.0.1"), Events: phone, Log: zerolog.Nop()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = phone.Start(); err != nil {
+		t.Fatal(err)
+	}
+	running, _ := c.localsendPeer()
+	until(t, "the core to see the phone", func() bool {
+		_, ok := running.Device(phone.Fingerprint())
+		return ok
+	})
+	// LocalSend closes on the phone; the core still lists it until discovery expires.
+	phone.Stop()
+	if _, ok := running.Device(phone.Fingerprint()); !ok {
+		t.Skip("the stopped phone left the device list at once")
+	}
+	var transfer LocalSendTransfer
+	if err := json.Unmarshal(call(t, c, "localsend.send", map[string]any{"fingerprint": phone.Fingerprint(), "text": "hello"}), &transfer); err != nil {
+		t.Fatal(err)
+	}
+	var item *store.Item
+	until(t, "the refused send to fail", func() bool {
+		items, err := c.Store.ListItems(c.ctx, transfer.ConversationID, 0, 5)
+		if err != nil || len(items) != 1 || items[0].SendStatus == "pending" {
+			return false
+		}
+		item = items[0]
+		return true
+	})
+	if item.SendStatus != "failed" || !item.CanRetrySend ||
+		item.SendError != "Device not reachable — LocalSend isn’t running or is on another network" {
+		t.Fatalf("refused send: status %q, retry %v, error %q", item.SendStatus, item.CanRetrySend, item.SendError)
+	}
+}

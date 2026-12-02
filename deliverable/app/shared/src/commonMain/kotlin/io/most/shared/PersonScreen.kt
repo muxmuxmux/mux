@@ -806,12 +806,15 @@ fun PersonScreen(
                             multiOperation = operation
                             multiSending = true
                             multiError = null
+                            // The submitted text leaves the composer and its saved draft at once, so the
+                            // Inbox never shows an in-flight send as a draft (views.md "Hub list").
+                            val cleared = clearSubmittedPersonMulti(draft, subject, payload)
+                            draft = cleared.body
+                            subject = cleared.subject
                             scope.launch {
                                 try {
                                     api.sendPersonMultiSend(personId, profileId, operation)
                                     if (profileNow == profileId) {
-                                        if (draft.trim() == payload.text) draft = ""
-                                        if (payload.subject.isNotBlank() && subject.trim() == payload.subject) subject = ""
                                         if (multiAttachment == payload.attachment) multiAttachment = null
                                         multiOperation = null
                                         refresh.trySend(Unit)
@@ -820,6 +823,8 @@ fun PersonScreen(
                                 } catch (e: Exception) {
                                     e.rethrowCancellation()
                                     if (profileNow == profileId) {
+                                        // Back into an untouched composer, so Send again checks the same submission.
+                                        restoreUnsentPersonMulti(draft, subject, payload)?.let { draft = it.body; subject = it.subject }
                                         multiError = e.message ?: "Couldn’t confirm sending. Tap Send again to check the same submission."
                                         refresh.trySend(Unit)
                                     }

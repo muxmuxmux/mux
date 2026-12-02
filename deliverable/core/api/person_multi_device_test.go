@@ -117,9 +117,15 @@ func TestMeMultiSendRetainsExactNearbyRoutes(t *testing.T) {
 		}
 		p.RouteIDs = append(p.RouteIDs, r.RouteID)
 	}
+	meThread := store.PersonThreadID(me)
+	call(t, c, "draft.set", map[string]any{"thread_id": meThread, "text": p.Text + "\n"})
 	var result store.PersonMultiSend
 	if err := json.Unmarshal(call(t, c, "person.multi_send_send", p), &result); err != nil || result.ID == 0 {
 		t.Fatalf("could not send from Me: %+v, %v", result, err)
+	}
+	// The Inbox shows the send, not its text as a draft, while the routes are still in flight.
+	if got := string(call(t, c, "draft.get", map[string]any{"thread_id": meThread})); got != `{"text":""}` {
+		t.Fatalf("Me draft after submitting = %s", got)
 	}
 	until(t, "text on only the selected LocalSend peer", func() bool {
 		phone.mu.Lock()

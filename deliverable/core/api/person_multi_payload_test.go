@@ -109,3 +109,34 @@ func TestPersonMultiGoogleChatWaitsForExactLocalOwner(t *testing.T) {
 		t.Fatalf("frozen chat was substituted: %+v, %v", conv, err)
 	}
 }
+
+func TestPersonMultiSubmitClearsOnlyTheSubmittedDraft(t *testing.T) {
+	c, _ := newBareCore(t)
+	person := broadcastPerson(t, c, "Alice Fixture", "fixture-target", true)
+	thread := store.PersonThreadID(person)
+	draft := func() string {
+		key, err := c.draftKey(draftParams{ThreadID: thread})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, err := c.getDraft(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	for _, tc := range []struct {
+		name, stored, text, subject, want string
+	}{
+		{"plain text", "Hello there ", "Hello there", "", ""},
+		{"with email subject", personDraftSubjectMark + "Plans\nHello there", "Hello there", "Plans", ""},
+		{"typed after submitting", "Hello there, and more", "Hello there", "", "Hello there, and more"},
+		{"subject changed", personDraftSubjectMark + "Other\nHello there", "Hello there", "Plans", personDraftSubjectMark + "Other\nHello there"},
+	} {
+		call(t, c, "draft.set", map[string]any{"thread_id": thread, "text": tc.stored})
+		c.clearSubmittedPersonDraft(person, tc.text, tc.subject)
+		if got := draft(); got != tc.want {
+			t.Fatalf("%s: draft %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

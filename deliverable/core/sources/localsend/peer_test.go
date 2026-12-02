@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -423,5 +424,21 @@ func TestCleanName(t *testing.T) {
 		if got := cleanName(in); got != want {
 			t.Errorf("cleanName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestSendRefusedConnectionIsUnreachable(t *testing.T) {
+	a := startPeer(t, 0, "Alice", NewMemoryBus(), nil)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	gone := Device{Fingerprint: "AB", IP: "127.0.0.1", Port: closed, Protocol: "https"}
+	_, err = a.Send(context.Background(), gone, []OutFile{{ID: "1", Name: "a.txt", Path: writeFile(t, "a.txt", "x")}}, "", nil)
+	// Nothing reached the device, so the failure is definite and safe to retry.
+	if !errors.Is(err, ErrDeviceUnreachable) {
+		t.Fatalf("err %v", err)
 	}
 }
