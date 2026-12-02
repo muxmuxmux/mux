@@ -192,6 +192,25 @@ func (s *Store) threadParticipantsInScope(ctx context.Context, conversationIDs [
 				}
 			}
 		}
+		// A thread without participant identities uses its header addresses instead of the generic
+		// mail avatar.
+		var empty []int64
+		for _, id := range batch {
+			if len(out[id]) == 0 {
+				empty = append(empty, id)
+			}
+		}
+		if len(empty) > 0 && s.HeaderParticipants != nil {
+			fallback, err := s.HeaderParticipants(ctx, empty, exactAccount, limit)
+			if err != nil {
+				return nil, err
+			}
+			for id, members := range fallback {
+				if len(members) > 0 {
+					out[id] = members
+				}
+			}
+		}
 	}
 	return out, nil
 }

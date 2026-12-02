@@ -27,6 +27,10 @@ type Store struct {
 	// picture may show, by lowercased address (sender-logos.md "Website icons"). recipients maps
 	// each address to its person ID, 0 without one. Nil shows initials.
 	ParticipantIcons func(ctx context.Context, recipients map[string]int64) (map[string]string, error)
+	// HeaderParticipants builds the faces of email threads that have no participant identities
+	// from their stored From, To and Cc headers (views.md "Hub rows"). exactAccount, when set,
+	// limits the threads to that account; limit 0 returns every participant. Nil keeps them empty.
+	HeaderParticipants func(ctx context.Context, conversationIDs []int64, exactAccount string, limit int) (map[int64][]AvatarMember, error)
 }
 
 // Hooks lets the core react to store writes without the writers knowing about people/ or the API.
@@ -66,7 +70,7 @@ func New(db *sql.DB) *Store {
 // on (architecture.md "The UI's reads"). Call it after Upgrade. Writes through it fail, and it
 // fires no hooks.
 func (s *Store) Reader(db *sql.DB) *Store {
-	return &Store{DB: db, fts5: s.fts5, ParticipantIcons: s.ParticipantIcons}
+	return &Store{DB: db, fts5: s.fts5, ParticipantIcons: s.ParticipantIcons, HeaderParticipants: s.HeaderParticipants}
 }
 
 type readQueryer interface {
