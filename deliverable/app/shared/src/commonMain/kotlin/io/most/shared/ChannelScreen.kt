@@ -105,7 +105,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             appliedBlastReply = true
         }
     }
-    val typers = rememberTypers(api, conversationId)
     val reveal = rememberTimeReveal()
     val chatActions = rememberChatActions(api) { onBack() }
     val opener = rememberUnreadOpener(conversationId, scope)
@@ -528,7 +527,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
                 val isGroup = conv?.kind != "dm"
-                item(key = "typing") { TypingLine(typers, isGroup) }
+                // The label is read inside the row, so a typing change recomposes only this row.
+                item(key = "typing") {
+                    val typing by rememberTypingLabel(api.typingStore, listOf(conversationId), isGroup)
+                    TypingBubble(typing)
+                }
                 muxAI?.stream?.text?.takeIf { it.isNotEmpty() }?.let { streamed ->
                     item(key = "muxai-stream") { MuxAIStreamingBubble(streamed) }
                 }

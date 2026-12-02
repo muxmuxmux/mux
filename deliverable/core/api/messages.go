@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/networks"
 	"most/core/presence"
 	"most/core/secrets"
 	"most/core/sources/androidsms"
@@ -298,7 +299,8 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 	f.Delete = canDelete && caps.Delete.Partial()
 	f.DeleteMaxAgeMS = caps.DeleteMaxAge.Get().Milliseconds()
 	f.ReadReceipts = canRead && caps.ReadReceipts
-	f.Typing = canType && caps.TypingNotifications
+	// Slack, Discord and X send typing but omit the room feature (chat-networks.md "Typing indicators").
+	f.Typing = canType && (caps.TypingNotifications || networks.SendsTypingWithoutRoomFeature(r.h.net.ID))
 	_, canMute := r.login.Client.(bridgev2.MuteHandlingNetworkAPI)
 	_, canUnread := r.login.Client.(bridgev2.MarkedUnreadHandlingNetworkAPI)
 	_, canDeleteChat := r.login.Client.(bridgev2.DeleteChatHandlingNetworkAPI)
