@@ -9,8 +9,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"most/core/muxai"
+	"most/core/store"
 	"most/core/toolbroker"
 )
 
@@ -179,5 +181,71 @@ func TestMuxAIApprovalCardThroughTheCore(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{"method": "muxai.decide", "params": map[string]string{"approval_id": approvalID, "decision": "approve"}})
 	if !strings.Contains(string(c.Call(raw)), "no longer open") {
 		t.Fatal("approval reused")
+	}
+}
+
+func TestMuxAIRuleFromChatDraftsOnMatch(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	script := &muxAIScript{}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+	// A synthetic mail account and thread with Alice.
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "gmail:test", Kind: "email", Network: "gmail", RemoteName: "me@example.com", State: "CONNECTED"}); err != nil {
+		t.Fatal(err)
+	}
+	convID, _, err := c.Store.EnsureConversation(ctx, "gmail:test/thread-1", "gmail:test", "email_thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, _, err := c.Store.EnsureIdentity(ctx, "email", "alice@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	call(t, c, "muxai.add_endpoint", map[string]string{"base_url": srv.URL + "/v1", "model": "m", "key": "sk-test"})
+	args := `{"profile_id":"everything","events":["incoming_mail"],"accounts":["gmail:test"],"when":{"field":"sender_address","value":"alice@example.com"},"actions":[{"draft_on_match":{"body":"Thanks, I will get back to you soon."}}]}`
+	script.replies = append(script.replies, sseCall("m", "c1", "mux__propose_rule", args), sseText("m", "Rule ready for your approval."))
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID,
+		"text": "When mail from Alice arrives, draft a reply saying I'll get back to her", "profile_id": "everything"})
+	var approvalID string
+	var unrequested bool
+	until(t, "the rule proposal card", func() bool {
+		c.muxai.mu.Lock()
+		defer c.muxai.mu.Unlock()
+		for id, p := range c.muxai.pending {
+			approvalID, unrequested = id, p.approval.Unrequested
+		}
+		return approvalID != "" && c.muxai.running == nil
+	})
+	if unrequested {
+		t.Fatal("a direct rule request was flagged unrequested")
+	}
+	call(t, c, "muxai.decide", map[string]string{"approval_id": approvalID, "decision": "approve"})
+	var rules []map[string]any
+	until(t, "the rule", func() bool {
+		_ = json.Unmarshal(call(t, c, "muxai.rules.list", map[string]string{"profile_id": "everything"}), &rules)
+		return len(rules) == 1
+	})
+
+	// A live mail from Alice: the rule drafts in that thread and logs a reference, never the text.
+	it := &store.Item{AccountID: "gmail:test", ConversationID: convID, Kind: "email", NativeID: "gmail:test/msg-1",
+		SenderIdentityID: &alice, TS: time.Now().UnixMilli(), Summary: "SYNTHETIC-BODY-91 lunch?", Payload: json.RawMessage(`{}`)}
+	if _, err := c.Store.InsertItem(ctx, it, true); err != nil {
+		t.Fatal(err)
+	}
+	(*sink)(c).ItemAdded(ctx, it, true)
+	key, _ := c.Store.ConversationKey(ctx, convID)
+	until(t, "the draft", func() bool {
+		d, err := c.Store.ComposerDraft(ctx, key)
+		return err == nil && strings.Contains(d.Text, "get back to you")
+	})
+	var dump string
+	_ = c.Store.DB.QueryRow(`SELECT COALESCE(group_concat(decision || action_status || event_ref), '') FROM most_muxai_run_log`).Scan(&dump)
+	if dump == "" || strings.Contains(dump, "SYNTHETIC-BODY-91") {
+		t.Fatalf("run log %q", dump)
 	}
 }

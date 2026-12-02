@@ -225,9 +225,12 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 		return nil, err
 	}
 	intent := muxai.DeriveIntent(text)
+	if _, err := c.muxAIRules(); err != nil {
+		c.log.Warn().Str("class", "muxai_rules").Msg("Mux AI rules are unavailable")
+	}
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,
-			Scopes: append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...)}})
+			Scopes: append(append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...), muxai.ScopeRuleCreate)}})
 	if err == nil {
 		err = c.muxAIBroker().SetIntent(bp, intent.BrokerScopes())
 	}

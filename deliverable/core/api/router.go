@@ -182,6 +182,10 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel":
 		return c.handleMuxAI(method, params)
 
+	case "muxai.rules.list", "muxai.rules.pause", "muxai.rules.resume", "muxai.rules.delete", "muxai.rules.pause_all",
+		"muxai.rules.approve", "muxai.rules.log", "muxai.rules.clear_log":
+		return c.handleMuxAIRules(method, params)
+
 	case "networks.list":
 		return c.networkList(), nil
 
