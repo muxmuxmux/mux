@@ -390,3 +390,18 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 		t.Fatalf("Mux AI saved without approval: %+v", x)
 	}
 }
+
+func TestMCPCapabilitiesRespectAccountGrant(t *testing.T) {
+	f := newMCPFixture(t)
+	f.c.bridges = map[string]*bridgeHandle{}
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: allRead})
+	r := f.call(t, p, "mux.get_capabilities", map[string]any{"profile_id": store.GlobalProfile, "account_id": "signal:me", "chat_id": idStr(f.signal)})
+	if r.Error != nil || !strings.Contains(string(r.Data), `"chat_id":"`+idStr(f.signal)+`"`) || !strings.Contains(string(r.Data), "no chat.send grant") {
+		t.Fatalf("capabilities = %s %v", r.Data, r.Error)
+	}
+	for _, acct := range []string{"telegram:me", "calllog", "nope"} {
+		if x := f.call(t, p, "mux.get_capabilities", map[string]any{"profile_id": store.GlobalProfile, "account_id": acct}); x.Error == nil || x.Error.Class != tb.ErrNotFound {
+			t.Fatalf("%s = %+v", acct, x.Error)
+		}
+	}
+}

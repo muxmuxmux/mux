@@ -289,6 +289,12 @@ func (c *Core) registerMuxReadTools(b *tb.Broker) {
 		Run:         c.mcpListAccounts,
 	})
 	b.MustRegister(tb.RegistryMux, tb.Tool{
+		Name: "mux.get_capabilities", Title: "Get capabilities", Scopes: []tb.Scope{tb.ScopeAccounts}, Annotations: readOnly,
+		Description: "Returns what Mux can do on a granted account's network, with the reason for each unsupported feature, and whether a chat can take a reviewed message.",
+		Input:       schema(pProfile+`,"account_id":{"type":"string"},`+pChat, "profile_id", "account_id"),
+		Run:         c.mcpGetCapabilities,
+	})
+	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.search_chats", Title: "Search chats", Scopes: []tb.Scope{tb.ScopeChats}, Annotations: readOnly,
 		Description: "Finds chats by title, newest activity first. Returns exact chat IDs and route_ref values for later tools.",
 		Input: schema(pProfile+`,"query":{"type":"string"},`+pAccounts+`,"archived":{"type":"boolean"},"kind":{"type":"string","description":"Conversation kind, such as dm or group."},`+pPage,
@@ -1097,4 +1103,55 @@ func inFolders(it *store.Item, folders []string) bool {
 		}
 	}
 	return false
+}
+
+func (c *Core) mcpGetCapabilities(ctx context.Context, call *tb.Call) (*tb.Result, error) {
+	var in struct {
+		ProfileID string `json:"profile_id"`
+		AccountID string `json:"account_id"`
+		ChatID    string `json:"chat_id"`
+	}
+	if err := call.Decode(&in); err != nil {
+		return nil, err
+	}
+	a, err := c.reads.GetAccount(ctx, in.AccountID)
+	if err != nil {
+		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "accounts are unavailable")
+	}
+	if a == nil || slices.Contains(mcpExcludedNetworks, a.Network) || !call.AccountAllowed(a.Network, a.ID) {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such account")
+	}
+	data := map[string]any{"account_id": a.ID, "network": a.Network, "state": a.State}
+	if info := c.networkInfo(a.Network); info != nil && info.Capabilities != nil {
+		data["capabilities"] = info.Capabilities
+		data["running"] = info.Running
+	} else {
+		data["capabilities"] = nil
+		data["note"] = "this source has no connector capability table"
+	}
+	if in.ChatID != "" {
+		s, err := c.mcpScopeFor(ctx, call)
+		if err != nil {
+			return nil, err
+		}
+		cv, err := c.scopedConv(ctx, s, in.ChatID)
+		if err != nil || cv.AccountID != a.ID {
+			return nil, tb.Errorf(tb.ErrNotFound, "no such chat")
+		}
+		chat := map[string]any{"chat_id": idStr(cv.ID)}
+		switch {
+		case cv.Request:
+			chat["send"], chat["reason"] = false, "pending request; accept it in Mux first"
+		case c.chatSendAccess(cv, chatSendProfile(call.Profile)) != nil:
+			chat["send"], chat["reason"] = false, "outside the profile"
+		default:
+			chat["send"] = call.Grant.HasScope(tb.ScopeChatSend)
+			if !call.Grant.HasScope(tb.ScopeChatSend) {
+				chat["reason"] = "this client has no chat.send grant"
+			}
+		}
+		data["chat"] = chat
+	}
+	r := &tb.Result{}
+	return r, r.SetData(data)
 }
