@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-linkedin-request-export-me-multisend",
+  "buildId": "android-20261201-strip-order-presence-chat-state",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -990,6 +990,21 @@
     {
       "id": "me-multisend-localsend-retry",
       "description": "Refused LocalSend sends from Me show a short cause and offer Retry",
+      "destination": "inbox"
+    },
+    {
+      "id": "stories-strip-order",
+      "description": "Stories strip shows pins, then stories mixed across networks, then statuses, then people online now — no Idle/Offline entries.",
+      "destination": "graph"
+    },
+    {
+      "id": "network-presence-online",
+      "description": "See who's online on Messenger, Telegram, Discord, Steam, and WhatsApp (WhatsApp shows you online while mux is open; never in Incognito).",
+      "destination": "graph"
+    },
+    {
+      "id": "chat-state-sync",
+      "description": "Chats pinned or archived in WhatsApp, Google Messages, Signal and other apps now sync into mux; Chat info shows topic, disappearing timer and admins-only.",
       "destination": "inbox"
     }
   ]
