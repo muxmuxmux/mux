@@ -66,6 +66,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     onOpenThreadProfile: (Long, String) -> Unit = { _, _ -> },
     scheduledId: Long? = null,
     onVerifyLocalSend: (Long, String) -> Unit = { _, _ -> },
+    /** Opens the mux profile, from the mux chat's header and its account prompts (mux-ai.md "Profile"). */
+    onOpenMuxProfile: () -> Unit = {},
 ) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
@@ -117,10 +119,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     } else LocalSendChatState()
     // The mux assistant's streamed reply, running turn and provider accounts (mux-ai.md "The conversation").
     val muxAI = if (conv?.network == MuxAINetwork) rememberMuxAIChat(api, conversationId) else null
-    var muxAIRules by remember(conversationId) { mutableStateOf(false) }
-    var muxAIAccountPicker by remember(conversationId) { mutableStateOf(false) }
-    var muxAIModelPicker by remember(conversationId) { mutableStateOf(false) }
-    var muxAIAccounts by remember(conversationId) { mutableStateOf(false) }
     val nearbyPerson by produceState<Long?>(null, api, conv?.takeIf { it.isNearbyDeviceThread() }?.id, profileId, active) {
         value = null
         if (!active || conv?.isNearbyDeviceThread() != true) return@produceState
@@ -323,7 +321,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         TopAppBar(
             title = {
                 val channel = conv
-                val dmPerson = channel?.channelProfilePerson(nearbyPerson)
+                // The mux chat's header opens the mux profile, never a person's (mux-ai.md "Profile").
+                val muxProfile = channel?.opensMuxProfile() == true
+                val dmPerson = channel?.takeUnless { muxProfile }?.channelProfilePerson(nearbyPerson)
                 val market = channel?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
                 val groupName = group?.takeIf { g -> g.conversations.count { it.kind == "group" } == 1 }
                     ?.customName?.ifBlank { null }
@@ -332,6 +332,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     it.hasThreadProfile() || calendarEvent != null || channelUsesChatHeader(it)
                 } == true
                 val openHeader = when {
+                    muxProfile -> Modifier.clickable(onClickLabel = "Open mux profile", onClick = onOpenMuxProfile)
                     channel?.hasThreadProfile() == true -> Modifier.clickable(onClickLabel = "Open conversation profile") {
                         onOpenThreadProfile(conversationId, chatTitle)
                     }
@@ -355,6 +356,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 GroupPicture(chatTitle, group?.avatar ?: channel.avatar, members, api,
                                     size = 34, networks = listOf(channel.network))
                             }
+                            muxProfile -> MuxAssistantAvatar(api, channel.avatar, size = 34)
                             dmPerson != null -> ChatStoryAvatar(api, dmPerson, chatTitle, channel.avatar, channel.network, onOpenProfile)
                             else -> Avatar(chatTitle, channel.network, channel.avatar, api, size = 34)
                         }
@@ -415,21 +417,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 onVerifyLocalSend(conversationId, localSendProfile)
                             })
                             LocalSendTrustMenuItem(api, conversationId, onError = { error = it }, dismiss = dismiss)
-                        }
-                        if (muxAI != null) {
-                            // The mux chat's account and model (mux-ai.md "Choosing a model").
-                            MenuItem("Account", null, onClick = {
-                                dismiss()
-                                muxAIAccountPicker = true
-                            })
-                            MenuItem("Model", Glyphs.Model, enabled = muxAIMenuAccount(muxAI.providers) != null, onClick = {
-                                dismiss()
-                                muxAIModelPicker = true
-                            })
-                            MenuItem("Rules", Glyphs.Layers, onClick = {
-                                dismiss()
-                                muxAIRules = true
-                            })
                         }
                         chatActions.HeaderItems(conv, features, dismiss, opener::apply)
                         NetworkThemeMenuItem(features) { on ->
@@ -561,7 +548,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                         else if (item.kind == "event") CalendarEventCard(item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
-                        else if (item.kind == MuxAICardKind) MuxAICard(api, item, items, muxAI, onSettings = { muxAIAccounts = true })
+                        else if (item.kind == MuxAICardKind) MuxAICard(api, item, items, muxAI, onSettings = onOpenMuxProfile)
                         // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
                         else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
@@ -629,7 +616,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             ) return@Column
             // With no mux assistant account left, the composer offers to add one (mux-ai.md "Accounts and providers").
             if (muxAI != null && muxAI.providers?.providers?.isEmpty() == true) {
-                MuxAINoAccount(onAdd = { muxAIAccounts = true })
+                MuxAINoAccount(onAdd = onOpenMuxProfile)
                 return@Column
             }
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
@@ -720,17 +707,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 })
         }
-        }
-    }
-    if (muxAI != null && muxAIAccountPicker) MuxAIAccountDialog(api, muxAI, onDismiss = { muxAIAccountPicker = false })
-    if (muxAI != null && muxAIModelPicker) MuxAIModelDialog(api, muxAI, onDismiss = { muxAIModelPicker = false })
-    if (muxAIRules) ModalBottomSheet(onDismissRequest = { muxAIRules = false }) {
-        MuxAIRulesPanel(api, profileId, Modifier.padding(bottom = 24.dp))
-    }
-    if (muxAIAccounts) ModalBottomSheet(onDismissRequest = { muxAIAccounts = false }) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            Text("mux assistant accounts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            MuxAISettingsSection(api, onRules = { muxAIAccounts = false; muxAIRules = true })
         }
     }
     emailReport?.let { target ->

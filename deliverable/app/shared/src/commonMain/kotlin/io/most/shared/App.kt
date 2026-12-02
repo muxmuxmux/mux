@@ -89,6 +89,9 @@ sealed interface Screen {
     data object McpServer : Screen
     @Serializable
     data class McpClient(val clientId: String) : Screen
+    /** The mux assistant's profile, with all its settings (mux-ai.md "Profile"). */
+    @Serializable
+    data object MuxAssistantProfile : Screen
     @Serializable
     data class AccountSettings(val accountId: String) : Screen
     @Serializable
@@ -332,6 +335,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         onOpenProfile = { push(Screen.Profile(it)) })
                 }
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
+                    onOpenMuxProfile = { replace(Screen.MuxAssistantProfile) },
                     onDeviceOwnerChanged = { replace(Screen.Profile(it)) },
                     onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
                     onMessage = { id -> stack.openChatFromProfile(id) },
@@ -390,7 +394,12 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) },
-                    onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) })
+                    onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
+                    onOpenMuxProfile = { push(Screen.MuxAssistantProfile) })
+                Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
+                    onMcpServer = { push(Screen.McpServer) },
+                    // Delete chat… removes the mux chat, so the inbox is where the user lands.
+                    onDeleted = { stack.popToRoot() })
                 Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
                 Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() },
                     onImportedArchive = { push(Screen.ImportedArchive()) })
@@ -408,7 +417,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTrackingSettings = { push(settingsRouteScreen("tracking")) },
-                    onTelegramSetup = { push(Screen.TelegramSetup) })
+                    onTelegramSetup = { push(Screen.TelegramSetup) },
+                    onOpen = { push(it) })
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
                     onSwitchFlow = { replace(Screen.Login(s.network, it.id, it.name)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })

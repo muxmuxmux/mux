@@ -64,10 +64,10 @@ in the mux assistant chat changes that account's model for the next turn. A turn
 account's own model and never sends an empty model. A ChatGPT account with no saved model uses
 the first model its plan lists and saves it.
 
-The composer shows neither the account nor the model. The mux chat's **⋯** menu has
-**Account**, which lists the configured accounts and selects one (`muxai.select`), and **Model**,
-which opens the same model dropdown for the selected account: the provider's list, its status with
-**Retry**, and **Custom model id…**. Picking a model saves it as that account's model
+The composer and the chat's **⋯** menu show neither the account nor the model. They are chosen in
+the [mux profile](#profile): its **Accounts and models** section selects the account for the next
+turn (`muxai.select`) and shows each signed-in account's model dropdown: the provider's list, its
+status with **Retry**, and **Custom model id…**. Picking a model saves it as that account's model
 (`muxai.set_model`). A change applies to the next turn. Each reply's **Info** names the account
 and model that wrote it. When a
 provider refuses a request, the chat card shows the provider's own reason with the HTTP status,
@@ -83,12 +83,15 @@ shows the stored entry with the same fields. When the provider does not name the
 Info says **Model not reported**; when it reports no usage, Info says **Usage not reported**.
 
 The mux assistant appears once on the Accounts page, as the network's own account (`muxai:assistant`) that
-holds the conversation. Its settings list the provider accounts, each with its login health (see
+holds the conversation. Its account settings have one **mux assistant** row, which opens the
+[mux profile](#profile). The profile lists the provider accounts, each with its login health (see
 [login-and-health.md](login-and-health.md#account-health)): **Sign in again** for a ChatGPT
 account whose refresh failed permanently. Provider accounts are not separate account rows, so they
 never add a contact, a conversation or a profile membership. **Remove** deletes a provider's
 credentials locally. The conversation and its history stay until the user deletes the chat. With no account
-left, the composer offers **Add a mux assistant account**.
+left, the composer offers **Add a mux assistant account**, which opens the mux profile. A
+**Sign in again** or not-eligible card in the chat has a **mux assistant accounts** button that
+opens the profile too.
 
 ### Sign in with ChatGPT
 
@@ -272,7 +275,7 @@ with read state, mute, archive and notifications. It holds:
 - **compaction notes**: a quiet divider where older turns were summarized for the model;
 - **usage cards**, **rule cards** and **rule run cards**.
 
-A **Stop** control cancels a running turn. A **Rules** entry in the chat menu opens the rule list.
+A **Stop** control cancels a running turn. The rule list is in the [mux profile](#profile).
 
 ### Talk mode
 
@@ -334,6 +337,45 @@ summarizes them; the summary keeps only their names and types.
 
 The mux assistant conversation is excluded from the assistant's own tool search, from the MCP server, and from
 person grouping, routing and broadcast audiences, so the assistant never ingests itself.
+
+## Profile
+
+The mux assistant has a profile, like a contact. Tapping the mux chat's title or avatar opens it,
+the same way a 1:1 chat's header opens the other person's contact profile. The mux account's row
+in Settings → Accounts opens a settings page with one **mux assistant** row, which opens the same
+profile. Where People or contact search finds the assistant's own person, opening it opens this
+profile too, not a generic contact profile. The profile is the one place for the assistant's settings: Settings and the chat keep no
+second copy, and the chat's **⋯** menu has no Account, Model or Rules items.
+
+The header shows the assistant's avatar, the name **mux**, and one line naming the selected
+account and its model, for example "Example · gpt-test". It says **No account yet**, **Choose an
+account** or "<account> · Sign in again" when that is the state. The sections follow, in order:
+
+1. **Accounts and models.** The provider accounts with their login health: select one for the next
+   turn, pick each signed-in account's model, **Sign in again**, **Remove**, and **Add another
+   account** (see [Accounts and providers](#accounts-and-providers)).
+2. **Approvals.** Allow, Ask or Never for each action group (see
+   [Approval settings](#tools-and-approvals)).
+3. **Rules.** The rule list and run log, with pause and resume, edit, test, approve, delete and
+   **Pause all rules** (see [Rules list and run log](#rules-list-and-run-log)). Rules never send by
+   themselves, and the profile has no auto-send setting.
+4. **Background AI.** The limits of [background AI turns](#background-ai-turns), read-only: 3
+   model calls, 20,000 tokens and 2 minutes per run, 20 runs a day per rule, and 200,000 tokens a
+   day per account. A rule's own approved limits can only be lower.
+5. **Phone and Mac tools.** How device tools ask: each per-use action on the device's own card,
+   naming the provider and model that receive its value, only in a chat turn whose message asks for
+   it, never in a background turn. Whether they ask is the **Phone tools** row in Approvals (see
+   [phone-tools.md](phone-tools.md#consent)).
+6. **Conversation.** The mux chat's usage and context from `muxai.usage` (see
+   [core-api.md](core-api.md#mux-assistant)): the number of replies, the input and output tokens
+   providers reported, cached and reasoning tokens when reported, how many messages came after the
+   latest summary and when it was written ([Compaction](#compaction)), or that nothing was
+   summarized yet. **Delete chat…** asks the same confirmation as the chat's **⋯** menu, removes the
+   conversation and its history from this device, and returns to the inbox.
+7. **MCP server.** Whether the MCP server is on, and a row that opens its settings, which stay in
+   the hub's **⋯** menu (see [mcp-server.md](mcp-server.md)).
+
+On a wide window the profile opens in the conversation pane, like a contact profile.
 
 ## How a turn runs
 
@@ -412,7 +454,7 @@ history, connector secrets and local-only signals are never returned.
 Tool names reach providers with `.` written as `__` (`mux.search_email` is `mux__search_email`).
 
 **Approval settings.** Every Mux and device tool belongs to one action group. For each group the
-user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
+user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **Approvals**:
 
 | Group | Tools | Default |
 |---|---|---|
@@ -445,7 +487,7 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
 - Every action, allowed or approved, keeps its provenance, its untrusted-data labels and its audit
   entry. An allowed action is recorded as allowed by setting.
 - Each approval card offers **Allow once**, **Always allow** the card's group, which sets that
-  group to Allow, and **Decline**. **Ask every time** in settings sets a group back to Ask.
+  group to Allow, and **Decline**. **Ask every time** in the mux profile sets a group back to Ask.
 
 **Approvals.** Actions in a group set to Ask need approval in the mux assistant chat.
 

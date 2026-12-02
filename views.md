@@ -2015,6 +2015,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   chat's account. Email, events, and other standalone channels can show their source below the title.
 - In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
   and a **Call** button sits next to the "…" menu (see [Call](#call)).
+- In the mux assistant's chat, tapping the title or avatar opens the
+  [mux profile](mux-ai.md#profile): the assistant's avatar, name and selected account and model,
+  then its settings. The chat's "…" menu has no account, model or rules items.
 - The "…" menu (an email thread's "⋯") ends with **Open in <Network>** where the conversation has
   a link (see [Open in app](#open-in-app)).
 - A received group message run starts with the sender's name. The sender's avatar sits alongside
@@ -2855,7 +2858,9 @@ The groups, in order, and what each page holds:
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page) groups saved accounts by type and shows
   their status. Account and import rows open their respective views, where the available recovery
   actions live. **Global settings** opens the shared inbox sync and default history controls.
-  The **Mux** row directly below it opens archive export, scheduled backup and the Export folder
+  The mux assistant's account opens a settings page whose one **mux assistant** row opens the
+  [mux profile](mux-ai.md#profile); its accounts, models, approvals and rules are set only there.
+  The **Mux** row directly below Global settings opens archive export, scheduled backup and the Export folder
   where supported. The **Import from Mux** row in **Imports** opens archive review. On Mac it also
   opens the Import folder and recovery code controls. Both rows show the white Mux mark on its teal
   tile in light and dark themes. LinkedIn, Facebook and Instagram import rows in **Imports** open the
