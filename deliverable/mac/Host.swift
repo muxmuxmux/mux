@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import os
 import Security
 import ServiceManagement
 import UserNotifications
@@ -111,12 +112,14 @@ private final class NotificationHandler: NSObject, UNUserNotificationCenterDeleg
 private final class Host {
     private let events = DispatchQueue(label: "io.most.desktop.events")
     private var subscribers: Set<Int32> = []
+    /// Notices a subscriber's end of file at once, so a desktop app that is killed is noticed
+    /// without waiting for the next failed write.
+    private var subscriberWatchers: [Int32: DispatchSourceRead] = [:]
     private var wakeObserver: NSObjectProtocol?
     private var screenObservers: [NSObjectProtocol] = []
     // Phone tools for the on-device agent (phone-tools.md "Mac"); the desktop app shows approvals.
     private let phoneTools = MacPhoneTools()
     private var sleepObserver: NSObjectProtocol?
-    private let mcpStatus = McpStatusItem()
     private var heartbeat: DispatchSourceTimer?
     private let workers = DispatchSemaphore(value: 24)
     private let notifications = NotificationHandler()
@@ -195,12 +198,13 @@ private final class Host {
         if !synthetic {
             wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: nil
-            ) { _ in
+            ) { [weak self] _ in
                 DispatchQueue.global(qos: .utility).async {
                     _ = callABI(Data(#"{"method":"device.state","params":{"wake":true,"screen_on":true,"reason":"mac_wake"}}"#.utf8),
                                 most_call)
-                    // The MCP server's Background access resumes on wake (mcp-server.md "Availability").
-                    reportMCPBackground(true)
+                    // MCP Background access resumes on wake only while the desktop app runs, so its
+                    // menu bar Stop is always there (mcp-server.md "Availability").
+                    if let self, self.events.sync(execute: { !self.subscribers.isEmpty }) { reportMCPBackground(true) }
                 }
             }
             // Locking the screen ends phone tool work at once; the desktop app hears it as an event.
@@ -218,7 +222,6 @@ private final class Host {
             ) { _ in
                 reportMCPBackground(false)
             }
-            DispatchQueue.global(qos: .utility).async { reportMCPBackground(true) }
         }
         let timer = DispatchSource.makeTimerSource(queue: events)
         timer.schedule(deadline: .now() + 20, repeating: 20)
@@ -267,7 +270,11 @@ private final class Host {
                 guard subscribers.count < 4, writeFrame(Data(#"{"ok":true}"#.utf8), to: fd) else { return false }
                 let firstSubscriber = subscribers.isEmpty
                 subscribers.insert(fd)
-                if firstSubscriber { setAppVisible(true) }
+                watchSubscriber(fd)
+                if firstSubscriber {
+                    setAppVisible(true)
+                    if !synthetic { reportMCPBackground(true) }
+                }
                 return true
             }
         case "desktop.sources.run", "desktop.calendar.occurrences", "desktop.calendar.details",
@@ -364,6 +371,27 @@ private final class Host {
         case "desktop.background.status":
             let enabled = !synthetic && SMAppService.agent(plistName: launchAgent).status == .enabled
             _ = writeFrame(Data((enabled ? #"{"ok":true,"result":true}"# : #"{"ok":true,"result":false}"#).utf8), to: fd)
+        case "desktop.feedback.compose":
+            // Opens the system email composer with a staged feedback ZIP attached. The user sends
+            // it; mux never sends email (login-and-health.md "Feedback").
+            let params = payload["params"] as? [String: Any] ?? [:]
+            guard !synthetic, let path = params["path"] as? String,
+                  let url = feedbackAttachment(path) else {
+                _ = writeFrame(Data(#"{"ok":false,"error":"The feedback report is unavailable."}"#.utf8), to: fd)
+                return false
+            }
+            let body = (params["body"] as? String) ?? ""
+            let opened: Bool = DispatchQueue.main.sync {
+                guard let service = NSSharingService(named: .composeEmail) else { return false }
+                service.recipients = ["mux.feedback@smotana.com"]
+                service.subject = "mux feedback"
+                let items: [Any] = [body, url]
+                guard service.canPerform(withItems: items) else { return false }
+                service.perform(withItems: items)
+                return true
+            }
+            _ = writeFrame(Data((opened ? #"{"ok":true}"#
+                : #"{"ok":false,"error":"No email composer is available."}"#).utf8), to: fd)
         case "desktop.ping":
             _ = writeFrame(Data(#"{"ok":true,"result":1}"#.utf8), to: fd)
         default:
@@ -405,12 +433,36 @@ private final class Host {
     }
 
     private func broadcast(_ data: Data) {
-        let hadSubscribers = !subscribers.isEmpty
-        for fd in subscribers.filter({ !writeFrame(data, to: $0) }) {
-            subscribers.remove(fd)
-            close(fd)
+        for fd in subscribers.filter({ !writeFrame(data, to: $0) }) { dropSubscriber(fd) }
+    }
+
+    /// Watches a subscriber for its end of file. Runs on the event queue.
+    private func watchSubscriber(_ fd: Int32) {
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: events)
+        source.setEventHandler { [weak self] in
+            var buffer = [UInt8](repeating: 0, count: 512)
+            let n = Darwin.read(fd, &buffer, buffer.count)
+            if n == 0 || (n < 0 && errno != EINTR && errno != EAGAIN) { self?.dropSubscriber(fd) }
         }
-        if hadSubscribers && subscribers.isEmpty { setAppVisible(false) }
+        source.setCancelHandler { close(fd) }
+        subscriberWatchers[fd] = source
+        source.resume()
+    }
+
+    /// Removes a subscriber after its end of file or a failed write: every removal goes through here,
+    /// so the last one always ends visibility and Background access and schedules the self-stop.
+    /// Runs on the event queue.
+    private func dropSubscriber(_ fd: Int32) {
+        guard subscribers.remove(fd) != nil else { return }
+        lifecycleLog.info("desktop app disconnected; \(self.subscribers.count, privacy: .public) left")
+        if let watcher = subscriberWatchers.removeValue(forKey: fd) { watcher.cancel() } else { close(fd) }
+        guard subscribers.isEmpty else { return }
+        setAppVisible(false)
+        // The desktop app is gone: Background access needs it running (mcp-server.md "Availability").
+        if !synthetic {
+            reportMCPBackground(false)
+            stopWithoutApp()
+        }
     }
 
     /// Tells the Core the desktop app cannot show phone tool approvals, which cancels their work.
@@ -418,6 +470,30 @@ private final class Host {
         guard !synthetic else { return }
         phoneTools.stop()
         _ = callABI(Data(#"{"method":"phonetools.host.state","params":{"visible":false,"unlocked":false}}"#.utf8), most_call)
+    }
+
+    /// The host runs without the desktop app only when the user turned on Launch at Login. If the app
+    /// disappears without quitting (a crash or force quit), the host stops after a short grace period,
+    /// unless a window reconnects first (apps.md "macOS app"). Called on the event queue.
+    private func stopWithoutApp() {
+        let status = SMAppService.agent(plistName: launchAgent).status
+        lifecycleLog.info("no desktop app; login item status \(status.rawValue, privacy: .public)")
+        guard status != .enabled else { return }
+        events.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self else { return }
+            let later = SMAppService.agent(plistName: launchAgent).status
+            lifecycleLog.info("self-stop check: subscribers \(self.subscribers.count, privacy: .public), login item status \(later.rawValue, privacy: .public)")
+            guard self.subscribers.isEmpty, later != .enabled else { return }
+            lifecycleLog.info("stopping: no desktop app for 15 s")
+            kill(getpid(), SIGTERM)
+            // If the main queue does not run the SIGTERM handler, stop from here so the host is
+            // never left running alone (apps.md "macOS app").
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10) {
+                lifecycleLog.error("SIGTERM handler did not exit within 10 s; exiting without a Core shutdown")
+                if !hostSocketPath.isEmpty { unlink(hostSocketPath) }
+                exit(0)
+            }
+        }
     }
 
     private func setAppVisible(_ visible: Bool) {
@@ -431,7 +507,6 @@ private final class Host {
     private func publish(_ data: Data) {
         events.async {
             self.broadcast(data)
-            if !self.synthetic { self.mcpStatus.observe(data) }
             guard !self.synthetic, let notificationCenter = self.notificationCenter,
                   let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   event["type"] as? String == "item.added",
@@ -453,6 +528,21 @@ private var currentHost: Host?
 
 private let applicationSupport = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support", isDirectory: true)
+
+/// A staged feedback ZIP the app wrote: a regular file named mux-feedback-*.zip in the app's
+/// private mux-feedback-<pid> folder under the temporary directory. Anything else is refused.
+private func feedbackAttachment(_ path: String) -> URL? {
+    let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    let name = url.lastPathComponent
+    let folder = url.deletingLastPathComponent()
+    let temp = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath()
+    guard name.hasPrefix("mux-feedback-"), name.hasSuffix(".zip"), !name.contains("/"),
+          folder.lastPathComponent.hasPrefix("mux-feedback-"),
+          folder.deletingLastPathComponent().path == temp.path,
+          let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+          values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+    return url
+}
 
 private func validLibrary(_ id: String) -> Bool {
     UUID(uuidString: id)?.uuidString.lowercased() == id
@@ -713,20 +803,16 @@ private func run() throws {
 
     signal(SIGTERM, SIG_IGN)
     let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    hostSocketPath = socket.path
     stop.setEventHandler {
-        most_set_event_callback(nil)
-        most_shutdown()
-        unlink(socket.path)
-        exit(0)
+        lifecycleLog.info("SIGTERM: shutting down")
+        hostShutdown()
     }
     stop.resume()
-    if synthetic {
-        RunLoop.main.run()
-    } else {
-        // An accessory app: no Dock icon or window, but a menu bar item can show and take clicks.
-        NSApplication.shared.setActivationPolicy(.accessory)
-        NSApplication.shared.run()
-    }
+    // A plain run loop, never NSApplication: an NSApplication checks in with Launch Services under
+    // the enclosing app's bundle ID, so quit events sent to mux would reach the host instead of the
+    // window. The MCP menu bar item lives in the desktop app (mcp-server.md "Availability").
+    RunLoop.main.run()
     withExtendedLifetime(stop) {}
 }
 
@@ -742,61 +828,31 @@ private enum MacHostMain {
     }
 }
 
-/// Tells Core whether the Mac's background mode runs: the host is awake. Core serves MCP in the
-/// background only when the user chose Background access (mcp-server.md "Availability").
+/// Tells Core whether the Mac's background mode runs: the desktop app is running and the Mac is
+/// awake. Core serves MCP in the background only when the user chose Background access.
 private func reportMCPBackground(_ running: Bool) {
     let request = running ? #"{"method":"mcp.background","params":{"running":true}}"#
         : #"{"method":"mcp.background","params":{"running":false}}"#
     _ = callABI(Data(request.utf8), most_call)
 }
 
-/// The menu bar status of MCP Background access, with Stop (mcp-server.md "Availability"). It shows
-/// only while the server is on with Background access.
-private final class McpStatusItem: NSObject {
-    private var item: NSStatusItem?
-    private var config: [String: Any] = [:]
+private let lifecycleLog = Logger(subsystem: "io.most.desktop.host", category: "lifecycle")
+private var hostSocketPath = ""
+private let shutdownOnce = NSLock()
+private var shuttingDown = false
 
-    /// Reads mcp.status events from Core's event stream; called on the host's event queue.
-    func observe(_ data: Data) {
-        guard data.range(of: Data(#""mcp.status""#.utf8)) != nil,
-              let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              event["type"] as? String == "mcp.status",
-              let status = event["data"] as? [String: Any] else { return }
-        let on = status["enabled"] as? Bool == true && status["availability"] as? String == "background"
-        let listening = !((status["listening"] as? [Any]) ?? []).isEmpty
-        var cfg: [String: Any] = [:]
-        for key in ["lan", "interface", "lan_address", "port", "availability"] { cfg[key] = status[key] }
-        DispatchQueue.main.async { self.update(on: on, listening: listening, config: cfg) }
+/// Stops Core, removes the socket and exits. Safe to call from any queue, at most once.
+private func hostShutdown() -> Never {
+    shutdownOnce.lock()
+    if shuttingDown {
+        shutdownOnce.unlock()
+        while true { sleep(60) }
     }
-
-    private func update(on: Bool, listening: Bool, config: [String: Any]) {
-        self.config = config
-        guard on else {
-            if let item { NSStatusBar.system.removeStatusItem(item) }
-            item = nil
-            return
-        }
-        let item = self.item ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        self.item = item
-        item.button?.title = "MCP"
-        item.button?.toolTip = listening ? "Mux MCP server is available" : "Mux MCP server is waiting"
-        let menu = NSMenu()
-        let state = NSMenuItem(title: listening ? "MCP server is available" : "MCP server is waiting", action: nil, keyEquivalent: "")
-        state.isEnabled = false
-        menu.addItem(state)
-        menu.addItem(.separator())
-        let stop = NSMenuItem(title: "Stop MCP server", action: #selector(stopServer), keyEquivalent: "")
-        stop.target = self
-        menu.addItem(stop)
-        item.menu = menu
-    }
-
-    /// Turns the server off, keeping the user's other choices.
-    @objc private func stopServer() {
-        var cfg = config
-        cfg["enabled"] = false
-        let request: [String: Any] = ["method": "mcp.configure", "params": cfg]
-        guard let data = try? JSONSerialization.data(withJSONObject: request) else { return }
-        DispatchQueue.global(qos: .userInitiated).async { _ = callABI(data, most_call) }
-    }
+    shuttingDown = true
+    shutdownOnce.unlock()
+    most_set_event_callback(nil)
+    most_shutdown()
+    if !hostSocketPath.isEmpty { unlink(hostSocketPath) }
+    lifecycleLog.info("exited")
+    exit(0)
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"most/core/outbound"
 	"most/core/people"
 	"most/core/sources/devicecalendar"
 	"most/core/store"
@@ -91,7 +92,7 @@ type calendarNoticeAction struct {
 	RecipientIDs []int64 `json:"recipient_ids"`
 }
 
-var errCalendarNoticeUnavailable = errors.New("this saved Calendar event or notice is unavailable in the active profile")
+var errCalendarNoticeUnavailable = outbound.RouteUnavailable("this saved Calendar event or notice is unavailable in the active profile")
 
 func (c *Core) handleCalendarDirectNotice(method string, params json.RawMessage) (any, error) {
 	switch method {
@@ -219,7 +220,7 @@ func (c *Core) calendarNoticeCalendar(e calendarNoticeEvent) (workspaceCalendar,
 func (c *Core) calendarNoticeProof(n *store.CalendarNotice) (calendarNoticeProof, error) {
 	var proof calendarNoticeProof
 	if err := json.Unmarshal([]byte(n.Proof), &proof); err != nil {
-		return proof, err
+		return proof, outbound.RouteUnavailable("the saved Calendar notice is unreadable")
 	}
 	return proof, c.calendarNoticeCalendarVisible(proof.calendarNoticeEvent)
 }
@@ -228,7 +229,7 @@ func (c *Core) calendarNoticeProof(n *store.CalendarNotice) (calendarNoticeProof
 // that window use the exact saved-row readback from the device bridge.
 func (c *Core) validateCalendarNoticeEvent(n *store.CalendarNotice, proof calendarNoticeProof) error {
 	if proof.End <= c.now().UnixMilli() {
-		return errors.New("the saved Calendar event has ended")
+		return outbound.RouteUnavailable("the saved Calendar event has ended")
 	}
 	var window calendarNoticeSyncWindow
 	if _, err := c.Store.SourceStateJSON(c.ctx, devicecalendar.NetworkAndroid, "notice_sync_window", &window); err != nil {
@@ -248,7 +249,7 @@ func (c *Core) validateCalendarNoticeEvent(n *store.CalendarNotice, proof calend
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		return errors.New("the reviewed Calendar event is no longer available")
+		return outbound.RouteUnavailable("the reviewed Calendar event is no longer available")
 	}
 	var raw []byte
 	if err := rows.Scan(&raw); err != nil {
@@ -261,7 +262,7 @@ func (c *Core) validateCalendarNoticeEvent(n *store.CalendarNotice, proof calend
 	if rows.Next() || current.Cancelled || current.Recurring || !current.FromMe ||
 		(proof.UID != "" && current.UID != proof.UID) || strings.TrimSpace(proof.Title) != strings.TrimSpace(current.Title) ||
 		proof.Start != current.Start || proof.End != current.End || proof.AllDay != current.AllDay {
-		return errors.New("the reviewed Calendar event has changed")
+		return outbound.RouteUnavailable("the reviewed Calendar event has changed")
 	}
 	if proof.Audience != nil {
 		addresses := make([]string, 0, len(current.Attendees))
@@ -270,7 +271,7 @@ func (c *Core) validateCalendarNoticeEvent(n *store.CalendarNotice, proof calend
 		}
 		slices.Sort(addresses)
 		if !slices.Equal(addresses, proof.AttendeeEmails) {
-			return errors.New("the reviewed Calendar attendees have changed")
+			return outbound.RouteUnavailable("the reviewed Calendar attendees have changed")
 		}
 	}
 	return rows.Err()
@@ -472,14 +473,14 @@ func (c *Core) validateCalendarNoticeLane(n *store.CalendarNotice, lane *store.B
 	member, route := calendarNoticeRoute(roster, calendarNoticeSelection{lane.ThreadKey, lane.ConversationID})
 	if member == nil || lane.PersonID == nil || member.PersonID != *lane.PersonID ||
 		route.Network != lane.Network || route.AccountID != lane.FrozenAccountID {
-		return errors.New("the reviewed Calendar destination is no longer eligible")
+		return outbound.RouteUnavailable("the reviewed Calendar destination is no longer eligible")
 	}
 	conv, err := c.Store.GetConversation(c.ctx, lane.ConversationID)
 	if err != nil {
 		return err
 	}
 	if conv == nil || conv.NativeID != lane.FrozenConversationNativeID {
-		return errors.New("the reviewed Calendar destination changed")
+		return outbound.RouteUnavailable("the reviewed Calendar destination changed")
 	}
 	return nil
 }

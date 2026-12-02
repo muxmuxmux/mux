@@ -24,7 +24,10 @@ never adds a contact or a conversation. Setup offers two providers:
 There is no Claude subscription option. Mux runs no vendor runtime as a child process and hands no
 tool pipe to one.
 
-The composer shows the current account and model. A change applies to the next turn. A running turn
+The composer shows the current account and model. A change applies to the next turn. When a
+provider refuses a request, the chat card shows the provider's own reason with the HTTP status,
+error code and parameter, for example "The provider refused the request: <reason> (HTTP 400,
+unsupported_parameter, max_output_tokens)". A running turn
 keeps its account until it completes or is cancelled. Each reply records and shows the account,
 provider and model that wrote it. When the provider does not name the serving model, the reply says
 **Model not reported**.
@@ -119,6 +122,10 @@ OpenAI API key or another OpenAI-compatible endpoint.
 - **Models:** `GET https://api.openai.com/v1/models` with the same bearer token. Mux lists the
   entries whose `visibility` is `list`. It shows `display_name` and sends `slug` as the model. Mux
   reloads the list when the user switches accounts.
+- **Default model:** a ChatGPT account starts with no model. Before its first turn, Mux uses the
+  first model the plan's list returns and saves it as the account's model. A request never
+  carries an empty model. If the list is unavailable, the turn stops with "Choose a model for
+  this Mux AI account" and sends nothing.
 
 ### Flow
 
@@ -228,7 +235,7 @@ history is the only state; the loop reloads it before every model call.
 4. The reply streams into the chat. Tool calls run in order. A read tool runs at once. A draft,
    write or device tool posts an approval card and the turn waits.
 5. The turn ends when the model replies without a tool call, the user stops it, or it reaches its
-   limit of 12 model calls.
+   limit of 20 model calls, enough to broaden a search several times.
 
 Cancelling writes a synthetic **cancelled** result for every unanswered call, keeps the partial
 reply marked **(cancelled)**, and never runs those calls later. An empty reply is retried once.
@@ -260,6 +267,18 @@ Mux AI calls two private in-process registries with the same `List(ctx, principa
 - **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
   eligible stories; local drafts; and review proposals for sends, calendar writes, chat actions and
   rules.
+
+  Email is found by sender, recipient, subject, keywords and dates (`mux.search_email`, see
+  [mcp-server.md](mcp-server.md)). Keywords match the subject, the whole body of recent mail and
+  the first part of every body, and the sender's and recipients' names and addresses. A request
+  with no filter lists the newest email, and Gmail-style operators become filters. Results are
+  short previews with the IDs to open the full email.
+
+  The turn's profile is the profile the user wrote in. Core fills it into every tool call, so the
+  model never chooses a profile and is not offered the profile list or the tool help. Mux AI's
+  instructions tell it how to search: people in `from` and `to`, a few keywords rather than a
+  sentence, the newest email for "latest", and at least three broader searches before saying
+  nothing was found. Each answer names the email or message it used.
 - **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
   turns, and only when the user's message asks for a device action. Each use is approved on the
   device's own card, which names the provider and model that will receive the value; Mux AI posts

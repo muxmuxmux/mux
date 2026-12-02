@@ -138,6 +138,10 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 	if err != nil {
 		return muxrules.BackgroundResult{}, err
 	}
+	model, err := c.muxAIModel(ctx, &ps[i], "")
+	if err != nil {
+		return muxrules.BackgroundResult{}, err
+	}
 	turnID := "bg_" + newMuxAIRandom()
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAIBackground, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{req.Profile}, Accounts: req.ScopeAccounts,
@@ -156,8 +160,8 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 	}
 	turn := &muxai.Turn{
 		Principal: muxai.Principal{Profile: req.Profile, Account: req.AccountID, TurnID: turnID, Epoch: 1, Background: true},
-		Provider:  provider, Model: ps[i].Model, Instructions: muxAIInstructions,
-		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp}},
+		Provider:  provider, Model: model, Instructions: muxAIInstructions,
+		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Profile: req.Profile}},
 		Session:    sess, MaxCalls: req.MaxCalls, MaxTokens: req.MaxTokens,
 	}
 	res := turn.Run(ctx)

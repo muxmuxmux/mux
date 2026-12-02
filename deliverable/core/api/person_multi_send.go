@@ -16,6 +16,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/outbound"
 	"most/core/people"
 	"most/core/store"
 )
@@ -56,7 +57,7 @@ type personMultiSendPreview struct {
 	Routes   []store.PersonMultiSendRoute `json:"routes"`
 }
 
-var errPersonMultiSendUnavailable = errors.New("this person or multi-send is unavailable in the active profile")
+var errPersonMultiSendUnavailable = outbound.RouteUnavailable("this person or multi-send is unavailable in the active profile")
 
 func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any, error) {
 	p, err := parse[personMultiSendParams](params)

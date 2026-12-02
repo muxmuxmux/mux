@@ -119,10 +119,13 @@ func (a *Account) Lookback(ctx context.Context, days, limit int) (*LookbackResul
 	}
 	touched := map[int64]bool{}
 	// initial: stored silently, like a first sync.
-	if err = a.storeNew(ctx, c, fresh, true, mb.UidValidity, touched); err != nil {
+	// A message that fails here is found again by the next lookback or sync pass.
+	failures, err := a.storeNew(ctx, c, fresh, true, mb.UidValidity, touched, nil)
+	if err != nil {
 		return res, err
 	}
-	res.Stored = len(fresh)
+	a.warnFailures(failures)
+	res.Stored = len(fresh) - len(failures)
 	return res, a.finishConversations(ctx, touched)
 }
 

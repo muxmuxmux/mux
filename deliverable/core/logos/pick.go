@@ -33,7 +33,45 @@ const (
 	FaviconConflict        = "conflict"
 	FaviconShared          = "shared"
 	FaviconUnauthenticated = "unauthenticated"
+	FaviconLookalike       = "lookalike"
 )
+
+// iconAuthenticated reports whether a kept verdict authenticates a website icon: DMARC pass, or
+// aligned DKIM without a DMARC result (sender-logos.md "Authenticated senders").
+func iconAuthenticated(result string) bool {
+	return result == "pass" || result == store.AuthDKIMPass
+}
+
+// domainAuthenticated reports whether a domain's latest verdict authenticates a website icon and
+// the domain is not blocked by a recent DMARC fail.
+func (s *State) domainAuthenticated(domain string) bool {
+	if s.Auth == nil {
+		return false
+	}
+	d, ok := s.Auth.Domains[domain]
+	return ok && iconAuthenticated(d.Result) && !d.Blocked(s.NowMS)
+}
+
+// unauthenticatedSender reports whether one of the addresses on the domain sent mail whose latest
+// verdict does not authenticate it: such a sender never gets a website icon.
+func (s *State) unauthenticatedSender(addrs []string, domain string) bool {
+	if s.Auth == nil {
+		return false
+	}
+	for _, a := range addrs {
+		if sa, ok := s.Auth.Senders[strings.ToLower(a)]; ok && sa.OrgDomain == domain && !iconAuthenticated(sa.Result) {
+			return true
+		}
+	}
+	return false
+}
+
+// RecipientIconAllowed reports whether a participant who has not authenticated mail of their own
+// may show the domain's website icon: the domain itself is authenticated, none of their addresses
+// there sent unauthenticated mail, and it is no lookalike of a domain the user knows.
+func (s *State) RecipientIconAllowed(addrs []string, domain string) bool {
+	return s.domainAuthenticated(domain) && !s.unauthenticatedSender(addrs, domain) && Lookalike(domain, s.DomainPersonal) == ""
+}
 
 // PersonLogos is what a person can show as a sender logo.
 type PersonLogos struct {
@@ -126,13 +164,40 @@ func (s *State) candidate(addrs []string, domain string, personal bool) bool {
 	return s.DomainPersons[domain] == 1 || s.brandSender(addrs, domain) || (!personal && s.DomainPersonal[domain] == 0)
 }
 
-// RecipientWebsiteDomain applies the existing person/domain heuristic independently of From authentication.
+// RecipientWebsiteDomain applies the person/domain heuristic and the website icon's
+// authentication and lookalike rules to a participant (sender-logos.md "Website icons").
 func (s *State) RecipientWebsiteDomain(addrs []string, personal bool) string {
 	domains := EmailDomains(addrs)
-	if len(domains) == 1 && s.candidate(addrs, domains[0], personal) {
+	if len(domains) != 1 || !s.candidate(addrs, domains[0], personal) {
+		return ""
+	}
+	if s.senderIconAuthenticated(addrs, domains[0]) {
+		if Lookalike(domains[0], s.DomainPersonal) == "" {
+			return domains[0]
+		}
+		return ""
+	}
+	if s.RecipientIconAllowed(addrs, domains[0]) {
 		return domains[0]
 	}
 	return ""
+}
+
+// senderIconAuthenticated reports whether one of the addresses has authenticated mail on the
+// domain for a website icon and the domain is not blocked.
+func (s *State) senderIconAuthenticated(addrs []string, domain string) bool {
+	if s.Auth == nil {
+		return false
+	}
+	if d, ok := s.Auth.Domains[domain]; ok && d.Blocked(s.NowMS) {
+		return false
+	}
+	for _, a := range addrs {
+		if sa, ok := s.Auth.Senders[strings.ToLower(a)]; ok && sa.OrgDomain == domain && iconAuthenticated(sa.Result) {
+			return true
+		}
+	}
+	return false
 }
 
 // EmailDomains returns the distinct organisational domains of email addresses.
@@ -215,6 +280,8 @@ func (s *State) ForPerson(addrs []string, personal bool) PersonLogos {
 			}
 		}
 	}
+	// A website icon needs the person's own authenticated mail (DMARC, or aligned DKIM), or, for
+	// a recipient who sent none that failed, an authenticated domain.
 	switch {
 	case len(domains) == 0:
 		pl.FaviconStatus = FaviconNoDomain
@@ -222,11 +289,14 @@ func (s *State) ForPerson(addrs []string, personal bool) PersonLogos {
 		pl.FaviconStatus = FaviconConflict
 	case !s.candidate(addrs, domains[0], personal):
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconShared
-	case authTS[domains[0]] == 0 && !recipient:
+	case !s.senderIconAuthenticated(addrs, domains[0]) &&
+		!(recipient && s.domainAuthenticated(domains[0]) && !s.unauthenticatedSender(addrs, domains[0])):
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconUnauthenticated
+	case Lookalike(domains[0], s.DomainPersonal) != "":
+		pl.Domain, pl.FaviconStatus = domains[0], FaviconLookalike
 	default:
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconEligible
-		pl.FaviconRecipientOnly = authTS[domains[0]] == 0
+		pl.FaviconRecipientOnly = !s.senderIconAuthenticated(addrs, domains[0])
 		pl.Favicon = s.Logos[store.LogoFavicon][domains[0]]
 	}
 	return pl

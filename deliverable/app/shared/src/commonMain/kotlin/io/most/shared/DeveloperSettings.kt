@@ -74,8 +74,13 @@ internal fun rememberDeveloperFlags(api: Api): DeveloperFlags {
 internal fun DeveloperSettingsRows(api: Api, nav: SettingsNav) {
     SettingsLinkRow("logs", nav, summary = SettingsSection.Logs.summary)
     SettingsLinkRow("app-health", nav, summary = SettingsSection.Performance.summary)
-    val flags = LocalDeveloperFlags.current ?: return
     val scope = rememberCoroutineScope()
+    if (feedbackPlatform == "android") {
+        SettingsSwitchRow("Shake to send feedback", "Shake the phone to open a feedback report you can email",
+            checked = FeedbackSettings.shake, enabled = !FeedbackSettings.saving,
+            onChange = { value -> scope.launch { FeedbackSettings.set(api, value) } })
+    }
+    val flags = LocalDeveloperFlags.current ?: return
     SettingsHeader("Experimental")
     for (flag in DeveloperFlag.entries) {
         SettingsSwitchRow(flag.label, flag.summary, checked = flags.isEnabled(flag),

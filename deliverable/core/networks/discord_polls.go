@@ -66,7 +66,12 @@ func (f *discordPollFeed) drain() {
 func (f *discordPollFeed) queuePoll(msg *discordgo.Message) {
 	ctx := f.login.Log.WithContext(context.Background())
 	route, err := f.dc.Route(ctx, msg.ChannelID)
-	if err != nil || route == nil || route.PortalKey.ID == "" || msg.Author == nil {
+	if err != nil {
+		f.login.Log.Warn().Err(err).Msg("Failed to route a Discord poll; the poll is not shown")
+		return
+	}
+	if route == nil || route.PortalKey.ID == "" || msg.Author == nil {
+		// A channel the bridge does not show, or a message without an author.
 		return
 	}
 	self := ""

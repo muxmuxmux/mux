@@ -29,6 +29,8 @@ import java.nio.file.Path
 import java.util.prefs.Preferences
 
 fun main(args: Array<String>) {
+    // The app's recent console output, in memory, for Logs → App and feedback reports.
+    io.most.shared.AppConsoleLog.install()
     // Compose popups and dialogs must paint above embedded AppKit email views.
     System.setProperty("compose.layers.type", "WINDOW")
     val synthetic = args.firstOrNull()?.takeIf { it.startsWith("/private/tmp/mux-test.") && it.endsWith("/core.sock") }
@@ -45,8 +47,8 @@ fun main(args: Array<String>) {
     val uid = ProcessBuilder("/usr/bin/id", "-u").start().inputReader().use { it.readText().trim() }
     val client = HostClient(Path.of(synthetic ?: "/private/tmp/io.most.desktop-$uid/core.sock"), synthetic != null)
     val prefs = if (synthetic == null) Preferences.userNodeForPackage(HostClient::class.java) else null
-    // The Mac host owns MCP Background access: it reports its awake state to Core and shows the
-    // menu bar status with Stop while the server is on with Background access (mcp-server.md).
+    // MCP Background access on the Mac: the host reports the background mode while this app runs and
+    // the Mac is awake, and this app shows the menu bar item with Stop (mcp-server.md).
     io.most.shared.McpPlatform.hooks = object : io.most.shared.McpPlatformHooks {
         override val backgroundSupported = true
         override fun setBackground(on: Boolean) {}
@@ -55,12 +57,39 @@ fun main(args: Array<String>) {
     val launcher = System.getProperty("jpackage.app-path")?.let(Path::of)
     val executable = System.getenv("MUX_HOST_EXECUTABLE")?.let(Path::of) ?: launcher?.resolveSibling("mux-host")
 
+    MacLifecycle.install(client, synthetic != null)
+
     application {
+        if (synthetic == null) McpMenuBarItem(client)
         val state = rememberWindowState(
             width = (testWidth ?: prefs?.getInt("width", 1160) ?: 1160).coerceIn(350, 2400).dp,
             height = (testHeight ?: prefs?.getInt("height", 760) ?: 760).coerceIn(320, 1800).dp,
         )
-        Window(onCloseRequest = ::exitApplication, title = "mux", state = state) {
+        // Closing the window hides it; mux keeps running, with its Dock icon, until it quits. The
+        // Dock icon or opening mux again shows the window (apps.md "macOS app").
+        var shown by remember { mutableStateOf(true) }
+        if (synthetic == null) {
+            DisposableEffect(Unit) {
+                val reopen = java.awt.desktop.AppReopenedListener { shown = true }
+                if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().addAppEventListener(reopen)
+                onDispose { if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().removeAppEventListener(reopen) }
+            }
+            // Core's "While Mux is open" follows the window, not the process.
+            suspend fun tellVisible(visible: Boolean) {
+                runCatching { client.call("app.visible", kotlinx.serialization.json.buildJsonObject {
+                    put("visible", kotlinx.serialization.json.JsonPrimitive(visible)) }) }
+            }
+            LaunchedEffect(shown) { tellVisible(shown) }
+            // A host that starts again marks the app visible when the window subscribes; correct it.
+            val current by rememberUpdatedState(shown)
+            LaunchedEffect(Unit) {
+                client.events.collect { if (it.type() == "desktop.connected" && !current) tellVisible(false) }
+            }
+        }
+        Window(
+            onCloseRequest = { if (synthetic == null) shown = false else MacLifecycle.quit(client, true, ::exitApplication) },
+            visible = shown, title = "mux", state = state,
+        ) {
             window.minimumSize = if (synthetic == null) java.awt.Dimension(660, 480) else java.awt.Dimension(350, 320)
             LaunchedEffect(state.size) {
                 delay(250)
@@ -188,7 +217,7 @@ private fun FrameWindowScope.CoreWindow(
 
     LaunchedEffect(retry, paused) {
         if (paused) return@LaunchedEffect
-        var launched = false
+        var lastLaunch = 0L
         while (true) {
             try {
                 client.collectEvents {
@@ -197,13 +226,16 @@ private fun FrameWindowScope.CoreWindow(
                     scope.launch {
                         background = runCatching { client.call("desktop.background.status").toString() == "true" }
                             .getOrDefault(false)
+                        MacLifecycle.launchAtLogin = background
                     }
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 connected = false
-                if (!launched && executable != null && Files.isExecutable(executable)) {
-                    launched = true
+                // The window never runs without the host: start it again while it stays unreachable.
+                val now = System.currentTimeMillis()
+                if (executable != null && Files.isExecutable(executable) && MacLifecycle.relaunchDue(lastLaunch, now, paused)) {
+                    lastLaunch = now
                     withContext(Dispatchers.IO) { runCatching { ProcessBuilder(executable.toString()).start() } }
                 }
                 message = "Waiting for the local Core. Check Login Items and unlock the login Keychain if needed."
@@ -226,12 +258,16 @@ private fun FrameWindowScope.CoreWindow(
             Item(if (background) "Disable Launch at Login" else "Enable Launch at Login", enabled = connected) {
                 action(if (background) "desktop.background.disable" else "desktop.background.enable") {
                     background = client.call("desktop.background.status").toString() == "true"
+                    MacLifecycle.launchAtLogin = background
                 }
             }
             Item(if (paused) "Resume Sync" else "Pause Sync", enabled = paused || connected) {
                 if (paused) paused = false else action("desktop.stop") { paused = true; connected = false }
             }
             Item("Retry Connection", enabled = !connected && !paused) { retry++ }
+        }
+        Menu("Help") {
+            Item("Send Feedback…", enabled = started) { io.most.shared.FeedbackHost.open() }
         }
     }
 

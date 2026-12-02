@@ -8,6 +8,7 @@ app="$root/app/desktop/build/compose/binaries/main/app/mux.app"
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 export ANDROID_HOME=${ANDROID_HOME:-"$HOME/Library/Android/sdk"}
 mkdir -p "$output"
+"$root/scripts/go-cache-guard.sh"
 MUX_MACOS_LIBSIGNAL_CACHE=${MUX_MACOS_LIBSIGNAL_CACHE:-"$HOME/Library/Caches/mux/libsignal-ffi"} \
     "$root/scripts/build-libsignal.sh" host
 

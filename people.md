@@ -236,6 +236,9 @@ Directories add thousands of identities, so persons have a **tier**:
 
 
 Search and the person's details can use account-scoped provider observations from all three tiers.
+A person whom the active profile's accounts know only through their own live search or lookup
+still has a contact profile with its details in that profile. Such an observation never makes a
+phone number or email address a sending address.
 The default Graph and Map use known people, contact cards and confirmed roster relationships.
 Search results, lookups and incidental provider observations stay discoverable in their account
 without making a person eligible for those views. Actual shared GitHub issue or pull request
@@ -251,12 +254,9 @@ Suggestions treat directory identities as networks, but not as chats:
   the match is too weak and is not suggested.
 - A person shows at most 3 open suggestions, the highest ranked.
 - Identities known only from a live search or a lookup (`search` or `lookup` provenance) are
-  never suggested, with one exception. A LinkedIn profile the user opened (`lookup` provenance)
-  is suggested against the known person that holds the user's LinkedIn connection from the same
-  account's export when their full names, of at least two words, are exactly equal after
-  normalization, and exactly one imported connection in that account has the name. The reason
-  reads "Same name as their LinkedIn connection". It ranks below every other suggestion, including
-  similar spellings and pictures, and splits and dismissals still apply.
+  never suggested. A live LinkedIn search result or opened profile takes part only once it has
+  joined the user's imported LinkedIn connection by its exact public profile slug (see
+  [data-exports.md](data-exports.md#file-imports)); a name alone never makes it a connection.
 
 Suggestions are ranked, highest first, by:
 

@@ -95,6 +95,8 @@ func TestSenderLogosEndToEnd(t *testing.T) {
 		return p
 	}
 
+	// Website icons are on by default; this part covers the user's explicit off.
+	call(t, c, "logos.set_settings", map[string]any{"favicon": false, "bimi": true})
 	if more := c.logosPass(ctx); more {
 		t.Fatal("more lookups left")
 	}
@@ -186,6 +188,11 @@ func TestSenderFaviconArrivalPoll(t *testing.T) {
 	if next := c.nextLogosDue(); next <= 0 {
 		t.Fatal("no regular logo poll")
 	}
+	// Website icons are on by default; this part covers the user's explicit off.
+	call(t, c, "logos.set_settings", map[string]any{"favicon": false, "bimi": true})
+	c.logos.mu.Lock()
+	c.logos.arrivals = nil
+	c.logos.mu.Unlock()
 	c.queueSenderFavicon("shop.example")
 	c.logos.mu.Lock()
 	offPending := len(c.logos.arrivals)

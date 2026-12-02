@@ -89,6 +89,12 @@ private data class ContactFieldDraft(
     val phoneOriginal: DetailSource? = null, val correction: DetailSource? = null,
 )
 
+/**
+ * The About section's text when its details cannot load: always a plain sentence, never the
+ * server's raw error (views.md "Contact profile").
+ */
+internal fun aboutLoadError(@Suppress("UNUSED_PARAMETER") serverMessage: String?): String = "Couldn’t load details."
+
 private suspend fun Api.contactFields(personId: Long, profileId: String): ContactDetailsData =
     client.request("person.details", buildJsonObject { put("person_id", personId); put("profile_id", profileId) })
 
@@ -227,7 +233,7 @@ internal fun ContactDetailsPresentation(
             error = null
         } catch (e: Exception) {
             e.rethrowCancellation()
-            error = e.message ?: "Couldn’t load details."
+            error = aboutLoadError(e.message)
         }
     }
     LaunchedEffect(api, personId, profileId) {

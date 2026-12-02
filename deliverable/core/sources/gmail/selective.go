@@ -145,8 +145,11 @@ func fetchCompactMessage(c *client.Client, uid uint32) (*compactMessage, error) 
 		return nil, err
 	}
 	header := msg.GetBody(head)
-	if header == nil || header.Len() > maxHeaderBytes {
-		return nil, errors.New("email header missing or exceeds the preview limit")
+	if header == nil {
+		return nil, nil // fetched again on a later pass
+	}
+	if header.Len() > maxHeaderBytes {
+		return nil, unreadable(failOversized, errors.New("email header exceeds the preview limit"))
 	}
 	original, err := io.ReadAll(io.LimitReader(header, maxHeaderBytes))
 	if err != nil {
@@ -188,11 +191,11 @@ func fetchCompactMessage(c *client.Client, uid uint32) (*compactMessage, error) 
 
 	raw, err := composePreview(original, selected)
 	if err != nil {
-		return nil, err
+		return nil, unreadable(failParse, err)
 	}
 	parsed, err := parseMIME(raw)
 	if err != nil {
-		return nil, err
+		return nil, unreadable(failParse, err)
 	}
 	initialParts := len(selected)
 	referenced := map[string]bool{}
@@ -237,9 +240,11 @@ func fetchCompactMessage(c *client.Client, uid uint32) (*compactMessage, error) 
 	}
 	out.raw = raw
 	if len(selected) != initialParts {
-		out.raw, err = composePreview(original, selected)
+		if out.raw, err = composePreview(original, selected); err != nil {
+			return nil, unreadable(failParse, err)
+		}
 	}
-	return out, err
+	return out, nil
 }
 
 func fetchPreviewPart(c *client.Client, uid uint32, part structurePart, limit int) (*previewPart, bool, error) {

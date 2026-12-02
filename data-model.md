@@ -359,7 +359,7 @@ The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, ne
   failed; `detail` says which); `blob` is the PNG's mxc URI in the blob store when `ok`; `verified`
   marks a VMC. `checked_ts` drives the daily cache.
 - Global preferences (see [Preferences](#preferences)): `logos.bimi` (`0` turns BIMI off; absent
-  means on) and `logos.favicon` (`1` turns website icons on; absent means off).
+  means on) and `logos.favicon` (`0` turns website icons off; absent or an earlier `1` means on).
 
 ## Email signatures
 
@@ -666,7 +666,7 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
   - an FTS5 index over item summaries, stripped bodies, voice-note transcripts (`item_text` rows
     of kind `transcript`), person names, and identity names and handles
   - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
-    account's UIDVALIDITY and last seen UID. A chat account's directory sync keeps its state there
+    account's UIDVALIDITY, last seen UID and the retry list of messages not stored yet. A chat account's directory sync keeps its state there
     too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the
     backoff, the day's budget use, the last full pass, the count and the last error. A GitHub account
     keeps its inbox cursor (`Last-Modified`, poll interval, rate-limit state) under `gh/inbox` and

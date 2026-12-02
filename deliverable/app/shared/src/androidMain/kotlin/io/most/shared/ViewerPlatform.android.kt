@@ -98,6 +98,7 @@ internal actual fun VideoPlayer(
     onProgress: ((Long, Long) -> Unit)?,
     onEnded: (() -> Unit)?,
 ) {
+    TrackVideoPlayback(playing) // a shake while a video plays does not open feedback
     if (waitForFirstFrame) {
         StoryTextureVideo(path, modifier, playing, photoPlayback, onPlayback, onPresented, onPlayerError, onProgress, onEnded)
         return

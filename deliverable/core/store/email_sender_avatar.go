@@ -15,7 +15,8 @@ var selectedEmailSenderLogoSQL = `(
 	FROM most_sender_auth auth
 	JOIN most_sender_logo logo ON logo.org_domain = auth.org_domain
 	LEFT JOIN most_domain_auth domain ON domain.org_domain = auth.org_domain
-	WHERE auth.address = LOWER(i.native_id) AND auth.result = 'pass' AND auth.ts > 0
+	WHERE auth.address = LOWER(i.native_id) AND auth.ts > 0
+		AND (auth.result = 'pass' OR (auth.result = '` + AuthDKIMPass + `' AND logo.kind = 'favicon'))
 		AND logo.blob = p.avatar AND logo.status = 'ok' AND logo.blob <> ''
 		AND COALESCE(domain.result, '') <> 'fail'
 		AND (COALESCE(domain.last_fail_ts, 0) = 0 OR
@@ -24,7 +25,7 @@ var selectedEmailSenderLogoSQL = `(
 			(logo.kind = 'bimi' AND NOT EXISTS (
 				SELECT 1 FROM most_pref WHERE scope = '' AND key = 'logos.bimi' AND value = '0'
 			)) OR (logo.kind = 'favicon' AND (
-				EXISTS (SELECT 1 FROM most_pref WHERE scope = '' AND key = 'logos.favicon' AND value = '1')
+				NOT EXISTS (SELECT 1 FROM most_pref WHERE scope = '' AND key = 'logos.favicon' AND value = '0')
 				OR 'favicon' = (
 					SELECT CASE WHEN json_valid(pref.value) THEN json_extract(pref.value, '$.logo') END
 					FROM most_person_identity pi

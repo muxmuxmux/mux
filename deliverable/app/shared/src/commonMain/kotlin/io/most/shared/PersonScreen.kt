@@ -394,8 +394,9 @@ fun PersonScreen(
                     else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
+                } finally {
+                    loadingOlder = false
                 }
-                loadingOlder = false
             }
         }
     }

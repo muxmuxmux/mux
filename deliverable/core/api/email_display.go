@@ -24,6 +24,8 @@ type emailDisplay struct {
 	Contacts       map[string]emailHeaderContact `json:"contacts,omitempty"`
 	RecipientIcons map[string]string             `json:"recipient_icons,omitempty"`
 	ExportImport   *emailExportImport            `json:"export_import,omitempty"`
+	// Self lists the item's header addresses that are the user's own (email.md "Thread participants").
+	Self []string `json:"self,omitempty"`
 }
 
 func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, error) {
@@ -56,6 +58,11 @@ func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, er
 	} else if profileID == "" && item.SenderIdentityID != nil {
 		display.Avatar = c.cachedEmailSenderAvatar(*item.SenderIdentityID)
 	}
+	self, err := c.selfEmail(c.ctx, item.AccountID)
+	if err != nil {
+		return display, err
+	}
+	display.Self = selfAddressesOn(payload, display.BCC, self)
 	keys := map[string]bool{}
 	for _, addresses := range [][]gmail.Address{{payload.From}, payload.To, payload.Cc, display.BCC} {
 		for _, address := range addresses {

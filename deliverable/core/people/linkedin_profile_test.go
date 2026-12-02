@@ -52,16 +52,6 @@ func (f *fixture) liveProfile(account, origin, memberID, name, handle string) in
 	return id
 }
 
-func (f *fixture) suggestionReason(a, b int64) string {
-	pa, pb := f.personOf(a), f.personOf(b)
-	for _, s := range f.e.Suggestions() {
-		if (s.PersonIDs[0] == pa && s.PersonIDs[1] == pb) || (s.PersonIDs[0] == pb && s.PersonIDs[1] == pa) {
-			return s.Reason
-		}
-	}
-	return ""
-}
-
 func TestLinkedInPublicSlugLinksLiveProfileToImportedConnection(t *testing.T) {
 	f := newFixture(t)
 	imported := f.importConnections(liAccount,
@@ -100,61 +90,48 @@ func TestLinkedInPublicSlugLinksLiveProfileToImportedConnection(t *testing.T) {
 	}
 }
 
-func TestOpenedLinkedInProfileSuggestedAgainstSameNameConnection(t *testing.T) {
+// A first-degree LinkedIn connection that matches an existing contact is suggested, and the
+// live search result for the same member joins that connection by its public slug. A LinkedIn
+// member who is not a connection, with the same name, is never suggested or linked.
+func TestLinkedInConnectionSuggestedAndNonConnectionNot(t *testing.T) {
 	f := newFixture(t)
-	imported := f.importConnections(liAccount,
-		[3]string{"erin", "Erin Example", "erin-example"},
-		[3]string{"frank", "Frank Example", "frank-example"},
-		[3]string{"grace-1", "Grace Example", "grace-example"},
-		[3]string{"grace-2", "Grace Example", "grace-example-2"},
-		[3]string{"heidi", "Heidi", "heidi"},
-	)
-	// The connection belongs to a known person with a chat, as when the user merged it.
+	card := f.ident("androidcontacts", "device/erin", "Erin", "phone:+16135550111")
 	chat := f.chatIdent("whatsapp:1", "whatsapp", "16135550111", "Erin", "phone:+16135550111")
-	f.recompute()
-	if _, _, err := f.e.Merge(f.ctx, nil, []int64{chat, imported["erin"]}); err != nil {
-		t.Fatal(err)
-	}
-	erin := f.liveProfile(liAccount, store.OriginLookup, "ACoAAErin1", "Erin Example", "")
-	frankSearch := f.liveProfile(liAccount, store.OriginSearch, "ACoAAFrank1", "Frank Example", "")
-	grace := f.liveProfile(liAccount, store.OriginLookup, "ACoAAGrace1", "Grace Example", "")
-	heidi := f.liveProfile(liAccount, store.OriginLookup, "ACoAAHeidi1", "Heidi", "")
-	otherErin := f.liveProfile(liOther, store.OriginLookup, "ACoAAErin2", "Erin Example", "")
+	imported := f.importConnections(liAccount, [3]string{"erin", "Erin Example", "erin-example"})
+	connection := imported["erin"]
+	// The live search result for the same member, and a namesake who is not a connection.
+	live := f.liveProfile(liAccount, store.OriginSearch, "ACoAAErin1", "Erin Example", "erin-example")
+	stranger := f.liveProfile(liAccount, store.OriginLookup, "ACoAAErin2", "Erin Example", "erin-example-other")
 	f.recompute()
 
-	if got := f.suggestionReason(erin, chat); got != linkedInNameReason {
-		t.Fatalf("opened profile reason = %q, want %q", got, linkedInNameReason)
+	if f.personOf(card) != f.personOf(chat) {
+		t.Fatal("fixture contact did not form one person")
+	}
+	if !f.suggested(card, connection) {
+		t.Error("the first-degree connection was not suggested against the contact")
+	}
+	if f.personOf(live) != f.personOf(connection) {
+		t.Error("the live search result did not join the connection by its public slug")
+	}
+	if f.suggested(card, stranger) || f.personOf(stranger) == f.personOf(connection) || f.personOf(stranger) == f.personOf(card) {
+		t.Error("a LinkedIn member who is not a connection was suggested or linked")
 	}
 	for _, s := range f.e.Suggestions() {
-		if s.Reason == linkedInNameReason && s.Score != linkedInNameScore {
-			t.Errorf("score = %d", s.Score)
+		pa, pb := s.PersonIDs[0], s.PersonIDs[1]
+		if p := f.personOf(stranger); pa == p || pb == p {
+			t.Errorf("the non-connection takes part in a suggestion: %q", s.Reason)
 		}
-	}
-	if f.suggested(frankSearch, imported["frank"]) {
-		t.Error("a search result the user never opened was suggested")
-	}
-	if f.suggested(grace, imported["grace-1"]) || f.suggested(grace, imported["grace-2"]) {
-		t.Error("a name shared by two imported connections was suggested")
-	}
-	if f.suggested(heidi, imported["heidi"]) {
-		t.Error("a one-word name was suggested")
-	}
-	if f.suggested(otherErin, chat) {
-		t.Error("another account's opened profile was suggested")
 	}
 
-	// Dismissing it keeps it dismissed.
-	var id string
-	for _, s := range f.e.Suggestions() {
-		if s.Reason == linkedInNameReason {
-			id = s.ID
-		}
-	}
-	if _, err := f.e.Dismiss(f.ctx, id); err != nil {
+	// Once the user merges the suggestion, the live result follows the connection into the contact.
+	if _, _, err := f.e.Merge(f.ctx, []int64{f.personOf(card), f.personOf(connection)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.recompute()
-	if f.suggested(erin, chat) {
-		t.Error("a dismissed suggestion came back")
+	if f.personOf(live) != f.personOf(card) {
+		t.Error("the live search result did not follow its connection into the contact")
+	}
+	if f.personOf(stranger) == f.personOf(card) {
+		t.Error("the non-connection was merged into the contact")
 	}
 }

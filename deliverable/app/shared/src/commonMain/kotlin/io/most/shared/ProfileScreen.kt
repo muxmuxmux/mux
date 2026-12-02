@@ -163,8 +163,11 @@ internal fun ProfileScreen(
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
-        val p = try { api.person(personId, profileId) } catch (e: CoreError) {
-            if (!movingDevice) gone = true
+        val p = try { api.person(personId, profileId) } catch (e: Exception) {
+            e.rethrowCancellation()
+            // Only the core saying no closes the profile; a dropped connection keeps it open.
+            if (e !is CoreError) error = e.message
+            else if (!movingDevice) gone = true
             return
         }
         person = p

@@ -2,10 +2,11 @@
 
 An email sender that really is a company can show the company's logo as its picture, instead of
 initials. `mux` requires Gmail authentication for From addresses. It can show the domain's
-published, certified brand logo (BIMI) or, when the user allows it, the domain's website icon. An
-email recipient can use a website icon based on its visible address in saved mail. The result
-depends on the saved mail, the domain and the user's own people. A contact without a photo or
-eligible logo keeps its initials.
+published, certified brand logo (BIMI) or the domain's website icon, which is on by default for
+authenticated mail and can be turned off. An email recipient can use the website icon of an
+authenticated domain based on its visible address in saved mail. The result depends on the saved
+mail, the domain and the user's own people. A contact without a photo or eligible logo keeps its
+initials.
 
 ## Authenticated senders
 
@@ -26,12 +27,19 @@ domain, as judged by Gmail.
   sender address is authenticated while its latest result is a pass.
 - A domain whose latest result is a DMARC **fail**, or that had a DMARC fail in the last 30 days,
   never gets a logo, for any of its senders.
+- **Aligned DKIM, for website icons only.** When that header has no DMARC result or `dmarc=none`
+  (the domain publishes no DMARC policy) but a `dkim=pass` whose signing domain (`header.d`, or the
+  domain of `header.i`) has the same organisational domain as the `From` address, the message's
+  result is kept as `dkim_pass`. It authenticates the sender for a website icon, never for a BIMI
+  logo, Tracking or link warnings, which keep requiring a DMARC pass. A DKIM signature by another
+  domain (a mailing service) does not align.
 - Only Gmail accounts give results; Outlook mail carries no Gmail header, so it does not authenticate
   a sender (it does not count against one either).
 - With each verdict `mux` also keeps whether that message was **bulk mail**, for the latest
   message per sender address (see [Automated senders](#automated-senders)).
 - Messages already on the device are read once for their results and bulk markers from the cached
-  raw MIME, so existing senders count without waiting for new mail.
+  raw MIME, so existing senders count without waiting for new mail. They are read again once after
+  an update that adds a kind of result, such as aligned DKIM.
 - The parsing is one small helper in the email source (`sources/gmail/authresults.go`), shared with
   Tracking and every other feature that needs the authentication verdict.
 
@@ -97,14 +105,24 @@ animation. The core checks and rasterises them itself, so the app only ever sees
 
 A domain's website icon (its favicon) is much weaker evidence than BIMI: **any website can use
 another company's logo as its icon, and a lookalike domain could show a familiar logo.** Website
-icons are therefore **off by default** (see [Settings](#settings)), and even when on they apply only
-to a person for whom the domain heuristic makes the domain a candidate.
+icons are **on by default** because they make an organisation's mail recognisable at a glance, and
+three rules keep the risk down. The user can turn them off (see [Settings](#settings)).
+
+1. **Authenticated mail only.** A sender shows a website icon only when its own latest verdict on
+   the domain is a DMARC pass or aligned DKIM (see [Authenticated senders](#authenticated-senders)).
+   A sender whose mail is unauthenticated or misaligned keeps its BIMI logo, if any, then initials,
+   never a website icon. A domain blocked by a DMARC fail shows none.
+2. **No lookalikes.** A domain that imitates one the user already corresponds with never shows a
+   website icon (see [Lookalike domains](#lookalike-domains)).
+3. **The domain heuristic.** The icon applies only to a person for whom the domain is a candidate.
 
 - For a sender, the organisational domain comes from the authenticated From address. A recipient
-  can also use a website icon with website icons enabled. The exact address must appear in To or Cc
-  on a saved message, or in Bcc retained on the user's own sent copy. The receiving account must
-  have access to that message. Recipient icons are website images without mail authentication or a
-  verified mark. Reply-To, other technical fields, and body text supply no recipient evidence.
+  can also use a website icon. The exact address must appear in To or Cc on a saved message, or in
+  Bcc retained on the user's own sent copy. The receiving account must have access to that message.
+  The recipient's domain must itself be authenticated: its latest verdict is a DMARC pass or aligned
+  DKIM, from any sender on the domain, and it is not blocked. A recipient whose own mail on the
+  domain was unauthenticated shows no website icon. Reply-To, other technical fields, and body text
+  supply no recipient evidence.
 - The website lookup starts at the eligible organisational domain and uses only public HTTPS hosts.
   `mux` reads the
   home page `https://<domain>/`, or `https://www.<domain>/` when the first gives no icon links,
@@ -142,6 +160,27 @@ to a person for whom the domain heuristic makes the domain a candidate.
   way, at 256 px; any other SVG is skipped. A mask icon is drawn in the SVG's own colours. Anything
   else is ignored.
 - No third-party favicon service is ever used: those would learn every sender domain.
+
+### Lookalike domains
+
+A **known** domain is an organisational domain where a personal person (see
+[the domain heuristic](#the-domain-heuristic)) has an address: someone with a contact card, a chat
+or an email the user sent. No brand list is shipped. A domain that is not known is a **lookalike**
+of a known one, and never shows a website icon, when either holds:
+
+- **Same skeleton.** Both reduce to the same characters once Unicode labels (`xn--…`) are decoded,
+  homoglyphs from Cyrillic, Greek and other scripts are mapped to the Latin letters they resemble,
+  accents are dropped, look-alike digits are read as letters (`0` as `o`, `1` as `l`, `3` as `e`,
+  `5` as `s`) and `rn`, `vv` and `cl` are read as `m`, `w` and `d`. `exаmple.com` with a Cyrillic
+  `а`, `examp1e.com` and `exarnple.com` are all lookalikes of `example.com`.
+- **A small edit.** The skeletons of the whole domains differ by one insertion, deletion,
+  substitution or swap of adjacent characters when the shorter label (the part before the public
+  suffix) has 4 to 11 characters, or by two when it has 12 or more. `exmaple.com` and `example.co`
+  are lookalikes of `example.com`. Labels shorter than 4 characters are never compared, since short
+  names differ by one letter all the time.
+
+The check applies to senders, recipients, thread collages and the photo picker alike. A known
+domain is never a lookalike, even when it resembles another known domain.
 
 ### The domain heuristic
 
@@ -223,7 +262,8 @@ A person's picture is the first of:
    [the domain heuristic](#the-domain-heuristic)) and have a valid logo, the one with the most
    recent authenticated mail;
 4. the **website icon**, while website icons are on, the person's only domain is a candidate for the
-   person and it has an authenticated sender;
+   person, the person's mail on it is authenticated (DMARC or aligned DKIM) or the person is a
+   recipient on an authenticated domain, and it is no lookalike;
 5. **initials**.
 
 A pinned BIMI logo or website icon that is no longer available (the certificate expired, the domain
@@ -274,15 +314,21 @@ authenticated domain has a valid BIMI logo, shared or not, so the user can pin i
 Settings → Privacy & security has a **Sender logos** section (see [views.md](views.md#sections)):
 
 - **Brand logos (BIMI)**, on by default. Off stops every BIMI lookup and hides every BIMI logo.
-- **Use website icons for email contacts**, off by default, with the risk note: "Any website can use
-  another company's logo as its icon; a lookalike domain could show a familiar logo. Only use this if
-  you're comfortable with that."
-- The settings explain that Gmail authentication is required for sender logos, that eligible
-  recipient website icons come from addresses visible in saved mail, and that domains are checked
-  at most once a day through the device's DNS resolver.
+- **Use website icons for email contacts**, on by default, with the note: "Any website can use
+  another company's logo as its icon. Website icons are shown only for authenticated mail, and
+  never for a domain that imitates one you already write to."
+- Turning website icons off is kept as an explicit choice (`0`) and survives later changes of the
+  default. Earlier versions stored "off" as no setting at all, the same as never touching the
+  switch, so such a database turns website icons on; a database where the user had turned them on
+  keeps them on.
+- The settings explain that Gmail authentication is required for sender logos, that website icons
+  also accept DKIM aligned with the sender's domain, that a recipient shows one only when the
+  domain's mail is authenticated, and that domains are checked at most once a day through the
+  device's DNS resolver.
 
 ## Future work
 
-- **Lookalike domains.** A warning for senders whose domain imitates a familiar one
-  (`examp1e.com`, `example-support.com`) is a separate, later step.
+- **Lookalike warnings.** Lookalike domains already never show a website icon. A visible warning
+  on mail from such a domain, and hyphenated imitations such as `example-support.com`, are a
+  separate, later step.
 - Built-in lists of trusted brands or mail providers are out of scope by design.

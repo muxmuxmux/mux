@@ -99,6 +99,12 @@ internal fun profileMessageLabel(p: PersonDetail, emails: List<EmailAddressOptio
 fun personEntryScreen(p: PersonDetail, emails: List<EmailAddressOption>): Screen =
     if (canMessage(p, emails)) Screen.Person(p.id) else Screen.Profile(p.id)
 
+/**
+ * Where a merge suggestion's candidate opens (views.md "Merge suggestions page"): always their
+ * contact profile, since the user is deciding who the person is, not reading their chat.
+ */
+fun suggestionCandidateScreen(personId: Long): Screen = Screen.Profile(personId)
+
 /** The person view's state with no chat to show and no way to write: "No chats with Alice yet". */
 fun noChatsLine(name: String): String = "No chats with ${name.substringBefore(' ').ifBlank { "this person" }} yet"
 

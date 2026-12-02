@@ -84,6 +84,7 @@ sealed interface Screen {
     data object Suggestions : Screen
     @Serializable
     data object Logs : Screen
+    data object Diagnostics : Screen
     @Serializable
     data object McpServer : Screen
     @Serializable
@@ -156,6 +157,11 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     val api = remember(client) { Api(client) }
     MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     MediaViewerHost(api) // the full-screen media viewer (views.md "Media viewer")
+    // Feedback (login-and-health.md "Feedback"): the sheet, and on Android the shake that opens it.
+    androidx.compose.runtime.LaunchedEffect(api) { FeedbackSettings.load(api) }
+    ShakeToFeedback(FeedbackSettings.shake)
+    val diagnosticsSource = remember(api) { coreDiagnosticsSnapshot(api) }
+    FeedbackSheetHost(api, buildId = qaChecklist?.buildId, diagnostics = { diagnosticsSource.snapshot() })
     DocumentViewerHost() // the PDF and text viewers
     AlbumGridHost(api) // the album grid (views.md "Albums")
     // Nothing here reads the stack while composing, so a push or pop does not recompose the app.
@@ -265,6 +271,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
                     onMcpServer = { push(Screen.McpServer) },
+                    onDiagnostics = { push(Screen.Diagnostics) },
                     onOpenSearchDestination = settingsNav::go,
                     onQa = visibleUpdates?.let { { push(Screen.Qa) } },
                     pendingQa = visibleUpdates?.pending?.size ?: 0,
@@ -369,7 +376,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.Merge -> MergeScreen(api, s.preselect, onBack = { pop() },
                     onDone = { openPerson(it, replaceTop = true) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
-                    onOpenPerson = { openPerson(it) },
+                    onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply, scheduledId = s.scheduledId,
                     onOpenProfile = { push(Screen.Profile(it)) },
@@ -401,6 +408,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.TelegramAddSetup -> TelegramSetupScreen(api, onDone = { pop() }, hasAccount = s.hasAccount,
                     onSignIn = { flow -> replace(Screen.Login("telegram", flow.id, flow.name)) })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
+                Screen.Diagnostics -> DiagnosticsScreen(onBack = { pop() }, onLogs = { push(Screen.Logs) },
+                    onPerformance = { push(Screen.SettingsPage(SettingsSection.Performance)) })
                 Screen.McpServer -> McpServerScreen(api, onBack = { pop() }, onOpenClient = { push(Screen.McpClient(it.id)) })
                 is Screen.McpClient -> McpClientScreen(api, s.clientId, onBack = { pop() })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
@@ -412,7 +421,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
                 Screen.People -> PeoplePage(api, onBack = { pop() },
-                    onOpenPerson = { push(Screen.Profile(it)) },
+                    onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 Screen.PeopleDirectory -> PeopleDirectoryScreen(api, onBack = { pop() },
                     onOpenPerson = { push(Screen.Profile(it)) },

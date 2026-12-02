@@ -347,6 +347,11 @@ deletions, drafts and scheduled posts waiting to send cannot trigger that receip
 acknowledgment and unrelated conversations cannot advance it. Mux's bridge integration handles
 this rule after confirmation. Logins that lack a receipt capability have no receipt action.
 
+A read receipt that cannot reach the provider, for example while its account reconnects, stays
+owed for that conversation and account. Only the latest owed position is kept. Mux sends it when
+the account is connected again, or with the next read of that conversation. The Incognito policy
+is checked again at that moment: a receipt Incognito would then withhold is dropped, not sent.
+
 A pending message request sends neither reads nor typing. Email normally synchronizes IMAP
 `\Seen`. Link preview fetches remain off in Incognito. The core does not send bridgev2
 `ChatViewing`. A provider may still show independent presence, such as Telegram's online and last
