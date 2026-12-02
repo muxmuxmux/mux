@@ -1527,6 +1527,7 @@ What the pinned connectors surface:
 | Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
 | Messenger | Nothing: the connector does not surface ringing calls | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
 | Google Messages | Not applicable | Not applicable |
+| Matrix | `m.call.invite`, and MatrixRTC `m.rtc.notification` or `m.call.notify` asking to ring, become an "Incoming call" item within the call's lifetime | `mux`'s own Matrix connector adds a missed, declined or ended item from `m.call.hangup`, `m.call.reject` and the last `m.call.member` leaving (see [matrix.md](matrix.md#calls)) |
 
 - These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
   with the call's state (`ringing`, `missed`, `ended`, `rejected`) and type (`voice`, `video`).
@@ -1539,6 +1540,8 @@ What the pinned connectors surface:
     another device may show as missed.
   - Telegram: from its "Call missed" notice.
   - Messenger: from its missed-call log.
+  - Matrix: when someone else's 1:1 call ends unanswered, or a ringing group call ends without the
+    user's account joining it (see [matrix.md](matrix.md#calls)).
 - The caller's name and picture come from the person the caller's identity belongs to (see
   [people.md](people.md)).
 

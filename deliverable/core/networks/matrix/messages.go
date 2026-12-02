@@ -94,6 +94,9 @@ func (c *MatrixClient) convertMessage(ctx context.Context, portal *bridgev2.Port
 	if evt.Type.Type == event.EventEncrypted.Type {
 		return placeholder(evt), nil
 	}
+	if isPollStart(evt.Type.Type) || isPollRelation(evt.Type.Type) {
+		return c.pollMessage(ctx, portal, evt), nil
+	}
 	src, ok := evt.Content.Parsed.(*event.MessageEventContent)
 	if !ok || src == nil {
 		return nil, fmt.Errorf("unexpected content %T", evt.Content.Parsed)
@@ -200,6 +203,12 @@ func (c *MatrixClient) convertEdit(ctx context.Context, portal *bridgev2.Portal,
 func (c *MatrixClient) convertLateDecrypt(ctx context.Context, portal *bridgev2.Portal, intent bridgev2.MatrixAPI, existing []*database.Message, evt *event.Event) (*bridgev2.ConvertedEdit, error) {
 	if len(existing) == 0 {
 		return nil, errors.New("no placeholder")
+	}
+	if isPollStart(evt.Type.Type) {
+		// An edit snapshot of the poll: its own type, with the poll as m.new_content.
+		existing[0].Metadata = &MessageMetadata{}
+		return &bridgev2.ConvertedEdit{ModifiedParts: []*bridgev2.ConvertedEditPart{pollEditPart(existing[0], evt.Type.Type,
+			contentMap(evt), map[string]any{"com.beeper.dont_render_edited": true})}}, nil
 	}
 	cm, err := c.convertMessage(ctx, portal, intent, evt)
 	if err != nil {

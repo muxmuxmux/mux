@@ -26,6 +26,7 @@ func init() {
 		Recommended:     matrix.LoginFlowIDPassword,
 		RecommendReason: "Works on most servers",
 		LiveLocation:    &LiveSender{Start: matrixLiveStart, Update: matrixLiveUpdate, Stop: matrixLiveStop},
+		Requests:        matrixRequests,
 	})
 	matrixEncryption = func(ctx context.Context, login *bridgev2.UserLogin) (any, bool, error) {
 		c, ok := login.Client.(*matrix.MatrixClient)
@@ -60,6 +61,35 @@ func newMatrix(s *Settings) (bridgev2.NetworkConnector, error) {
 			Lat: u.Lat, Lng: u.Lng, Updated: u.Updated, Until: u.Until, Stopped: u.Stopped})
 	}
 	return mc, nil
+}
+
+// matrixRequests lists the pending room invitations the sync kept, read-only (requests.md): it
+// makes no request, and mux never accepts or declines them, so there is no AnswerRequest.
+func matrixRequests(ctx context.Context, login *bridgev2.UserLogin) ([]PolledRequest, error) {
+	if login == nil {
+		return nil, errors.New("matrix is not connected")
+	}
+	c, ok := login.Client.(*matrix.MatrixClient)
+	if !ok {
+		return nil, errors.New("matrix is not connected")
+	}
+	var out []PolledRequest
+	for roomID, inv := range c.Invites() {
+		name := inv.InviterName
+		if name == "" {
+			name = string(inv.Inviter)
+		}
+		context := "Room invitation"
+		if inv.Direct {
+			context = "Chat invitation"
+		}
+		if inv.RoomName != "" {
+			context += ": " + inv.RoomName
+		}
+		out = append(out, PolledRequest{Kind: "chat", NativeID: string(roomID), Name: name, Handle: string(inv.Inviter),
+			Context: context, URL: matrix.InviteLink(roomID, inv.Inviter), TS: inv.TS})
+	}
+	return out, nil
 }
 
 // Matrix live locations (location-sharing.md "Matrix"): MSC3489 beacons, sent by most's own

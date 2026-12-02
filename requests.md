@@ -32,6 +32,7 @@ the user's tap; a request without a Decline call has **Open in app** for it.
 | X | Message requests (the DM requests inbox) | Yes: the connector syncs untrusted conversations and flags them | Yes: `POST /i/api/1.1/dm/conversation/{id}/accept.json`, the web client's call | **Delete**: the connector's delete chat | X suspends automated accounts; one tap per request |
 | Slack | Slack Connect invitations | No: the client library has no Connect-invite call | — | — | |
 | Reddit | Chat requests | Yes: Matrix invites in the chat sync; `mux` keeps the inviter and the room's name | Yes: join the invited room on Reddit's chat server. That this is exactly what Reddit's web client sends is **[unverified]** | **Decline**: leave (reject) the invite | `mux` is an unofficial Reddit chat client |
+| Matrix | Room invitations (`rooms.invite` in the sync) | Yes: each pending invite, with the inviter and the room's name from its invite state | No: `mux` never joins a Matrix room; **Open in app** | No: `mux` never rejects a Matrix invite; **Open in app** | Read-only, see [matrix.md](matrix.md#conversations) |
 | GitHub | Repository invitations | Yes: `GET /user/repository_invitations`, a conditional request | Yes: `PATCH /user/repository_invitations/{id}` | **Decline**: `DELETE` the same | GitHub's public REST API |
 | GitHub | Organization invitations | Yes: `GET /user/memberships/orgs?state=pending` | Yes: `PATCH /user/memberships/orgs/{org}` with state `active` | No user call: **Open in app** | |
 | Google Chat | Space invitations | Yes: the user's own invited membership, which arrives only as a realtime event; the space is created with the user invited, and stays a request until the user joins | Yes: the user's join, which the connector sends as Google Chat's `create_membership` | **Decline**: the user's leave, sent as `remove_memberships` for the invited membership | Spam-filed invitations are not shown; an invitation sent while `mux` was offline is not seen |
@@ -53,6 +54,7 @@ for which app claims it; "docs" means the network documents the form.
 | Discord | `https://discord.com/channels/@me/<channel id>`; a friend request `https://discord.com/users/<user id>` | The portal ID; the user ID | docs (Discord's own link forms); the Discord app claims both |
 | Signal | none | Signal links need a phone number or username, which a request's sender has not shared | **Accept** and **Delete** are in `mux` |
 | Reddit | `https://chat.reddit.com/room/<room id>` | The invited room's ID; the same link stays the chat's Open in app link once the request is accepted, for 1:1 chats and groups | **[unverified]** |
+| Matrix | `https://matrix.to/#/<room ID>?via=<inviter's server>` | The invited room's ID and the inviter's homeserver | docs (matrix.to); which client opens it is the user's choice, such as Element |
 | WhatsApp | `https://wa.me/<phone number>` | The sender's phone number | docs (WhatsApp's click to chat) |
 | Telegram | `https://t.me/<username>`, else `tg://user?id=<user id>` | The handle, else the user ID | docs (Telegram's deep links) |
 | GitHub | The invitation's `html_url`, an organization's `https://github.com/orgs/<org>/invitation` | GitHub's answer | docs |
@@ -140,6 +142,7 @@ runs when the core is next awake:
 
 - Discord friend requests: read from the connected session's state, with no request to Discord.
 - Reddit chat requests: kept from the chat sync, with no extra request.
+- Matrix invitations: kept from the sync, with no extra request.
 - GitHub invitations: two conditional `GET`s per account (repository and organization
   invitations); a not-modified answer changes nothing. They stop with the account's rate-limit stop
   (see [github.md](github.md#rate-limits)).

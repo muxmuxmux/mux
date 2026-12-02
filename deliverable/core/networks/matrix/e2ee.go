@@ -314,7 +314,7 @@ func (c *MatrixClient) retrySession(ctx context.Context, roomID id.RoomID, sessi
 		if err != nil {
 			continue
 		}
-		if !isMessage(dec) {
+		if !isShown(dec) {
 			// It was not a message after all: handle it as what it is.
 			c.handleTimelineEvent(ctx, c.portalKey(dec.RoomID), dec)
 			continue
