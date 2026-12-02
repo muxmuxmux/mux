@@ -1703,6 +1703,8 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
 | Instagram | Nothing | The fork marks the call record notice (`IG_VIDEO_CALL_XMAT`) as an ended or missed call item |
 | Google Messages | Not applicable | Not applicable |
 | Matrix | `m.call.invite`, and MatrixRTC `m.rtc.notification` or `m.call.notify` asking to ring, become an "Incoming call" item within the call's lifetime | `mux`'s own Matrix connector adds a missed, declined or ended item from `m.call.hangup`, `m.call.reject` and the last `m.call.member` leaving (see [matrix.md](matrix.md#calls)) |
+| Discord | `mux` reads the user gateway's raw `CALL_CREATE` and `CALL_UPDATE`: when a DM or group DM call's `ringing` list names the user, it adds an "Incoming call" item (voice; Discord does not say video while it rings) with `most.call_id` | The connector's call message stays an ordinary message. The ring stops when `CALL_UPDATE` no longer rings the user (answered once the user is in the call) or on `CALL_DELETE`. Whether a user-token session receives `CALL_CREATE` is **[unverified]** |
+| Slack, LINE, X, Google Chat, Instagram | Nothing: no ring event in the pinned connectors (see the `incoming_calls` reasons) | LINE's 1:1 call record; Instagram's call notice |
 
 - These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
   with the call's state (`ringing`, `missed`, `ended`, `rejected`, `group`) and type (`voice`, `video`).
@@ -1729,8 +1731,9 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
   - WhatsApp: when whatsmeow reports `CallTerminate` for a call that rang within the last two
     minutes on that account and no `CallAccept` came first. A ringing item is matched to its offer
     by the offer's time, so each call ends on its own call ID and two overlapping calls stay apart;
-    a ring whose offer was not seen ends with the account's next `CallTerminate`. A `CallReject`
-    records "Declined" instead. Whether `CallAccept` and `CallReject` reach a linked device when the
+    a ring whose offer was not seen ends with the account's next `CallTerminate`. A `CallReject`,
+    or a `CallTerminate` with reason `rejected_elsewhere` (declined in the WhatsApp app, seen in live
+    tests), records "Declined" instead; reason `accepted_elsewhere` records an ended call. Whether `CallAccept` and `CallReject` reach a linked device when the
     phone's WhatsApp answers or declines is **[unverified]**; until checked, a call answered on
     another device may show as missed.
   - Telegram: from its "Call missed" notice.

@@ -43,6 +43,7 @@ object Calls {
         "telegram" to listOf("org.telegram.messenger", "org.telegram.messenger.web"),
         "messenger" to listOf("com.facebook.orca"),
         "signal" to listOf("org.thoughtcrime.securesms"),
+        "discord" to listOf("com.discord"),
     )
 
     fun createChannels(context: Context) {

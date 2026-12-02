@@ -107,9 +107,10 @@ enum MacCalls {
         "telegram": ["ru.keepcoder.Telegram", "org.telegram.desktop"],
         "messenger": ["com.facebook.archon"],
         "signal": ["org.whispersystems.signal-desktop"],
+        "discord": ["com.hnc.Discord"],
     ]
     static let labels = ["whatsapp": "WhatsApp", "telegram": "Telegram", "messenger": "Messenger",
-                         "signal": "Signal", "matrix": "Matrix", "instagram": "Instagram"]
+                         "signal": "Signal", "matrix": "Matrix", "instagram": "Instagram", "discord": "Discord"]
 
     static func appURL(network: String) -> URL? {
         for id in apps[network] ?? [] {

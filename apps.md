@@ -482,6 +482,7 @@ no updates.
 | Telegram | `org.telegram.messenger` | `tg://openmessage?user_id=<id>` **[unverified]** |
 | Messenger | `com.facebook.orca` | `fb-messenger://user/<id>` **[unverified]** |
 | Signal | `org.thoughtcrime.securesms` | none: opens the app, which shows the ringing call |
+| Discord | `com.discord` | none: opens the app, which shows the ringing call |
 
 - A group call opens the native app itself, because none of these apps has a public deep link to a
   group chat by its id. A Matrix call opens the chat in `mux`; a Matrix client answers it.
@@ -502,7 +503,7 @@ no updates.
 
 - A ringing call whose alert is on posts a notification naming the caller and "WhatsApp video
   call" (or the network and kind), with **Answer**. Answer opens the network's Mac app when it is
-  installed (WhatsApp, Telegram, Messenger, Signal), else `mux`; the call is answered there.
+  installed (WhatsApp, Telegram, Messenger, Signal, Discord), else `mux`; the call is answered there.
   Dismissing the notification only clears it.
 
 ## On-device language tools

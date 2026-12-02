@@ -317,3 +317,52 @@ func TestCallStoppedWhenAnsweredElsewhere(t *testing.T) {
 		t.Errorf("whatsapp: %v", stopped[1])
 	}
 }
+
+// WhatsApp's terminate reason rejected_elsewhere (declined in the WhatsApp app) records a declined
+// call, not a missed one.
+func TestWhatsAppDeclinedElsewhere(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	core, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"whatsapp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	var mu sync.Mutex
+	var events []map[string]any
+	core.SetEventHandler(func(data []byte) {
+		var m map[string]any
+		if json.Unmarshal(data, &m) == nil && m["type"] == "item.added" {
+			mu.Lock()
+			events = append(events, m)
+			mu.Unlock()
+		}
+	})
+	ctx := core.ctx
+	const account = "whatsapp:4210004"
+	if err = core.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: "whatsapp"}); err != nil {
+		t.Fatal(err)
+	}
+	convID, _, err := core.Store.EnsureConversation(ctx, "!whatsapp.d:most.local", account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := &store.Item{AccountID: account, ConversationID: convID, Kind: "call", NativeID: "$d", EventType: "m.room.message",
+		TS: time.Now().UnixMilli(), Summary: "Incoming voice call",
+		Payload: json.RawMessage(`{"msgtype":"m.text","body":"Incoming call. Use the WhatsApp app to answer.","com.beeper.action_message":{"type":"call"}}`)}
+	if _, err = core.Store.InsertItem(ctx, it, true); err != nil {
+		t.Fatal(err)
+	}
+	(*sink)(core).ItemAdded(ctx, it, true)
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: networkid.UserLoginID("4210004")}}
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: login, Kind: "terminate", CallID: "CD", Reason: "rejected_elsewhere", TS: time.Now()})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 2 {
+		t.Fatalf("want the ring and its end, got %d", len(events))
+	}
+	if item, _ := events[1]["item"].(map[string]any); item["summary"] != "Declined voice call" {
+		t.Fatalf("%v", item)
+	}
+}

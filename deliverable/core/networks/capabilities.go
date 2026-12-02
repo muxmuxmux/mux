@@ -372,7 +372,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresencePassive("friend PRESENCE_UPDATE on the linked gateway; online only"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		IncomingCalls:       No("the connector turns a DM call into a text emote and maps no ring event"),
+		IncomingCalls:       Yes("mux reads the user gateway's CALL_CREATE and CALL_UPDATE ringing list for DMs and group DMs, and stops on CALL_UPDATE or CALL_DELETE"),
 		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images"),
 	},
 	"reddit": {

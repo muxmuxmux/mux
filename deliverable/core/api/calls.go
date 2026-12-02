@@ -305,9 +305,15 @@ func (c *Core) onCallEvent(e networks.CallEvent) {
 	case "reject":
 		state = "rejected"
 	case "terminate":
-		state = "missed"
-		if ring.accepted {
+		// The terminate's reason says when the user declined on another device, as in the
+		// WhatsApp app: that call was declined, not missed.
+		switch {
+		case ring.accepted || e.Reason == "accepted_elsewhere":
 			state = "ended"
+		case e.Reason == "rejected_elsewhere":
+			state = "rejected"
+		default:
+			state = "missed"
 		}
 	default:
 		c.calls.mu.Unlock()

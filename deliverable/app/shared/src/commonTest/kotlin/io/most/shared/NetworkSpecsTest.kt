@@ -61,7 +61,7 @@ class NetworkSpecsTest {
             }
             assertTrue(why.isNotBlank(), "${s.id}.incomingCalls says neither how nor why not")
         }
-        assertEquals(setOf("whatsapp", "telegram", "signal", "matrix"), yes { it.incomingCalls })
+        assertEquals(setOf("whatsapp", "telegram", "signal", "matrix", "discord"), yes { it.incomingCalls })
     }
 
     @Test
