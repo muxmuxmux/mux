@@ -14,6 +14,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
 	"most/core/directory"
+	"most/core/presence"
 	"most/core/secrets"
 )
 
@@ -53,7 +54,12 @@ type Settings struct {
 	// ContactPresence passes contact presence the already connected account received
 	// (chat-networks.md "Contact presence"). It never sends or requests presence.
 	ContactPresence func(ContactPresenceEvent) `json:"-"`
-	NearbyChanged   func()                     `json:"-"`
+	// MayBroadcast answers a connector that announces something by itself: session availability,
+	// or an automatic delivery receipt in chat (empty when it belongs to no chat). It applies
+	// presence.MayBroadcast to the current Incognito state (safety.md "Incognito and presence").
+	// Nil, in tests that build a connector alone, refuses everything.
+	MayBroadcast  func(kind presence.Kind, network string, chat networkid.PortalKey) bool `json:"-"`
+	NearbyChanged func()                                                                  `json:"-"`
 	// The Incognito inbox and its global settings (chat-networks.md "Incognito").
 	Incognito                bool  `json:"incognito,omitempty"`
 	StoryIncognito           bool  `json:"story_incognito,omitempty"`
@@ -84,6 +90,20 @@ type ProfileAboutEvent struct {
 	Text      string
 	Updated   time.Time
 	Expires   time.Time
+}
+
+// mayBroadcast asks s.MayBroadcast, refusing when it is not set.
+func (s *Settings) mayBroadcast(kind presence.Kind, network string, chat networkid.PortalKey) bool {
+	if s == nil || s.MayBroadcast == nil {
+		return false
+	}
+	return s.MayBroadcast(kind, network, chat)
+}
+
+// BroadcastRefresher is a network client that applies a changed MayBroadcast answer to its live
+// session itself, such as XMPP replacing its session to go quiet.
+type BroadcastRefresher interface {
+	RefreshBroadcast()
 }
 
 // ContactPresenceEvent is one batch of received contact presence. Reset drops the

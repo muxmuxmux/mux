@@ -62,9 +62,16 @@ func TestMatrixProfileStatusUsesPassiveAccountSync(t *testing.T) {
 		text  string
 	}
 	var got []observation
+	online := map[networkid.UserID]bool{}
 	connector := New("", nil)
 	connector.OnProfileStatus = func(login *bridgev2.UserLogin, peer networkid.UserID, text string) {
 		got = append(got, observation{login.ID, peer, text})
+	}
+	connector.OnPresence = func(login *bridgev2.UserLogin, peer networkid.UserID, on bool) {
+		if peer == "@owner:example.test" {
+			t.Error("own presence passed on as a contact's")
+		}
+		online[peer] = on
 	}
 	for _, token := range []string{"fixture-a", "fixture-b"} {
 		login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: networkid.UserLoginID(token), Metadata: &UserLoginMetadata{
@@ -77,6 +84,9 @@ func TestMatrixProfileStatusUsesPassiveAccountSync(t *testing.T) {
 	}
 	if requests.Load() != 2 || len(got) != 4 {
 		t.Fatalf("expected two exact sync requests and four valid observations, got %d and %v", requests.Load(), got)
+	}
+	if len(online) != 2 || !online[networkid.UserID(peer)] || online["@bob:example.test"] {
+		t.Fatalf("contact presence = %v", online)
 	}
 	for _, want := range []observation{
 		{"fixture-a", networkid.UserID(peer), "Status visible to A"}, {"fixture-a", "@bob:example.test", ""},

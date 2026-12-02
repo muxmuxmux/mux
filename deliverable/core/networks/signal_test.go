@@ -19,6 +19,8 @@ import (
 	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/presence"
 )
 
 func TestSignalMentionRequiresACI(t *testing.T) {
@@ -233,4 +235,32 @@ func TestSignalCachedAboutUsesExactReadOnlyRecipient(t *testing.T) {
 	}
 	device.RecipientStore = struct{ signalstore.RecipientStore }{}
 	check(login, aci, "")
+}
+
+// Signal's automatic delivery receipts go through the gate (safety.md "Incognito and presence").
+func TestSignalDeliveryReceiptsAskTheGate(t *testing.T) {
+	chat := networkid.PortalKey{ID: "11111111-2222-3333-4444-555555555555", Receiver: "login"}
+	for _, incognito := range []bool{false, true} {
+		var asked []networkid.PortalKey
+		s := &Settings{MayBroadcast: func(kind presence.Kind, network string, c networkid.PortalKey) bool {
+			if kind != presence.Receipt || network != "signal" {
+				t.Errorf("asked %s on %q", kind, network)
+			}
+			asked = append(asked, c)
+			return presence.MayBroadcast(kind, presence.State{Incognito: incognito, SuppressRead: true})
+		}}
+		if got := signalMayDeliveryReceipt(s)(nil, chat); got == incognito || len(asked) != 1 || asked[0] != chat {
+			t.Errorf("incognito=%v: allowed %v, asked %v", incognito, got, asked)
+		}
+	}
+	if signalMayDeliveryReceipt(&Settings{})(nil, chat) {
+		t.Error("without the core's gate no delivery receipt may go out")
+	}
+	connector, err := newSignal(&Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if connector.(*signalConnector).MayDeliveryReceipt == nil {
+		t.Error("newSignal leaves delivery receipts ungated")
+	}
 }

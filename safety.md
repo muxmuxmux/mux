@@ -339,6 +339,17 @@ One rule decides when mux announces anything about the user, on every network:
   made earlier keep delivering if WhatsApp still sends updates. When a network withholds presence
   because the user is not broadcasting, or because the user's own **Last seen and online**
   privacy hides them, the online tier simply shows no one from that network.
+- **What a connector announces by itself follows the same rule.**
+  - XMPP's available presence is session availability. XMPP delivers 1:1 messages only to an
+    available session, so outside Incognito mux stays available on XMPP in the background too.
+    In Incognito the XMPP session sends no presence and joins no group chats. It reads new
+    messages from the server's archives every minute instead, so they can arrive up to a minute
+    late. A group chat without an archive delivers nothing until Incognito ends. Turning
+    Incognito on or off starts a new XMPP session, which contacts see as going offline.
+  - Automatic delivery receipts on Signal, XMPP and Bonjour chat count as receipts. Incognito
+    withholds them, and so does a chat's own **Always use Incognito**. The message still
+    arrives; the sender just doesn't see it as delivered.
+  - Matrix and Reddit chat sync as offline, so polling never marks the user online.
 - The Core has one gate for this, `presence.MayBroadcast`. Every path that sends presence, typing
   or receipts asks it first. Tests fail when a path sends while Incognito forbids it. Each network
   declares in its capabilities what it receives passively and whether mux broadcasts presence on it

@@ -113,7 +113,11 @@ func (c *Core) waLogin(acc *store.Account) (*bridgev2.UserLogin, error) {
 	return c.bridgeLogin(acc)
 }
 
-// ownPresenceChanged runs syncOwnPresence off the caller's goroutine.
+// ownPresenceChanged re-applies the gate off the caller's goroutine: sessions that apply it
+// themselves, then WhatsApp's own presence.
 func (c *Core) ownPresenceChanged(reconnected string) {
-	go c.syncOwnPresence(reconnected)
+	go func() {
+		c.refreshConnectorBroadcast()
+		c.syncOwnPresence(reconnected)
+	}()
 }

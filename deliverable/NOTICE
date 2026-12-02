@@ -207,7 +207,7 @@ Go modules in the core (125)
 - github.com/icholy/digest, v1.2.0, MIT, https://github.com/icholy/digest
 - github.com/imroc/req/v3 (github.com/beeper/req/v3), v3.0.0-20260925135712-b49593750e56, MIT, https://github.com/beeper/req
 - github.com/jmespath/go-jmespath, v0.4.0, Apache-2.0, https://github.com/jmespath/go-jmespath
-- github.com/keplersj/mautrix-xmpp, v0.2.1, MIT, https://github.com/keplersj/mautrix-xmpp
+- github.com/keplersj/mautrix-xmpp (github.com/muxmuxmux/mautrix-xmpp), v0.2.2-0.20261202021140-bc3f2b0ae80c, MIT, https://github.com/muxmuxmux/mautrix-xmpp
 - github.com/klauspost/compress, v1.20.4, Apache-2.0 AND MIT AND BSD-3-Clause, https://github.com/klauspost/compress
 - github.com/lib/pq, v1.12.3, MIT, https://github.com/lib/pq
 - github.com/mattn/go-colorable, v0.1.15, MIT, https://github.com/mattn/go-colorable
@@ -252,7 +252,7 @@ Go modules in the core (125)
 - go.mau.fi/mautrix-gmessages, v0.2611.0, AGPL-3.0, https://github.com/mautrix/gmessages
 - go.mau.fi/mautrix-linkedin, v0.2611.0, AGPL-3.0, https://github.com/mautrix/linkedin
 - go.mau.fi/mautrix-meta (github.com/muxmuxmux/meta), v0.2611.1-0.20261202013837-92e2c7625f11, AGPL-3.0, https://github.com/muxmuxmux/meta
-- go.mau.fi/mautrix-signal (github.com/muxmuxmux/signal), v0.2611.1-0.20261201170552-7bc611bf016e, AGPL-3.0, https://github.com/muxmuxmux/signal
+- go.mau.fi/mautrix-signal (github.com/muxmuxmux/signal), v0.2611.1-0.20261202022826-cdeb33fc6585, AGPL-3.0, https://github.com/muxmuxmux/signal
 - go.mau.fi/mautrix-slack (github.com/muxmuxmux/slack), v0.2611.1-0.20261201170410-4347874199fe, AGPL-3.0, https://github.com/muxmuxmux/slack
 - go.mau.fi/mautrix-telegram (github.com/muxmuxmux/telegram), v0.2611.1-0.20261201170310-040aaeed0319, AGPL-3.0, https://github.com/muxmuxmux/telegram
 - go.mau.fi/mautrix-twitter, v0.2609.1-0.20261120142329-e388dd1f370c, AGPL-3.0, https://github.com/mautrix/twitter

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -232,6 +233,8 @@ type testEnv struct {
 	st  *store.Store
 	bc  *BonjourConnector
 	bus *memBus
+	// incognito stands in for the core's gate: delivery receipts stop while it is set.
+	incognito *atomic.Bool
 }
 
 func startEnv(t *testing.T) *testEnv {
@@ -253,6 +256,8 @@ func startEnv(t *testing.T) *testEnv {
 	mx := localmx.New(Network, Network, st, blobs, localmx.NopSink{}, log)
 	bus := &memBus{}
 	bc := New()
+	incognito := &atomic.Bool{}
+	bc.MayReceipt = func(networkid.PortalKey) bool { return !incognito.Load() }
 	bc.OpenPacketConn = func(*Link) (PacketConn, error) { return bus.open(true), nil }
 	bc.Listen = func(*Link) (net.Listener, error) { return net.Listen("tcp4", "127.0.0.1:0") }
 	cfg := &bridgeconfig.BridgeConfig{
@@ -264,7 +269,7 @@ func startEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { br.StopWithTimeout(5 * time.Second) })
-	return &testEnv{br: br, st: st, bc: bc, bus: bus}
+	return &testEnv{br: br, st: st, bc: bc, bus: bus, incognito: incognito}
 }
 
 func (e *testEnv) login(t *testing.T, nick, mode string) *bridgev2.UserLogin {
@@ -461,6 +466,16 @@ func TestBonjourWithPidginPeer(t *testing.T) {
 	waitFor(t, "the delivery receipt", func() bool {
 		return f.find(func(m *xmppx.Message) bool { return m.ReceiptReceived != nil && m.ReceiptReceived.ID == "p1" }) != nil
 	})
+
+	// In Incognito the message still arrives, but no delivery receipt goes back.
+	e.incognito.Store(true)
+	f.send(`<message to='` + me + `' from='alice@laptop' type='chat' id='p2'><body>quiet please</body><request xmlns='urn:xmpp:receipts'/></message>`)
+	e.item(t, conv.ID, func(it *store.Item) bool { return !it.FromMe && it.Summary == "quiet please" })
+	time.Sleep(200 * time.Millisecond)
+	if f.find(func(m *xmppx.Message) bool { return m.ReceiptReceived != nil && m.ReceiptReceived.ID == "p2" }) != nil {
+		t.Fatal("a delivery receipt went out in Incognito")
+	}
+	e.incognito.Store(false)
 
 	// An unsolicited TXT update keeps the exact DNS-SD instance and existing chat.
 	renamed := f.node.announcement(false)

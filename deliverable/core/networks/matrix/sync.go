@@ -115,11 +115,12 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 }
 
 func (c *MatrixClient) handleProfileStatuses(events []*event.Event) {
-	if c.mc.OnProfileStatus == nil || len(events) == 0 {
+	if (c.mc.OnProfileStatus == nil && c.mc.OnPresence == nil) || len(events) == 0 {
 		return
 	}
 	own := c.ownID()
 	statuses := make(map[id.UserID]string)
+	online := make(map[id.UserID]bool)
 	for _, evt := range events {
 		if evt == nil || evt.Type.Type != event.EphemeralEventPresence.Type || evt.Sender == own {
 			continue
@@ -136,10 +137,18 @@ func (c *MatrixClient) handleProfileStatuses(events []*event.Event) {
 		switch content.Presence {
 		case event.PresenceOnline, event.PresenceOffline, event.PresenceUnavailable:
 			statuses[evt.Sender] = content.StatusMessage
+			online[evt.Sender] = content.Presence == event.PresenceOnline
 		}
 	}
-	for peer, text := range statuses {
-		c.mc.OnProfileStatus(c.login, GhostID(peer), text)
+	if c.mc.OnProfileStatus != nil {
+		for peer, text := range statuses {
+			c.mc.OnProfileStatus(c.login, GhostID(peer), text)
+		}
+	}
+	if c.mc.OnPresence != nil {
+		for peer, on := range online {
+			c.mc.OnPresence(c.login, GhostID(peer), on)
+		}
 	}
 }
 

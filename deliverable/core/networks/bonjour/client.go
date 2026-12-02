@@ -356,6 +356,11 @@ func (c *BonjourClient) refreshPeerNames(ctx context.Context, peers []*Peer, pre
 
 // ---- incoming ----
 
+// mayReceipt asks the connector's MayReceipt, refusing without one.
+func (c *BonjourClient) mayReceipt(chat networkid.PortalKey) bool {
+	return c.bc != nil && c.bc.MayReceipt != nil && c.bc.MayReceipt(chat)
+}
+
 func (c *BonjourClient) handleMessage(s *stream, msg *xmppx.Message) {
 	if msg.Type == xmppx.MessageError || msg.Type == xmppx.MessageGroupchat {
 		return
@@ -367,8 +372,9 @@ func (c *BonjourClient) handleMessage(s *stream, msg *xmppx.Message) {
 	}
 	hasBody := strings.TrimSpace(msg.Body) != ""
 	// A delivery receipt for a message with a body, when asked (XEP-0184). It tells the peer the
-	// message arrived, not that it was read, so it goes out in every receipt mode.
-	if msg.ReceiptRequest != nil && msg.ID != "" && hasBody && msg.Replace == nil {
+	// message arrived, not that it was read; Incognito still withholds it, as it withholds every
+	// receipt (safety.md "Incognito and presence").
+	if msg.ReceiptRequest != nil && msg.ID != "" && hasBody && msg.Replace == nil && c.mayReceipt(meta.PortalKey) {
 		_ = s.send(&xmppx.Message{Type: xmppx.MessageChat, To: peer, From: s.self, ID: newStanzaID(), ReceiptReceived: &xmppx.Receipt{ID: msg.ID}})
 	}
 	if r := msg.ReceiptReceived; r != nil && r.ID != "" {

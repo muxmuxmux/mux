@@ -6,8 +6,10 @@ import (
 	"net"
 
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/networks/bonjour"
+	"most/core/presence"
 )
 
 func init() {
@@ -17,6 +19,9 @@ func init() {
 		New: func(settings *Settings) (bridgev2.NetworkConnector, error) {
 			connector := bonjour.New()
 			connector.PeersChanged = settings.NearbyChanged
+			connector.MayReceipt = func(chat networkid.PortalKey) bool {
+				return settings.mayBroadcast(presence.Receipt, bonjour.Network, chat)
+			}
 			return connector, nil
 		},
 		Recommended:     bonjour.LoginFlowID,

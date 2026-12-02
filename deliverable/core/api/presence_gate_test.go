@@ -158,6 +158,7 @@ func TestOnlyGatedPathsSendPresence(t *testing.T) {
 		"networks/whatsapp.go":      true, // WhatsAppSendPresence, WhatsAppSubscribePresence
 		"api/presence_whatsapp.go":  true, // syncOwnPresence asks presence.MayBroadcast
 		"networks/matrix/client.go": true, // sync sets presence offline, never online
+		"networks/reddit/client.go": true, // sync sets presence offline, never online
 	}
 	send := regexp.MustCompile(`\.(SendPresence|SubscribePresence|SetPresence|SendChatPresence|UpdateStatus)\b|OwnPresence\.WhatsApp(Send|Subscribe)\b|waPresenceSend\(`)
 	for _, dir := range []string{".."} {

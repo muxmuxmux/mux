@@ -111,8 +111,9 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
   so this polling does not mark the Mux client online.
 - A Matrix direct chat can show the status text its homeserver sent for the other participant.
   Mux keeps status text for the receiving account and a known direct chat only. A presence event
-  without status text clears the prior text. Mux does not record online activity or last-seen time
-  from these events. A homeserver that does not send status text leaves that line absent.
+  without status text clears the prior text. An `online` presence puts the contact in the online
+  tier for 30 minutes or until a newer event (see
+  [Contact presence](chat-networks.md#contact-presence)). Mux records no last-seen time. A homeserver that does not send status text leaves that line absent.
   A contact's merged chat and profile show a current WhatsApp About when available. Otherwise
   they can show Matrix status text for a known direct chat in the active profile.
 - After a gap (the phone was offline long enough that the server skips events, a "limited"

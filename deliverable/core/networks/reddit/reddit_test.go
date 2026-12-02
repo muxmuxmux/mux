@@ -202,6 +202,10 @@ func (f *fakeReddit) serve(w http.ResponseWriter, r *http.Request) {
 		f.writeJSON(w, 200, map[string]any{"displayname": names[user]})
 	case p == "/_matrix/client/v3/sync":
 		f.syncs++
+		// A sync without set_presence marks the user online (safety.md "Incognito and presence").
+		if got := r.URL.Query().Get("set_presence"); got != "offline" {
+			f.t.Errorf("sync announced presence: set_presence=%q", got)
+		}
 		if r.URL.Query().Get("since") == "" {
 			f.writeJSON(w, 200, map[string]any{"next_batch": "b1", "rooms": map[string]any{
 				"join": map[string]any{

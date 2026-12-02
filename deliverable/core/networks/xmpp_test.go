@@ -24,8 +24,11 @@ import (
 	_ "go.mau.fi/util/dbutil/litestream"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/commands"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"mellium.im/xmpp/jid"
 
 	"most/core/localmx"
+	"most/core/presence"
 	"most/core/store"
 )
 
@@ -174,5 +177,53 @@ func TestXMPPRefusesUntrustedTLS(t *testing.T) {
 	}
 	if logins := user.GetUserLogins(); len(logins) != 0 {
 		t.Fatalf("a login was saved: %v", logins)
+	}
+}
+
+// XMPP's own presence and delivery receipts go through the gate: Incognito keeps the session
+// quiet and withholds receipts, a chat's own Incognito withholds its receipts, and a connector
+// built without the core announces nothing (safety.md "Incognito and presence").
+func TestXMPPAsksTheGate(t *testing.T) {
+	chat := networkid.PortalKey{ID: "dm:bob@example.net", Receiver: "alice@example.org"}
+	forced := networkid.PortalKey{ID: "dm:eve@example.net", Receiver: "alice@example.org"}
+	for _, incognito := range []bool{false, true} {
+		s := &Settings{MayBroadcast: func(kind presence.Kind, network string, c networkid.PortalKey) bool {
+			if network != "xmpp" {
+				t.Errorf("asked for network %q", network)
+			}
+			return presence.MayBroadcast(kind, presence.State{Incognito: incognito || c == forced, SuppressRead: true, SuppressType: true})
+		}}
+		may := xmppMayBroadcast(s)
+		if got := may(nil, xmpp.BroadcastPresence, networkid.PortalKey{}); got == incognito {
+			t.Errorf("incognito=%v: available presence allowed = %v", incognito, got)
+		}
+		if got := may(nil, xmpp.BroadcastReceipt, chat); got == incognito {
+			t.Errorf("incognito=%v: delivery receipt allowed = %v", incognito, got)
+		}
+		if may(nil, xmpp.BroadcastReceipt, forced) {
+			t.Errorf("incognito=%v: a chat in Incognito got a delivery receipt", incognito)
+		}
+	}
+	if xmppMayBroadcast(&Settings{})(nil, xmpp.BroadcastPresence, networkid.PortalKey{}) {
+		t.Error("without the core's gate the connector must stay quiet")
+	}
+	if xmppMayBroadcast(nil)(nil, xmpp.BroadcastReceipt, chat) {
+		t.Error("without settings the connector must send no receipts")
+	}
+}
+
+func TestXMPPContactPresence(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	on := xmppContactPresence(nil, xmpp.ContactPresence{JID: jid.MustParse("bob@example.net"), Available: true, Show: "away"}, now)
+	if on.Network != "xmpp" || len(on.Contacts) != 1 || on.Contacts[0].NativeID != "bob@example.net" || !on.Contacts[0].Online ||
+		!on.Contacts[0].Expires.Equal(now.Add(XMPPContactPresenceTTL)) {
+		t.Fatalf("available = %+v", on)
+	}
+	off := xmppContactPresence(nil, xmpp.ContactPresence{JID: jid.MustParse("bob@example.net")}, now)
+	if off.Contacts[0].Online || !off.Contacts[0].Expires.IsZero() {
+		t.Fatalf("unavailable = %+v", off)
+	}
+	if reset := xmppContactPresence(nil, xmpp.ContactPresence{Reset: true}, now); !reset.Reset || len(reset.Contacts) != 0 {
+		t.Fatalf("reset = %+v", reset)
 	}
 }

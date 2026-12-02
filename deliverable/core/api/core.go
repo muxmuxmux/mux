@@ -636,6 +636,7 @@ func (c *Core) startBridge(networkID string) error {
 	settings.Secrets = c.secrets
 	settings.ProfileAbout = c.onProfileAbout
 	settings.ContactPresence = c.onContactPresence
+	settings.MayBroadcast = c.connectorMayBroadcast
 	settings.NearbyChanged = func() {
 		c.markPeopleDirty()
 		c.publish(map[string]any{"type": "nearby.endpoints_changed"})

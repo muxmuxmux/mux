@@ -388,7 +388,8 @@ func TestEncryptedChats(t *testing.T) {
 	}
 	var decrypted string
 	waitFor(t, "Alice decrypting the reply", func() bool {
-		resp, err := a.cli.FullSyncRequest(ctx, mautrix.ReqSync{Timeout: 0})
+		// The fake homeserver fails any sync that announces presence, peers included.
+		resp, err := a.cli.FullSyncRequest(ctx, mautrix.ReqSync{Timeout: 0, SetPresence: event.PresenceOffline})
 		if err != nil {
 			return false
 		}

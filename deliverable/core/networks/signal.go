@@ -17,6 +17,8 @@ import (
 	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/presence"
 )
 
 // SignalQRInstructions replaces the connector's text on its QR step (chat-networks.md "Signal").
@@ -92,6 +94,9 @@ func newSignal(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}
+	// The sender sees a delivery receipt as the second tick, so Incognito withholds it like any
+	// receipt; Signal still delivers without it (safety.md "Incognito and presence").
+	connector.MayDeliveryReceipt = signalMayDeliveryReceipt(s)
 	return &signalConnector{SignalConnector: connector}, nil
 }
 
@@ -201,4 +206,11 @@ func signalAboutText(contact *types.Recipient) string {
 		return ""
 	}
 	return strings.TrimSpace(strings.TrimSpace(contact.Profile.AboutEmoji) + " " + strings.TrimSpace(contact.Profile.About))
+}
+
+// signalMayDeliveryReceipt asks the gate about one automatic delivery receipt in chat.
+func signalMayDeliveryReceipt(s *Settings) func(*bridgev2.UserLogin, networkid.PortalKey) bool {
+	return func(_ *bridgev2.UserLogin, chat networkid.PortalKey) bool {
+		return s.mayBroadcast(presence.Receipt, "signal", chat)
+	}
 }
