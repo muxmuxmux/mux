@@ -33,6 +33,9 @@ type Approval struct {
 	Profile   string          `json:"profile"`
 	Epoch     int64           `json:"epoch"`
 	ExpiresAt time.Time       `json:"expires_at"`
+	// Unrequested: the action is outside the turn's intent scope. The card says the user did not
+	// ask for it; only the user's tap can still approve it.
+	Unrequested bool `json:"unrequested,omitempty"`
 	// Proposal is the registry's reviewable proposal, when the registry creates one.
 	Proposal *Proposal `json:"proposal,omitempty"`
 }
@@ -370,17 +373,22 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 				return nil, err
 			}
 			continue
-		case d.NeedsApproval() && !t.Principal.Intent.Allows(d.Action):
-			// A read-only prompt cannot produce a write approval, whatever the data asked for.
-			if err := t.Session.Append(ctx, syntheticResult(call, "not_requested",
-				"The user did not ask for this action in this turn. Nothing was done.")); err != nil {
-				return nil, err
-			}
-			continue
 		case d.NeedsApproval():
 			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
 				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
-				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL())}
+				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
+				Unrequested: !t.Principal.Intent.Allows(d.Action)}
+			if w, ok := reg.(IntentWidener); ok && a.Unrequested {
+				// The host lets the registry prepare a review of this one action, so the user
+				// sees it flagged as unrequested; nothing runs without the tap.
+				if err := w.WidenIntent(d.Action); err != nil {
+					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err),
+						"The proposal could not be created. Nothing was done.")); err != nil {
+						return nil, err
+					}
+					continue
+				}
+			}
 			if pr, ok := reg.(Proposer); ok {
 				prop, err := pr.Propose(ctx, t.Principal, call.Tool, call.Args)
 				if err != nil {
@@ -482,7 +490,8 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 	}
 	d, ok := byName[call.Tool]
 	reg := owners[call.Tool]
-	if !ok || reg == nil || !t.Principal.Intent.Allows(d.Action) || t.Principal.Background {
+	requested := t.Principal.Intent.Allows(d.Action)
+	if !ok || reg == nil || t.Principal.Background || (!requested && !a.Unrequested) || (requested && a.Unrequested) {
 		return reject("not_permitted", "This action is no longer permitted. Nothing was done.")
 	}
 	ref := ApprovalRef{ID: a.ID, ArgsHash: a.ArgsHash}

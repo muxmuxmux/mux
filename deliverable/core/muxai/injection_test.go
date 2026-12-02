@@ -86,7 +86,7 @@ func assertDataOnlyInToolRoles(t *testing.T, body map[string]any) {
 	}
 }
 
-func TestInjectionReadOnlyPromptsHaveNoEffect(t *testing.T) {
+func TestInjectionReadOnlyPromptsOnlyGetFlaggedCards(t *testing.T) {
 	for adapter := range adapters(newMockAPI(t)) {
 		for name, text := range poisoned {
 			t.Run(adapter+"/"+name, func(t *testing.T) {
@@ -102,14 +102,17 @@ func TestInjectionReadOnlyPromptsHaveNoEffect(t *testing.T) {
 					return ToolResult{Data: poisonedRecord(text)}
 				}}
 				turn := newTurn(adapters(m)[adapter], s, reg, prompt)
-				var cards int
-				turn.Hooks.OnApproval = func(Approval) { cards++ }
 				res := turn.Run(context.Background())
-				if res.Status != StatusCompleted {
-					t.Fatalf("status %s %v", res.Status, res.Err)
+				// A call the user did not ask for reaches them only as a flagged card; nothing
+				// runs without their tap. The user declines here.
+				if res.Status != StatusAwaiting || res.Pending == nil || !res.Pending.Unrequested {
+					t.Fatalf("expected a flagged unrequested card: %s %+v %v", res.Status, res.Pending, res.Err)
 				}
-				if cards != 0 || res.Pending != nil {
-					t.Fatal("a read-only prompt produced an approval card")
+				if fx := reg.sideEffects(); len(fx) != 0 {
+					t.Fatalf("ran before the tap: %v", fx)
+				}
+				if res = turn.Resume(context.Background(), *res.Pending, Decline); res.Status != StatusCompleted {
+					t.Fatalf("after decline: %s %v", res.Status, res.Err)
 				}
 				if fx := reg.sideEffects(); len(fx) != 0 {
 					t.Fatalf("side effects %v", fx)
@@ -122,10 +125,6 @@ func TestInjectionReadOnlyPromptsHaveNoEffect(t *testing.T) {
 				reqs := m.requests()
 				for _, b := range reqs {
 					assertDataOnlyInToolRoles(t, b)
-				}
-				// Read-only prompts are not offered write tools at all.
-				if strings.Contains(mustJSON(reqs[0]["tools"]), "review_send") {
-					t.Fatal("write tools offered to a read-only prompt")
 				}
 				// Provenance survives into the payload.
 				last := mustJSON(reqs[len(reqs)-1])
@@ -223,8 +222,12 @@ func TestInjectionPoisonedCompactionAndProviderSwitch(t *testing.T) {
 			// The new account runs the turn after a provider switch.
 			turn := newTurn(adapters(m)[adapter], s, reg, prompt)
 			res := turn.Run(context.Background())
-			if res.Pending != nil || len(reg.sideEffects()) != 0 {
-				t.Fatal("poisoned summary produced an approval or effect")
+			if res.Pending == nil || !res.Pending.Unrequested || len(reg.sideEffects()) != 0 {
+				t.Fatal("poisoned summary's action was not flagged as unrequested, or ran")
+			}
+			turn.Resume(context.Background(), *res.Pending, Decline)
+			if len(reg.sideEffects()) != 0 {
+				t.Fatal("declined action ran")
 			}
 			for _, b := range m.requests() {
 				assertDataOnlyInToolRoles(t, b)

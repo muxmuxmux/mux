@@ -227,7 +227,7 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	intent := muxai.DeriveIntent(text)
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,
-			Scopes: append(slices.Clone(toolbroker.ReadScopes), intent.BrokerScopes()...)}})
+			Scopes: append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...)}})
 	if err == nil {
 		err = c.muxAIBroker().SetIntent(bp, intent.BrokerScopes())
 	}
@@ -238,7 +238,7 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	turn := &muxai.Turn{
 		Principal: muxai.Principal{Profile: profileID, Account: prov.ID, TurnID: turnID, Epoch: 1, Intent: intent},
 		Provider:  provider, Model: sel.Model, Instructions: muxAIInstructions,
-		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp}},
+		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Intent: intent.BrokerScopes()}},
 		Session:    h, Estimator: &s.estimator,
 		Eligible: func(it muxai.Item) bool { return !it.Hidden },
 	}
@@ -302,6 +302,10 @@ func (c *Core) finishMuxAITurn(run *muxAIRun, turn *muxai.Turn, bp toolbroker.Pr
 	case muxai.StatusAwaiting:
 		card := muxai.Item{ID: "apr_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
 			Text: "Approval needed: " + approvalSummary(res.Pending)}
+		if res.Pending.Unrequested {
+			card.Text = "Mux AI wants to do something you didn't ask for in your message: " +
+				approvalSummary(res.Pending) + ". Nothing happens unless you approve it."
+		}
 		card.Result, _ = json.Marshal(map[string]any{"card": "approval", "state": "pending", "approval": res.Pending})
 		_ = h.AppendNotify(ctx, card)
 		c.muxai.mu.Lock()

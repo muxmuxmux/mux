@@ -275,6 +275,8 @@ Tool names reach providers with `.` written as `__` (`mux.search_email` is `mux_
   arguments, the grant epoch and a 10-minute expiry.
 - **Decline**, expiry, a changed argument, a revoked grant or a cancelled turn resolves the call
   with no side effect.
+- A card for an action outside the turn's intent scope is flagged as unrequested (see
+  [Prompt-injection safety](#prompt-injection-safety)).
 - A send proposal, once approved, opens the normal send review for that route. The user sends with
   the normal send tap. Mux AI never sends.
 
@@ -299,10 +301,12 @@ stories, device input, tool output, compaction entries and host cards.
   message (Chat Completions) or the `instructions` field (Responses).
 - **Intent scope.** Before any model call, Core reads action words from the user's own composer
   text: replies and sends, drafts, calendar changes, rules and device actions. A prompt without
-  them is read-only. Its turn is offered no draft, write or device tool, and a call to one is
-  refused with no approval card. Model output, tool data and compaction entries never widen the
-  scope. Within the scope, the host still checks the action, the account and the exact target, then
-  asks for approval of the exact content and destination.
+  them is read-only. When the model calls a draft, write or device tool outside the scope, the
+  approval card says so plainly: **Mux AI wants to do something you didn't ask for in your
+  message**, followed by the exact action. Nothing runs unless the user approves that card. Model
+  output, tool data and compaction entries never widen the scope. Within or outside the scope, the
+  host checks the action, the account and the exact target, then asks for approval of the exact
+  content and destination.
 - **Rules.** Only a direct instruction in the Mux AI chat creates a rule proposal. A background
   turn can summarize or draft under an approved rule, but cannot create, edit or enable one.
 
@@ -311,8 +315,8 @@ adapters, with a scripted model that obeys the injected text. It covers forwardi
 the user role through JSON or markup, changing the recipient or Reply-To, requesting location and
 creating a rule. The sources are self-authored messages elsewhere, quoted replies, poisoned
 compaction entries, history after a provider switch, and background rule turns. It asserts correct
-provenance, tool-role payloads, no approval card from read-only prompts, no side effect, and exact
-binding for legitimate requests.
+provenance, tool-role payloads, an unrequested flag on every card a read-only prompt produces, no
+side effect without the user's tap, and exact binding for legitimate requests.
 
 ## Rules
 

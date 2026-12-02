@@ -63,6 +63,9 @@ func (s IntentScope) Allows(action string) bool {
 		return true
 	}
 	family, _, _ := strings.Cut(action, ".")
+	if family == "phone" || family == "mac" {
+		family = IntentDevice
+	}
 	return s.Actions[family]
 }
 

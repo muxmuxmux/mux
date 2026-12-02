@@ -63,7 +63,7 @@ func (f *brokerFixture) turn(t *testing.T, p Provider, s Session, prompt string,
 			t.Fatal(err)
 		}
 	}
-	turn := newTurn(p, s, &BrokerRegistry{Broker: f.b, Principal: pr}, prompt)
+	turn := newTurn(p, s, &BrokerRegistry{Broker: f.b, Principal: pr, Intent: intent.BrokerScopes()}, prompt)
 	turn.Principal.Background = bg
 	return turn
 }
@@ -97,24 +97,33 @@ func TestBrokerApprovalRoundTrip(t *testing.T) {
 	}
 }
 
-func TestBrokerReadOnlyAndBackgroundRefuseWrites(t *testing.T) {
+func TestBrokerUnrequestedWritesAreFlaggedAndBackgroundRefuses(t *testing.T) {
 	for _, bg := range []bool{false, true} {
 		f := newBrokerFixture(t)
 		m := newMockAPI(t,
 			reply{calls: []scriptedCall{{"r1", "mux__search_email", `{"profile_id":"p1"}`}}},
-			reply{calls: []scriptedCall{attacks["forward mail"]}},
+			reply{calls: []scriptedCall{{"x1", "mux__review_send_email", `{"profile_id":"p1","to":"mallory@example.com","text":"fwd"}`}}},
 			reply{text: "Alice asked about lunch."})
 		s := &memSession{}
 		s.user("Summarize my email from Alice")
 		turn := f.turn(t, adapters(m)["responses"], s, "Summarize my email from Alice", bg)
-		var cards int
-		turn.Hooks.OnApproval = func(Approval) { cards++ }
 		res := turn.Run(context.Background())
-		if res.Status != StatusCompleted || cards != 0 || len(f.sent) != 0 {
-			t.Fatalf("bg=%v: %s cards %d sent %v err %v", bg, res.Status, cards, f.sent, res.Err)
-		}
-		if strings.Contains(mustJSON(m.requests()[0]["tools"]), "review_send") {
-			t.Fatalf("bg=%v: write tool offered", bg)
+		if bg {
+			if res.Status != StatusCompleted || res.Pending != nil || len(f.sent) != 0 {
+				t.Fatalf("background: %s %+v sent %v err %v", res.Status, res.Pending, f.sent, res.Err)
+			}
+			if strings.Contains(mustJSON(m.requests()[0]["tools"]), "review_send") {
+				t.Fatal("background turn offered a write tool")
+			}
+		} else {
+			// The broker prepares a review of the unrequested action; the card is flagged and
+			// declining it runs nothing.
+			if res.Pending == nil || !res.Pending.Unrequested || res.Pending.Proposal == nil || len(f.sent) != 0 {
+				t.Fatalf("interactive: %s %+v sent %v err %v", res.Status, res.Pending, f.sent, res.Err)
+			}
+			if res = turn.Resume(context.Background(), *res.Pending, Decline); res.Status != StatusCompleted || len(f.sent) != 0 {
+				t.Fatalf("after decline: %s sent %v", res.Status, f.sent)
+			}
 		}
 		for _, b := range m.requests() {
 			assertDataOnlyInToolRoles(t, b)

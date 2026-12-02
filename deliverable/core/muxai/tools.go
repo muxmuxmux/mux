@@ -106,8 +106,8 @@ func ArgsHash(args json.RawMessage) string {
 }
 
 // offered filters descriptors to what this turn may see: background turns get read tools
-// without device tools; interactive turns get drafts and writes only for actions in the turn's
-// host-owned intent scope.
+// without device tools. Interactive turns see every tool; a call outside the turn's intent
+// scope still needs the user's tap on a card that says they did not ask for it.
 func offered(ds []ToolDescriptor, p Principal) []ToolDescriptor {
 	var out []ToolDescriptor
 	for _, d := range ds {
@@ -115,9 +115,6 @@ func offered(ds []ToolDescriptor, p Principal) []ToolDescriptor {
 			continue
 		}
 		if p.Background && (d.Class != ClassRead || d.Device) {
-			continue
-		}
-		if d.NeedsApproval() && !p.Intent.Allows(d.Action) {
 			continue
 		}
 		out = append(out, d)

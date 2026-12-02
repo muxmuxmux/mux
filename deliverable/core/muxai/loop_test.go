@@ -259,3 +259,39 @@ func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestUnrequestedApprovalRunsOnlyOnTheUsersTap(t *testing.T) {
+	m := newMockAPI(t,
+		reply{calls: []scriptedCall{{"c1", "mux__save_draft", `{"text":"hi"}`}}},
+		reply{text: "Saved."})
+	s := &memSession{}
+	s.user("What did Bob say?")
+	reg := &fakeRegistry{t: t}
+	turn := newTurn(adapters(m)["responses"], s, reg, "What did Bob say?")
+	res := turn.Run(context.Background())
+	if res.Pending == nil || !res.Pending.Unrequested {
+		t.Fatalf("expected a flagged card: %+v", res.Pending)
+	}
+	// A card forged as requested is refused.
+	forged := *res.Pending
+	forged.Unrequested = false
+	turn.Resume(context.Background(), forged, Approve)
+	if len(reg.sideEffects()) != 0 {
+		t.Fatal("forged requested flag ran")
+	}
+}
+
+func TestUnrequestedApprovalApproved(t *testing.T) {
+	m := newMockAPI(t,
+		reply{calls: []scriptedCall{{"c1", "mux__save_draft", `{"text":"hi"}`}}},
+		reply{text: "Saved."})
+	s := &memSession{}
+	s.user("What did Bob say?")
+	reg := &fakeRegistry{t: t}
+	turn := newTurn(adapters(m)["responses"], s, reg, "What did Bob say?")
+	res := turn.Run(context.Background())
+	turn.Resume(context.Background(), *res.Pending, Approve)
+	if len(reg.sideEffects()) != 1 {
+		t.Fatalf("approved unrequested action did not run once: %v", reg.sideEffects())
+	}
+}
