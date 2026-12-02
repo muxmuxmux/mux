@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-mux-ai-mcp-server",
+  "buildId": "android-20261202-mac-quit-sync-reliability-calendar-wrap",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1101,6 +1101,26 @@
       "id": "mcp-server",
       "description": "Add an MCP server so AI apps can read your chats with your approval",
       "destination": "settings"
+    },
+    {
+      "id": "calendar-event-text-wrap",
+      "description": "Calendar event titles wrap to fill their box instead of ending in …",
+      "destination": "calendar"
+    },
+    {
+      "id": "linkedin-connections-only-merge",
+      "description": "LinkedIn profiles merge only with matching people from your LinkedIn connections",
+      "destination": "graph"
+    },
+    {
+      "id": "mac-quit-stops-background-helper",
+      "description": "Quitting mux on the Mac also stops its background helper; closing the window keeps mux running",
+      "destination": "settings"
+    },
+    {
+      "id": "startup-sync-reliability",
+      "description": "Chats sync reliably when mux starts after being offline",
+      "destination": "inbox"
     }
   ]
 }
