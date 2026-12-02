@@ -686,7 +686,8 @@ app and no workspace admin.
   The connector reports only Slack's internal user ID as an identifier, not the profile email, so
   Slack identities carry no keys and join persons only by a name suggestion or a manual merge (see
   [people.md](people.md#merge-rules)). Workspace members with no conversation come from the
-  workspace's member list (see [directory.md](directory.md)).
+  workspace's member list (see [directory.md](directory.md)). A live profile change also updates
+  the person's time zone, title and pronouns (see [contact-fields.md](contact-fields.md)).
 - **Capabilities:** text with Slack formatting, threads, reactions with Slack's and the workspace's
   custom emoji, edits and deletes (within the workspace's own limits), typing notifications, marking
   read, and images, videos, audio, voice messages and files. Slack has no read receipts to show.
@@ -737,10 +738,12 @@ connector tables in the shared `meta_*` schema, told apart by bridge ID.
   not follow) are left for the user to accept in Instagram; whether they arrive as conversations
   before that is **[unverified]** until the first login.
 - **Identities** are Instagram users, keyed by their Meta user ID and named by their display name,
-  else their username. The username is the identity's handle, so people search finds it. The
-  connector reports no phones or emails of other users (its only identifier is `instagram:<username>`,
-  which is not a cross-network key), so Instagram identities carry no keys and join persons only by
-  a name suggestion or a manual merge (see [people.md](people.md#merge-rules)). There is no directory
+  else their username. The username (`instagram:<username>`) is the identity's handle, so people
+  search finds it, but it is not a cross-network key. When Meta's contact row carries a phone number
+  or email, the connector reports it as a `tel:` or `mailto:` identifier, which becomes a key.
+  Without one, an Instagram identity joins a person only by a name suggestion or a manual merge (see
+  [people.md](people.md#merge-rules)). The contact row's work company and job title show on the
+  person (see [contact-fields.md](contact-fields.md)). There is no directory
   sync; people search uses the connector's search on the strict default limits of
   [directory.md](directory.md#rate-limits).
 - **Capabilities** come from the connector's room features: text up to 1,000 characters with

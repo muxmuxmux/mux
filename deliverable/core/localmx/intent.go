@@ -263,8 +263,9 @@ func (i *Intent) SetAvatarURL(ctx context.Context, avatarURL id.ContentURIString
 }
 
 // SetExtraProfileMeta carries the ghost's contact identifiers (tel:, mailto:), which become identity
-// keys, and an identifier in the network's own scheme ("instagram:<username>"), which becomes the
-// identity's handle (people.md).
+// keys, an identifier in the network's own scheme ("instagram:<username>"), which becomes the
+// identity's handle (people.md), and display fields such as a headline or time zone, which become
+// provider facts and never keys (contact-fields.md).
 func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 	if i.kind != intentGhost || data == nil {
 		return nil
@@ -276,13 +277,15 @@ func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 	var meta struct {
 		Identifiers []string `json:"com.beeper.bridge.identifiers"`
 	}
-	if json.Unmarshal(raw, &meta) != nil || len(meta.Identifiers) == 0 {
+	facts := ghostProfileFacts(raw)
+	if json.Unmarshal(raw, &meta) != nil || len(meta.Identifiers) == 0 && len(facts) == 0 {
 		return nil
 	}
 	identityID, err := i.c.ensureIdentity(ctx, i.ghost)
 	if err != nil {
 		return err
 	}
+	i.c.recordGhostProfile(ctx, identityID, i.ghost, facts)
 	for _, key := range people.KeysFromIdentifiers(meta.Identifiers) {
 		_ = i.c.Store.AddIdentityKey(ctx, identityID, key[0], key[1])
 	}
@@ -303,8 +306,12 @@ handles:
 // network's own ID, and the connector's own name where it differs, such as X's connector, which
 // reports "twitter:<handle>" (chat-networks.md "X").
 func identifierSchemes(network string) []string {
-	if network == "x" {
+	switch network {
+	case "x":
 		return []string{"x", "twitter"}
+	case "messenger":
+		// Meta's connector names Messenger users' usernames in Facebook's scheme.
+		return []string{"messenger", "facebook"}
 	}
 	return []string{network}
 }

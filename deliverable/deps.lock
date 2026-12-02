@@ -10,12 +10,13 @@
 go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc  https://github.com/mautrix/whatsapp
 # Telegram story updates forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
 github.com/muxmuxmux/telegram  v0.2611.1-0.20261201170310-040aaeed0319  040aaeed0319ac21e5277e5921f8436f1f4f44e4  https://github.com/muxmuxmux/telegram
-# Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics.
-go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261201232448-a53a2f38d0c1  a53a2f38d0c17da7bf8d1b28fa12edfa6ecf56eb  https://github.com/muxmuxmux/meta
+# Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics,
+# the received contact presence observer, and contact username, phone, email and work fields on ghost profiles.
+go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202020025-34bdf59909f5  34bdf59909f527cd60f0b9ac26439d35766b4576  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 go.mau.fi/mautrix-linkedin   v0.2611.0  c79135a23c50358d3b4547c2ae4712099ea0158a  https://github.com/mautrix/linkedin
-# Slack RTM status observer, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
-go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe  4347874199fe5e8b5e6ca75d8aea235b3a8e593c  https://github.com/muxmuxmux/slack
+# Slack RTM status observer and title and pronouns on ghost profiles, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
+go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202020132-2f5938d559b5  2f5938d559b56e7fc502e2bdf3e72677626244d2  https://github.com/muxmuxmux/slack
 # Signal story callback fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).
 go.mau.fi/mautrix-signal     v0.2611.1-0.20261201170552-7bc611bf016e  7bc611bf016e0089c2ad9f3895c6a24d116c0334  https://github.com/muxmuxmux/signal
 
