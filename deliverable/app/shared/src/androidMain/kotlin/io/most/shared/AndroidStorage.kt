@@ -179,7 +179,8 @@ internal class AndroidStorage private constructor(context: Context) {
 
     companion object {
         private val graphFiles = sqliteFiles("graph.db")
-        private val mainDbFiles = sqliteFiles("most.db")
+        // The MCP server's own database (mcp-server.md) counts with the main database.
+        private val mainDbFiles = sqliteFiles("most.db") + sqliteFiles("mcp.db")
         private fun sqliteFiles(name: String) = setOf(name, "$name-wal", "$name-shm", "$name-journal")
 
         @Volatile private var instance: AndroidStorage? = null

@@ -277,9 +277,9 @@ func (d *Device) execute(ctx context.Context, t *Tool, c *tb.Call) (*tb.Result, 
 		return nil, tb.Errorf(tb.ErrorClass(r.outcome), "%s", r.message)
 	}
 	res := &tb.Result{}
-	if t.Class == ResultValue && carriesValue(r.data) {
-		markSensitive(res, r.data)
-	}
+	// A user-approved value is for the current turn only: the broker keeps it out of activity and
+	// stored outcomes, and the engine out of history, compaction and logs.
+	res.Sensitive = t.Class == ResultValue && carriesValue(r.data)
 	if err := res.SetData(r.data); err != nil {
 		return nil, tb.Errorf(tb.ErrInternal, "internal error")
 	}
@@ -591,10 +591,4 @@ func (d *Device) DecideApproval(proposalID string, approve bool) bool {
 	d.showLocked()
 	d.unlock()
 	return true
-}
-
-// markSensitive flags a result that carries a user-approved value, so the engine uses it in the
-// current turn only and redacts it from stored history, compaction and logs.
-func markSensitive(_ *tb.Result, data map[string]any) {
-	data["sensitive"] = true
 }

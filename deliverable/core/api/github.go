@@ -474,6 +474,7 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 			return nil, true, err
 		}
 		c.setAppVisible(p.Visible)
+		c.mcpSetVisible(p.Visible)
 		c.batteryChanged()
 		if p.Visible {
 			c.requestsOnOpen()

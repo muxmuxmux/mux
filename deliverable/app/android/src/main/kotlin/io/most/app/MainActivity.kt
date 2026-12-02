@@ -181,6 +181,7 @@ class MainActivity : ComponentActivity() {
         if (startError == null) {
             settingsExchange.bind()
             phoneToolsHost = phoneTools.start()
+            McpAndroid.install(applicationContext)
             io.most.shared.StorageBackupHook.export = { DataArchivePanel.open(DataArchivePanel.Screen.Export) }
             io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
             BackupSchedulePanel.ensureRegistration(applicationContext)

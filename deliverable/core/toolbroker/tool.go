@@ -68,6 +68,11 @@ type Tool struct {
 	// sources never see them.
 	Interactive bool
 
+	// ActionScopes optionally names the action grants a specific call needs, for tools whose
+	// action depends on an argument. They must be granted, and for Mux AI they must be in the
+	// turn's verified intent.
+	ActionScopes func(c *Call) []Scope
+
 	// Run handles ApprovalNone tools, and ApprovalAgent tools for MCP clients.
 	Run func(ctx context.Context, c *Call) (*Result, error)
 	// Prepare validates an approval tool's call and returns the exact review. It must have no

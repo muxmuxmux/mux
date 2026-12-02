@@ -124,6 +124,7 @@ func (c *Core) handleProfiles(method string, params json.RawMessage) (result any
 			return nil, ok, err
 		}
 		if err = c.Store.DeleteProfile(ctx, p.ID); err == nil {
+			c.mcpForget(p.ID, "")
 			c.profilesChanged()
 		}
 		return nil, ok, err

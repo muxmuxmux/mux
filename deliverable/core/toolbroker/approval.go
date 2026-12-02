@@ -71,9 +71,19 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
 	argsDigest := canonicalDigest(c.Args)
 
+	needed := slices.Clone(t.Scopes)
+	if t.ActionScopes != nil {
+		extra := t.ActionScopes(c)
+		for _, sc := range extra {
+			if !c.Grant.HasScope(sc) {
+				return fail(Errorf(ErrNotFound, "no such tool action"))
+			}
+		}
+		needed = append(needed, extra...)
+	}
 	b.mu.Lock()
 	if ss.src == SourceMuxAI {
-		for _, sc := range t.Scopes {
+		for _, sc := range needed {
 			if !isReadScope(sc) && !slices.Contains(ss.intent, sc) {
 				b.mu.Unlock()
 				return fail(Errorf(ErrApprovalRequired, "this turn has no user request for that action; ask the user in the Mux AI chat"))
@@ -106,13 +116,14 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 		return fail(Errorf(ErrRateLimited, "too many proposals awaiting review"))
 	}
 	b.mu.Unlock()
-	if !ss.props.take(now) {
-		return fail(Errorf(ErrRateLimited, "proposal rate limit reached; retry later"))
-	}
 
 	rv, err := safePrepare(ctx, t, c)
 	if err != nil {
 		return fail(AsError(err))
+	}
+	// Only valid proposals count against the rate, so a client's mistakes do not lock it out.
+	if !ss.props.take(now) {
+		return fail(Errorf(ErrRateLimited, "proposal rate limit reached; retry later"))
 	}
 	ttl := b.opts.ApprovalTTL
 	if rv.TTL > 0 && rv.TTL < ttl {
@@ -309,7 +320,7 @@ func (b *Broker) executeRef(ctx context.Context, t *Tool, c *Call, ref string) (
 	c.Approved, c.OperationID = true, p.ID
 	finish := func(state OpState, r *Result) (*Result, string) {
 		b.mu.Lock()
-		p.State, p.Updated, p.Outcome = state, b.opts.Now(), r
+		p.State, p.Updated, p.Outcome = state, b.opts.Now(), r.redacted()
 		snap := p.snapshot()
 		b.mu.Unlock()
 		outcome := "ok"

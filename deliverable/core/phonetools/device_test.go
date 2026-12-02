@@ -250,8 +250,9 @@ func TestSessionToolNeedsScope(t *testing.T) {
 		t.Fatalf("request = %+v", e)
 	}
 	f.complete(e, OK, `{"connected":true,"validated":true,"metered":false,"transport":"wifi","ssid":"Home"}`)
-	m := data(t, wait(t, ch))
-	if m["transport"] != "wifi" || m["ssid"] != nil || m["sensitive"] != nil {
+	r := wait(t, ch)
+	m := data(t, r)
+	if m["transport"] != "wifi" || m["ssid"] != nil || r.Sensitive {
 		t.Fatalf("network = %+v", m)
 	}
 }
@@ -284,9 +285,10 @@ func TestLocationFlow(t *testing.T) {
 		t.Fatalf("egress = %+v", eg)
 	}
 	f.complete(e, OK, `{"precision":"precise","accuracy_m":12.5,"fix_age_ms":400,"latitude":45.42153,"longitude":-75.69719,"street":"x"}`)
-	m := data(t, wait(t, ch))
+	loc := wait(t, ch)
+	m := data(t, loc)
 	if m["precision"] != "approximate" || m["accuracy_m"] != float64(ApproximateMinAccuracyM) ||
-		m["latitude"] != 45.42 || m["longitude"] != -75.7 || m["street"] != nil || m["sensitive"] != true {
+		m["latitude"] != 45.42 || m["longitude"] != -75.7 || m["street"] != nil || !loc.Sensitive {
 		t.Fatalf("location = %+v", m)
 	}
 	if r := f.invoke("phone.location.current", `{}`, ref); r.Error == nil || r.Error.Class != tb.ErrApprovalRequired {
@@ -376,8 +378,9 @@ func TestPasteValueAndDecline(t *testing.T) {
 	ref := f.approve("phone.clipboard.paste_text", `{"maxChars":5}`)
 	ch := f.invokeAsync("phone.clipboard.paste_text", `{"maxChars":5}`, ref)
 	f.complete(f.next(), OK, `{"text":"hello world","chars":11}`)
-	m := data(t, wait(t, ch))
-	if m["text"] != "hello" || m["chars"] != float64(5) || m["sensitive"] != true {
+	paste := wait(t, ch)
+	m := data(t, paste)
+	if m["text"] != "hello" || m["chars"] != float64(5) || !paste.Sensitive {
 		t.Fatalf("paste = %+v", m)
 	}
 	ref = f.approve("phone.contacts.pick", `{"field":"phone"}`)
@@ -408,8 +411,9 @@ func TestPhotosOnlyWhenSent(t *testing.T) {
 		ref := f.approve("phone.photo.pick", `{}`)
 		ch := f.invokeAsync("phone.photo.pick", `{}`, ref)
 		f.complete(f.next(), OK, c.result)
-		m := data(t, wait(t, ch))
-		if m["sent"] != c.sent || (m["images"] != nil) != c.sent || (m["sensitive"] == true) != c.sent {
+		r := wait(t, ch)
+		m := data(t, r)
+		if m["sent"] != c.sent || (m["images"] != nil) != c.sent || r.Sensitive != c.sent || m["sensitive"] != nil {
 			t.Fatalf("case %d = %+v", i, m)
 		}
 	}

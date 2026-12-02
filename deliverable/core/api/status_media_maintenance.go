@@ -359,6 +359,8 @@ func scanOtherStatusMediaStores(ctx context.Context, dataDir string, mark func(s
 		}
 		switch entry.Name() {
 		case "most.db", "most.db-wal", "most.db-shm", "graph.db-wal", "graph.db-shm",
+			// The MCP server's database holds clients, activity and drafts, never blob handles.
+			"mcp.db", "mcp.db-wal", "mcp.db-shm",
 			"blobs", "cache", "logs", "host.lock", coreRootLockName, "graph.disabled",
 			statusMediaDryRunMarker, statusMediaStopMarker:
 			if entry.Type()&os.ModeSymlink != 0 {
