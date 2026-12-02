@@ -116,13 +116,14 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 		return fail(Errorf(ErrRateLimited, "too many proposals awaiting review"))
 	}
 	b.mu.Unlock()
-	if !ss.props.take(now) {
-		return fail(Errorf(ErrRateLimited, "proposal rate limit reached; retry later"))
-	}
 
 	rv, err := safePrepare(ctx, t, c)
 	if err != nil {
 		return fail(AsError(err))
+	}
+	// Only valid proposals count against the rate, so a client's mistakes do not lock it out.
+	if !ss.props.take(now) {
+		return fail(Errorf(ErrRateLimited, "proposal rate limit reached; retry later"))
 	}
 	ttl := b.opts.ApprovalTTL
 	if rv.TTL > 0 && rv.TTL < ttl {

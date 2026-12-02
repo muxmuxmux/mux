@@ -3,10 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/mail"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"most/core/sources/gmail"
 	"most/core/store"
 	tb "most/core/toolbroker"
 )
@@ -301,4 +304,207 @@ func (c *Core) executeChatAction(ctx context.Context, call *tb.Call, _ *tb.Revie
 	c.publishHubChanged()
 	r := &tb.Result{}
 	return r, r.SetData(map[string]any{"status": "done", "action": a.args.Action, "chat_id": idStr(a.conv.ID)})
+}
+
+// ---- email ----
+
+const mcpMaxRecipients = 20
+
+// mcpEmailSenders lists the profile's verified sending accounts; tests replace it.
+func (c *Core) mcpEmailSenders(profileID string) ([]emailAccountInfo, error) {
+	c.mcp.mu.Lock()
+	f := c.mcp.emailSenders
+	c.mcp.mu.Unlock()
+	if f != nil {
+		return f(profileID)
+	}
+	return c.emailComposeAccounts(profileID)
+}
+
+// mcpSendEmail runs the compose path; tests replace it.
+func (c *Core) mcpSendEmail(ctx context.Context, e *emailDetail) (*store.Item, error) {
+	c.mcp.mu.Lock()
+	f := c.mcp.sendEmail
+	c.mcp.mu.Unlock()
+	if f != nil {
+		return f(ctx, e)
+	}
+	acc := c.gmailByID(e.AccountID)
+	if acc == nil {
+		return nil, errors.New("the account is not connected")
+	}
+	if e.replyItem != 0 {
+		return acc.ReplyTo(ctx, e.replyItem, false, e.Body)
+	}
+	addrs := func(list []string) []gmail.Address {
+		out := make([]gmail.Address, 0, len(list))
+		for _, a := range list {
+			out = append(out, gmail.Address{Addr: a})
+		}
+		return out
+	}
+	return acc.SendNewWithBCC(ctx, addrs(e.To), addrs(e.Cc), addrs(e.Bcc), e.Subject, e.Body)
+}
+
+type emailDetail struct {
+	Action    string   `json:"action"`
+	AccountID string   `json:"account_id"`
+	From      string   `json:"from"`
+	To        []string `json:"to,omitempty"`
+	Cc        []string `json:"cc,omitempty"`
+	Bcc       []string `json:"bcc,omitempty"`
+	Subject   string   `json:"subject,omitempty"`
+	Body      string   `json:"body"`
+	ReplyToID string   `json:"reply_to_id,omitempty"`
+	ReplyTo   string   `json:"reply_to_sender,omitempty"`
+	replyItem int64
+}
+
+func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
+	b.MustRegister(tb.RegistryMux, tb.Tool{
+		Name: "mux.review_send_email", Title: "Propose an email",
+		Description: "Proposes an email from one of the user's verified sending accounts. For a reply, pass reply_to_id " +
+			"and omit to, cc, bcc and subject: it replies to the sender of that email. Nothing is sent until the user approves it.",
+		Scopes:      []tb.Scope{tb.ScopeEmailSend},
+		Approval:    tb.ApprovalAlways,
+		Annotations: tb.Annotations{OpenWorld: true},
+		Input: schema(pProfile+`,"account_id":{"type":"string"},"to":{"type":"array","items":{"type":"string"}},`+
+			`"cc":{"type":"array","items":{"type":"string"}},"bcc":{"type":"array","items":{"type":"string"}},`+
+			`"subject":{"type":"string"},"body":{"type":"string","minLength":1},"reply_to_id":{"type":"string"},"request_id":{"type":"string"}`,
+			"profile_id", "account_id", "body"),
+		Prepare: func(ctx context.Context, call *tb.Call) (*tb.Review, error) {
+			e, err := c.resolveEmail(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			raw, _ := json.Marshal(e)
+			sum := "Send an email from " + e.From
+			if e.replyItem != 0 {
+				sum = "Reply from " + e.From + " to " + e.ReplyTo
+			} else {
+				sum += " to " + strings.Join(e.To, ", ")
+			}
+			return &tb.Review{Summary: sum, Detail: raw, ResultClass: "send_status"}, nil
+		},
+		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
+			if !call.Approved {
+				return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+			}
+			e, err := c.resolveEmail(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			it, err := c.mcpSendEmail(store.WithNativeSendProfile(c.ctx, chatSendProfile(call.Profile)), e)
+			if err != nil {
+				return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the email was not sent")
+			}
+			data := map[string]any{"status": "queued", "note": "Queued is not delivered."}
+			if it != nil {
+				data["message_id"] = idStr(it.ID)
+				if it.SendStatus != "" {
+					data["status"] = it.SendStatus
+				}
+			}
+			r := &tb.Result{}
+			return r, r.SetData(data)
+		},
+	})
+}
+
+func cleanAddresses(list []string) ([]string, error) {
+	out := make([]string, 0, len(list))
+	for _, a := range list {
+		addr, err := mail.ParseAddress(strings.TrimSpace(a))
+		if err != nil || strings.ContainsAny(addr.Address, "\r\n") {
+			return nil, tb.Errorf(tb.ErrInvalidArgument, "invalid email address")
+		}
+		out = append(out, strings.ToLower(addr.Address))
+	}
+	return out, nil
+}
+
+func (c *Core) resolveEmail(ctx context.Context, call *tb.Call) (*emailDetail, error) {
+	var in struct {
+		ProfileID string   `json:"profile_id"`
+		AccountID string   `json:"account_id"`
+		To        []string `json:"to"`
+		Cc        []string `json:"cc"`
+		Bcc       []string `json:"bcc"`
+		Subject   string   `json:"subject"`
+		Body      string   `json:"body"`
+		ReplyToID string   `json:"reply_to_id"`
+		RequestID string   `json:"request_id"`
+	}
+	if err := call.Decode(&in); err != nil {
+		return nil, err
+	}
+	body := strings.TrimSpace(in.Body)
+	if body == "" || !utf8.ValidString(body) || len([]rune(body)) > mcpDraftMax {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "body must be 1 to %d characters", mcpDraftMax)
+	}
+	a, err := c.reads.GetAccount(ctx, in.AccountID)
+	if err != nil || a == nil || !call.AccountAllowed(a.Network, a.ID) {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such account")
+	}
+	senders, err := c.mcpEmailSenders(chatSendProfile(call.Profile))
+	if err != nil {
+		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "email accounts are unavailable")
+	}
+	from := ""
+	for _, s := range senders {
+		if s.ID == a.ID {
+			from = s.Address
+		}
+	}
+	if from == "" {
+		return nil, tb.Errorf(tb.ErrUnsupported, "this account cannot send email in this profile")
+	}
+	e := &emailDetail{Action: "send_email", AccountID: a.ID, From: from, Body: body}
+	if in.ReplyToID != "" {
+		if len(in.To)+len(in.Cc)+len(in.Bcc) > 0 || in.Subject != "" {
+			return nil, tb.Errorf(tb.ErrInvalidArgument, "a reply takes only reply_to_id and body")
+		}
+		id, err := parseID(in.ReplyToID, "email")
+		if err != nil {
+			return nil, err
+		}
+		it, err := c.reads.GetItem(ctx, id)
+		if err != nil || it == nil || it.Kind != "email" || it.AccountID != a.ID {
+			return nil, tb.Errorf(tb.ErrNotFound, "no such email")
+		}
+		s, err := c.mcpScopeFor(ctx, call)
+		if err != nil {
+			return nil, err
+		}
+		cv, err := c.reads.GetConversation(ctx, it.ConversationID)
+		if err != nil || cv == nil || !s.conv(cv, tb.ScopeEmail) {
+			return nil, tb.Errorf(tb.ErrNotFound, "no such email")
+		}
+		p, err := gmail.DecodePayload(it.Payload)
+		if err != nil || p.From.Addr == "" {
+			return nil, tb.Errorf(tb.ErrUnsupported, "that email has no sender to reply to")
+		}
+		e.ReplyToID, e.replyItem, e.ReplyTo = idStr(it.ID), it.ID, strings.ToLower(p.From.Addr)
+		return e, nil
+	}
+	if len(in.To) == 0 {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "add a recipient")
+	}
+	if len(in.To)+len(in.Cc)+len(in.Bcc) > mcpMaxRecipients {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "at most %d recipients", mcpMaxRecipients)
+	}
+	if e.To, err = cleanAddresses(in.To); err != nil {
+		return nil, err
+	}
+	if e.Cc, err = cleanAddresses(in.Cc); err != nil {
+		return nil, err
+	}
+	if e.Bcc, err = cleanAddresses(in.Bcc); err != nil {
+		return nil, err
+	}
+	e.Subject = strings.TrimSpace(in.Subject)
+	if strings.ContainsAny(e.Subject, "\r\n") || len([]rune(e.Subject)) > 300 {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "invalid subject")
+	}
+	return e, nil
 }

@@ -439,3 +439,39 @@ func TestMCPChatActionNeedsItsGrantAndApproval(t *testing.T) {
 		t.Fatalf("Mux AI without intent = %+v", x)
 	}
 }
+
+func TestMCPSendEmailUsesVerifiedSendersOnly(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "gmail:me", Kind: "email", Network: "gmail", State: "connected"})
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "pop:me", Kind: "email", Network: "pop3", State: "connected"})
+	f.c.mcp.emailSenders = func(string) ([]emailAccountInfo, error) {
+		return []emailAccountInfo{{ID: "gmail:me", Address: "me@example.com"}}, nil
+	}
+	var sent []*emailDetail
+	f.c.mcp.sendEmail = func(_ context.Context, e *emailDetail) (*store.Item, error) {
+		sent = append(sent, e)
+		return &store.Item{ID: 77}, nil
+	}
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeEmailSend}})
+	if r := f.call(t, p, "mux.review_send_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "pop:me",
+		"to": []string{"alice@example.com"}, "body": "hi"}); r.Error == nil || r.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("receive-only account = %+v", r.Error)
+	}
+	for _, bad := range [][]string{{"not an address"}, {"a@example.com\r\nBcc: x@example.com"}} {
+		if r := f.call(t, p, "mux.review_send_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "gmail:me",
+			"to": bad, "body": "hi"}); r.Error == nil || r.Error.Class != tb.ErrInvalidArgument {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+	r := f.call(t, p, "mux.review_send_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "gmail:me",
+		"to": []string{"Alice <Alice@Example.com>"}, "subject": "Lunch", "body": "Noon?"})
+	if r.Proposal == nil || len(sent) != 0 {
+		t.Fatalf("proposal = %+v", r)
+	}
+	ref, _ := f.c.broker.Approve(r.Proposal.ID)
+	if out := f.c.broker.ExecuteApproved(ctx, ref); out.Error != nil || len(sent) != 1 || sent[0].From != "me@example.com" ||
+		sent[0].To[0] != "alice@example.com" || sent[0].Subject != "Lunch" {
+		t.Fatalf("execute = %+v sent=%+v", out.Error, sent)
+	}
+}

@@ -30,6 +30,9 @@ type mcpHost struct {
 	background bool
 	// sendText replaces the composer send path in tests.
 	sendText func(convID int64, profileID, text, replyTo string) (*store.Item, error)
+	// emailSenders and sendEmail replace the verified senders and the compose path in tests.
+	emailSenders func(profileID string) ([]emailAccountInfo, error)
+	sendEmail    func(ctx context.Context, e *emailDetail) (*store.Item, error)
 	// availMu serializes availability changes so the last one wins.
 	availMu sync.Mutex
 }
