@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"most/core/chatgptauth"
 	"most/core/muxai"
 	"most/core/store"
 	"most/core/toolbroker"
@@ -362,5 +364,89 @@ func TestMuxAIPhoneToolThroughTheNativeCard(t *testing.T) {
 	raw, _ := json.Marshal(muxAIItems(t, c))
 	if strings.Contains(string(raw), "45.42") || strings.Contains(string(raw), "-75.7") {
 		t.Fatal("the location was stored in history")
+	}
+}
+
+// fakeChatGPT stands in for a signed-in ChatGPT account: a fake token, a client that sends
+// api.openai.com requests to the test server, and the plan's model list.
+type fakeChatGPT struct {
+	srv    *httptest.Server
+	models []chatgptauth.Model
+}
+
+type rewriteTransport struct{ target string }
+
+func (r rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	u, _ := url.Parse(r.target)
+	req = req.Clone(req.Context())
+	req.URL.Scheme, req.URL.Host = u.Scheme, u.Host
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func (f *fakeChatGPT) Token(context.Context) (string, error) { return "sk-test", nil }
+func (f *fakeChatGPT) HTTPClient() *http.Client {
+	return &http.Client{Transport: rewriteTransport{f.srv.URL}}
+}
+func (f *fakeChatGPT) Models(context.Context) ([]chatgptauth.Model, error) { return f.models, nil }
+
+func TestMuxAIChatGPTUsesThePlansModelAndShowsProviderErrors(t *testing.T) {
+	c, _ := newBareCore(t)
+	script := &muxAIScript{}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+	fake := &fakeChatGPT{srv: srv, models: []chatgptauth.Model{{Slug: "gpt-plan-default", DisplayName: "Plan default"}}}
+	c.muxai.chatgpt = func(string) muxAIChatGPT { return fake }
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	var id struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.new_chatgpt", nil), &id)
+	// A sign-in records the provider with no model, as the device's did.
+	if err := c.muxAIProviderReady(context.Background(), id.ID, "user@example.com (Plus)"); err != nil {
+		t.Fatal(err)
+	}
+	script.replies = append(script.replies, func(w http.ResponseWriter) {
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi.\"}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"model\":\"gpt-plan-default\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n")
+	})
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Hi", "profile_id": "everything"})
+	until(t, "the reply", func() bool {
+		items := muxAIItems(t, c)
+		return len(items) == 2 && items[1].Kind == muxai.KindAssistant
+	})
+	script.mu.Lock()
+	body := script.bodies[0]
+	script.mu.Unlock()
+	if !strings.Contains(body, `"model":"gpt-plan-default"`) || strings.Contains(body, `"model":""`) ||
+		strings.Contains(body, "max_output_tokens") || !strings.Contains(body, `"store":false`) {
+		t.Fatalf("request %s", body)
+	}
+	var ps struct {
+		Providers []muxAIProvider `json:"providers"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.providers", nil), &ps)
+	if len(ps.Providers) != 1 || ps.Providers[0].Model != "gpt-plan-default" {
+		t.Fatalf("model not saved: %+v", ps.Providers)
+	}
+
+	// A 400 shows the provider's own reason in the chat, not only the status.
+	script.replies = append(script.replies, func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"error":{"message":"The 'gpt-plan-default' model is not supported for this request.","type":"invalid_request_error","param":"model","code":"unsupported_model"}}`)
+	})
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Again", "profile_id": "everything"})
+	until(t, "the error card", func() bool {
+		items := muxAIItems(t, c)
+		return items[len(items)-1].Kind == muxai.KindCard
+	})
+	items := muxAIItems(t, c)
+	card := items[len(items)-1].Text
+	if !strings.Contains(card, "is not supported for this request") || !strings.Contains(card, "HTTP 400") ||
+		!strings.Contains(card, "unsupported_model") || !strings.Contains(card, "model") {
+		t.Fatalf("card %q", card)
 	}
 }

@@ -24,7 +24,10 @@ never adds a contact or a conversation. Setup offers two providers:
 There is no Claude subscription option. Mux runs no vendor runtime as a child process and hands no
 tool pipe to one.
 
-The composer shows the current account and model. A change applies to the next turn. A running turn
+The composer shows the current account and model. A change applies to the next turn. When a
+provider refuses a request, the chat card shows the provider's own reason with the HTTP status,
+error code and parameter, for example "The provider refused the request: <reason> (HTTP 400,
+unsupported_parameter, max_output_tokens)". A running turn
 keeps its account until it completes or is cancelled. Each reply records and shows the account,
 provider and model that wrote it. When the provider does not name the serving model, the reply says
 **Model not reported**.
@@ -119,6 +122,10 @@ OpenAI API key or another OpenAI-compatible endpoint.
 - **Models:** `GET https://api.openai.com/v1/models` with the same bearer token. Mux lists the
   entries whose `visibility` is `list`. It shows `display_name` and sends `slug` as the model. Mux
   reloads the list when the user switches accounts.
+- **Default model:** a ChatGPT account starts with no model. Before its first turn, Mux uses the
+  first model the plan's list returns and saves it as the account's model. A request never
+  carries an empty model. If the list is unavailable, the turn stops with "Choose a model for
+  this Mux AI account" and sends nothing.
 
 ### Flow
 
