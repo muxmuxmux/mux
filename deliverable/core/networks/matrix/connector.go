@@ -58,6 +58,9 @@ type MatrixConnector struct {
 	OnLive func(LiveUpdate)
 	// OnProfileStatus receives the other user's plain status text from this login's sync.
 	OnProfileStatus func(*bridgev2.UserLogin, networkid.UserID, string)
+	// OnPresence receives whether the other user is online, from presence this login's sync
+	// received. Sync itself stays offline, so this never announces the user.
+	OnPresence func(*bridgev2.UserLogin, networkid.UserID, bool)
 }
 
 var _ bridgev2.NetworkConnector = (*MatrixConnector)(nil)

@@ -317,6 +317,11 @@ func (f *fakeHS) addToken(user, device, password string) string {
 
 func (f *fakeHS) sync(w http.ResponseWriter, r *http.Request, user, device string) {
 	q := r.URL.Query()
+	// Every sync must stay offline: a sync without set_presence marks the user online
+	// (safety.md "Incognito and presence").
+	if got := q.Get("set_presence"); got != "offline" {
+		f.t.Errorf("sync announced presence: set_presence=%q", got)
+	}
 	since, _ := strconv.Atoi(q.Get("since"))
 	initial := q.Get("since") == ""
 	timeout, _ := strconv.Atoi(q.Get("timeout"))

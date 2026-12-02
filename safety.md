@@ -339,6 +339,49 @@ One rule decides when mux announces anything about the user, on every network:
   made earlier keep delivering if WhatsApp still sends updates. When a network withholds presence
   because the user is not broadcasting, or because the user's own **Last seen and online**
   privacy hides them, the online tier simply shows no one from that network.
+- **What a connector announces by itself follows the same rule.**
+  - XMPP's available presence is session availability. XMPP delivers 1:1 messages only to an
+    available session, so outside Incognito mux stays available on XMPP in the background too.
+    In Incognito the XMPP session sends no presence and joins no group chats. Where the server
+    offers XEP-0186 invisibility the session goes invisible, so 1:1 messages still arrive live.
+    It also reads new messages from the server's archives every minute, so without
+    invisibility they arrive up to a minute late. A group chat without an archive delivers
+    nothing until Incognito ends. Turning Incognito on or off starts a new XMPP session. Ending
+    the old one shows contacts and rooms that the user went offline or left.
+  - Automatic delivery receipts on Signal, XMPP and Bonjour chat count as receipts. Incognito
+    withholds them, and so does a chat's own **Always use Incognito**. The message still
+    arrives; the sender just doesn't see it as delivered.
+  - Matrix and Reddit chat sync as offline, so polling never marks the user online.
+  - Bonjour chat keeps advertising on the Wi-Fi in Incognito, because that is how peers reach
+    the user, but with the status *away* instead of *available*.
+- **Exceptions.** Some networks can't be used without one of these signals, so `mux` keeps it in
+  Incognito:
+  - **LinkedIn delivery acks.** The connector acknowledges each realtime message, as
+    linkedin.com's own web client does (client `voyager-web`, mechanism `REALTIME`). This is a
+    transport ack, not a receipt: LinkedIn shows the sender no "delivered" state for it. Without
+    it LinkedIn re-pushes the same messages for hours, about every 40 seconds; upstream measured
+    about 88,000 re-pushes a day across about 14% of logins (mautrix/linkedin #112). The repeats
+    drew 429 rate limits that also failed the account's own sends (#132). LinkedIn *seen*
+    receipts still follow Incognito.
+  - **WhatsApp and Messenger end-to-end encrypted delivery receipts.** whatsmeow's delivery
+    receipt is the server-level acknowledgement of a message; without it the server redelivers.
+    While `mux` is unavailable it goes out as `inactive`, which gives the sender the delivered
+    tick but no sign that the user is active.
+  - **bitchat delivery acks and mesh announces.** A sender's outbox retries until the ack
+    arrives and then marks the message failed, and a device that doesn't announce can't be
+    reached on the mesh.
+  - **Slack may show the user active while `mux` is connected.** Slack marks a user active
+    while any of their clients is connected and has no way to connect invisibly. The only
+    remedy, setting the user away, would show them away in every Slack client, so the user
+    chose to leave Slack's presence alone. Slack typing and read marks still follow Incognito.
+  - **Google Chat may show the user active while `mux` is connected.** The connector registers
+    its channel with an `ACTIVE`, `FOREGROUND`, `INTERACTIVE` ping, which the stream needs.
+    Whether another state keeps the stream working is **[unverified]**, so the ping stays as it
+    is, as on Slack. Google Chat typing and read receipts still follow Incognito.
+  - **[unverified] server-side activity.** These connections send no presence of their own,
+    but the network may infer activity from the connection: LinkedIn's realtime connectivity
+    heartbeat (possibly its "Active now" dot), and the Messenger, Instagram and Telegram
+    sessions. Confirming this needs observation from another client.
 - The Core has one gate for this, `presence.MayBroadcast`. Every path that sends presence, typing
   or receipts asks it first. Tests fail when a path sends while Incognito forbids it. Each network
   declares in its capabilities what it receives passively and whether mux broadcasts presence on it

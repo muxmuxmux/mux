@@ -443,6 +443,8 @@ disturb, invisible, recently and offline states count as not online.
 | Telegram | Passive | No | `updateUserStatus` and the status of each full user that arrives with an update batch, on the existing session. An explicit `updateUserStatus` in the same batch wins. `userStatusOnline` counts until its `expires` time. Recently, last week, last month, offline and hidden states do not. Min users and users without a status leave presence unchanged |
 | Discord | Passive | No | Friend `PRESENCE_UPDATE` on the linked gateway (see [Discord](#discord-p1)). `online` only |
 | Steam | Passive | No | Persona state from the connected friends session. `Online` only. In-game friends appear as statuses |
+| XMPP | Requires own broadcast | Yes | Roster contacts' presence, which the server sends only to a session that announced itself available. Outside Incognito mux stays available, in the background too, because XMPP delivers messages only then (see [XMPP](xmpp.md#receipts-typing-and-incognito)). Any available presence counts as online, whatever its show value, until unavailable, a new session, or 12 hours. In Incognito the session is quiet and no presence arrives |
+| Matrix | Passive | No | `m.presence` in sync, which stays `set_presence=offline`. `online` counts for 30 minutes or until a newer event. `unavailable` and `offline` do not |
 | Instagram | No | No | The Instagram connector receives no contact presence |
 | Others | No | No | No presence from the linked connector |
 
@@ -919,6 +921,7 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
   after about six months, or the password changed), the account turns red with "log in again".
   Network errors keep the account amber and retry with backoff.
 - The connector keeps a long-poll `/sync` running, like the web client, so it has no wake check.
+  Every sync sends `set_presence=offline`, so polling never marks the user online.
 
 ### Conversations
 

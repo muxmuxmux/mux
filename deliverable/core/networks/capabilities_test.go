@@ -157,6 +157,10 @@ func TestAppLiveLocationFollowsTheCore(t *testing.T) {
 // checkPresence: every row declares how presence arrives and whether mux broadcasts its own
 // (networks.md "Adding a network"). Only a network that needs our broadcast to receive presence
 // may broadcast, and only networks with an OwnPresence call do.
+// gatedPresenceSenders are the networks whose own presence goes through presence.MayBroadcast:
+// WhatsApp through OwnPresence, XMPP through Settings.MayBroadcast (TestXMPPAsksTheGate).
+var gatedPresenceSenders = map[string]bool{"whatsapp": true, "xmpp": true}
+
 func checkPresence(t *testing.T, id string, c Capabilities) {
 	t.Helper()
 	switch c.PresenceReceive.Mode {
@@ -171,7 +175,7 @@ func checkPresence(t *testing.T, id string, c Capabilities) {
 	if c.PresenceBroadcast.Supported != needs {
 		t.Errorf("%s: presence_broadcast = %v, but presence_receive = %s", id, c.PresenceBroadcast.Supported, c.PresenceReceive.Mode)
 	}
-	if c.PresenceBroadcast.Supported && id != "whatsapp" {
+	if c.PresenceBroadcast.Supported && !gatedPresenceSenders[id] {
 		t.Errorf("%s broadcasts presence without an OwnPresence call gated by presence.MayBroadcast", id)
 	}
 }

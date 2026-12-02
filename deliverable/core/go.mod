@@ -143,10 +143,12 @@ replace github.com/bwmarrin/discordgo => github.com/muxmuxmux/discordgo v0.0.0-2
 replace github.com/beeper/line => github.com/muxmuxmux/line v0.0.0-20261201170412-2734316a9881
 replace go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202020132-2f5938d559b5
 replace go.mau.fi/mautrix-telegram => github.com/muxmuxmux/telegram v0.2611.1-0.20261202022514-5846d299e680
-replace go.mau.fi/mautrix-signal => github.com/muxmuxmux/signal v0.2611.1-0.20261202022110-b05f98f9ca1e
+replace go.mau.fi/mautrix-signal => github.com/muxmuxmux/signal v0.2611.1-0.20261202023725-ee2526f92bb5
 
 replace go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202021752-3fb133caa07d
 
 replace go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202021506-faec9c5ce98f
 
 replace go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb
+
+replace github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202023956-029fc43f3ea1

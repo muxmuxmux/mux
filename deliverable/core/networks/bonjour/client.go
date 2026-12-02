@@ -155,7 +155,7 @@ func (c *BonjourClient) start(link *Link) error {
 		Port:     port,
 		IPv4:     link.IPv4,
 		TXT: map[string]string{
-			"1st": m.Nickname, "last": "", "nick": m.Nickname, "status": "avail", "msg": "",
+			"1st": m.Nickname, "last": "", "nick": m.Nickname, "status": c.status(), "msg": "",
 			"port.p2pj": fmt.Sprint(port), "node": "most", "ver": "1",
 		},
 	}
@@ -356,6 +356,28 @@ func (c *BonjourClient) refreshPeerNames(ctx context.Context, peers []*Peer, pre
 
 // ---- incoming ----
 
+// status is the XEP-0174 status to advertise: "avail", or "away" in Incognito, which keeps the
+// user reachable on the Wi-Fi without announcing them as available (safety.md "Incognito and
+// presence"). Without an Away hook the status is "away".
+func (c *BonjourClient) status() string {
+	if c.bc != nil && c.bc.Away != nil && !c.bc.Away() {
+		return "avail"
+	}
+	return "away"
+}
+
+// RefreshBroadcast re-advertises the status after Incognito changes.
+func (c *BonjourClient) RefreshBroadcast() {
+	if r := c.runtime(); r != nil && r.node != nil {
+		r.node.setStatus(c.status())
+	}
+}
+
+// mayReceipt asks the connector's MayReceipt, refusing without one.
+func (c *BonjourClient) mayReceipt(chat networkid.PortalKey) bool {
+	return c.bc != nil && c.bc.MayReceipt != nil && c.bc.MayReceipt(chat)
+}
+
 func (c *BonjourClient) handleMessage(s *stream, msg *xmppx.Message) {
 	if msg.Type == xmppx.MessageError || msg.Type == xmppx.MessageGroupchat {
 		return
@@ -367,8 +389,9 @@ func (c *BonjourClient) handleMessage(s *stream, msg *xmppx.Message) {
 	}
 	hasBody := strings.TrimSpace(msg.Body) != ""
 	// A delivery receipt for a message with a body, when asked (XEP-0184). It tells the peer the
-	// message arrived, not that it was read, so it goes out in every receipt mode.
-	if msg.ReceiptRequest != nil && msg.ID != "" && hasBody && msg.Replace == nil {
+	// message arrived, not that it was read; Incognito still withholds it, as it withholds every
+	// receipt (safety.md "Incognito and presence").
+	if msg.ReceiptRequest != nil && msg.ID != "" && hasBody && msg.Replace == nil && c.mayReceipt(meta.PortalKey) {
 		_ = s.send(&xmppx.Message{Type: xmppx.MessageChat, To: peer, From: s.self, ID: newStanzaID(), ReceiptReceived: &xmppx.Receipt{ID: msg.ID}})
 	}
 	if r := msg.ReceiptReceived; r != nil && r.ID != "" {

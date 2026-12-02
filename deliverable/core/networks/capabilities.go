@@ -386,7 +386,7 @@ var declared = map[string]Capabilities{
 		StartByEmail:        No("Matrix IDs, not emails; mux never queries an identity server (matrix.md)"),
 		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 		Stories:             No("no story viewer source in mux"),
-		PresenceReceive:     PresenceNone("mux reads Matrix status text only and syncs as offline"),
+		PresenceReceive:     PresencePassive("m.presence in sync, which stays offline; online until a newer presence or 30 minutes"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 	},
 	"irc": {
@@ -412,8 +412,8 @@ var declared = map[string]Capabilities{
 		StartByEmail:        No("XMPP addresses look like emails but are JIDs; they are scanned as xmpp: codes"),
 		CustomStatus:        No("automatic custom text and emoji are unavailable"),
 		Stories:             No("no story viewer source in mux"),
-		PresenceReceive:     PresenceNone("mux does not show XMPP presence"),
-		PresenceBroadcast:   No(noPresenceBroadcast),
+		PresenceReceive:     PresenceRequiresOwnBroadcast("the server sends roster contacts' presence only to a session that sent available presence, so none arrives in Incognito"),
+		PresenceBroadcast:   Yes("available presence outside Incognito, in the background too, because XMPP delivers messages only to an available session; none in Incognito, through presence.MayBroadcast"),
 	},
 	"bonjour": {
 		Broadcasts:          No("Bonjour chats never get broadcasts"),

@@ -40,7 +40,8 @@ class NetworkSpecsTest {
             // Only a network that needs your broadcast to receive presence sends yours (safety.md).
             assertEquals(s.presence is Presence.RequiresOwnBroadcast, s.presenceBroadcast.supported, s.id)
         }
-        assertEquals(setOf("whatsapp"), yes { it.presenceBroadcast })
+        // WhatsApp in the foreground; XMPP as session availability (safety.md "Incognito and presence").
+        assertEquals(setOf("whatsapp", "xmpp"), yes { it.presenceBroadcast })
     }
 
     @Test

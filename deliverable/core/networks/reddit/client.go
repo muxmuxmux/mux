@@ -242,6 +242,9 @@ func (c *RedditClient) syncOnce(ctx context.Context) error {
 		Since:    since,
 		Timeout:  int(timeout / time.Millisecond),
 		FilterID: syncFilter,
+		// Syncing without set_presence marks the user online (Matrix client-server API); mux never
+		// announces presence here (safety.md "Incognito and presence").
+		SetPresence: event.PresenceOffline,
 	})
 	if err != nil {
 		return err

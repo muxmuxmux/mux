@@ -18,8 +18,8 @@ go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b
 go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202021506-faec9c5ce98f  faec9c5ce98fe3b37a0c2482ce7cb5048a6fdf52  https://github.com/muxmuxmux/linkedin
 # Slack RTM status observer and title and pronouns on ghost profiles, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
 go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202020132-2f5938d559b5  2f5938d559b56e7fc502e2bdf3e72677626244d2  https://github.com/muxmuxmux/slack
-# Signal story callback fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).
-go.mau.fi/mautrix-signal     v0.2611.1-0.20261202022110-b05f98f9ca1e  b05f98f9ca1e5c3c6129623a8141abcc46df1f06  https://github.com/muxmuxmux/signal
+# Signal story callback, chat state, poll ends and Incognito delivery-receipt fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).
+go.mau.fi/mautrix-signal     v0.2611.1-0.20261202023725-ee2526f92bb5  ee2526f92bb52154c776548704b1493c5edf3ee8  https://github.com/muxmuxmux/signal
 
 # Shared libraries resolved by that release set:
 maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go
@@ -80,9 +80,11 @@ github.com/Deniel9204/mautrix-googlechat  v0.2609.3-0.20261028200540-5eeada18f6e
 # bridgev2 connector on mellium.im/xmpp. Its release requires mautrix-go v0.32.0 and builds
 # unmodified on the release set's v0.33.0; it raises github.com/mattn/go-isatty to v0.0.24 and pulls
 # in github.com/prometheus/client_golang v1.25.0 (Apache-2.0) for its metrics, which most leaves off.
-# Moving it is a deliberate step with its own build and tests. Its XMPP stack (BSD-2-Clause), which
-# most's own Bonjour chat connector shares:
-github.com/keplersj/mautrix-xmpp  v0.2.1   cda32ecf1718d6a390981ebf148e3842aece5875  https://github.com/keplersj/mautrix-xmpp
+# Moving it is a deliberate step with its own build and tests. mux uses the muxmuxmux fork of v0.2.1,
+# which adds the Incognito gate (quiet sessions, gated delivery receipts) and contact presence
+# (safety.md "Incognito and presence"). Its XMPP stack (BSD-2-Clause), which most's own Bonjour chat
+# connector shares:
+github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp  v0.2.2-0.20261202023956-029fc43f3ea1  029fc43f3ea1b6f91dfe537627a6c848abd9960d  https://github.com/muxmuxmux/mautrix-xmpp
 mellium.im/xmpp                   v0.23.0  d5a1c5e32dde38485f4350c823192c76798a635d  https://codeberg.org/mellium/xmpp
 mellium.im/sasl                   v0.3.2   33407e95e7ed512504470747a1d2d34af6c07edf  https://codeberg.org/mellium/sasl
 mellium.im/xmlstream              v0.15.4  815d0dd1c3cd6f7e01356174837c34e1bfb9a9c1  https://codeberg.org/mellium/xmlstream

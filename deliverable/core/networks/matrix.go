@@ -46,6 +46,19 @@ func init() {
 	}
 }
 
+// MatrixPresenceTTL bounds how long an online presence counts without a newer one. Servers send
+// unavailable after a few idle minutes, but a missed update must not keep someone online.
+const MatrixPresenceTTL = 30 * time.Minute
+
+// matrixContactPresence is one received Matrix presence as the core's event.
+func matrixContactPresence(login *bridgev2.UserLogin, peer networkid.UserID, online bool, now time.Time) ContactPresenceEvent {
+	c := ContactPresence{NativeID: string(peer), Online: online}
+	if online {
+		c.Expires = now.Add(MatrixPresenceTTL)
+	}
+	return ContactPresenceEvent{Network: "matrix", Login: login, Contacts: []ContactPresence{c}}
+}
+
 func newMatrix(s *Settings) (bridgev2.NetworkConnector, error) {
 	mc := matrix.New(s.DeviceName, s.MatrixPickleKey)
 	mc.PrivateReceipts = s.Matrix.PrivateReceipts
@@ -54,6 +67,12 @@ func newMatrix(s *Settings) (bridgev2.NetworkConnector, error) {
 		mc.OnProfileStatus = func(login *bridgev2.UserLogin, peer networkid.UserID, text string) {
 			s.ProfileAbout(ProfileAboutEvent{Network: "matrix", Login: login, NativeIDs: []string{string(peer)},
 				Text: text, Updated: time.Now()})
+		}
+	}
+	if s.ContactPresence != nil {
+		publish := s.ContactPresence
+		mc.OnPresence = func(login *bridgev2.UserLogin, peer networkid.UserID, online bool) {
+			publish(matrixContactPresence(login, peer, online, time.Now()))
 		}
 	}
 	mc.OnLive = func(u matrix.LiveUpdate) {
