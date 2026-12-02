@@ -299,6 +299,9 @@ func TestAppIncomingCallsFollowTheCore(t *testing.T) {
 			caps = n.Caps
 		} else if c, isSource := sourceCapabilities[id]; isSource {
 			caps = c
+		} else if c, known := declared[id]; known {
+			// A network not built into this binary (Matrix needs the goolm tag): check its row.
+			caps = c
 		} else {
 			if yes.MatchString(row) {
 				t.Errorf("%s: NetworkSpecs says incoming calls ring, but the core declares no capabilities for it", id)

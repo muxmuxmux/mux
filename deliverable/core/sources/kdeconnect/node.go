@@ -1386,13 +1386,25 @@ func (n *Node) SendFile(id, name string, size int64, modified time.Time, r io.Re
 
 // SendFileTo shares only with the original paired certificate when fingerprint is set.
 func (n *Node) SendFileTo(id, fingerprint, name string, size int64, modified time.Time, r io.Reader) error {
+	_, err := n.SendFileConfirmed(id, fingerprint, name, size, modified, r)
+	return err
+}
+
+// payloadCloseWait is how long the sender waits for the device to close the payload connection
+// after the last byte (kdeconnect.md "What the user sees").
+var payloadCloseWait = 30 * time.Second
+
+// SendFileConfirmed is SendFileTo that also reports delivery: true once the device closed the
+// payload connection after taking every byte. A device closes it only when it has read the whole
+// payload; one that stops early leaves bytes unread and resets the connection instead.
+func (n *Node) SendFileConfirmed(id, fingerprint, name string, size int64, modified time.Time, r io.Reader) (bool, error) {
 	l, _, err := n.pairedLinkFor(id, TypeShare, fingerprint)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrShareNotSent, err)
+		return false, fmt.Errorf("%w: %w", ErrShareNotSent, err)
 	}
 	ln, err := n.listenPayload()
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrShareNotSent, err)
+		return false, fmt.Errorf("%w: %w", ErrShareNotSent, err)
 	}
 	defer ln.Close()
 	ms := modified.UnixMilli()
@@ -1400,27 +1412,39 @@ func (n *Node) SendFileTo(id, fingerprint, name string, size int64, modified tim
 	p.PayloadSize = size
 	p.PayloadTransferInfo = &TransferInfo{Port: ln.Addr().(*net.TCPAddr).Port}
 	if err = l.send(p); err != nil {
-		return err
+		return false, err
 	}
 	if tl, ok := ln.(*net.TCPListener); ok {
 		_ = tl.SetDeadline(time.Now().Add(payloadAcceptTimeout))
 	}
 	conn, err := ln.Accept()
 	if err != nil {
-		return fmt.Errorf("the device did not fetch the file: %w", err)
+		return false, fmt.Errorf("the device did not fetch the file: %w", err)
 	}
 	defer conn.Close()
 	keepAlive(conn)
 	tc := tls.Server(conn, n.tlsConfigFor(id, fingerprint, true))
 	_ = tc.SetDeadline(time.Now().Add(handshakeTimeout))
 	if err = tc.Handshake(); err != nil {
-		return err
+		return false, err
 	}
 	_ = tc.SetDeadline(time.Time{})
 	if _, err = io.CopyN(tc, r, size); err != nil {
-		return err
+		return false, err
 	}
-	return tc.Close()
+	delivered := peerClosedCleanly(tc, payloadCloseWait)
+	_ = conn.Close()
+	return delivered, nil
+}
+
+// peerClosedCleanly waits up to wait for the device to close a payload connection whose bytes
+// were all written. Nothing more is written, so a device that read everything has nothing unread
+// when it closes: a clean close (with or without TLS close_notify) means it read every byte. One
+// that stopped early leaves bytes unread, and its close resets the connection instead.
+func peerClosedCleanly(c net.Conn, wait time.Duration) bool {
+	_ = c.SetReadDeadline(time.Now().Add(wait))
+	_, err := c.Read(make([]byte, 1))
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (n *Node) listenPayload() (net.Listener, error) {

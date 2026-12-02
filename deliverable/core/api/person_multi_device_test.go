@@ -140,12 +140,14 @@ func TestMeMultiSendRetainsExactNearbyRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sent := func(conversation int64, account string) bool {
+		sent := func(conversation int64, account, status string) bool {
 			return slices.ContainsFunc(dispatch.Recipients, func(r *store.BroadcastRecipient) bool {
-				return r.ConversationID == conversation && r.FrozenAccountID == account && r.ItemNativeID != "" && r.ItemStatus == "sent"
+				return r.ConversationID == conversation && r.FrozenAccountID == account && r.ItemNativeID != "" && r.ItemStatus == status
 			})
 		}
-		return sent(localChat, localInbox.AccountID) && sent(kdeChat, kdeAccount)
+		// The LocalSend peer is mux, whose Accept is its user's tap (localsend.md "Acknowledgement");
+		// KDE Connect text has no acknowledgement (kdeconnect.md "What the user sees").
+		return sent(localChat, localInbox.AccountID, "read") && sent(kdeChat, kdeAccount, "sent")
 	})
 	call(t, c, "nearby.contact_self", map[string]any{"conversation_id": kdeChat, "identity_id": kdePeer, "mine": false})
 	p.RequestID = uuid.NewString()

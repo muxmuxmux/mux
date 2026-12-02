@@ -364,13 +364,20 @@ fun HubScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     // Search always works: it shows the area, focuses the field and shows the keyboard, also
     // while search is already open (views.md "Search and filters").
+    // The dial pad as the empty All search while mux is the phone app (views.md "Hub search"); it
+    // opens without the keyboard, which a tap on the field brings up for letters.
+    val phoneRole by PhoneAppHook.role.collectAsState()
+    var dialPadHidden by remember(session.active) { mutableStateOf(false) }
+    val dialPad = phoneRole == PhoneRoleState.Held && !dialPadHidden && channel == null && session.type == null &&
+        (session.query.isEmpty() || isDialPadQuery(session.query))
+    val dialPadNow by rememberUpdatedState(dialPad)
     fun openSearch() { search.animateTo(scope, true); session.open() }
     LaunchedEffect(session.focusRequests) {
         if (session.focusRequests == 0) return@LaunchedEffect
         search.animateTo(scope, true)
         if (!calendar) snapshotFlow { search.fraction == 1f && search.extent > 0f }.first { it }
         withFrameNanos { }
-        if (session.searching && focus.requestFocus()) keyboard?.show()
+        if (session.searching && !dialPadNow && focus.requestFocus()) keyboard?.show()
     }
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
@@ -715,6 +722,12 @@ fun HubScreen(
                 // Search results are sectioned by source (SearchResultsUi.kt), in
                 // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
+                session.searching && dialPad -> DialSearch(
+                    session.query, onQuery = session::edit,
+                    onMessage = { number -> dialPadHidden = true; session.edit(number) },
+                    onHide = { dialPadHidden = true },
+                    modifier = Modifier.fillMaxSize().moveWithSearchSwipe(searchDismissSwipe),
+                )
                 session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
                     if (!results) SearchStart(Modifier.dismissSearchOnSwipe(searchDismissSwipe) { exitSearch(afterSwipe = true) }
                         .moveWithSearchSwipe(searchDismissSwipe))

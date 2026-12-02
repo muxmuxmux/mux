@@ -744,7 +744,23 @@ scrolling page.
   - Before anything is typed, search on a network or account shows its saved local contacts in the
     active profile, including people with no chat. More contacts load as you scroll. An empty
     query makes no live network request. Otherwise the results area says what search finds
-    ("Search people, chats and messages"). A search that finds nothing says **No results for
+    ("Search people, chats and messages"). On Android, while `mux` is the phone app (see
+    [phone.md](phone.md#default-phone-app)), the empty All search shows the **dial pad** there
+    instead:
+    - The search opens without the keyboard. The digits typed on the pad go into the search
+      field. Each digit narrows a list of the phone's contacts above the pad (it needs contacts
+      access). A contact matches when one of its phone numbers contains the digits, or when a
+      word of its name starts with letters on those keys (T9: 2 = ABC, … 9 = WXYZ). Number
+      matches come first. Accented letters match their base letter.
+    - Each match shows its name, the matching number and **Call** and **Message**. Tapping the
+      row puts the number in the field. **Call** places the call as the pad's Call does.
+      **Message** hides the pad and searches for the number, so the person and their
+      conversations show as usual.
+    - Below the pad, **Call** places a call to the typed number, as on the dial pad (see
+      [phone.md](phone.md#placing-a-call)). A ⌫ key deletes a digit, and holding it clears them.
+      Holding 0 types +.
+    - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
+      pad again. **Hide dial pad** under the pad shows the usual empty state until search closes. A search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
   - Entering and leaving search fade the hub list and the results into each other.
 - **System Back** (gesture or button) in search mode dismisses search in one step, whether the
@@ -1485,7 +1501,9 @@ icon.
 ### Call
 
 The **Call** button collects the ways the user can call the person and hands the call to the app
-that places it. `mux` never places a call itself and never dials on its own.
+that places it. `mux` never dials on its own. When `mux` is the phone app (see
+[phone.md](phone.md#default-phone-app)), a phone number opens `mux`'s own dial pad with the number
+filled in, and the user taps **Call** there.
 
 - The options, in this order:
   - each of the person's phone numbers, from any identity (the phone's contacts, call history,
@@ -1515,7 +1533,7 @@ that places it. `mux` never places a call itself and never dials on its own.
 
   | Option | Link | Opens | Verified |
   |---|---|---|---|
-  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in | Android docs; the same intent as Call back |
+  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in (`mux`'s dial pad when it is the phone app) | Android docs; the same intent as Call back |
   | WhatsApp | `https://wa.me/<number>`, digits only | the chat | link: WhatsApp docs; on the phone: unverified |
   | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
   | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
@@ -1561,9 +1579,16 @@ that places it. `mux` never places a call itself and never dials on its own.
   then the time for a missed call or the length when known, then the account when the user has
   several on that network. For example "Missed WhatsApp video call · 2 min ago", "Incoming
   Messenger voice call · 4 min · Work", "Outgoing phone call · 45 s", "Declined Signal voice call
-  · 1 h ago" or "Telegram group call · 12 min". Tapping a
-  phone call offers **Call back**, which opens the dialer and never places the call itself (see
-  [phone.md](phone.md)).
+  · 1 h ago" or "Telegram group call · 12 min". Every call row, the phone's included, has the icon.
+  - **Tapping** a call row calls back where the call happened: a phone call opens the phone app
+    with the number filled in (`ACTION_DIAL`, which reaches `mux` when it is the phone app); another
+    network's call opens the caller's chat in that network's app (the person's Call option link,
+    else the conversation's Open in app link), whose header calls in one tap. A row with neither
+    opens its menu. `mux` never places a call by itself (see [phone.md](phone.md)).
+  - **Long-press** opens a menu: **Call back in <app>** (**Call back** for a phone call),
+    **Message** (a phone call's number in the SMS app; another network's call points the
+    composer at that chat in a person's view), **Copy number** when the number is known, and, for
+    a phone call, **Manage blocked numbers** where Android offers it.
 - A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
   bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
@@ -2045,6 +2070,16 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
   and the first line of its text, or "Original message not loaded" when it is not on this device.
   Tapping the quote scrolls to the quoted message when it is loaded.
+- **Jumbo emoji.** A message whose text is only emoji, one to six of them with spaces ignored, shows
+  them large with no bubble behind them, as Messenger does. The emoji themselves are the bubble.
+  Unicode emoji count as one each, including ZWJ sequences, skin tones, flags and keycaps. So does a
+  network's custom emoji (see [chat customizations](chat-networks.md#chat-customizations)) when the
+  message is only emoji. One emoji shows at 56 sp, two at 48 sp, three at 40 sp, and four to six at
+  32 sp. Animated custom emoji keep moving at that size. Everything around the bubble stays: the
+  network indicator, the sender's name and avatar in groups, the time and delivery status, reactions
+  anchored to the emoji, the long-press menu, the edited mark and the search highlight. A reply
+  (which shows a quote), seven or more emoji, or any text, link or media beside the emoji shows a
+  normal bubble.
 - Reactions show as chips that overlap the bubble's bottom edge, one per emoji with its count when
   more than one person used it, with the emoji large enough to read at a glance. The user's own
   reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
