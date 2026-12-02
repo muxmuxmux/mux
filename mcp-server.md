@@ -154,7 +154,9 @@ allows Read and asks for everything else. The grant still decides what a client 
 a group set to Allow only removes the card for actions the grant already permits.
 
 - **Allow** carries the action out at once, through the same checks and paths as an approved one,
-  and records it in the client's chat and the audit as allowed by setting.
+  and records it in the client's chat and the audit as allowed by setting. Sends, reactions,
+  edits and deletes on networks that forbid automation, and sends and deletes in an Incognito
+  chat, still get a card (see [safety.md](safety.md#rules)).
 - **Ask** shows the approval card described below.
 - **Never** removes the group's tools from the client's list, and a call is refused.
 

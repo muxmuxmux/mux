@@ -19,7 +19,9 @@ those accounts.
   an MCP client). By default only reading is allowed; every change, and every send, is proposed
   and the user approves the exact action, account, audience and content in Mux, single use (see
   [mcp-server.md](mcp-server.md#reviewed-writes) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
-  Allowed actions keep their audit entry and provenance. MCP reads send no receipts, typing or
+  Allow never covers a network whose rules below require a tap for every send, reaction, edit
+  and delete, nor a send or delete in an Incognito chat: those always get a card. Allowed actions
+  keep their audit entry and provenance. MCP reads send no receipts, typing or
   story views. Device tools are never reachable over the network.
 - Mux AI sends only when the user set **Send messages and replies** to Allow in its approval
   settings. Otherwise a send it proposes, a reply drafted by a rule and a background AI turn's

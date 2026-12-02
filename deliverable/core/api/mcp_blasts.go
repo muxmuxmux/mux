@@ -230,7 +230,14 @@ func (c *Core) registerMuxBlastWriteTools(b *tb.Broker) {
 				return nil, err
 			}
 			raw, _ := json.Marshal(d)
-			return &tb.Review{Summary: "Send a Blast to " + strconv.Itoa(len(d.Recipients)) + " chats", Detail: raw, ResultClass: "send_status"}, nil
+			rv := &tb.Review{Summary: "Send a Blast to " + strconv.Itoa(len(d.Recipients)) + " chats", Detail: raw, ResultClass: "send_status"}
+			for _, r := range d.Recipients {
+				rv.Networks = append(rv.Networks, r.Network)
+				if r.ChatID != "" {
+					rv.Conversations = append(rv.Conversations, r.ChatID)
+				}
+			}
+			return rv, nil
 		},
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			if !call.Approved {

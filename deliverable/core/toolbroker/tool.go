@@ -49,6 +49,10 @@ type Review struct {
 	ResultClass string `json:"result_class,omitempty"`
 	// TTL overrides the default approval expiry.
 	TTL time.Duration `json:"-"`
+	// Networks and Conversations name the provider destinations the action reaches, so the host
+	// can require a card for them even in a group the user allowed (Options.AutoBlock).
+	Networks      []string `json:"-"`
+	Conversations []string `json:"-"`
 }
 
 // Tool is one registered tool.

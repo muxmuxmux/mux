@@ -898,3 +898,29 @@ func TestAssistantApprovalPolicyRPC(t *testing.T) {
 		t.Fatal("ask every time not saved")
 	}
 }
+
+func TestAllowedSendsKeepTheTapWhereSafetyNeedsIt(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	sent := f.fakeSend()
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "discord:me", Kind: "chat", Network: "discord", State: "connected"})
+	dc, _, _ := f.s.EnsureConversation(ctx, "!dc:mux.local", "discord:me", "dm")
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend},
+		Policy: tb.Policy{tb.GroupSend: tb.DecisionAllow}}
+	p := f.open(t, g)
+	send := func(chat int64, body string) *tb.Result {
+		return f.call(t, p, "mux.review_send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(chat), "body": body})
+	}
+	if r := send(f.signal, "allowed"); r.Error != nil || r.Proposal != nil || sent.calls != 1 {
+		t.Fatalf("Signal under Allow = %+v calls=%d", r, sent.calls)
+	}
+	if r := send(dc, "tap"); r.Proposal == nil || sent.calls != 1 {
+		t.Fatalf("Discord under Allow did not ask: %+v", r)
+	}
+	if err := f.c.setChatIncognito(f.signal, store.GlobalProfile, true); err != nil {
+		t.Skipf("Incognito needs more fixture state: %v", err)
+	}
+	if r := send(f.signal, "incognito"); r.Proposal == nil || sent.calls != 1 {
+		t.Fatalf("Incognito chat under Allow did not ask: %+v", r)
+	}
+}

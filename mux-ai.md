@@ -340,6 +340,10 @@ user chooses **Allow**, **Ask** or **Never** in Mux AI's settings:
   group's tools: Mux AI is told the user blocked them.
 - A tool whose group depends on the call, such as a message action that deletes, uses the group of
   that call.
+- Allow never removes the tap that [safety.md](safety.md#rules) requires. A send, reaction, edit or
+  delete on a network that forbids automation (Discord, X, LINE, Google Chat, Meta networks,
+  LinkedIn, Slack, Reddit and any network that refuses broadcasts) always gets a card, and so
+  does a send or delete in a chat in Incognito. In a background turn such an action is not taken.
 - Allow never widens a turn's intent. An action the user's message did not ask for is still
   refused with a note, whatever the group's setting (see
   [Prompt-injection safety](#prompt-injection-safety)).

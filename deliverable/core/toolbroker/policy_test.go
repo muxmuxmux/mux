@@ -174,3 +174,25 @@ func TestEveryMuxToolMustNameItsGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoBlockSendsAnAllowedActionToACard(t *testing.T) {
+	f := newFixture(t)
+	f.b.opts.AutoBlock = func(g Group, rv *Review) string {
+		if g == GroupSend {
+			return "Discord needs your tap for every send"
+		}
+		return ""
+	}
+	g := fullGrant
+	g.Policy = Policy{GroupSend: DecisionAllow}
+	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: g})
+	r := f.b.Invoke(context.Background(), p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), "")
+	if r.Proposal == nil || len(f.sent) != 0 {
+		t.Fatalf("blocked allow = %+v", r)
+	}
+	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule", Grant: g})
+	if x := f.b.Invoke(context.Background(), bg, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), ""); x.Error == nil ||
+		x.Error.Class != ErrApprovalRequired || !strings.Contains(x.Error.Message, "Discord") || len(f.sent) != 0 {
+		t.Fatalf("background blocked allow = %+v", x)
+	}
+}

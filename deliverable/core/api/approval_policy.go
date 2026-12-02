@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
+	"most/core/networks"
 	tb "most/core/toolbroker"
 )
 
@@ -73,4 +75,40 @@ func (c *Core) handleApprovalPolicy(method string, params json.RawMessage) (any,
 		return map[string]any{"policy": pol.Full()}, true, nil
 	}
 	return nil, true, errors.New("unknown method " + method)
+}
+
+// noAutomationNetworks forbid automated activity outside broadcasts' own rules: Meta's human-like
+// use, and LinkedIn, Slack and Reddit's terms (safety.md "Risks").
+var noAutomationNetworks = map[string]bool{"whatsapp": true, "messenger": true, "instagram": true,
+	"facebook": true, "linkedin": true, "slack": true, "reddit": true}
+
+// autoBlock keeps the user's tap for actions that safety.md never lets run by themselves, even in
+// a group the user set to Allow: sends, reactions, edits and deletes on networks that forbid
+// automation, and sends and deletes in a chat that is in Incognito.
+func (c *Core) autoBlock(group tb.Group, rv *tb.Review) string {
+	if group != tb.GroupSend && group != tb.GroupOrganize && group != tb.GroupDelete {
+		return ""
+	}
+	for _, n := range rv.Networks {
+		if noAutomationNetworks[n] || networks.BroadcastRefusal(n) != "" {
+			return networkTitle(n) + " needs your tap for every send, reaction, edit and delete"
+		}
+	}
+	if group == tb.GroupOrganize {
+		return ""
+	}
+	for _, id := range rv.Conversations {
+		n, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return "the chat could not be checked"
+		}
+		conv, err := c.reads.GetConversation(c.ctx, n)
+		if err != nil || conv == nil {
+			return "the chat could not be checked"
+		}
+		if policy, _ := c.chatPrivacy(conv); policy.Incognito {
+			return "Incognito is on for this chat"
+		}
+	}
+	return ""
 }

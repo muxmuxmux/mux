@@ -23,6 +23,10 @@ type Options struct {
 	ProfileGate func(profileID string) error
 	// ApprovalTTL is the default lifetime of a pending proposal and of an approval ref.
 	ApprovalTTL time.Duration
+	// AutoBlock, when set, returns why an action in an allowed group still needs the user's tap
+	// (a network that forbids automation, an Incognito chat), or "" to let it run. The action then
+	// gets a card, or approval_required in a background turn.
+	AutoBlock func(group Group, review *Review) string
 }
 
 // Broker is the shared registry, policy and approval state.
@@ -448,12 +452,20 @@ func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session,
 	if e := b.checkIntent(t, c, ss); e != nil {
 		return fail(e)
 	}
-	if !ss.props.take(c.now) {
-		return fail(Errorf(ErrRateLimited, "action rate limit reached; retry later"))
-	}
 	rv, err := safePrepare(ctx, t, c)
 	if err != nil {
 		return fail(AsError(err))
+	}
+	if b.opts.AutoBlock != nil {
+		if why := b.opts.AutoBlock(group, rv); why != "" {
+			if ss.src == SourceMuxAIBackground {
+				return fail(Errorf(ErrApprovalRequired, "%s", why))
+			}
+			return b.propose(ctx, t, c, ss)
+		}
+	}
+	if !ss.props.take(c.now) {
+		return fail(Errorf(ErrRateLimited, "action rate limit reached; retry later"))
 	}
 	op := "auto_" + randomID(12)
 	c.Approved, c.OperationID = true, op

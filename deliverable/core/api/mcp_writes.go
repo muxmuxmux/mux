@@ -138,7 +138,8 @@ func (c *Core) prepareSendMessage(ctx context.Context, call *tb.Call) (*tb.Revie
 		where = "this chat"
 	}
 	return &tb.Review{Summary: "Send a message to " + where + " on " + networkTitle(conv.Network), Detail: raw,
-		ResultClass: "send_status", TTL: 10 * time.Minute}, nil
+		ResultClass: "send_status", TTL: 10 * time.Minute,
+		Networks: []string{conv.Network}, Conversations: []string{idStr(conv.ID)}}, nil
 }
 
 func (c *Core) executeSendMessage(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
@@ -385,7 +386,16 @@ func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
 			} else {
 				sum += " to " + strings.Join(e.To, ", ")
 			}
-			return &tb.Review{Summary: sum, Detail: raw, ResultClass: "send_status"}, nil
+			rv := &tb.Review{Summary: sum, Detail: raw, ResultClass: "send_status"}
+			if a, err := c.reads.GetAccount(ctx, e.AccountID); err == nil && a != nil {
+				rv.Networks = []string{a.Network}
+			}
+			if e.replyItem != 0 {
+				if it, err := c.reads.GetItem(ctx, e.replyItem); err == nil && it != nil {
+					rv.Conversations = []string{idStr(it.ConversationID)}
+				}
+			}
+			return rv, nil
 		},
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			if !call.Approved {
@@ -584,7 +594,8 @@ func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 			}
 			raw, _ := json.Marshal(a)
 			verb := map[string]string{"react": "React " + a.Emoji + " to", "edit": "Edit", "delete": "Delete for everyone"}[a.Action]
-			return &tb.Review{Summary: verb + " a message in " + strings.TrimSpace(a.Chat+" on "+networkTitle(a.Network)), Detail: raw}, nil
+			return &tb.Review{Summary: verb + " a message in " + strings.TrimSpace(a.Chat+" on "+networkTitle(a.Network)), Detail: raw,
+				Networks: []string{a.Network}, Conversations: []string{a.ChatID}}, nil
 		},
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			if !call.Approved {
