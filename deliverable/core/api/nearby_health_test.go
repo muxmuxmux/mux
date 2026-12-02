@@ -78,9 +78,8 @@ func TestNearbyNetworkEventReachesLocalSend(t *testing.T) {
 	fn()
 	waitNearby(t, "the event's interface check and probe", func() bool { return keys.Load() > before && probes.Load() >= 1 })
 	call(t, c, "localsend.configure", map[string]any{"enabled": false})
-	if open, closed := w.counts(); open != closed {
-		t.Fatalf("watcher left running while off: opened %d, closed %d", open, closed)
-	}
+	// The watcher closes on its own goroutine, so stopping does not wait for the platform.
+	waitNearby(t, "the watcher to close while off", func() bool { open, closed := w.counts(); return open == closed })
 }
 
 // Background wake-ups run the checks at most every 15 minutes, and not while on screen.
