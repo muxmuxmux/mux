@@ -35,6 +35,13 @@ func (c *Core) handleDiagnostics(method string, params json.RawMessage) (any, bo
 		return map[string]any{}, true, c.diag.Record(is)
 	case "diagnostics.clear":
 		return map[string]any{}, true, c.diag.Clear()
+	case "diagnostics.export_event":
+		p, err := parse[exportEvent](params)
+		if err != nil {
+			return nil, true, err
+		}
+		c.logExportEvent(p)
+		return map[string]any{}, true, nil
 	}
 	return nil, false, nil
 }

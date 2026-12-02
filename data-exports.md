@@ -348,7 +348,9 @@ be read. Unsupported range responses, unavailable files and expired links report
 limitation and retain earlier imported data. An import has no fixed time limit while its transfer
 progresses. It stops after 90 seconds without progress, or after 30 minutes overall, and reports
 that the download stopped making progress. Import failure diagnostics record the stage, the
-supported file name and a fixed error class, never row contents, URLs or names. Per-part receipts belong to the original archive
+supported file name and a fixed error class, never row contents, URLs or names. Android
+browser-destination, file-selection, transfer and import-stop diagnostics are also recorded in
+Core's persistent log, keeping only fixed event names and enum-shaped field values. Per-part receipts belong to the original archive
 collection and make repeated taps and interrupted imports safe to resume. The import shows
 completed and remaining files and stays partial while any required file is missing, skipped,
 unavailable or failed. Only verified successful processing of every part completes the collection.
