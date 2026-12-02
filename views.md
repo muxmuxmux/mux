@@ -2008,7 +2008,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - Reactions show as chips that overlap the bubble's bottom edge, one per emoji with its count when
   more than one person used it, with the emoji large enough to read at a glance. The user's own
   reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
-  user's own.
+  user's own. A custom emoji reaction shows its image at the emoji's size, and its shortcode until
+  the image loads (see [chat customizations](chat-networks.md#chat-customizations)). The person
+  view's one-line reaction summary names a custom emoji by its shortcode.
 - A **poll** bubble shows its question in bold, then one row per option. Each row has the option's
   text, its vote count, and a bar filled in proportion to the number of voters. The option the
   user chose in the network's own app is checked. A line below reads "N votes", plus "· Closed"

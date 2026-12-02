@@ -248,6 +248,13 @@ nicknames.
 | Theme or chat colour | The chat screen's background takes a light wash of the theme's colours, as a gradient when the theme has several, and the user's own bubbles take its bubble colour. Text keeps at least 4.5:1 contrast against both. **Use network theme** in the chat menu turns it off for that chat (see [views.md](views.md#chat-menu)). mux downloads no theme background image. |
 | Quick reaction | The chat's own emoji (Messenger's replacement for 👍) takes the first place in that chat's quick-reaction row. A chat emoji that is only an image leaves the row unchanged. |
 | Nicknames | A nickname set in the chat names that person on their messages in that chat. The person's name elsewhere does not change. |
+| Custom emoji in reactions | A reaction whose key is an image (`mxc://`) shows that image in the reaction chip, sized like an emoji. It never shows the raw URI. Until the image loads, or when it cannot be decoded (an animated Lottie sticker), the chip shows the reaction's shortcode (`com.beeper.reaction.shortcode`, such as `:party:`), or ◻ without one. Animated images show their first frame. |
+| Custom emoji in text | An `<img data-mx-emoticon>` in a message's `formatted_body` replaces its alt text in the message, in order, with the image at text height. A translated or transcribed text keeps plain alt text. |
+
+Custom emoji images are the files the connector already uploaded with the event. They live in the
+blob store with other chat media, once per content hash, and Storage counts their bytes with
+retained media. The app keeps decoded images in its bounded in-memory image cache. Bridged images
+cannot be fetched again from the network on demand, so they are not evictable cache.
 
 ### Messenger and Instagram
 
@@ -267,6 +274,18 @@ nicknames.
   shows at the chat's next thread sync. That row's fields are not decoded **[unverified]**.
 - **Instagram** thread info carries nicknames, which mux shows. The thread query of mux's Instagram
   connector includes no theme or chat emoji, so Instagram chats keep the default look.
+
+### Custom emoji per network
+
+- **Telegram** custom and premium emoji arrive in text as `data-mx-emoticon` images and in reactions
+  as the emoji's image. A paid ⭐ reaction is skipped instead of failing the message's whole reaction
+  sync (our Telegram fork).
+- **Discord** server emoji, including animated ones, arrive in text and reactions the same way.
+- **Slack** workspace custom emoji arrive in reactions as images with their shortcode, and in text as
+  `data-mx-emoticon` images.
+- **LINE** reactions arrive as images with their shortcode.
+- **Google Chat** custom emoji reactions arrive as images where the connector uploads one
+  **[unverified]**.
 
 ## Sending media
 
