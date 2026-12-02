@@ -1069,7 +1069,7 @@
     },
     {
       "id": "linkedin-profile-links-connections",
-      "description": "LinkedIn profiles you open now merge with, or are suggested for, the matching person from your LinkedIn connections.",
+      "description": "LinkedIn profiles you search for or open now merge with the matching person from your LinkedIn connections.",
       "destination": "graph"
     },
     {

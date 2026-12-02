@@ -404,35 +404,6 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			}
 		}
 	}
-	// A LinkedIn profile the user opened, against the known person holding their imported
-	// connection of the same exact full name (people.md "Tiers and directory identities"). The
-	// opened profile is only a lookup, so it need not be known itself.
-	if len(snap.linkedInNamePairs) > 0 {
-		candOf := map[int]int{}
-		for ci, c := range cands {
-			for _, i := range c.plan.members {
-				candOf[i] = ci
-			}
-		}
-		for _, pair := range snap.linkedInNamePairs {
-			ai, aOK := candOf[pair[0]]
-			bi, bOK := candOf[pair[1]]
-			if !aOK || !bOK || ai == bi {
-				continue
-			}
-			a, b := cands[ai], cands[bi]
-			pk := [2]int{min(ai, bi), max(ai, bi)}
-			if _, seen := evaluated[pk]; seen || a.plan.self || b.plan.self || !b.known ||
-				excluded[a.plan.id] || excluded[b.plan.id] || snap.onlyInMarketplace(a.plan.members) || !disjoint(a.keys, b.keys) {
-				continue
-			}
-			evaluated[pk] = nil
-			if g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
-				continue
-			}
-			add(pk, linkedInNameReason, linkedInNameScore)
-		}
-	}
 	out = capPerPerson(out, maxSuggestionsPerPerson)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PersonIDs[0] != out[j].PersonIDs[0] {
