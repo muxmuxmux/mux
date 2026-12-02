@@ -718,11 +718,14 @@ the next occurrence falls after `until`, the follow-up is done.
    account's 200,000 tokens a day, and a follow-up runs at most 20 times a day.
 4. The reply is posted in the mux chat as a follow-up result card, attributed to its account and
    model, and notifies like other mux messages.
-5. A background turn cannot show an approval card. When the run wanted an action that needs the
-   user's approval, nothing is done, and the chat says plainly: **This needs your tap: mux wanted
-   to <action>. Reply here to ask for it.** The user's reply starts an ordinary turn, where the
-   action gets its normal approval card. Actions in a group the user set to Allow run as in any
-   background turn, within the instruction's intent scope.
+5. A background turn cannot show an approval card, and it is not offered tools in a group set to
+   Ask. When the run needs such an action, the model names its kind (send a message, save a draft,
+   change the calendar, …) through the run's host tool `mux.needs_tap`. Nothing is done, and the
+   chat says plainly in the host's words: **This needs your tap: mux wanted to <action>. Nothing
+   was done. Reply here to ask for it.** A change the broker refuses for want of a card gets the
+   same note. The user's reply starts an ordinary turn, where the action gets its normal approval
+   card. Actions in a group the user set to Allow run as in any background turn, within the
+   instruction's intent scope.
 6. A run that cannot start, because no account is ready, the account needs sign-in, or the daily
    budget is used up, is skipped. The chat shows **Scheduled follow-up skipped: <reason>** with
    the instruction. A one-time follow-up is then done; a recurring one waits for its next
