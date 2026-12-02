@@ -50,7 +50,12 @@ those accounts.
   requests or InMail. It reads from LinkedIn only what the connector needs for the conversations
   it syncs, plus the connector's messaging typeahead search while the user types in a search field,
   within the limits of [directory.md](directory.md#rate-limits). It never pages through connections
-  or profiles; the user's connections come from their own `Connections.csv` export.
+  or profiles; the user's connections come from their own `Connections.csv` export. To recognize
+  those connections it also reads public profile slugs: one request for a member the user opens,
+  and in the background batched reads of at most 10 members that may be the user's connections, at
+  most 4 a day per account and 30 minutes apart, under the lookup budget and backoff, never while
+  the account is sending or settling after connecting (see
+  [data-exports.md](data-exports.md#file-imports)).
 - Directory sync and live search follow [directory.md](directory.md#rate-limits): small pages, long
   pauses, daily budgets, and a stop at the first rate-limit answer or challenge. Bulk paging of
   Messenger friends or LinkedIn connections is not done; it needs the user's approval of a

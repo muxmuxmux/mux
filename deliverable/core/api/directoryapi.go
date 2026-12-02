@@ -176,6 +176,7 @@ func (c *Core) runDirectory(reason string) {
 			c.publishNextTimer()
 		}
 		c.collectCorrespondents()
+		c.readBackgroundPublicHandles()
 	}()
 }
 
@@ -683,11 +684,12 @@ func publicHandleKey(userID string) string { return "public-handle/" + userID }
 // result to the user's imported connection; a namesake stays separate.
 func (c *Core) readPublicHandle(target *bridgeTarget, identityID int64, userID string) {
 	n, err := networks.Get(target.network)
-	if err != nil || n.PublicHandle == nil || target.login == nil || target.login.Client == nil || !target.login.Client.IsLoggedIn() {
+	if err != nil || n.PublicHandles == nil || target.login == nil || target.login.Client == nil || !target.login.Client.IsLoggedIn() {
 		return
 	}
 	c.recordPublicHandle(target, identityID, userID, func(ctx context.Context) (string, error) {
-		return n.PublicHandle(ctx, target.login, userID)
+		handles, err := n.PublicHandles(ctx, target.login, []string{userID})
+		return handles[userID], err
 	})
 }
 
