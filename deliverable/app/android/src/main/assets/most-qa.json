@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-mac-quit-sync-reliability-calendar-wrap",
+  "buildId": "android-20261202-mux-ai-chatgpt-model",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1120,6 +1120,11 @@
     {
       "id": "startup-sync-reliability",
       "description": "Chats sync reliably when mux starts after being offline",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-ai-chatgpt-replies",
+      "description": "Send a message to Mux AI on your ChatGPT account: it answers, and the reply shows the model under it.",
       "destination": "inbox"
     }
   ]
