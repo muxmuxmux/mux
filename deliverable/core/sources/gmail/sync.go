@@ -909,7 +909,7 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 		Truncated: truncated, CompactMIME: compact, AttachmentSource: source,
 		AutoReply: parsed.AutoReply && !fromMe,
 	}
-	if parsed.Auth != (AuthResult{}) {
+	if parsed.Auth.DMARC != "" || parsed.Auth.Domain != "" || parsed.Auth.Server != "" || len(parsed.Auth.DKIM) > 0 {
 		a := parsed.Auth
 		p.Auth = &a
 	}

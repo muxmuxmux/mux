@@ -59,6 +59,13 @@ func TestScopedRecipientIconsFromStoredMail(t *testing.T) {
 		return id
 	}
 	senderID, toID, ccID := identity(author), identity(to), identity(cc)
+	// Recipient icons need an authenticated domain (sender-logos.md "Website icons"): each recipient
+	// domain has authenticated mail from another address.
+	for _, domain := range []string{"shop.example", "office.example", "hidden.example", "earlier.example"} {
+		if err := c.Store.RecordSenderAuth(ctx, "noreply@"+domain, domain, domain, "pass", 1); err != nil {
+			t.Fatal(err)
+		}
+	}
 	fixture := func(native, fromAddress, cachedBcc string, id int64, fromMe bool) *store.Item {
 		t.Helper()
 		raw, err := c.blobs.Put([]byte("From: " + fromAddress + "\r\nBcc: " + cachedBcc + "\r\n\r\n" + quoted))
@@ -175,8 +182,13 @@ func TestScopedRecipientIconsFromStoredMail(t *testing.T) {
 		t.Fatal("Bcc or icon escaped its profile")
 	}
 	auth, err := c.Store.LoadAuthState(ctx)
-	if err != nil || len(auth.Senders) > 0 {
+	if err != nil || len(auth.Senders) != 4 {
 		t.Fatal("recipient proof was treated as sender authentication")
+	}
+	for _, addr := range []string{to, cc, bcc, oldBcc} {
+		if _, ok := auth.Senders[addr]; ok {
+			t.Fatal("recipient proof was treated as sender authentication")
+		}
 	}
 	if avatar, err := c.reads.PersonAvatarOfIdentity(ctx, toID); err != nil || !strings.HasPrefix(avatar, "mxc://") {
 		t.Fatal("known recipient lost its canonical icon")

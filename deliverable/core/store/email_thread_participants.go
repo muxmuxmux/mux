@@ -56,3 +56,33 @@ func (s *Store) SelfEmailAddresses(ctx context.Context) (map[string]bool, error)
 	}
 	return out, rows.Err()
 }
+
+// PersonsPinnedInitials reports which of the persons pinned initials as their picture
+// (views.md "Choose photo"), so no automatic picture replaces them.
+func (s *Store) PersonsPinnedInitials(ctx context.Context, persons []int64) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	if len(persons) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(persons))
+	for _, p := range persons {
+		args = append(args, p)
+	}
+	rows, err := s.queryer().QueryContext(ctx, `SELECT DISTINCT pi.person_id FROM most_person_identity pi
+		JOIN most_identity member ON member.id = pi.identity_id
+		JOIN most_pref pref ON pref.scope = 'person:' || member.network || '/' || member.native_id AND pref.key = 'photo'
+		WHERE pi.person_id IN (`+placeholders(len(persons))+`)
+			AND CASE WHEN json_valid(pref.value) THEN json_extract(pref.value, '$.logo') END = 'initials'`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}

@@ -29,6 +29,10 @@ const (
 	PrefLogosFavicon = "logos.favicon"
 )
 
+// AuthDKIMPass is a kept verdict of aligned DKIM without a DMARC result, which authenticates
+// website icons only (sender-logos.md "Authenticated senders").
+const AuthDKIMPass = "dkim_pass"
+
 // RecentFailMS is how long a DMARC fail keeps a domain from any logo (sender-logos.md).
 const RecentFailMS = 30 * 24 * 60 * 60 * 1000
 
@@ -313,23 +317,25 @@ type LogoSettings struct {
 	Favicon bool `json:"favicon"`
 }
 
-// LogoSettings reads the switches: BIMI on and website icons off unless set.
+// LogoSettings reads the switches: both on unless the user turned them off ("0"). An earlier
+// explicit "1" for website icons stays on (sender-logos.md "Settings").
 func (s *Store) LogoSettings(ctx context.Context) (LogoSettings, error) {
 	p, err := s.Prefs(ctx, "")
 	if err != nil {
 		return LogoSettings{}, err
 	}
-	return LogoSettings{BIMI: p[PrefLogosBIMI] != "0", Favicon: p[PrefLogosFavicon] == "1"}, nil
+	return LogoSettings{BIMI: p[PrefLogosBIMI] != "0", Favicon: p[PrefLogosFavicon] != "0"}, nil
 }
 
-// SetLogoSettings stores the switches; defaults are stored as no row.
+// SetLogoSettings stores the switches. Turning one off is stored as "0", so the choice survives a
+// change of default; on is the default and stored as no row.
 func (s *Store) SetLogoSettings(ctx context.Context, ls LogoSettings) error {
 	bimi, fav := "", ""
 	if !ls.BIMI {
 		bimi = "0"
 	}
-	if ls.Favicon {
-		fav = "1"
+	if !ls.Favicon {
+		fav = "0"
 	}
 	if err := s.SetPref(ctx, "", PrefLogosBIMI, bimi); err != nil {
 		return err

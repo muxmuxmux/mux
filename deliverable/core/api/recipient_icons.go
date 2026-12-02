@@ -159,3 +159,70 @@ func (c *Core) cachedRecipientFavicons(ctx context.Context, item *store.Item, p 
 	}
 	return icons, nil
 }
+
+// participantIcons returns the cached website icons of email thread participants that have no
+// picture of their own, by address, under the same person, domain, authentication and lookalike
+// rules as the email header (sender-logos.md "Website icons"). A person who pinned initials keeps
+// them.
+func (c *Core) participantIcons(ctx context.Context, recipients map[string]int64) (map[string]string, error) {
+	if c.people == nil || c.blobs == nil || len(recipients) == 0 {
+		return nil, nil
+	}
+	set, err := c.reads.LogoSettings(ctx)
+	if err != nil || !set.Favicon {
+		return nil, err
+	}
+	byDomain := map[string]string{}
+	eligible := map[string]int64{}
+	for addr, person := range recipients {
+		domain := logos.OrgDomain(logos.DomainOf(addr))
+		if domain == "" {
+			continue
+		}
+		icon, checked := byDomain[domain]
+		if !checked {
+			logo, err := c.reads.SenderLogo(ctx, domain, store.LogoFavicon)
+			if err != nil {
+				return nil, err
+			}
+			if logo.Usable() {
+				if _, err := c.blobs.PathFor(id.ContentURIString(logo.Blob)); err == nil {
+					icon = logo.Blob
+				}
+			}
+			byDomain[domain] = icon
+		}
+		if icon != "" {
+			eligible[addr] = person
+		}
+	}
+	if len(eligible) == 0 {
+		return nil, nil
+	}
+	persons := []int64{}
+	for _, person := range eligible {
+		if person > 0 {
+			persons = append(persons, person)
+		}
+	}
+	pinned, err := c.reads.PersonsPinnedInitials(ctx, persons)
+	if err != nil {
+		return nil, err
+	}
+	for addr, person := range eligible {
+		if pinned[person] {
+			delete(eligible, addr)
+		}
+	}
+	domains, err := c.people.RecipientWebsiteDomains(ctx, eligible)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for addr, domain := range domains {
+		if icon := byDomain[domain]; icon != "" {
+			out[addr] = icon
+		}
+	}
+	return out, nil
+}
