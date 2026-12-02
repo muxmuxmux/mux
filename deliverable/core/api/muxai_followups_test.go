@@ -149,7 +149,10 @@ func TestMuxAIFollowupFromChatRunsUnderTheApprovalPolicy(t *testing.T) {
 	bodies := len(script.bodies)
 	clock.set(time.Date(2026, time.December, 2, 12, 42, 0, 0, loc))
 	c.fireMuxAIFollowups()
-	until(t, "the follow-up result", func() bool { return len(followupCards(t, c, "followup_run")) == 1 })
+	// The result card comes first, then one card for each action that needs a tap.
+	until(t, "the follow-up result and its tap cards", func() bool {
+		return len(followupCards(t, c, "followup_run")) == 1 && len(followupCards(t, c, "needs_tap")) == 2
+	})
 
 	mu.Lock()
 	if len(executed) != 0 {
