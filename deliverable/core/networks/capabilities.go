@@ -257,7 +257,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("stories from the linked account’s contacts"),
 		PresenceReceive:     PresencePassive("updateUserStatus on the existing session; userStatusOnline until it expires"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("the connector drops chat themes, wallpapers and peer colours; custom emoji are not rendered yet"),
+		ChatCustomization:   Yes("custom and premium emoji in text and reactions; chat themes, wallpapers and peer colours stay in Telegram"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -341,7 +341,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("mux reads Slack custom status only; presence would need a subscription"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("workspace custom emoji are not rendered yet"),
+		ChatCustomization:   Yes("workspace custom emoji in text and reactions"),
 	},
 	"discord": {
 		GatewayFriendStatus: Yes("friend custom status, presence and activity from the linked session"),
@@ -356,7 +356,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresencePassive("friend PRESENCE_UPDATE on the linked gateway; online only"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("server emoji and stickers are not rendered yet"),
+		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -398,7 +398,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("the LINE connector receives no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   No("LINE stickers and reactions are not rendered yet"),
+		ChatCustomization:   Yes("reactions as images with their shortcode; stickers as images"),
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
