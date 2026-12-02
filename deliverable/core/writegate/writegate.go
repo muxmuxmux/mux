@@ -19,7 +19,10 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,10 +39,17 @@ type Gate struct {
 	// MaxWait bounds the wait for the gate. A writer that waited this long goes on without it, so
 	// a holder that never finishes delays writes instead of stopping them.
 	MaxWait time.Duration
+	// OnLongHold, when set, is told about every hold of at least LongHold: how long the gate was
+	// held and the first caller outside the database layers that took it.
+	OnLongHold func(held time.Duration, caller string)
+	LongHold   time.Duration
 
 	slot  chan struct{}
 	mu    sync.Mutex
 	owner int64 // goroutine holding the gate, 0 if none
+	since time.Time
+	pcs   [24]uintptr
+	npcs  int
 }
 
 // New returns an open gate.
@@ -71,6 +81,10 @@ func (g *Gate) acquire(ctx context.Context) (held bool, err error) {
 	}
 	g.mu.Lock()
 	g.owner = id
+	g.since = time.Now()
+	if g.OnLongHold != nil {
+		g.npcs = runtime.Callers(2, g.pcs[:])
+	}
 	g.mu.Unlock()
 	return true, nil
 }
@@ -78,8 +92,40 @@ func (g *Gate) acquire(ctx context.Context) (held bool, err error) {
 func (g *Gate) release() {
 	g.mu.Lock()
 	g.owner = 0
+	held := time.Since(g.since)
+	var pcs []uintptr
+	if g.OnLongHold != nil && held >= g.LongHold {
+		pcs = append(pcs, g.pcs[:g.npcs]...)
+	}
 	g.mu.Unlock()
 	<-g.slot
+	if pcs != nil {
+		g.OnLongHold(held, callerOf(pcs))
+	}
+}
+
+// infrastructure holds the packages a hold passes through on its way to the gate.
+var infrastructure = []string{"database/sql.", "most/core/loginseal.", "go.mau.fi/util/dbutil.", "github.com/mattn/go-sqlite3.", "runtime."}
+
+// callerOf names the first frame outside the database layers.
+func callerOf(pcs []uintptr) string {
+	frames := runtime.CallersFrames(pcs)
+	for {
+		f, more := frames.Next()
+		outside := f.Function != "" && filepath.Base(f.File) != "writegate.go"
+		for _, prefix := range infrastructure {
+			if strings.HasPrefix(f.Function, prefix) {
+				outside = false
+				break
+			}
+		}
+		if outside {
+			return f.Function + " " + filepath.Base(f.File) + ":" + strconv.Itoa(f.Line)
+		}
+		if !more {
+			return "unknown"
+		}
+	}
 }
 
 // Connector returns a connector whose connections pass their writes through g.

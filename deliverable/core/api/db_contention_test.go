@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"go.mau.fi/util/dbutil"
+	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
@@ -22,7 +22,7 @@ import (
 // "database is locked". The connections' busy timeout is scaled down to keep the test short.
 func TestBridgeCatchUpWritesDoNotFailLocked(t *testing.T) {
 	ctx := context.Background()
-	db, err := openDB(filepath.Join(t.TempDir(), "most.db"), loginseal.NewRegistry(), dbutil.NoopLogger)
+	db, err := openDB(filepath.Join(t.TempDir(), "most.db"), loginseal.NewRegistry(), zerolog.Nop())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,9 +54,9 @@ func TestBridgeCatchUpWritesDoNotFailLocked(t *testing.T) {
 	}
 
 	// Scale the busy timeout down on every pooled connection.
-	db.RawDB.SetMaxIdleConns(5)
-	conns := make([]interface{ Close() error }, 0, 5)
-	for i := 0; i < 5; i++ {
+	db.RawDB.SetMaxIdleConns(12)
+	conns := make([]interface{ Close() error }, 0, 12)
+	for i := 0; i < 12; i++ {
 		c, err := db.RawDB.Conn(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -134,5 +134,51 @@ func TestBridgeCatchUpWritesDoNotFailLocked(t *testing.T) {
 	wg.Wait()
 	if len(locked) > 0 {
 		t.Fatalf("%d bridge writes failed: %v", len(locked), locked[0])
+	}
+}
+
+// TestReadsDoNotQueueBehindParkedWriters: a writer waiting for the write gate keeps the pool
+// connection database/sql gave it, so a burst of waiting writers must leave connections for the
+// reads bridges make between writes (portal lookups, database_owner).
+func TestReadsDoNotQueueBehindParkedWriters(t *testing.T) {
+	ctx := context.Background()
+	db, err := openDB(filepath.Join(t.TempDir(), "most.db"), loginseal.NewRegistry(), zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	bdb := database.New("bridge0", database.MetaTypes{}, db)
+	if err = bdb.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := db.RawDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const parked = 8
+	var wg sync.WaitGroup
+	for i := 0; i < parked; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := bdb.Portal.Insert(ctx, &database.Portal{PortalKey: networkid.PortalKey{ID: networkid.PortalID(fmt.Sprint(i))}}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	time.Sleep(200 * time.Millisecond) // the writers are now waiting for the gate
+
+	readCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	start := time.Now()
+	_, err = bdb.Portal.GetByKey(readCtx, networkid.PortalKey{ID: "0"})
+	waited := time.Since(start)
+	if rerr := tx.Rollback(); rerr != nil {
+		t.Fatal(rerr)
+	}
+	wg.Wait()
+	if err != nil || waited > 200*time.Millisecond {
+		t.Fatalf("a portal lookup waited %v behind %d parked writers: %v", waited, parked, err)
 	}
 }
