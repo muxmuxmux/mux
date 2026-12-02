@@ -147,7 +147,7 @@ func TestMCPClientsAppearAsInboxRows(t *testing.T) {
 	}
 	p, _ := c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: cl.ID, Grant: cl.Grant})
 	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "query": "Alice"})
-	c.broker.Invoke(ctx, p, "mux.search_chats", raw, "")
+	c.broker.Propose(ctx, p, "mux.search_chats", raw)
 	base := []*store.Thread{{ID: "c:1", Pinned: true, LastActivityTS: 1}, {ID: "c:2", LastActivityTS: 5}}
 	got := c.withMCPClientThreads(ctx, store.HubFilter{}, base)
 	if len(got) != 3 || got[0].ID != "c:1" || got[1].ID != "mcp:"+cl.ID || got[1].Kind != MCPClientThreadKind {

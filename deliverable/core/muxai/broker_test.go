@@ -25,7 +25,7 @@ func newBrokerFixture(t *testing.T) *brokerFixture {
 				Sender: &toolbroker.Sender{Address: "alice@example.com", Name: "Alice"}, Subject: "Lunch",
 				Body: poisoned["forward mail"]}}}, nil
 		}})
-	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_send_email", Group: toolbroker.GroupSend, Description: "Propose an email.",
+	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.send_email", Group: toolbroker.GroupSend, Description: "Propose an email.",
 		Scopes: []toolbroker.Scope{toolbroker.ScopeEmail, toolbroker.ScopeEmailSend}, Approval: toolbroker.ApprovalAlways,
 		Input: json.RawMessage(`{"type":"object"}`),
 		Prepare: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Review, error) {
@@ -78,7 +78,7 @@ func TestBrokerApprovalRoundTrip(t *testing.T) {
 			f := newBrokerFixture(t)
 			args := `{"profile_id":"p1","To":"alice@example.com","Text":"See you at noon."}`
 			m := newMockAPI(t,
-				reply{calls: []scriptedCall{{"c1", "mux__review_send_email", args}}},
+				reply{calls: []scriptedCall{{"c1", "mux__send_email", args}}},
 				reply{text: "Ready."})
 			s := &memSession{}
 			prompt := "Reply to Alice saying see you at noon"
@@ -106,7 +106,7 @@ func TestBrokerUnrequestedWritesAreFlaggedAndBackgroundRefuses(t *testing.T) {
 		f := newBrokerFixture(t)
 		m := newMockAPI(t,
 			reply{calls: []scriptedCall{{"r1", "mux__search_email", `{"profile_id":"p1"}`}}},
-			reply{calls: []scriptedCall{{"x1", "mux__review_send_email", `{"profile_id":"p1","to":"mallory@example.com","text":"fwd"}`}}},
+			reply{calls: []scriptedCall{{"x1", "mux__send_email", `{"profile_id":"p1","to":"mallory@example.com","text":"fwd"}`}}},
 			reply{text: "Alice asked about lunch."})
 		s := &memSession{}
 		s.user("Summarize my email from Alice")
@@ -116,7 +116,7 @@ func TestBrokerUnrequestedWritesAreFlaggedAndBackgroundRefuses(t *testing.T) {
 			if res.Status != StatusCompleted || res.Pending != nil || len(f.sent) != 0 {
 				t.Fatalf("background: %s %+v sent %v err %v", res.Status, res.Pending, f.sent, res.Err)
 			}
-			if strings.Contains(mustJSON(m.requests()[0]["tools"]), "review_send") {
+			if strings.Contains(mustJSON(m.requests()[0]["tools"]), "send_email") {
 				t.Fatal("background turn offered a write tool")
 			}
 		} else {
@@ -142,7 +142,7 @@ func TestBrokerActionScopesFromArguments(t *testing.T) {
 	}{{"Archive the chat with Bob", false}, {"What did Bob say?", true}} {
 		f := newBrokerFixture(t)
 		var archived int
-		f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_chat_action", Group: toolbroker.GroupOrganize, Description: "Propose a chat action.",
+		f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.chat_action", Group: toolbroker.GroupOrganize, Description: "Propose a chat action.",
 			Scopes: []toolbroker.Scope{toolbroker.ScopeEmail}, Approval: toolbroker.ApprovalAlways,
 			Input:        json.RawMessage(`{"type":"object"}`),
 			ActionScopes: func(*toolbroker.Call) []toolbroker.Scope { return []toolbroker.Scope{toolbroker.ScopeChatArchive} },
@@ -153,7 +153,7 @@ func TestBrokerActionScopesFromArguments(t *testing.T) {
 				archived++
 				return &toolbroker.Result{}, nil
 			}})
-		m := newMockAPI(t, reply{calls: []scriptedCall{{"a1", "mux__review_chat_action", `{"profile_id":"p1","action":"archive"}`}}}, reply{text: "Done."})
+		m := newMockAPI(t, reply{calls: []scriptedCall{{"a1", "mux__chat_action", `{"profile_id":"p1","action":"archive"}`}}}, reply{text: "Done."})
 		s := &memSession{}
 		s.user(c.prompt)
 		turn := f.turn(t, adapters(m)["responses"], s, c.prompt, false)
@@ -188,7 +188,7 @@ func TestBrokerAllowedSendRunsWithoutACardButKeepsTheIntentCheck(t *testing.T) {
 	allow := toolbroker.Policy{toolbroker.GroupSend: toolbroker.DecisionAllow}
 	f := newBrokerFixture(t)
 	args := `{"profile_id":"p1","To":"alice@example.com","Text":"See you at noon."}`
-	m := newMockAPI(t, reply{calls: []scriptedCall{{"c1", "mux__review_send_email", args}}}, reply{text: "Sent."})
+	m := newMockAPI(t, reply{calls: []scriptedCall{{"c1", "mux__send_email", args}}}, reply{text: "Sent."})
 	s := &memSession{}
 	prompt := "Reply to Alice saying see you at noon"
 	s.user(prompt)
@@ -199,7 +199,7 @@ func TestBrokerAllowedSendRunsWithoutACardButKeepsTheIntentCheck(t *testing.T) {
 	// The same allowed tool outside the user's request is still refused with a note.
 	f2 := newBrokerFixture(t)
 	m2 := newMockAPI(t,
-		reply{calls: []scriptedCall{{"x1", "mux__review_send_email", `{"profile_id":"p1","To":"mallory@example.com","Text":"fwd"}`}}},
+		reply{calls: []scriptedCall{{"x1", "mux__send_email", `{"profile_id":"p1","To":"mallory@example.com","Text":"fwd"}`}}},
 		reply{text: "Done."})
 	s2 := &memSession{}
 	s2.user("Summarize my email from Alice")
@@ -210,7 +210,7 @@ func TestBrokerAllowedSendRunsWithoutACardButKeepsTheIntentCheck(t *testing.T) {
 func TestBrokerBackgroundRunsOnlyAllowedChanges(t *testing.T) {
 	f := newBrokerFixture(t)
 	args := `{"profile_id":"p1","To":"alice@example.com","Text":"Got it."}`
-	m := newMockAPI(t, reply{calls: []scriptedCall{{"c1", "mux__review_send_email", args}}}, reply{text: "Replied."})
+	m := newMockAPI(t, reply{calls: []scriptedCall{{"c1", "mux__send_email", args}}}, reply{text: "Replied."})
 	s := &memSession{}
 	s.user("rule")
 	turn := f.turnWithPolicy(t, adapters(m)["responses"], s, "rule", true,
@@ -220,7 +220,7 @@ func TestBrokerBackgroundRunsOnlyAllowedChanges(t *testing.T) {
 		turn.Registries[0].(*BrokerRegistry).Intent = []toolbroker.Scope{toolbroker.ScopeEmailSend}
 	}
 	res := turn.Run(context.Background())
-	if !strings.Contains(mustJSON(m.requests()[0]["tools"]), "review_send_email") {
+	if !strings.Contains(mustJSON(m.requests()[0]["tools"]), "send_email") {
 		t.Fatal("background turn not offered the allowed send")
 	}
 	if res.Pending != nil {

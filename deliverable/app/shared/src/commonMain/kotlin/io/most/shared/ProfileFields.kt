@@ -5,21 +5,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal sealed interface ProfileSourceIcon {
@@ -45,39 +50,59 @@ internal data class ProfileSourceExplanation(
     val explanation: String = "",
 )
 
+/** Inner side padding of a profile card's content (views.md "Layout"). */
+internal val ProfileCardInset = 12.dp
+
+/** The minimum height of a detail row, and the size of its compact action buttons (views.md "Layout"). */
+internal val ProfileRowHeight = 40.dp
+
+/** Source icons shown at the end of a value before they collapse into a "+n" count. */
+private const val ProfileSourceIconsShown = 2
+
 @Composable
 internal fun ProfileFieldGroup(type: String, values: @Composable ColumnScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(type, Modifier.width(96.dp).padding(end = 8.dp, top = 10.dp),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth()) {
+        Text(type, Modifier.width(84.dp).heightIn(min = ProfileRowHeight).wrapContentHeight(Alignment.CenterVertically)
+            .padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f), content = values)
     }
 }
 
+/**
+ * One value of a detail row (views.md "Layout"). [text], its source icons and its [trailing] icon
+ * actions share one line: an identifier ([singleLine]) is ellipsized if it cannot fit, and the
+ * icons never wrap. [below] holds anything larger than an icon (buttons, thumbnails, notes).
+ */
 @Composable
 internal fun ProfileFieldValue(
     text: String,
     sourceIcons: List<ProfileSourceIcon> = emptyList(),
     onSources: (() -> Unit)? = null,
-    actions: @Composable (ColumnScope.() -> Unit)? = null,
+    singleLine: Boolean = false,
+    trailing: @Composable (RowScope.() -> Unit)? = null,
+    below: @Composable (ColumnScope.() -> Unit)? = null,
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f).padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+    Row(Modifier.fillMaxWidth().heightIn(min = ProfileRowHeight), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f).padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium,
+            maxLines = if (singleLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
         if (onSources != null && sourceIcons.isNotEmpty()) {
             val icons = sourceIcons.distinct()
-            Row(Modifier.padding(start = 4.dp).widthIn(min = 48.dp).heightIn(min = 44.dp)
+            Row(Modifier.padding(start = 2.dp).widthIn(min = ProfileRowHeight).heightIn(min = ProfileRowHeight)
                 .semantics { contentDescription = "Sources for $text" }
                 .clickable(role = Role.Button, onClickLabel = "Show sources", onClick = onSources)
                 .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                for (mark in icons.take(3)) ProfileEvidenceIcon(mark)
-                if (icons.size > 3) Text("+${icons.size - 3}", style = MaterialTheme.typography.labelSmall)
+                for (mark in icons.take(ProfileSourceIconsShown)) ProfileEvidenceIcon(mark)
+                if (icons.size > ProfileSourceIconsShown) {
+                    Text("+${icons.size - ProfileSourceIconsShown}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
             }
         }
+        trailing?.invoke(this)
     }
-    actions?.let { Column(Modifier.fillMaxWidth(), content = it) }
+    below?.let { Column(Modifier.fillMaxWidth(), content = it) }
 }
 
 @Composable
@@ -130,7 +155,7 @@ internal fun ProfileLanguage(chosen: String?, inferred: ContactLanguage?, identi
         else -> null
     }
     var showSource by remember(code) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = ProfileCardInset)) {
         ProfileFieldGroup("Language") {
             ProfileFieldValue(name, listOfNotNull(source?.icon), onSources = if (source == null) null else ({ showSource = true }))
         }
@@ -138,9 +163,14 @@ internal fun ProfileLanguage(chosen: String?, inferred: ContactLanguage?, identi
     if (showSource && source != null) ProfileEvidenceDialog("Language", name, listOf(source)) { showSource = false }
 }
 
+/** A compact icon action at the end of a detail value, with a 40 dp touch target (views.md "Layout"). */
 @Composable
 internal fun ProfileValueAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp)) }
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides ProfileRowHeight) {
+        IconButton(onClick = onClick, modifier = Modifier.size(ProfileRowHeight)) {
+            Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
+        }
+    }
 }
 
 private val profilePhone = Regex("""[+]?[0-9(). -]{2,50}""")

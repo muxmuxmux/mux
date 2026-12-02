@@ -172,6 +172,10 @@ fun faceFraming(w: Int, h: Int, view: Float, face: FaceBox): Triple<Float, Float
 /** One candidate picture: its key for the core, its picture, its network badge and a label. */
 data class PhotoCandidate(val key: String, val avatar: String, val network: String, val label: String)
 
+/** Whether Choose photo offers Shuffle: the person's automatic picture is a face cut from Google Photos. */
+fun canShuffleGooglePhotosFace(automatic: String, identities: List<IdentityInfo>): Boolean =
+    automatic.isNotBlank() && identities.any { it.network == "gphotos" && it.avatar == automatic }
+
 /** A person's candidates: each identity's picture, once per picture. */
 fun personPhotoCandidates(identities: List<IdentityInfo>): List<PhotoCandidate> =
     identities.filter { it.avatar.isNotBlank() }.distinctBy { it.avatar }.map {
@@ -318,6 +322,7 @@ fun ChoosePhotoDialog(
     logoTiles: List<LogoTile> = emptyList(),
     riskNote: Boolean = false,
     brandLogoNote: Boolean = false,
+    onShuffle: (suspend () -> Unit)? = null,
     googlePhotos: List<GPhotosLocalPhoto> = emptyList(),
     automatic: String = "",
     groupMembers: List<AvatarMember>? = null,
@@ -401,6 +406,9 @@ fun ChoosePhotoDialog(
                                 is PhotoOption.ShowAll -> TextButton(onClick = { showAll = true }) { Text("Show all (${o.total})") }
                             }
                         }
+                    }
+                    if (onShuffle != null) {
+                        TextButton(onClick = { run { onShuffle() } }) { Text("Shuffle Google Photos picture") }
                     }
                     if (brandLogoNote) {
                         Text(BRAND_LOGO_NOTE, style = MaterialTheme.typography.bodySmall,

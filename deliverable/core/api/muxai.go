@@ -242,6 +242,11 @@ func (c *Core) muxAIHistory() (*muxai.History, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.blobs != nil {
+		if err := c.ensureMuxAssistantAvatar(convID); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to set the mux assistant avatar")
+		}
+	}
 	h := &muxai.History{Store: c.Store, Sink: (*sink)(c), ConvID: convID, BlobURI: func(hash string) string {
 		if c.blobs == nil {
 			return ""
@@ -351,7 +356,11 @@ Finding things: search before you answer, and do not give up after one empty res
 - Chats and messages: mux.search_chats, mux.search_messages and mux.list_messages. People: mux.search_contacts.
 - When you answer, say which email or message you used: sender, subject and date.
 
-Read only what the user's request needs. Keep account and profile boundaries. For any action, use a review tool: it creates a proposal the user approves in this chat; you never send anything yourself, and approval of a send opens the user's normal send review. If the destination, sender account or content is unclear, ask the user. Say plainly when a tool did not run or an action was declined. Cite which message or email you used.`
+Taking actions: when the user asks you to send, reply, react, archive, delete, create an event or change something, call the matching action tool directly: mux.send_message, mux.send_email, mux.chat_action, mux.message_action, mux.calendar_create or mux.blast_send. Do not ask "shall I send it?" first and do not just write the text in this chat. If the user's settings ask for approval, mux shows them a card and the tool returns after they decide.
+- The tool result is what actually happened. Say a message was sent only when the result says it was sent. If the user declined, it expired, or it failed, say so plainly and give the reason from the result.
+- If the destination, the sender account or the content is unclear, ask the user before calling the tool.
+
+Read only what the user's request needs. Keep account and profile boundaries. Cite which message or email you used.`
 
 // muxAISubmit is the composer path: the user's verified submit becomes a trusted instruction
 // and starts a turn. It returns the stored user message at once; the reply streams.
@@ -391,8 +400,11 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	c.ensureMuxAIPhone()
 	phoneScopes := c.muxAIPhoneScopes()
 	intentScopes := intent.BrokerScopes()
-	if intent.Allows(muxai.IntentDevice) {
-		intentScopes = append(intentScopes, phoneScopes...)
+	// Only the phone capabilities the user's own words asked for, and only those this device has.
+	for _, sc := range intent.DeviceScopes() {
+		if slices.Contains(phoneScopes, sc) {
+			intentScopes = append(intentScopes, sc)
+		}
 	}
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,
@@ -713,6 +725,31 @@ func (c *Core) muxAIDeviceDecision(dc phonetools.Decision) {
 	c.resumeMuxAI(p, d)
 }
 
+// forgetMuxAIChat drops Core's handle on the mux assistant chat when that chat is deleted: it stops
+// a running turn, forgets pending approvals and the cached history, so the next muxai.open makes a
+// fresh chat instead of writing to the deleted one (mux-ai.md "Profile").
+func (c *Core) forgetMuxAIChat(convID int64) {
+	s := &c.muxai
+	s.mu.Lock()
+	if s.history == nil || s.history.ConvID != convID {
+		s.mu.Unlock()
+		return
+	}
+	run := s.running
+	s.mu.Unlock()
+	if run != nil {
+		run.cancel()
+		select {
+		case <-run.done:
+		case <-time.After(5 * time.Second):
+		}
+	}
+	s.mu.Lock()
+	s.history = nil
+	s.pending = map[string]*muxAIPending{}
+	s.mu.Unlock()
+}
+
 // muxAICancel stops the running turn; calls without a result get a synthetic cancelled result.
 func (c *Core) muxAICancel() {
 	s := &c.muxai
@@ -868,6 +905,12 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 	case "muxai.cancel":
 		c.muxAICancel()
 		return nil, nil
+	case "muxai.usage":
+		h, err := c.muxAIHistory()
+		if err != nil {
+			return nil, err
+		}
+		return h.Stats(c.ctx)
 	}
 	return nil, fmt.Errorf("unknown method %s", method)
 }

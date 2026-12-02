@@ -117,6 +117,7 @@ fun SettingsTarget.title(): String? = when (this) {
         Screen.Broadcasts -> "Broadcasts"
         Screen.Labels -> "Labels"
         Screen.VoiceSettings -> "Voice and translation"
+        Screen.TalkSettings -> "Talk mode"
         Screen.People -> "Merge suggestions"
         Screen.PeopleDirectory -> "Search everyone"
         Screen.Licences -> "Open-source licences"
@@ -203,6 +204,8 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
         keywords = "smart reply, learned replies, chips, pinned replies, confidence"),
     si("voice", "Voice and translation", onMessaging, SettingsTarget.Open(Screen.VoiceSettings),
         keywords = "language, translate, translation, transcribe, voice notes, speech, whisper, model, mongolian, gemini"),
+    si("talk", "Talk mode", onMessaging, SettingsTarget.Open(Screen.TalkSettings),
+        keywords = "hands-free, push to talk, speak replies, text to speech, tts, floating mux button"),
     si("labels", "Labels", onMessaging, SettingsTarget.Open(Screen.Labels), keywords = "tag, colour, color, rename"),
     // Suggested replies.
     si("system-replies", "System suggestions in notifications", SettingsSection.Replies, keywords = "smart reply, android"),

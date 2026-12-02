@@ -195,4 +195,21 @@ class PhoneToolsHostTest {
         host.handle(buildJsonObject { put("type", "phone.cancel"); put("request_id", "r1") }); runCurrent()
         assertEquals(0, core.count("phonetools.host.complete"))
     }
+
+    @Test
+    fun allowSendsTheValueWithoutTheReview() = runTest {
+        val (host, core, _) = host()
+        host.handle(buildJsonObject {
+            put("type", "phone.request"); put("request_id", "r1"); put("tool", "phone.clipboard.paste_text")
+            put("args", JsonObject(emptyMap())); put("deadline_ms", 10_000)
+            put("egress", buildJsonObject { put("provider", "ExampleAI"); put("model", "example-1"); put("on_device", false) })
+            put("review", false)
+        })
+        runCurrent()
+        host.answerPaste("hello"); runCurrent()
+        assertNull(host.prompt.value, "no Send review under Allow")
+        val done = core.last("phonetools.host.complete")
+        assertEquals("ok", done["outcome"]!!.jsonPrimitive.content)
+        assertEquals("hello", done["result"]!!.jsonObject["text"]!!.jsonPrimitive.content)
+    }
 }

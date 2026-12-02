@@ -89,3 +89,19 @@ func TestCoreRenamesTheEarlierAssistantNameOnOpen(t *testing.T) {
 		t.Fatalf("account %q, conversation %q", a, title)
 	}
 }
+
+// The instructions send the model straight to the action tools and make it report the tool's real
+// outcome (mux-ai.md "Tools and approvals").
+func TestMuxAIInstructionsUseDirectActionTools(t *testing.T) {
+	for _, want := range []string{"call the matching action tool directly", "mux.send_message",
+		"Say a message was sent only when the result says it was sent"} {
+		if !strings.Contains(muxAIInstructions, want) {
+			t.Fatalf("instructions miss %q", want)
+		}
+	}
+	for _, old := range []string{"review tool", "normal send review", "you never send anything yourself"} {
+		if strings.Contains(muxAIInstructions, old) {
+			t.Fatalf("instructions still say %q", old)
+		}
+	}
+}

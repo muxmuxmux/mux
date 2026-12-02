@@ -85,11 +85,26 @@ fun BubbleMedia(api: Api, item: Item, onLongClick: (() -> Unit)? = null, onError
         onClickLabel = "Open photo".takeIf { path != null }, onClick = openMedia,
         onLongClickLabel = "Message actions", onLongClick = onLongClick,
     )
+    // A sticker moves in the bubble (chat-networks.md "Animated emoji and stickers").
+    val sticker = item.eventType == "m.sticker"
+    val motion = rememberMotionAllowed()
+    val stickerKind = if (sticker) motionKindOf(item.mime(), null) else MotionKind.Still
+    val stickerBox = sized ?: Modifier.fillMaxWidth().heightIn(max = 240.dp)
+    val animatedSticker = remember(path, stickerKind) {
+        sticker && path != null && (stickerKind == MotionKind.Video || item.mime() == "image/gif" ||
+            item.mime() == "image/webp" && motionKindOf("", readFileHeader(path, MotionHeaderBytes)) == MotionKind.AnimatedImage)
+    }
     Box(
         Modifier.fillMaxWidth().then(touch),
         contentAlignment = Alignment.Center,
     ) {
-        if (img != null) {
+        if (path != null && stickerKind == MotionKind.Lottie) {
+            LottieMedia(path, motion, stickerBox.then(if (sized == null) Modifier.height(200.dp) else Modifier)) {
+                Text(item.summary.ifBlank { "Sticker" }, modifier = Modifier.padding(12.dp))
+            }
+        } else if (path != null && motion && animatedSticker) {
+            AnimatedMedia(path, stickerKind == MotionKind.Video, stickerBox.then(if (sized == null) Modifier.height(200.dp) else Modifier))
+        } else if (img != null) {
             Image(img, contentDescription = item.caption().ifBlank { item.summary },
                 contentScale = if (sized != null) ContentScale.Crop else ContentScale.FillWidth,
                 modifier = sized ?: Modifier.fillMaxWidth().heightIn(max = 360.dp))

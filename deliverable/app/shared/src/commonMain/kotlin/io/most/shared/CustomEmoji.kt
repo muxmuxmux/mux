@@ -15,6 +15,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -43,6 +44,30 @@ private fun rememberEmojiBitmap(api: Api?, uri: String): ImageBitmap? {
     return bitmap
 }
 
+/**
+ * A custom emoji at [size]: animated when it moves and motion is allowed, else its first frame;
+ * [fallback] while it loads or when it cannot be decoded (chat-networks.md "Animated emoji and stickers").
+ */
+@Composable
+fun EmojiImage(api: Api?, uri: String, size: Dp, contentDescription: String, fallback: @Composable () -> Unit) {
+    val file by produceState<Pair<String, MotionKind>?>(null, api, uri) {
+        value = if (api == null || !isImageReactionKey(uri)) null else try {
+            api.mediaPath(uri)?.let { it to motionKindOf("", readFileHeader(it, MotionHeaderBytes)) }
+        } catch (e: Exception) { e.rethrowCancellation(); null }
+    }
+    val motion = rememberMotionAllowed()
+    val (path, kind) = file ?: (null to MotionKind.Still)
+    when {
+        path != null && kind == MotionKind.Lottie -> LottieMedia(path, motion, Modifier.size(size), fallback)
+        path != null && motion && kind == MotionKind.AnimatedImage -> AnimatedMedia(path, false, Modifier.size(size))
+        path != null && motion && kind == MotionKind.Video -> AnimatedMedia(path, true, Modifier.size(size))
+        else -> {
+            val bitmap = rememberEmojiBitmap(api, uri)
+            if (bitmap != null) Image(bitmap, contentDescription = contentDescription, modifier = Modifier.size(size)) else fallback()
+        }
+    }
+}
+
 /** One reaction: the emoji, or a custom emoji's image at the emoji's size. */
 @Composable
 fun ReactionGlyph(api: Api?, key: String, shortcode: String = "", fontSize: TextUnit = 18.sp) {
@@ -50,9 +75,9 @@ fun ReactionGlyph(api: Api?, key: String, shortcode: String = "", fontSize: Text
         Text(key, fontSize = fontSize)
         return
     }
-    val bitmap = rememberEmojiBitmap(api, key)
-    if (bitmap != null) Image(bitmap, contentDescription = shortcode.ifBlank { "Custom emoji" }, modifier = Modifier.size((fontSize.value * 1.15f).dp))
-    else Text(imageReactionFallback(shortcode), fontSize = if (shortcode.isBlank()) fontSize else fontSize * 0.7f)
+    EmojiImage(api, key, (fontSize.value * 1.15f).dp, shortcode.ifBlank { "Custom emoji" }) {
+        Text(imageReactionFallback(shortcode), fontSize = if (shortcode.isBlank()) fontSize else fontSize * 0.7f)
+    }
 }
 
 /** A text label for reactions where images cannot show (a one-line summary). */
@@ -115,8 +140,16 @@ fun withEmoticons(text: AnnotatedString, emoticons: List<Emoticon>): Pair<Annota
 fun emoticonContent(api: Api, placed: List<Emoticon>): Map<String, InlineTextContent> = remember(api, placed) {
     placed.mapIndexed { i, e ->
         emoticonId(i) to InlineTextContent(Placeholder(1.2.em, 1.2.em, PlaceholderVerticalAlign.TextCenter)) {
-            val bitmap = rememberEmojiBitmap(api, e.src)
-            if (bitmap != null) Image(bitmap, contentDescription = e.alt, modifier = Modifier.size(24.dp)) else Text(e.alt)
+            EmojiImage(api, e.src, 24.dp, e.alt) { Text(e.alt) }
         }
     }.toMap()
+}
+
+/**
+ * The sender name a message carries in its per-message profile (com.beeper.per_message_profile):
+ * a Discord server nickname, a webhook's or bot's name. Null without one.
+ */
+fun Item.perMessageName(): String? {
+    val profile = (payload as? JsonObject)?.get("com.beeper.per_message_profile") as? JsonObject ?: return null
+    return (profile["displayname"] as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() }
 }

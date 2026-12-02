@@ -103,6 +103,11 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
         scope.launch { error = runAction(block) }
     }
 
+    /** Asks to delete chat [conversationId] with the menus' Delete chat… confirmation (the mux profile uses it). */
+    fun confirmDelete(conversationId: Long, title: String) {
+        deleting = conversationId to title
+    }
+
     /** Mute, Mark unread and Delete chat on a hub row; none for email-only threads. */
     @Composable
     fun RowItems(thread: Thread, dismiss: () -> Unit) {

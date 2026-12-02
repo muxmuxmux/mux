@@ -6,6 +6,7 @@ import (
 	"maps"
 	"strings"
 	"sync"
+	"time"
 
 	"maunium.net/go/mautrix/id"
 
@@ -222,4 +223,67 @@ func (c *Core) chatCustomization(ctx context.Context, conv *store.Conversation) 
 		return nil
 	}
 	return out
+}
+
+// lookRecheck is how long a DM's look stays fresh before opening the chat reads it again
+// (chat-networks.md "Telegram").
+const lookRecheck = 24 * time.Hour
+
+// lookTried remembers when each DM's look was last read this session, so a failed or unchanged
+// read is not repeated on every opening.
+var lookTried = struct {
+	mu sync.Mutex
+	at map[string]time.Time
+}{at: map[string]time.Time{}}
+
+// openedChatLook reads an opened DM's theme and wallpaper from the network when its network offers
+// that read, at most once a day per chat, under the network's profile-read pacing. It reports
+// whether the stored look changed. A paced or skipped read is not an error.
+func (c *Core) openedChatLook(ctx context.Context, convID int64) (bool, error) {
+	conv, err := c.reads.GetConversation(ctx, convID)
+	if err != nil || conv == nil || conv.Kind != "dm" {
+		return false, err
+	}
+	network, login, account, portalID, err := c.directProfilePeer(ctx, convID)
+	if err != nil || network == nil || network.FetchChatLook == nil || login == nil {
+		return false, err
+	}
+	now := c.now()
+	if st, err := c.reads.GetState(ctx, conv.NativeID, customizationState, ""); err != nil {
+		return false, err
+	} else if st != nil && now.Sub(time.UnixMilli(st.TS)) < lookRecheck {
+		return false, nil
+	}
+	key := account + "\x00" + conv.NativeID
+	lookTried.mu.Lock()
+	if at, ok := lookTried.at[key]; ok && now.Sub(at) < lookRecheck {
+		lookTried.mu.Unlock()
+		return false, nil
+	}
+	lookTried.mu.Unlock()
+	if network.ID == "telegram" {
+		release, err := c.startTelegramProfileRead(ctx)
+		if err != nil {
+			return false, nil
+		}
+		defer release()
+	}
+	lookTried.mu.Lock()
+	lookTried.at[key] = now
+	lookTried.mu.Unlock()
+	fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	evt, err := network.FetchChatLook(fetchCtx, login, portalID)
+	if err != nil {
+		if network.ID == "telegram" {
+			c.telegramFlood(c.ctx, c.graph, err, networks.Graph)
+		}
+		return false, err
+	}
+	evt.Network = network.ID
+	changed, err := c.applyChatCustomization(ctx, id.RoomID(conv.NativeID), evt)
+	if err == nil && changed {
+		c.publish(map[string]any{"type": "conversation.customization_changed", "conversation_id": convID})
+	}
+	return changed, err
 }

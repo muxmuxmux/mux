@@ -102,6 +102,11 @@ func Fold(ev []Evidence) Details {
 			if r := orderRanks[f.Status]; r >= orderRanks[d.Status] {
 				d.Status = f.Status
 			}
+			// The newest delivery notice is the current parcel's stage, even after an earlier box
+			// was delivered (tracking.md "What gets one").
+			if (StageRank(f.Status) >= 0 || f.Status == StageException) && e.TS >= d.ParcelStageTS {
+				d.ParcelStage, d.ParcelStageTS = f.Status, e.TS
+			}
 		}
 		if f.Status != "" && d.Kind != KindOrder {
 			if r := StageRank(f.Status); d.Kind == KindDelivery && r >= 0 {

@@ -40,23 +40,23 @@ func (s *Server) approve(ctx context.Context, operationID string, always bool) (
 	if !ok || p.Source != tb.SourceMCPClient {
 		return nil, errors.New("no such proposal")
 	}
-	if always {
-		// The approval first: changing the policy afterwards keeps this card's binding intact.
-		ref, err := s.broker.Approve(operationID)
-		if err != nil {
-			return nil, err
-		}
-		res := s.broker.ExecuteApproved(ctx, ref)
-		if _, err := s.SetClientPolicy(ctx, p.SessionID, p.Group, tb.DecisionAllow); err != nil {
-			return res, err
-		}
-		return res, nil
-	}
+	// The approval first: changing the policy afterwards keeps this card's binding intact.
 	ref, err := s.broker.Approve(operationID)
 	if err != nil {
 		return nil, err
 	}
-	return s.broker.ExecuteApproved(ctx, ref), nil
+	var res *tb.Result
+	if ref != "" {
+		// No call is waiting (the client went away): carry the approved action out here.
+		res = s.broker.ExecuteApproved(ctx, ref)
+	}
+	// Otherwise the client's waiting call carries it out and returns the outcome to the client.
+	if always {
+		if _, err := s.SetClientPolicy(ctx, p.SessionID, p.Group, tb.DecisionAllow); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
 }
 
 // DeclineProposal is the user's decline in a client's chat.

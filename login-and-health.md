@@ -458,9 +458,12 @@ it, and never sends email on its own.
 - **Opening it:** on Android, shaking the phone opens the feedback sheet from any screen. It
   also opens from **Diagnostics → Send feedback**. On the Mac it opens from **Help → Send
   Feedback…** in the menu bar and from Diagnostics.
-- **Shake:** two firm shakes within about a second. Shaking does nothing while the keyboard is
-  open, while a video plays, while the feedback sheet is already open, or within a few seconds
-  of the last shake. **Settings → Developer → Shake to send feedback**, on by default, turns
+- **Shake:** two firm shakes within about a second. mux listens for a shake only while its own
+  screen is in front and the phone's screen is on and unlocked: never in the background, never
+  while the screen is off or the lock screen shows, and never from the background service, so the
+  sheet never opens over the lock screen or later on its own. Shaking also does nothing while the
+  keyboard is open, while a video plays, while the feedback sheet is already open, or within a
+  few seconds of the last shake. **Settings → Developer → Shake to send feedback**, on by default, turns
   it off.
 - **The sheet** has a text box for what happened, and these choices:
   - **Screenshot**, the screen as it was just before the sheet opened, on by default when one

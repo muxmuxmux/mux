@@ -53,6 +53,10 @@ interface SpeechEngine {
 
     /** Transcribes a stored audio file. [language] is a Whisper code or "auto". */
     suspend fun transcribe(audioPath: String, modelId: String, language: String): Transcript
+
+    /** Transcribes 16 kHz mono samples, for the voice panel's live transcript. */
+    suspend fun transcribeSamples(samples: FloatArray, modelId: String, language: String): Transcript =
+        throw UnsupportedOperationException("Live transcription is not available on this device")
 }
 
 object NoSpeechEngine : SpeechEngine {

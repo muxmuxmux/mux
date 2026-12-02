@@ -107,6 +107,8 @@ fun AccountSettingsScreen(
     onLogin: (String, LoginFlow) -> Unit,
     onTrackingSettings: () -> Unit = {},
     onTelegramSetup: () -> Unit = {},
+    /** Opens another screen, such as the mux profile from the mux account's one row. */
+    onOpen: (Screen) -> Unit = {},
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var net by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -115,7 +117,6 @@ fun AccountSettingsScreen(
     var relogin by remember { mutableStateOf(false) }
     var removeStep by remember { mutableStateOf(0) }
     var labelDraft by remember { mutableStateOf<String?>(null) }
-    var muxAIRules by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val openNotificationChannel = rememberOpenNotificationChannel()
     val setupNetwork = setupSourceFromAccountId(accountId)
@@ -304,10 +305,10 @@ fun AccountSettingsScreen(
                 KdeConnectSettingsSection(api)
             }
 
-            if (acc.network == MuxAINetwork) {
-                // The provider accounts behind the one mux assistant contact (mux-ai.md "Accounts and providers").
-                Section("mux assistant accounts")
-                MuxAISettingsSection(api, onRules = { muxAIRules = true })
+            muxAIAssistantSettingsRow(acc.network)?.let { row ->
+                // The assistant's settings live only in the mux profile (mux-ai.md "Profile").
+                Section("mux assistant")
+                SettingsRow(row.title, row.summary, onClick = { onOpen(row.target) })
             }
 
             if (acc.network == "discord") {
@@ -414,9 +415,6 @@ fun AccountSettingsScreen(
                 dismissButton = { TextButton(onClick = { removeStep = 0 }) { Text("Keep it") } },
             )
         }
-    }
-    if (muxAIRules) ModalBottomSheet(onDismissRequest = { muxAIRules = false }) {
-        MuxAIRulesPanel(api, LocalProfiles.current?.scopeId, Modifier.padding(bottom = 24.dp))
     }
 }
 

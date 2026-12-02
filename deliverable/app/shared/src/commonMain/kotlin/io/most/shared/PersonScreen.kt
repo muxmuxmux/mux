@@ -562,6 +562,11 @@ fun PersonScreen(
                 val showSources = showTimelineSources(shownChannels.map { it.id }, entries)
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
                 val newestTs = reversed.firstOrNull()?.ts ?: 0L
+                // The person typing in any of their shown 1:1 chats (views.md "Person view").
+                item(key = "typing") {
+                    val typing by rememberTypingLabel(api.typingStore, shownChannels.map { it.id }, isGroup = false)
+                    TypingBubble(typing)
+                }
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
                     PendingSendBubbles(pendingSends, shownChannels.associate { it.id to it.network }) { m ->
                         // Edit: back in the composer, on its conversation, in send-later mode at its time.

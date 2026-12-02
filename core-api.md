@@ -122,6 +122,24 @@ before a transaction applies the changes. The result contains `status` (`applied
 `unchanged` or `own_device`) and the number of settings `changed`. Changed preferences
 emit `prefs.changed` with `origin: "settings_exchange"` after commit. The host manages folder permissions, reads and writes.
 
+### Sign-in files
+
+These Core methods implement [sign-ins between devices](data-exports.md#sign-ins-between-devices).
+`file` is the sign-in file's bytes, base64-encoded in JSON. Answers carry networks, account IDs,
+labels and statuses, never a secret value.
+
+- `logins.export` takes `passphrase` and `archive_digest`, the SHA-256 of the archive written in
+  the same export. It returns `file`, `export_id`, `expires_ms`, the `copied` count and the other
+  accounts counted by treatment. It reads the phone's secrets and changes nothing.
+- `logins.preview` takes `file`, `passphrase` and `archive_digest`, the digest of the archive the
+  user just reviewed. It returns `export_id`, `expires_ms` and `items`, each with `network`,
+  `account`, `label`, `kind`, `treatment` and `status` (`new` or `exists`).
+- `logins.restore` takes the same parameters, verifies and saves each copied sign-in, and
+  returns `results` (`connected`, `exists` or `failed` with a `reason`), the `checklist` and
+  whether the file is now `consumed`.
+- `logins.checklist` returns the saved checklist; `logins.checklist_dismiss` takes `network` and
+  `account` and removes one row. A row's `status` is `done` once an account of its network exists.
+
 ### Import into the current library
 
 The macOS host applies a reviewed portable archive to its running Core. The host validates the
@@ -205,6 +223,13 @@ response or event carries a credential.
 - `muxai.decide` takes `approval_id` and `decision` (`approve` or `decline`) from an approval card.
   An approved or declined card resumes its turn.
 - `muxai.cancel` stops the running turn.
+- `muxai.usage` returns the conversation's totals for the [mux profile](mux-ai.md#profile), read
+  from its stored history: `replies` (assistant entries), `model_calls` (entries with reported
+  usage), and the sums of their `input_tokens`, `output_tokens`, `total_tokens` (input plus output
+  where a provider left the total out), `cached_tokens` and `reasoning_tokens`. `summaries` counts
+  the valid compaction entries; `last_summary_ts` is the time of the latest one in milliseconds, 0
+  when there is none; `messages_after_summary` counts the user and assistant entries after the item
+  it covers, or all of them when there is none. Hidden entries are not counted as messages.
 
 The conversation's items carry the history entry in the payload's `muxai`: `id`, `kind` (`user`,
 `assistant`, `tool_call`, `tool_result`, `compaction` or `card`), `trust` and `text`. Tool items add
@@ -788,6 +813,16 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   top to bottom as `#RRGGBB`, `bubble_color`, `incoming_text_color`, `outgoing_text_color`,
   `label`), `use_network_theme` (false when the user turned the chat's theme off),
   `quick_reaction`, and `nicknames` from each member's identity ID to the nickname set in the chat;
+- `conversation.opened_look` (`conversation_id`) tells the core the user opened a direct chat. Where
+  the network offers a per-chat theme read (Telegram), the core reads it at most once a day per chat
+  under the network's profile-read pacing and answers `changed`. A paced or skipped read answers
+  `changed: false` without an error (see [chat-networks.md](chat-networks.md#telegram));
+- `channel.features` carries `send`: whether `channel.send` delivers typed text in the
+  conversation now, by the same dispatch, and `send_reason`, a sentence for the user when it does
+  not ("This chat is read-only on LinkedIn.", "Not connected to WhatsApp.", "Open the SMS app to
+  send a text."). `chat` only says whether the chat has chat actions; the mux assistant, LocalSend,
+  KDE Connect and Bitchat take text without them. Suggested-reply chips show only where `send` is
+  true (see [views.md](views.md#composer));
 - `channel.features` exposes `network_block`, `network_blocked`, and `network_block_report_spam`
   for the available direct-chat block controls. `chat.blocking` accepts `conversation_id`,
   `profile_id`, and an `action` of `block`, `unblock`, or `block_report_spam`. Core checks the exact

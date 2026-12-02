@@ -526,6 +526,13 @@ taps.
 - The voice note's stored media (Opus in Ogg, AAC or AMR, depending on the network) is decoded with
   the platform's media decoders to 16 kHz mono PCM, then transcribed in one pass on a background
   thread.
+- The composer's voice panel (see [views.md](views.md#composer)) transcribes while it records, with
+  the same engine and model. The recorder captures 48 kHz mono PCM once and feeds two consumers: the
+  voice-note encoder, and a 16 kHz copy for Whisper. About every 2 seconds, while new audio arrived,
+  Whisper transcribes the not-yet-settled tail of the recording, at most the last 25 seconds; once
+  the tail is 25 seconds long its text is settled and a new tail starts. The live transcript is the
+  settled text followed by the tail's text. Pause stops both capture and transcription; Stop runs a
+  last pass over the tail. Live passes take the same engine lock as voice-note transcriptions.
 - Why whisper.cpp and not the platform's on-device recognizer:
   - Android's `SpeechRecognizer.createOnDeviceSpeechRecognizer` (API 31+) is built for live
     microphone audio. Since API 33 it can read audio from a file descriptor

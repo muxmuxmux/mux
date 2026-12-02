@@ -186,12 +186,22 @@ const val TgzTipText = "Tip: choose .zip for future exports so downloads can res
 suspend fun Api.gphotosAvatars(personId: Long): List<GPhotosLocalPhoto> =
     client.request<GPhotosAvatars>("gphotos.avatars", buildJsonObject { put("person_id", personId) }).photos
 
+@kotlinx.serialization.Serializable
+private data class GPhotosShuffled(val shuffled: Boolean = false)
+
+/** Shuffle (google-photos.md "Every Google Photos name is a person"): drops the automatic face so the pass picks another photo. */
+suspend fun Api.gphotosShuffleFace(personId: Long): Boolean =
+    client.request<GPhotosShuffled>("gphotos.shuffle_face", buildJsonObject { put("person_id", personId) }).shuffled
+
 /** Whether the platform can read Google Photos exports. */
 enum class GPhotosAccess { Unavailable, Available }
 
 /** The platform's side of Google Photos. Android sets it at start; elsewhere it stays unavailable. */
 object GPhotosHook {
     val access = MutableStateFlow(GPhotosAccess.Unavailable)
+
+    /** Starts a face pass now (Android, where faces are cut); null where no face pass runs. */
+    var facesNow: (() -> Unit)? = null
 
     /** The watched folder's name, such as "Download/Takeout", or "" with none. */
     val folder = MutableStateFlow("")

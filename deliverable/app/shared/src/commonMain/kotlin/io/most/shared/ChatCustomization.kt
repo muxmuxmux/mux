@@ -112,3 +112,10 @@ fun NetworkThemeMenuItem(features: ChatFeatures, onToggle: (Boolean) -> Unit) {
     DropdownMenuItem(leadingIcon = menuCheck(custom.useNetworkTheme), text = { Text("Use network theme") },
         onClick = { onToggle(!custom.useNetworkTheme) })
 }
+
+/** Tells the core the user opened a direct chat, so it may read the chat's theme from the network. */
+suspend fun Api.openedChatLook(conversationId: Long) {
+    client.call("conversation.opened_look", kotlinx.serialization.json.buildJsonObject {
+        put("conversation_id", kotlinx.serialization.json.JsonPrimitive(conversationId))
+    })
+}

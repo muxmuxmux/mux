@@ -133,6 +133,8 @@ fun HubScreen(
     onQa: (() -> Unit)? = null,
     pendingQa: Int = 0,
     onOpenSearchDestination: ((SettingsTarget) -> Unit)? = null,
+    /** Opens a chat by ID, for the floating mux button (talk-mode.md "Entering and leaving"). */
+    onOpenChannel: (Long, String) -> Unit = { _, _ -> },
 ) {
     val qaLabel = onQa?.let { qaPendingLabel(pendingQa) }
     IncognitoSync(api)
@@ -637,8 +639,31 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (!selection.active && !photos && !calendar && !scheduled) FloatingActionButton(onClick = onNewConversation) {
-            Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
+        if (!selection.active && !photos && !calendar && !scheduled) Row(verticalAlignment = Alignment.CenterVertically) {
+            // The optional mux button beside "+" (Settings → Talk mode → Floating mux button).
+            val talkPrefs = api.itemTextState.globalPrefs
+            LaunchedEffect(Unit) { if (talkPrefs == null) api.itemTextState.loadGlobal() }
+            val floating = TalkSettings.from(talkPrefs).floating
+            if (floating != FloatingMux.Off) {
+                androidx.compose.material3.SmallFloatingActionButton(onClick = {
+                    scope.launch {
+                        val id = try { api.muxAIOpen() } catch (e: Exception) { e.rethrowCancellation(); null }
+                        // Without a mux assistant account, Accounts is where one is added (mux-ai.md).
+                        if (id == null) onAccounts()
+                        else {
+                            if (floating == FloatingMux.Talk) TalkLaunch.conversationId = id
+                            onOpenChannel(id, MuxAIName)
+                        }
+                    }
+                }) {
+                    if (floating == FloatingMux.Talk) Icon(Glyphs.Talk, contentDescription = "Talk to mux", modifier = Modifier.size(22.dp))
+                    else NetworkIcon(MuxAINetwork, 22)
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+            }
+            FloatingActionButton(onClick = onNewConversation) {
+                Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
+            }
         }
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
@@ -1158,9 +1183,18 @@ internal fun HubThreadRowContent(
                     Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(end = 4.dp).size(14.dp))
                 }
+                // Someone typing replaces the preview until they stop; a draft still wins (views.md "Hub list").
+                val typingIds = remember(thread.conversationIds, thread.conversationId) {
+                    (thread.conversationIds + thread.conversationId).filter { it != 0L }.distinct()
+                }
+                val typing by rememberTypingLabel(api.typingStore, typingIds, isGroup = thread.kind == "group")
+                val showTyping = typing != null && thread.draft.isBlank()
                 // A call shows its mark and its direction, state and length (views.md "Hub list").
-                val call = thread.previewCall?.takeIf { thread.draft.isBlank() }?.let { callPreviewLine(it, thread.previewNetwork) }
-                if (call != null) {
+                val call = thread.previewCall?.takeIf { thread.draft.isBlank() && !showTyping }?.let { callPreviewLine(it, thread.previewNetwork) }
+                if (showTyping) {
+                    Text(typing.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                } else if (call != null) {
                     CallMark(call.arrow, call.video, call.missed)
                     Spacer(Modifier.width(4.dp))
                     // The network the call came on, as in the timeline's call rows (views.md "Hub list").
