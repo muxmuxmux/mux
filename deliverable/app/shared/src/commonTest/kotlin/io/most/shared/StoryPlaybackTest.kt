@@ -52,4 +52,14 @@ class StoryPlaybackTest {
         assertNull(storyNeighbour(order, 6, -1))
         assertNull(storyNeighbour(order, 99, 1))
     }
+
+    @Test
+    fun theAuthorsNameOpensTheirChatOrClosesIntoTheChatAlreadyOpen() {
+        assertEquals(StoryAuthorAction.Chat(7), storyAuthorAction(7, chatPersonId = null, canOpenChat = true, canOpenProfile = true))
+        assertEquals(StoryAuthorAction.Close, storyAuthorAction(7, chatPersonId = 7, canOpenChat = true, canOpenProfile = true))
+        assertEquals(StoryAuthorAction.Chat(7), storyAuthorAction(7, chatPersonId = 8, canOpenChat = true, canOpenProfile = false))
+        assertEquals(StoryAuthorAction.Profile(7), storyAuthorAction(7, chatPersonId = null, canOpenChat = false, canOpenProfile = true))
+        assertEquals(StoryAuthorAction.None, storyAuthorAction(7, chatPersonId = null, canOpenChat = false, canOpenProfile = false))
+        assertEquals(StoryAuthorAction.None, storyAuthorAction(0, chatPersonId = null, canOpenChat = true, canOpenProfile = true))
+    }
 }

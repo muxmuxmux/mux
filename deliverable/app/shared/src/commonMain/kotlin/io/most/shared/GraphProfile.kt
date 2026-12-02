@@ -331,6 +331,7 @@ private fun StoryThumb(api: Api, s: GraphStory) {
 fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String? = null,
     groupId: Long = 0, onOpenProfile: (Long) -> Unit, onDismiss: () -> Unit,
     onNextPerson: (() -> Unit)? = null, onPreviousPerson: (() -> Unit)? = null,
+    onOpenChat: ((Long) -> Unit)? = null, chatPersonId: Long? = null,
 ) {
     val stories = rememberPersonStoryFeed(api, personId, groupId)
     val available = stories.orEmpty()
@@ -352,7 +353,8 @@ fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String
                 }) },
                 confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
         startKey != null -> StoryViewer(api, personId, name, available, available.indexOfFirst { it.key == startKey }.coerceAtLeast(0),
-            onOpenProfile = onOpenProfile, onDismiss = onDismiss, onNextPerson = onNextPerson, onPreviousPerson = onPreviousPerson)
+            onOpenProfile = onOpenProfile, onDismiss = onDismiss, onNextPerson = onNextPerson, onPreviousPerson = onPreviousPerson,
+            onOpenChat = onOpenChat, chatPersonId = chatPersonId)
     }
 }
 
@@ -370,7 +372,7 @@ internal fun ChatStoryLine(api: Api, personId: Long?, name: String, onOpenProfil
             })
     }
     openKey?.let { key -> if (personId != null) PersonStoryViewer(api, personId, name, key,
-        onOpenProfile = onOpenProfile, onDismiss = { openKey = null }) }
+        onOpenProfile = onOpenProfile, onDismiss = { openKey = null }, chatPersonId = personId) }
 }
 
 /** A ring opens stories. Without a story the photo opens the profile as usual. */
@@ -385,7 +387,8 @@ fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network
         }) {
         Avatar(name, network, uri, api, size = 34)
     }
-    if (open) PersonStoryViewer(api, personId, name, onOpenProfile = onOpenProfile, onDismiss = { open = false })
+    if (open) PersonStoryViewer(api, personId, name, onOpenProfile = onOpenProfile, onDismiss = { open = false },
+        chatPersonId = personId)
 }
 
 @Composable
@@ -404,6 +407,10 @@ internal fun StoryAuthorHeading(name: String, time: String, modifier: Modifier =
 fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory>, start: Int,
     onOpenProfile: ((Long) -> Unit)? = null, onDismiss: () -> Unit,
     onNextPerson: (() -> Unit)? = null, onPreviousPerson: (() -> Unit)? = null,
+    /** Opens the person's chat from the header's name (views.md "Story viewer header"). */
+    onOpenChat: ((Long) -> Unit)? = null,
+    /** The person whose chat the viewer was opened in, if any. */
+    chatPersonId: Long? = null,
 ) {
     if (stories.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -557,7 +564,9 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
             }
             val s = stories.getOrNull(pager.currentPage) ?: return@Box
             val receipt = receipts[s.key]
-            Column(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.45f)).padding(12.dp)) {
+            // The header takes its own taps and holds, so they never step through stories.
+            Column(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.45f))
+                .pointerInput(Unit) { detectTapGestures { } }.padding(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
                     stories.indices.forEach { i ->
                         val fill = when {
@@ -578,8 +587,13 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                             val sameProfile = openedProfile == ((profiles?.active ?: GlobalProfileId) to profiles?.scopeId)
                             if (sameProfile && profiles?.loaded != false && !pager.isScrollInProgress &&
                                 current != null && current.key == s.key && current.personId == s.personId) {
-                                onDismiss()
-                                onOpenProfile?.invoke(s.personId)
+                                val action = storyAuthorAction(s.personId, chatPersonId, onOpenChat != null, onOpenProfile != null)
+                                if (action != StoryAuthorAction.None) onDismiss()
+                                when (action) {
+                                    is StoryAuthorAction.Chat -> onOpenChat?.invoke(action.personId)
+                                    is StoryAuthorAction.Profile -> onOpenProfile?.invoke(action.personId)
+                                    StoryAuthorAction.Close, StoryAuthorAction.None -> Unit
+                                }
                             }
                         }
                     } else null
