@@ -1376,6 +1376,31 @@
       "id": "chat-smooth-typing",
       "description": "Smoother scrolling in chats while someone is typing",
       "destination": "inbox"
+    },
+    {
+      "id": "mux-reply-info-tokens",
+      "description": "Reply details, including the model and token use, are now in each mux reply's Info",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-chat-attachments",
+      "description": "Send photos, files and your location to mux",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-composer-model-button",
+      "description": "Choose mux's model from a button in the composer",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-approval-always-allow",
+      "description": "Always allow an action type straight from a mux approval card",
+      "destination": "inbox"
+    },
+    {
+      "id": "telegram-screen-off-keepalive",
+      "description": "Telegram stays connected with the screen off instead of reconnecting every few minutes",
+      "destination": "settings"
     }
   ]
 }
