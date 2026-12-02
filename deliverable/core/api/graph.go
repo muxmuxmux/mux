@@ -666,10 +666,14 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			return nil, ok, err
 		}
 		if strings.HasPrefix(p.Key, "fb:") {
-			return nil, ok, c.loadMessengerStory(ctx, p.PersonID, p.Key, accounts)
+			err = c.loadMessengerStory(ctx, p.PersonID, p.Key, accounts)
+			c.logStoryLoad("messenger", err)
+			return nil, ok, err
 		}
 		if strings.HasPrefix(p.Key, "ig:") {
-			return nil, ok, c.loadInstagramStory(ctx, p.PersonID, p.Key, accounts)
+			err = c.loadInstagramStory(ctx, p.PersonID, p.Key, accounts)
+			c.logStoryLoad("instagram", err)
+			return nil, ok, err
 		}
 		return nil, ok, c.loadTelegramStory(ctx, p.PersonID, p.Key, accounts)
 

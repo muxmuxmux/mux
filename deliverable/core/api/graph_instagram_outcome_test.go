@@ -74,3 +74,18 @@ func TestInstagramTrayOutcomeLogging(t *testing.T) {
 		}
 	}
 }
+
+func TestStoryLoadErrorClass(t *testing.T) {
+	for text, want := range map[string]string{
+		"Instagram story requests are spaced. Try again in a moment.": "spaced",
+		"Instagram is already refreshing":                             "busy",
+		"Instagram Stories is paused for this account":                "paused",
+		"Instagram Stories session unavailable or challenged":         "session",
+		"response unavailable":                                        "response_unavailable",
+		"something else":                                              "error",
+	} {
+		if got := storyLoadErrorClass(errors.New(text)); got != want {
+			t.Errorf("%q: got %q, want %q", text, got, want)
+		}
+	}
+}

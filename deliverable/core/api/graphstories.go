@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"sync"
@@ -339,6 +340,43 @@ func (c *Core) startTelegramProfileRead(ctx context.Context) (func(), error) {
 	}
 	gate.running, gate.lastProfileRead = true, now
 	return func() { gate.mu.Lock(); gate.running = false; gate.mu.Unlock() }, nil
+}
+
+// logStoryLoad records the class of one on-demand story load, never the story or account.
+func (c *Core) logStoryLoad(network string, err error) {
+	result := "loaded"
+	switch {
+	case err == nil:
+	case errors.Is(err, sql.ErrNoRows):
+		result = "not_found"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		result = "timeout"
+	default:
+		result = storyLoadErrorClass(err)
+	}
+	c.log.Info().Str("network", network).Str("result", result).Msg("Story load request")
+}
+
+// storyLoadErrorClass maps the fixed error texts of the load paths to short classes.
+func storyLoadErrorClass(err error) string {
+	text := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(text, "spaced"):
+		return "spaced"
+	case strings.Contains(text, "already refreshing"):
+		return "busy"
+	case strings.Contains(text, "paused"):
+		return "paused"
+	case strings.Contains(text, "rate limit"):
+		return "rate_limited"
+	case strings.Contains(text, "session"):
+		return "session"
+	case strings.Contains(text, "unknown"), strings.Contains(text, "not found"):
+		return "not_found"
+	case strings.Contains(text, "response unavailable"):
+		return "response_unavailable"
+	}
+	return "error"
 }
 
 func (c *Core) storyReceiptAllowedLocked(automatic bool) bool {
