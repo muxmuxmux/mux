@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -507,4 +508,177 @@ func (c *Core) resolveEmail(ctx context.Context, call *tb.Call) (*emailDetail, e
 		return nil, tb.Errorf(tb.ErrInvalidArgument, "invalid subject")
 	}
 	return e, nil
+}
+
+// ---- message actions ----
+
+// mcpMessageAction runs the composer's react, edit or delete path; tests replace it.
+func (c *Core) mcpMessageAction(action string, convID int64, nativeID, value string) error {
+	c.mcp.mu.Lock()
+	f := c.mcp.messageAction
+	c.mcp.mu.Unlock()
+	if f != nil {
+		return f(action, convID, nativeID, value)
+	}
+	var err error
+	switch action {
+	case "react":
+		_, err = c.react(convID, nativeID, value)
+	case "edit":
+		_, err = c.editMessage(convID, nativeID, value)
+	case "delete":
+		err = c.deleteMessage(convID, nativeID)
+	}
+	return err
+}
+
+// mcpFeatures reads the chat's message features; tests replace it.
+func (c *Core) mcpFeatures(convID int64) (*Features, error) {
+	c.mcp.mu.Lock()
+	f := c.mcp.features
+	c.mcp.mu.Unlock()
+	if f != nil {
+		return f(convID)
+	}
+	return c.features(convID)
+}
+
+var messageActionScope = map[string]tb.Scope{"react": tb.ScopeChatReact, "edit": tb.ScopeChatEdit, "delete": tb.ScopeChatDelete}
+
+func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
+	b.MustRegister(tb.RegistryMux, tb.Tool{
+		Name: "mux.review_message_action", Title: "Propose a message action",
+		Description: "Proposes one provider action on a message: a reaction, an edit of the user's own message, or deleting " +
+			"the user's own message for everyone. Only where the network supports it. Nothing happens until the user approves it.",
+		Scopes:      []tb.Scope{tb.ScopeChats},
+		Approval:    tb.ApprovalAlways,
+		Annotations: tb.Annotations{OpenWorld: true, Destructive: true},
+		Input: schema(pProfile+`,`+pChat+`,"message_id":{"type":"string"},"action":{"type":"string","enum":["react","edit","delete"]},`+
+			`"emoji":{"type":"string"},"replacement_body":{"type":"string"},"request_id":{"type":"string"}`,
+			"profile_id", "chat_id", "message_id", "action"),
+		ActionScopes: func(call *tb.Call) []tb.Scope {
+			var in struct {
+				Action string `json:"action"`
+			}
+			_ = json.Unmarshal(call.Args, &in)
+			if sc, ok := messageActionScope[in.Action]; ok {
+				return []tb.Scope{sc}
+			}
+			return nil
+		},
+		Prepare: func(ctx context.Context, call *tb.Call) (*tb.Review, error) {
+			a, err := c.resolveMessageAction(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			raw, _ := json.Marshal(a)
+			verb := map[string]string{"react": "React " + a.Emoji + " to", "edit": "Edit", "delete": "Delete for everyone"}[a.Action]
+			return &tb.Review{Summary: verb + " a message in " + strings.TrimSpace(a.Chat+" on "+networkTitle(a.Network)), Detail: raw}, nil
+		},
+		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
+			if !call.Approved {
+				return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+			}
+			a, err := c.resolveMessageAction(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			value := a.Emoji
+			if a.Action == "edit" {
+				value = a.Replacement
+			}
+			if err := c.mcpMessageAction(a.Action, a.convID, a.nativeID, value); err != nil {
+				return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the network did not accept the action")
+			}
+			r := &tb.Result{}
+			return r, r.SetData(map[string]any{"status": "requested", "action": a.Action,
+				"note": "The network confirms the change separately; check the chat."})
+		},
+	})
+}
+
+type messageAction struct {
+	Action      string `json:"action"`
+	Network     string `json:"network"`
+	AccountID   string `json:"account_id"`
+	ChatID      string `json:"chat_id"`
+	Chat        string `json:"chat"`
+	MessageID   string `json:"message_id"`
+	Message     string `json:"message"` // excerpt of the target message
+	Emoji       string `json:"emoji,omitempty"`
+	Replacement string `json:"replacement_body,omitempty"`
+	convID      int64
+	nativeID    string
+}
+
+func (c *Core) resolveMessageAction(ctx context.Context, call *tb.Call) (*messageAction, error) {
+	var in struct {
+		ProfileID       string `json:"profile_id"`
+		ChatID          string `json:"chat_id"`
+		MessageID       string `json:"message_id"`
+		Action          string `json:"action"`
+		Emoji           string `json:"emoji"`
+		ReplacementBody string `json:"replacement_body"`
+		RequestID       string `json:"request_id"`
+	}
+	if err := call.Decode(&in); err != nil {
+		return nil, err
+	}
+	if _, ok := messageActionScope[in.Action]; !ok {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "action must be react, edit or delete")
+	}
+	s, err := c.mcpScopeFor(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	conv, err := c.scopedConv(ctx, s, in.ChatID, tb.ScopeChats)
+	if err != nil {
+		return nil, err
+	}
+	id, err := parseID(in.MessageID, "message")
+	if err != nil {
+		return nil, err
+	}
+	it, err := c.reads.GetItem(ctx, id)
+	if err != nil || it == nil || it.ConversationID != conv.ID || it.NativeID == "" || it.RelationType != "" {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such message")
+	}
+	rec, ok := c.itemRecord(ctx, conv, it, call.Profile)
+	if !ok {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such message")
+	}
+	feat, err := c.mcpFeatures(conv.ID)
+	if err != nil {
+		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "chat is unavailable")
+	}
+	a := &messageAction{Action: in.Action, Network: conv.Network, AccountID: conv.AccountID, ChatID: idStr(conv.ID),
+		Chat: conv.Title, MessageID: idStr(it.ID), convID: conv.ID, nativeID: it.NativeID}
+	a.Message, _ = clip(rec.Body, 140)
+	age := c.now().UnixMilli() - it.TS
+	switch in.Action {
+	case "react":
+		e := strings.TrimSpace(in.Emoji)
+		if !feat.React || e == "" || utf8.RuneCountInString(e) > 16 {
+			return nil, tb.Errorf(tb.ErrUnsupported, "reactions are not available here")
+		}
+		if len(feat.AllowedReactions) > 0 && !slices.Contains(feat.AllowedReactions, e) {
+			return nil, tb.Errorf(tb.ErrUnsupported, "the network does not allow that reaction")
+		}
+		a.Emoji = e
+	case "edit":
+		body := strings.TrimSpace(in.ReplacementBody)
+		if !it.FromMe || !feat.Edit || (feat.EditMaxAgeMS > 0 && age > feat.EditMaxAgeMS) ||
+			(feat.EditMaxCount > 0 && it.EditCount >= feat.EditMaxCount) {
+			return nil, tb.Errorf(tb.ErrUnsupported, "this message cannot be edited")
+		}
+		if body == "" || len([]rune(body)) > mcpMessageMax {
+			return nil, tb.Errorf(tb.ErrInvalidArgument, "replacement_body must be 1 to %d characters", mcpMessageMax)
+		}
+		a.Replacement = body
+	case "delete":
+		if !it.FromMe || !feat.Delete || (feat.DeleteMaxAgeMS > 0 && age > feat.DeleteMaxAgeMS) {
+			return nil, tb.Errorf(tb.ErrUnsupported, "this message cannot be deleted for everyone")
+		}
+	}
+	return a, nil
 }

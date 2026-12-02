@@ -33,6 +33,9 @@ type mcpHost struct {
 	// emailSenders and sendEmail replace the verified senders and the compose path in tests.
 	emailSenders func(profileID string) ([]emailAccountInfo, error)
 	sendEmail    func(ctx context.Context, e *emailDetail) (*store.Item, error)
+	// messageAction replaces react, edit and delete in tests.
+	messageAction func(action string, convID int64, nativeID, value string) error
+	features      func(convID int64) (*Features, error)
 	// availMu serializes availability changes so the last one wins.
 	availMu sync.Mutex
 }

@@ -475,3 +475,50 @@ func TestMCPSendEmailUsesVerifiedSendersOnly(t *testing.T) {
 		t.Fatalf("execute = %+v sent=%+v", out.Error, sent)
 	}
 }
+
+func TestMCPMessageActionChecksOwnershipAndApproval(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	var done []string
+	f.c.mcp.features = func(int64) (*Features, error) {
+		return &Features{React: true, Edit: true, EditMaxAgeMS: 15 * 60 * 1000, Delete: true}, nil
+	}
+	f.c.mcp.messageAction = func(action string, convID int64, nativeID, value string) error {
+		done = append(done, action+":"+nativeID+":"+value)
+		return nil
+	}
+	mine := &store.Item{AccountID: "signal:me", ConversationID: f.signal, Kind: "message", NativeID: "$mine", TS: f.c.now().UnixMilli(),
+		Summary: "On my way", FromMe: true, Payload: json.RawMessage(`{"msgtype":"m.text","body":"On my way"}`)}
+	if _, err := f.s.InsertItem(ctx, mine, false); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := f.s.ItemsKeyset(ctx, store.ItemPage{ConversationID: f.signal, Limit: 50})
+	var theirs int64
+	for _, it := range items {
+		if !it.FromMe {
+			theirs = it.ID
+			break
+		}
+	}
+	p, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "editor", Grant: tb.Grant{Profiles: []string{store.GlobalProfile},
+		AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatEdit, tb.ScopeChatDelete}}})
+	call := func(args map[string]any) *tb.Result {
+		args["profile_id"], args["chat_id"] = store.GlobalProfile, idStr(f.signal)
+		raw, _ := json.Marshal(args)
+		return f.c.broker.Invoke(ctx, p, "mux.review_message_action", raw, "")
+	}
+	if r := call(map[string]any{"message_id": idStr(theirs), "action": "delete"}); r.Proposal != nil || r.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("proposed deleting someone else's message: %+v", r)
+	}
+	if r := call(map[string]any{"message_id": idStr(mine.ID), "action": "react", "emoji": "👍"}); r.Error == nil || r.Error.Class != tb.ErrNotFound {
+		t.Fatalf("react without grant = %+v", r.Error)
+	}
+	r := call(map[string]any{"message_id": idStr(mine.ID), "action": "edit", "replacement_body": "Running late"})
+	if r.Proposal == nil || len(done) != 0 {
+		t.Fatalf("edit proposal = %+v", r)
+	}
+	ref, _ := f.c.broker.Approve(r.Proposal.ID)
+	if out := f.c.broker.ExecuteApproved(ctx, ref); out.Error != nil || len(done) != 1 || done[0] != "edit:$mine:Running late" {
+		t.Fatalf("execute = %+v done=%v", out.Error, done)
+	}
+}
