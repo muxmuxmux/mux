@@ -67,6 +67,13 @@ class MainActivity : ComponentActivity() {
     // Asked only after a "Use phone call history" tap (phone.md). A refusal that comes back at once,
     // without the dialog, means Android blocked it (restricted settings, or "don't ask again").
     private var callLogAskedAt = 0L
+    // The phone-app role and the phone permission (phone.md "Default phone app"), from the user's taps.
+    private val phoneRoleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        PhoneRole.refresh(this)
+    }
+    private val phonePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        PhoneRole.refresh(this)
+    }
     private val callLogPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val instant = android.os.SystemClock.elapsedRealtime() - callLogAskedAt < 600
         val blocked = !granted && instant && !shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CALL_LOG)
@@ -196,6 +203,22 @@ class MainActivity : ComponentActivity() {
                     android.net.Uri.parse("package:$packageName")))
             }
         }
+        if (PhoneRole.available(this)) {
+            io.most.shared.PhoneAppHook.requestRole = {
+                PhoneRole.requestIntent(this)?.let { runCatching { phoneRoleRequest.launch(it) } }
+            }
+            io.most.shared.PhoneAppHook.openDefaultApps = { runCatching { startActivity(PhoneRole.defaultAppsIntent()) } }
+            io.most.shared.PhoneAppHook.requestPhonePermission = {
+                phonePermission.launch(arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.CALL_PHONE))
+            }
+            io.most.shared.PhoneAppHook.openDialPad = { number ->
+                runCatching {
+                    startActivity(android.content.Intent(this, DialActivity::class.java)
+                        .setData(android.net.Uri.fromParts("tel", number, null)))
+                }
+            }
+        }
+        PhoneRole.refresh(this)
         if (PhoneSms.available(this)) {
             io.most.shared.PhoneSmsHook.request = {
                 if (PhoneSms.granted(this)) PhoneSms.refresh(this, enable = true)
@@ -388,6 +411,7 @@ class MainActivity : ComponentActivity() {
         io.most.shared.AppForeground.set(true)
         BitchatRadio.screenChanged()
         if (mainOpened) PhoneContacts.refreshWriteAccess(this)
+        if (mainOpened) PhoneRole.refresh(this)
         if (!mainOpened) return
         lifecycleScope.launch { AccountExportFolders.scan(applicationContext, AndroidCore) }
         lifecycleScope.launch { LinkedInDeferredExports.scan(applicationContext) }
