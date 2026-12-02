@@ -331,7 +331,9 @@ only if Incognito permits it. Each item gets one receipt attempt.
 The Notes inbox lookup reads the audience Instagram returned for that login.
 Mux skips unsupported or expired items and leaves cached Notes to expire if
 the session cannot read them. A challenge or checkpoint stops refreshes
-for that login. Rate-limit responses defer further requests. The request
+for that login. A bare redirect or refusal without a challenge defers story
+reads for a day. Rate-limit responses defer further requests. Story media
+loads through the web client's form request for the known tray reel. The request
 contracts are source-backed by maintained open-source clients and have yet to
 be verified live with the linked mux login.
 

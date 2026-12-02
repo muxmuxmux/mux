@@ -347,9 +347,17 @@ func instagramTraySeconds(number json.Number) int {
 	return int(value)
 }
 
+// InstagramStoryDenied is a bare redirect, 401 or 403 with no challenge or checkpoint body.
+// It counts as a session error but defers reads instead of stopping them for good.
+type InstagramStoryDenied struct{ Status int }
+
+func (e InstagramStoryDenied) Error() string { return ErrInstagramStorySession.Error() }
+func (e InstagramStoryDenied) Unwrap() error { return ErrInstagramStorySession }
+
 func instagramResponseError(status int, body []byte) error {
-	if status >= 300 && status < 400 || status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return ErrInstagramStorySession
+	denied := status >= 300 && status < 400 || status == http.StatusUnauthorized || status == http.StatusForbidden
+	if denied && len(bytes.TrimSpace(body)) == 0 {
+		return InstagramStoryDenied{Status: status}
 	}
 	if status == http.StatusTooManyRequests {
 		return ErrInstagramStoryRateLimit
@@ -362,6 +370,9 @@ func instagramResponseError(status int, body []byte) error {
 		Errors        []struct{ Message string } `json:"errors"`
 	}
 	if json.Unmarshal(body, &envelope) != nil {
+		if denied {
+			return InstagramStoryDenied{Status: status}
+		}
 		return ErrInstagramStoryResponse
 	}
 	detail := envelope.Message + " " + envelope.ErrorType
@@ -377,46 +388,139 @@ func instagramResponseError(status int, body []byte) error {
 		strings.Contains(detail, "challenge") || strings.Contains(detail, "checkpoint") || strings.Contains(detail, "login_required") {
 		return ErrInstagramStorySession
 	}
+	if denied {
+		return InstagramStoryDenied{Status: status}
+	}
 	if status != http.StatusOK {
 		return ErrInstagramStoryResponse
 	}
 	return nil
 }
 
-// InstagramStoryReel retrieves one known tray reel with the same linked login.
-func InstagramStoryReel(ctx context.Context, login *bridgev2.UserLogin, reelID string) (*responses.ReelInfo, error) {
-	client, err := instagramStoryClient(login)
-	if err != nil {
-		return nil, err
-	}
-	endpoint := "https://i.instagram.com/api/v1/feed/reels_media/?" + url.Values{"reel_ids": {reelID}}.Encode()
-	status, body, err := instagramReadOnce(ctx, client, http.MethodGet, endpoint, nil, nil, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	return parseInstagramStoryReel(reelID, status, body)
+const instagramStoryMediaURL = "https://www.instagram.com/api/v1/feed/reels_media/"
+
+// InstagramReelRead reports the media request's outcome without provider values.
+type InstagramReelRead struct {
+	Status      int
+	Stage       string
+	ParseReason string
+	HeaderNames []string
+	ContentType string
 }
 
-func parseInstagramStoryReel(reelID string, status int, body []byte) (*responses.ReelInfo, error) {
+// InstagramStoryReel retrieves one known tray reel with the same linked login. It uses the
+// web client's POST form, since the logged-in GET of this endpoint no longer returns reels.
+func InstagramStoryReel(ctx context.Context, login *bridgev2.UserLogin, reelID, mediaID string) (*responses.ReelInfo, InstagramReelRead, error) {
+	read := InstagramReelRead{Stage: "preflight"}
+	client, err := instagramStoryClient(login)
+	if err != nil {
+		return nil, read, err
+	}
+	web := instagramWebState(client)
+	form := instagramReelForm(reelID, mediaID, web)
+	if form == nil {
+		read.ParseReason = "missing_web_state"
+		return nil, read, ErrInstagramStoryResponse
+	}
+	extra := http.Header{}
+	if web.rolloutHash != "" {
+		extra.Set("X-Instagram-AJAX", web.rolloutHash)
+	}
+	if web.sessionID != "" {
+		extra.Set("X-Web-Session-ID", web.sessionID)
+	}
+	var diagnostic instagramHTTPDiagnostics
+	read.Stage = "request"
+	status, body, err := instagramReadOnce(ctx, client, http.MethodPost, instagramStoryMediaURL, form, extra, &diagnostic, nil)
+	read.Status, read.HeaderNames, read.ContentType = status, diagnostic.headerNames, diagnostic.contentType
+	if err != nil {
+		return nil, read, err
+	}
+	if status == http.StatusOK {
+		read.Stage = "parse"
+	}
+	reel, reason, err := parseInstagramStoryReel(reelID, status, body)
+	read.ParseReason = reason
+	return reel, read, err
+}
+
+type instagramWeb struct{ dtsg, jazoest, rolloutHash, sessionID string }
+
+// instagramWebState reads the tokens the bridge already loaded from instagram.com.
+func instagramWebState(client *instameow.Client) instagramWeb {
+	raw, err := client.DumpState()
+	if err != nil || len(raw) == 0 {
+		return instagramWeb{}
+	}
+	var state struct {
+		Configs *struct {
+			Jazoest            string
+			WebSessionID       string
+			BrowserConfigTable *struct {
+				DTSGInitData         struct{ Token string `json:"token"` }
+				DTSGInitialData      struct{ Token string `json:"token"` }
+				InstagramWebPushInfo struct{ RolloutHash string `json:"rollout_hash"` }
+			}
+		}
+	}
+	if json.Unmarshal(raw, &state) != nil || state.Configs == nil {
+		return instagramWeb{}
+	}
+	web := instagramWeb{jazoest: state.Configs.Jazoest, sessionID: state.Configs.WebSessionID}
+	if table := state.Configs.BrowserConfigTable; table != nil {
+		web.dtsg, web.rolloutHash = table.DTSGInitData.Token, table.InstagramWebPushInfo.RolloutHash
+		if web.dtsg == "" {
+			web.dtsg = table.DTSGInitialData.Token
+		}
+	}
+	return web
+}
+
+func instagramReelForm(reelID, mediaID string, web instagramWeb) url.Values {
+	if n, err := strconv.ParseUint(reelID, 10, 64); err != nil || n == 0 || web.dtsg == "" {
+		return nil
+	}
+	ids, _ := json.Marshal([]string{reelID})
+	form := url.Values{"reel_ids": {string(ids)}, "fb_dtsg": {web.dtsg}}
+	if web.jazoest != "" {
+		form.Set("jazoest", web.jazoest)
+	}
+	if n, err := strconv.ParseUint(mediaID, 10, 64); err == nil && n > 0 {
+		form.Set("media_id", mediaID)
+	}
+	return form
+}
+
+func parseInstagramStoryReel(reelID string, status int, body []byte) (*responses.ReelInfo, string, error) {
+	body = instagramJSONBody(body)
 	if err := instagramResponseError(status, body); err != nil {
-		return nil, err
+		if status == http.StatusOK && errors.Is(err, ErrInstagramStoryResponse) && !json.Valid(body) {
+			return nil, instagramInvalidJSONReason(body), err
+		}
+		return nil, "", err
 	}
 	var reels responses.ReelInfoResponse
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
-	if decoder.Decode(&reels) != nil || reels.Status != "ok" {
-		return nil, ErrInstagramStoryResponse
+	if decoder.Decode(&reels) != nil {
+		return nil, "unexpected_envelope", ErrInstagramStoryResponse
+	}
+	if reels.Status != "ok" {
+		return nil, "provider_status", ErrInstagramStoryResponse
 	}
 	if reel, ok := reels.Reels[reelID]; ok {
 		if reel.ID == nil {
 			reel.ID = reelID
 		}
-		return &reel, nil
+		return &reel, "", nil
 	}
 	for _, reel := range reels.ReelsMedia {
 		if fmt.Sprint(reel.ID) == reelID {
-			return &reel, nil
+			return &reel, "", nil
 		}
 	}
-	return nil, ErrInstagramStoryResponse
+	if len(reels.Reels) == 0 && len(reels.ReelsMedia) == 0 {
+		return nil, "empty_reels", ErrInstagramStoryResponse
+	}
+	return nil, "reel_not_returned", ErrInstagramStoryResponse
 }
