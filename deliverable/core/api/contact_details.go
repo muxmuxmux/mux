@@ -128,7 +128,7 @@ func (c *Core) contactDetailIdentities(ctx context.Context, personID int64, prof
 
 func contactIdentitiesInAccounts(identities []*people.IdentityInfo, allowed map[string]bool, all bool) []*people.IdentityInfo {
 	return slices.DeleteFunc(slices.Clone(identities), func(id *people.IdentityInfo) bool {
-		return !all && !identityAddressInAccounts(id, allowed) && !(id.Network == gphotos.Network && allowed[gphotos.AccountID]) &&
+		return !all && !identityObservedInAccounts(id, allowed) && !(id.Network == gphotos.Network && allowed[gphotos.AccountID]) &&
 			!slices.ContainsFunc(id.Sources, func(src *store.IdentitySource) bool {
 				owner, imported := strings.CutPrefix(src.AccountID, "file-import/")
 				return imported && src.Origin == store.OriginDirectory && allowed[owner]

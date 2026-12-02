@@ -1379,19 +1379,25 @@ into one chat.
 ### Opening a person
 
 A person can be written to when they have a 1:1 chat or email thread, an email address, or a
-network where a 1:1 can be started. A person with none of these, such as one known only from
+network where a 1:1 can be started. A chat account in the active profile that found the person
+through its own live search or lookup can start that 1:1: the person view then shows the empty
+conversation with the composer on that exact account, and the first send starts the chat. Opening
+the person view never starts a chat. A person with none of these, such as one known only from
 Google Photos (a name the user gave a face, with no chat channel), never lands on an empty chat or
 a composer:
 
 - Every place that opens a person opens the person view only when the person can be written to,
   and their [contact profile](#contact-profile) otherwise: hub search's people and live
-  results, the [Merge suggestions page](#merge-suggestions-page), a merge or **Add to…** that
-  finishes, the Graph page and the Map, the photo viewer's and the photo timeline's people, and
-  [New conversation](#new-conversation).
+  results, a merge or **Add to…** that finishes, the Graph page and the Map, the photo viewer's
+  and the photo timeline's people, and [New conversation](#new-conversation).
+- A candidate on the [Merge suggestions page](#merge-suggestions-page), including **Show
+  dismissed**, always opens their [contact profile](#contact-profile): the user is deciding who
+  the person is.
 - The person's name in the rail's Photos view opens their [contact profile](#contact-profile).
 - If the person view is opened anyway (a notification, or the person's last channel went away),
   it shows its header and, in place of the conversation, "No chats with Alice yet · **View
-  profile**", with no composer.
+  profile**", with no composer. The line uses the first word of the same display name the header
+  shows.
 - In search results and New conversation, a person with nothing to open says "No chats with Alice
   yet" above **View contact**.
 
@@ -1758,7 +1764,8 @@ while the app runs. A section with nothing to show is not there at all.
    type on the left, with its values stacked on the right and source icons at the end of each value.
    Tapping the icons explains the sources. The section keeps review actions and
    shows **Life events** and **Keep in touch** when available. **Edit** opens the contact fields
-   from all sections and supports adding a custom type.
+   from all sections and supports adding a custom type. If the details cannot load, the section
+   says "Couldn’t load details." and never shows a raw error.
 4. **Contact info**: phones, email addresses and websites from the visible sources.
 5. **Work & profiles**: work, professional profiles and handles with the accounts that supply
    them. Existing profile-link actions and the GitHub section stay here.
@@ -3105,6 +3112,8 @@ Settings → People & contacts → **Merge suggestions** opens the **Merge sugge
 - The page shows the open merge suggestions as cards (see [people.md](people.md#suggestions-1)),
   one card per cluster of persons or groups that look alike, under a header that says how many
   ("3 suggested merges").
+- Tapping a person candidate's row or picture opens their [contact profile](#contact-profile),
+  never their chat.
 - Name and handle suggestions use the usual known-person rules (see [people.md](people.md#suggestions)).
   Searching in Search everyone, or opening a search result, never makes a suggestion.
 - Group suggestions use the active profile and show the title, network, and account of each

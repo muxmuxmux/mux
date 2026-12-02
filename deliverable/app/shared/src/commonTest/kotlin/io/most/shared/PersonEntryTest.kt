@@ -36,6 +36,35 @@ class PersonEntryTest {
     }
 
     @Test
+    fun aLinkedInPersonFoundBySearchOpensTheComposerOnTheExactAccount() {
+        // The LinkedIn account that looked the person up can start the 1:1: the person view shows
+        // the empty conversation with the composer on that account, not "No chats".
+        val linkedIn = PersonDetail(
+            id = 8, displayName = "Erin Example", networks = listOf("linkedin"),
+            identities = listOf(IdentityInfo(id = 80, network = "linkedin", nativeId = "ACoAAErin1", displayName = "Erin Example")),
+            newChats = listOf(NewChatOption(network = "linkedin", accountId = "linkedin:work-fixture", identityId = 80, available = true)),
+        )
+        val composable = linkedIn.forPersonComposer(emptyList())
+        assertTrue(canMessage(composable, emptyList()))
+        assertEquals(Screen.Person(8), personEntryScreen(composable, emptyList()))
+        val reply = resolveReply(composable, null) as? ReplyTarget.New
+        assertEquals("linkedin:work-fixture", reply?.option?.accountId)
+        // Without an eligible route the profile opens instead of a dead "No chats" page.
+        assertEquals(Screen.Profile(8), personEntryScreen(linkedIn.copy(newChats = emptyList()), emptyList()))
+    }
+
+    @Test
+    fun aMergeSuggestionCandidateOpensTheirProfile() {
+        assertEquals(Screen.Profile(8), suggestionCandidateScreen(8))
+    }
+
+    @Test
+    fun theAboutSectionNeverShowsARawError() {
+        assertEquals("Couldn’t load details.", aboutLoadError("this contact is unavailable in the active profile"))
+        assertEquals("Couldn’t load details.", aboutLoadError(null))
+    }
+
+    @Test
     fun theUsersOwnPersonHasNoMessage() {
         val self = gphotosOnly.copy(isSelf = true, channels = listOf(PersonChannel(id = 1, network = "telegram")))
         assertFalse(canMessage(self, emptyList()))
