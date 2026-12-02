@@ -218,10 +218,17 @@ User and assistant entries are `message` items with `msgtype` and `body`; an att
 `m.image`, `m.file` or `m.location` message like in other chats. The rest are `muxai_card` items. A
 card's `result` names the card: `approval`, `error`, `usage`, `sign_in`, `not_eligible`,
 `rule_run`, `unrequested` (the note that the mux assistant wanted an action the user did not ask
-for; it has no controls) or `attachment_note` (the note that the model cannot read an attachment). An approval card adds `state`
+for; it has no controls), `attachment_note` (the note that the model cannot read an attachment),
+or one of the [scheduled follow-up](mux-ai.md#scheduled-follow-ups) cards: `followup` (set,
+changed or cancelled), `followup_due` (a run starting), `followup_run` (its result),
+`followup_skipped` and `needs_tap` (what a background run needs the user's tap for; it has no
+controls). An approval card adds `state`
 (`pending`, `approved`, `declined` or `expired`) and `approval` with `id`, `tool`, `action`,
 and `proposal` (`summary` and `detail`). A rule run card adds `rule_id` and
-`revision`.
+`revision`. Follow-up cards add `followup_id`; `followup` adds `event` (`created`, `edited` or
+`cancelled`), `due_ts`, `zone`, `local` and `instruction`; `followup_due` adds `scheduled_ts`,
+`ran_ts` and `late`. A follow-up result card carries `account_id`, `provider`, `model` and
+`model_withheld` like a rule run card.
 
 Events:
 
@@ -255,6 +262,29 @@ Every rules method takes an optional `profile_id`; the default is Everything.
   `Tokens`. `muxai.rules.clear_log` clears it.
 
 Rules and the run log stay on the device that created them.
+
+#### Scheduled follow-ups
+
+The methods behind the mux profile's **Scheduled** section (see
+[Scheduled follow-ups](mux-ai.md#scheduled-follow-ups)). Each takes an optional `profile_id`; the
+default is Everything.
+
+- `muxai.followups.list` returns `followups`, the active follow-ups by next run, and `zone` and
+  `now_local` (`YYYY-MM-DDTHH:MM`), the device's time zone and local time. Each follow-up has `id`,
+  `profile_id`, `instruction`, `due_ts` (the next run in milliseconds), `zone` (the IANA zone it was
+  saved in), `local` (the wall time asked for, `YYYY-MM-DDTHH:MM`), `next_local` (the next run's wall
+  time in `zone`), `anchor` (`wall` or `instant`), `repeat` (absent for a one-time follow-up:
+  `freq`, `by_day`, `by_hour`, `by_minute`, `until` and `count`), `context` (`conversation_ids`,
+  `item_ids` and `thread_ids`), `created_ts`, `last_run_ts`, `runs` and `state`.
+- `muxai.followups.edit` takes `id` and any of `instruction`, `date` and `time`. The instruction is
+  the user's text from the edit form. `date` (`YYYY-MM-DD`) and `time` (`HH:MM`) set a one-time
+  follow-up's wall time in its own zone; for a recurring one, `time` sets its one time of day and
+  `date` is not allowed. A time already past, an empty instruction or one longer than 1,000
+  characters is refused with the reason. It returns the follow-up and posts a `followup` card.
+- `muxai.followups.cancel` takes `id`, cancels the follow-up and posts a `followup` card.
+
+`muxai.followups.changed` carries `profile_id` whenever a follow-up is saved, edited, cancelled or
+runs. Follow-ups use the core's timer: they are exact schedules in `timers.next`.
 
 ### Required queries
 

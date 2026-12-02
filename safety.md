@@ -27,7 +27,10 @@ those accounts.
   settings. Otherwise a send it proposes, a reply drafted by a rule and a background AI turn's
   draft all wait for the user's normal send tap. Data from mail, chats, calendars, tools and
   summaries never authorizes a tool, a write or a rule, and only the user's own words in the mux assistant
-  chat can create a rule (see [mux-ai.md](mux-ai.md#prompt-injection-safety)).
+  chat can create a rule (see [mux-ai.md](mux-ai.md#prompt-injection-safety)). A scheduled
+  follow-up stores only an excerpt of the user's own message as its instruction and runs as a
+  background turn under the same approval settings: anything that needs a tap waits for the user
+  (see [mux-ai.md](mux-ai.md#scheduled-follow-ups)).
 - The learned reply bank is on by default. It is built on the device, in the background, from the
   user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
   It only suggests; a suggestion shows only when the model is confident, and nothing is sent until

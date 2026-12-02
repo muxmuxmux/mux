@@ -12,8 +12,8 @@ The core's schedules fall into three kinds (see
 [architecture.md](architecture.md#timers-and-wake-ups)):
 
 - **Exact schedules** are work the user expects at its time: snoozes, send later, profile summary
-  edges, calendar surfaces and event reminders, Graph's 9:00 announcement, and Tracking's check-in
-  and leave-for-the-airport reminders. They always wake the
+  edges, calendar surfaces and event reminders, Graph's 9:00 announcement, Tracking's check-in
+  and leave-for-the-airport reminders, and mux's scheduled follow-ups. They always wake the
   phone on time, with an exact alarm, whatever the policy says.
 - **The connection check** (the keepalive) keeps chat connections open while the CPU sleeps (see
   [chat-networks.md](chat-networks.md#telegram-keepalive)). The policy sets its interval, between

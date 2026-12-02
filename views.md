@@ -3032,7 +3032,7 @@ Settings → **Notifications** holds every setting that decides what notifies:
   notification settings for `mux` (sound, vibration and the lock screen are per channel there);
   on Android 14 and later, **Full-screen calls**, Allowed or Off, which opens Android's full-screen
   permission; and, only while Android does not allow `mux` exact alarms, **Exact alarms**, Off
-  ("Snoozes, send later and reminders may come late"), which opens Android's alarms permission
+  ("Snoozes, send later, reminders and mux follow-ups may come late"), which opens Android's alarms permission
   (see [apps.md](apps.md#reminders-and-alarms-android)). All are read again on return.
 - **Live updates** (Android; see [tracking.md](tracking.md#android-live-updates)): ongoing
   notifications for a delivery on its day, a flight around its departure and a scheduled ride.

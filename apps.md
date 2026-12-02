@@ -437,8 +437,8 @@ no updates.
   `setAndAllowWhileIdle` alarm instead.
 - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
   If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze,
-  and Settings → Notifications shows an **Exact alarms** row warning that snoozes, send later and
-  reminders may come late (see [views.md](views.md#notification-settings)). When Android allows
+  and Settings → Notifications shows an **Exact alarms** row warning that snoozes, send later,
+  reminders and mux's scheduled follow-ups may come late (see [views.md](views.md#notification-settings)). When Android allows
   exact alarms again, the app sets the alarm again as exact.
 - After a reboot or an app update, a receiver for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` starts
   the service; the service asks the core for its next due time and sets the alarm, and the core
