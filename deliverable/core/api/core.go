@@ -35,6 +35,7 @@ import (
 	"most/core/networks"
 	"most/core/outbound"
 	"most/core/people"
+	"most/core/phonetools"
 	"most/core/secrets"
 	"most/core/store"
 )
@@ -127,6 +128,8 @@ type Core struct {
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
 	liveLoc   liveLocState
+	// phone is the private phone.* registry for the on-device agent (phone-tools.md).
+	phone *phonetools.Registry
 	cfg       Config
 	log       zerolog.Logger
 	logFile   *closedSafeFile
@@ -311,6 +314,7 @@ func New(cfg Config) (*Core, error) {
 		reminderWake:  make(chan struct{}, 1),
 		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
+	c.phone = phonetools.New(phonetools.Options{Emit: c.publish})
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
@@ -785,6 +789,7 @@ func (c *Core) shutdown() {
 	c.callsClosed = true
 	c.callMu.Unlock()
 	c.cancel()
+	c.phone.EndAllSessions()
 	c.callWG.Wait()
 	c.receiptWorkMu.Lock()
 	c.receiptWorkMu.Unlock()
