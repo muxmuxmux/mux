@@ -395,6 +395,13 @@ A pending message request sends neither reads nor typing. Email normally synchro
 `ChatViewing`. A provider may still show independent presence, such as Telegram's online and last
 seen information, while the session is connected.
 
+Some networks reveal reads in other ways:
+
+- Messenger marks a chat read when the user sends anything in an end-to-end encrypted chat, but not
+  in a normal chat.
+- Matrix reveals reads only through receipts: public `m.read`, or `m.read.private` with Private read
+  receipts on.
+
 ## Networks and priorities
 
 | Priority | Network | Connector | Notes |

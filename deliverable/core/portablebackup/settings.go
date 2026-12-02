@@ -54,6 +54,11 @@ func projectSettings(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &settings); err != nil {
 		return nil, errInvalid
 	}
+	// receipt_mode is a legacy field. Archives from builds with the Normal, Incognito
+	// ("never") and Manual receipt modes still validate, so the value passes through.
+	// The core no longer reads it: Incognito with suppress_read_receipts decides
+	// whether a receipt is sent (api/receipts.go, normal or never), so every legacy
+	// value, "manual" included, maps to the current default and turns on nothing.
 	switch settings.ReceiptMode {
 	case "", "normal", "never", "manual":
 	default:
