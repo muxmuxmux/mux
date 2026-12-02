@@ -75,7 +75,25 @@ data class Item(
     val via: ItemVia? = null,
     /** A live location's start, with its newest point (location-sharing.md). */
     val live: LiveLocation? = null,
+    /** An incoming message that mentions the user or replies to them (chat-networks.md "Message features"). */
+    val mentionsMe: Boolean = false,
+    /** A poll's question, options and the results that arrived (chat-networks.md "Message features"). */
+    val poll: Poll? = null,
 )
+
+/** A poll and its live results; mux never votes (views.md "Bubbles"). */
+@Serializable
+data class Poll(
+    val question: String = "",
+    val options: List<PollOption> = emptyList(),
+    val maxSelections: Int = 0,
+    val undisclosed: Boolean = false,
+    val voters: Int = 0,
+    val closed: Boolean = false,
+)
+
+@Serializable
+data class PollOption(val id: String = "", val text: String = "", val votes: Int = 0, val mine: Boolean = false)
 
 /** A gathered item's origin: "from Amazon email", whether it passed the authentication gate, and its own chat. */
 @Serializable

@@ -8,8 +8,8 @@
 # format: <module> <version> <git commit> <repository>
 
 go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc  https://github.com/mautrix/whatsapp
-# Telegram story updates forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
-github.com/muxmuxmux/telegram  v0.2611.1-0.20261201170310-040aaeed0319  040aaeed0319ac21e5277e5921f8436f1f4f44e4  https://github.com/muxmuxmux/telegram
+# Telegram story updates, poll results and group read ticks, forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
+github.com/muxmuxmux/telegram  v0.2611.1-0.20261202022514-5846d299e680  5846d299e6800932e4b44399b3f8714a8e6f745f  https://github.com/muxmuxmux/telegram
 # Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics.
 go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202020207-a6351e97c3b3  a6351e97c3b392788017bbd37eb5e08ff1ad8757  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages

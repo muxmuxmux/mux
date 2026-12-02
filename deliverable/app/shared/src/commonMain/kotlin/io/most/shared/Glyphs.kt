@@ -517,6 +517,19 @@ object Glyphs {
         }
     }
 
+    /** Mentions: an at sign, a small ring inside an open circle with a tail (views.md "Channel rail"). */
+    val Mention: ImageVector = glyph("mention") {
+        stroked(1.8f) {
+            moveTo(12f, 8.75f)
+            arcTo(3.25f, 3.25f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 15.25f)
+            arcTo(3.25f, 3.25f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 8.75f)
+            close()
+            moveTo(15.25f, 9f); lineTo(15.25f, 13.5f)
+            curveTo(15.25f, 15.5f, 18.5f, 15.5f, 19.5f, 13.5f)
+            arcTo(8f, 8f, 0f, isMoreThanHalf = true, isPositiveArc = false, 16f, 19f)
+        }
+    }
+
     /** Send: a paper plane pointing right. */
     val SendPlane: ImageVector = glyph("send_plane") {
         stroked(1.8f) {

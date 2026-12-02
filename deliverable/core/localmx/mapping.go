@@ -106,6 +106,9 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 			var nc msgContent
 			if len(c.NewContent) > 0 && json.Unmarshal(c.NewContent, &nc) == nil {
 				m.Summary, m.MediaURL = summarize(evtType, &nc), mediaURL(&nc)
+				if store.PollOf(c.NewContent) != nil {
+					m.Summary = pollSummary(c.NewContent)
+				}
 			} else {
 				m.Summary = summarize(evtType, &c)
 			}
@@ -125,6 +128,9 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 			return m, true
 		}
 		m.Summary = summarize(evtType, &c)
+		if c.Poll != nil {
+			m.Summary = pollSummary(content)
+		}
 		// A live location reads as one, not as the connector's note (location-sharing.md).
 		if c.MsgType == "m.location" && store.LiveOf(content, 0) != nil {
 			m.Summary = LiveSummary
@@ -144,17 +150,27 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 		}
 		return m, true
 	case "org.matrix.msc3381.poll.start", "m.poll.start":
-		q := ""
-		if c.Poll != nil {
-			q = c.Poll.Question.Text
-			if q == "" {
-				q = c.Poll.Question.Body
-			}
+		// Meta sends each newer snapshot of a poll as an m.replace of its poll.start; it updates
+		// the poll in place and is never a new item (chat-networks.md "Polls").
+		if c.RelatesTo != nil && c.RelatesTo.RelType == "m.replace" && c.RelatesTo.EventID != "" {
+			m.RelationType, m.RelatesTo, m.DontRenderEdited = "edit", c.RelatesTo.EventID, true
+			m.Summary = pollSummary(content)
+			return m, true
 		}
-		if q == "" {
-			q = c.Body
+		m.Summary = pollSummary(content)
+		return m, true
+	case "org.matrix.msc3381.poll.response", "m.poll.response":
+		// A vote has no body; it counts toward its poll's results (chat-networks.md "Polls").
+		if c.RelatesTo == nil || c.RelatesTo.EventID == "" {
+			return Mapped{}, false
 		}
-		m.Summary = strings.TrimSpace("Poll: " + q)
+		m.RelationType, m.RelatesTo = store.RelationVote, c.RelatesTo.EventID
+		return m, true
+	case "org.matrix.msc3381.poll.end", "m.poll.end":
+		if c.RelatesTo == nil || c.RelatesTo.EventID == "" {
+			return Mapped{}, false
+		}
+		m.RelationType, m.RelatesTo = store.RelationPollEnd, c.RelatesTo.EventID
 		return m, true
 	default:
 		// Unknown timeline events with a text fallback still show up.
@@ -164,6 +180,21 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 		}
 		return Mapped{}, false
 	}
+}
+
+// pollSummary is a poll's one-line summary, "Poll: <question>", from its content or the edit's
+// new content.
+func pollSummary(content []byte) string {
+	if p := store.PollOf(content); p != nil && p.Question != "" {
+		return oneLine("Poll: " + p.Question)
+	}
+	var c msgContent
+	_ = json.Unmarshal(content, &c)
+	if len(c.NewContent) > 0 {
+		_ = json.Unmarshal(c.NewContent, &c)
+	}
+	question, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(c.Body, "Poll: ")), "\n")
+	return oneLine("Poll: " + question)
 }
 
 // LiveSummary is a live location's summary, whatever note the connector put in its body.

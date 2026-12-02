@@ -153,9 +153,9 @@ class ChannelRailTest {
     @Test
     fun railFiltersKeepTheirRememberedKeysLabelsAndEmptyTexts() {
         // The keys are stored as hub.channel, so Drafts and Muted keep theirs.
-        assertEquals(listOf("drafts", "snoozed", "archived", "muted", "requests"), railFilterChannels.map { it.key })
-        assertEquals(listOf("Drafts", "Snoozed", "Archived", "Muted", "Requests"), railFilterChannels.map { it.label })
-        assertEquals(listOf("No drafts", "Nothing snoozed", "Nothing archived", "No muted chats", "No requests"), RailFilter.entries.map { it.emptyText })
+        assertEquals(listOf("drafts", "snoozed", "archived", "muted", "mentions", "requests"), railFilterChannels.map { it.key })
+        assertEquals(listOf("Drafts", "Snoozed", "Archived", "Muted", "Mentions", "Requests"), railFilterChannels.map { it.label })
+        assertEquals(listOf("No drafts", "Nothing snoozed", "Nothing archived", "No muted chats", "No unread mentions", "No requests"), RailFilter.entries.map { it.emptyText })
         assertTrue(DraftsChannel.drafts)
         assertFalse(ArchivedChannel.drafts)
         // Every filter is reachable from its rail entry.
@@ -169,6 +169,8 @@ class ChannelRailTest {
         assertEquals(true, railSearchFilter(SnoozedChannel)?.snoozedOnly)
         assertEquals(true, railSearchFilter(DraftsChannel)?.hasDraft)
         assertEquals(true, railSearchFilter(MutedChannel)?.mutedOnly)
+        assertEquals(true, railSearchFilter(RailFilter.Mentions.channel)?.mentionsOnly)
+        assertEquals("true", railJson(railSearchFilter(RailFilter.Mentions.channel)!!)["mentions_only"].toString())
         assertEquals("true", railJson(railSearchFilter(ArchivedChannel)!!)["archived_only"].toString())
         assertEquals("true", railJson(railSearchFilter(SnoozedChannel)!!)["snoozed_only"].toString())
     }

@@ -672,6 +672,11 @@ func (c *Core) startBridge(networkID string) error {
 			}
 		})
 	}
+	if source, ok := connector.(interface {
+		SetTelegramGroupReadOutbox(func(context.Context, networkid.PortalKey, networkid.MessageID))
+	}); ok {
+		source.SetTelegramGroupReadOutbox(mx.MarkOwnReadUpTo)
+	}
 	configureSignalStories(c.ctx, connector, mx)
 	mx.CanKeepRevokedContent = h.net.CanKeepRevokedContent
 	bcfg := networks.BridgeConfig("!" + networkID)

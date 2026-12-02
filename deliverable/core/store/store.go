@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -859,6 +860,11 @@ type Item struct {
 	Via *ItemVia `json:"via,omitempty"`
 	// Live is set on a live location's start, with its newest point (location-sharing.md).
 	Live *LiveLocation `json:"live,omitempty"`
+	// MentionsMe marks an incoming message that mentions the user or replies to them
+	// (chat-networks.md "Mentions").
+	MentionsMe bool `json:"mentions_me,omitempty"`
+	// Poll is a poll message's question, options and results (chat-networks.md "Polls").
+	Poll *Poll `json:"poll,omitempty"`
 }
 
 // ItemVia says where a gathered item comes from.
@@ -1086,6 +1092,10 @@ func scanItem(row interface{ Scan(...any) error }) (*Item, error) {
 	it.Payload = json.RawMessage(payload)
 	if it.RelationType == "" {
 		it.Live = LiveOf(it.Payload, it.TS)
+	}
+	it.MentionsMe = itemMentionsOwner(&it)
+	if it.RelationType == "" {
+		it.Poll = PollOf(it.Payload)
 	}
 	return &it, err
 }
@@ -1331,6 +1341,8 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 				AND COALESCE(json_extract(CAST(r.payload AS TEXT), '$."com.beeper.dont_render_edited"'), 0) = 1,
 			CASE WHEN r.relation_type = 'live' THEN CAST(r.payload AS TEXT) ELSE '' END,
 			r.conversation_id, r.send_status,
+			CASE WHEN r.relation_type IN ('edit', 'vote') THEN CAST(r.payload AS TEXT) ELSE '' END,
+			COALESCE(r.sender_identity_id, 0),
 			CASE WHEN r.relation_type = 'redaction' THEN EXISTS (SELECT 1 FROM most_deleted_content k
 				WHERE k.item_id = (SELECT id FROM most_item target WHERE target.native_id = r.relates_to)) ELSE 0 END
 		FROM most_item r WHERE r.relates_to <> '' AND r.relates_to IN (`+placeholders+`) AND r.send_status <> 'failed' ORDER BY r.ts, r.id`, args...)
@@ -1339,12 +1351,14 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	}
 	defer rows.Close()
 	lastOwnEdit := map[string]string{}
+	tallies := map[*Item]*pollTally{}
 	for rows.Next() {
 		var target, relType, summary, nativeID string
 		var fromMe, redacted, quiet, hasDeletedContent bool
-		var livePayload, status string
-		var convID int64
-		if err = rows.Scan(&target, &relType, &summary, &fromMe, &nativeID, &redacted, &quiet, &livePayload, &convID, &status, &hasDeletedContent); err != nil {
+		var livePayload, status, relPayload string
+		var convID, senderIdentity int64
+		if err = rows.Scan(&target, &relType, &summary, &fromMe, &nativeID, &redacted, &quiet, &livePayload, &convID, &status,
+			&relPayload, &senderIdentity, &hasDeletedContent); err != nil {
 			return err
 		}
 		it := byNative[target]
@@ -1359,8 +1373,25 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 			}
 		case "edit":
 			// An edit marked com.beeper.dont_render_edited replaces the content without showing
-			// "edited" (chat-networks.md "Message features").
+			// "edited" (chat-networks.md "Message features"). A poll's edit is the network's
+			// newer snapshot of its options, not an edit by its author (chat-networks.md "Polls").
 			if !redacted {
+				if it.Poll != nil {
+					p, results := PollOf([]byte(relPayload)), PollResultsOf([]byte(relPayload))
+					if p != nil {
+						closed := it.Poll.Closed
+						it.Poll.Question, it.Poll.Options, it.Poll.Undisclosed, it.Poll.Voters = p.Question, p.Options, p.Undisclosed, p.Voters
+						it.Poll.Closed = closed || p.Closed
+						if p.MaxSelections > 0 {
+							it.Poll.MaxSelections = p.MaxSelections
+						}
+					} else if results != nil {
+						// Results alone keep the poll's text and summary.
+						it.Poll.applyResults(results)
+						summary = it.Summary
+					}
+					quiet = quiet || p != nil || results != nil
+				}
 				it.Summary = summary
 				it.Edited = it.Edited || !quiet
 				// A network that echoes the user's edit back stores it twice, with the same text.
@@ -1368,6 +1399,29 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 					it.EditCount++
 					lastOwnEdit[target] = summary
 				}
+			}
+		case RelationVote:
+			if redacted || it.Poll == nil {
+				continue
+			}
+			answers, ok := PollAnswers([]byte(relPayload))
+			if !ok {
+				continue
+			}
+			voter := "me"
+			if !fromMe {
+				voter = nativeID
+				if senderIdentity != 0 {
+					voter = strconv.FormatInt(senderIdentity, 10)
+				}
+			}
+			if tallies[it] == nil {
+				tallies[it] = &pollTally{}
+			}
+			tallies[it].add(voter, fromMe, answers)
+		case RelationPollEnd:
+			if !redacted && it.Poll != nil {
+				it.Poll.Closed = true
 			}
 		case "redaction":
 			if status == "" || status == "sent" || status == "delivered" || status == "read" {
@@ -1406,9 +1460,12 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	for it, tally := range tallies {
+		tally.apply(it.Poll)
+	}
 	for _, it := range items {
 		if it.Redacted {
-			it.Summary, it.Payload, it.BlobRef, it.Live = "", json.RawMessage("{}"), "", nil
+			it.Summary, it.Payload, it.BlobRef, it.Live, it.Poll = "", json.RawMessage("{}"), "", nil, nil
 		} else if isWhatsAppMetadataNotice(it) {
 			it.Summary = "WhatsApp message unavailable"
 		}

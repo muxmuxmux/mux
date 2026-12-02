@@ -197,6 +197,10 @@ The hub list is the first screen.
 - The muted rows sit behind a **Muted (N)** divider row, where N is the number of muted rows. The
   block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
   only muted rows, expanded.
+- A row with an unread message that mentions the user or replies to them shows an **@** badge
+  next to its unread count (see [chat-networks.md](chat-networks.md#message-features)). A muted row
+  with an unread mention sorts among the unmuted rows, not behind the **Muted (N)** divider, and
+  keeps its muted mark. Reading the chat clears the badge, and the row returns to the muted block.
 - An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
   the midnight of its day), and sorts by that time (see
   [calendar-meetings.md](calendar-meetings.md#surfacing)). The sidebar's Calendar shows the full schedule.
@@ -412,11 +416,14 @@ list) is narrowed to the space beside it.
      unread badge.
   9. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)). It has no unread badge.
-  10. **Requests**, while there is something in Requests, with a count badge of pending requests:
+  10. **Mentions**, while any thread has an unread mention, with a count badge of those threads:
+     filters the hub to the threads with an unread message that mentions the user or replies to
+     them, muted or not (see [Hub list](#hub-list)). It is hidden when there are none.
+  11. **Requests**, while there is something in Requests, with a count badge of pending requests:
      filters the hub to the pending requests, shown in place of the hub's rows with the rail still
      open; the top bar shows "Requests" (see [requests.md](requests.md#requests-view)).
 
-  Drafts, Snoozed, Archived, Muted and Requests are filters, like the channels below: tapping one
+  Drafts, Snoozed, Archived, Muted, Mentions and Requests are filters, like the channels below: tapping one
   narrows the hub list in place, the rail stays open, and the top bar shows the filter's glyph and
   name ("Archived"). Rows under them work as in the hub, with their long-press menu (Unarchive on an
   archived row) and their "Snoozed until …" mark, and the muted rows are not folded away; under
@@ -1913,6 +1920,14 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   more than one person used it, with the emoji large enough to read at a glance. The user's own
   reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
   user's own.
+- A **poll** bubble shows its question in bold, then one row per option. Each row has the option's
+  text, its vote count, and a bar filled in proportion to the number of voters. The option the
+  user chose in the network's own app is checked. A line below reads "N votes", plus "· Closed"
+  once the poll ends. An undisclosed poll shows no counts until it closes. Results update in place
+  as votes arrive (see [chat-networks.md](chat-networks.md#message-features)). Options cannot be
+  tapped; `mux` does not vote.
+- A message that mentions the user has a thin accent bar along its leading edge, so the mention
+  is easy to find in a busy group.
 - A regular text chat bubble has an 80 dp minimum width where the available space permits.
 - Images and videos fill the bubble's width edge to edge, with no inner padding and with the
   bubble's rounded corners. A caption, if any, goes below the media.
