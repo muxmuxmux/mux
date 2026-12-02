@@ -1836,8 +1836,13 @@ while the app runs. A section with nothing to show is not there at all.
 
 ### Layout
 
-- On a narrow phone the page is one column edge to edge, with 12 dp between cards. On a wide window
-  or the Mac, the column is at most 720 dp wide and centred.
+- On a narrow phone the page is one column edge to edge, with 8 dp margins at the sides and 8 dp
+  between cards. On a wide window or the Mac, the column is at most 720 dp wide and centred.
+- Detail rows use standard list density: 12 dp inside the card, a narrow type column, and rows at
+  least 40 dp tall with even spacing. A value such as an email address or a phone number stays on
+  one line, ellipsized only when it cannot fit. Its source icons and compact 40 dp action buttons
+  sit in one row at the end of the value and never wrap onto a second line. Longer free text, such
+  as an address, a note or a bio, may wrap. Up to two source icons show, then a "+n" count.
 - Cards use the theme's surface colours and type scale, so they follow dark mode.
 
 ### Choose name
