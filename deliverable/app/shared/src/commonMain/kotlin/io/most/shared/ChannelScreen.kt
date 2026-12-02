@@ -88,7 +88,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     // Read again when an account connects or disconnects, so the menu follows the connection (views.md "Message actions").
     var accountRevision by remember { mutableStateOf(0) }
     var receiptRevision by remember { mutableStateOf(0) }
-    val features by produceState(ChatFeatures.Unknown, conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision, receiptRevision) {
+    var customizationRevision by remember { mutableStateOf(0) }
+    val features by produceState(ChatFeatures.Unknown, conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision, receiptRevision, customizationRevision) {
         value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures.Unknown }
     }
     var appliedBlastReply by rememberSaveable(conversationId, blastReply?.itemId) { mutableStateOf(false) }
@@ -167,6 +168,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     "person.avatars_changed", "people.changed" ->
                         if (conv?.let { it.kind == "email_thread" || it.isGitHubThread() } == true) dirty.trySend(Unit)
                     "account.changed", "core.ready" -> accountRevision++
+                    // The chat's customizations or its Use network theme choice (chat-networks.md "Chat customizations").
+                    "conversation.customization_changed", "prefs.changed" -> {
+                        val changed = evt.long("conversation_id")
+                        if (changed == conversationId || (changed == 0L && evt.type() == "conversation.customization_changed")) customizationRevision++
+                    }
                 }
             }
         }
@@ -410,6 +416,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             })
                         }
                         chatActions.HeaderItems(conv, features, dismiss, opener::apply)
+                        NetworkThemeMenuItem(features) { on ->
+                            dismiss()
+                            scope.launch { error = runAction { api.setPref(conversationId, NetworkThemePref, if (on) "" else "off") } }
+                        }
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
                         TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })
                         if (linkedInArchive != null) {
@@ -466,7 +476,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             val timeline = remember(items, timelineNetwork, firstUnreadId, seenPositions) {
                 chatTimelineRows(items, timelineNetwork, firstUnreadId, seenPositions)
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().chatThemeBackground(features)) {
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer"), and under the pinned card.

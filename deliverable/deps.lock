@@ -12,8 +12,9 @@ go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc
 github.com/muxmuxmux/telegram  v0.2611.1-0.20261202022514-5846d299e680  5846d299e6800932e4b44399b3f8714a8e6f745f  https://github.com/muxmuxmux/telegram
 # Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics,
 # the received contact presence observer, contact username, phone, email and work fields on ghost profiles,
-# and Messenger thread cutovers persisted only when changed, in batched transactions.
-go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202150130-34adcfa18128  34adcfa18128e91ade91d46ad9b6a860243c9f02  https://github.com/muxmuxmux/meta
+# Messenger thread cutovers persisted only when changed, in batched transactions,
+# and the read-only chatcustom observer for chat themes, chat emoji and nicknames.
+go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202173644-c44e0b0d2b3c  c44e0b0d2b3ce8008f189c34240699d85116befc  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 # Member headline and pronouns on ghost profiles, and members' public profile slugs as
 # linkedin-public: identifiers, forked from mautrix/linkedin v0.2611.0 (c79135a23c50358d3b4547c2ae4712099ea0158a).
