@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-ig-fb-story-texture-player",
+  "buildId": "android-20261201-exports-story-viewer-strip-cache",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1051,6 +1051,11 @@
       "id": "stories-strip-instant-on-open",
       "description": "Opening mux shows your stories strip right away instead of empty.",
       "destination": "inbox"
+    },
+    {
+      "id": "export-create-request-fallback-and-facebook-download",
+      "description": "Instagram and LinkedIn imports offer Create export / Request export when no export is ready; Facebook export downloads complete.",
+      "destination": "accounts"
     }
   ]
 }
