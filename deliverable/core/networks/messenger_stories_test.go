@@ -139,3 +139,20 @@ func TestMessengerStorySeenRequiresExactProviderAcknowledgement(t *testing.T) {
 		t.Fatal("seen acknowledgement must identify both the requested bucket and item")
 	}
 }
+
+func TestMessengerMediaToleratesNonCriticalErrorsWithData(t *testing.T) {
+	body := []byte(`{"data":{"nodes":[{"id":"fixture-bucket","unified_stories":{"edges":[{"node":{"id":"fixture-story","attachments":[{"media":{"image":{"uri":"https://scontent.example.fbcdn.net/a.jpg"}}}]}}]}}]},"errors":[{"message":"A sticker field failed","severity":"WARNING","code":1675030}],"extensions":{}}`)
+	var media messengerStoryMediaData
+	if err := decodeMessengerStoryResponse(http.StatusOK, body, &media); err != nil {
+		t.Fatalf("usable data rejected: %v", err)
+	}
+	if url, kind := media.find("fixture-bucket", "fixture-story"); url == "" || kind != "image" {
+		t.Fatalf("media not found: %q %q", url, kind)
+	}
+	missing := []byte(`{"data":{"nodes":null},"errors":[{"message":"Field failed","severity":"CRITICAL","code":1675030}]}`)
+	var empty messengerStoryMediaData
+	var diag MessengerStoryDiagnostic
+	if err := decodeMessengerStoryResponse(http.StatusOK, missing, &empty); !errors.As(err, &diag) || diag.Reason != "graphql_errors" || diag.Class != "unclassified" || diag.Code != 1675030 {
+		t.Fatalf("missing data should report the provider errors, got %+v", diag)
+	}
+}
