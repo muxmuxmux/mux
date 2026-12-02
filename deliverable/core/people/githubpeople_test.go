@@ -85,7 +85,7 @@ func TestGitHubSocialSuggests(t *testing.T) {
 	if got := f.e.Suggestions(); len(got) != 1 || got[0].Reason != "Same X account on GitHub" {
 		t.Fatalf("Stricter lost exact social evidence: %+v", got)
 	}
-	if socialKey("https://www.linkedin.com/in/Bob-Example/") != "linkedin:bob-example" || socialKey("reddit.com/u/bob") != "reddit:bob" || socialKey("https://example.com/bob") != "" {
+	if CanonicalKey("https://www.linkedin.com/in/Bob-Example/") != "linkedin:bob-example" || CanonicalKey("reddit.com/u/bob") != "reddit:bob" || CanonicalKey("https://example.com/bob") != "" {
 		t.Fatal("social URLs")
 	}
 }
