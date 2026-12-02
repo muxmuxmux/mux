@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import os
 import Security
 import ServiceManagement
 import UserNotifications
@@ -432,6 +433,7 @@ private final class Host {
     /// Runs on the event queue.
     private func dropSubscriber(_ fd: Int32) {
         guard subscribers.remove(fd) != nil else { return }
+        lifecycleLog.info("desktop app disconnected; \(self.subscribers.count, privacy: .public) left")
         if let watcher = subscriberWatchers.removeValue(forKey: fd) { watcher.cancel() } else { close(fd) }
         guard subscribers.isEmpty else { return }
         setAppVisible(false)
@@ -453,11 +455,23 @@ private final class Host {
     /// disappears without quitting (a crash or force quit), the host stops after a short grace period,
     /// unless a window reconnects first (apps.md "macOS app"). Called on the event queue.
     private func stopWithoutApp() {
-        guard SMAppService.agent(plistName: launchAgent).status != .enabled else { return }
+        let status = SMAppService.agent(plistName: launchAgent).status
+        lifecycleLog.info("no desktop app; login item status \(status.rawValue, privacy: .public)")
+        guard status != .enabled else { return }
         events.asyncAfter(deadline: .now() + 15) { [weak self] in
-            guard let self, self.subscribers.isEmpty,
-                  SMAppService.agent(plistName: launchAgent).status != .enabled else { return }
+            guard let self else { return }
+            let later = SMAppService.agent(plistName: launchAgent).status
+            lifecycleLog.info("self-stop check: subscribers \(self.subscribers.count, privacy: .public), login item status \(later.rawValue, privacy: .public)")
+            guard self.subscribers.isEmpty, later != .enabled else { return }
+            lifecycleLog.info("stopping: no desktop app for 15 s")
             kill(getpid(), SIGTERM)
+            // If the main queue does not run the SIGTERM handler, stop from here so the host is
+            // never left running alone (apps.md "macOS app").
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10) {
+                lifecycleLog.error("SIGTERM handler did not exit within 10 s; exiting without a Core shutdown")
+                if !hostSocketPath.isEmpty { unlink(hostSocketPath) }
+                exit(0)
+            }
         }
     }
 
@@ -753,11 +767,10 @@ private func run() throws {
 
     signal(SIGTERM, SIG_IGN)
     let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    hostSocketPath = socket.path
     stop.setEventHandler {
-        most_set_event_callback(nil)
-        most_shutdown()
-        unlink(socket.path)
-        exit(0)
+        lifecycleLog.info("SIGTERM: shutting down")
+        hostShutdown()
     }
     stop.resume()
     // A plain run loop, never NSApplication: an NSApplication checks in with Launch Services under
@@ -785,4 +798,25 @@ private func reportMCPBackground(_ running: Bool) {
     let request = running ? #"{"method":"mcp.background","params":{"running":true}}"#
         : #"{"method":"mcp.background","params":{"running":false}}"#
     _ = callABI(Data(request.utf8), most_call)
+}
+
+private let lifecycleLog = Logger(subsystem: "io.most.desktop.host", category: "lifecycle")
+private var hostSocketPath = ""
+private let shutdownOnce = NSLock()
+private var shuttingDown = false
+
+/// Stops Core, removes the socket and exits. Safe to call from any queue, at most once.
+private func hostShutdown() -> Never {
+    shutdownOnce.lock()
+    if shuttingDown {
+        shutdownOnce.unlock()
+        while true { sleep(60) }
+    }
+    shuttingDown = true
+    shutdownOnce.unlock()
+    most_set_event_callback(nil)
+    most_shutdown()
+    if !hostSocketPath.isEmpty { unlink(hostSocketPath) }
+    lifecycleLog.info("exited")
+    exit(0)
 }
