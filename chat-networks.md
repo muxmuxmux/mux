@@ -1679,7 +1679,7 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
 |---|---|---|
 | WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer. The connector writes every 1:1 offer as voice; `mux` also listens to `CallOffer` and `CallOfferNotice` itself and, when the offer is for video (its `<video>` child **[unverified]**, or the notice's media), makes the ringing item and the alert a video call | Nothing from the connector. `mux` listens to whatsmeow's `CallAccept`, `CallReject` and `CallTerminate` itself |
 | Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action, which the fork tags with `most.call_state` `ringing` and `most.call_id` | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
-| Signal | A call offer becomes an "Incoming call" message with a call action | A "Call ended" notice |
+| Signal | A call offer becomes an "Incoming call" (or "Incoming video call") message with a call action; the `muxmuxmux` fork adds the offer's voice or video type, `most.call_state` `ringing` and `most.call_id` | The fork bridges every hangup with its type: "Call answered on another device" (ended), "Call declined on another device" (declined), busy (missed), or "Call ended". Whether a linked device receives the offer and the accepted hangup while the phone is online is **[unverified]** |
 | Messenger | In end-to-end encrypted chats, the `muxmuxmux` fork bridges whatsmeow's `fb:call` events and the "ongoing call" log (`RTC_ONGOING_*`) as "Incoming voice call" or "Incoming video call" with `most.call_state` `ringing`. Which `fb:call` event types arrive while a call rings is **[unverified]**; unknown ones are logged by type. Chats that are not encrypted surface no ringing call | The fork bridges `fb:call` missed and ended events (with the length), the encrypted call log (`RTC_*`) and the other chats' call log (`xma_rtc_*`) as missed, ended or group call items |
 | Instagram | Nothing | The fork marks the call record notice (`IG_VIDEO_CALL_XMAT`) as an ended or missed call item |
 | Google Messages | Not applicable | Not applicable |
@@ -1703,7 +1703,8 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
 - The alert stops ringing when the call is answered elsewhere or ends: WhatsApp's `CallAccept`,
   `CallReject` or `CallTerminate` for that call, Telegram's accepted or discarded `updatePhoneCall`
   (through the `muxmuxmux` fork's call hook, matched by the ringing message's `most.call_id`), or
-  any network's missed or ended call item in that conversation. Otherwise it stops after 60
+  any network's missed, declined or ended call item in that conversation (Signal's hangups,
+  Messenger's `fb:call` end). Otherwise it stops after 60
   seconds.
 - A missed call adds a "Missed voice call" (or video) item to the timeline:
   - WhatsApp: when whatsmeow reports `CallTerminate` for a call that rang within the last two

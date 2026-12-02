@@ -326,7 +326,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("linked-device personal and group stories"),
 		PresenceReceive:     PresenceNone("Signal has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		IncomingCalls:       Yes("a 1:1 call offer becomes a ringing call item"),
+		IncomingCalls:       Yes("a 1:1 call offer becomes a ringing call item with its type; the fork's hangups end it"),
 		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them"),
 	},
 	"linkedin": {

@@ -21,6 +21,8 @@ type CallEvent struct {
 	Group  bool
 	Reason string
 	TS     time.Time
+	// Tags are an offer node's child tag names, for the log: protocol names, never content.
+	Tags []string
 }
 
 var callHandler atomic.Pointer[func(CallEvent)]

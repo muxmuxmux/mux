@@ -15,7 +15,7 @@ github.com/muxmuxmux/telegram  v0.2611.1-0.20261202191429-8cdce663818e  8cdce663
 # Messenger thread cutovers persisted only when changed, in batched transactions,
 # the read-only chatcustom observer for chat themes, chat emoji and nicknames, and Messenger and
 # Instagram calls bridged as call messages (mux/incoming-calls, a signed merge of mux/chat-customizations).
-go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202191727-1ce5a940f7db  1ce5a940f7db160f983b4797f4a19139644b8745  https://github.com/muxmuxmux/meta
+go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202192910-3a27b21951ea  3a27b21951ea621cfc4868d5ad74a9a5444084c3  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 # Member headline and pronouns on ghost profiles, members' public profile slugs as
 # linkedin-public: identifiers, first-degree participants as linkedin-degree:1, and the public
@@ -24,7 +24,7 @@ go.mau.fi/mautrix-linkedin => github.com/muxmuxmux/linkedin v0.2611.1-0.20261202
 # Slack RTM status observer and title and pronouns on ghost profiles, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
 go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202020132-2f5938d559b5  2f5938d559b56e7fc502e2bdf3e72677626244d2  https://github.com/muxmuxmux/slack
 # Signal story callback, chat state, poll ends and Incognito delivery-receipt fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).
-go.mau.fi/mautrix-signal     v0.2611.1-0.20261202023725-ee2526f92bb5  ee2526f92bb52154c776548704b1493c5edf3ee8  https://github.com/muxmuxmux/signal
+go.mau.fi/mautrix-signal     v0.2611.1-0.20261202192907-c6699245a66e  c6699245a66e74882138b24e9ededb2255c8aed9  https://github.com/muxmuxmux/signal
 
 # Shared libraries resolved by that release set:
 maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go

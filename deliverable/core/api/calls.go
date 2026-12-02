@@ -255,6 +255,10 @@ func (c *Core) onCallEvent(e networks.CallEvent) {
 		return
 	}
 	accountID := localmx.AccountID(e.Network, e.Login.ID)
+	// Enum-only, for checking what a linked device receives (chat-networks.md "Incoming calls"):
+	// never IDs, numbers or names.
+	c.log.Info().Str("network", e.Network).Str("kind", e.Kind).Bool("video", e.Video).Bool("group", e.Group).
+		Str("reason", e.Reason).Strs("offer_tags", e.Tags).Msg("Call signal")
 	if e.Network != "whatsapp" {
 		// Another network's call answered in another session or ended: stop ringing. Its record
 		// comes from the network's own call message.

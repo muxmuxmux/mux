@@ -133,6 +133,11 @@ func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLo
 				// offer's <video> child) and which call it is (chat-networks.md "Incoming calls").
 				e.Kind, e.CallID, e.TS, e.Group = "offer", v.CallID, v.Timestamp, !v.GroupJID.IsEmpty()
 				e.Video = whatsAppOfferIsVideo(v.Data)
+				if v.Data != nil {
+					for _, child := range v.Data.GetChildren() {
+						e.Tags = append(e.Tags, child.Tag)
+					}
+				}
 			case *events.CallOfferNotice:
 				e.Kind, e.CallID, e.TS, e.Video = "offer", v.CallID, v.Timestamp, v.Media == "video"
 				e.Group = v.Type == "group" || !v.GroupJID.IsEmpty()
