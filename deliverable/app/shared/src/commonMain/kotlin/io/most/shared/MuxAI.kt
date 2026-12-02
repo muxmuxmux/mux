@@ -324,21 +324,6 @@ fun muxAIApprovalStateLabel(state: String): String = when (state) {
     else -> ""
 }
 
-/** The reply streaming in and whether a turn runs, from the mux assistant's events (core-api.md "mux assistant"). */
-data class MuxAIStream(val text: String = "", val running: Boolean = false) {
-    /** The next state after [evt], for the mux assistant conversation [conversationId]. */
-    fun after(evt: JsonObject, conversationId: Long): MuxAIStream {
-        if (evt.long("conversation_id") != conversationId) return this
-        return when (evt.type()) {
-            "muxai.delta" -> copy(text = text + ((evt["text"] as? JsonPrimitive)?.content.orEmpty()), running = true)
-            "muxai.turn" -> MuxAIStream()
-            // The stored reply, or the tool call that follows its text, replaces the streamed text.
-            "item.added" -> if ((evt["item"] as? JsonObject)?.get("from_me") == JsonPrimitive(true)) this else copy(text = "")
-            else -> this
-        }
-    }
-}
-
 /** The mux assistant conversation's live state: the streamed reply, the running turn and the providers. */
 @Stable
 class MuxAIChatState {
@@ -366,15 +351,6 @@ fun rememberMuxAIChat(api: Api, conversationId: Long): MuxAIChatState {
         }
     }
     return state
-}
-
-/** The reply as it streams, before Core stores it. Plain text only. */
-@Composable
-fun MuxAIStreamingBubble(text: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(text, modifier = Modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp))
-    }
 }
 
 /** A reply's account, model and usage, in its long-press Info. Nothing for other items. */

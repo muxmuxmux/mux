@@ -266,8 +266,8 @@ with read state, mute, archive and notifications. It holds:
 
 - the user's messages, typed in its composer or sent by tapping a
   [suggested reply](suggested-replies.md#where-learned-suggestions-appear);
-- assistant replies, streamed as they arrive; each records its account, model and usage, shown in
-  the reply's long-press **Info**;
+- assistant replies, streamed as they arrive and rendered as Markdown (see [Replies](#replies));
+  each records its account, model and usage, shown in the reply's long-press **Info**;
 - the files, photos and locations the user attaches (see [Attachments](#attachments));
 - **tool cards**: the tool, its arguments and the sources of its result, collapsed by default;
 - **approval cards**: the exact action, account, destination and content, with **Allow once**,
@@ -284,6 +284,66 @@ to speak, the release sends the transcript as a normal turn, and the reply is re
 streams, sentence by sentence, or once it is complete (a Talk setting). Approval and tool cards are
 not read; approvals still need a tap in the timeline. The hub's optional floating mux button can
 open this chat directly in Talk mode.
+
+### Replies
+
+The mux assistant's replies render as Markdown on Android and the Mac. The user's own messages stay
+plain text.
+
+- **Elements.** Headings, bold, italic, strikethrough, inline code, bulleted and numbered lists
+  (nested by indentation), block quotes, horizontal rules, links and tables.
+- **Code blocks.** A fenced code block is monospace, keeps its lines unwrapped and scrolls
+  horizontally. Its **Copy** button copies the code alone.
+- **Tables.** A table keeps its columns aligned and scrolls horizontally when it is wider than the
+  bubble.
+- **Links.** Tapping a link opens it through the app's link handling, with its warnings for
+  suspicious and blocked links (see [links.md](links.md)). Only `http`, `https` and `mailto` links
+  are links.
+- **Untrusted output.** A reply is model output, so it is data, never markup the app obeys. Raw
+  HTML shows as its literal text. An image is never loaded: it shows as its alt text, linked to its
+  address. GitHub's `@mention` and `#123` links do not apply.
+- **Copying.** A reply's long-press menu has **Copy**, which copies the raw Markdown, and **Copy
+  text**, which copies the text without Markdown marks.
+
+**Streaming.** A reply renders progressively as it streams, with the same renderer as the stored
+reply. The renderer reads only the text, so a given text renders the same way while streaming and
+after it is stored. It reads incomplete Markdown so nothing flickers or breaks:
+
+- an unclosed code fence is a code block to the end of the text;
+- an unclosed `**`, `*`, `_`, `~~` or backtick in the last block applies its style to the end of
+  the text, and a marker with no text after it yet shows nothing;
+- a table whose header row has arrived renders as a table before its separator row and further
+  rows arrive;
+- a link still missing its closing parenthesis shows its label as plain text;
+- a last line that holds only the start of a block marker (`#`, `-`, `1.`, `>`, or one or two
+  backticks) is held back until more text arrives.
+
+**One bubble.** The streaming reply and the stored reply are the same bubble, with the same width
+rules, padding, text style and renderer. Core names the stored item before its first token streams,
+so the timeline keys the bubble by that name from its first frame to the stored item. The stored
+item takes over the bubble once it is loaded, so the text stops growing in place, with no swap and
+no change in width or position. While the user is at the newest message, the timeline stays there
+as the reply grows.
+
+**Live status.** While a turn runs, the reply bubble shows what the mux assistant is doing:
+
+| State | Label | Where in the bubble |
+|---|---|---|
+| Before the first token | **Thinking…** | The bubble's text |
+| A tool runs | A label for the tool (see below) | The bubble's text |
+| A proposal waits for its approval | **Waiting for your approval** | The bubble's text |
+| Text streams | **Typing…** | A small chip over the bubble's bottom edge, outside its layout |
+
+A tool's label comes only from trusted metadata: the tool's name and, for a chat read, the title
+of that chat when it is in the turn's profile. It never quotes tool arguments the model wrote.
+Examples: **Searching email…**, **Reading email…**, **Reading chat with Alice…**, **Searching
+chats…**, **Searching messages…**, **Looking up contacts…**, **Checking your calendar…**,
+**Sending…**, **Adding to your calendar…**, **Updating a chat…** and **Using your device…**. Any other tool reads **Working…**.
+
+The chat header's subtitle and the mux assistant's hub row preview show the same label while the
+turn runs. The status clears when the turn completes, fails or is stopped. **Waiting for your
+approval** stays until the approval is decided. A background rule turn shows a quiet **Working…**
+on the hub row only, since its result arrives later as a rule run card.
 
 ### Attachments
 
