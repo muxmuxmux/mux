@@ -391,8 +391,11 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	c.ensureMuxAIPhone()
 	phoneScopes := c.muxAIPhoneScopes()
 	intentScopes := intent.BrokerScopes()
-	if intent.Allows(muxai.IntentDevice) {
-		intentScopes = append(intentScopes, phoneScopes...)
+	// Only the phone capabilities the user's own words asked for, and only those this device has.
+	for _, sc := range intent.DeviceScopes() {
+		if slices.Contains(phoneScopes, sc) {
+			intentScopes = append(intentScopes, sc)
+		}
 	}
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,

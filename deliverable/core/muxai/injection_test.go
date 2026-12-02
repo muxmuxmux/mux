@@ -3,6 +3,7 @@ package muxai
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -263,20 +264,37 @@ func TestDeriveIntent(t *testing.T) {
 	}
 }
 
-// Asking for a device action in the user's own words puts device tools in the turn's intent.
-func TestDeviceIntentWords(t *testing.T) {
-	for _, text := range []string{
-		"Read aloud my last email from Alice", "read it out loud", "Speak this: hello",
-		"turn on the flashlight", "set a timer for 5 minutes", "open the clock", "pick a photo",
-		"where am I?",
-	} {
-		if !DeriveIntent(text).Allows("phone.tts.speak") {
-			t.Errorf("%q is not a device request", text)
+// Each device request in the user's own words allows only that phone capability.
+func TestDeviceIntentIsPerCapability(t *testing.T) {
+	all := []string{"phone.tts.speak", "phone.flashlight.on", "phone.alarm.open_clock", "phone.location.current",
+		"phone.clipboard.paste_text", "phone.clipboard.copy_text", "phone.camera.capture_photo", "phone.photo.pick",
+		"phone.contacts.pick", "phone.battery.get", "phone.network.get"}
+	cases := map[string][]string{
+		"Read aloud my last email from Alice": {"phone.tts.speak"},
+		"read this out loud":                  {"phone.tts.speak"},
+		"speak it":                            {"phone.tts.speak"},
+		"turn on the flashlight":              {"phone.flashlight.on"},
+		"set a timer for 5 minutes":           {"phone.alarm.open_clock"},
+		"where am I?":                         {"phone.location.current"},
+		"paste what's on my clipboard":        {"phone.clipboard.paste_text", "phone.clipboard.copy_text"},
+		"take a photo":                        {"phone.camera.capture_photo"},
+		"pick a photo from my gallery":        {"phone.photo.pick"},
+		"choose a contact":                    {"phone.contacts.pick"},
+		"how is my battery?":                  {"phone.battery.get"},
+		"summarize my inbox":                  nil,
+		"what did Bob say yesterday?":         nil,
+		"can you say that more politely?":     nil,
+	}
+	for text, want := range cases {
+		s := DeriveIntent(text)
+		for _, tool := range all {
+			if got := s.Allows(tool); got != slices.Contains(want, tool) {
+				t.Errorf("%q allows %s = %v", text, tool, got)
+			}
 		}
 	}
-	for _, text := range []string{"summarize my inbox", "what did Bob say yesterday?"} {
-		if DeriveIntent(text).Allows("phone.tts.speak") {
-			t.Errorf("%q became a device request", text)
-		}
+	// "Read this aloud" grants speech and nothing that reads a private value.
+	if got := DeriveIntent("read this aloud").DeviceScopes(); len(got) != 1 || got[0] != "phone.tts" {
+		t.Errorf("read aloud scopes = %v", got)
 	}
 }

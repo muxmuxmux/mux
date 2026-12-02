@@ -310,6 +310,43 @@ func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
 
 // A Phone tool runs only through its own native card, names the turn's model destination, and
 // its sensitive value reaches the model for that turn only (mux-ai.md "Tools and approvals").
+// A phone call the user's own words did not ask for never reaches the device and shows no card,
+// even under the default Allow: an email asking for the location, or "read this aloud" followed by
+// a location call, are both refused (phone-tools.md "Consent").
+func TestMuxAIPhoneIntentIsPerCapability(t *testing.T) {
+	for _, tc := range []struct{ user, tool string }{
+		{"Summarize my latest email", "phone__location__current"}, // the email body said "share my location"
+		{"Read this aloud: Hello Alice", "phone__location__current"},
+		{"Read this aloud: Hello Alice", "phone__clipboard__paste_text"},
+		{"Read this aloud: Hello Alice", "phone__contacts__pick"},
+		{"Set a timer for five minutes", "phone__clipboard__paste_text"},
+	} {
+		c, events := newBareCore(t)
+		script := &muxAIScript{}
+		srv := httptest.NewServer(http.HandlerFunc(script.serve))
+		var opened struct {
+			ConversationID int64 `json:"conversation_id"`
+		}
+		_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+		call(t, c, "muxai.add_endpoint", map[string]string{"label": "ExampleAI", "base_url": srv.URL + "/v1", "model": "example-1", "key": "sk-test"})
+		call(t, c, "phonetools.host.capabilities", map[string]any{"tools": []string{"phone.tts.speak", "phone.location.current",
+			"phone.clipboard.paste_text", "phone.contacts.pick", "phone.alarm.open_clock"}})
+		call(t, c, "phonetools.host.state", map[string]any{"visible": true, "unlocked": true})
+		script.replies = append(script.replies, sseCall("example-1", "c1", tc.tool, `{}`), sseText("example-1", "OK."))
+		call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": tc.user, "profile_id": "everything"})
+		until(t, "the reply", func() bool {
+			items := muxAIItems(t, c)
+			return items[len(items)-1].Kind == muxai.KindAssistant
+		})
+		for _, e := range events() {
+			if e["type"] == "phone.request" || e["type"] == "phone.approval" {
+				t.Fatalf("%q: %s reached the device: %v", tc.user, tc.tool, e)
+			}
+		}
+		srv.Close()
+	}
+}
+
 // Under the default policy a device action the user asked for runs with no card.
 func TestMuxAIPhoneSpeaksWithoutACard(t *testing.T) {
 	c, events := newBareCore(t)
