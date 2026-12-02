@@ -1,0 +1,19 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-r0mg
+statement: Android's exact alarm wakes the timer loop on time while the phone sleeps, and the Mac app reports its wake from sleep to the core.
+entities:
+- ent:core
+- ent:android-app
+- ent:macos-app
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    Android's exact alarm wakes it on time while the
+      phone sleeps, and the Mac reports its wake from sleep.
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    changes, and runs whatever came due meanwhile. Android's exact alarm wakes it on time while the
+      phone sleeps, and the Mac reports its wake from sleep.

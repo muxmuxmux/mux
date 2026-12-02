@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - calendar-meetings.md#/calendar-and-meetings/phone-calendar-on-android-p1/calendar-view
-message: calendar-meetings.md#/calendar-and-meetings/phone-calendar-on-android-p1/calendar-view is 11868 chars (cap 6000); split the section
+message: calendar-meetings.md#/calendar-and-meetings/phone-calendar-on-android-p1/calendar-view is 12101 chars (cap 6000); split the section

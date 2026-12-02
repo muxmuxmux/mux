@@ -5,4 +5,4 @@ rule: doc-too-large
 severity: warning
 subjects:
 - chat-networks.md#/chat-networks
-message: chat-networks.md has 57 sections (cap 40); split the document
+message: chat-networks.md has 59 sections (cap 40); split the document

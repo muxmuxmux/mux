@@ -187,7 +187,9 @@ sections:
       - Search (hub search and the other search fields, see [views.md](views.md#search)) reads through
         the same read-only pool, people included, so it never waits for a people recomputation, a reply
         bank write or any other writer.
-    hash: e6541af092ab3c04
+      - A chat's thread state (`thread.state`: archived, snooze and labels), read on every chat open,
+        uses the same read-only pool, so opening a chat never waits behind writers.
+    hash: a31393d8c113002a
   /architecture/the-go-core/timers-and-wake-ups:
     title: Timers and wake-ups
     kind: heading
@@ -275,6 +277,10 @@ sections:
         do not propagate.
     hash: 1a45139bdb47bc44
 coverage:
+  /architecture:
+    state: covered
+    note: Added line re-quoted on req:architecture-gq3m (mux is one Go core) and req:architecture-0e99 (core holds every connection); UI sentence stays on req:architecture-fsgd.
+    claimedBy: g78
   /architecture/platform-helpers:
     state: covered
     note: One requirement per bullet (macOS Swift helper, Android Kotlin code).
@@ -300,10 +306,10 @@ coverage:
       "phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth" is split across -08ze and -60fb.
       "only carries its frames. `localsend` is the LocalSend peer on the local network (see" is split across -60fb and -dknt.
     claimedBy: g109
-  /architecture/the-go-core/the-ui-s-reads:
+  /architecture/the-go-core/timers-and-wake-ups:
     state: covered
-    note: 'Shared pool: req:architecture-the-ui-s-reads-rht3; first-screen reads on own read-only pool: -4q1q; WAL readers never wait, hub answered once store opens: -rw2h; search through read-only pool: -psdb. "After a start, bridges catching up fill it with writers waiting for SQLite''s single write lock." is the explanatory cause motivating the separate pool, carried by -4q1q/-rw2h, not a separate obligation.'
-    claimedBy: g9
+    note: New timer-loop bullet carried by req:architecture-timers-and-wake-ups-hz8s, -ztph, -r0mg, -fhka; other sentences unchanged on existing requirements.
+    claimedBy: g78
   /architecture/two-ingestion-paths-into-one-store:
     state: covered
     note: Lead-in, both numbered paths (two sentences each), and the closing paragraph each carried by a requirement.
@@ -312,3 +318,7 @@ coverage:
     state: covered
     note: Lead-in plus one requirement per operation bullet.
     claimedBy: g9
+  /architecture/upstream-bridge-code:
+    state: covered
+    note: Bullets re-quoted with mux wording on req:architecture-upstream-bridge-05wh, -xhsx, -jwgx.
+    claimedBy: g78
