@@ -68,8 +68,9 @@ battery, and send nothing.
 1. Build `libmost.so` (`scripts/build-core-android.sh`) and boot an API 33 or later arm64 emulator
    with no accounts.
 2. Run `./gradlew -PmuxBaselineProfile :baselineprofile:connectedBenchmarkAndroidTest`.
-3. Copy `baselineprofile/build/outputs/connected_android_test_additional_output/benchmark/connected/<device>/BaselineProfileGenerator_generate-baseline-prof.txt`
-   to `android/src/main/baseline-prof.txt` and commit it.
+3. Copy `baselineprofile/build/outputs/connected_android_test_additional_output/benchmark/connected/<device>/BaselineProfileGenerator_generate-startup-prof.txt`
+   (the journeys run as a startup profile, so this is the file the run pulls; its rules are
+   Baseline Profile rules) to `android/src/main/baseline-prof.txt` and commit it.
 
 Without `-PmuxBaselineProfile` the generator module is not part of the build.
 
