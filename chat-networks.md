@@ -109,10 +109,42 @@ Inbound, `localmx` keeps what the connectors report:
 - **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
   messages up to that point as `read`; in a group, the first member's receipt does. Telegram
   reports them only in 1:1 chats, and Google Messages groups only approximately.
-- **Group reader avatars** come from WhatsApp's message-target receipts and public, unthreaded
-  Matrix receipts with a stored message target. The reader and the account must be joined to the
-  same group. Timestamp-based or aggregate read status still serves its usual purpose and does
-  not create a reader avatar.
+- **Group reader avatars** show who read up to which message. They come only from receipts that
+  name one reader. Each receipt also names that reader's exact message or that reader's own read
+  watermark:
+  - WhatsApp, Signal, LINE, LinkedIn and X send message-target receipts.
+  - Telegram sends message-target receipts, but only in the chats where it reports them.
+  - Google Messages RCS groups send the names on one message's "Read by" status.
+  - Messenger, Instagram and Google Chat send a per-member read watermark, placed at the latest
+    message at or before it.
+  - Matrix supplies public, unthreaded receipts with a stored message target.
+
+  The reader and the account must be joined to the same group. Aggregate read status that names no
+  reader still serves its usual purpose and does not create a reader avatar. This includes
+  Telegram's "someone read it" in groups. mux never sends a receipt to get any of these, so a
+  network that withholds read status from a user who hides their own receipts shows nothing
+  (see [Incognito](#incognito)).
+- **Mentions** of the user arrive in the event's `m.mentions.user_ids`. A connector names the user
+  there when someone mentions them, and bridgev2 adds the sender of a replied-to message, so a
+  reply to the user's message counts too. This applies to Slack, Discord, Telegram, Messenger,
+  Instagram, Google Chat and Matrix. A mention of the whole room (`@room`, `@channel`, `@here`,
+  `@everyone`) does not count. The item is marked as mentioning the user, which affects
+  [notifications](#notifications) and the [hub](views.md#hub-list).
+- **Polls** are one timeline item each, showing the question, the options and the live results
+  that arrived:
+  - The poll start is either a `poll.start` event or a message that carries one. WhatsApp and
+    Signal send the message form, and the item is summarized as "Poll: <question>".
+  - Each vote (`poll.response`) belongs to its poll, like a reaction. A voter's latest vote counts,
+    and an empty vote withdraws it.
+  - A newer snapshot of the poll is an `m.replace` of its `poll.start`. Meta sends one on every
+    change. It updates the options in place, is never a new item, and is not marked "edited".
+  - A `poll.end` closes the poll.
+
+  Votes and snapshots never notify or count as unread. Results show only what the network
+  delivered; `mux` never votes or opens a poll to fetch results. Some networks drop polls in the
+  connector, before they reach `localmx`: Signal's poll end, Telegram's result updates
+  (`UpdateMessagePoll`) and Discord's poll-only messages. Those show nothing more until their
+  connector forwards them.
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
   as an event that expires after the connector's timeout.
 - **Edits from the network** arrive as `m.replace` events that name the edited message's part as
@@ -453,6 +485,9 @@ the portal and drops the live copy), or the catch-up after a reconnect.
 - Only the user's mute silences a chat: a mute set in `mux`, or the chat's own mute on the network.
   Archiving in `mux` does not silence it, because a new message unarchives the thread (see
   [views.md](views.md#archive)).
+- A message that [mentions the user](#message-features) or replies to them notifies through the
+  chat's own mute, as on the networks themselves; this matters for Slack channels and Discord
+  guild channels, which start muted. A muted account or a muted profile still silences it.
 - A chat that the network deleted or moved out of the inbox (bridgev2's `DeleteRoom`) comes back to
   the hub with its next message, which notifies. An email thread out of the Inbox stays silent.
 - A pending message request (bridgev2's message-request flag on the portal) never notifies as a

@@ -34,12 +34,15 @@ type Thread struct {
 	LastActivityTS           int64          `json:"last_activity_ts"`
 	UnreadCount              int            `json:"unread_count"`
 	Muted                    bool           `json:"muted"`
-	Preview                  string         `json:"preview"`
-	PreviewFromMe            bool           `json:"preview_from_me"`
-	PreviewSender            string         `json:"preview_sender,omitempty"`
-	PreviewNetwork           string         `json:"preview_network,omitempty"`
-	Pinned                   bool           `json:"pinned"`
-	PinPosition              int            `json:"pin_position,omitempty"`
+	// UnreadMention marks a row with an unread message that mentions the user, even when muted
+	// (views.md "Hub list").
+	UnreadMention  bool   `json:"unread_mention,omitempty"`
+	Preview        string `json:"preview"`
+	PreviewFromMe  bool   `json:"preview_from_me"`
+	PreviewSender  string `json:"preview_sender,omitempty"`
+	PreviewNetwork string `json:"preview_network,omitempty"`
+	Pinned         bool   `json:"pinned"`
+	PinPosition    int    `json:"pin_position,omitempty"`
 
 	// SearchAliases are the titles of visible member chats used by Hub search before ranking.
 	SearchAliases []string `json:"-"`
@@ -77,6 +80,8 @@ type HubFilter struct {
 	UnreadOnly bool     `json:"unread_only,omitempty"`
 	// MutedOnly keeps only muted rows (views.md "Hub list", the Muted filter).
 	MutedOnly bool `json:"muted_only,omitempty"`
+	// MentionsOnly keeps only rows with an unread mention of the user (views.md "Mentions").
+	MentionsOnly bool `json:"mentions_only,omitempty"`
 	// HasDraft keeps only the threads with a composer draft (views.md "Drafts").
 	HasDraft        bool `json:"has_draft,omitempty"`
 	IncludeArchived bool `json:"include_archived,omitempty"`
@@ -241,6 +246,10 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		convs = kept
 	}
+	mentions, err := s.UnreadMentions(ctx)
+	if err != nil {
+		return nil, err
+	}
 	trackingTypes, err := s.TrackingTypesByConversation(ctx)
 	if err != nil {
 		return nil, err
@@ -327,6 +336,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			t.SearchAliases = append(t.SearchAliases, c.Title)
 		}
 		t.UnreadCount += c.UnreadCount
+		t.UnreadMention = t.UnreadMention || mentions[c.ID]
 		// A thread is muted when every conversation of it is: by its own flag, its account or a profile.
 		convMuted := c.Muted || f.MutedAccounts[c.AccountID] || f.MutedConvs[c.ID] ||
 			(c.ThreadPersonID != nil && c.ThreadKind == "person" && f.MutedPersons[*c.ThreadPersonID])
@@ -387,6 +397,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if f.MutedOnly && !t.Muted {
 			continue
 		}
+		if f.MentionsOnly && !t.UnreadMention {
+			continue
+		}
 		if f.HasDraft && t.Draft == "" {
 			continue
 		}
@@ -406,9 +419,10 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 				return a.PinPosition < b.PinPosition
 			}
 		}
-		// Unmuted rows, then muted rows, each by last message time (views.md "Hub list").
-		if a.Muted != b.Muted {
-			return !a.Muted
+		// Unmuted rows, then muted rows, each by last message time (views.md "Hub list"). A muted
+		// row with an unread mention sorts with the unmuted rows.
+		if aQuiet, bQuiet := a.Muted && !a.UnreadMention, b.Muted && !b.UnreadMention; aQuiet != bQuiet {
+			return !aQuiet
 		}
 		return a.sortTS() > b.sortTS()
 	})

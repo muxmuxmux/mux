@@ -44,7 +44,9 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// Only the user's mute silences a chat; F's archive (most_archive) unarchives on a new message
 		// and a network-side archive was just cleared by localmx (chat-networks.md "Notifications").
 		// An email thread out of the Inbox (archived on the server) stays silent.
-		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && isEmailNetwork(conv.Network)) &&
+		// A mention of the user or a reply to them notifies through the chat's own mute, as on the
+		// networks; a muted account or profile still silences it (chat-networks.md "Mentions").
+		"conversation": conv, "notify": notify && (!conv.Muted || it.MentionsMe) && !(conv.Archived && isEmailNetwork(conv.Network)) &&
 			!c.accountMuted(ctx, it.AccountID) && !c.emailSenderMuted(ctx, it),
 	}
 	category, noticeTS := c.itemNoticeCategory(ctx, conv, it)

@@ -104,9 +104,7 @@ func (i *Intent) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.Even
 		return err
 	}
 	if i.kind == intentGhost {
-		if i.c.Network == "whatsapp" {
-			// Live WhatsApp ghost reads carry explicit message targets. Other bridges may
-			// call the same method for timestamp approximations.
+		if groupReadNetworks[i.c.Network] {
 			i.c.ObserveGroupReadPosition(ctx, roomID, eventID, i.ghost)
 		}
 		upTo := ts.UnixMilli()
