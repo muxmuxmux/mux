@@ -625,13 +625,7 @@ fun HubScreen(
                     key(api, profileId) { ScheduledList(api, profileId, onOpenScheduled) }
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
-                onShown = {
-                    session.open()
-                    // A pull also asks polled story providers for new stories (graph.md "Stories and statuses").
-                    scope.launch {
-                        try { api.client.request<Unit>("graph.stories.refresh") } catch (e: Exception) { e.rethrowCancellation() }
-                    }
-                },
+                onShown = { session.open() },
                 dismissSwipe = searchDismissSwipe.takeIf { session.searching }, keepHeaderOnDismiss = keepSearchHeader,
                 onSwipeDismiss = { exitSearch(afterSwipe = true) },
                 header = {

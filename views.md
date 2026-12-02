@@ -616,9 +616,7 @@ scrolling page.
   it springs to fully shown if more than half its height is visible or the release is a quick
   downward flick. At half or less it springs closed, and a quick upward flick closes it from
   any position. Scroll input without a release settles when it stops. Once a pull has fully
-  opened search, it focuses the field and shows the keyboard. That pull also asks the polled
-  story sources for new stories in the background (see
-  [graph.md](graph.md#stories-and-statuses)). **Search** from the overflow menu does not.
+  opened search, it focuses the field and shows the keyboard.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
 - **Search** in the overflow menu reveals the area with the field focused and the keyboard shown.

@@ -342,6 +342,17 @@ func (c *Core) startTelegramProfileRead(ctx context.Context) (func(), error) {
 	return func() { gate.mu.Lock(); gate.running = false; gate.mu.Unlock() }, nil
 }
 
+// requestStoryRefresh asks each polled story tray for new stories when the app comes to the
+// foreground (graph.md "Stories and statuses"). Each tray reads once in the background under its
+// manual spacing, backoff and challenge stop; the caller does not wait for providers.
+func (c *Core) requestStoryRefresh() { storyRefresh(c) }
+
+// storyRefresh is a variable so tests can observe when the foreground asks for stories.
+var storyRefresh = func(c *Core) {
+	c.requestInstagramStoryRefresh()
+	c.requestMessengerStoryRefresh()
+}
+
 // logStoryLoad records the class of one on-demand story load, never the story or account.
 func (c *Core) logStoryLoad(network string, err error) {
 	result := "loaded"
