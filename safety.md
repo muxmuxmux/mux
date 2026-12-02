@@ -17,7 +17,8 @@ those accounts.
 - `mux` never automates sends. Every message is sent by a human action, except throttled broadcasts,
   scheduled sends the user created (see [outbound.md](outbound.md)), sends by the mux assistant or an MCP
   client in a group the user set to Allow (below), and rate-limited sends by the mux assistant's
-  background turns to the networks the user chose for them (below). A suggested reply is sent only
+  background turns (scheduled follow-ups and reply rules), which the user explicitly authorized on
+  2026-12-02 for the networks listed below. A suggested reply is sent only
   by the user's explicit tap on its chat chip or notification choice; `mux` never sends one by
   itself (see [suggested-replies.md](suggested-replies.md)). A live location's updates are part of
   the share the user started with Share, end at its chosen time or on Stop, and never start by
@@ -37,11 +38,29 @@ those accounts.
   story views. Device tools are never reachable over the network.
 - In an interactive turn the mux assistant sends only when the user set **Send messages and
   replies** to Allow in its approval settings, or taps **Allow once** or **Always allow** on that
-  send's approval card. A background turn (a reply rule or a scheduled follow-up) may send without
-  a tap only to SMS/RCS, Signal, Telegram, WhatsApp, Messenger and email, outside Incognito chats
-  and within its rate limits, and it never deletes (see
-  [mux-ai.md](mux-ai.md#sending-from-background-turns)). A draft left by **Draft on match** waits
-  for the user's normal send tap. Data from mail, chats, calendars, tools and
+  send's approval card. On 2026-12-02 the user explicitly authorized the mux assistant to send
+  without a tap when it runs on its own, in a scheduled follow-up or a reply rule (see
+  [mux-ai.md](mux-ai.md#sending-from-background-turns)):
+  - **Networks.** Only SMS/RCS through Google Messages, Signal, Telegram, WhatsApp, Messenger and
+    email.
+  - **Always a tap.** Discord, X, Instagram, LINE, Google Chat, LinkedIn, Slack, Reddit, every other
+    network, and any chat in Incognito. The run sends nothing there and posts a note that the send
+    needs the user's tap.
+  - **Reply rules.** A rule sends only when the user's own words that asked for it ask mux to reply
+    or send. Such a rule shows a **Sends automatically** badge, and its own switch turns that off
+    and on again. It sends only into the chat whose message started the run, never anywhere else,
+    whatever the model asks.
+  - **Limits.** At most one send to a chat in 10 minutes and 20 sends in a rolling day in all, and
+    sends on WhatsApp and Messenger at least a minute apart (see
+    [outbound.md](outbound.md#ban-safety)). A send over a limit is not sent. A send whose outcome
+    is uncertain is never retried.
+  - **Log and undo.** Every background send posts a card in the mux chat that notifies, naming the
+    chat and network from mux's own data and the start of the text. Where the network can delete
+    a sent message for everyone, the card offers **Delete for everyone**, with the usual
+    confirmation.
+  - **Deletes.** A background turn never deletes: a delete always asks the user.
+
+  A draft left by **Draft on match** waits for the user's normal send tap. Data from mail, chats, calendars, tools and
   summaries never authorizes a tool, a write or a rule, and only the user's own words in the mux assistant
   chat can create a rule (see [mux-ai.md](mux-ai.md#prompt-injection-safety)). A scheduled
   follow-up stores only an excerpt of the user's own message as its instruction and runs as a
@@ -478,7 +497,7 @@ Beeper keeps running in parallel until the user decides to switch.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Meta account flags or bans | Losing an account | Human-like use, 2FA on, sessions added slowly. The only unattended sends are the user's own reply rules and scheduled follow-ups, which the user chose to allow on WhatsApp and Messenger, capped at one per chat in 10 minutes and 20 a day, spaced a minute apart on Meta networks |
+| Meta account flags or bans | Losing an account | Human-like use, 2FA on, sessions added slowly. The only unattended sends are the user's own reply rules and scheduled follow-ups, which the user authorized on 2026-12-02 for WhatsApp and Messenger, capped at one per chat in 10 minutes and 20 a day, spaced a minute apart on Meta networks |
 | Android kills the service | Missed messages | Foreground service plus exemption, measured in Phase 0; FCM-hook relay as plan B |
 | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
 | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |

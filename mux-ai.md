@@ -5,7 +5,8 @@ The mux assistant is added from **Accounts → Add account → mux**. It is a re
 conversation sorts, mutes, archives and counts unread like any other chat. The assistant reads the
 user's mux data through private in-process tools and carries out the actions the user asks for,
 under the user's approval settings: by default each change waits for the user's approval in that
-chat. The mux contact uses the smiling Pocket TV avatar
+chat. When mux runs on its own, in a scheduled follow-up or a reply rule, it may send without a tap
+within the limits the user authorized (see [Sending from background turns](#sending-from-background-turns)). The mux contact uses the smiling Pocket TV avatar
 in the hub, chat header, contact profile and Android notifications.
 
 **Name.** The assistant's name is lowercase **mux**, the brand. The contact, the chat title and the
@@ -361,8 +362,10 @@ account** or "<account> · Sign in again" when that is the state. The sections f
 2. **Approvals.** Allow, Ask or Never for each action group (see
    [Approval settings](#tools-and-approvals)).
 3. **Rules.** The rule list and run log, with pause and resume, edit, test, approve, delete and
-   **Pause all rules** (see [Rules list and run log](#rules-list-and-run-log)). Rules never send by
-   themselves, and the profile has no auto-send setting.
+   **Pause all rules** (see [Rules list and run log](#rules-list-and-run-log)). A rule that sends by
+   itself shows a **Sends automatically** badge and its own switch (see
+   [Sending from background turns](#sending-from-background-turns)); there is no profile-wide
+   auto-send setting.
 4. **Scheduled.** The active [scheduled follow-ups](#scheduled-follow-ups): when each runs next,
    its recurrence and its exact instruction, with **Edit** (time and text) and **Cancel**.
 5. **Background AI.** The limits of [background AI turns](#background-ai-turns), read-only: 3
@@ -553,7 +556,10 @@ locations the user attaches.
   never widen the scope. Within the scope, the host checks the action, the account and the exact
   target, then asks for approval of the exact content and destination.
 - **Rules.** Only a direct instruction in the mux assistant chat creates a rule proposal. A background
-  turn can summarize or draft under an approved rule, but cannot create, edit or enable one.
+  turn can summarize or draft under an approved rule, and send into the matched chat when the rule's
+  **Sends automatically** is on, but cannot create, edit or enable one. Whether a rule may send
+  comes from the user's own message that asked for it, which Core stores with the rule, never from
+  the model's proposal.
 - **Scheduled follow-ups.** A follow-up's instruction is always an excerpt of the user's own
   composer text, and its run derives its intent scope from that text alone (see
   [Scheduled follow-ups](#scheduled-follow-ups)). Model output, tool data and quoted data can
@@ -577,7 +583,7 @@ typed **rule proposal** card the user approves.
 | Identity | Rule ID, revision, profile, creating turn, enabled or paused, created and expiry times, one-shot or recurring, approval hash. |
 | Event | New incoming mail or message, the owning account and the route. |
 | Conditions | AND/OR predicates over approved fields: exact account, exact sender address or provider ID, conversation, and active hours. People resolve to exact senders during review. Display names, aliases, mailing lists and Reply-To differences stay ambiguous until the user resolves them. No scripts and no prompt-based matching. |
-| Actions | **Group notifications**, **Draft on match**, or a **background AI turn** that posts a summary card or a local draft. |
+| Actions | **Group notifications**, **Draft on match**, or a **background AI turn** that posts a summary card or a local draft, or replies in the matched chat when **Sends automatically** is on. |
 | Limits | Per-rule caps, cooldown and expiry. A "wait for" rule is one-shot and its proposal names an explicit expiry. A recurring rule names its frequency and grouping. |
 | Authority | Approval binds the revision, profile, accounts, conditions, route, action, AI budget and expiry. Editing any of them creates an inactive revision awaiting approval. |
 
@@ -596,9 +602,10 @@ rule takes over the default notification for a matched item, so it is never show
 
 A background turn runs on a named provider account with:
 
-- Mux tools scoped to the rule's accounts: reads, sends within
-  [Sending from background turns](#sending-from-background-turns), and other changes only in
-  groups the user set to Allow; never deletes, and no Phone or Mac tools;
+- Mux tools scoped to the rule's accounts: reads, sends into the matched chat when the rule's
+  **Sends automatically** is on, within
+  [Sending from background turns](#sending-from-background-turns), and no other changes; never
+  deletes, and no Phone or Mac tools;
 - the matched event and its thread as data, not the whole conversation;
 - at most 3 model calls and 20,000 tokens per run;
 - at most 20 runs a day per rule and 200,000 tokens a day per account (defaults the user can
@@ -612,20 +619,48 @@ accounts may both run background turns.
 
 ### Sending from background turns
 
-The user decided that a background turn may send without a tap. The interactive Send setting does
-not apply to it; these rules do:
+On 2026-12-02 the user explicitly authorized mux to send without a tap when it runs on its own: "Yes
+of course it can." A background turn, a scheduled follow-up or a reply rule, may send without a
+tap. The interactive Send setting does not apply to it; these rules do:
 
 - **Destinations.** A send runs only when every destination is SMS/RCS through Google Messages,
   Signal, Telegram, WhatsApp, Messenger or email. Any other network, including the networks that
   forbid automation, and any chat in Incognito, is not sent; the run reports it and the user can
   send it by hand.
 - **Deletes.** A background turn never deletes. Delete tools are not offered to it, whatever the
-  Delete setting.
+  Delete setting: a delete always asks the user.
+- **Reply rules.** A rule sends only when the user's own message that asked for the rule asks mux
+  to reply or send ("reply", "respond", "send" or "forward"). Core stores that message with the
+  rule when the user approves it and derives the answer from it the same way a follow-up's intent
+  comes from its stored instruction; the model's proposal can never turn it on. Such a rule gets
+  **Sends automatically** on, and the Rules list shows that badge with a switch to turn it off and
+  on again. The switch takes effect at once without a new approval, because it is the user's own
+  tap; it can be turned on only for a rule whose stored message asks to send. A rule whose message
+  does not ask to send, or a rule saved before mux stored the message, keeps read-only tools. With
+  the switch off, the run's send tools are not offered, and a reply the rule wanted gets the
+  needs-tap note.
+- **The rule's chat.** A rule's run sends only into the conversation of the item that started it,
+  a reply in that chat or to that email. Core binds the destination in the run's grant, so a send
+  to any other chat, or a new email, is refused whatever the model asks.
 - **Rate limits.** At most one send to a chat in 10 minutes and 20 across all chats in a rolling
   day. Sends on WhatsApp and Messenger are also spaced at least a minute apart, the widest
   broadcast throttle (see [outbound.md](outbound.md#ban-safety)). A send over a limit is refused as
   rate-limited, with the time the next one may run, and is never retried. Interactive turns and
   MCP clients never get these sends.
+- **Uncertain outcomes.** A send whose outcome is uncertain is never retried: the run refuses any
+  further send to that chat.
+- **The log.** After each background send, Core posts a host card in the mux chat through the
+  notifying path. The chat title and the network come from mux's own data, never from the model's
+  text:
+  - sent: **Sent to <chat> on <network>: <the first 120 characters of the text>**. Where the chat
+    can delete the user's own message for everyone (SMS/RCS, Signal, Telegram, WhatsApp and
+    Messenger, as their connectors report it; never email), the card offers
+    **Delete for everyone**, which goes through the chat's normal delete with its usual
+    confirmation;
+  - refused or over a limit: **Not sent to <chat>: <reason>**;
+  - uncertain: **Sending to <chat> may not have finished. Check the chat before sending again.**;
+  - needs a tap (another network, Incognito, or a rule with the switch off): **This needs your tap:
+    mux wanted to send a message to <chat>. Nothing was done. Reply here to ask for it.**
 - **Audit.** Every background send keeps its provenance and its audit entry, marked as sent without
   a tap. Its result names the network, chat and message, and whether the message can still be
   deleted for everyone, so the run's report can offer Undo.
@@ -646,7 +681,9 @@ not apply to it; these rules do:
 **Rules** lists each rule's state, next eligible match, last outcome, trigger and action. The user
 can edit, test against a synthetic preview, pause, resume or delete a rule, or pause all rules.
 A substantive edit asks for approval again; the rule does not run until the user approves the new
-revision.
+revision. A rule whose runs may send shows a **Sends automatically** badge and a switch, with one
+line naming the networks it may send on; the switch is not an edit and needs no new approval (see
+[Sending from background turns](#sending-from-background-turns)).
 
 The run log records the time, rule and revision, an item reference, the decision, the action
 status and, for AI turns, the provider, model and token use. It holds references, never message
@@ -784,9 +821,13 @@ the next occurrence falls after `until`, the follow-up is done.
    chat says plainly in the host's words: **This needs your tap: mux wanted to <action>. Nothing
    was done. Reply here to ask for it.** A change the broker refuses for want of a card gets the
    same note. The user's reply starts an ordinary turn, where the action gets its normal approval
-   card. Sends within [Sending from background turns](#sending-from-background-turns), and other
-   actions in a group the user set to Allow, run as in any background turn, within the
-   instruction's intent scope.
+   card. When the stored instruction asks mux to send or reply, the model calls `mux.send_message`
+   or `mux.send_email` itself, within
+   [Sending from background turns](#sending-from-background-turns), and reports only the outcome
+   the tool returned; a send to a network or chat that needs a tap goes through `mux.needs_tap`.
+   An instruction that only asks to be reminded ("remind me to send Bob the report") does not ask
+   mux to send. Other actions in a group the user set to Allow run as in any background turn,
+   within the instruction's intent scope.
 6. A run that cannot start, because no account is ready, the account needs sign-in, or the daily
    budget is used up, is skipped. The chat shows **Scheduled follow-up skipped: <reason>** with
    the instruction. A one-time follow-up is then done; a recurring one waits for its next

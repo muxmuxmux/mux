@@ -205,6 +205,26 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
   recipient reachable only there is shown as not eligible: "Bitchat chats never get broadcasts",
   and the same for LocalSend, KDE Connect and Bonjour.
 
+## Sends by the mux assistant on its own
+
+On 2026-12-02 the user explicitly authorized the mux assistant to send without a tap when it runs
+on its own, in a scheduled follow-up or a reply rule. The full contract is in
+[mux-ai.md](mux-ai.md#sending-from-background-turns) and [safety.md](safety.md#rules). In short:
+
+- It sends only on SMS/RCS through Google Messages, Signal, Telegram, WhatsApp, Messenger and
+  email, and never into a chat in Incognito. Discord, X, Instagram, LINE, Google Chat, LinkedIn,
+  Slack, Reddit and every other network always need the user's tap.
+- A reply rule sends only when the user's own words asked it to reply or send, shows
+  **Sends automatically** with a switch to turn it off, and sends only into the chat whose message
+  started the run.
+- At most one send to a chat in 10 minutes and 20 in a rolling day in all, and sends on WhatsApp and
+  Messenger at least a minute apart, the widest throttle above. An uncertain send is never retried.
+- Each send is logged in the mux chat with a notification, and offers **Delete for everyone** where
+  the network supports it. A background turn never deletes by itself.
+
+These sends go through the same send path as the composer, so failed and unconfirmed sends show as
+in [Failed chat sends](#failed-chat-sends).
+
 ## Incognito mode
 
 The [Incognito receipt policy](chat-networks.md#incognito) keeps local unread state and provider

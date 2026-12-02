@@ -274,6 +274,13 @@ Every rules method takes an optional `profile_id`; the default is Everything.
   `LastOutcome`, `LastRun`, `Display` and `Hash`. `Display` is the state to show: `enabled`,
   `paused`, `awaiting_approval`, `needs_approval`, `expired` or `completed`. `Hash` is the approval
   hash of the current revision.
+  A background turn's action may carry `user_request`, the user's own message that asked for the
+  rule, which Core stores when the rule is approved, and `auto_send`, whether its runs send without
+  a tap (see [Sending from background turns](mux-ai.md#sending-from-background-turns)). Core sets
+  both itself; a proposal or an edit cannot set them.
+- `muxai.rules.auto_send` takes `id` and `on`, and turns **Sends automatically** off or on for that
+  rule at once, without a new approval. Turning it on is refused for a rule whose stored request
+  does not ask mux to reply or send. It returns the rule.
 - `muxai.rules.pause`, `muxai.rules.resume` and `muxai.rules.delete` take `id`.
 - `muxai.rules.pause_all` takes `paused`. `muxai.rules.paused` returns `paused`.
 - `muxai.rules.approve` takes `id`, `revision` and `approval_hash`, and enables that revision.
