@@ -40,14 +40,19 @@ internal object MacLifecycle {
     /** Whether quitting the window also stops the host. */
     fun stopsHostOnQuit(launchAtLogin: Boolean, synthetic: Boolean): Boolean = !synthetic && !launchAtLogin
 
+    /** Set once mux starts quitting: from then on it never starts the host again. */
+    @Volatile var quitting = false
+
     /** Whether the window should start the host now, after it last tried at [lastLaunchMs]. */
-    fun relaunchDue(lastLaunchMs: Long, nowMs: Long, paused: Boolean): Boolean =
-        !paused && (lastLaunchMs == 0L || nowMs - lastLaunchMs >= RELAUNCH_INTERVAL_MS)
+    fun relaunchDue(lastLaunchMs: Long, nowMs: Long, paused: Boolean, quitting: Boolean = this.quitting): Boolean =
+        !paused && !quitting && (lastLaunchMs == 0L || nowMs - lastLaunchMs >= RELAUNCH_INTERVAL_MS)
 
     @Volatile private var stopped = false
 
     /** Asks the host to stop, waiting at most [STOP_WAIT_MS]; any failure is ignored. */
     fun stopHost(client: HostClient) {
+        // A host that stops makes the window's connection fail; it must not start a new one.
+        quitting = true
         stopped = true
         val worker = Thread { runCatching { kotlinx.coroutines.runBlocking { client.call("desktop.stop") } } }
         worker.isDaemon = true
@@ -63,6 +68,7 @@ internal object MacLifecycle {
         // SIGTERM to the window (the release scripts stop it by PID) runs shutdown hooks, not the
         // quit handler: the host stops then too.
         Runtime.getRuntime().addShutdownHook(Thread {
+            quitting = true
             if (stopsHostOnQuit(launchAtLogin, synthetic) && !stopped) stopHost(client)
         })
         if (!Desktop.isDesktopSupported()) return
@@ -70,6 +76,7 @@ internal object MacLifecycle {
         if (desktop.isSupported(Desktop.Action.APP_QUIT_STRATEGY)) desktop.setQuitStrategy(QuitStrategy.NORMAL_EXIT)
         if (!desktop.isSupported(Desktop.Action.APP_QUIT_HANDLER)) return
         desktop.setQuitHandler { _, response ->
+            quitting = true
             if (stopsHostOnQuit(launchAtLogin, synthetic)) stopHost(client)
             response.performQuit()
         }
@@ -77,6 +84,7 @@ internal object MacLifecycle {
 
     /** Quits mux, and the host with it unless Launch at Login is on (the synthetic window's close). */
     fun quit(client: HostClient, synthetic: Boolean, exit: () -> Unit) {
+        quitting = true
         if (stopsHostOnQuit(launchAtLogin, synthetic)) stopHost(client)
         exit()
     }
