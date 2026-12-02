@@ -356,7 +356,7 @@ func (c *Core) mcpSaveBlast(p blastGroupParams) (int64, error) {
 
 func (c *Core) registerMuxBlastSaveTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.blast_save", Group: tb.GroupOrganize, Title: "Save a Blast audience",
+		Name: "mux.blast_save", Group: tb.GroupLocal, Title: "Save a Blast audience",
 		Description: "Creates a saved Blast, or replaces an existing one's audience at its expected_revision, " +
 			"from exact chat routes. It sends nothing. An existing Blast can only be changed when all its members are inside this client's access. If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
 		Scopes:   []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsWrite},

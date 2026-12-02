@@ -28,7 +28,7 @@ var mcpDocs = []mcpDoc{
 	{"paging", "List tools return next_cursor when more results exist. Pass it unchanged with the same arguments. Cursors expire after 15 minutes or when access changes; then restart without a cursor."},
 	{"routes", "To write to someone, find the person with mux_search_contacts, then pick an exact route with mux_list_routes. Ask the user when more than one route or account fits."},
 	{"writes", "Action tools such as mux_send_message carry the action out. When the user's settings ask for approval, the call waits for the user's decision in Mux and returns the outcome: done, denied (declined), timeout or cancelled. Report it as returned and never retry an unknown outcome."},
-	{"idempotency", "Pass a stable request_id with each review tool call. Repeating the same request returns the original operation; changing the payload under the same request_id is rejected."},
+	{"idempotency", "Pass a stable request_id with each action tool call (such as mux_send_message). Repeating the same request returns the original operation; changing the payload under the same request_id is rejected."},
 	{"receipts", "Reading never marks anything read or seen and never sends typing indicators, read receipts or story views."},
 	{"errors", "Errors have a stable class: invalid_argument, not_found (also for anything outside the grant), unsupported, approval_required, stale_review, rate_limited, temporarily_unavailable or unauthorized (reconnect)."},
 	{"withheld", "One-time codes and deleted messages are withheld; their records carry fields.withheld or fields.deleted and no body."},

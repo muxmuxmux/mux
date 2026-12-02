@@ -364,10 +364,10 @@ The mux assistant calls two private in-process registries with the same `List(ct
 `Invoke(ctx, principal, name, args, approval)` surface as the MCP server's shared broker:
 
 - **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
-  eligible stories; local drafts; and action tools for sends (`mux.send_message`, `mux.send_email`),
-  calendar writes, chat and message actions, Blasts and rules. An action tool carries the action
-  out; when the user's settings ask for approval, the turn waits for the card and the tool returns
-  the outcome after the user decides.
+  eligible stories; local drafts; and action tools for sends, calendar writes, chat actions and
+  rules (`mux.send_message`, `mux.send_email`, `mux.chat_action`, `mux.message_action`,
+  `mux.calendar_create`, `mux.blast_send`). An action tool does the action itself; when the
+  user's approval settings ask, it waits for the approval card first.
 
   Email is found by sender, recipient, subject, keywords and dates (`mux.search_email`, see
   [mcp-server.md](mcp-server.md)). Keywords match the subject, the whole body of recent mail and
@@ -399,12 +399,13 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
 | Group | Tools | Default |
 |---|---|---|
 | Read | Search and read chats, messages, mail, People, calendars, stories, Graph, drafts and Blasts | Allow |
+| Mux-only changes | Drafts, archive, reminders and saved Blast audiences: changes inside mux that send nothing | Allow |
 | Send messages and replies | Messages, email replies and new email, Blast sends | Ask |
-| Edit or organize | Archive, reminders, reactions, edits of the user's own messages, drafts, Blast audiences | Ask |
+| Reactions and edits | Reactions and edits of the user's own messages on the network | Ask |
 | Contacts | Creating, editing and merging contacts | Ask |
-| Delete | Deleting messages for everyone, drafts, contacts or chats | Ask |
+| Delete | Deleting messages for everyone, contacts or chats | Ask |
 | Calendar changes | Creating and changing events | Ask |
-| Phone tools | Location, clipboard, camera, photos, picked contacts, flashlight, Clock and speech | Ask |
+| Phone tools | Location, clipboard, camera, photos, picked contacts, flashlight, Clock and reading aloud | Allow |
 | Settings and accounts | Rules and other settings changes | Ask |
 
 - **Allow** runs the action without a card. **Ask** shows the approval card. **Never** removes the
@@ -418,8 +419,9 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
 - Allow never widens a turn's intent. An action the user's message did not ask for is still
   refused with a note, whatever the group's setting (see
   [Prompt-injection safety](#prompt-injection-safety)).
-- Device tools that only read coarse state the user turned on for the session (battery, network,
-  device) need no card under Ask; per-use device actions follow the Phone tools setting.
+- Phone tools run on the user's own device, so they are allowed by default: the device's own
+  consent card appears only when the user sets Phone tools to Ask. Coarse device reads the user
+  turned on for the session (battery, network, device) never need a card.
 - Every action, allowed or approved, keeps its provenance, its untrusted-data labels and its audit
   entry. An allowed action is recorded as allowed by setting.
 - Each approval card offers **Allow once**, **Always allow** the card's group, which sets that
