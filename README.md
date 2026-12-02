@@ -92,6 +92,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [sync.md](sync.md): syncing user-curated state between devices.
 - [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
   suspicious links and the optional Google Safe Browsing check.
+- [phone-tools.md](phone-tools.md): device facts and user-approved device actions for the on-device
+  Mux AI agent, through a private registry that never reaches the network.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 
