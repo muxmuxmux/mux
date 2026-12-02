@@ -18,6 +18,11 @@
       "destination": "inbox"
     },
     {
+      "id": "email-thread-header-faces",
+      "description": "Email threads without saved participants show sender faces instead of a mail icon",
+      "destination": "inbox"
+    },
+    {
       "id": "chat-member-mention-picker",
       "description": "Mention group members with the @ picker",
       "destination": "inbox"

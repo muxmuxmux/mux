@@ -363,6 +363,7 @@ func New(cfg Config) (*Core, error) {
 		return nil, fmt.Errorf("open read pool: %w", err)
 	}
 	c.Store.ParticipantIcons = c.participantIcons
+	c.Store.HeaderParticipants = c.headerParticipants
 	c.reads = c.Store.Reader(c.readDB)
 	c.broker = c.newBroker()
 	if err := c.phone.Register(c.broker); err != nil {

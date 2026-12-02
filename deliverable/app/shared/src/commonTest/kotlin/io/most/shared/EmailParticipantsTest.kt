@@ -79,3 +79,14 @@ class EmailParticipantsTest {
         assertEquals(9L, decoded.roster[2].contact?.personId)
     }
 }
+
+class EmailThreadFacesTest {
+    @Test
+    fun githubMailShowsTheGitHubMarkAndHeaderFacesReplaceTheEnvelope() {
+        val github = AvatarMember(-1, "GitHub", GitHubMarkAvatar)
+        val alice = AvatarMember(-2, "alice@example.com")
+        assertEquals(EmailThreadFaces.GitHub, emailThreadFaces(listOf(github)))
+        assertEquals(EmailThreadFaces.People(listOf(alice)), emailThreadFaces(listOf(github, alice)))
+        assertEquals(EmailThreadFaces.Mail, emailThreadFaces(emptyList()))
+    }
+}
