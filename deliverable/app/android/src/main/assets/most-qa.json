@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-ig-fb-story-video-open-refresh",
+  "buildId": "android-20261201-ig-fb-story-texture-player",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1030,6 +1030,11 @@
     {
       "id": "ig-fb-story-video-start-and-open-refresh",
       "description": "Instagram and Facebook story videos start reliably and get marked seen; new stories are fetched when you open mux.",
+      "destination": "graph"
+    },
+    {
+      "id": "ig-fb-story-video-plays-right-away",
+      "description": "Facebook and Instagram story videos, including picture-with-music stories, play right away.",
       "destination": "graph"
     }
   ]
