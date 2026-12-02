@@ -83,25 +83,26 @@ that network's identities.
 
 A value is **verified** when the provider states it as the identity's own identifier: a live
 identity's handle or ID, an imported record's own profile URL or username, a phone or email the
-provider attaches to the account. Anything a person typed into a free field is **text**: a bio,
-an email signature, a website or social link on a contact card, a GitHub profile's blog or social
-links. A key joins identities automatically only when both sides are verified and the key is on
-exactly one identity on each side; otherwise a match only suggests a merge. Splits and dismissals
-apply as always.
+provider attaches to the account. A website, profile or IM link the user typed on their own
+address-book card counts as **user-verified**. Anything else someone typed into a free field is
+**text**: a bio, an email signature, a GitHub profile's blog or social links. A key joins
+identities automatically only when both sides are verified or user-verified and the key is on
+exactly one identity on each side (one card, one identity); otherwise a match only suggests a
+merge. Text only ever suggests. Splits and dismissals apply as always.
 
 | Identifier | Canonical key | Verified sources | Text sources | Match |
 |---|---|---|---|---|
 | Phone | E.164 (see [Keys](#keys)) | cards, chat networks, exports | signatures | auto-join (a signature phone after enough signatures, see [Email signatures](#email-signatures)) |
 | Email | lowercased, Gmail dots and `+tags` folded (see [Keys](#keys)) | email, cards, GitHub, exports | signatures | auto-join |
-| LinkedIn profile | `linkedin:<slug>` from `linkedin.com/in/<slug>`, any official host, percent-decoded, lowercase | export profile URL, live public slug | cards, GitHub, signatures, bios | auto-join when verified on both sides, else suggest |
-| Instagram | `instagram:<username>`, lowercase, no `@` | live handle, export username | cards, GitHub, bios | same |
-| X | `x:<handle>` from `x.com` or `twitter.com`, lowercase | live handle | GitHub's X username, cards, bios | same |
-| GitHub | `github:<login>` from `github.com/<login>`, lowercase | GitHub identity login | cards, signatures, bios | same |
-| Reddit | `reddit:<user>` from `reddit.com/u/` or `/user/` | live handle | cards, GitHub, bios | same |
-| Telegram | `telegram:<username>` from `t.me` or `telegram.me`, lowercase | live username | cards, bios | same |
-| Facebook | `facebook:<vanity>` or `facebook:id:<number>` from `facebook.com` | Messenger username or ID | cards, bios | same |
-| Matrix | `matrix:@user:server`, from `matrix.to` links or an MXID, lowercase | Matrix identity ID | cards, bios | same |
-| XMPP | `xmpp:<bare JID>`, lowercase, no resource | XMPP identity JID | cards, bios | same |
+| LinkedIn profile | `linkedin:<slug>` from `linkedin.com/in/<slug>`, any official host, percent-decoded, lowercase | export profile URL, live public slug, the user's cards | GitHub, signatures, bios | auto-join when verified on both sides and one to one, else suggest |
+| Instagram | `instagram:<username>`, lowercase, no `@` | live handle, export username, the user's cards | GitHub, bios | same |
+| X | `x:<handle>` from `x.com` or `twitter.com`, lowercase | live handle, the user's cards | GitHub's X username, bios | same |
+| GitHub | `github:<login>` from `github.com/<login>`, lowercase | GitHub identity login, the user's cards | signatures, bios | same |
+| Reddit | `reddit:<user>` from `reddit.com/u/` or `/user/` | live handle, the user's cards | GitHub, bios | same |
+| Telegram | `telegram:<username>` from `t.me` or `telegram.me`, lowercase | live username, the user's cards | bios | same |
+| Facebook | `facebook:<vanity>` or `facebook:id:<number>` from `facebook.com` | Messenger username or ID, the user's cards | bios | same |
+| Matrix | `matrix:@user:server`, from `matrix.to` links or an MXID, lowercase | Matrix identity ID, the user's cards | bios | same |
+| XMPP | `xmpp:<bare JID>`, lowercase, no resource | XMPP identity JID, the user's cards | bios | same |
 | Exact full name | folded words (see [Suggestions](#suggestions)) | — | — | suggest only, except the unique full-name links in [Merge rules](#merge-rules) |
 | Profile picture | picture fingerprint | — | — | suggest only (see [Suggestions](#suggestions-1)) |
 
