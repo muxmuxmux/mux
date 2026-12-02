@@ -52,6 +52,16 @@ internal enum class StoryVideoFailure {
 /** What the story viewer does when a video has shown no frame in time (graph.md "Stories and statuses"). */
 internal enum class StoryVideoStall { Retry, Unavailable }
 
+/**
+ * The x and y scale that fits a video of [videoW]×[videoH] inside a [viewW]×[viewH] view that
+ * stretches it to fill, centred and keeping its aspect ratio.
+ */
+internal fun storyVideoFitScale(viewW: Int, viewH: Int, videoW: Int, videoH: Int): Pair<Float, Float> {
+    if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return 1f to 1f
+    val scale = minOf(viewW.toFloat() / videoW, viewH.toFloat() / videoH)
+    return videoW * scale / viewW to videoH * scale / viewH
+}
+
 /** A silent stall restarts the player once; a player error or a second silent stall is final. */
 internal fun storyVideoStall(attempt: Int, playerError: Boolean): StoryVideoStall =
     if (!playerError && attempt == 0) StoryVideoStall.Retry else StoryVideoStall.Unavailable

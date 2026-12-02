@@ -96,6 +96,10 @@ internal actual fun VideoPlayer(
     playing: Boolean,
     onPlayerError: ((Int, Int) -> Unit)?,
 ) {
+    if (waitForFirstFrame) {
+        StoryTextureVideo(path, modifier, playing, photoPlayback, onPlayback, onPresented, onPlayerError)
+        return
+    }
     val playback by androidx.compose.runtime.rememberUpdatedState(onPlayback)
     val playerError by androidx.compose.runtime.rememberUpdatedState(onPlayerError)
     val presented by androidx.compose.runtime.rememberUpdatedState(onPresented)

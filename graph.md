@@ -443,7 +443,9 @@ sections are hidden.
   stops playing or the connected account can no longer see the activity.
 - The viewer plays cached photos and videos or shows text and captions. It distinguishes loading
   from unavailable media and keeps the original caption visible when playback fails. Returning
-  to the foreground restores the current video's playback surface. A video counts as shown after
+  to the foreground restores the current video's playback surface. On Android the story viewer
+  draws video into its own view, so playback does not wait for a separate window surface. A
+  video counts as shown after
   the active viewer renders a frame or its playback position advances. While a video is starting,
   the viewer shows that it is loading. When no frame arrives within ten seconds and the player
   reports no error, it restarts the player once. It shows the video as unavailable only after a
