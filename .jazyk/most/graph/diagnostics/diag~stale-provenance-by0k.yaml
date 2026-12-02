@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:apps-android-app-4des
 message: req:apps-android-app-4des's quote no longer locates in apps.md#/apps/android-app
+lifecycle: resolved

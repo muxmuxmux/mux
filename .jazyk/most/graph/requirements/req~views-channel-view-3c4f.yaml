@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: views.md
   section: /views/channel-view
-  quote: It opens from a source badge, a group row or a standalone row.
+  quote: It opens from a network divider in a person or group view, a group row or a standalone row.

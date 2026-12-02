@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:safety-nm3f
 message: req:safety-nm3f's quote no longer locates in safety.md#/account-safety
+lifecycle: resolved

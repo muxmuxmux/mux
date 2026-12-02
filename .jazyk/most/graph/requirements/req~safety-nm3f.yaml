@@ -10,5 +10,5 @@ sources:
 - doc: safety.md
   section: /account-safety
   quote: |-
-    `most` logs in to the user's real personal accounts, including during testing. These rules protect
+    `mux` logs in to the user's real personal accounts, including during testing. These rules protect
     those accounts.
