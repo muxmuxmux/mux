@@ -53,6 +53,26 @@ An external signer must preserve the unsigned APK payload. A Play-generated
 APK built independently from an App Bundle needs separate provenance
 verification. Release staging performs no uploads.
 
+## Baseline Profile
+
+The app ships a Baseline Profile (`android/src/main/baseline-prof.txt`), which
+`androidx.profileinstaller` installs, so the code that starts mux and draws the hub and Settings is
+compiled ahead of time. ART applies it to non-debuggable builds only.
+
+Generate it on an emulator, never on a phone that holds real accounts. The generator installs a
+separate package, `io.most.app.benchmark`: the release build with its own data, signed with the
+debug key. It never replaces or reads the installed `io.most.app`. Its journeys need no account and
+no data. They set up an empty library, then open the hub, Settings, Developer and Performance &
+battery, and send nothing.
+
+1. Build `libmost.so` (`scripts/build-core-android.sh`) and boot an API 33 or later arm64 emulator
+   with no accounts.
+2. Run `./gradlew -PmuxBaselineProfile :baselineprofile:connectedBenchmarkAndroidTest`.
+3. Copy `baselineprofile/build/outputs/connected_android_test_additional_output/benchmark/connected/<device>/BaselineProfileGenerator_generate-baseline-prof.txt`
+   to `android/src/main/baseline-prof.txt` and commit it.
+
+Without `-PmuxBaselineProfile` the generator module is not part of the build.
+
 ## Play internal testing
 
 The Play edition uses `-PmuxPlay=true` and application ID `app.getmux`. It
