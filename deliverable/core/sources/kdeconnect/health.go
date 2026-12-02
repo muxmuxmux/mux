@@ -157,9 +157,14 @@ func (n *Node) SetForeground(on bool) {
 	changed := n.foreground != on
 	n.foreground = on
 	running := n.running
+	mode := n.mode
 	n.mu.Unlock()
 	if !changed || !running {
 		return
+	}
+	select {
+	case mode <- struct{}{}:
+	default:
 	}
 	n.log.Info().Bool("foreground", on).Msg("KDE Connect health checks follow the app")
 	if on {
@@ -175,8 +180,23 @@ func (n *Node) NetworkChanged() {
 	n.kickHealth(kickNetwork)
 }
 
-// Maintain probes and repairs once; Core calls it on its background wake-ups.
-func (n *Node) Maintain() { n.kickHealth(kickMaintain) }
+// Maintain probes and repairs once; Core calls it on its background wake-ups. In the background
+// it also announces, at most every wakeAnnounceEvery of wall-clock time: the monotonic clock
+// stops while the phone sleeps, so the stored time drops its monotonic reading.
+func (n *Node) Maintain() {
+	n.kickHealth(kickMaintain)
+	now := n.now().Round(0)
+	n.mu.Lock()
+	due := !n.foreground && n.running &&
+		(n.lastWakeAnnounce.IsZero() || now.Sub(n.lastWakeAnnounce) >= wakeAnnounceEvery || now.Before(n.lastWakeAnnounce))
+	if due {
+		n.lastWakeAnnounce = now
+	}
+	n.mu.Unlock()
+	if due {
+		n.Announce()
+	}
+}
 
 type checkSet struct {
 	periodic      bool
