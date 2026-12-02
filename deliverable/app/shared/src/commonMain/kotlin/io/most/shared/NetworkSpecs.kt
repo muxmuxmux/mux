@@ -117,7 +117,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectScan = Feature.No("SMS addresses are phone numbers"),
         callApp = Feature.No("numbers use the existing Phone options"),
         liveLocation = NoLive, receiptNote = "Phone SMS reads local copies and sends no receipts.", presence = NoPresence, presenceBroadcast = NoOwnPresence),
-    NetworkSpec("muxai", "Mux AI", NetworkKind.Chat, Color(0xFF6E56CF), RailGroup.Chats,
+    NetworkSpec("muxai", "Mux AI", NetworkKind.Chat, MuxTeal, RailGroup.Chats,
         connectCode = Feature.No("the assistant has no profile link"),
         connectScan = Feature.No("there is no Mux AI code to scan"),
         callApp = Feature.No("there is nothing to call"),
