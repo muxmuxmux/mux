@@ -120,7 +120,12 @@ A live LinkedIn chat with an exact account conversation ID match also offers **A
 in its menu. The archive view keeps historic messages read-only and can open the imported history
 without changing the live conversation or its unread state.
 Importing an archive updates the sections it contains. A section missing from a later ZIP stays
-available. **Forget** removes the connection snapshot and archive history for that account.
+available. Mux reads `Connections.csv`, `messages.csv` and `Invitations.csv` independently. A
+malformed row or a row with an unrecognized date is skipped and counted, and never discards the
+rest of its file. A section that can't be read, for example because its header changed, keeps its
+earlier import while the other sections still import. The import row shows how many rows were
+skipped and names any section it couldn't read. **Forget** removes the connection snapshot and
+archive history for that account.
 
 Mux associates an archived profile with a live LinkedIn identity when the exact account conversation ID
 and a uniquely matching message time establish who the two participants were. A qualifying
@@ -137,8 +142,9 @@ import. The link needs exactly one live identity and exactly one imported connec
 slug in that account; a slug shared by more stays unlinked. Like every key, it never re-links a
 pair the user split apart.
 
-**Messenger Import** reads Facebook's JSON export ZIP or the extracted friends JSON. It keeps the
-names and friendship dates. Friends that share a name are kept apart. A current friend can link to
+**Messenger Import** reads Facebook's JSON export ZIP or the extracted friends JSON. It accepts the
+friends list as `friends.json`, `your_friends.json` or numbered `your_friends_N.json` files, wrapped
+or as a bare list. It keeps the names and friendship dates. Friends that share a name are kept apart. A current friend can link to
 Messenger through a unique exact full name on both sides, as described in
 [people.md](people.md#merge-rules).
 
@@ -148,6 +154,10 @@ link and date for each direction. An account in both lists appears once. Mux lin
 entry to an Instagram identity only when its username uniquely matches a locally known Instagram
 handle. The import adds directory entries and relationship dates to profiles and makes no network
 requests.
+
+A Facebook or Instagram archive requested in HTML format has no data Mux can read. The import
+recognizes it and asks the user to request a JSON export. An archive without the friends or
+relationship list says which list to include in a new request.
 
 Provider evidence records the selected account's Facebook friends and Instagram relationships.
 A monthly import updates the evidence it contains, including the direction and date supplied by
@@ -240,7 +250,12 @@ to request. During account verification, sign-in, a password or security prompt,
 download, a single instruction or progress line takes the place of the list. Ready rows show
 an action only when it can run. Processing and unavailable exports remain visible without an
 import action. A terminal import failure shows one explanation and one **Back to exports**
-action. During page loading, sign-in, and return from provider confirmation, the guide shows
+action. That explanation is specific to the failure, never a bare "failed". When importing the
+same verified archive again can succeed, such as after a stalled or interrupted download, a
+response that wasn't a ZIP, or a failed save, the action is **Retry** instead. Retry verifies the
+account and the same ready archive again and never requests a new export. An HTML-format export,
+an archive without the imported lists, a changed archive format or an account mismatch keeps
+**Back to exports**. During page loading, sign-in, and return from provider confirmation, the guide shows
 only instruction or progress. A listing that has not yet settled shows checking guidance.
 It leaves verified receipts and imported data intact, discards the stale browser pickup,
 and opens the official list again in Mux using the existing provider sign-in.
@@ -330,7 +345,10 @@ classes. URL values, request header values, cookies and response text stay out o
 Mux imports the supported data in each part through bounded authenticated ZIP reads when the
 provider supports them. It never downloads a large archive solely to find out whether it can
 be read. Unsupported range responses, unavailable files and expired links report a concrete
-limitation and retain earlier imported data. Per-part receipts belong to the original archive
+limitation and retain earlier imported data. An import has no fixed time limit while its transfer
+progresses. It stops after 90 seconds without progress, or after 30 minutes overall, and reports
+that the download stopped making progress. Import failure diagnostics record the stage, the
+supported file name and a fixed error class, never row contents, URLs or names. Per-part receipts belong to the original archive
 collection and make repeated taps and interrupted imports safe to resume. The import shows
 completed and remaining files and stays partial while any required file is missing, skipped,
 unavailable or failed. Only verified successful processing of every part completes the collection.
