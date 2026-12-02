@@ -248,53 +248,6 @@ internal object MetaMonthlyExports {
         }
     }
 
-    /**
-     * Watches one verified Create export receipt so the background scan imports it when ready.
-     * Unlike [accept] it never enables monthly requests, and an existing monthly setup is kept as is.
-     */
-    suspend fun watchRequested(
-        context: Context,
-        accountId: String,
-        guide: AccountExportGuide,
-        accountName: String,
-        page: PageSnapshot,
-    ): Boolean = lock.withLock {
-        if (accountId.isBlank() || guide == AccountExportGuide.LinkedIn) return@withLock false
-        val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock false
-        if (!verifyMetaExportProfile(accountId, session.profile)) return@withLock false
-        val date = metaRequestedDate(guide, accountName, page) ?: return@withLock false
-        val today = LocalDate.now()
-        if (date < today.minusDays(1) || date > today) return@withLock false
-        val storage = preferences(context)
-        val previous = storage.schedule(accountId)
-        if (previous != null && (previous.network != guide.network || previous.providerProfile != session.profile)) return@withLock false
-        for (other in storage.schedules()) {
-            if (other.owner != accountId && other.providerProfile == session.profile &&
-                exportStatus(other.owner)?.hasConsent == true
-            ) return@withLock false
-        }
-        val requested = MetaRequestedExport(date.toString(), null, date.toString())
-        if (previous?.monthlyEnabled == true && exportStatus(accountId)?.hasConsent == true) {
-            // The monthly setup already watches this profile; keep its consent and schedule.
-            return@withLock storage.save(previous.copy(session = session.session, lastRequested = requested, importedReadyOperation = null))
-        }
-        val binding = (previous ?: MetaMonthlySchedule(
-            guide.network, accountId, accountName, session.profile, session.session, true, "", "",
-        )).copy(session = session.session, lastRequested = requested, monthlyEnabled = false, importedReadyOperation = null)
-        if (!storage.save(binding)) return@withLock false
-        try {
-            AndroidCore.call("directory.accept_export", buildJsonObject {
-                put("account_id", accountId)
-                put("connected_only", true)
-            })
-            true
-        } catch (failure: Exception) {
-            if (failure is CancellationException) throw failure
-            if (previous == null) storage.removeSchedule(accountId) else storage.save(previous)
-            false
-        }
-    }
-
     suspend fun reconnect(context: Context, accountId: String, guide: AccountExportGuide): Boolean = lock.withLock {
         val storage = preferences(context)
         val schedule = storage.schedule(accountId) ?: return@withLock false

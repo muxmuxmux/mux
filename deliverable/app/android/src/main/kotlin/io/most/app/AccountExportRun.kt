@@ -34,8 +34,7 @@ internal class AccountExportRun(
     private val pageNavigation: () -> Int,
     private val scope: CoroutineScope,
     private val claimRequest: suspend (String) -> Boolean,
-    /** The final flag is true for a Create export receipt, which is watched once and never enrolls monthly requests. */
-    private val saveAcceptance: suspend (PageSnapshot, Boolean?, Boolean) -> Unit,
+    private val saveAcceptance: suspend (PageSnapshot, Boolean?) -> Unit,
     private val saveReady: suspend (PageSnapshot, Boolean) -> Unit,
     private val authorizeDownload: () -> Unit,
     private val saveConnection: suspend (PageSnapshot) -> Unit,
@@ -59,7 +58,6 @@ internal class AccountExportRun(
     private var allowAllInformation = false
     /** Set only by Create export in the verified No export ready state, for this one request. */
     private var acceptWhenConfirmed = false
-    private var watchOnly = false
     private var submittedMetaScope: Boolean? = null
     private var unchanged = 0
     private var awaitingReadySnapshot = false
@@ -86,14 +84,12 @@ internal class AccountExportRun(
     /**
      * This is called only by the deliberately confirmed Request new export list item, or by Create
      * export when no export is ready. [createExport] saves the provider's verified receipt without
-     * a second tap as a watch for this one export, so the background check can import it later
-     * without enrolling monthly requests.
+     * a second tap, with the same acceptance and follow-up schedule as Save confirmed request.
      */
     fun requestNewExport(includeAllInformation: Boolean = false, createExport: Boolean = false) {
         if (!canReadPage() || !accountVerified() || phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) return
         run++
         acceptWhenConfirmed = createExport
-        watchOnly = createExport
         val expectedRun = run
         recoveryMessage = null
         phase = ExportRunPhase.Saving
@@ -241,7 +237,7 @@ internal class AccountExportRun(
             }
             scope.launch {
                 try {
-                    saveAcceptance(page, submittedMetaScope, watchOnly)
+                    saveAcceptance(page, submittedMetaScope)
                     requestAuthorized = false
                     requestReceiptConfirmed = true
                     android.util.Log.i("MuxProviderExport", "${guide.network} request receipt saved")

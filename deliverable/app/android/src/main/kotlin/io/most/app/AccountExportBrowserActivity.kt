@@ -398,10 +398,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
         val run = AccountExportRun(guide, accountName, mode, policy, web,
             canReadPage = ::canReadProviderPage, pageNavigation = { navigation }, scope = lifecycleScope,
             claimRequest = { claimLinkedInArchiveRequest(applicationContext, accountId, it) },
-            saveAcceptance = { page, metaScope, watchOnly ->
+            saveAcceptance = { page, metaScope ->
                 check(accountId.isNotBlank())
-                if (guide == AccountExportGuide.LinkedIn) acceptLinkedInExport(applicationContext, accountId, web.settings.userAgentString, connectedOnly = watchOnly)
-                else if (watchOnly) check(MetaMonthlyExports.watchRequested(applicationContext, accountId, guide, accountName, page))
+                if (guide == AccountExportGuide.LinkedIn) acceptLinkedInExport(applicationContext, accountId, web.settings.userAgentString)
                 else check(metaScope != null && MetaMonthlyExports.accept(applicationContext, accountId, guide, accountName, metaScope, page))
             },
             authorizeDownload = {

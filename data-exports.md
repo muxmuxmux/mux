@@ -203,9 +203,11 @@ available information**, which includes the **Followers and following** lists th
 When the provider shows the new request in its list, Mux saves the receipt itself and the guide
 shows that the provider is preparing the export and that Mux will check back. While any export is
 processing and none is ready, the guide shows that same message in place of the rows. The saved
-receipt is a watch for that export only: the background export check looks at the provider list
-again later and imports the export when it is ready. It never enables monthly follow-up requests,
-and it leaves an existing monthly setup unchanged.
+receipt is accepted like **Save confirmed request**: the background export check looks at the
+provider list again later and imports the export when it is ready. For Facebook and Instagram it
+also schedules the monthly follow-up requests described below. LinkedIn offers no recurring export
+and Mux does not re-request it in the background, so its accepted request is watched until the
+archive is imported.
 
 The guide includes one **Request new export** list item when the provider exposes a
 verified request control. Only deliberately selecting it and
