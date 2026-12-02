@@ -329,7 +329,8 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 	case fileimport.Facebook, fileimport.Instagram:
 		c.log.Info().Str("stage", "parse_start").Msg("Provider archive")
 		var records []fileimport.Record
-		records, err = fileimport.Read(archive, kind)
+		var stats fileimport.Stats
+		records, stats, err = fileimport.ReadStats(archive, kind)
 		if delivery && rangeSignIn() {
 			c.log.Info().Str("stage", "parse_result").Str("result", "instagram_archive_sign_in").Msg("Provider archive")
 			return partFailure("instagram_archive_sign_in"), nil
@@ -341,7 +342,8 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 			return parseFailure(err), nil
 		}
 		{
-			c.log.Info().Str("stage", "parse_ready").Int("records", len(records)).Msg("Provider archive")
+			c.log.Info().Str("stage", "parse_ready").Int("records", len(records)).Int("files", stats.Files).
+				Int("rows", stats.Rows).Int("skipped_rows", stats.Skipped).Msg("Provider archive")
 			entries, convertErr := fileimport.DirectoryEntries(kind, p.AccountID, records)
 			err = convertErr
 			if err == nil {

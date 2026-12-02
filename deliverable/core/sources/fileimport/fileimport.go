@@ -221,13 +221,13 @@ var ErrNoSupportedEntries = errors.New("This ZIP does not contain the requested 
 
 // archive uses the ZIP directory to find only the entry the import needs. No entry is extracted
 // and all other ZIP data, including media and message history, is skipped.
-func archive(r io.ReaderAt, size int64, kind string) ([]Record, error) {
+func archive(r io.ReaderAt, size int64, kind string, stats *Stats) ([]Record, error) {
 	z, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, fail(StageOpen, "", ClassNotZip, err)
 	}
 	if kind == Instagram {
-		records, err := readInstagramArchive(z)
+		records, err := readInstagramArchive(z, stats)
 		switch {
 		case errors.Is(err, ErrNoSupportedEntries) && htmlOnlyExport(z):
 			return nil, fail(StageOpen, FileInstagramFollows, ClassHTMLExport, nil)
@@ -276,11 +276,14 @@ func archive(r io.ReaderAt, size int64, kind string) ([]Record, error) {
 		if err != nil {
 			return nil, fail(StageSection, label, ClassRead, err)
 		}
-		records, _, err := readDirectoryWith(rc, kind, seen)
+		records, skipped, err := readDirectoryWith(rc, kind, seen)
 		rc.Close()
 		if err != nil {
 			return nil, err
 		}
+		stats.Files++
+		stats.Rows += len(records) + skipped
+		stats.Skipped += skipped
 		out = append(out, records...)
 	}
 	return out, nil
@@ -315,8 +318,23 @@ func readDirectoryWith(src io.Reader, kind string, seen map[string]int) ([]Recor
 	return out, skipped, err
 }
 
+// Stats counts what a parse read: supported files, rows in them and rows skipped as unreadable.
+type Stats struct{ Files, Rows, Skipped int }
+
 // Read accepts an extracted directory file or the provider's ZIP.
 func Read(file io.ReadSeeker, kind string) ([]Record, error) {
+	records, _, err := ReadStats(file, kind)
+	return records, err
+}
+
+// ReadStats is Read that also reports parse counts for diagnostics.
+func ReadStats(file io.ReadSeeker, kind string) ([]Record, Stats, error) {
+	var stats Stats
+	records, err := read(file, kind, &stats)
+	return records, stats, err
+}
+
+func read(file io.ReadSeeker, kind string, stats *Stats) ([]Record, error) {
 	if _, _, err := NetworkOf(kind); err != nil {
 		return nil, err
 	}
@@ -328,7 +346,7 @@ func Read(file io.ReadSeeker, kind string) ([]Record, error) {
 			return nil, fail(StageOpen, "", ClassRead, err)
 		}
 		if ra, ok := file.(io.ReaderAt); ok {
-			return archive(ra, size, kind)
+			return archive(ra, size, kind, stats)
 		}
 		return nil, fail(StageOpen, "", ClassRead, nil)
 	}
@@ -340,7 +358,11 @@ func Read(file io.ReadSeeker, kind string) ([]Record, error) {
 			return nil, fail(StageOpen, FileFacebookFriends, ClassHTMLExport, nil)
 		}
 	}
-	return readDirectory(r, kind)
+	records, skipped, err := readDirectoryWith(r, kind, map[string]int{})
+	if err == nil {
+		stats.Files, stats.Rows, stats.Skipped = 1, len(records)+skipped, skipped
+	}
+	return records, err
 }
 
 // Import applies a complete parsed file to one owner's directory.

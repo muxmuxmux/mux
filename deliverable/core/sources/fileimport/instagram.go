@@ -32,7 +32,7 @@ type instagramEntry struct {
 	follower, following bool
 }
 
-func readInstagramArchive(z *zip.Reader) ([]Record, error) {
+func readInstagramArchive(z *zip.Reader, stats *Stats) ([]Record, error) {
 	entries := map[string]*instagramEntry{}
 	var handles []string
 	seen := map[string]bool{}
@@ -59,10 +59,13 @@ func readInstagramArchive(z *zip.Reader) ([]Record, error) {
 			return nil, err
 		}
 		budget -= consumed
+		stats.Files++
+		stats.Rows += len(rows)
 		valid := 0
 		for _, row := range rows {
 			handle, date := instagramProfile(row)
 			if handle == "" {
+				stats.Skipped++
 				continue
 			}
 			valid++

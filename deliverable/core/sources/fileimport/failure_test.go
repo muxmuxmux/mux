@@ -150,3 +150,21 @@ func TestLinkedInTransferFailureFailsInsteadOfSkipping(t *testing.T) {
 		t.Fatalf("class=%q err=%v", class, err)
 	}
 }
+
+func TestReadStatsCountFilesRowsAndSkippedRows(t *testing.T) {
+	_, stats, err := ReadStats(testInstagramZIP(t, map[string]string{
+		"connections/followers_and_following/followers_1.json": `[{"string_list_data":[{"value":"alice.example","timestamp":1704067200}]},` +
+			`{"string_list_data":[{"value":"not a handle!"}]}]`,
+		"connections/followers_and_following/following.json": `{"relationships_following":[{"title":"bob.example","string_list_data":[{"timestamp":1704067200}]}]}`,
+	}), Instagram)
+	if err != nil || stats != (Stats{Files: 2, Rows: 3, Skipped: 1}) {
+		t.Fatalf("stats=%+v err=%v", stats, err)
+	}
+	_, stats, err = ReadStats(testInstagramZIP(t, map[string]string{
+		"connections/friends/your_friends_1.json": `{"friends_v2":[{"name":"Alice Example"}]}`,
+		"connections/friends/your_friends_2.json": `[{"name":"Bob Example"},{"name":"Eve Example"}]`,
+	}), Facebook)
+	if err != nil || stats != (Stats{Files: 2, Rows: 3}) {
+		t.Fatalf("facebook stats=%+v err=%v", stats, err)
+	}
+}
