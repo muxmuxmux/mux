@@ -70,14 +70,14 @@ func readLinkedIn(input io.Reader) ([]Record, int, error) {
 			break
 		}
 		if err != nil {
-			return nil, 0, fail(StageSection, FileConnections, ClassHeader, err)
+			return nil, 0, fail(StageSection, FileConnections, headerClass(err), err)
 		}
 	}
 	r := csv.NewReader(br)
 	r.FieldsPerRecord = -1
 	header, err := r.Read()
 	if err != nil {
-		return nil, 0, fail(StageSection, FileConnections, ClassHeader, err)
+		return nil, 0, fail(StageSection, FileConnections, headerClass(err), err)
 	}
 	col := map[string]int{}
 	for i, h := range header {
@@ -230,7 +230,7 @@ func archive(r io.ReaderAt, size int64, kind string) ([]Record, error) {
 		records, err := readInstagramArchive(z)
 		switch {
 		case errors.Is(err, ErrNoSupportedEntries) && htmlOnlyExport(z):
-			return nil, fail(StageOpen, FileInstagramFollows, ClassHTMLExport, err)
+			return nil, fail(StageOpen, FileInstagramFollows, ClassHTMLExport, nil)
 		case errors.Is(err, ErrNoSupportedEntries):
 			return nil, fail(StageOpen, FileInstagramFollows, ClassNoSupported, err)
 		case err != nil:
@@ -262,7 +262,8 @@ func archive(r io.ReaderAt, size int64, kind string) ([]Record, error) {
 	}
 	if len(matches) == 0 {
 		if htmlOnlyExport(z) {
-			return nil, fail(StageOpen, label, ClassHTMLExport, ErrNoSupportedEntries)
+			// Not ErrNoSupportedEntries: an HTML part must not count as a checked empty collection part.
+			return nil, fail(StageOpen, label, ClassHTMLExport, nil)
 		}
 		return nil, fail(StageOpen, label, ClassNoSupported, ErrNoSupportedEntries)
 	}

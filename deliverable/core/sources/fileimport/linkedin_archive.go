@@ -80,6 +80,10 @@ func ReadLinkedInArchive(file io.ReadSeeker) (LinkedInArchive, error) {
 		}
 		hash := sha256.New()
 		if err := result.readSection(entry, name, hash); err != nil {
+			// A transfer failure is not a content problem: fail so the same archive can be retried.
+			if _, _, class := Classify(err); class == ClassRead {
+				return LinkedInArchive{}, err
+			}
 			if first == nil {
 				first = err
 			}
@@ -155,7 +159,7 @@ func readLinkedInHistory(input io.Reader, kind, name string) ([]store.LinkedInAr
 	r.FieldsPerRecord = -1
 	header, err := r.Read()
 	if err != nil {
-		return nil, 0, fail(StageSection, name, ClassHeader, err)
+		return nil, 0, fail(StageSection, name, headerClass(err), err)
 	}
 	column := make(map[string]int, len(header))
 	for i, name := range header {

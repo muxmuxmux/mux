@@ -1,7 +1,10 @@
 package fileimport
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -89,7 +92,7 @@ func TestMetaHTMLExportIsReported(t *testing.T) {
 	}
 	for _, kind := range []string{Facebook, Instagram} {
 		_, err := Read(testInstagramZIP(t, html), kind)
-		if _, _, class := Classify(err); class != ClassHTMLExport || !errors.Is(err, ErrNoSupportedEntries) {
+		if _, _, class := Classify(err); class != ClassHTMLExport || errors.Is(err, ErrNoSupportedEntries) {
 			t.Errorf("%s: class=%q err=%v", kind, class, err)
 		}
 	}
@@ -103,5 +106,47 @@ func TestMetaHTMLExportIsReported(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "Friends") {
 		t.Errorf("message %q does not say what to request", err)
+	}
+}
+
+// failingReaderAt serves the ZIP signature and directory, but every entry body fails like a cancelled transfer.
+type failingReaderAt struct {
+	data []byte
+	pos  *int64
+}
+
+func (f failingReaderAt) Read(p []byte) (int, error) {
+	n, err := f.ReadAt(p, *f.pos)
+	*f.pos += int64(n)
+	return n, err
+}
+
+func (f failingReaderAt) Seek(offset int64, whence int) (int64, error) {
+	if whence == io.SeekEnd {
+		offset += int64(len(f.data))
+	}
+	*f.pos = offset
+	return offset, nil
+}
+
+func (f failingReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if off >= 4 && off < int64(len(f.data))-1024 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	return bytes.NewReader(f.data).ReadAt(p, off)
+}
+
+func TestLinkedInTransferFailureFailsInsteadOfSkipping(t *testing.T) {
+	var rows string
+	for i := range 2000 {
+		rows += fmt.Sprintf("Alice%d,Example%d,https://www.linkedin.com/in/alice-%x,01 Jan 2024\n", i, i*7919, i*104729)
+	}
+	zipped := testInstagramZIP(t, map[string]string{
+		"Connections.csv": "First Name,Last Name,URL,Connected On\n" + rows,
+	})
+	data, _ := io.ReadAll(zipped)
+	_, err := ReadLinkedInArchive(failingReaderAt{data, new(int64)})
+	if _, _, class := Classify(err); class != ClassRead {
+		t.Fatalf("class=%q err=%v", class, err)
 	}
 }

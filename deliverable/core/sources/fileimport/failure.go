@@ -2,7 +2,9 @@ package fileimport
 
 import (
 	"archive/zip"
+	"encoding/csv"
 	"errors"
+	"io"
 	"path"
 	"strings"
 )
@@ -99,4 +101,13 @@ func htmlOnlyExport(z *zip.Reader) bool {
 		}
 	}
 	return pages > data
+}
+
+// headerClass separates a missing or malformed header from a failed read.
+func headerClass(err error) string {
+	var parse *csv.ParseError
+	if errors.Is(err, io.EOF) || errors.As(err, &parse) {
+		return ClassHeader
+	}
+	return ClassRead
 }
