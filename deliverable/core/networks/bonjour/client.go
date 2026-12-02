@@ -47,6 +47,7 @@ type runtime struct {
 	self    string
 	mu      sync.Mutex
 	streams map[string]*stream // by lowercased peer instance
+	stopped bool               // under mu: stop took the streams; later ones are closed
 	done    chan struct{}
 }
 
@@ -191,6 +192,7 @@ func (c *BonjourClient) stop() {
 	r.mu.Lock()
 	streams := r.streams
 	r.streams = map[string]*stream{}
+	r.stopped = true
 	r.mu.Unlock()
 	for _, s := range streams {
 		s.close()
@@ -233,12 +235,26 @@ func (c *BonjourClient) acceptLoop(r *runtime) {
 				_ = conn.Close()
 				return
 			}
-			r.mu.Lock()
-			r.streams[strings.ToLower(s.peer)] = s
-			r.mu.Unlock()
+			if !r.adopt(s) {
+				return
+			}
 			s.readLoop(c.handler(r))
 		}()
 	}
+}
+
+// adopt keeps an accepted stream as its peer's, or closes it when Bonjour stopped while the
+// stream was being accepted.
+func (r *runtime) adopt(s *stream) bool {
+	r.mu.Lock()
+	if r.stopped {
+		r.mu.Unlock()
+		s.close()
+		return false
+	}
+	r.streams[strings.ToLower(s.peer)] = s
+	r.mu.Unlock()
+	return true
 }
 
 // streamTo returns the open stream to a peer, or opens one.
