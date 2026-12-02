@@ -118,6 +118,8 @@ class MostService : Service() {
                 AndroidCore.events.collect { evt ->
                     when (evt.type()) {
                         "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
+                        "call.stopped" -> (evt["conversation_id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()
+                            ?.let { Calls.stop(this@MostService, it) }
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
                         "muxai.rule_group" -> Notifications.onRuleGroup(this@MostService, evt)
                         "blast.changed" -> Notifications.onBlastChanged(this@MostService, evt)

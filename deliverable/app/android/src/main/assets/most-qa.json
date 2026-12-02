@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-order-out-for-delivery-live-update",
+  "buildId": "android-20261202-arriving-today-out-for-delivery",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1411,6 +1411,26 @@
       "id": "export-live-merge-suggested",
       "description": "People you chat with on LinkedIn, Instagram or Messenger are now suggested for merging with the contact that holds their imported connection",
       "destination": "graph"
+    },
+    {
+      "id": "arriving-today-out-for-delivery",
+      "description": "Read 'arriving today' delivery emails as out for delivery, not delivered",
+      "destination": "inbox"
+    },
+    {
+      "id": "typing-bubble-names",
+      "description": "Chats show a dots bubble with who is typing, and it clears when their message arrives",
+      "destination": "inbox"
+    },
+    {
+      "id": "typing-hub-and-person",
+      "description": "Inbox rows and the person view show typing while someone types",
+      "destination": "inbox"
+    },
+    {
+      "id": "typing-sent-slack-discord-x",
+      "description": "Your typing shows on Slack, Discord and X outside Incognito",
+      "destination": "inbox"
     }
   ]
 }

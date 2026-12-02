@@ -204,10 +204,24 @@ fun AccountSettingsScreen(
             if (notifies) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (acc.prefs.muted) "Muted" else "On")
-                    Text(if (acc.prefs.muted) "Messages still arrive, without notifications." else "New messages notify.",
+                    Text(if (acc.prefs.muted) "Messages still arrive, without notifications." +
+                        (if (accountCanRing(acc) && !acc.prefs.callAlertsOff) " Calls still ring." else "") else "New messages notify.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = !acc.prefs.muted, onCheckedChange = { on -> act { api.setAccountMuted(acc.id, !on) } })
+            }
+            if (notifies && accountCanRing(acc)) {
+                // Incoming calls (chat-networks.md "Incoming calls"): on by default, and apart from
+                // the messages' mute above.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Incoming calls")
+                        Text(if (acc.prefs.callAlertsOff) "Calls to this account don't ring in mux."
+                            else "Rings full screen; Answer opens ${networkLabel(acc.network)}.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = !acc.prefs.callAlertsOff, onCheckedChange = { on -> act { api.setAccountCallAlerts(acc.id, on) } })
+                }
             }
             if (notifies && acc.kind != "contacts") {
                 TextButton(onClick = { openNotificationChannel(notificationChannelFor(acc, accounts.count { it.network == acc.network })) }) {

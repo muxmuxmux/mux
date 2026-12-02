@@ -47,6 +47,7 @@ internal data class FileImportStatus(
     val folderIssue: String = "",
     val skippedRows: Int = 0,
     val skippedSections: String = "",
+    val match: ImportMatch? = null,
 ) {
     val needsAttention: Boolean get() = exportIssue.isNotBlank() || folderIssue.isNotBlank()
 
@@ -92,6 +93,21 @@ internal data class FileImportStatus(
         }
         return (records + friendlyTime(at, MinuteClock.now)).joinToString(" · ")
     }
+}
+
+/** How an import's records matched the user's contacts (data-exports.md "Matching after an import"). */
+@Serializable
+internal data class ImportMatch(val joined: Int = 0, val suggested: Int = 0, val unmatched: Int = 0)
+
+/** The import result's matching line, such as "2 joined contacts · 1 suggestion · 4 unmatched", or null. */
+internal fun ImportMatch?.label(): String? {
+    val m = this ?: return null
+    if (m.joined + m.suggested + m.unmatched == 0) return null
+    return listOf(
+        "${m.joined} joined ${if (m.joined == 1) "a contact" else "contacts"}",
+        "${m.suggested} ${if (m.suggested == 1) "suggestion" else "suggestions"}",
+        "${m.unmatched} unmatched",
+    ).joinToString(" · ")
 }
 
 internal fun fileImportNetwork(network: String): String? = when (network) {
@@ -294,6 +310,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
                 color = if (status.needsAttention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (status.at > 0L) Text(status.label(), style = MaterialTheme.typography.bodySmall)
+        if (status.at > 0L) status.match.label()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (legacy) {
             Text("This import was saved before imports belonged to individual accounts.")

@@ -160,6 +160,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     // Feedback (login-and-health.md "Feedback"): the sheet, and on Android the shake that opens it.
     androidx.compose.runtime.LaunchedEffect(api) { FeedbackSettings.load(api) }
+    androidx.compose.runtime.LaunchedEffect(api) { api.typingStore.run(api.client.events) }
     ShakeToFeedback(FeedbackSettings.shake)
     val diagnosticsSource = remember(api) { coreDiagnosticsSnapshot(api) }
     FeedbackSheetHost(api, buildId = qaChecklist?.buildId, diagnostics = { diagnosticsSource.snapshot() })

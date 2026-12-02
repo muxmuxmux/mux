@@ -522,7 +522,7 @@ fun ProfileGraphFacts(api: Api, personId: Long, facts: List<GraphFact>, onMap: (
     val maps = rememberMapsOpener()
     var mapsNote by remember { mutableStateOf<String?>(null) }
     if (facts.isEmpty() && !(location && hasLocation)) return
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = ProfileCardInset, vertical = 4.dp)) {
         if (location && hasLocation) PersonLocationRow(api, personId, onMap, onPickOnMap)
         for ((label, group) in facts.groupBy { it.label }) {
             ProfileFieldGroup(label) {
@@ -533,7 +533,10 @@ fun ProfileGraphFacts(api: Api, personId: Long, facts: List<GraphFact>, onMap: (
                     val day = profileCalendarDay(f.date, today)
                     val project = if (f.predicate == "photo_place" && onPhotoMap != null) onPhotoMap else onMap
                     val showOnMap = project != null && f.predicate in setOf("lives_at", "lives_in", "photo_place")
-                    ProfileFieldValue(f.text, f.sources.map { it.profileExplanation().icon }, onSources = { why = f }) {
+                    ProfileFieldValue(f.text, f.sources.map { it.profileExplanation().icon }, onSources = { why = f },
+                        trailing = if (day != null && onOpenDate != null) ({
+                            ProfileValueAction(Glyphs.Event, "Open ${f.text} in Calendar") { onOpenDate(day) }
+                        }) else null) {
                         if (f.predicate == "photo_place") PlacePhotoThumbs(api, personId, f.text.substringBefore(" · "))
                         if (f.predicate == "photo_home") Row {
                             TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, true) } } }) { Text("Accept") }
@@ -543,20 +546,16 @@ fun ProfileGraphFacts(api: Api, personId: Long, facts: List<GraphFact>, onMap: (
                             if (showOnMap) TextButton(onClick = { project?.invoke(f.text.substringBefore(" · ")) }) { Text("On the map") }
                             if (target != null) TextButton(onClick = { mapsNote = maps.directions(target) }) { Text("Directions") }
                         }
-                        if (day != null && onOpenDate != null) Row(Modifier.align(Alignment.End)) {
-                            ProfileValueAction(Glyphs.Event, "Open ${f.text} in Calendar") { onOpenDate(day) }
-                        }
                         if (target?.approximate == true) Text(ApproximateNote, style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     for (other in f.others) {
+                        val otherDay = profileCalendarDay(other.date, today)
                         ProfileFieldValue(other.text, other.sources.map { it.profileExplanation().icon },
-                            onSources = { why = f.copy(text = other.text, sources = other.sources, others = emptyList()) }) {
-                            val day = profileCalendarDay(other.date, today)
-                            if (day != null && onOpenDate != null) Row(Modifier.align(Alignment.End)) {
-                                ProfileValueAction(Glyphs.Event, "Open ${other.text} in Calendar") { onOpenDate(day) }
-                            }
-                        }
+                            onSources = { why = f.copy(text = other.text, sources = other.sources, others = emptyList()) },
+                            trailing = if (otherDay != null && onOpenDate != null) ({
+                                ProfileValueAction(Glyphs.Event, "Open ${other.text} in Calendar") { onOpenDate(otherDay) }
+                            }) else null)
                     }
                 }
             }

@@ -45,6 +45,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,6 +63,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import io.most.shared.Glyphs
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -319,7 +324,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult,
                 ): Boolean {
                     if (message == appFileToken) {
-                        val appFile = if (guide == AccountExportGuide.Instagram && accountId.isNotBlank() &&
+                        val appFile = if (guide != AccountExportGuide.LinkedIn && accountId.isNotBlank() &&
                             canReadProviderPage() && hasWindowFocus() && url == view.url && policy.acceptsSetup(url) &&
                             defaultValue != null && defaultValue.length <= 128_000)
                             MetaReadyPickup.authorizeAppFile(view, defaultValue) else null
@@ -827,22 +832,27 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     val accountInstruction = if (accountName.isBlank()) "Sign in on the provider page with the account you connected to Mux."
                         else "Sign in on the provider page with the same account as $accountName in Mux."
                     Column(Modifier.safeDrawingPadding().imePadding()) {
-                        Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // The back arrow closes the browser; the system back gesture still steps back in the page.
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = ::finish, modifier = Modifier.testTag("provider-export-back")) {
+                                Icon(Glyphs.Back, contentDescription = "Close", modifier = Modifier.size(22.dp))
+                            }
                             val title = if (mode == AccountExportMode.Request) "${guide.provider} export request" else "${guide.provider} import"
                             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!typing) Box {
-                                TextButton(onClick = { menuOpen = true }) { Text("Options") }
+                                IconButton(onClick = { menuOpen = true }, modifier = Modifier.testTag("provider-export-menu")) {
+                                    Icon(Glyphs.More, contentDescription = "More options", modifier = Modifier.size(22.dp))
+                                }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    DropdownMenuItem(text = { Text("Show setup guide") },
-                                        onClick = { menuOpen = false; guideOpen = true })
                                     DropdownMenuItem(text = { Text("Import history") },
                                         onClick = { menuOpen = false; historyOpen = true; refreshHistory() })
+                                    DropdownMenuItem(text = { Text("Show setup guide") },
+                                        onClick = { menuOpen = false; guideOpen = true })
                                     DropdownMenuItem(text = { Text("Open in browser") },
                                         onClick = { menuOpen = false; openInBrowser(guide) })
                                 }
                             }
-                            TextButton(onClick = ::finish) { Text("Close") }
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             AndroidView(factory = { web.also { it.doOnLayout {
@@ -916,12 +926,23 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
                             .clearAndSetSemantics { invisibleToUser() }
                         else Modifier.heightIn(min = 64.dp.coerceAtMost(paneMaxHeight), max = paneMaxHeight)
+                        // A terminal outcome adds Close beside any recovery action.
+                        val onClose: (() -> Unit)? = if (run.outcome != null && !busy) ({ finish() }) else null
+                        // mux's automation guide sits on its own tinted surface, apart from the provider page.
                         Surface(Modifier.fillMaxWidth().then(paneModifier)
                             .semantics { testTagsAsResourceId = true }.testTag("provider-export-pane"),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                            when (guidance) {
-                                ProviderImportGuide.Exports -> if (listing != null) {
+                            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            tonalElevation = 3.dp, shadowElevation = 6.dp) {
+                            // After a completed import the provider page moves on; report the outcome, not that page.
+                            val shown = if (run.outcome == ImportOutcome.Imported && issue == null && !busy &&
+                                guidance is ProviderImportGuide.Instruction && guidance.action != ProviderGuideAction.StopRequest)
+                                ProviderImportGuide.Instruction("Import complete.", ProviderGuideAction.BackToExports) else guidance
+                            when (shown) {
+                                ProviderImportGuide.Exports -> if (listing != null) Column {
+                                    if (run.outcome == ImportOutcome.Imported) ProviderBrowserBar(
+                                        ProviderImportGuide.Instruction("Import complete."), onClose = onClose) {}
                                     ProviderExportRows(guide, listing, browserReceipts, receiptBindings,
                                         completedReceiptKeys, context, scroll = paneScroll, onAction = ::ingestEntry, onRequest = {
                                             if (providerRequestPresentation(context, exportList?.requestAllowed == true).enabled) {
@@ -930,7 +951,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                             }
                                         })
                                 }
-                                is ProviderImportGuide.Instruction -> ProviderBrowserBar(guidance) { action ->
+                                is ProviderImportGuide.Instruction -> ProviderBrowserBar(shown, onClose = onClose) { action ->
                                     when (action) {
                                         ProviderGuideAction.BackToExports -> backToExports()
                                         ProviderGuideAction.RetryHistory -> refreshHistory()
@@ -1166,6 +1187,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun ProviderBrowserBar(
     guidance: ProviderImportGuide.Instruction,
+    onClose: (() -> Unit)? = null,
     onAction: (ProviderGuideAction) -> Unit,
 ) {
     Row(
@@ -1175,11 +1197,17 @@ private fun ProviderBrowserBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Icon(Glyphs.Model, contentDescription = "mux automation guide",
+            modifier = Modifier.size(20.dp).testTag("provider-export-guide-icon"),
+            tint = MaterialTheme.colorScheme.tertiary)
         Text(guidance.text, Modifier.weight(1f).testTag("provider-export-status"), style = MaterialTheme.typography.bodyMedium)
         guidance.action?.let { action ->
             TextButton(modifier = Modifier.testTag("provider-export-guide-action"), onClick = { onAction(action) }) {
                 Text(action.label)
             }
+        }
+        onClose?.let {
+            TextButton(modifier = Modifier.testTag("provider-export-close"), onClick = it) { Text("Close") }
         }
     }
 }

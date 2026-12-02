@@ -758,7 +758,10 @@ object Glyphs {
 }
 
 /** The glyph of a network, or the generic one. */
-fun networkGlyph(network: String): ImageVector = when (network) {
+/** Use the provider icon for stored import accounts while preserving other source IDs. */
+fun networkIconSource(network: String): String = fileImportNetwork(network) ?: network
+
+fun networkGlyph(network: String): ImageVector = when (networkIconSource(network)) {
     // Real marks from Simple Icons (apps.md "Network marks").
     "whatsapp" -> BrandMarks.WhatsApp
     "messenger" -> BrandMarks.Messenger
@@ -788,7 +791,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "irc" -> Glyphs.Irc
     "bonjour" -> Glyphs.Bonjour
     // Not brands.
-    "email", "imap", "pop3", "emailsig" -> Glyphs.Mail
+    "email", "imap", "pop3", "smtp", "emailsig" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
     MuxAINetwork -> MuxNetworkMark

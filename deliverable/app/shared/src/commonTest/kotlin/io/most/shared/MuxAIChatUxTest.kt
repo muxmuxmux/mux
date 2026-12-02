@@ -119,16 +119,26 @@ class MuxAIChatUxTest {
     }
 
     @Test
-    fun modelButtonFollowsTheSelectedAccount() {
-        assertNull(muxAIModelButtonState(null))
-        assertNull(muxAIModelButtonState(MuxAIProviders()))
+    fun menuModelItemFollowsTheSelectedSignedInAccount() {
+        assertNull(muxAIMenuAccount(null))
+        assertNull(muxAIMenuAccount(MuxAIProviders()))
         val ready = MuxAIProvider(id = "muxai:01", kind = "endpoint", label = "Example", model = "gpt-test", ready = true)
         val signedOut = MuxAIProvider(id = "muxai:02", kind = "chatgpt", label = "Plan", ready = false)
-        val state = assertNotNull(muxAIModelButtonState(MuxAIProviders(listOf(ready, signedOut), MuxAISelection("muxai:01"))))
-        assertEquals("muxai:01", state.provider.id)
-        assertTrue(state.enabled)
-        assertFalse(muxAIModelButtonState(MuxAIProviders(listOf(ready, signedOut), MuxAISelection("muxai:02")))!!.enabled)
-        assertEquals("Choose model, now GPT Test", muxAIModelButtonLabel(muxAIModelName(listOf(MuxAIModel("gpt-test", "GPT Test")), "gpt-test")))
+        assertEquals("muxai:01", muxAIMenuAccount(MuxAIProviders(listOf(ready, signedOut), MuxAISelection("muxai:01")))?.id)
+        // A signed-out account has no model list, so the Model item is disabled.
+        assertNull(muxAIMenuAccount(MuxAIProviders(listOf(ready, signedOut), MuxAISelection("muxai:02"))))
+    }
+
+    @Test
+    fun accountDialogNamesEachAccountAndItsModel() {
+        val endpoint = MuxAIProvider(id = "muxai:01", kind = "endpoint", label = "Example", model = "gpt-test", ready = true)
+        val unnamed = MuxAIProvider(id = "muxai:02", kind = "chatgpt", ready = true)
+        val signedOut = MuxAIProvider(id = "muxai:03", kind = "chatgpt", label = "Plan", model = "gpt-test", ready = false)
+        assertEquals("Example", muxAIAccountName(endpoint))
+        assertEquals("gpt-test", muxAIAccountDetail(endpoint))
+        assertEquals("ChatGPT", muxAIAccountName(unnamed))
+        assertEquals("ChatGPT", muxAIAccountDetail(unnamed))
+        assertEquals("Sign in again", muxAIAccountDetail(signedOut))
         assertEquals("Choose model", muxAIModelButtonLabel(""))
     }
 }

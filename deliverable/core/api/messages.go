@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/networks"
 	"most/core/presence"
 	"most/core/secrets"
 	"most/core/sources/androidsms"
@@ -62,6 +63,11 @@ type Features struct {
 	OpenURL string `json:"open_url,omitempty"`
 	// Chat is false for email threads and other conversations without chat actions.
 	Chat bool `json:"chat"`
+	// Send is whether channel.send can deliver typed text in this conversation right now, by the
+	// same dispatch the composer's Send uses. SendReason says why not, in words for the user
+	// (views.md "Composer"): a suggested reply shows only where Send is true.
+	Send       bool   `json:"send"`
+	SendReason string `json:"send_reason,omitempty"`
 	// Media is what the network takes for sending (chat-networks.md "Sending media").
 	Media *MediaFeatures `json:"media,omitempty"`
 	// Customization is the chat's theme, quick reaction and nicknames from its network
@@ -114,11 +120,75 @@ func (c *Core) chatRoomFor(conv *store.Conversation) (*chatRoom, error) {
 }
 
 func (c *Core) features(convID int64) (*Features, error) {
-	f := &Features{}
 	conv, err := c.Store.GetConversation(c.ctx, convID)
-	if err != nil || conv == nil {
+	if err != nil {
+		return &Features{}, err
+	}
+	f, err := c.chatFeatures(conv)
+	if err != nil {
 		return f, err
 	}
+	f.Send, f.SendReason = c.textSendState(conv, f)
+	return f, nil
+}
+
+// textSendState mirrors sendDirectText's dispatch: whether the composer's Send (and so a tapped
+// suggested reply) can deliver text in conv, and otherwise a specific reason for the user.
+func (c *Core) textSendState(conv *store.Conversation, f *Features) (bool, string) {
+	if conv == nil {
+		return false, "This conversation no longer exists."
+	}
+	name := networkDisplayName(conv.Network)
+	switch {
+	case conv.Kind == store.KindStoryFeed:
+		return false, "Stories are answered from the story itself, not from this chat."
+	case conv.Kind == "event":
+		return false, "A calendar event has no chat to send to."
+	case conv.Network == "imessage":
+		return false, "Open Messages to send on iMessage."
+	case conv.Network == androidsms.Network:
+		return false, "Open the SMS app to send a text."
+	case conv.Network == "quickshare":
+		return false, "Quick Share only receives files here."
+	case conv.Network == "androidcalllog":
+		return false, "Phone calls are history only. Nothing can be sent here."
+	case conv.Network == "tracking":
+		return false, "Tracking chats only show what mux finds. Nothing can be sent here."
+	case muxAIConversation(conv), kdeconnectConversation(conv), bitchatConversation(conv), localsendConversation(conv),
+		conv.Network == steamNetwork, conv.Network == store.GitHubNetwork:
+		if f.UnavailableReason != "" {
+			return false, sentence(f.UnavailableReason)
+		}
+		return true, ""
+	case isEmailNetwork(conv.Network):
+		if c.gmailAccount(conv) == nil {
+			return false, "The " + name + " account of this email is not connected."
+		}
+		return true, ""
+	}
+	if _, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID)); !ok {
+		return false, "This chat is read-only on " + name + "."
+	}
+	if f.UnavailableReason != "" {
+		return false, sentence(f.UnavailableReason)
+	}
+	return true, ""
+}
+
+// sentence ends a reason with a full stop.
+func sentence(s string) string {
+	if s == "" || strings.HasSuffix(s, ".") {
+		return s
+	}
+	return s + "."
+}
+
+func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
+	f := &Features{}
+	if conv == nil {
+		return f, nil
+	}
+	convID := conv.ID
 	policy, saved := c.chatPrivacy(conv)
 	f.ShowInIncognito = saved
 	f.ReceiptMode = string(policy.mode(conv))
@@ -191,9 +261,15 @@ func (c *Core) features(convID int64) (*Features, error) {
 		f.Media = muxAIMedia()
 		return f, nil
 	}
-	r, err := c.chatRoom(convID)
+	r, err := c.chatRoomFor(conv)
 	if err != nil {
-		f.UnavailableReason = err.Error()
+		// The reason is for the user: a chat with no bridge room was imported read-only; any
+		// other failure means its network is not running.
+		if _, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID)); !ok {
+			f.UnavailableReason = "This chat is read-only on " + networkDisplayName(conv.Network)
+		} else {
+			f.UnavailableReason = "Not connected to " + networkDisplayName(conv.Network)
+		}
 		return f, nil
 	}
 	f.Chat = true
@@ -223,7 +299,8 @@ func (c *Core) features(convID int64) (*Features, error) {
 	f.Delete = canDelete && caps.Delete.Partial()
 	f.DeleteMaxAgeMS = caps.DeleteMaxAge.Get().Milliseconds()
 	f.ReadReceipts = canRead && caps.ReadReceipts
-	f.Typing = canType && caps.TypingNotifications
+	// Slack, Discord and X send typing but omit the room feature (chat-networks.md "Typing indicators").
+	f.Typing = canType && (caps.TypingNotifications || networks.SendsTypingWithoutRoomFeature(r.h.net.ID))
 	_, canMute := r.login.Client.(bridgev2.MuteHandlingNetworkAPI)
 	_, canUnread := r.login.Client.(bridgev2.MarkedUnreadHandlingNetworkAPI)
 	_, canDeleteChat := r.login.Client.(bridgev2.DeleteChatHandlingNetworkAPI)

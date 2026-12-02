@@ -50,12 +50,11 @@ import io.most.shared.PhoneOutcome
 import io.most.shared.PhonePlatform
 import io.most.shared.PhoneToolRequest
 import io.most.shared.PhoneToolsHost
+import io.most.shared.PhoneTorchAutoOff
 import io.most.shared.PhoneUi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -80,7 +79,7 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
     // Read on use: this object is built with the activity, before it has a context.
     private val app: Context get() = activity.applicationContext
     private var handoff: CompletableDeferred<Any?>? = null
-    private var torch: Pair<String, Job>? = null
+    private val torch = PhoneTorchAutoOff(activity.lifecycleScope, AUTO_OFF_MS) { id -> setTorch(id, false) }
     private var host: PhoneToolsHost? = null
 
     private val pickOne = register(ActivityResultContracts.PickVisualMedia()) { listOfNotNull(it) }
@@ -185,11 +184,7 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
     override fun handsOff(tool: String) = tool in HANDOFF_TOOLS
 
     override fun releaseAll() {
-        // Cancelling the auto-off job turns the torch off and removes its Stop control.
-        torch?.let { (id, job) ->
-            job.cancel()
-            setTorch(id, false)
-        }
+        torch.stop()
     }
 
     override suspend fun run(request: PhoneToolRequest, ui: PhoneUi): PhoneCompletion {
@@ -212,8 +207,8 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
             "phone.camera.capture_photo" -> capture(request.id, ui, egress!!)
             "phone.contacts.pick" -> pickContact(a.str("field") ?: "name", ui, egress!!)
             "phone.alarm.open_clock" -> openClock()
-            "phone.flashlight.on" -> flashlight(true, ui)
-            "phone.flashlight.off" -> flashlight(false, ui)
+            "phone.flashlight.on" -> flashlight(true)
+            "phone.flashlight.off" -> flashlight(false)
             "phone.tts.speak" -> speak(a.str("text").orEmpty(), a.str("locale"), ui)
             else -> PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
         }
@@ -459,16 +454,15 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
             ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
     }
 
-    private fun setTorch(id: String, on: Boolean): Boolean = runCatching {
-        app.getSystemService(CameraManager::class.java)?.setTorchMode(id, on)
-        true
-    }.getOrElse { false }.also { if (!on) torch = null }
+    private fun setTorch(id: String, on: Boolean) {
+        runCatching { app.getSystemService(CameraManager::class.java)?.setTorchMode(id, on) }
+    }
 
-    private suspend fun flashlight(enabled: Boolean, ui: PhoneUi): PhoneCompletion = withContext(Dispatchers.Main) {
+    /** The torch shows no popup; it turns off on request, after 30 seconds or on release (phone-tools.md). */
+    private suspend fun flashlight(enabled: Boolean): PhoneCompletion = withContext(Dispatchers.Main) {
         val cm = app.getSystemService(CameraManager::class.java) ?: return@withContext PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
         if (!enabled) {
             releaseAll()
-            ui.effectEnded(TORCH_EFFECT)
             return@withContext PhoneCompletion.ok(buildJsonObject { put("enabled", false) })
         }
         if (!granted(Manifest.permission.CAMERA)) return@withContext PhoneCompletion.of(PhoneOutcome.PERMISSION_MISSING)
@@ -481,17 +475,7 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
                 else PhoneOutcome.UNAVAILABLE,
             )
         }
-        torch?.second?.cancel()
-        val off = activity.lifecycleScope.launch {
-            try {
-                delay(AUTO_OFF_MS)
-            } finally {
-                setTorch(id, false)
-                ui.effectEnded(TORCH_EFFECT)
-            }
-        }
-        torch = id to off
-        ui.effectStarted(PhoneEffect(TORCH_EFFECT, "Flashlight on") { off.cancel() })
+        torch.started(id)
         PhoneCompletion.ok(buildJsonObject {
             put("enabled", true)
             put("auto_off_ms", AUTO_OFF_MS)
@@ -541,7 +525,6 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
 
     companion object {
         private const val AUTO_OFF_MS = 30_000L
-        private const val TORCH_EFFECT = "torch"
         private const val SPEECH_EFFECT = "speech"
         // ClipDescription.EXTRA_IS_SENSITIVE (API 33); older versions read the same key.
         private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
