@@ -1713,7 +1713,9 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
 | Google Messages | Not applicable | Not applicable |
 | Matrix | `m.call.invite`, and MatrixRTC `m.rtc.notification` or `m.call.notify` asking to ring, become an "Incoming call" item within the call's lifetime | `mux`'s own Matrix connector adds a missed, declined or ended item from `m.call.hangup`, `m.call.reject` and the last `m.call.member` leaving (see [matrix.md](matrix.md#calls)) |
 | Discord | `mux` reads the user gateway's raw `CALL_CREATE` and `CALL_UPDATE`: when a DM or group DM call's `ringing` list names the user, it adds an "Incoming call" item (voice; Discord does not say video while it rings) with `most.call_id` | The connector's call message stays an ordinary message. The ring stops when `CALL_UPDATE` no longer rings the user (answered once the user is in the call) or on `CALL_DELETE`. Whether a user-token session receives `CALL_CREATE` is **[unverified]** |
-| Slack, LINE, X, Google Chat, Instagram | Nothing: no ring event in the pinned connectors (see the `incoming_calls` reasons) | LINE's 1:1 call record; Instagram's call notice |
+| X | The `muxmuxmux` fork bridges X Chat's `AVCallStarted` as "Incoming voice call" or "Incoming video call" with `most.call_state` `ringing`. Whether it arrives while the call rings for the callee is **[unverified]**, so `incoming_calls` stays No | `AVCallMissed` and `AVCallEnded` (with the length) become missed and ended call items |
+| LINE | Nothing: LINE sends only the call's record afterwards | The connector's call record, with the length from its text ("Voice call (1m05s)"). It labels every unanswered call "Missed"; `mux` records one the user placed as an unanswered outgoing call instead |
+| Slack, Google Chat, Instagram | Nothing: no ring event in the pinned connectors (see the `incoming_calls` reasons) | Instagram's call notice |
 
 - These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
   with the call's state (`ringing`, `missed`, `ended`, `rejected`, `group`) and type (`voice`, `video`).
@@ -1736,6 +1738,9 @@ What the pinned connectors surface (the per-network audit is the `IncomingCalls`
   any network's missed, declined or ended call item in that conversation (Signal's hangups,
   Messenger's `fb:call` end). Otherwise it stops after 60
   seconds.
+- A call the user placed is never missed by them: when a connector labels the user's own call
+  missed (LINE's unanswered calls, Telegram's "Call missed" to the caller), `mux` records an
+  unanswered outgoing call.
 - A missed call adds a "Missed voice call" (or video) item to the timeline:
   - WhatsApp: when whatsmeow reports `CallTerminate` for a call that rang within the last two
     minutes on that account and no `CallAccept` came first. A ringing item is matched to its offer

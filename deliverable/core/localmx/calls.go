@@ -44,6 +44,22 @@ var telegramCallNotice = regexp.MustCompile(`^(Video call|Call) (missed|disconne
 // chat", or "Ended the video chat (1h 2m 3s)" with its length.
 var telegramGroupCall = regexp.MustCompile(`^(?:Started a video chat|Ended the video chat(?: \(([^)]*)\))?)$`)
 
+// shortCallLength is LINE's call length at the end of its call message: "(1m05s)" or "(45s)".
+var shortCallLength = regexp.MustCompile(`\((?:(\d+)m)?(\d+)s\)$`)
+
+// bodyCallLength reads a call's length from the text a connector wrote, in seconds; 0 if none.
+func bodyCallLength(body string) int {
+	if m := shortCallLength.FindStringSubmatch(body); m != nil {
+		mins, _ := strconv.Atoi(m[1])
+		secs, _ := strconv.Atoi(m[2])
+		return mins*60 + secs
+	}
+	if i := strings.LastIndex(body, "("); i >= 0 && strings.HasSuffix(body, ")") {
+		return parseWordsDuration(body[i:])
+	}
+	return 0
+}
+
 // durationPart is one "<n> <unit>" of mautrix's exfmt.Duration, such as "2 minutes".
 var durationPart = regexp.MustCompile(`(\d+) (week|day|hour|minute|second)s?`)
 
@@ -75,6 +91,9 @@ func CallInfoOf(evtType string, content []byte) *CallInfo {
 			info.Type = "video"
 		}
 		info.Direction, info.DurationSec, info.SIM, info.Number = c.Direction, c.DurationSec, c.SIM, c.Number
+		if info.DurationSec == 0 {
+			info.DurationSec = bodyCallLength(body)
+		}
 		lower := strings.ToLower(body)
 		switch {
 		case c.State != "":
@@ -164,4 +183,27 @@ func WithCallFields(content []byte, info *CallInfo) []byte {
 		return content
 	}
 	return out
+}
+
+// OwnCall corrects a call the user placed that a connector labels missed (LINE labels every
+// unanswered call so, Telegram says "Call missed" to the caller): nobody missed the user's own
+// call, so it is an unanswered outgoing call (views.md "Bubbles"). Other calls pass unchanged.
+func OwnCall(payload []byte, info *CallInfo, summary string) ([]byte, string) {
+	if info == nil || info.State != "missed" {
+		return payload, summary
+	}
+	var m map[string]any
+	if json.Unmarshal(payload, &m) != nil || m == nil {
+		return payload, summary
+	}
+	m["most.call_state"], m["most.call_direction"] = "ended", "outgoing"
+	out, err := json.Marshal(m)
+	if err != nil {
+		return payload, summary
+	}
+	kind := "voice call"
+	if info.Type == "video" {
+		kind = "video call"
+	}
+	return out, "Outgoing " + kind
 }
