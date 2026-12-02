@@ -332,6 +332,16 @@ func (a *Account) SendNewWithBCC(ctx context.Context, to, cc, bcc []Address, sub
 	return a.sendNew(ctx, to, cc, bcc, subject, text, 0, nil, nil)
 }
 
+// SendNewWithAttachment sends a new email with one file attached, through the same outbox and
+// SMTP submission as SendNew (a feedback report, login-and-health.md "From the mux assistant").
+func (a *Account) SendNewWithAttachment(ctx context.Context, to []Address, subject, text string,
+	attachment *store.PersonMultiSendAttachment, data []byte) (*store.Item, error) {
+	if attachment == nil {
+		return nil, errors.New("no attachment")
+	}
+	return a.sendNew(ctx, to, nil, nil, subject, text, 0, attachment, data)
+}
+
 // SendPersonMulti submits one address through a frozen person multi-send route.
 func (a *Account) SendPersonMulti(ctx context.Context, personID int64, address, subject, text string,
 	attachment *store.PersonMultiSendAttachment, data []byte) (*store.Item, error) {

@@ -520,7 +520,7 @@ user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **
 |---|---|---|
 | Read | Search and read chats, messages, mail, People, calendars, stories, Graph, drafts and Blasts | Allow |
 | Mux-only changes | Drafts, archive, reminders and saved Blast audiences: changes inside mux that send nothing | Allow |
-| Send messages and replies | Messages, email replies and new email, Blast sends | Ask |
+| Send messages and replies | Messages, email replies and new email, Blast sends, feedback reports | Ask |
 | Reactions and edits | Reactions and edits of the user's own messages on the network | Ask |
 | Contacts | Creating, editing and merging contacts | Ask |
 | Delete | Deleting messages for everyone, contacts or chats | Ask |
@@ -536,6 +536,15 @@ user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **
   delete on a network that forbids automation (Discord, X, LINE, Google Chat, Meta networks,
   LinkedIn, Slack, Reddit and any network that refuses broadcasts) always gets a card, and so
   does a send or delete in a chat in Incognito. In a background turn such an action is not taken.
+- A feedback report (`mux.send_feedback`, see
+  [login-and-health.md](login-and-health.md#from-the-mux-assistant)) always gets a card, even
+  under Allow, because its logs can hold private details. Its card offers only **Allow once** and
+  **Decline**, never **Always allow**, so approving it never changes the Send setting; **Never**
+  still blocks it, and a background turn never sees it. The
+  card shows the recipient, the from account, the user's text, the included parts, the log line
+  count and time span, and the attachment size, and the report sent is exactly that one. Only
+  the mux assistant has this tool, in interactive turns: MCP clients and background turns never
+  see it.
 - Allow never widens a turn's intent. An action the user's message did not ask for is still
   refused with a note, whatever the group's setting (see
   [Prompt-injection safety](#prompt-injection-safety)).
@@ -592,9 +601,11 @@ locations the user attaches.
   message: that message carries the quoted-data envelope and the file part and no instruction text
   (see [Attachments](#attachments)).
 - **Intent scope.** Before any model call, Core reads action words from the user's own composer
-  text: replies and sends, drafts, calendar changes, rules and device actions. A prompt without
-  them is read-only. When the model calls a draft, write or device tool outside the scope, Core
-  refuses the call before any approval exists, so there is no approval card. A note the user
+  text: replies and sends, drafts, calendar changes, rules, device actions and feedback reports.
+  A feedback report needs a request with a verb, such as "send feedback", "report a bug" or "send
+  the logs"; a message that only mentions feedback or a bug report does not ask for one. A
+  prompt without them is read-only. When the model calls a draft, write or device tool outside
+  the scope, Core refuses the call before any approval exists, so there is no approval card. A note the user
   cannot act on appears in the chat instead: **mux wanted to <action>. Reply to ask for it if
   you want it.** The note names only the kind of action, never the call's arguments. The user's
   next message sets a new scope if they want it. Model output, tool data and compaction entries

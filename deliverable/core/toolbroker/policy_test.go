@@ -300,3 +300,48 @@ func TestAllowedDeviceCallsAreMarkedAutoApproved(t *testing.T) {
 		t.Fatalf("read aloud under the default = %+v call=%+v", r, seen)
 	}
 }
+
+func TestAlwaysCardIgnoresAllow(t *testing.T) {
+	f := newFixture(t)
+	ran := 0
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.report", Description: "report", Group: GroupSend, AlwaysCard: true,
+		Scopes: []Scope{ScopeChats}, Approval: ApprovalAlways,
+		Input:   json.RawMessage(`{"type":"object","properties":{"profile_id":{"type":"string"}}}`),
+		Prepare: func(context.Context, *Call) (*Review, error) { return &Review{Summary: "Send a report"}, nil },
+		Execute: func(context.Context, *Call, *Review) (*Result, error) { ran++; return &Result{}, nil }})
+	g := fullGrant
+	g.Policy = Policy{GroupSend: DecisionAllow}
+	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: g})
+	ds, _ := f.b.List(context.Background(), p)
+	for _, d := range ds {
+		if d.Name == "mux.report" && !d.NeedsApproval {
+			t.Fatal("listed without approval under Allow")
+		}
+	}
+	r := f.b.Propose(context.Background(), p, "mux.report", json.RawMessage(`{"profile_id":"p1"}`))
+	if r.Proposal == nil || ran != 0 {
+		t.Fatalf("Allow skipped the card: %+v ran=%d", r, ran)
+	}
+	if !r.Proposal.AlwaysCard || r.Proposal.Group != "" {
+		t.Fatalf("the card must offer no Always allow: %+v", r.Proposal)
+	}
+	// A background turn, which cannot show cards, never sees it, even under Allow.
+	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "bg", Grant: g0(g)})
+	bds, _ := f.b.List(context.Background(), bg)
+	for _, d := range bds {
+		if d.Name == "mux.report" {
+			t.Fatal("listed to a background turn")
+		}
+	}
+	g.Policy = Policy{GroupSend: DecisionNever}
+	p2, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c2", Grant: g})
+	if r := f.b.Propose(context.Background(), p2, "mux.report", json.RawMessage(`{"profile_id":"p1"}`)); r.Error == nil {
+		t.Fatal("Never did not block it")
+	}
+}
+
+// g0 is the grant with Send set to Allow, for a background session.
+func g0(g Grant) Grant {
+	g.Policy = Policy{GroupSend: DecisionAllow}
+	return g
+}
