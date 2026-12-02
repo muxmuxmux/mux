@@ -34,6 +34,11 @@ A per-network feature that is behaviour (what the core sends or refuses) belongs
 chats and groups) needs neither: the core passes it with the conversation (`channel.features`) or
 per network (`chat.capabilities`), see [core-api.md](core-api.md).
 
+MCP clients see each network only through the [Mux MCP server](mcp-server.md)'s scoped tools.
+`get_capabilities` reports the same `Capabilities` and connector features, and a network adds no
+MCP-specific declaration. Client activity chats and the Mux AI chat are local sources, outside every
+network's routes.
+
 ## Capabilities
 
 The core's capabilities, per network (`networks.list` → `capabilities`):

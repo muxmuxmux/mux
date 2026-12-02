@@ -38,6 +38,7 @@ import (
 	"most/core/phonetools"
 	"most/core/secrets"
 	"most/core/store"
+	"most/core/toolbroker"
 )
 
 // Version of the core API.
@@ -180,6 +181,10 @@ type Core struct {
 	receiptLocks    [32]sync.Mutex
 	receiptWorkMu   sync.Mutex
 	receiptWork     sync.WaitGroup
+
+	// broker is the shared tool broker for MCP clients, Mux AI and device tools (mcp-server.md).
+	broker *toolbroker.Broker
+	mcp    mcpHost
 
 	device    deviceTracker
 	keepalive keepaliveState
@@ -350,6 +355,7 @@ func New(cfg Config) (*Core, error) {
 		return nil, fmt.Errorf("open read pool: %w", err)
 	}
 	c.reads = c.Store.Reader(c.readDB)
+	c.broker = c.newBroker()
 	if settings, err := c.Store.LogoSettings(c.ctx); err == nil {
 		c.logos.favicons = settings.Favicon
 	}

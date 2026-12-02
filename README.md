@@ -95,6 +95,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [phone-tools.md](phone-tools.md): device facts and user-approved device actions for the on-device
   Mux AI agent, through a private registry that never reaches the network.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
+- [mcp-server.md](mcp-server.md): the optional Mux MCP server: scoped tools for MCP clients over
+  local HTTPS, reviewed writes, client activity chats and the shared tool broker.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 
 ## Priorities
