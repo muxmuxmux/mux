@@ -406,7 +406,8 @@ func (s *Store) RemoveAccountSources(ctx context.Context, accountID string, orig
 			return 0, err
 		}
 		if isSteamAccount(accountID) {
-			if _, err = tx.ExecContext(ctx, `DELETE FROM most_provider_stream WHERE account_id=? AND collection=?`, accountID, SteamRosterCollection); err != nil {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM most_provider_stream WHERE account_id=? AND collection IN (?,?)`,
+				accountID, SteamRosterCollection, SteamNicknamesCollection); err != nil {
 				return 0, err
 			}
 		}
