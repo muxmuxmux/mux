@@ -688,8 +688,8 @@ offered, or why not (see [networks.md](networks.md#capabilities)).
 | LINE | Yes | No | Yes | No |
 | Slack | No: Slack has no user block | No | Closes the DM | No |
 | XMPP | Yes, where the server supports blocking | No | This device | **Remove from contacts** |
-| Matrix | Not yet: ignoring is planned | No | This device | No |
-| Steam | Not yet: the Android transport has no ignore call wired | No | No | Not yet |
+| Matrix | **Ignore** (the account's ignore list) | No | This device | No |
+| Steam | **Ignore** (Steam's ignored friends) | No | No | **Remove friend** |
 
 Networks not listed (email, SMS, iMessage, IRC, GitHub and the nearby networks) have none. Email
 keeps its own **Report spam** and **Unsubscribe** (see [email.md](email.md)).

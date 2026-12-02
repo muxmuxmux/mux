@@ -66,3 +66,13 @@ Incoming Steam friend requests appear in [Requests](requests.md) and open in Ste
 
 An authoritative incoming-request list replaces the source evidence for those requests. A
 request that leaves the list is removed. An omitted request list leaves the prior state in place.
+
+## Ignore and Remove friend
+
+A Steam conversation's **On Steam** menu offers **Ignore…** or **Unignore…** and **Remove friend…**
+(see [people.md](people.md#on-the-network)), each one tap with a confirmation. Ignore is Steam's
+own `ignoreFriend` on the Android transport, and mux shows it only after Steam confirms it. Steam
+sends mux no ignore state, so the menu shows the state of the user's last confirmed tap in mux.
+Remove friend sends Steam's `removeFriend`, which Steam answers with no reply; the next roster
+update drops the friend, and the chat and its history stay. Every attempt is written to the
+person's action history. Steam reports stay in Steam.

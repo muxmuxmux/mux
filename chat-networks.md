@@ -217,7 +217,8 @@ logged in the person's action history (see [data-model.md](data-model.md#person-
 
 In a direct chat, the header menu's **On <network>** group can block or unblock the exact other
 account on WhatsApp, Telegram, Google Messages, Signal, Messenger, Instagram, LINE, Discord, X (its
-DMs only) and XMPP (where the server supports XEP-0191 blocking). The connector must be signed in on the account that owns that chat in the active profile. The
+DMs only) and XMPP (where the server supports XEP-0191 blocking), and ignore them on Matrix and Steam. The
+connector must be signed in on the account that owns that chat in the active profile. The
 same person's chats on other accounts stay as they are. Mux keeps the chat and its history after a
 block. The menu uses the block state known by the connector. See
 [people.md](people.md#on-the-network) for every network's actions.
@@ -233,7 +234,7 @@ stay in their own apps. Mux shows an error for an unconfirmed result and leaves 
 the user.
 
 **Remove from Telegram contacts** (`contacts.deleteContacts`), **Remove friend** on Discord
-(`RelationshipDelete`), and **Remove from contacts** on XMPP (a roster removal) remove the
+(`RelationshipDelete`) and Steam (`removeFriend`), and **Remove from contacts** on XMPP (a roster removal) remove the
 connection on the network and keep the chat. A remove is never offered for Facebook, Instagram,
 LinkedIn or X.
 
