@@ -54,6 +54,12 @@ type Settings struct {
 	// ContactPresence passes contact presence the already connected account received
 	// (chat-networks.md "Contact presence"). It never sends or requests presence.
 	ContactPresence func(ContactPresenceEvent) `json:"-"`
+	// ChatCustomization passes the chat customizations (theme, quick reaction, nicknames) an already
+	// connected account received (chat-networks.md "Chat customizations"). It never sends or
+	// requests anything.
+	ChatCustomization func(ChatCustomizationEvent) `json:"-"`
+	// ChatThemes passes the theme catalogue rows a network sent, for the chats that name them.
+	ChatThemes func(ChatThemesEvent) `json:"-"`
 	// MayBroadcast answers a connector that announces something by itself: session availability,
 	// or an automatic delivery receipt in chat (empty when it belongs to no chat). It applies
 	// presence.MayBroadcast to the current Incognito state (safety.md "Incognito and presence").

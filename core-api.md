@@ -765,6 +765,11 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   many per person), edit (with its maximum age and number of edits) and delete for everyone (with
   its maximum age), read receipts and typing; each message carries how many times the user edited
   it;
+- `channel.features` carries `customization` when the network delivered any for the chat (see
+  [chat-networks.md](chat-networks.md#chat-customizations)): `theme` (`colors`, the gradient from
+  top to bottom as `#RRGGBB`, `bubble_color`, `incoming_text_color`, `outgoing_text_color`,
+  `label`), `use_network_theme` (false when the user turned the chat's theme off),
+  `quick_reaction`, and `nicknames` from each member's identity ID to the nickname set in the chat;
 - `channel.features` exposes `network_block`, `network_blocked`, and `network_block_report_spam`
   for the available direct-chat block controls. `chat.blocking` accepts `conversation_id`,
   `profile_id`, and an `action` of `block`, `unblock`, or `block_report_spam`. Core checks the exact
