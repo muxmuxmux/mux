@@ -21,12 +21,12 @@ import (
 // and the requests behind the People directory and the per-account contact settings.
 
 type dirRuntime struct {
-	mu              sync.Mutex
-	connectedSince  map[string]time.Time
-	live            *directory.Live
-	sync            *directory.Sync
-	running         atomic.Bool
-	linkedinAvatars map[providerAvatarKey]pendingProviderAvatar
+	mu             sync.Mutex
+	connectedSince map[string]time.Time
+	live           *directory.Live
+	sync           *directory.Sync
+	running        atomic.Bool
+	searchAvatars  map[providerAvatarKey]pendingProviderAvatar
 }
 
 // livePref is the global "Search networks while typing" switch (views.md "Contact settings").
@@ -153,8 +153,8 @@ func (c *Core) addLiveIdentity(accountID, userID string) (map[string]int64, erro
 		return nil, err
 	}
 	c.markPeopleDirty()
-	if bridge, ok := t.(*bridgeTarget); ok && network == "linkedin" {
-		go c.useLinkedInAvatar(bridge, networkid.UserID(userID))
+	if bridge, ok := t.(*bridgeTarget); ok {
+		go c.useSearchAvatar(bridge, networkid.UserID(userID))
 	}
 	return map[string]int64{"identity_id": identityID, "person_id": personID}, nil
 }
