@@ -122,6 +122,7 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
     }
     LaunchedEffect(filter, warningsOnly, autoRefresh, reload) {
         while (true) {
+            AppForeground.await()
             try {
                 val tail = api.logsTail(filter, warningsOnly)
                 entries = tail.entries

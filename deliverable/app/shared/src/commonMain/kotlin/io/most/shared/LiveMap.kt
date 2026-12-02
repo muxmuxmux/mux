@@ -85,6 +85,7 @@ fun rememberLivePositions(api: Api, enabled: Boolean = true): List<LivePosition>
         }
         launch {
             while (true) {
+                AppForeground.await()
                 refresh.trySend(Unit)
                 delay(LiveMapRefreshMs)
             }
