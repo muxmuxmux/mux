@@ -60,6 +60,8 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 	}
 	if manual {
 		if !c.graphInstagram.TryLock() {
+			// Another read holds the tray; run this request once the bridge next connects.
+			c.storyRefreshWait.hold("instagram")
 			return nil
 		}
 		defer c.graphInstagram.Unlock()
@@ -76,17 +78,15 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 		login, err := c.bridgeLogin(account)
 		if err != nil {
 			instagramTrayOutcome{stage: "preflight"}.log(c, err)
-			if manual {
-				c.storyRefreshWait.hold("instagram")
-			}
+			// Not ready yet (startup or reconnect): read the tray once the bridge connects.
+			c.storyRefreshWait.hold("instagram")
 			continue
 		}
 		ownID := networks.InstagramStoryOwnID(login)
 		if ownID == "" {
 			instagramTrayOutcome{stage: "preflight"}.log(c, networks.ErrInstagramStorySession)
-			if manual {
-				c.storyRefreshWait.hold("instagram")
-			}
+			// Not ready yet (startup or reconnect): read the tray once the bridge connects.
+			c.storyRefreshWait.hold("instagram")
 			continue
 		}
 		allowed, err := c.graph.InstagramRefreshStart(ctx, account.ID, manual)
