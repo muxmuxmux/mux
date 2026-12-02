@@ -85,6 +85,10 @@ sealed interface Screen {
     @Serializable
     data object Logs : Screen
     @Serializable
+    data object McpServer : Screen
+    @Serializable
+    data class McpClient(val clientId: String) : Screen
+    @Serializable
     data class AccountSettings(val accountId: String) : Screen
     @Serializable
     data object Labels : Screen
@@ -255,6 +259,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
+                    onMcpServer = { push(Screen.McpServer) },
                     onOpenSearchDestination = settingsNav::go,
                     onQa = visibleUpdates?.let { { push(Screen.Qa) } },
                     pendingQa = visibleUpdates?.pending?.size ?: 0,
@@ -391,6 +396,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.TelegramAddSetup -> TelegramSetupScreen(api, onDone = { pop() }, hasAccount = s.hasAccount,
                     onSignIn = { flow -> replace(Screen.Login("telegram", flow.id, flow.name)) })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
+                Screen.McpServer -> McpServerScreen(api, onBack = { pop() }, onOpenClient = { push(Screen.McpClient(it.id)) })
+                is Screen.McpClient -> McpClientScreen(api, s.clientId, onBack = { pop() })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
                 Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) },
                     onOpen = { push(Screen.Broadcast(it)) }, onOpenBlast = { push(Screen.Blast(it)) })
