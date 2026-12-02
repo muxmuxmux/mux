@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.runtime.Composable
@@ -33,7 +34,10 @@ actual fun rememberMotionAllowed(): Boolean {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) { allowed = motionAllowed(context) }
         }
-        ctx.registerReceiver(receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+        val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        // A system broadcast still reaches a receiver that is not exported (Android 13+ requires the flag).
+        if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else ctx.registerReceiver(receiver, filter)
         onDispose { runCatching { ctx.unregisterReceiver(receiver) } }
     }
     return allowed
