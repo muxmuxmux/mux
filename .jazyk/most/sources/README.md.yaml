@@ -91,16 +91,16 @@ sections:
       - [sync.md](sync.md): syncing user-curated state between devices.
       - [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
         suspicious links and the optional Google Safe Browsing check.
-      - [mux-ai.md](mux-ai.md): Mux AI, the assistant added as an account: one contact and one chat,
+      - [mux-ai.md](mux-ai.md): the mux assistant, added as an account: one contact and one chat,
         ChatGPT sign-in or an OpenAI-compatible key, private Mux tools with approvals in the chat,
         prompt-injection rules, and device-local event rules with background turns.
       - [phone-tools.md](phone-tools.md): device facts and user-approved device actions for the on-device
-        Mux AI agent, through a private registry that never reaches the network.
+        mux assistant, through a private registry that never reaches the network.
       - [safety.md](safety.md): account safety, session limits and running beside Beeper.
       - [mcp-server.md](mcp-server.md): the optional Mux MCP server: scoped tools for MCP clients over
         local HTTPS, reviewed writes, client activity chats and the shared tool broker.
       - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
-    hash: 5601578b92b99485
+    hash: 791aa7292414276b
   /mux/goals:
     title: Goals
     kind: heading
@@ -166,8 +166,8 @@ coverage:
     claimedBy: g63
   /mux/documents:
     state: non-normative
-    note: 'Navigation only: each bullet links a document and summarizes what that document covers (e.g. "[apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app."). Their facts are owned and extracted by the linked pages; this list states no obligation of its own.'
-    claimedBy: g65
+    note: 'Navigation index: every bullet only names which document describes which area (where prose lives); the owning documents state the facts. Added lines "- [mux-ai.md](mux-ai.md): the mux assistant, added as an account: one contact and one chat," and "mux assistant, through a private registry that never reaches the network." only summarize the contents of mux-ai.md and phone-tools.md, which carry those obligations, so they impose none here.'
+    claimedBy: g77
   /mux/goals:
     state: covered
     note: Hub list req:readme-goals-53yt; person view req:readme-goals-p97b; no duplicates req:readme-goals-cpae; local storage req:readme-goals-mysn and same model req:readme-goals-h671; Beeper merging parity req:readme-goals-shm7.

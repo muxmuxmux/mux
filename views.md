@@ -213,9 +213,10 @@ The hub list is the first screen.
   later activity replaces it or the target or reaction is removed. A draft still takes precedence.
 - When a row's latest item is a call (the phone's call history, or a WhatsApp, Telegram, Messenger
   or other network's call), the preview line starts with the same call mark as the timeline's call
-  rows (see [Bubbles](#bubbles)), followed by "Incoming call" or "Outgoing call" with its length
-  when known ("Outgoing call · 4 min"), "Missed call", "Declined call", "Blocked call" or
-  "Voicemail"; a video call says "video call" ("Missed video call"). A missed, declined or blocked
+  rows (see [Bubbles](#bubbles)) and the network's icon, followed by the state and the network
+  ("Incoming WhatsApp voice call", "Outgoing phone call") with its length when known ("Outgoing
+  phone call · 4 min"), "Missed Messenger voice call", "Declined …", "Blocked …" or "Voicemail";
+  a video call says "video call" ("Missed WhatsApp video call"). A missed, declined or blocked
   call's mark and text are in the error colour. Lengths read "45 s", "4 min" or "1 h 5 min". A
   draft still replaces the preview.
 - The avatar's badge says where the row lives. A row on one network shows that network's icon, even
@@ -1543,8 +1544,12 @@ that places it. `mux` never places a call itself and never dials on its own.
   full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
 - A call (a chat network's or the phone's) is a compact row, not a bubble: its **call mark** (a ↗
   arrow for an outgoing call or ↙ for an incoming or missed one, then a phone glyph, or a video
-  glyph for a video call, in the error colour when missed, declined or blocked) and its state with
-  the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
+  glyph for a video call, in the error colour when missed, declined or blocked), the network's
+  icon, and a line that says where the call came from: the state, the network and voice or video,
+  then the time for a missed call or the length when known, then the account when the user has
+  several on that network. For example "Missed WhatsApp video call · 2 min ago", "Incoming
+  Messenger voice call · 4 min · Work", "Outgoing phone call · 45 s", "Declined Signal voice call
+  · 1 h ago" or "Telegram group call · 12 min". Tapping a
   phone call offers **Call back**, which opens the dialer and never places the call itself (see
   [phone.md](phone.md)).
 - A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
@@ -3050,9 +3055,13 @@ Settings → **Notifications** holds every setting that decides what notifies:
 - **Profile notifications:** one row per profile, Global first, with its current state ("Notifications
   on", "Muted for now", "Mon–Fri 9:00–17:00, silent outside"); tapping it opens that profile's editor.
 - **Account notifications:** one switch row per account that notifies, with its network: on, or
-  muted (messages still arrive, silently). Tapping the row opens the account's settings, where
+  muted (messages still arrive, silently; calls still ring unless the account's **Incoming calls**
+  is off). Tapping the row opens the account's settings, where
   **Sound and importance…** is.
 - **What else notifies:**
+  - **Incoming calls**, a switch, on by default: ringing calls on every network that can ring alert
+    full screen (see [chat-networks.md](chat-networks.md#incoming-calls-p1)). Each account's
+    settings have their own **Incoming calls** switch.
   - **Requests**, a switch: new message requests, friend requests and invitations (see
     [requests.md](requests.md#notifications)); the same switch as the Requests view's.
   - **One-time codes** opens the [One-time codes](#one-time-codes) page.

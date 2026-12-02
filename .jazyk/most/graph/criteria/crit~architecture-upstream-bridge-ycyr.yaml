@@ -9,3 +9,4 @@ provenance:
     from:
     - req:architecture-upstream-bridge-05wh
     reasoning: Absence of modified bridge code.
+stale: true

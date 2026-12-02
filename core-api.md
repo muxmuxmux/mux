@@ -74,6 +74,13 @@ An eligible incoming reaction emits `item.added` with item kind `reaction_activi
 notification uses its summary and exact conversation ID. The target remains the timeline item
 and receives the usual `item.changed` update for its reaction chip.
 
+A ringing call's `item.added` carries `call` (state, type, caller, `account_id`,
+`account_label` and `alert`, see [chat-networks.md](chat-networks.md#incoming-calls-p1)). When the
+call is answered elsewhere or ends before its record arrives, the core emits `call.stopped` with
+`conversation_id`, `account_id` and `state` (`answered` or `ended`), and the apps withdraw the
+alert. `calls.settings` and `calls.set_settings` (`alerts`) read and set the global incoming-call
+switch; `account.set_prefs` takes `call_alerts` for one account.
+
 ### Phone tool bridge
 
 The [phone tools](phone-tools.md) use the existing call and event paths. They add no C ABI function.

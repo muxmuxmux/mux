@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: '**Messenger** does the same in end-to-end encrypted chats, but not in normal chats.'
+  quote: Messenger marks a chat read when the user sends anything in an end-to-end encrypted chat, but not in a normal chat.

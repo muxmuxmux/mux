@@ -35,6 +35,9 @@ type AccountPrefs struct {
 	// directory sync mode (directory.md "Sync modes"); for an address book "" keeps the source's own
 	// behaviour.
 	ContactsSync string `json:"contacts_sync,omitempty"`
+	// CallAlertsOff turns off the account's incoming-call alerts (chat-networks.md "Incoming calls");
+	// they are on by default, so the zero value keeps them on.
+	CallAlertsOff bool `json:"call_alerts_off,omitempty"`
 }
 
 // AccountView is an account with the user's settings, as accounts.list returns it.
@@ -115,7 +118,7 @@ func (c *Core) listAccountViews(ctx context.Context) ([]*AccountView, error) {
 }
 
 // setAccountPrefs changes the given settings of one account.
-func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSync *string) (*AccountView, error) {
+func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSync *string, callAlerts *bool) (*AccountView, error) {
 	acc, err := c.Store.GetAccount(c.ctx, id)
 	if err != nil {
 		return nil, err
@@ -128,6 +131,9 @@ func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSy
 	}
 	if muted != nil {
 		p.Muted = *muted
+	}
+	if callAlerts != nil {
+		p.CallAlertsOff = !*callAlerts
 	}
 	if contactsSync != nil {
 		switch *contactsSync {
@@ -288,11 +294,12 @@ func (c *Core) handleAccounts(method string, params json.RawMessage) (result any
 			Label        *string `json:"label"`
 			Muted        *bool   `json:"muted"`
 			ContactsSync *string `json:"contacts_sync"`
+			CallAlerts   *bool   `json:"call_alerts"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		v, err := c.setAccountPrefs(p.AccountID, p.Label, p.Muted, p.ContactsSync)
+		v, err := c.setAccountPrefs(p.AccountID, p.Label, p.Muted, p.ContactsSync, p.CallAlerts)
 		return v, ok, err
 	case "account.reconnect", "account.remove":
 		p, err := parse[struct {

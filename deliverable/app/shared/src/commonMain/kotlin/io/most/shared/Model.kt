@@ -122,7 +122,13 @@ data class Account(
 
 /** The user's settings for one account (login-and-health.md "Account settings"). */
 @Serializable
-data class AccountPrefs(val label: String = "", val muted: Boolean = false, val contactsSync: String = "")
+data class AccountPrefs(
+    val label: String = "",
+    val muted: Boolean = false,
+    val contactsSync: String = "",
+    /** The account's incoming-call alerts are off; they are on by default (chat-networks.md "Incoming calls"). */
+    val callAlertsOff: Boolean = false,
+)
 
 @Serializable
 data class LoginFlow(

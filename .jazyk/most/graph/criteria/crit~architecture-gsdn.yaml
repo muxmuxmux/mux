@@ -9,3 +9,4 @@ provenance:
     from:
     - req:architecture-gq3m
     reasoning: Build artifact evidence.
+stale: true

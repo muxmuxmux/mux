@@ -52,6 +52,19 @@ class NetworkSpecsTest {
     }
 
     @Test
+    fun incomingCallsRingWhereAConnectorSurfacesARingingCall() {
+        // chat-networks.md "Incoming calls"; TestAppIncomingCallsFollowTheCore checks the core agrees.
+        for (s in NetworkSpecs) {
+            val why = when (val f = s.incomingCalls) {
+                is Feature.Yes -> f.how
+                is Feature.No -> f.reason
+            }
+            assertTrue(why.isNotBlank(), "${s.id}.incomingCalls says neither how nor why not")
+        }
+        assertEquals(setOf("whatsapp", "telegram", "signal", "matrix", "discord"), yes { it.incomingCalls })
+    }
+
+    @Test
     fun everyNetworkHasItsNameColourMarkAndRailGroup() {
         for (s in NetworkSpecs) {
             assertEquals(s.label, networkLabel(s.id), s.id)

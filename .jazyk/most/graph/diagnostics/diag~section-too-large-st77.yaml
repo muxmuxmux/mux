@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - views.md#/views/search/hub-search
-message: views.md#/views/search/hub-search is 6046 chars (cap 6000); split the section
+message: views.md#/views/search/hub-search is 6197 chars (cap 6000); split the section

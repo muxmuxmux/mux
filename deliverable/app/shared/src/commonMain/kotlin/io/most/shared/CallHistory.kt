@@ -57,6 +57,22 @@ suspend fun Api.setCallHistoryNotifyMissed(on: Boolean) {
     client.call("calllog.set_notify", buildJsonObject { put("on", on) })
 }
 
+/** Whether ringing calls raise the incoming-call alert at all (chat-networks.md "Incoming calls"). */
+suspend fun Api.callAlerts(): Boolean =
+    ((client.call("calls.settings") as? JsonObject)?.get("alerts") as? JsonPrimitive)?.booleanOrNull != false
+
+suspend fun Api.setCallAlerts(on: Boolean) {
+    client.call("calls.set_settings", buildJsonObject { put("alerts", on) })
+}
+
+/** Turns one account's incoming-call alerts on or off. */
+suspend fun Api.setAccountCallAlerts(accountId: String, on: Boolean) {
+    client.call("account.set_prefs", buildJsonObject { put("account_id", accountId); put("call_alerts", on) })
+}
+
+/** Whether the account's network can ring, so its settings offer Incoming calls (networks.md). */
+fun accountCanRing(acc: Account): Boolean = networkSpec(acc.network)?.incomingCalls?.supported == true
+
 /** Whether the Accounts Phone card has something to offer before or besides its account. */
 fun callHistoryPromptShown(access: CallHistoryAccess): Boolean =
     access == CallHistoryAccess.NotGranted || access == CallHistoryAccess.Restricted
@@ -112,7 +128,16 @@ fun callRowInfo(item: Item): CallRowInfo {
     val p = item.payload as? JsonObject
     val action = p?.get("com.beeper.action_message") as? JsonObject
     return CallRowInfo(
-        state = p?.str("most.call_state").orEmpty(),
+        // Call items stored before the core wrote most.call_state keep their state in the summary
+        // (localmx CallSummary): "Missed …", "Declined …", "Incoming …".
+        state = p?.str("most.call_state").orEmpty().ifBlank {
+            when {
+                item.summary.startsWith("Missed") -> "missed"
+                item.summary.startsWith("Declined") -> "rejected"
+                item.summary.startsWith("Incoming") -> "ringing"
+                else -> ""
+            }
+        },
         direction = p?.str("most.call_direction").orEmpty().ifBlank { if (item.fromMe) "outgoing" else "incoming" },
         video = action?.str("call_type") == "video",
         durationSec = (p?.get("most.call_duration") as? JsonPrimitive)?.intOrNull ?: 0,
@@ -140,17 +165,57 @@ fun callDuration(seconds: Int): String = when {
 /** A hub row's preview of a call (views.md "Hub list"): the mark's arrow and glyph, its text, and whether it is missed. */
 data class CallPreviewLine(val arrow: String, val video: Boolean, val missed: Boolean, val text: String)
 
-fun callPreviewLine(call: CallPreview): CallPreviewLine {
-    val kind = if (call.video) "video call" else "call"
+fun callPreviewLine(call: CallPreview, network: String = ""): CallPreviewLine {
+    // With the row's network, the line names it as the timeline does: "Missed WhatsApp video call".
+    val where = when (network) {
+        "" -> ""
+        PhoneNetwork -> "phone "
+        else -> networkLabel(network) + " "
+    }
+    val kind = if (call.video) "video call" else if (where.isNotEmpty() && network != PhoneNetwork) "voice call" else "call"
+    val what = where + kind
     val text = when (call.state) {
-        "missed" -> "Missed $kind"
-        "rejected" -> "Declined $kind"
-        "blocked" -> "Blocked $kind"
+        "missed" -> "Missed $what"
+        "rejected" -> "Declined $what"
+        "blocked" -> "Blocked $what"
         "voicemail" -> "Voicemail"
-        else -> (if (call.direction == "outgoing") "Outgoing $kind" else "Incoming $kind") +
+        "group" -> (if (where.isEmpty()) "Group call" else where + "group call") +
+            (if (call.durationSec > 0) " · " + callDuration(call.durationSec) else "")
+        else -> (if (call.direction == "outgoing") "Outgoing $what" else "Incoming $what") +
             (if (call.durationSec > 0) " · " + callDuration(call.durationSec) else "")
     }
     return CallPreviewLine(callArrow(call.state, call.direction), call.video, callMissed(call.state), text)
+}
+
+/**
+ * A timeline call row's text (views.md "Bubbles"): the state, the network and the kind, then the
+ * time for a missed call or the length when known, then the account when the user has several on
+ * that network. "Missed WhatsApp video call · 2 min ago", "Incoming Messenger voice call · 4 min ·
+ * Work", "Outgoing phone call · 45 s".
+ */
+fun callRowText(info: CallRowInfo, network: String, account: String?, ago: String): String {
+    val phone = network == PhoneNetwork
+    val kind = when {
+        info.video -> "video call"
+        phone -> "call"
+        else -> "voice call"
+    }
+    val what = (if (phone) "phone" else networkLabel(network)) + " " + kind
+    val head = when (info.state) {
+        "missed" -> "Missed $what"
+        "rejected" -> "Declined $what"
+        "blocked" -> "Blocked $what"
+        "voicemail" -> "Voicemail · ${if (phone) "phone" else networkLabel(network)}"
+        "ringing" -> "Incoming $what"
+        "group" -> (if (phone) "Phone" else networkLabel(network)) + " group call"
+        else -> (if (info.direction == "outgoing") "Outgoing " else "Incoming ") + what
+    }
+    val detail = when {
+        callMissed(info.state) -> ago
+        info.durationSec > 0 -> callDuration(info.durationSec)
+        else -> ""
+    }
+    return listOf(head, detail, account.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
 /**
@@ -174,20 +239,21 @@ fun CallMark(arrow: String, video: Boolean, missed: Boolean, size: Int = 14) {
 @Composable
 fun CallRow(item: Item, network: String) {
     val info = remember(item.id) { callRowInfo(item) }
+    val account = accountLabel(LocalAccounts.current, item.accountId)
     val dial = rememberDialer()
     var ask by remember { mutableStateOf(false) }
     val canCallBack = network == "androidcalllog" && info.number.isNotBlank() && dial != null
     val missed = callMissed(info.state)
-    val text = when {
-        info.state == "missed" -> item.summary.ifBlank { "Missed call" } + " · " + friendlyTime(item.ts, MinuteClock.now)
-        else -> item.summary.ifBlank { "Call" }
-    }
+    val text = callRowText(info, network, account, friendlyTime(item.ts, MinuteClock.now))
     Row(
         Modifier.fillMaxWidth().then(if (canCallBack) Modifier.clickable { ask = true } else Modifier).padding(vertical = 6.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CallMark(callArrow(info.state, info.direction), info.video, missed)
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
+        // The network's mark, so a call says where it came from in a merged person thread.
+        NetworkIcon(network, 14)
+        Spacer(Modifier.width(6.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = if (missed) FontWeight.SemiBold else FontWeight.Normal,
             color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }

@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-fhka
+statement: A timer loop wait never exceeds 15 minutes, as a backstop for a wake that sent no report.
+entities:
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    A wait never exceeds 15 minutes, as a
+      backstop for a wake that sent no report.
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    phone sleeps, and the Mac reports its wake from sleep. A wait never exceeds 15 minutes, as a
+      backstop for a wake that sent no report.

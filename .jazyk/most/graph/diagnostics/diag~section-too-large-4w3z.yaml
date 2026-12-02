@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - data-exports.md#/account-data-exports/guided-exports
-message: data-exports.md#/account-data-exports/guided-exports is 17854 chars (cap 6000); split the section
+message: data-exports.md#/account-data-exports/guided-exports is 19470 chars (cap 6000); split the section

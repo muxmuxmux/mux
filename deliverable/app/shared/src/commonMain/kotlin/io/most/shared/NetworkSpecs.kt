@@ -57,9 +57,18 @@ data class NetworkSpec(
     val presence: Presence,
     /** Whether mux ever sends your own presence here; mirrors presence_broadcast (safety.md "Incognito and presence"). */
     val presenceBroadcast: Feature,
+    /**
+     * Whether a call ringing here raises the incoming-call alert, with what Answer opens; mirrors
+     * the core's incoming_calls (chat-networks.md "Incoming calls"). It decides whether the
+     * account's settings offer the Incoming calls switch.
+     */
+    val incomingCalls: Feature = NoRinging,
     /** Which chat customizations (theme, quick reaction, nicknames) mux shows; mirrors chat_customization (chat-networks.md "Chat customizations"). */
     val chatCustomization: Feature = Feature.No("No chat customizations reach mux"),
 )
+
+/** The default incoming-calls row: the connector surfaces no ringing call (networks.md). */
+val NoRinging = Feature.No("No ringing call reaches mux from this network")
 
 /** How a network delivers others' online presence. */
 sealed interface Presence {
@@ -91,12 +100,12 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("whatsapp", "WhatsApp", NetworkKind.Chat, Color(0xFF25D366), RailGroup.Chats,
         connectCode = Feature.Yes("https://wa.me/<number>"), connectScan = Feature.Yes("wa.me, api.whatsapp.com/send?phone="),
         callApp = Feature.Yes("https://wa.me/<number>"),
-        liveLocation = startOnly("WhatsApp"), receiptNote = "Marks the chat read whenever you send anything in it. While mux is open and Incognito is off, you show as online on WhatsApp, as when WhatsApp is open on your phone. Incognito keeps you offline there.", stories = Feature.Yes("Statuses delivered to the linked account"), presence = Presence.RequiresOwnBroadcast("Subscribed contacts while you are available on WhatsApp"), presenceBroadcast = Feature.Yes("While mux is open and Incognito is off, you show as online on WhatsApp")),
+        liveLocation = startOnly("WhatsApp"), receiptNote = "Marks the chat read whenever you send anything in it. While mux is open and Incognito is off, you show as online on WhatsApp, as when WhatsApp is open on your phone. Incognito keeps you offline there.", stories = Feature.Yes("Statuses delivered to the linked account"), presence = Presence.RequiresOwnBroadcast("Subscribed contacts while you are available on WhatsApp"), presenceBroadcast = Feature.Yes("While mux is open and Incognito is off, you show as online on WhatsApp"), incomingCalls = Feature.Yes("Answer opens the caller's chat in WhatsApp, else the chat in mux")),
     NetworkSpec("messenger", "Messenger", NetworkKind.Chat, Color(0xFF8A5CF6), RailGroup.Chats,
         connectCode = Feature.Yes("https://m.me/<username or id>"), connectScan = Feature.Yes("m.me, messenger.com/t, facebook.com/profile.php?id="),
         callApp = Feature.Yes("https://m.me/<username or id>"),
         liveLocation = startOnly("Messenger"), receiptNote = "Marks end-to-end encrypted chats read when you send in them.", stories = Feature.Yes("Stories from the linked account"), presence = Presence.Passive("Active status from the existing connection"), presenceBroadcast = NoOwnPresence,
-        chatCustomization = Feature.Yes("the chat's theme, bubble colour, quick reaction and nicknames")),
+        chatCustomization = Feature.Yes("the chat's theme, bubble colour, quick reaction and nicknames"), incomingCalls = Feature.No("Messenger's call events are seen only after a call is missed or ends")),
     NetworkSpec("instagram", "Instagram", NetworkKind.Chat, Color(0xFFD62976), RailGroup.Social,
         connectCode = Feature.Yes("https://www.instagram.com/<username>"), connectScan = Feature.Yes("instagram.com/<username>"),
         callApp = viaChat("https://ig.me/m/<username>"),
@@ -106,7 +115,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.Yes("https://t.me/<username>, https://t.me/+<number>"), connectScan = Feature.Yes("t.me, tg://resolve"),
         callApp = Feature.Yes("https://t.me/<username>, tg://openmessage?user_id="),
         liveLocation = Feature.Yes("the core reads Telegram's live location edits"), receiptNote = "Shows you online and your last seen while mux is connected.", stories = Feature.Yes("Stories from the linked account’s contacts"), presence = Presence.Passive("Online status from the existing session"), presenceBroadcast = NoOwnPresence,
-        chatCustomization = Feature.Yes("custom and premium emoji, and group and channel themes")),
+        chatCustomization = Feature.Yes("custom and premium emoji, and chat themes"), incomingCalls = Feature.Yes("Answer opens the caller's chat in Telegram, else the chat in mux")),
     NetworkSpec("gmessages", "Messages", NetworkKind.Chat, Color(0xFF1A73E8), RailGroup.Chats,
         connectCode = Feature.No("reached by phone number: the phone chip is its code"),
         connectScan = Feature.No("phone numbers (tel:, sms:) offer Message on Messages"),
@@ -138,7 +147,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.Yes("https://signal.me/#eu/… username link, else https://signal.me/#p/<number>"),
         connectScan = Feature.Yes("signal.me/#p/, signal.me/#eu/"),
         callApp = Feature.Yes("https://signal.me/#p/<number>"),
-        liveLocation = NoLive, receiptNote = "Marks the chat read whenever you send anything in it.", stories = Feature.Yes("Linked-device personal and group stories"), presence = NoPresence, presenceBroadcast = NoOwnPresence),
+        liveLocation = NoLive, receiptNote = "Marks the chat read whenever you send anything in it.", stories = Feature.Yes("Linked-device personal and group stories"), presence = NoPresence, presenceBroadcast = NoOwnPresence, incomingCalls = Feature.Yes("Answer opens Signal, else the chat in mux")),
     NetworkSpec("linkedin", "LinkedIn", NetworkKind.Chat, Color(0xFF0A66C2), RailGroup.Social,
         connectCode = Feature.Yes("https://www.linkedin.com/in/<slug>?fromQR=1"), connectScan = Feature.Yes("linkedin.com/in/<slug>"),
         callApp = Feature.No("LinkedIn messaging has no calls"), liveLocation = NoLive, receiptNote = FollowsMode, presence = NoPresence, presenceBroadcast = NoOwnPresence),
@@ -155,12 +164,12 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("matrix", "Matrix", NetworkKind.Chat, Color(0xFF000000), RailGroup.Chats,
         connectCode = Feature.Yes("https://matrix.to/#/<Matrix ID>"), connectScan = Feature.Yes("matrix.to/#/@…, matrix:u/…"),
         callApp = viaChat("https://matrix.to/#/<Matrix ID>"),
-        liveLocation = Feature.Yes("MSC3489 beacons, read by mux's Matrix connector"), receiptNote = "Reads go only through receipts, so every mode covers it.", presence = Presence.Passive("Online status from sync, which keeps you offline"), presenceBroadcast = NoOwnPresence),
+        liveLocation = Feature.Yes("MSC3489 beacons, read by mux's Matrix connector"), receiptNote = "Reads go only through receipts, so every mode covers it.", presence = Presence.Passive("Online status from sync, which keeps you offline"), presenceBroadcast = NoOwnPresence, incomingCalls = Feature.Yes("Answer opens the chat in mux; a Matrix client answers")),
     NetworkSpec("discord", "Discord", NetworkKind.Chat, Color(0xFF5865F2), RailGroup.Chats,
         connectCode = Feature.Yes("https://discord.com/users/<id>"), connectScan = Feature.Yes("discord.com/users/<id>, discord.gg invites"),
         callApp = viaChat("the 1:1 chat's Open in app link, discord.com/channels/@me/<id>"), liveLocation = NoLive, receiptNote = FollowsMode,
         gatewayFriendStatus = true, presence = Presence.Passive("Friends’ online status from the gateway"), presenceBroadcast = NoOwnPresence,
-        chatCustomization = Feature.Yes("server emoji in text and reactions, and server nicknames")),
+        chatCustomization = Feature.Yes("server emoji in text and reactions, and server nicknames"), incomingCalls = Feature.Yes("Answer opens Discord, else the chat in mux")),
     NetworkSpec("x", "X", NetworkKind.Chat, Color(0xFF14171A), RailGroup.Social,
         connectCode = Feature.Yes("https://x.com/<username>, https://x.com/intent/user?user_id=<id>"),
         connectScan = Feature.Yes("x.com, twitter.com, x.com/intent/user"),

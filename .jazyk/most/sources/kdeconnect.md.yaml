@@ -132,9 +132,12 @@ sections:
       - **Packets** are JSON objects, one per line (`\n`), with `id` (milliseconds), `type` and `body`,
         plus `payloadSize` and `payloadTransferInfo` when a file follows.
       - **Announcement:** a `kdeconnect.identity` packet with the device ID, name, type, protocol version
-        8, the TCP port and the capabilities, sent by UDP to `255.255.255.255:1716` at start, when the
-        app comes on screen or the network changes, and every 5 minutes, and to each address the user
-        added. Announcements from loopback, from `mux` itself, below version 8, with a TCP port outside
+        8, the TCP port and the capabilities, sent by UDP to `255.255.255.255:1716` and to each address
+        the user added. It is sent at start, when the app comes on screen and when the network changes.
+        While the app is on screen (including the grace period) it is also sent every 5 minutes. In the
+        background no announcement timer runs: the device also announces on the app's existing wake-ups,
+        at most every 15 minutes of wall-clock time, so the phone sleeps between them. It still answers
+        computers' own announcements, so they find it at any time. Announcements from loopback, from `mux` itself, below version 8, with a TCP port outside
         1716–1764 or an invalid device ID (`^[a-zA-Z0-9_-]{32,38}$`) are ignored. One announcement per
         IP address is handled each 500 ms.
       - **Connection:** the device that heard an announcement connects by TCP, sends a plain connection
@@ -174,12 +177,13 @@ sections:
           listener and reopens it after two failed probes. It retries a failed reopen with exponential
           backoff from 1 second to 1 minute. It retries binding UDP 1716 if another app held it.
         - **In the background** (Always mode), no timer runs. The same checks run on a network event,
-          when the app returns to the screen, and on the app's existing wake-ups at most every 15 minutes.
+          when the app returns to the screen, and on the app's existing wake-ups at most every 15 minutes
+          of wall-clock time, including time the phone spent asleep.
         - **Off**, nothing runs.
         - Each failure, retry, recovery and network change is logged under the `kdeconnect` network.
       - **Liveness:** TCP keepalive (30 seconds idle, 10 between probes), so a device that leaves the
         network shows "Not connected" within about a minute.
-    hash: 372d59fa3091a142
+    hash: 359b9cee8f2a32e2
   /kde-connect-local-network/tests:
     title: Tests
     kind: heading
@@ -195,11 +199,12 @@ sections:
         that changed, text, ping, a file in both directions and a desktop notification.
       - Self-healing tests replace the listeners, the network events and the timers. They check that a
         failed listener is reopened, a network event makes the device announce again, the 30-second check
-        runs only on screen, and a stopped device leaves no timer.
+        runs only on screen, and a stopped device leaves no timer. The 5-minute announcement timer exists
+        only on screen; a background wake-up announces at most once per 15 wall-clock minutes.
       - Shared Kotlin tests check device actions and the inline request’s pending and expired states.
 
       A paired device's announced name follows its existing nearby entry, chat title and automatic contact name once its paired certificate is authenticated. Pairing, the device ID, conversation history and custom contact names are preserved.
-    hash: e8d2166a834801f5
+    hash: 40b62bd1662d64c8
   /kde-connect-local-network/what-the-user-sees:
     title: What the user sees
     kind: heading

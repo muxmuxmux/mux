@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:battery-polls-nh60
-statement: The time of the last poll pass is kept, so a restart of `most` does not start a poll pass before the 30 minutes are up.
+statement: The time of the last poll pass is kept, so a restart of `mux` does not start a poll pass before the 30 minutes are up.
 entities:
 - ent:core
 - ent:most

@@ -12,4 +12,4 @@ edges:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: 'the core hands it to the connector directly rather than through bridgev2''s queue, so the tap learns whether it went out: no such message, a disconnected account, a network without read receipts or the connector''s own error is reported back.'
+  quote: '**Send receipts now** explicitly sends the latest covered receipt for the open chat.'
