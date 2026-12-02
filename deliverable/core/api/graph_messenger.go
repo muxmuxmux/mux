@@ -250,3 +250,20 @@ func downloadMessengerStory(ctx context.Context, raw, kind string) ([]byte, stri
 	}
 	return data, mime, nil
 }
+
+func (c *Core) markMessengerStorySeen(target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+	account, err := c.reads.GetAccount(c.ctx, target.AccountID)
+	if err != nil || account == nil || account.Network != "messenger" {
+		return networks.WhatsAppReceiptUnavailable
+	}
+	login, err := c.bridgeLogin(account)
+	if err != nil {
+		return networks.WhatsAppReceiptDisconnected
+	}
+	outcome, status, err := networks.MessengerMarkStorySeen(c.ctx, login, target.MessengerBucketID, target.MessengerStoryID, permit)
+	if err != nil {
+		c.messengerStoryFailed(c.ctx, target.AccountID, status, err)
+	}
+	c.log.Info().Str("outcome", string(outcome)).Msg("Messenger story seen receipt")
+	return outcome
+}

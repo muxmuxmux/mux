@@ -127,3 +127,15 @@ func TestMessengerRelayDistinguishesNullFromEmptyEdges(t *testing.T) {
 		t.Fatalf("empty tray: %v", err)
 	}
 }
+
+func TestMessengerStorySeenRequiresExactProviderAcknowledgement(t *testing.T) {
+	body := []byte(`{"data":{"direct_message_thread_update_seen_state":{"bucket":{"id":"fixture-bucket"},"story":{"id":"fixture-story"}}}}`)
+	var data messengerStorySeenData
+	if err := decodeMessengerStoryResponse(http.StatusOK, body, &data); err != nil {
+		t.Fatal(err)
+	}
+	if !data.matches("fixture-bucket", "fixture-story") || data.matches("fixture-other", "fixture-story") ||
+		data.matches("fixture-bucket", "fixture-other") {
+		t.Fatal("seen acknowledgement must identify both the requested bucket and item")
+	}
+}

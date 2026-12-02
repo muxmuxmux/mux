@@ -36,8 +36,20 @@ func TestMessengerStoryViewerScopesLoadAndKeepsHydratedMedia(t *testing.T) {
 	save(hydrated)
 	save(stub)
 	items, err := f.g.PersonStoriesInAccounts(f.ctx, person, scope)
-	if err != nil || len(items) != 1 || items[0].BlobRef != hydrated.BlobRef || items[0].CanMarkSeen {
+	if err != nil || len(items) != 1 || items[0].BlobRef != hydrated.BlobRef || !items[0].CanMarkSeen {
 		t.Fatalf("story not retained locally: %+v, %v", items, err)
+	}
+	target, err := f.g.SeenTargetInAccounts(f.ctx, stub.Key, scope)
+	if err != nil || target.MessengerBucketID != stub.Reel || target.MessengerStoryID != stub.Media {
+		t.Fatalf("exact seen target missing: %+v, %v", target, err)
+	}
+	if _, err := f.g.SeenTargetInAccounts(f.ctx, stub.Key, map[string]bool{"messenger:20002": true}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("wrong account resolved seen target: %v", err)
+	}
+	for _, want := range []bool{true, false} {
+		if got, err := f.g.ClaimStoryReceipt(f.ctx, stub.Key, target); err != nil || got != want {
+			t.Fatalf("claim=%v, want %v, err=%v", got, want, err)
+		}
 	}
 	if err := f.g.SetSourceOn(f.ctx, SourceMessengerStories, false); err != nil {
 		t.Fatal(err)

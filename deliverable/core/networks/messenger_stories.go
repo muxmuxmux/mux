@@ -5,10 +5,13 @@ package networks
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	meta "go.mau.fi/mautrix-meta/pkg/connector"
@@ -112,11 +115,32 @@ type messengerStoryMediaData struct {
 
 func MessengerStoryMedia(ctx context.Context, login *bridgev2.UserLogin, bucketID, itemID string) (string, string, int, error) {
 	vars := map[string]any{
-		"bucketIDs": []string{bucketID}, "scale": 2, "blur": 10,
+		"bucketIDs": []string{bucketID}, "scale": 2, "blur": 20,
 		"shouldEnableArmadilloStoryReply": true, "shouldEnableLiveInStories": true,
 		"feedbackSource": 65, "useDefaultActor": false, "feedLocation": "COMET_MEDIA_VIEWER",
 		"focusCommentID": nil, "shouldDeferLoad": false, "isStoriesArchive": false,
-		"__relay_internal__pv__IsWorkUserrelayprovider": false,
+		"isFbNotesIncluded": true,
+		"__relay_internal__pv__StoriesShareAsPostEnabledrelayprovider":                                                false,
+		"__relay_internal__pv__StoriesCometLWRShouldSkipViewerReactionDatarelayprovider":                              true,
+		"__relay_internal__pv__StoriesShouldIncludeFbNotesrelayprovider":                                              true,
+		"__relay_internal__pv__StoriesProfessionalCard3DEnabledrelayprovider":                                         true,
+		"__relay_internal__pv__StoriesThreeDotsMenuEntryPoint_enable_entrypoint_qerelayprovider":                      true,
+		"__relay_internal__pv__StoriesShouldEnablePhotosensitiveContentWarningrelayprovider":                          false,
+		"__relay_internal__pv__ShouldEnableBakedInTextStoriesrelayprovider":                                           false,
+		"__relay_internal__pv__StoriesUAFStoryPrivacyRuleConsumptionrelayprovider":                                    false,
+		"__relay_internal__pv__StoriesEnableLinkStickersrelayprovider":                                                false,
+		"__relay_internal__pv__StoriesMultiOptionPollSticker_enable_multi_option_poll_qerelayprovider":                false,
+		"__relay_internal__pv__StoriesCountdownSticker_enable_countdown_interactivity_qerelayprovider":                false,
+		"__relay_internal__pv__StoriesSliderPollSticker_enable_slider_poll_qerelayprovider":                           false,
+		"__relay_internal__pv__StoriesThreeDotsMenuRelay3D_enable_relay3d_qerelayprovider":                            true,
+		"__relay_internal__pv__CometAudioLanguageUtils_comet_translations_revamp_preferred_languages_gkrelayprovider": false,
+		"__relay_internal__pv__StoriesViewerSheetIncludeInstagramViewersrelayprovider":                                false,
+		"__relay_internal__pv__CometUFICommentAutoTranslationTyperelayprovider":                                       "AUTO_TRANSLATE",
+		"__relay_internal__pv__IsWorkUserrelayprovider":                                                               false,
+		"__relay_internal__pv__CometUFICommentAvatarStickerAnimatedImagerelayprovider":                                false,
+		"__relay_internal__pv__CometUFICommentActionLinksRewriteEnabledrelayprovider":                                 true,
+		"__relay_internal__pv__CometUFICommentActionLinkStableIDsrelayprovider":                                       false,
+		"__relay_internal__pv__ShowWorkplaceAgentAttributionrelayprovider":                                            false,
 	}
 	var data messengerStoryMediaData
 	code, err := messengerStoryRead(ctx, login, graphql.StoryBucketQuery, vars, &data)
@@ -158,6 +182,56 @@ func (data messengerStoryMediaData) find(bucketID, itemID string) (string, strin
 		}
 	}
 	return "", ""
+}
+
+func MessengerMarkStorySeen(ctx context.Context, login *bridgev2.UserLogin, bucketID, itemID string, permit StoryReceiptPermit) (WhatsAppStoryReceipt, int, error) {
+	if login == nil {
+		return WhatsAppReceiptDisconnected, 0, nil
+	}
+	client, ok := login.Client.(*meta.MetaClient)
+	if !ok || client.Client == nil || !client.Client.IsAuthenticatedAndLoaded() {
+		return WhatsAppReceiptDisconnected, 0, nil
+	}
+	actor, err := client.Client.GetCurrentAccount()
+	if err != nil || actor == nil || actor.GetFBID() <= 0 || bucketID == "" || itemID == "" {
+		return WhatsAppReceiptUnavailable, 0, nil
+	}
+	actorID := strconv.FormatInt(actor.GetFBID(), 10)
+	token := sha256.Sum256([]byte(actorID + "\x00" + bucketID + "\x00" + itemID))
+	vars := map[string]any{
+		"input": map[string]string{
+			"actor_id": actorID, "bucket_id": bucketID, "story_id": itemID,
+			"client_mutation_id": strconv.FormatUint(binary.BigEndian.Uint64(token[:8]), 10),
+		},
+		"scale": 2,
+	}
+	if !permit() {
+		return WhatsAppReceiptWithheld, 0, nil
+	}
+	var data messengerStorySeenData
+	status, err := messengerStoryRead(ctx, login, graphql.StorySeenMutation, vars, &data)
+	if err != nil {
+		return WhatsAppReceiptUnconfirmed, status, err
+	}
+	if !data.matches(bucketID, itemID) {
+		return WhatsAppReceiptUnconfirmed, status, MessengerStoryDiagnostic{Reason: "missing_path_at_seen_ack"}
+	}
+	return WhatsAppReceiptSubmitted, status, nil
+}
+
+type messengerStorySeenData struct {
+	Update *struct {
+		Bucket struct {
+			ID string `json:"id"`
+		} `json:"bucket"`
+		Story struct {
+			ID string `json:"id"`
+		} `json:"story"`
+	} `json:"direct_message_thread_update_seen_state"`
+}
+
+func (d messengerStorySeenData) matches(bucketID, itemID string) bool {
+	return d.Update != nil && d.Update.Bucket.ID == bucketID && d.Update.Story.ID == itemID
 }
 
 func messengerStoryRead(ctx context.Context, login *bridgev2.UserLogin, operation string, vars map[string]any, data any) (int, error) {
