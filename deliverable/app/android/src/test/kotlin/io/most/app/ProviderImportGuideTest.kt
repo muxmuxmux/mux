@@ -54,7 +54,7 @@ class ProviderImportGuideTest {
         val settledScan = firstScan.observe(1, "session", ProviderExportState.Unknown)
         fun guide(settled: Boolean) = providerImportGuide(
             unknown, ExportRunPhase.ImportReady, "Checking", "Sign in", exportListObserved = true,
-            listingFailureSettled = settled,
+            listingSettled = settled,
         )
         assertEquals(ProviderImportGuide.Instruction("Checking existing exports…"), guide(firstScan.settled))
         assertEquals(
@@ -94,5 +94,32 @@ class ProviderImportGuideTest {
         assertEquals(ProviderImportGuide.Instruction("Import history couldn’t be checked.", ProviderGuideAction.RetryHistory),
             guide(ready.copy(localHistoryIssue = "failed")))
         assertEquals(ProviderImportGuide.Exports, guide(ready))
+    }
+
+    @Test
+    fun emptyOrExpiredListOffersOnlyCreateExportAndNeverAVerificationFailure() {
+        fun guide(state: ProviderExportState, settled: Boolean = true, requestAllowed: Boolean = true) = providerImportGuide(
+            ready.copy(listingState = state), ExportRunPhase.Review, "Review", "Sign in", exportListObserved = true,
+            listingSettled = settled, provider = "Instagram", requestAllowed = requestAllowed)
+
+        for (state in listOf(ProviderExportState.NoExports, ProviderExportState.Unavailable)) {
+            assertEquals(ProviderImportGuide.Instruction("No export ready.", ProviderGuideAction.CreateExport), guide(state))
+            assertEquals(ProviderImportGuide.Instruction("Checking existing exports…"), guide(state, settled = false))
+            assertEquals(ProviderImportGuide.Exports, guide(state, requestAllowed = false))
+        }
+        assertEquals(ProviderImportGuide.Instruction("Instagram is preparing your export. Mux will check back."),
+            guide(ProviderExportState.Processing))
+        assertEquals(ProviderImportGuide.Exports, guide(ProviderExportState.Ready))
+        val linkedIn = { state: ProviderExportState -> providerImportGuide(
+            ready.copy(listingState = state), ExportRunPhase.Review, "Review", "Sign in", exportListObserved = true,
+            listingSettled = true, provider = "LinkedIn", requestAllowed = true, requestAction = ProviderGuideAction.RequestExport) }
+        assertEquals(ProviderImportGuide.Instruction("No export ready.", ProviderGuideAction.RequestExport), linkedIn(ProviderExportState.NoExports))
+        assertEquals(ProviderImportGuide.Instruction("No export ready.", ProviderGuideAction.RequestExport), linkedIn(ProviderExportState.Unavailable))
+        assertEquals(ProviderImportGuide.Instruction("LinkedIn is preparing your export. Mux will check back."),
+            linkedIn(ProviderExportState.Processing))
+        // A request already running owns the guide.
+        assertEquals(ProviderImportGuide.Instruction("Opening", ProviderGuideAction.StopRequest), providerImportGuide(
+            ready.copy(listingState = ProviderExportState.NoExports), ExportRunPhase.Running, "Opening", "Sign in",
+            exportListObserved = true, listingSettled = true, provider = "Instagram", requestAllowed = true))
     }
 }

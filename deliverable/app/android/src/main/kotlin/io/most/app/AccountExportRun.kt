@@ -56,6 +56,8 @@ internal class AccountExportRun(
     private var run = 0
     private var replacementRequest: String? = null
     private var allowAllInformation = false
+    /** Set only by Create export in the verified No export ready state, for this one request. */
+    private var acceptWhenConfirmed = false
     private var submittedMetaScope: Boolean? = null
     private var unchanged = 0
     private var awaitingReadySnapshot = false
@@ -79,10 +81,15 @@ internal class AccountExportRun(
 
     fun start(includeAllInformation: Boolean = false) = requestNewExport(includeAllInformation)
 
-    /** This is called only by the deliberately confirmed Request new export list item. */
-    fun requestNewExport(includeAllInformation: Boolean = false) {
+    /**
+     * This is called only by the deliberately confirmed Request new export list item, or by Create
+     * export when no export is ready. [createExport] saves the provider's verified receipt without
+     * a second tap, with the same acceptance and follow-up schedule as Save confirmed request.
+     */
+    fun requestNewExport(includeAllInformation: Boolean = false, createExport: Boolean = false) {
         if (!canReadPage() || !accountVerified() || phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) return
         run++
+        acceptWhenConfirmed = createExport
         val expectedRun = run
         recoveryMessage = null
         phase = ExportRunPhase.Saving
@@ -130,6 +137,7 @@ internal class AccountExportRun(
     fun stop() {
         if (phase != ExportRunPhase.Running) return
         requestAuthorized = false
+        acceptWhenConfirmed = false
         run++
         review("Automation stopped. Continue on the provider page.")
         observe()
@@ -234,7 +242,7 @@ internal class AccountExportRun(
                     requestReceiptConfirmed = true
                     android.util.Log.i("MuxProviderExport", "${guide.network} request receipt saved")
                     phase = ExportRunPhase.Waiting
-                    status = "The provider confirmed the export request."
+                    status = "${guide.provider} is preparing your export. Mux will check back."
                     onAccepted()
                     observe()
                 } catch (error: CancellationException) {
@@ -371,6 +379,12 @@ internal class AccountExportRun(
                         ExportRunPhase.AwaitDownload -> downloadNeeded
                         ExportRunPhase.Review -> "The provider hasn’t confirmed the new request. Mux won’t repeat it automatically."
                         else -> step.message
+                    }
+                    if (phase == ExportRunPhase.AcceptRequest && acceptWhenConfirmed) {
+                        // One automatic attempt; a failed save leaves Save confirmed request to the user.
+                        acceptWhenConfirmed = false
+                        acceptRequest()
+                        return@snapshot
                     }
                 }
                 is GuidedExportStep.Click -> {
