@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"most/core/chatgptauth"
 )
 
 // ToolSpec is one tool offered to the model, under its wire name.
@@ -174,7 +176,7 @@ func (e Endpoint) post(ctx context.Context, path string, body any) (*http.Respon
 	if e.Token != nil {
 		tok, err := e.Token(ctx)
 		if err != nil {
-			return nil, err
+			return nil, tokenError(err)
 		}
 		if tok != "" {
 			req.Header.Set("Authorization", "Bearer "+tok)
@@ -191,4 +193,16 @@ func (e Endpoint) post(ctx context.Context, path string, body any) (*http.Respon
 		return nil, classify(resp.StatusCode, buf[:n])
 	}
 	return resp, nil
+}
+
+// tokenError classifies a credential failure: a permanent ChatGPT refresh failure is Sign in
+// again, a transient one is unavailable.
+func tokenError(err error) error {
+	switch {
+	case errors.Is(err, chatgptauth.ErrSignInAgain), errors.Is(err, chatgptauth.ErrNotSignedIn):
+		return &ProviderError{Class: ErrAuth, Code: "sign_in_again", Message: "Sign in again"}
+	case errors.Is(err, chatgptauth.ErrUnavailable):
+		return &ProviderError{Class: ErrUnavailable, Message: "the sign-in service is unavailable"}
+	}
+	return err
 }

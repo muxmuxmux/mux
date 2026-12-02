@@ -103,7 +103,10 @@ func (p *Responses) Stream(ctx context.Context, req Request, emit func(Event)) e
 				emit(Event{Type: EventToolCall, CallID: ev.Item.CallID, Tool: registryName(ev.Item.Name),
 					Args: json.RawMessage(nonEmptyArgs(ev.Item.Arguments))})
 			}
-		case "response.completed", "response.incomplete":
+		case "response.incomplete":
+			streamErr = &ProviderError{Class: ErrBadRequest, Code: "incomplete", Message: "the reply was cut short"}
+			return false
+		case "response.completed":
 			emit(Event{Type: EventDone, Model: ev.Response.Model, Usage: ev.Response.Usage})
 			done = true
 			return false
