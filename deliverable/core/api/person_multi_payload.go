@@ -252,9 +252,38 @@ func (c *Core) sendPersonMultiPayload(p personMultiSendParams) (*store.PersonMul
 		}
 		return nil, err
 	}
+	c.clearSubmittedPersonDraft(p.PersonID, p.Text, p.Subject)
 	c.wakeBroadcasts()
 	c.publish(map[string]any{"type": "broadcasts.changed"})
 	return c.personMultiSendResult(p, owner)
+}
+
+// personDraftSubjectMark starts the stored subject line of a person composer draft (SubjectDraft).
+const personDraftSubjectMark = "\u2063Subject: "
+
+// clearSubmittedPersonDraft deletes the person thread's draft once a multi-send holds its text, so
+// the Inbox shows the send instead of a draft (views.md "Hub list"). A draft that no longer
+// matches the submission was typed afterwards and stays.
+func (c *Core) clearSubmittedPersonDraft(personID int64, text, subject string) {
+	key, err := c.draftKey(draftParams{ThreadID: store.PersonThreadID(personID)})
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Failed to find the multi-send draft")
+		return
+	}
+	draft, err := c.getComposerDraft(key)
+	if err != nil || draft.Text == "" {
+		return
+	}
+	body, draftSubject := draft.Text, ""
+	if rest, ok := strings.CutPrefix(body, personDraftSubjectMark); ok {
+		draftSubject, body, _ = strings.Cut(rest, "\n")
+	}
+	if strings.TrimSpace(body) != text || strings.TrimSpace(draftSubject) != subject {
+		return
+	}
+	if err := c.setComposerDraft(key, store.ComposerDraft{}); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to clear the multi-send draft")
+	}
 }
 
 func (c *Core) replayPersonMultiPayload(p personMultiSendParams, owner *store.PersonMultiSendOwner, fingerprint string) (*store.PersonMultiSend, error) {

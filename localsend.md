@@ -118,6 +118,9 @@ before dispatch, the share opens the conversation with a failed row and Retry fo
   the device name, known type, fingerprint and verification state. The **This device is mine**
   switch is available after verification and moves the identity to or from **My profile**.
 
+A refused connection before the offer reaches a device is a definite failure and can be retried.
+The chat shows a short reachability message. Transport diagnostics stay in the log.
+
 ## Protocol
 
 `mux` follows LocalSend protocol v2 (https://github.com/localsend/protocol, v2.2 at the time of

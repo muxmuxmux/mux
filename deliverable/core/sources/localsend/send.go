@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -40,11 +41,12 @@ type SendResult struct {
 
 // Send errors, from the receiver's answers.
 var (
-	ErrOfferNotSent    = errors.New("the offer was not sent")
-	ErrPINRequired     = errors.New("the device asks for a PIN")
-	ErrDeclined        = errors.New("declined on the device")
-	ErrBusy            = errors.New("the device is busy with another transfer")
-	ErrTooManyAttempts = errors.New("too many wrong PINs")
+	ErrDeviceUnreachable = errors.New("device not reachable")
+	ErrOfferNotSent      = errors.New("the offer was not sent")
+	ErrPINRequired       = errors.New("the device asks for a PIN")
+	ErrDeclined          = errors.New("declined on the device")
+	ErrBusy              = errors.New("the device is busy with another transfer")
+	ErrTooManyAttempts   = errors.New("too many wrong PINs")
 )
 
 // StatusError is any other answer the receiver gave.
@@ -127,6 +129,10 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 		}
 		if errors.Is(err, ErrFingerprint) {
 			return nil, ErrFingerprint
+		}
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" {
+			return nil, fmt.Errorf("%w: %w", ErrDeviceUnreachable, err)
 		}
 		return nil, fmt.Errorf("the device is not reachable: %w", err)
 	}

@@ -63,11 +63,24 @@ internal fun messageDeliveryLabel(item: Item): DeliveryLabel? {
 
 internal data class MessageStatus(val source: String, val edited: Boolean, val delivery: DeliveryLabel?, val error: String)
 
+internal const val LocalSendUnreachable = "Device not reachable — LocalSend isn’t running or is on another network"
+
+/**
+ * The failure cause a bubble shows. Transport diagnostics (URLs, socket errors) stay in the log, so a
+ * raw error saved by an older build is replaced by a short cause.
+ */
+internal fun messageSendError(network: String, error: String): String {
+    val raw = error.contains("://") || Regex("""\b(dial|read|write) (tcp|udp)\b""").containsMatchIn(error)
+    if (!raw) return error
+    val localsend = network == "localsend" || error.startsWith("the device is not reachable")
+    return if (localsend) LocalSendUnreachable else "Couldn’t send this message"
+}
+
 internal fun messageStatus(item: Item, source: String): MessageStatus? {
     val edited = item.edited && !item.redacted
     val delivery = if (item.kind == "message" || item.kind == "email" || item.sendStatus.isNotBlank()) messageDeliveryLabel(item) else null
     if (!edited && delivery == null && source.isBlank()) return null
-    return MessageStatus(source, edited, delivery, if (delivery == DeliveryLabel.Failed) item.sendError else "")
+    return MessageStatus(source, edited, delivery, if (delivery == DeliveryLabel.Failed) messageSendError(item.accountId.substringBefore(':'), item.sendError) else "")
 }
 
 @Composable
@@ -103,12 +116,13 @@ internal fun MessageWithStatus(
     reactionOverlap: Dp = 0.dp,
     senderAvatar: @Composable () -> Unit = {},
     sourceAtTop: Boolean = false,
+    fitSourceBadge: Boolean = false,
     readReceipts: @Composable () -> Unit = {},
     bubble: @Composable () -> Unit,
 ) {
     Layout(
         contents = listOf(
-            { Box { bubble() } },
+            { Box(propagateMinConstraints = fitSourceBadge) { bubble() } },
             { Box { sourceBadge() } },
             { Box { reactions() } },
             { Box { statusFooter() } },
@@ -121,8 +135,9 @@ internal fun MessageWithStatus(
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val avatar = sender.single().measure(loose)
         val lane = loose.copy(maxWidth = (loose.maxWidth - avatar.width).coerceAtLeast(0))
-        val surface = body.single().measure(lane)
-        val icon = badge.single().measure(if (fromMe) lane else lane.copy(maxWidth = surface.width))
+        val fittedBadge = if (fitSourceBadge) badge.single().measure(lane) else null
+        val surface = body.single().measure(lane.copy(minWidth = fittedBadge?.width ?: 0))
+        val icon = fittedBadge ?: badge.single().measure(if (fromMe) lane else lane.copy(maxWidth = surface.width))
         val footer = status.single().measure(lane)
         val readers = reads.single().measure(lane)
         val reactionLane = (surface.width - icon.width - 16.dp.roundToPx()).coerceAtLeast(0)

@@ -831,6 +831,10 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 				failRest("failed", "No PIN was given", "failed", nil)
 				return
 			}
+		case errors.Is(err, localsend.ErrDeviceUnreachable):
+			c.log.Debug().Err(err).Msg("LocalSend could not connect to the device")
+			failRest("failed", "Device not reachable — LocalSend isn’t running or is on another network", "failed", nil)
+			return
 		case errors.Is(err, localsend.ErrOfferNotSent):
 			failRest("failed", "The message could not be sent", "failed", nil)
 			return
@@ -865,6 +869,7 @@ func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *local
 			failRest("failed", "This device's certificate changed; it was not sent", "failed", nil)
 			return
 		default:
+			c.log.Debug().Err(err).Msg("LocalSend delivery could not be confirmed")
 			failRest("failed", "Delivery could not be confirmed", "uncertain", res)
 			return
 		}

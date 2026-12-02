@@ -100,6 +100,24 @@ internal data class PersonMultiDraft(
 @Serializable
 internal data class PersonMultiOperation(val requestId: String, val draft: PersonMultiDraft)
 
+/** The person composer's body and email subject. */
+internal data class PersonComposerFields(val body: String, val subject: String)
+
+/** The composer after submitting [sent]: its text and subject are cleared unless they changed since. */
+internal fun clearSubmittedPersonMulti(body: String, subject: String, sent: PersonMultiDraft) = PersonComposerFields(
+    if (body.trim() == sent.text) "" else body,
+    if (sent.subject.isNotBlank() && subject.trim() == sent.subject) "" else subject,
+)
+
+/** The submission back in an untouched composer after an unconfirmed request; null when the user typed since. */
+internal fun restoreUnsentPersonMulti(body: String, subject: String, sent: PersonMultiDraft): PersonComposerFields? =
+    when {
+        body.isNotEmpty() -> null
+        sent.subject.isBlank() -> PersonComposerFields(sent.text, subject)
+        subject.isEmpty() -> PersonComposerFields(sent.text, sent.subject)
+        else -> null
+    }
+
 @OptIn(ExperimentalUuidApi::class)
 internal fun personMultiOperation(previous: PersonMultiOperation?, draft: PersonMultiDraft): PersonMultiOperation =
     previous?.takeIf { it.draft == draft } ?: PersonMultiOperation(Uuid.random().toString(), draft)
@@ -503,13 +521,14 @@ internal fun PersonMultiSendBubble(
                     },
                     statusFooter = {
                         if (statusRoutes.isNotEmpty() && (showDelivery || showDetails)) PersonMultiDeliveryFooter(
-                            statusRoutes, dispatch.routes.size, showDetails, { expanded = it }, selectRoute,
+                            statusRoutes, dispatch.routes.size, showDetails, { expanded = it }, selectRoute, onRetry,
                         )
                     },
                     sourceAtTop = true,
+                    fitSourceBadge = true,
                     readReceipts = { SeenAvatarRow(api, readers) },
                 ) {
-                    Box {
+                    Box(propagateMinConstraints = true) {
                         Column(
                             Modifier.widthIn(min = 76.dp.coerceAtMost(bubbleMax)).clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.primaryContainer)
@@ -569,6 +588,7 @@ private fun PersonMultiDeliveryFooter(
     expanded: Boolean,
     onExpand: (Boolean) -> Unit,
     selectRoute: (PersonMultiSendRoute) -> (() -> Unit)?,
+    onRetry: (PersonMultiSendRoute) -> Unit,
 ) {
     val toggle = Modifier.clickable(
         role = Role.Button,
@@ -589,6 +609,10 @@ private fun PersonMultiDeliveryFooter(
                             }
                         }
                     }
+                    for (route in statusRoutes.filter { it.error.isNotBlank() }) {
+                        Text("${networkLabel(route.network)}: ${messageSendError(route.network, route.error)}",
+                            style = MaterialTheme.typography.labelSmall, color = status.tone.color())
+                    }
                 }
             }
         } else {
@@ -596,6 +620,13 @@ private fun PersonMultiDeliveryFooter(
                 DeliveryTone.Error
             } else DeliveryTone.Quiet
             MessageDeliveryText(personMultiSendSummary(routes, totalRoutes), tone, if (routes.isEmpty()) Modifier else toggle)
+        }
+        if (routes.any { it.canRetry }) {
+            FlowRow(horizontalArrangement = Arrangement.End) {
+                for (route in routes.filter { it.canRetry }) {
+                    TextButton(onClick = { onRetry(route) }) { Text("Retry on ${networkLabel(route.network)}") }
+                }
+            }
         }
     }
 }
