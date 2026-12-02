@@ -168,7 +168,6 @@ class PhoneToolsHostTest {
         })
         assertEquals("p1", host.approval.value?.proposalId)
         assertNull(host.approval.value?.egress)
-        assertEquals(false, host.approval.value?.unrequested)
         assertEquals(listOf("Text to speak:", "Hello Alice"), phoneApprovalDetails("phone.tts.speak", host.approval.value!!.args))
         host.handle(buildJsonObject { put("type", "phone.approval.closed"); put("proposal_id", "other") })
         assertEquals("p1", host.approval.value?.proposalId)
@@ -179,13 +178,11 @@ class PhoneToolsHostTest {
         assertEquals(JsonPrimitive(true), d["approve"])
         host.handle(buildJsonObject {
             put("type", "phone.approval"); put("proposal_id", "p2"); put("tool", "phone.location.current")
-            put("unrequested", true)
             put("detail", buildJsonObject {
                 put("destination", buildJsonObject { put("provider", "ExampleAI"); put("model", "example-1"); put("on_device", true) })
             })
         })
         assertEquals("ExampleAI example-1 (on this device)", host.approval.value?.egress?.label)
-        assertTrue(host.approval.value!!.unrequested)
         host.handle(buildJsonObject { put("type", "phone.approval.closed"); put("proposal_id", "p2") })
         assertNull(host.approval.value)
     }
