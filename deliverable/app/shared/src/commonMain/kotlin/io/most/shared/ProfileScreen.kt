@@ -727,7 +727,7 @@ private fun IdentityRowItem(
     route: PersonDefaultRoute?, isDefault: Boolean, onSetDefault: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = ProfileCardInset, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(row.network, 20)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -768,7 +768,7 @@ private fun IdentityRowItem(
 private fun ProfileDefaultRouteRow(route: PersonDefaultRoute, selected: Boolean, onSet: () -> Unit, onRemove: (() -> Unit)?) {
     var menu by remember(route) { mutableStateOf(false) }
     val sender = defaultRouteSender(LocalAccounts.current, route)
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = ProfileCardInset, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(route.network, 20)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
