@@ -80,3 +80,25 @@ func TestChatCustomizationReachesFeatures(t *testing.T) {
 		t.Fatalf("cleared customizations: %+v", got)
 	}
 }
+
+// Opening a chat reads nothing for a group or for a network without a per-chat theme read.
+func TestOpenedChatLookSkipsChatsWithoutARead(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	group, _, err := c.Store.EnsureConversation(ctx, localmx.RoomIDFor("telegram", networkid.PortalKey{ID: "chat:1"}).String(), "telegram:1", "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dm, _, err := c.Store.EnsureConversation(ctx, localmx.RoomIDFor("slack", networkid.PortalKey{ID: "T1-D1", Receiver: "T1-U1"}).String(), "slack:T1-U1", "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, conv := range []int64{group, dm, 0} {
+		var res struct {
+			Changed bool `json:"changed"`
+		}
+		if err := json.Unmarshal(call(t, c, "conversation.opened_look", map[string]any{"conversation_id": conv}), &res); err != nil || res.Changed {
+			t.Fatalf("conversation %d: %+v %v", conv, res, err)
+		}
+	}
+}

@@ -230,12 +230,19 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	waitUntil(t, func() bool {
 		items, _ := c.Store.ListItems(c.ctx, convID, 0, 10)
 		for _, it := range items {
-			if it.FromMe && it.Summary == "File: notes.txt" && it.SendStatus == "sent" {
+			if it.FromMe && it.Summary == "File: notes.txt" && it.SendStatus == "delivered" {
 				return true
 			}
 		}
 		return false
 	})
+	// Text has no acknowledgement in KDE Connect: it stays Sent (kdeconnect.md "What the user sees").
+	items, _ = c.Store.ListItems(c.ctx, convID, 0, 10)
+	for _, it := range items {
+		if it.FromMe && it.Summary == "hi laptop" && it.SendStatus != "sent" {
+			t.Fatalf("text to the laptop is %q", it.SendStatus)
+		}
+	}
 	call(t, c, "kdeconnect.ping", map[string]any{"device_id": id.DeviceID})
 	waitUntil(t, func() bool { return lap.has(func() bool { return len(lap.pings) == 1 }) })
 

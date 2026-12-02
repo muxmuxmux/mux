@@ -11,8 +11,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -37,6 +39,35 @@ type SendResult struct {
 	Skipped []string
 	// UploadStarted contains files whose bytes may have reached the receiver.
 	UploadStarted map[string]bool
+	// Seen says a person on the receiver acknowledged the send (localsend.md "Acknowledgement"):
+	// a lone text message answered with 204, or an answer carrying AcknowledgedHeader.
+	Seen bool
+}
+
+// AcknowledgedHeader is set by a receiver that is mux on an offer its user accepted by tapping.
+// Stock LocalSend ignores it (localsend.md "Acknowledgement").
+const (
+	AcknowledgedHeader = "X-Mux-Acknowledged"
+	acknowledgedByUser = "user"
+)
+
+// defaultOfferHeld is how long a device holds an offer before mux takes it as shown.
+const defaultOfferHeld = 2 * time.Second
+
+func (p *Peer) offerHeld() time.Duration {
+	if p.opt.OfferHeld > 0 {
+		return p.opt.OfferHeld
+	}
+	return defaultOfferHeld
+}
+
+// SendHooks reports a send's progress. Either may be nil.
+type SendHooks struct {
+	// Offered is called once the device has held the offer, and so any text in it, open for a
+	// while without refusing it: it is on the device's screen.
+	Offered func()
+	// Uploaded is called for each file the device answered with 200.
+	Uploaded func(fileID string)
 }
 
 // Send errors, from the receiver's answers.
@@ -63,6 +94,12 @@ func (e *StatusError) Error() string {
 // decides. pin is given when the device asked for one. progress, when set, is told each file
 // uploaded. Cancelling ctx tells the device.
 func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, progress func(fileID string)) (*SendResult, error) {
+	return p.SendWith(ctx, d, files, pin, SendHooks{Uploaded: progress})
+}
+
+// SendWith is Send with every progress hook.
+func (p *Peer) SendWith(ctx context.Context, d Device, files []OutFile, pin string, hooks SendHooks) (*SendResult, error) {
+	progress := hooks.Uploaded
 	if len(files) == 0 {
 		return nil, errors.New("nothing to send")
 	}
@@ -120,7 +157,38 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 		return nil, fmt.Errorf("%w: %w", ErrOfferNotSent, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	// A receiver that refuses the offer (PIN, busy, certificate) answers at once; one still
+	// holding it after offerHeld shows it to a person.
+	var held struct {
+		sync.Mutex
+		timer *time.Timer
+		done  bool
+		fired chan struct{}
+	}
+	held.fired = make(chan struct{})
+	if hooks.Offered != nil {
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			WroteRequest: func(w httptrace.WroteRequestInfo) {
+				held.Lock()
+				defer held.Unlock()
+				if w.Err == nil && !held.done && held.timer == nil {
+					held.timer = time.AfterFunc(p.offerHeld(), func() {
+						defer close(held.fired)
+						hooks.Offered()
+					})
+				}
+			},
+		}))
+	}
 	resp, err := client.Do(req)
+	held.Lock()
+	held.done = true
+	running := held.timer != nil && !held.timer.Stop()
+	held.Unlock()
+	if running {
+		// The hook already started; let it finish before the answer is acted on.
+		<-held.fired
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			// The device may still show the offer; tell it.
@@ -138,11 +206,13 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxJSONBody))
 	resp.Body.Close()
+	acknowledged := resp.Header.Get(AcknowledgedHeader) == acknowledgedByUser
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNoContent:
-		// Nothing to upload: a text message, or the device took none of the files.
-		res := &SendResult{}
+		// Nothing to upload: a text message, or the device took none of the files. LocalSend
+		// answers a lone text message only after a person's tap.
+		res := &SendResult{Seen: acknowledged || (len(files) == 1 && files[0].Text != nil)}
 		for _, f := range files {
 			if f.Text != nil {
 				res.Accepted = append(res.Accepted, f.ID)
@@ -166,7 +236,7 @@ func (p *Peer) Send(ctx context.Context, d Device, files []OutFile, pin string, 
 	if err = json.Unmarshal(raw, &pr); err != nil || pr.SessionID == "" {
 		return nil, errors.New("the device's answer was not understood")
 	}
-	res := &SendResult{UploadStarted: make(map[string]bool)}
+	res := &SendResult{UploadStarted: make(map[string]bool), Seen: acknowledged}
 	for _, f := range files {
 		token, ok := pr.Files[f.ID]
 		if !ok {

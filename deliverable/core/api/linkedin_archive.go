@@ -47,6 +47,12 @@ func (c *Core) importLinkedInArchive(owner string, file io.ReadSeeker, archiveKe
 	if err == nil && changed {
 		c.fileImportChanged(owner)
 	}
+	if err == nil {
+		// The standard last step of an import (data-exports.md "Matching after an import").
+		if match, merr := c.matchImport(owner); merr == nil {
+			status.Match = &match
+		}
+	}
 	return status, err
 }
 

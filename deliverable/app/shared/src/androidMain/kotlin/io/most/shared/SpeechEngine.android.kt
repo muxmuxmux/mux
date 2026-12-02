@@ -115,6 +115,14 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
     override suspend fun transcribe(audioPath: String, modelId: String, language: String): Transcript = withContext(Dispatchers.Default) {
         val samples = AudioDecoder.decodeMono16k(audioPath)
         if (samples.isEmpty()) throw IllegalStateException("The voice note has no audio")
+        run(samples, modelId, language)
+    }
+
+    override suspend fun transcribeSamples(samples: FloatArray, modelId: String, language: String): Transcript = withContext(Dispatchers.Default) {
+        if (samples.isEmpty()) Transcript(language, "") else run(samples, modelId, language)
+    }
+
+    private fun run(samples: FloatArray, modelId: String, language: String): Transcript {
         if (loadedId != modelId) {
             unload()
             val f = file(modelId)
@@ -125,7 +133,7 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val raw = String(WhisperNative.nativeTranscribe(handle, samples, language, threads), Charsets.UTF_8)
         val nl = raw.indexOf('\n')
-        Transcript(lang = raw.substring(0, nl.coerceAtLeast(0)), text = raw.substring(nl + 1).trim())
+        return Transcript(lang = raw.substring(0, nl.coerceAtLeast(0)), text = raw.substring(nl + 1).trim())
     }
 }
 

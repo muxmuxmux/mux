@@ -219,10 +219,10 @@ fun muxAIRunLogLine(e: MuxAIRunLogEntry): String = listOf(
 
 private enum class RulesTab(val title: String) { Rules("Rules"), Log("Run log") }
 
-/** The Rules screen: the rule list and the run log, from the chat menu or the mux assistant's settings. */
+/** The rule list and the run log, in the mux profile's Rules section; [titled] adds its own heading. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier) {
+fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier, titled: Boolean = true) {
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(RulesTab.Rules) }
     var rules by remember { mutableStateOf<List<MuxAIRule>?>(null) }
@@ -252,7 +252,7 @@ fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier)
     }
 
     Column(modifier.fillMaxWidth()) {
-        Text("Rules", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        if (titled) Text("Rules", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         Text("Rules and their run log are kept only on this device. They are not synced, backed up or exported.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp))

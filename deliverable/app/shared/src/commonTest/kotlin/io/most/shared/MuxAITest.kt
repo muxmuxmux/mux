@@ -95,15 +95,20 @@ class MuxAITest {
     @Test
     fun streaming() {
         var s = MuxAIStream()
-        s = s.after(obj("""{"type":"muxai.delta","conversation_id":5,"turn_id":"t","text":"Hel"}"""), 5)
-        s = s.after(obj("""{"type":"muxai.delta","conversation_id":5,"turn_id":"t","text":"lo"}"""), 5)
-        s = s.after(obj("""{"type":"muxai.delta","conversation_id":6,"turn_id":"t","text":"other chat"}"""), 5)
-        assertEquals(MuxAIStream("Hello", running = true), s)
-        // The user's own message does not replace the stream; the stored reply does.
-        assertEquals(s, s.after(obj("""{"type":"item.added","conversation_id":5,"item":{"id":1,"from_me":true}}"""), 5))
-        val stored = s.after(obj("""{"type":"item.added","conversation_id":5,"item":{"id":2,"from_me":false}}"""), 5)
-        assertEquals(MuxAIStream("", running = true), stored)
-        assertEquals(MuxAIStream(), stored.after(obj("""{"type":"muxai.turn","conversation_id":5,"status":"completed"}"""), 5))
+        s = s.after(obj("""{"type":"muxai.delta","conversation_id":5,"turn_id":"t","item_id":"msg_1","text":"Hel"}"""), 5)
+        s = s.after(obj("""{"type":"muxai.delta","conversation_id":5,"turn_id":"t","item_id":"msg_1","text":"lo"}"""), 5)
+        s = s.after(obj("""{"type":"muxai.delta","conversation_id":6,"turn_id":"t","item_id":"msg_9","text":"other chat"}"""), 5)
+        assertEquals(listOf(MuxAILiveReply("msg_1", "Hello")), s.replies)
+        assertTrue(s.running)
+        // An item arriving does not drop the streamed text; the stored reply takes its row by its ID.
+        assertEquals(s, s.after(obj("""{"type":"item.added","conversation_id":5,"item":{"id":2,"from_me":false}}"""), 5))
+        assertEquals(listOf(MuxAIReplyView("msg_1", "Hello")), s.liveRows(emptySet()))
+        assertEquals(emptyList<MuxAIReplyView>(), s.liveRows(setOf("msg_1")))
+        val done = s.after(obj("""{"type":"muxai.turn","conversation_id":5,"status":"completed"}"""), 5)
+        assertFalse(done.running)
+        // The text stays until its stored item is in the list, then is let go.
+        assertEquals(listOf(MuxAIReplyView("msg_1", "Hello")), done.liveRows(emptySet()))
+        assertEquals(emptyList<MuxAILiveReply>(), done.settled(setOf("msg_1")).replies)
     }
 
     @Test

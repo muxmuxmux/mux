@@ -141,18 +141,25 @@ type Payload struct {
 	SurfaceAt int64 `json:"surface_at"`
 }
 
-// SurfaceLead is how long before its start a one-off event surfaces in the inbox.
-const SurfaceLead = time.Hour
-
 // SurfaceAt is when an instance enters the inbox (calendar-meetings.md "Surfacing"): an all-day
-// event or an instance of a daily series at the midnight its day starts, any other event one hour
-// before its start.
-func SurfaceAt(in *Instance, loc *time.Location) int64 {
-	if in.AllDay || in.Daily {
+// event at the midnight its day starts, any other instance at its earliest alert (reminders are
+// minutes before the start), or at its start when it has none. A daily series is no exception.
+func SurfaceAt(in *Instance, reminders []int, loc *time.Location) int64 {
+	if in.AllDay {
 		t := time.UnixMilli(in.Begin).In(loc)
 		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc).UnixMilli()
 	}
-	return in.Begin - SurfaceLead.Milliseconds()
+	return in.Begin - int64(SurfaceLeadMinutes(reminders))*time.Minute.Milliseconds()
+}
+
+// SurfaceLeadMinutes is how many minutes before its start a timed instance surfaces: its earliest
+// alert, or 0 without one. Negative minutes are not alerts.
+func SurfaceLeadMinutes(reminders []int) int {
+	lead := 0
+	for _, m := range reminders {
+		lead = max(lead, m)
+	}
+	return lead
 }
 
 // Result says what a sync changed.
@@ -387,7 +394,7 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 		Start: in.Begin, End: in.End, AllDay: in.AllDay, TZ: in.TZ, Location: strings.TrimSpace(in.Location),
 		Description: truncate(strings.TrimSpace(in.Description), MaxDescription),
 		SelfStatus:  statusName(in.SelfStatus), Cancelled: in.Status == 2, Recurring: in.Recurring || in.SeriesID != "",
-		UID: strings.TrimSpace(in.UID), Reminders: req.Reminders[in.EventID], Daily: in.Daily, SurfaceAt: SurfaceAt(in, loc),
+		UID: strings.TrimSpace(in.UID), Reminders: req.Reminders[in.EventID], Daily: in.Daily, SurfaceAt: SurfaceAt(in, req.Reminders[in.EventID], loc),
 	}
 	p.JoinURL, p.JoinKind = dedup.JoinLink(in.Location, in.Description)
 	organizer := strings.TrimSpace(in.Organizer)

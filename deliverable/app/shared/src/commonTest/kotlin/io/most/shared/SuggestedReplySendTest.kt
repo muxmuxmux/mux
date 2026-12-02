@@ -35,7 +35,7 @@ class SuggestedReplySendTest {
                 "person.timeline" -> MostJson.encodeToJsonElement(listOf(TimelineEntry("item", item = latest)))
                 "group.get" -> MostJson.encodeToJsonElement(GroupDetail(70, conversations = if (membership) listOf(route) else emptyList()))
                 "channel.items" -> MostJson.encodeToJsonElement(listOf(latest))
-                "channel.features" -> MostJson.encodeToJsonElement(ChatFeatures(chat = true))
+                "channel.features" -> MostJson.encodeToJsonElement(ChatFeatures(chat = true, send = true))
                 "channel.send" -> {
                     sendWait?.await()
                     if (failSend) throw CoreError("Fictional transport result is uncertain")

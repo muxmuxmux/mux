@@ -176,6 +176,8 @@ internal fun MentionField(
     context: ChatMentionContext?,
     onDraft: (String, ChatMentionContext?) -> Unit,
     modifier: Modifier = Modifier,
+    /** The caret, for the voice panel's insertion point (views.md "Voice"). */
+    onCursor: ((Int) -> Unit)? = null,
 ) {
     var editor by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
     var activeStart by remember(scope) { mutableStateOf<Int?>(null) }
@@ -185,6 +187,7 @@ internal fun MentionField(
             editor = current
             activeStart = null
         }
+        onCursor?.invoke(current.selection.max)
     }
     val spans = context?.mentions.orEmpty()
     val token = mentionToken(current, spans).takeIf { activeStart != null && it?.start == activeStart && spans.size < 32 }

@@ -5,6 +5,15 @@ the Go core. `mux` replaces only the Matrix side of the bridges. Where no usable
 `mux` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
 IRC's (see [irc.md](irc.md)), Matrix's (see [matrix.md](matrix.md)) and Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).
 
+Chat sessions other than Slack's are never copied between devices. The opt-in
+[sign-in file](data-exports.md#sign-ins-between-devices) lists them so the Mac can link as a new
+device or session: Telegram, Signal and WhatsApp by a QR code scanned with the phone's app, and the
+others through their normal sign-in. WhatsApp, Messenger and Instagram are linked one at a time,
+days apart. Slack's browser session (its token and `d` cookie) is copied and checked with Slack
+before it is saved. Google
+Messages and LINE stay on the phone, because each allows only one session of this kind. Only the
+Telegram `api_id` and `api_hash` are copied, so the Mac can start Telegram's own sign-in.
+
 ## `localmx`
 
 bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and the Matrix-facing
@@ -156,7 +165,44 @@ Inbound, `localmx` keeps what the connectors report:
   Votes, snapshots and result edits never notify or count as unread. Results show only what the
   network delivered; `mux` never votes or opens a poll to fetch results.
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
-  as an event that expires after the connector's timeout.
+  as an event that expires after the connector's timeout (see [Typing indicators](#typing-indicators)).
+
+### Typing indicators
+
+Others' typing is shown wherever the network delivers it; the user's own typing goes out only
+through `presence.MayBroadcast` (see [safety.md](safety.md#incognito-and-presence)), never in a
+pending request, and only where the network's `TypingSend` capability is Yes. Each network's row in
+`networks/capabilities.go` declares `TypingReceive` and `TypingSend`.
+
+- An indicator lasts the connector's timeout and ends early on a stop event or when the typer's
+  message arrives. A network that sends no stop simply lets it expire.
+- The app sends "typing" at most every 4 seconds while the user types in the composer and
+  "stopped" after a 5 second pause or when the draft empties. Only the composer sends typing: no
+  automated, assistant, MCP or background flow does. Connectors whose network needs a repeat
+  repeat it themselves while typing lasts: Slack every 5 seconds, Discord every 10 seconds as its
+  own client does. X gets one notification per typing burst.
+- Slack, Discord and X implement sending typing but leave `TypingNotifications` out of their room
+  features. The core treats their chats as typing-capable (`typingWithoutRoomFeature`).
+
+| Network | Others' typing | The user's typing |
+|---|---|---|
+| WhatsApp | composing, paused and recording | yes |
+| Signal | yes | yes |
+| Telegram | typing, recording and uploading | yes |
+| Messenger, Instagram | yes, 5 to 6 seconds | yes |
+| Google Messages | RCS only | RCS only, when the phone shows typing indicators |
+| Google Chat | yes | yes |
+| Slack | yes, 5 seconds | yes |
+| Discord | yes, 12 seconds | yes |
+| X | yes, 3 seconds | yes |
+| LinkedIn | yes | yes |
+| LINE | no: the connector bridges none; LINE's support is [unverified] | no |
+| Matrix, Reddit | `m.typing` | yes |
+| XMPP | XEP-0085 in 1:1 chats; none in group chats | 1:1 chats |
+| Bonjour | XEP-0085 | yes |
+| IRC | the IRCv3 `+typing` tag where the server relays it | where the server allows client tags |
+| Steam | yes, 10 seconds | no |
+| Bitchat, LocalSend, KDE Connect, Phone SMS, iMessage, email | no | no |
 - **Edits from the network** arrive as `m.replace` events that name the edited message's part as
   their message meta. `localmx` gives each one an event ID of its own, from the edited message, the
   part and the edit's time, so it never collides with the message it edits and a re-delivered edit
@@ -248,6 +294,33 @@ nicknames.
 | Theme or chat colour | The chat screen's background takes a light wash of the theme's colours, as a gradient when the theme has several, and the user's own bubbles take its bubble colour. Text keeps at least 4.5:1 contrast against both. **Use network theme** in the chat menu turns it off for that chat (see [views.md](views.md#chat-menu)). mux downloads no theme background image. |
 | Quick reaction | The chat's own emoji (Messenger's replacement for 👍) takes the first place in that chat's quick-reaction row. A chat emoji that is only an image leaves the row unchanged. |
 | Nicknames | A nickname set in the chat names that person on their messages in that chat. The person's name elsewhere does not change. |
+| Per-message names | A message that carries a per-message profile (`com.beeper.per_message_profile`) shows that profile's name as its sender: a Discord server nickname, a webhook's or bot's name. A nickname set in the chat still wins. The sender's person and avatar stay the same. |
+| Custom emoji in reactions | A reaction whose key is an image (`mxc://`) shows that image in the reaction chip, sized like an emoji. It never shows the raw URI. Until the image loads, or when it cannot be decoded, the chip shows the reaction's shortcode (`com.beeper.reaction.shortcode`, such as `:party:`), or ◻ without one. Animated custom emoji move (see "Animated emoji and stickers" below). |
+| Custom emoji in text | An `<img data-mx-emoticon>` in a message's `formatted_body` replaces its alt text in the message, in order, with the image at text height. A translated or transcribed text keeps plain alt text. |
+
+### Animated emoji and stickers
+
+Custom emoji in reactions and text, and stickers, play their animation in a loop:
+
+- An animated GIF or WebP plays with the platform's image decoder.
+- A Lottie animation plays with the bundled Compose Lottie renderer (compottie). This covers a
+  Telegram animated sticker or custom emoji (TGS: gzip-compressed Lottie JSON,
+  `application/x-tgsticker`) and a Discord Lottie sticker (`application/json`). Lottie expressions
+  stay off. A TGS larger than 4 MB once decompressed is not played.
+- Telegram video stickers (WebM) play like a looping silent video.
+- With the system's animations turned off (Android's animator duration scale at 0) or Battery
+  Saver on, each one shows its first frame instead. A Lottie animation shows its first frame then
+  too.
+- An animation that cannot be decoded shows the shortcode or alt text, as an emoji that has not
+  loaded does.
+
+Animation files are the blobs the connector uploaded, counted with retained media like the images
+below. Decoded Lottie animations stay in a bounded in-memory cache of 32 animations.
+
+Custom emoji images are the files the connector already uploaded with the event. They live in the
+blob store with other chat media, once per content hash, and Storage counts their bytes with
+retained media. The app keeps decoded images in its bounded in-memory image cache. Bridged images
+cannot be fetched again from the network on demand, so they are not evictable cache.
 
 ### Messenger and Instagram
 
@@ -267,6 +340,39 @@ nicknames.
   shows at the chat's next thread sync. That row's fields are not decoded **[unverified]**.
 - **Instagram** thread info carries nicknames, which mux shows. The thread query of mux's Instagram
   connector includes no theme or chat emoji, so Instagram chats keep the default look.
+
+### Telegram
+
+- A group's or channel's chat theme reaches mux from the full chat info the connector already reads
+  (`theme_emoticon`). Our Telegram fork resolves the emoticon through the account's chat theme
+  catalogue (`account.getChatThemes`), read at most once per session and again an hour after a
+  failed read. mux uses the theme's day settings: its wallpaper's colours wash the chat, and the last
+  of its message colours is the user's bubble colour. A channel's own wallpaper colours win over its
+  theme. A wallpaper image or pattern is not downloaded.
+- A full chat read without a theme or wallpaper clears the stored one.
+- A direct chat's theme and wallpaper are in the other user's full profile, which the connector
+  does not read. mux reads it with one `users.getFullUser` request only when the user opens that
+  direct chat in mux. It reads each person at most once a day per account: a stored look newer than
+  24 hours, or an attempt earlier in the session that failed, skips the request. The request never
+  runs during sync, backfill or in the background. It goes through the same pacing as the profile
+  bio read (one Telegram profile read at a time, at least 10 seconds apart, none during a flood
+  wait), and a refused or paced request leaves the chat as it is. The theme resolves through the
+  same catalogue as for groups, and the user's wallpaper colours win over the theme.
+- Peer name colours and emoji statuses stay in Telegram.
+
+### Custom emoji per network
+
+- **Telegram** custom and premium emoji arrive in text as `data-mx-emoticon` images and in reactions
+  as the emoji's image. A paid ⭐ reaction is skipped instead of failing the message's whole reaction
+  sync (our Telegram fork).
+- **Discord** server emoji, including animated ones, arrive in text and reactions the same way.
+  Server nicknames arrive with each message as its per-message profile, so a message shows the
+  name its sender had in that server.
+- **Slack** workspace custom emoji arrive in reactions as images with their shortcode, and in text as
+  `data-mx-emoticon` images.
+- **LINE** reactions arrive as images with their shortcode.
+- **Google Chat** custom emoji reactions arrive as images where the connector uploads one
+  **[unverified]**.
 
 ## Sending media
 
@@ -291,7 +397,7 @@ takes it. Each is sent only after the user picks or records it and taps Send.
 | Photo (camera or gallery) | `m.image`, caption in `body` with `filename` | JPEG or the picked file |
 | Video | `m.video` | the picked file |
 | GIF | `m.video` with `fi.mau.gif` (MP4), or `m.image` (`image/gif`) where the network takes it | the picked file |
-| Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | Ogg Opus, recorded on the device |
+| Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | recorded on the device: Ogg Opus (48 kHz mono, 32 kbit/s) where the chat's voice kind takes `audio/ogg`, else AAC in MP4 (`audio/mp4`) where it takes that; a chat whose voice kind takes neither cannot be sent a recorded voice note |
 | Audio file | `m.audio` | the picked file |
 | Document or file | `m.file` | the picked file |
 | Sticker | `m.sticker` | a sticker the user received before |
@@ -1009,6 +1115,11 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
 
 ## Signal (P1)
 
+A Signal contact is named by the nickname the user gave them in Signal, then the phone's contact
+name, then their Signal profile name, phone number or username. The nickname reaches the linked
+device through Signal's storage sync. Chat colours and wallpapers stay on the phone: linked devices
+do not receive them (see [chat customizations](#chat-customizations)).
+
 A direct chat can show Signal About text and its emoji under the person's name when the receiving
 account already has the decrypted profile in its local recipient cache. Opening the chat does not
 fetch a profile from Signal or change the local recipient cache. An absent, blocked, or empty
@@ -1668,34 +1779,68 @@ Doze and reconnect at its maintenance windows.
 
 ## Incoming calls (P1)
 
-`mux` never handles call audio or video. When a call arrives through a bridge, it tells the user and
-hands the call off to the network's own app.
+`mux` never handles call audio or video. When a call arrives through a connector, `mux` rings like a
+phone app and hands the call off to the network's own app, so the user hears calls even with that
+app's own notifications muted.
 
-What the pinned connectors surface:
+What the pinned connectors surface (the per-network audit is the `IncomingCalls` capability, see
+[networks.md](networks.md#capabilities)):
 
 | Network | While it rings | After it ends |
 |---|---|---|
-| WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer | Nothing from the connector. `mux` listens to whatsmeow's `CallTerminate` and `CallAccept` itself |
-| Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
-| Messenger | Nothing: the connector does not surface ringing calls | The call log (`xma_rtc_*`) becomes "Missed audio call", "Video call" and the like, with a call action |
+| WhatsApp | `CallOffer` becomes an "Incoming call" message with a call action, only within 15 minutes of the offer. The connector writes every 1:1 offer as voice; `mux` also listens to `CallOffer` and `CallOfferNotice` itself and, when the offer is for video (its `<video>` child **[unverified]**, or the notice's media), makes the ringing item and the alert a video call | Nothing from the connector. `mux` listens to whatsmeow's `CallAccept`, `CallReject` and `CallTerminate` itself |
+| Telegram | `updatePhoneCall` (requested) becomes a "Started a call" message with a call action, which the fork tags with `most.call_state` `ringing` and `most.call_id` | `messageActionPhoneCall` becomes a notice: "Call missed", "Call ended (duration)", "Call rejected" |
+| Signal | A call offer becomes an "Incoming call" (or "Incoming video call") message with a call action; the `muxmuxmux` fork adds the offer's voice or video type, `most.call_state` `ringing` and `most.call_id` | The fork bridges every hangup with its type: "Call answered on another device" (ended), "Call declined on another device" (declined), busy (missed), or "Call ended". Whether a linked device receives the offer and the accepted hangup while the phone is online is **[unverified]** |
+| Messenger | Not seen yet. End-to-end encrypted chats deliver call signals as whatsmeow `fb:call` events; upstream mautrix-meta bridges only their `missed` and `ended` types, which is what Beeper shows. The `muxmuxmux` fork bridges those and treats an event type naming a start, ring or offer as ringing; it logs every call event's type at info, so a live call shows whether a ringing type exists **[unverified]**. Until one is seen, `incoming_calls` stays No and no account switch is offered | `fb:call` `missed` and `ended` (with the length) become "Missed voice call" and "Voice call ended" items, grouped by the call's `ParentID`; the encrypted call log (`RTC_*`) and the other chats' call log (`xma_rtc_*`) become call items too |
+| Instagram | Nothing | The fork marks the call record notice (`IG_VIDEO_CALL_XMAT`) as an ended or missed call item |
 | Google Messages | Not applicable | Not applicable |
 | Matrix | `m.call.invite`, and MatrixRTC `m.rtc.notification` or `m.call.notify` asking to ring, become an "Incoming call" item within the call's lifetime | `mux`'s own Matrix connector adds a missed, declined or ended item from `m.call.hangup`, `m.call.reject` and the last `m.call.member` leaving (see [matrix.md](matrix.md#calls)) |
+| Discord | `mux` reads the user gateway's raw `CALL_CREATE` and `CALL_UPDATE`: when a DM or group DM call's `ringing` list names the user, it adds an "Incoming call" item (voice; Discord does not say video while it rings) with `most.call_id` | The connector's call message stays an ordinary message. The ring stops when `CALL_UPDATE` no longer rings the user (answered once the user is in the call) or on `CALL_DELETE`. Whether a user-token session receives `CALL_CREATE` is **[unverified]** |
+| X | The `muxmuxmux` fork bridges X Chat's `AVCallStarted` as "Incoming voice call" or "Incoming video call" with `most.call_state` `ringing`. Whether it arrives while the call rings for the callee is **[unverified]**, so `incoming_calls` stays No | `AVCallMissed` and `AVCallEnded` (with the length) become missed and ended call items |
+| LINE | Nothing: LINE sends only the call's record afterwards | The connector's call record, with the length from its text ("Voice call (1m05s)"). It labels every unanswered call "Missed"; `mux` records one the user placed as an unanswered outgoing call instead |
+| Slack, Google Chat, Instagram | Nothing: no ring event in the pinned connectors (see the `incoming_calls` reasons) | Instagram's call notice |
 
 - These events reach `localmx` as ordinary messages. `localmx` stores them as items of kind `call`,
-  with the call's state (`ringing`, `missed`, `ended`, `rejected`) and type (`voice`, `video`).
-- A ringing call raises an incoming-call notification (see [apps.md](apps.md)). The ringing item
-  stays in the timeline as "Incoming voice call".
+  with the call's state (`ringing`, `missed`, `ended`, `rejected`, `group`) and type (`voice`, `video`).
+- A group voice or video chat that merely starts (Telegram's "Started a video chat") never rings,
+  because nobody is calling the user: it is stored with the state `group` and shows as "Telegram
+  group call", with its length once it ends. A group call that asks to ring the user (Matrix's
+  ring notification) does ring.
+- A ringing call raises an incoming-call alert (see [apps.md](apps.md#android-incoming-calls)). The
+  ringing item stays in the timeline as "Incoming WhatsApp voice call".
+- **Switches.** Alerts are on by default. Settings → Notifications → **Incoming calls** turns them
+  off everywhere, and each account's settings have **Incoming calls** for that account alone (see
+  [views.md](views.md#notification-settings)). A ringing call follows these switches, not the
+  chat's or the account's message mute: muting a chat or an account's messages does not silence
+  its calls. Profiles still apply: **Off** and timed mutes silence a call, and outside a schedule
+  a call is delivered silently (see "Profiles and notifications" above).
+- The alert says which network and account the call came to, voice or video, and who is calling.
+- The alert stops ringing when the call is answered elsewhere or ends: WhatsApp's `CallAccept`,
+  `CallReject` or `CallTerminate` for that call, Telegram's accepted or discarded `updatePhoneCall`
+  (through the `muxmuxmux` fork's call hook, matched by the ringing message's `most.call_id`), or
+  any network's missed, declined or ended call item in that conversation (Signal's hangups,
+  Messenger's `fb:call` end). Otherwise it stops after 60
+  seconds.
+- A call the user placed is never missed by them: when a connector labels the user's own call
+  missed (LINE's unanswered calls, Telegram's "Call missed" to the caller), `mux` records an
+  unanswered outgoing call.
 - A missed call adds a "Missed voice call" (or video) item to the timeline:
   - WhatsApp: when whatsmeow reports `CallTerminate` for a call that rang within the last two
-    minutes on that account and no `CallAccept` came first. Whether `CallAccept` reaches a linked
-    device when the phone's WhatsApp answers is **[unverified]**; until checked, a call answered on
+    minutes on that account and no `CallAccept` came first. A ringing item is matched to its offer
+    by the offer's time, so each call ends on its own call ID and two overlapping calls stay apart;
+    a ring whose offer was not seen ends with the account's next `CallTerminate`. A `CallReject`,
+    or a `CallTerminate` with reason `rejected_elsewhere` (declined in the WhatsApp app, seen in live
+    tests), records "Declined" instead; reason `accepted_elsewhere` records an ended call. Whether `CallAccept` and `CallReject` reach a linked device when the
+    phone's WhatsApp answers or declines is **[unverified]**; until checked, a call answered on
     another device may show as missed.
   - Telegram: from its "Call missed" notice.
-  - Messenger: from its missed-call log.
+  - Messenger: from its `fb:call` missed event or its missed-call log.
   - Matrix: when someone else's 1:1 call ends unanswered, or a ringing group call ends without the
     user's account joining it (see [matrix.md](matrix.md#calls)).
 - The caller's name and picture come from the person the caller's identity belongs to (see
   [people.md](people.md)).
+- Receiving a call and its alert send nothing to the network, so Incognito does not affect them
+  (see [safety.md](safety.md)).
 
 ## Cross-network group merging
 

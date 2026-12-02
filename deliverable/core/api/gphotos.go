@@ -792,12 +792,30 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		return map[string]any{"jobs": jobs, "stats": stats}, ok, err
 
+	case "gphotos.shuffle_face":
+		// Shuffle in Choose photo: the face pass picks another photo for the automatic picture.
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		shuffled, err := gphotos.ShuffleFace(c.ctx, c.Store, p.PersonID)
+		if err != nil {
+			return nil, ok, err
+		}
+		if shuffled {
+			c.markPeopleDirty()
+		}
+		return map[string]bool{"shuffled": shuffled}, ok, nil
+
 	case "gphotos.set_face":
 		// A face the app cropped on the device becomes the Google Photos identity's picture.
 		p, err := parse[struct {
-			NativeID string `json:"native_id"`
-			Path     string `json:"path"`
-			PhotoID  int64  `json:"photo_id"`
+			NativeID      string `json:"native_id"`
+			Path          string `json:"path"`
+			PhotoID       int64  `json:"photo_id"`
+			SourcePhotoID int64  `json:"source_photo_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -809,7 +827,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if err != nil {
 			return nil, ok, err
 		}
-		set, err := gphotos.SetFace(c.ctx, c.Store, p.NativeID, string(c.blobs.URI(hash)), p.PhotoID)
+		set, err := gphotos.SetFace(c.ctx, c.Store, p.NativeID, string(c.blobs.URI(hash)), p.PhotoID, p.SourcePhotoID)
 		if err != nil {
 			return nil, ok, err
 		}

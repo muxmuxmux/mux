@@ -15,6 +15,9 @@ never converted into Matrix events.
 
 ## Accounts and login
 
+The opt-in [sign-in file](data-exports.md#sign-ins-between-devices) copies GitHub tokens and the
+OAuth App client ID. The other device confirms the token still names the same login.
+
 `mux` supports several GitHub accounts at once (personal and work), each its own account
 `github:<login>` of kind `code`. The account's own login is the user's identity, so it belongs to the
 self person.

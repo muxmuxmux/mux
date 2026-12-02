@@ -152,7 +152,7 @@ fun SignatureSuggestions(api: Api, personId: Long, profileId: String) {
     }
     if (list.isEmpty()) return
     var explain by remember(personId, profileId) { mutableStateOf<SignatureSuggestion?>(null) }
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = ProfileCardInset, end = ProfileCardInset, top = 8.dp)) {
         Text("From email signatures", style = MaterialTheme.typography.labelLarge)
         for ((label, values) in list.groupBy(::signatureLabel)) {
             ProfileFieldGroup(label) {

@@ -380,6 +380,8 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 				if changed {
 					c.fileImportChanged(p.AccountID)
 				}
+				// The standard last step of an import; its counts land on the import's status.
+				_, _ = c.matchImport(p.AccountID)
 				result := map[string]string{"status": "imported", "archive_key": key}
 				if p.CollectionKey != "" {
 					row, err := c.Store.MetaArchiveCollection(ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount)

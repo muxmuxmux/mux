@@ -18,11 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -31,8 +29,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -47,7 +43,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -169,7 +164,6 @@ private sealed interface Pending {
     data class Gallery(val conversationId: Long, val files: List<GalleryAttachment>) : Pending
     data object Location : Pending
     data object Event : Pending
-    data object Recording : Pending
     data object Emoji : Pending
 }
 
@@ -192,6 +186,9 @@ fun ComposerMediaButtons(
     startConversation: (suspend () -> Long)? = null,
     /** Puts a gallery selection's caption on its last file, as the mux assistant needs (mux-ai.md "Attachments"). */
     captionLast: Boolean = false,
+    /** For Talk mode: a group chat says who is speaking; the mux assistant's replies stream (talk-mode.md). */
+    talkGroup: Boolean = false,
+    talkMux: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val profileId = LocalProfiles.current?.scopeId
@@ -207,6 +204,45 @@ fun ComposerMediaButtons(
     LaunchedEffect(conversationId) {
         val gallery = pending as? Pending.Gallery
         if (gallery != null && gallery.conversationId != conversationId) pending = null
+    }
+
+    // The inline voice panel (views.md "Voice"). Switching the chat or the Send channel discards it.
+    val recorder = rememberVoiceRecorder()
+    var voice by remember { mutableStateOf<VoiceSession?>(null) }
+    var voiceDraft by remember { mutableStateOf<VoiceDraft?>(null) }
+    var voiceModel by remember { mutableStateOf(false) }
+    // The composer's draft: the transcript goes in at the cursor and Send text is its Send.
+    val voiceHost = LocalComposerVoice.current
+    val voiceOpen = voice?.let { it.phase != VoicePhase.Closed } == true
+    LaunchedEffect(voiceOpen) {
+        voiceHost?.active?.value = voiceOpen
+        if (!voiceOpen) {
+            // A recording that could not start says why.
+            voice?.error?.let { onError(it) }
+            voice = null
+            voiceDraft = null
+        }
+    }
+    // Talk mode (talk-mode.md): the floating mux button can open a chat with it on.
+    var talk by remember { mutableStateOf(TalkLaunch.take(conversationId)) }
+    var talkFor by remember { mutableStateOf(conversationId) }
+    // Without a recorder (desktop) there is no talk area, so the composer stays as it is.
+    LaunchedEffect(talk) { voiceHost?.talk?.value = talk && recorder.available }
+    LaunchedEffect(conversationId) {
+        voice?.close()
+        voice = null
+        // Switching the chat or the Send channel leaves Talk mode, unless it was opened in it.
+        if (talkFor != conversationId) {
+            talkFor = conversationId
+            talk = TalkLaunch.take(conversationId)
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            voice?.close()
+            voiceHost?.active?.value = false
+            voiceHost?.talk?.value = false
+        }
     }
 
     fun showPickedFile(source: PickSource, file: PickedFile?) {
@@ -239,7 +275,6 @@ fun ComposerMediaButtons(
             }
         },
     )
-    val recorder = rememberVoiceRecorder()
     val services = rememberDeviceServices()
     val liveRunner = rememberLiveShareRunner()
 
@@ -274,14 +309,94 @@ fun ComposerMediaButtons(
         if (platformCapabilities.deviceSources && k.containsKey("file")) add(Action(Glyphs.Contact, "Contact") { pick(PickSource.Contact) })
         if (platformCapabilities.deviceSources && k.containsKey("file")) add(Action(Glyphs.Event, "Event") { pending = Pending.Event })
     }
-    val voice = platformCapabilities.deviceSources && canAttach && k.containsKey("voice")
+    // The microphone is in every composer that can send text (views.md "Voice").
+    val mic = recorder.available && (voiceHost != null || canSend)
     // What didn't fit, for the "+" sheet; a plain holder, as writing state while composing would loop.
     val overflowHolder = remember { arrayOf<List<Any>>(emptyList()) }
-    androidx.compose.foundation.layout.BoxWithConstraints {
+    // Sends from the voice panel, only on the user's tap; the panel closes once the send is accepted.
+    fun sendVoiceNote(session: VoiceSession) {
+        if (!canSend || sending) return
+        sending = true
+        scope.launch {
+            val file = session.takeVoice()
+            if (file == null) {
+                sending = false
+                session.sendFailed("The recording was too short")
+                return@launch
+            }
+            val err = runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) }
+            sending = false
+            if (err == null) {
+                // The voice note went instead of the text: only this recording's transcript leaves the draft.
+                voiceDraft?.clear()
+                session.close()
+                onSent()
+            } else session.sendFailed(err)
+        }
+    }
+
+    // Send text (or Insert): the finished transcript stays in the composer's draft, after the
+    // user's own text, and goes through the composer's own Send (views.md "Voice").
+    fun sendTranscript(session: VoiceSession) {
+        if (sending) return
+        val host = voiceHost
+        val binding = voiceDraft
+        sending = true
+        scope.launch {
+            try {
+                if (host != null && binding != null) {
+                    binding.push(session.finish())
+                    // Let the composer recompose with the new draft before its Send reads it.
+                    androidx.compose.runtime.withFrameNanos {}
+                    androidx.compose.runtime.withFrameNanos {}
+                    session.close()
+                    if (host.draft().isNotBlank()) host.send?.invoke()
+                } else {
+                    val text = session.takeText()
+                    if (text == null) { session.sendFailed("Nothing to send yet"); return@launch }
+                    val err = runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) }
+                    if (err == null) { session.close(); onSent() } else session.sendFailed(err)
+                }
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    val openTalkSettings = LocalOpenTalkSettings.current
+    if (talk && mic) {
+        TalkPanel(api, conversationId, talkGroup, talkMux, recorder, voiceHost,
+            sendability = if (canSend) voiceSendability(media) else VoiceSendability.No("This chat doesn't take voice messages"),
+            maxDurationMs = voiceMaxDurationMs(media),
+            sendVoice = { file -> runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },
+            sendText = { text -> runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },
+            onExit = { talk = false },
+            onSettings = { openTalkSettings?.invoke() })
+        return
+    }
+
+    val session = voice
+    val binding = voiceDraft
+    if (session != null && binding != null && voiceHost != null) BindVoiceDraft(binding, session, voiceHost)
+    if (session != null && voiceOpen) VoicePanel(session, sending, voiceMaxDurationMs(media),
+        textLabel = if (voiceHost != null && voiceHost.send == null) "Insert" else "Send text",
+        canSendText = if (voiceHost != null) {
+            (session.phase == VoicePhase.Recording && session.hasSpeechModel) || session.transcript.isNotBlank() ||
+                (voiceHost.send != null && voiceHost.draft().isNotBlank())
+        } else session.canSendText,
+        onSendVoice = { sendVoiceNote(session) },
+        onSendText = { sendTranscript(session) },
+        onGetModel = { voiceModel = true },
+        onClear = {
+            voiceDraft?.clear()
+            session.clear()
+        },
+        showTranscript = voiceHost == null)
+    else androidx.compose.foundation.layout.BoxWithConstraints {
         // Plain icons with at least 40 dp touch targets (views.md "Composer").
         val slot = 40.dp
         // Emoji and the microphone always stay; the rest fill what is left.
-        val fixed = 1 + (if (voice) 1 else 0)
+        val fixed = 1 + (if (mic) 2 else 0)
         val room = ((maxWidth / slot).toInt() - fixed).coerceAtLeast(0)
         val inline = if (actions.size <= room) actions else actions.take((room - 1).coerceAtLeast(0))
         val overflow = actions.drop(inline.size)
@@ -297,8 +412,20 @@ fun ComposerMediaButtons(
             for (a in inline) tool(a.icon, a.label, a.run)
             if (overflow.isNotEmpty()) tool(Glyphs.Add, "More attachments") { sheet = true }
             tool(Glyphs.Smiley, "Emoji") { pending = Pending.Emoji }
-            if (voice) tool(Glyphs.Mic, "Voice message") {
-                recorder.start(onStarted = { pending = Pending.Recording }, onError = { onError(it) })
+            if (mic) tool(Glyphs.Talk, "Talk mode") {
+                voice?.close()
+                talk = true
+            }
+            if (mic) tool(Glyphs.Mic, "Record voice") {
+                if (voice == null) {
+                    onError(null)
+                    val sendability = if (canSend) voiceSendability(media) else VoiceSendability.No("This chat doesn't take voice messages")
+                    val session = VoiceSession(recorder, sendability, voiceMaxDurationMs(media),
+                        api.itemTextState.liveTranscriber, scope)
+                    voiceDraft = voiceHost?.let { VoiceDraft(it, session) }
+                    voice = session
+                    session.start()
+                }
             }
         }
     }
@@ -320,6 +447,8 @@ fun ComposerMediaButtons(
         }
     }
 
+
+    if (voiceModel) SpeechModelDialog(api.itemTextState, onDismiss = { voiceModel = false }, onInstalled = { voiceModel = false })
 
     when (val p = pending) {
         is Pending.File -> FilePreviewDialog(p, media.kinds[p.kind]?.caption == true, sending,
@@ -356,9 +485,6 @@ fun ComposerMediaButtons(
             val path = services.writeTempFile(name, buildIcs(ev, "${nowMillis()}-${ev.startMs}@most"))
             pending = Pending.File(PickSource.Event, PickedFile(path, "text/calendar", name), "file")
         }, onError = { onError(it) }, onDismiss = { pending = null })
-        Pending.Recording -> RecordingDialog(recorder, media.kinds["voice"]?.maxDurationS ?: 0, sending,
-            onSend = { file -> if (file == null) { pending = null; onError("The recording was too short") } else send { api.sendMedia(it, "voice", file, replyTo = replyTo(), profileId = profileId) } },
-            onCancel = { recorder.cancel(); pending = null })
         Pending.Emoji -> EmojiPickerDialog(api = api, allowed = emptyList(), onPick = { onInsertText(it) }, onDismiss = { pending = null },
             stickers = if (!canSend) null else StickerSource(api, media,
                 onSendItem = { item -> send { api.forward(item.nativeId, it, profileId) } },
@@ -468,47 +594,3 @@ private fun FilePreviewDialog(p: Pending.File, captions: Boolean, sending: Boole
     )
 }
 
-@Composable
-private fun RecordingDialog(recorder: VoiceRecorder, maxDurationS: Long, sending: Boolean, onSend: (PickedFile?) -> Unit, onCancel: () -> Unit) {
-    val elapsed = remember { mutableLongStateOf(0L) }
-    val level = remember { mutableIntStateOf(0) }
-    var stopped by remember { mutableStateOf<PickedFile?>(null) }
-    var done by remember { mutableStateOf(false) }
-    LaunchedEffect(recorder) {
-        val start = nowMillis()
-        while (!done) {
-            level.intValue = recorder.level()
-            elapsed.longValue = nowMillis() - start
-            if (maxDurationS > 0 && elapsed.longValue >= maxDurationS * 1000) {
-                // The network's maximum: stop here and let the user send or cancel.
-                stopped = recorder.stop()
-                done = true
-            }
-            delay(100)
-        }
-    }
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text(if (done) "Voice note" else "Recording") },
-        text = {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!done) Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
-                    Text("  " + formatDuration(elapsed.longValue), style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(progress = { if (done) 1f else level.intValue / 100f }, modifier = Modifier.fillMaxWidth())
-                if (done && maxDurationS > 0 && elapsed.longValue >= maxDurationS * 1000) {
-                    Text("Stopped at this chat's limit of ${formatDuration(maxDurationS * 1000)}.", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = !sending, onClick = {
-                if (!done) { stopped = recorder.stop(); done = true }
-                onSend(stopped)
-            }) { Text(if (sending) "Sending…" else "Send") }
-        },
-        dismissButton = { TextButton(onClick = { done = true; onCancel() }) { Text("Cancel") } },
-    )
-}

@@ -64,7 +64,11 @@ const (
 
 // Hooks receive streaming events for the UI. All are optional.
 type Hooks struct {
-	OnDelta      func(text string)
+	// OnDelta is the next text of the reply that will be stored under history ID itemID.
+	OnDelta func(itemID, text string)
+	// OnStatus is each change of the turn's live state; Run and Resume end with StateIdle, or
+	// StateApproval when the turn waits for an approval.
+	OnStatus     func(s TurnStatus)
 	OnToolCall   func(it Item)
 	OnToolResult func(it Item)
 	OnApproval   func(a Approval)
@@ -94,6 +98,41 @@ type Turn struct {
 	// ApprovalTTL bounds a pending approval. 0 = 10 minutes.
 	ApprovalTTL time.Duration
 	Now         func() time.Time
+
+	// replyID is the history ID the next reply text is stored under. It is named before the
+	// text streams, so the app keys the streaming bubble and the stored item alike, and it
+	// survives a wait for approval.
+	replyID string
+}
+
+// nextReplyID is the history ID the next reply text is stored under.
+func (t *Turn) nextReplyID() string {
+	if t.replyID == "" {
+		t.replyID = newID("msg_")
+	}
+	return t.replyID
+}
+
+func (t *Turn) status(state, tool string, args []byte) {
+	if t.Hooks.OnStatus == nil {
+		return
+	}
+	id := ""
+	if state != StateIdle {
+		// An idle turn has no next reply.
+		id = t.nextReplyID()
+	}
+	t.Hooks.OnStatus(TurnStatus{State: state, ItemID: id, Tool: tool, Args: args})
+}
+
+// finish reports the turn's last state: waiting for an approval, or idle.
+func (t *Turn) finish(r Result) Result {
+	if r.Status == StatusAwaiting {
+		t.status(StateApproval, "", nil)
+	} else {
+		t.status(StateIdle, "", nil)
+	}
+	return r
 }
 
 // Result is the outcome of Run or Resume.
@@ -139,14 +178,14 @@ func newID(prefix string) string {
 
 // Run starts a turn after the host has appended the trusted user item to the session.
 func (t *Turn) Run(ctx context.Context) Result {
-	return t.loop(ctx, nil)
+	return t.finish(t.loop(ctx, nil))
 }
 
 // Resume continues a turn after the user decided on its pending approval. The host passes the
 // stored approval and the decision; a binding mismatch, expiry or revocation resolves the call
 // without a side effect.
 func (t *Turn) Resume(ctx context.Context, a Approval, d Decision) Result {
-	return t.loop(ctx, &resumeState{approval: a, decision: d})
+	return t.finish(t.loop(ctx, &resumeState{approval: a, decision: d}))
 }
 
 type resumeState struct {
@@ -231,12 +270,17 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 		var calls []Event
 		var done Event
 		st.calls++
+		replyID := t.nextReplyID()
+		t.status(StateThinking, "", nil)
 		err = t.Provider.Stream(ctx, req, func(ev Event) {
 			switch ev.Type {
 			case EventTextDelta:
+				if len(text) == 0 && ev.Text != "" {
+					t.status(StateTyping, "", nil)
+				}
 				text = append(text, ev.Text...)
 				if t.Hooks.OnDelta != nil {
-					t.Hooks.OnDelta(ev.Text)
+					t.Hooks.OnDelta(replyID, ev.Text)
 				}
 			case EventToolCall:
 				calls = append(calls, ev)
@@ -319,7 +363,10 @@ func wireTools(ds []ToolDescriptor) []ToolSpec {
 }
 
 func (t *Turn) appendAssistant(ctx context.Context, text string, done Event, partial bool) error {
-	it := Item{ID: newID("msg_"), Kind: KindAssistant, Trust: TrustModelOutput, Text: text,
+	id := t.nextReplyID()
+	// The next reply text, after this one's tool calls, gets a new ID.
+	t.replyID = ""
+	it := Item{ID: id, Kind: KindAssistant, Trust: TrustModelOutput, Text: text,
 		AccountID: t.Principal.Account, Provider: t.Provider.Name(), Model: done.Model,
 		ModelWithheld: done.Model == "", Usage: usageOf(done)}
 	if partial {
@@ -444,6 +491,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			}
 			return &a, nil
 		}
+		t.status(StateTool, call.Tool, call.Args)
 		r, err := reg.Invoke(ctx, t.Principal, call.Tool, call.Args, nil)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -574,6 +622,7 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 		}
 		ref.ID = brokerRef
 	}
+	t.status(StateTool, call.Tool, call.Args)
 	r, err := reg.Invoke(ctx, t.Principal, call.Tool, call.Args, &ref)
 	if err != nil {
 		r = ToolResult{ErrorClass: "unknown_outcome"}

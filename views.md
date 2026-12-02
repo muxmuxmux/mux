@@ -201,8 +201,8 @@ The hub list is the first screen.
   next to its unread count (see [chat-networks.md](chat-networks.md#message-features)). A muted row
   with an unread mention sorts among the unmuted rows, not behind the **Muted (N)** divider, and
   keeps its muted mark. Reading the chat clears the badge, and the row returns to the muted block.
-- An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
-  the midnight of its day), and sorts by that time (see
+- An event or meeting enters the hub when it surfaces, at its first reminder or, with no alerts,
+  when it starts (an all-day event at the midnight of its day). It sorts by its start time (see
   [calendar-meetings.md](calendar-meetings.md#surfacing)). The sidebar's Calendar shows the full schedule.
 - Each row has two lines: the name (with its label dots, pin and time) and a preview of its latest
   item with the unread count. There is no line listing the row's networks or accounts. While the hub
@@ -213,11 +213,15 @@ The hub list is the first screen.
   later activity replaces it or the target or reaction is removed. A draft still takes precedence.
 - When a row's latest item is a call (the phone's call history, or a WhatsApp, Telegram, Messenger
   or other network's call), the preview line starts with the same call mark as the timeline's call
-  rows (see [Bubbles](#bubbles)), followed by "Incoming call" or "Outgoing call" with its length
-  when known ("Outgoing call · 4 min"), "Missed call", "Declined call", "Blocked call" or
-  "Voicemail"; a video call says "video call" ("Missed video call"). A missed, declined or blocked
+  rows (see [Bubbles](#bubbles)) and the network's icon, followed by the state and the network
+  ("Incoming WhatsApp voice call", "Outgoing phone call") with its length when known ("Outgoing
+  phone call · 4 min"), "Missed Messenger voice call", "Declined …", "Blocked …" or "Voicemail";
+  a video call says "video call" ("Missed WhatsApp video call"). A missed, declined or blocked
   call's mark and text are in the error colour. Lengths read "45 s", "4 min" or "1 h 5 min". A
   draft still replaces the preview.
+- While someone is typing in one of a row's conversations, its preview reads "typing…" in the
+  accent colour ("Alice is typing…" for a group, "recording…" for a voice note), until they stop,
+  send, or the indicator times out. A draft still replaces the preview.
 - The avatar's badge says where the row lives. A row on one network shows that network's icon, even
   with several conversations there. A row that spans several networks shows a **network cluster**
   (see "Avatar badges" in [Network branding](#network-branding)). The badges leave the picture
@@ -263,6 +267,10 @@ The hub list is the first screen.
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
 - A row with an unsent draft previews it as "Draft: <text>" in place of the latest item (see
   [Drafts](#drafts)).
+- While a mux assistant turn runs, the mux assistant's row previews its live status in italics,
+  for example "Thinking…", "Searching email…" or "Typing…", in place of the latest item, and a
+  background rule turn shows "Working…". A draft still takes precedence. The preview returns when
+  the turn ends (see [mux-ai.md](mux-ai.md#replies)).
 - A row with a pending scheduled message shows a small clock mark at the start of its preview
   line, where a draft's "Draft:" sits, in the same colour as the reminder line (see
   [Pending scheduled messages](#pending-scheduled-messages)).
@@ -736,7 +744,23 @@ scrolling page.
   - Before anything is typed, search on a network or account shows its saved local contacts in the
     active profile, including people with no chat. More contacts load as you scroll. An empty
     query makes no live network request. Otherwise the results area says what search finds
-    ("Search people, chats and messages"). A search that finds nothing says **No results for
+    ("Search people, chats and messages"). On Android, while `mux` is the phone app (see
+    [phone.md](phone.md#default-phone-app)), the empty All search shows the **dial pad** there
+    instead:
+    - The search opens without the keyboard. The digits typed on the pad go into the search
+      field. Each digit narrows a list of the phone's contacts above the pad (it needs contacts
+      access). A contact matches when one of its phone numbers contains the digits, or when a
+      word of its name starts with letters on those keys (T9: 2 = ABC, … 9 = WXYZ). Number
+      matches come first. Accented letters match their base letter.
+    - Each match shows its name, the matching number and **Call** and **Message**. Tapping the
+      row puts the number in the field. **Call** places the call as the pad's Call does.
+      **Message** hides the pad and searches for the number, so the person and their
+      conversations show as usual.
+    - Below the pad, **Call** places a call to the typed number, as on the dial pad (see
+      [phone.md](phone.md#placing-a-call)). A ⌫ key deletes a digit, and holding it clears them.
+      Holding 0 types +.
+    - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
+      pad again. **Hide dial pad** under the pad shows the usual empty state until search closes. A search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
   - Entering and leaving search fade the hub list and the results into each other.
 - **System Back** (gesture or button) in search mode dismisses search in one step, whether the
@@ -756,7 +780,8 @@ scrolling page.
 ### Network branding
 
 Network identity is shown by each network's icon. mux uses the mux mark in both styles,
-with a white mark on mux teal (#17645A) in colour mode.
+with a white mark on mux teal (#17645A) in colour mode. The Mux backup, archive import
+and assistant provider rows in Accounts follow the same appearance setting.
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
@@ -923,6 +948,8 @@ a checkmark. Selected recipients stay at the top while searching. Other matching
 search order. Selecting and clearing a row keeps the search controls and results in place. A new
 search starts at the top when its results arrive. Returning from **Select network** keeps the
 list position.
+Beside the plus button, an optional mux button opens the mux assistant's chat, or opens it in Talk mode
+(Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
 
 Calendar audience, contact and group linking, Merge contacts, Search everyone, Blast audience,
 Graph connection, Connect, and profile rules use the same search field and person rows.
@@ -1400,6 +1427,8 @@ into one chat.
   profile's shared groups and in [All activity](#all-activity).
 - When the person was merged into another one or no longer exists, the view closes. Any other
   failure to load it keeps the view open with the error and a **Retry** action.
+- While the person is typing in any of their 1:1 chats, the view shows the same typing bubble as
+  the [channel view](#channel-view).
 
 ### Opening a person
 
@@ -1472,7 +1501,9 @@ icon.
 ### Call
 
 The **Call** button collects the ways the user can call the person and hands the call to the app
-that places it. `mux` never places a call itself and never dials on its own.
+that places it. `mux` never dials on its own. When `mux` is the phone app (see
+[phone.md](phone.md#default-phone-app)), a phone number opens `mux`'s own dial pad with the number
+filled in, and the user taps **Call** there.
 
 - The options, in this order:
   - each of the person's phone numbers, from any identity (the phone's contacts, call history,
@@ -1502,7 +1533,7 @@ that places it. `mux` never places a call itself and never dials on its own.
 
   | Option | Link | Opens | Verified |
   |---|---|---|---|
-  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in | Android docs; the same intent as Call back |
+  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in (`mux`'s dial pad when it is the phone app) | Android docs; the same intent as Call back |
   | WhatsApp | `https://wa.me/<number>`, digits only | the chat | link: WhatsApp docs; on the phone: unverified |
   | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
   | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
@@ -1543,10 +1574,21 @@ that places it. `mux` never places a call itself and never dials on its own.
   full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
 - A call (a chat network's or the phone's) is a compact row, not a bubble: its **call mark** (a ↗
   arrow for an outgoing call or ↙ for an incoming or missed one, then a phone glyph, or a video
-  glyph for a video call, in the error colour when missed, declined or blocked) and its state with
-  the time or duration ("Missed call · 2 min ago", "Outgoing call · 4:12"). Tapping a
-  phone call offers **Call back**, which opens the dialer and never places the call itself (see
-  [phone.md](phone.md)).
+  glyph for a video call, in the error colour when missed, declined or blocked), the network's
+  icon, and a line that says where the call came from: the state, the network and voice or video,
+  then the time for a missed call or the length when known, then the account when the user has
+  several on that network. For example "Missed WhatsApp video call · 2 min ago", "Incoming
+  Messenger voice call · 4 min · Work", "Outgoing phone call · 45 s", "Declined Signal voice call
+  · 1 h ago" or "Telegram group call · 12 min". Every call row, the phone's included, has the icon.
+  - **Tapping** a call row calls back where the call happened: a phone call opens the phone app
+    with the number filled in (`ACTION_DIAL`, which reaches `mux` when it is the phone app); another
+    network's call opens the caller's chat in that network's app (the person's Call option link,
+    else the conversation's Open in app link), whose header calls in one tap. A row with neither
+    opens its menu. `mux` never places a call by itself (see [phone.md](phone.md)).
+  - **Long-press** opens a menu: **Call back in <app>** (**Call back** for a phone call),
+    **Message** (a phone call's number in the SMS app; another network's call points the
+    composer at that chat in a person's view), **Copy number** when the number is known, and, for
+    a phone call, **Manage blocked numbers** where Android offers it.
 - A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
   bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
@@ -1709,12 +1751,19 @@ The same composer serves the channel view, the person view and the merged group 
   channel view the target chat is the channel; in the person and merged group views it is the chat
   the Send dropdown targets, and only that chat's messages count. Tapping a chip immediately sends
   that exact text to the selected existing conversation/account route, using the normal validated
-  send path. Long-press deliberately edits it in an empty composer. Generation never sends.
+  send path. Long-press deliberately edits it in an empty composer. A chip shows its whole text, never
+  shortened, and the row scrolls sideways. Generation never sends.
   Revalidate the active profile, route and incoming turn at activation; never choose a fallback
   route or transmit stale reply/edit/attachment context. Keep unsent custom drafts and show send
   failures. Disable repeated activation while in flight and suppress the accepted chip for that
-  turn. The row hides while the field has text, while replying to or editing a message, for a new
-  chat or an email address, and in email and GitHub threads. Incognito successful-post receipt
+  turn. A tap sends exactly what typing the text and pressing Send would send in that chat, in
+  every chat type the composer sends in: 1:1 chats and groups on every network, SMS and RCS
+  through Google Messages, LocalSend, KDE Connect, Bitchat and the mux assistant, where it is the
+  user's next message. The row shows only while the core reports that the chat's Send works now
+  (`send` in `channel.features`); otherwise it hides, and a tap that finds Send no longer working
+  says why in the core's words, such as "This chat is read-only on LinkedIn." or "Not connected to
+  WhatsApp.", never a generic failure. The row hides while the field has text, while replying to
+  or editing a message, for a new chat or an email address, and in email and GitHub threads. Incognito successful-post receipt
   behavior is identical to the normal Send action.
 - The composer sits on the screen's background, with no tinted or raised surface and no line; the
   field and the Send pill carry the only fills.
@@ -1831,8 +1880,13 @@ while the app runs. A section with nothing to show is not there at all.
 
 ### Layout
 
-- On a narrow phone the page is one column edge to edge, with 12 dp between cards. On a wide window
-  or the Mac, the column is at most 720 dp wide and centred.
+- On a narrow phone the page is one column edge to edge, with 8 dp margins at the sides and 8 dp
+  between cards. On a wide window or the Mac, the column is at most 720 dp wide and centred.
+- Detail rows use standard list density: 12 dp inside the card, a narrow type column, and rows at
+  least 40 dp tall with even spacing. A value such as an email address or a phone number stays on
+  one line, ellipsized only when it cannot fit. Its source icons and compact 40 dp action buttons
+  sit in one row at the end of the value and never wrap onto a second line. Longer free text, such
+  as an address, a note or a bio, may wrap. Up to two source icons show, then a "+n" count.
 - Cards use the theme's surface colours and type scale, so they follow dark mode.
 
 ### Choose name
@@ -1871,6 +1925,9 @@ circumference. In a crowded circle, finer details can give way to a colour for e
        tile shows "Loading…" until then, or "No icon" when the site has none. A risk note sits under
        the grid: "Any website can use another company's logo as its icon. Website icons are shown
        only for authenticated mail, and never for a domain that imitates one you already write to."
+       While the person's automatic picture is a face cut from Google Photos, **Shuffle** under the
+       grid picks another photo of them for Automatic (see
+       [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)).
        When the grid offers a brand logo, a note above it reads: "Brand logo: published by the
        sender's domain and shown only when the email passes the domain's authentication checks. It
        is the automatic picture; you can pick another one here." Automatic keeps the brand logo
@@ -1987,6 +2044,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   chat's account. Email, events, and other standalone channels can show their source below the title.
 - In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
   and a **Call** button sits next to the "…" menu (see [Call](#call)).
+- In the mux assistant's chat, tapping the title or avatar opens the
+  [mux profile](mux-ai.md#profile): the assistant's avatar, name and selected account and model,
+  then its settings. The chat's "…" menu has no account, model or rules items.
 - The "…" menu (an email thread's "⋯") ends with **Open in <Network>** where the conversation has
   a link (see [Open in app](#open-in-app)).
 - A received group message run starts with the sender's name. The sender's avatar sits alongside
@@ -2010,10 +2070,22 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
   and the first line of its text, or "Original message not loaded" when it is not on this device.
   Tapping the quote scrolls to the quoted message when it is loaded.
+- **Jumbo emoji.** A message whose text is only emoji, one to six of them with spaces ignored, shows
+  them large with no bubble behind them, as Messenger does. The emoji themselves are the bubble.
+  Unicode emoji count as one each, including ZWJ sequences, skin tones, flags and keycaps. So does a
+  network's custom emoji (see [chat customizations](chat-networks.md#chat-customizations)) when the
+  message is only emoji. One emoji shows at 56 sp, two at 48 sp, three at 40 sp, and four to six at
+  32 sp. Animated custom emoji keep moving at that size. Everything around the bubble stays: the
+  network indicator, the sender's name and avatar in groups, the time and delivery status, reactions
+  anchored to the emoji, the long-press menu, the edited mark and the search highlight. A reply
+  (which shows a quote), seven or more emoji, or any text, link or media beside the emoji shows a
+  normal bubble.
 - Reactions show as chips that overlap the bubble's bottom edge, one per emoji with its count when
   more than one person used it, with the emoji large enough to read at a glance. The user's own
   reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
-  user's own.
+  user's own. A custom emoji reaction shows its image at the emoji's size, and its shortcode until
+  the image loads (see [chat customizations](chat-networks.md#chat-customizations)). The person
+  view's one-line reaction summary names a custom emoji by its shortcode.
 - A **poll** bubble shows its question in bold, then one row per option. Each row has the option's
   text, its vote count, and a bar filled in proportion to the number of voters. The option the
   user chose in the network's own app is checked. A line below reads "N votes", plus "· Closed"
@@ -2062,8 +2134,17 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   view-once message, shows as a small centred line of muted text without a bubble, sender or
   actions (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)).
 - A message deleted for everyone shows "Message deleted" in italics in the bubble.
-- While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
-  newest message, until they stop or the indicator times out.
+- While someone in the chat is typing, a bubble with three animated dots shows under the newest
+  message, with "typing…" in a 1:1, "Nadja is typing…", "Nadja and Ivo are typing…" or "Nadja, Ivo
+  and 2 others are typing…" in a group, and "recording…" when the network says they are recording a
+  voice note. It goes away when they stop, when their message arrives, or when the network's
+  indicator times out without a refresh (a few seconds; each network sets its own). Typing is never
+  stored. The hub row and the person view show the same state.
+- In the mux assistant's chat, a reply renders as Markdown in an ordinary received bubble. Its
+  streaming text and the stored reply are one bubble with one list key, so the reply grows in
+  place and keeps its width and position when it is stored. The bubble shows the turn's live
+  status, and the header's subtitle shows the same label while the turn runs (see
+  [mux-ai.md](mux-ai.md#replies)).
 - If receipts are suppressed and the Incognito bar is enabled, the composer offers
   **Send receipts now**. The action applies to the eligible Incognito conversations in view.
   While sending it reads "Sending…", and reports the result.
@@ -2166,10 +2247,50 @@ The composer has an attachment button and an emoji button in channel, group and 
   permission the first time), and offers **New event**: a form with title, start, end and
   location. Picking an event or saving the form shows the event before Send, which sends it as an
   `.ics` file.
-- A microphone button sits next to the attachment button where the network takes voice notes.
-  Tapping it records a voice note (asking for the microphone permission the first time) in a
-  dialog with the elapsed time, the input level, **Cancel** and **Send**. Recording stops at the
-  network's maximum length.
+- **Voice.** A microphone button sits at the end of the toolbar of every composer that can send
+  text: chats on every network, SMS, email threads and email bodies, GitHub threads, nearby
+  devices and the mux assistant. Tapping it opens no dialog: the toolbar and Send turn into an
+  inline **voice panel** above the text field, and recording starts (asking for the microphone
+  permission the first time). The panel holds:
+  - a red recording dot, the elapsed time and a live level display: bars that scroll in from the
+    right as the microphone's level is sampled, about ten times a second. While paused the bars
+    stop and the dot turns grey;
+  - the live transcript, which goes straight into the composer's text field as the user speaks.
+    It is **added** at the cursor where recording started, joined to the text around it by a
+    space, and never replaces text already there. The user can edit it in the field at any time;
+    an edit inside the transcript becomes the transcript, and new speech continues after it. An
+    edit to the user's own text around it keeps everything typed so far and adds new speech at the
+    end. Without a speech model the panel says so and offers **Get a speech model**, the same model
+    choice and download that Transcribe offers; the recording works without one;
+  - **Pause** (then **Resume**), **Stop** and **Clear**. Pause stops both the recording and the
+    transcript; Resume continues the same recording. Stop ends the recording and finishes the
+    transcript; nothing is sent. Clear discards the audio and removes only this recording's
+    transcript from the field, leaving text the user typed before or around it, and closes the
+    panel; when there is more than 10 seconds of audio or an edited transcript it asks first;
+  - two send buttons, each sending only on the user's tap:
+    - **Send text** finishes the transcript ("Finishing transcript…"), closes the panel and sends
+      the whole text field with the composer's own Send, so it goes as the reply, email body,
+      scheduled or translated message the composer would send, with any earlier text included.
+    - **Send voice** sends the audio as a voice note (see
+      [chat-networks.md](chat-networks.md#sending-media)), replying to the message being replied
+      to, if any, and removes this recording's transcript from the field, leaving the user's own
+      text. It is disabled, with the reason on hover or long-press, where the chat takes no voice
+      notes ("This chat doesn't take voice messages") or takes them only in a format the app can't
+      record ("This chat takes voice messages only as …"). There the panel records for the
+      transcript alone and keeps no audio file.
+  Recording stops at the network's maximum voice-note length, or after 30 minutes where there is
+  none, and the panel says so. Leaving the app (the app going to the background) pauses the
+  recording. Leaving the chat or switching the Send channel discards the panel; the transcript
+  already in the field stays there. The voice panel sends no typing or recording indicator to the
+  chat, so it needs nothing from Incognito; the system's own microphone indicator shows while it
+  records. Media pauses while it records, and it does not record during a phone call. Audio stays on the device until a send.
+- **Talk.** Beside the microphone, a **Talk** button (a head with sound waves) turns the chat's
+  composer into Talk mode: one large hold-to-talk button that sends on release, with replies read
+  aloud (see [talk-mode.md](talk-mode.md)).
+- **Dictate** below the body of the email compose dialog opens the same panel for the body alone:
+  the subject and recipients are never touched, Send voice is disabled ("Voice notes can't be sent
+  by email"), and **Insert** takes the place of Send text: it finishes the transcript, leaves it
+  in the body and closes the panel. The dialog's own Send sends the email.
 - The emoji button opens one picker with three tabs: **Emoji** (tapping one inserts it into the
   draft), **Stickers** and **GIFs** (tapping one asks to send it). Emoji uses the bundled Unicode 17
   catalog, with category buttons and **Search** for names, keywords and pasted emoji. Search
@@ -2236,7 +2357,9 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   photo cannot run the phone out of memory. The pictures beside the shown one are decoded ahead,
   at screen size only, and a picture's copies are let go once it is swiped away. Videos play
   inline. This holds for chat pictures, email attachments, search results and phone photos alike.
-- GIFs and stickers move, as they do in the network's app.
+- GIFs and stickers move, as they do in the network's app, including Lottie stickers. With the
+  system's animations off or Battery Saver on they show their first frame (see
+  [chat customizations](chat-networks.md#animated-emoji-and-stickers)).
 - Swiping left and right goes through the conversation's pictures, oldest first, newest last; from
   an album, through the album's photos and videos.
 - Swiping down (when not zoomed) or Back closes it.
@@ -2364,7 +2487,10 @@ them. The core reads them from the chat's stored room state (see
   message the provider reports as read. An aggregate group status or delivery alone gives no
   avatar. Reader pictures use the contact photo when available, then the network photo or initials.
 - When the chat's settings allow it, typing in the composer sends "typing" at most every few
-  seconds and "stopped" after a pause or when the message is sent.
+  seconds and "stopped" after a pause or when the message is sent. It never goes out while
+  Incognito suppresses typing (see [safety.md](safety.md#incognito-and-presence)), in a pending
+  request, or on a network whose Typing capability is No (see
+  [chat-networks.md](chat-networks.md#typing-indicators)).
 
 ## Voice notes and translation
 
@@ -2776,7 +2902,9 @@ The groups, in order, and what each page holds:
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page) groups saved accounts by type and shows
   their status. Account and import rows open their respective views, where the available recovery
   actions live. **Global settings** opens the shared inbox sync and default history controls.
-  The **Mux** row directly below it opens archive export, scheduled backup and the Export folder
+  The mux assistant's account opens a settings page whose one **mux assistant** row opens the
+  [mux profile](mux-ai.md#profile); its accounts, models, approvals and rules are set only there.
+  The **Mux** row directly below Global settings opens archive export, scheduled backup and the Export folder
   where supported. The **Import from Mux** row in **Imports** opens archive review. On Mac it also
   opens the Import folder and recovery code controls. Both rows show the white Mux mark on its teal
   tile in light and dark themes. LinkedIn, Facebook and Instagram import rows in **Imports** open the
@@ -2911,6 +3039,13 @@ after verification. A scheduled code is saved separately by the user before enab
 and is wrapped by Android Keystore on that phone. Recovery code screens block screenshots
 and provide an explicit sensitive copy action.
 
+**Include sign-ins** on the export screen is off by default. Turning it on shows what the
+[sign-in file](data-exports.md#sign-ins-between-devices) copies and what the Mac links again,
+with the warning that the file and passphrase together give access to those accounts. The user
+enters and confirms a passphrase of at least 12 characters. After the archive is written and
+verified, the export asks for a second document location and writes the `.muxlogins` file there,
+then shows its expiry time. Scheduled backups never include sign-ins.
+
 Scheduled backup keeps 1–10 recent verified backups and defaults to two for new schedules.
 Retention counts verified owned copies with either plaintext extension alongside encrypted copies.
 The extension change leaves existing files in place and regular retention still applies.
@@ -2927,6 +3062,14 @@ Chat **Info** lists recorded members. Archived email shows To and Cc, and shows 
 email only. Members and recipients open their archived contact when one was imported. A missing
 contact is shown as a placeholder. These views use archive-scoped records and offer no sending
 or live membership actions.
+
+After a Mac archive import, **Choose sign-in file…** takes the matching `.muxlogins` file and its
+passphrase, and **Review sign-ins** opens it. Its preview groups accounts as **Copy to this Mac**, **Link this Mac**, **Sign in
+again** and **Stays on your phone**, by network and account name, with no secret values.
+**Restore sign-ins** restores the Copy group and reports each account as connected, already on
+this Mac, or not accepted with the server's reason. **Finish setting up this device** in **Accounts**
+then lists the remaining accounts until each is linked or dismissed. Each row opens the
+network's normal sign-in on the Mac; a row is marked done when that account appears.
 
 **Import data** copies the selected document to private staging and verifies that snapshot.
 It presents counts by category and network and prepares the selection against the verified
@@ -3046,9 +3189,13 @@ Settings → **Notifications** holds every setting that decides what notifies:
 - **Profile notifications:** one row per profile, Global first, with its current state ("Notifications
   on", "Muted for now", "Mon–Fri 9:00–17:00, silent outside"); tapping it opens that profile's editor.
 - **Account notifications:** one switch row per account that notifies, with its network: on, or
-  muted (messages still arrive, silently). Tapping the row opens the account's settings, where
+  muted (messages still arrive, silently; calls still ring unless the account's **Incoming calls**
+  is off). Tapping the row opens the account's settings, where
   **Sound and importance…** is.
 - **What else notifies:**
+  - **Incoming calls**, a switch, on by default: ringing calls on every network that can ring alert
+    full screen (see [chat-networks.md](chat-networks.md#incoming-calls-p1)). Each account's
+    settings have their own **Incoming calls** switch.
   - **Requests**, a switch: new message requests, friend requests and invitations (see
     [requests.md](requests.md#notifications)); the same switch as the Requests view's.
   - **One-time codes** opens the [One-time codes](#one-time-codes) page.
@@ -3216,7 +3363,25 @@ Each chat account's settings page has a **Contacts sync** section (see
 - **Remove synced contacts** drops the account's directory and search provenance.
 - LinkedIn and Messenger offer separate **LinkedIn Import** and **Messenger Import** entries under
   their network on Accounts. Each opens the file import, its status and **Forget**. The setup
-  directions say which export to request. See [Data exports](data-exports.md).
+  directions say which export to request. See [Data exports](data-exports.md). Under the status, a
+  completed import shows how its records matched, such as "12 joined contacts · 3 suggestions ·
+  40 unmatched" (see [Matching after an import](data-exports.md#matching-after-an-import)).
+
+#### Provider export browser
+
+The Android in-app export browser for LinkedIn, Facebook and Instagram keeps the provider page
+between a slim top bar and the automation guide:
+
+- **Top bar:** a back arrow at the left closes the browser, the title names the provider import,
+  and a single ⋯ menu at the right holds **Import history**, **Show setup guide** and **Open in
+  browser**. There is no separate Close or Options button. The system back gesture still steps
+  back within the provider page first.
+- **Automation guide:** the bottom bar is mux's guide for navigating the provider site. It sits on
+  a distinct tinted surface with a sparkle automation icon at its left and short text, so it
+  reads as mux helping rather than as part of the provider page. It shows the export list, the
+  current instruction or progress, or the outcome.
+- **Terminal outcomes:** when an import completes, fails or automation is stopped, the guide adds
+  **Close** beside any recovery action such as **Retry** or **Back to exports**.
 
 Settings → **People & contacts**, under **Contacts**, holds what concerns contacts across accounts:
 
@@ -3280,6 +3445,38 @@ in the hub's top bar, beside the "…" menu (one tap).
   settings when the system no longer asks. When the device has no camera, the line says so and
   there is no button. Frames are decoded on the device and never stored or sent (see
   [safety.md](safety.md#rules)).
+- **Tap to share (NFC).** On an Android phone with NFC and host card emulation, the screen also
+  offers the picked code over NFC while it shows the code. Another phone held back to back reads it
+  as an ordinary NFC tag and opens it natively, with no `mux` needed there.
+  - **What it sends.** One NDEF record with exactly what the QR code holds. A code with a scheme
+    (`https:`, `tel:`, `mailto:`, `xmpp:`, `bitchat:`) is a URI record, so the other phone opens the
+    link in the network's app or the browser, the dialer or a draft. A Google Chat address, which
+    is not a link, is a text record. There is no second record and no Android Application Record,
+    so the other phone is never sent to `mux` or a store page. A card without a code (Google Chat
+    before its address is known) sends nothing.
+  - **How.** `mux` answers as an NFC Forum Type 4 Tag: its card emulation service answers only the
+    NDEF Tag Application (AID `D2760000850101`), its capability container and its read-only NDEF
+    file. The service is switched on, and made the preferred service, only while the screen is open
+    in the foreground. It is switched off when the user leaves the screen, the app goes to the
+    background or the screen turns off. Picking another chip changes what the next tap reads. It
+    never registers as a payment service, so Google Wallet and other payment cards keep working,
+    and outside this screen no reader can select it. Android runs card emulation only while the
+    screen is on and the phone is unlocked.
+  - **Reading.** While the camera scans (Connect, not share mode, and no scan card open), an NDEF
+    tag or another phone that the phone touches is read like a scanned QR code: its URI or text
+    record, or a vCard record, opens the same card. Reading uses the system's foreground tag
+    dispatch, not reader mode, because reader mode turns card emulation off and the phone would
+    stop offering its own code. So between two phones both on this screen, whichever phone's NFC
+    controller polls first reads the other, and often both do **[unverified]**. Share mode sends
+    the contact's code but does not read, as it does not scan. In share mode, and while a scan card
+    is open, a tag the phone touches is ignored, and the system does not open it over the screen
+    either.
+  - **Indicator.** Under the chips, a small line with an NFC mark says "Tap phones to share". When
+    NFC is turned off it says "NFC is off" instead, with a **Turn on NFC** button that opens the
+    system's NFC settings, and it follows NFC being turned on or off. A device without NFC or
+    without host card emulation, and the desktop app, show nothing and offer nothing over NFC.
+  - A live check needs two phones. Whether recent iPhones read the tag in the background is
+    **[unverified]**.
 - **The user's codes** come from their logged-in accounts and own identities (see
   [people.md](people.md#connect-codes)). Only networks with a usable identifier show a chip:
   - WhatsApp: `https://wa.me/<number>`, the account's number without the `+`;

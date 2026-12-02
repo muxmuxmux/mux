@@ -330,31 +330,12 @@ fun muxAIApprovalStateLabel(state: String): String = when (state) {
     else -> ""
 }
 
-/** The reply streaming in and whether a turn runs, from the mux assistant's events (core-api.md "mux assistant"). */
-data class MuxAIStream(val text: String = "", val running: Boolean = false) {
-    /** The next state after [evt], for the mux assistant conversation [conversationId]. */
-    fun after(evt: JsonObject, conversationId: Long): MuxAIStream {
-        if (evt.long("conversation_id") != conversationId) return this
-        return when (evt.type()) {
-            "muxai.delta" -> copy(text = text + ((evt["text"] as? JsonPrimitive)?.content.orEmpty()), running = true)
-            "muxai.turn" -> MuxAIStream()
-            // The stored reply, or the tool call that follows its text, replaces the streamed text.
-            "item.added" -> if ((evt["item"] as? JsonObject)?.get("from_me") == JsonPrimitive(true)) this else copy(text = "")
-            else -> this
-        }
-    }
-}
-
 /** The mux assistant conversation's live state: the streamed reply, the running turn and the providers. */
 @Stable
 class MuxAIChatState {
     var stream by mutableStateOf(MuxAIStream())
     var providers by mutableStateOf<MuxAIProviders?>(null)
     var error by mutableStateOf<String?>(null)
-    private val modelLists = mutableMapOf<String, MuxAIProviderModels>()
-
-    /** Provider [id]'s model list, shared by the composer's model button and its model name. */
-    fun models(id: String): MuxAIProviderModels = modelLists.getOrPut(id) { MuxAIProviderModels() }
 
     /** A turn starts when Core accepts the user's message or an approval tap. */
     fun started() { stream = stream.copy(running = true) }
@@ -376,15 +357,6 @@ fun rememberMuxAIChat(api: Api, conversationId: Long): MuxAIChatState {
         }
     }
     return state
-}
-
-/** The reply as it streams, before Core stores it. Plain text only. */
-@Composable
-fun MuxAIStreamingBubble(text: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(text, modifier = Modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp))
-    }
 }
 
 /** A reply's account, model and usage, in its long-press Info. Nothing for other items. */
@@ -529,55 +501,14 @@ private fun NoticeCard(v: MuxAICardView.Notice, onSettings: () -> Unit) {
 }
 
 /**
- * The composer's account picker and current model, with Stop while a turn runs (mux-ai.md
- * "Choosing a model"). The toolbar's model button changes the model. A change applies to the next
- * turn.
+ * Stop while a turn runs, and the chat's last error, above the field. The account and model are
+ * chosen in the mux profile (mux-ai.md "Profile").
  */
 @Composable
 fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {
     val scope = rememberCoroutineScope()
-    val ps = chat.providers ?: return
-    var open by remember { mutableStateOf(false) }
-    fun select(p: MuxAIProvider) = scope.launch {
-        try {
-            api.muxAISelect(p.id, ""); chat.providers = api.muxAIProviders(); chat.error = null
-        } catch (e: Exception) {
-            e.rethrowCancellation(); chat.error = e.message
-        }
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            val cur = ps.current
-            Box(Modifier.weight(1f, fill = false)) {
-                Text(cur?.let { it.label.ifBlank { muxAIKindLabel(it.kind) } } ?: "Choose an account",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(onClickLabel = "Change mux assistant account") { open = true }.padding(vertical = 6.dp))
-                DropdownMenu(open, onDismissRequest = { open = false }) {
-                    for (p in ps.providers) {
-                        DropdownMenuItem(enabled = p.ready, text = {
-                            Column {
-                                Text(p.label.ifBlank { p.id })
-                                Text(if (p.ready) p.model.ifBlank { muxAIKindLabel(p.kind) } else "Sign in again",
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                        }, leadingIcon = { RadioButton(selected = p.id == ps.selected.providerId, onClick = null) }, onClick = {
-                            open = false
-                            if (p.id != ps.selected.providerId) select(p)
-                        })
-                    }
-                }
-            }
-            cur?.let { p ->
-                // The model icon button in the toolbar changes it (MuxAIModelButton).
-                val models = chat.models(p.id)
-                val model = p.model.ifBlank { models.current }
-                Text(" · " + (if (model.isBlank()) "Choose a model" else muxAIModelName(models.state.listed, model)),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            }
-        }
-        if (chat.stream.running) {
+    if (chat.stream.running) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = {
                 scope.launch {
                     try { api.muxAICancel() } catch (e: Exception) { e.rethrowCancellation(); chat.error = e.message }
@@ -588,6 +519,9 @@ fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {
     chat.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(horizontal = 12.dp)) }
 }
+
+/** An account's name: its label, else its kind. */
+fun muxAIAccountName(p: MuxAIProvider): String = p.label.ifBlank { muxAIKindLabel(p.kind) }
 
 fun muxAIKindLabel(kind: String): String = when (kind) {
     "chatgpt" -> "ChatGPT"
@@ -624,7 +558,7 @@ fun MuxAISetupSheet(api: Api, onDismiss: () -> Unit, onAdded: (Long) -> Unit) {
     }
 }
 
-/** The setup steps, also used from the mux assistant's settings to add another provider. */
+/** The setup steps, also used from the mux profile to add another provider. */
 @Composable
 fun MuxAISetup(api: Api, onAdded: (Long) -> Unit) {
     val scope = rememberCoroutineScope()
@@ -731,12 +665,12 @@ private fun EndpointForm(api: Api, onBack: () -> Unit, onAdded: () -> Unit) {
 }
 
 /**
- * The mux assistant's settings on its account (mux-ai.md "Accounts and providers"): the provider accounts
- * with their health, the default, Remove, adding another, and the rules.
+ * The mux profile's Accounts and models (mux-ai.md "Profile"): the provider accounts with their
+ * health and model, the selected one, Sign in again, Remove and adding another.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
+fun MuxAISettingsSection(api: Api, onChanged: (MuxAIProviders) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var ps by remember { mutableStateOf<MuxAIProviders?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -752,8 +686,15 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
             if (evt.type() in setOf("network.changed", "account.changed", "muxai.chatgpt.changed")) load()
         }
     }
+    // [onChanged] gets the accounts after each change, so the profile's header follows the selection.
     fun act(block: suspend () -> Unit) = scope.launch {
-        try { block(); ps = api.muxAIProviders(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+        try {
+            block()
+            val now = api.muxAIProviders()
+            ps = now; error = null; onChanged(now)
+        } catch (e: Exception) {
+            e.rethrowCancellation(); error = e.message
+        }
     }
     Column(Modifier.fillMaxWidth()) {
         val list = ps?.providers.orEmpty()
@@ -764,6 +705,7 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
                 onClick = { act { api.muxAISelect(p.id, "") } }).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = selected, onClick = null, enabled = p.ready)
+                NetworkIcon(MuxAINetwork, 20)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.label.ifBlank { muxAIKindLabel(p.kind) })
@@ -780,8 +722,6 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 16.dp)) }
         SettingsRow("Add another account", "Sign in with ChatGPT or an OpenAI-compatible endpoint", onClick = { adding = true })
-        SettingsRow("Rules", "Rules and their run log, kept only on this device", onClick = onRules)
-        AssistantApprovalSettings(api)
     }
     if (adding) MuxAISetupSheet(api, onDismiss = { adding = false }, onAdded = { adding = false; act { } })
     signingIn?.let { id ->
