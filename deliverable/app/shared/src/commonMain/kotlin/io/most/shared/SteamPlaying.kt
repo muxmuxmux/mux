@@ -37,6 +37,7 @@ internal fun rememberSteamPlaying(api: Api, profileId: String?, visible: Boolean
         refresh.trySend(Unit)
         var live = false
         for (update in refresh) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
             try {
                 contacts = api.client.request<List<SteamPlayingContact>>("steam.playing", buildJsonObject {
                     put("profile_id", profileId ?: EverythingProfileId)

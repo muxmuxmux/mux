@@ -109,6 +109,7 @@ object MinuteClock {
     fun Run() {
         LaunchedEffect(Unit) {
             while (true) {
+                AppForeground.await()
                 now = nowMillis()
                 delay(60_000 - now % 60_000 + 50)
             }

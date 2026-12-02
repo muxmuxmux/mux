@@ -275,14 +275,22 @@ fun rememberGraphState(api: Api, profileId: String? = null, profilesLoaded: () -
         val stories = Channel<Unit>(Channel.CONFLATED)
         launch {
             for (ignored in stories) {
+                AppForeground.await() // no core reads while the app is in the background; one refresh on return
                 g.refreshStories()
                 delay(500)
+            }
+        }
+        val changed = Channel<Unit>(Channel.CONFLATED)
+        launch {
+            for (ignored in changed) {
+                AppForeground.await() // no core reads while the app is in the background; one refresh on return
+                g.refresh()
             }
         }
         g.refresh()
         api.client.events.collect { evt ->
             when (evt.type()) {
-                "graph.changed" -> g.refresh()
+                "graph.changed" -> changed.trySend(Unit)
                 "graph.stories.changed", "profile.about.changed", "profiles.changed" -> stories.trySend(Unit)
                 "graph.reread_contacts" -> PhoneContactsHook.resync?.invoke()
             }

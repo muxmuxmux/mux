@@ -55,6 +55,7 @@ internal fun rememberNearbyEndpoints(api: Api, profileId: String?, visible: Bool
         }
         refresh.trySend(Unit)
         for (update in refresh) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
             endpoints = try {
                 api.client.request<List<NearbyEndpoint>>("nearby.endpoints", buildJsonObject {
                     put("profile_id", profileId ?: EverythingProfileId)

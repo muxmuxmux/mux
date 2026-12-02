@@ -266,6 +266,7 @@ fun rememberProfileState(api: Api): ProfileState {
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
             try { state.load() } catch (e: Exception) { e.rethrowCancellation() }
             delay(1000) // the badges need not follow every synced message
         }
