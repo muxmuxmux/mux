@@ -128,6 +128,15 @@ match uses only a one-to-one conversation and consistent participant profile URL
 Unresolved or conflicting matches stay separate. Mux makes no new requests to LinkedIn for matching,
 and compares no names.
 
+A live LinkedIn identity also joins an imported connection when its public profile slug, the
+`<slug>` of `linkedin.com/in/<slug>`, equals the slug of the connection's profile URL. The slug
+comes only from what LinkedIn already returns for a search result or a chat participant, never
+from an extra request, and a slug that is only the member ID does not count. Both must belong to
+the same LinkedIn account: the live identity to that account, the connection to that account's
+import. The link needs exactly one live identity and exactly one imported connection with the
+slug in that account; a slug shared by more stays unlinked. Like every key, it never re-links a
+pair the user split apart.
+
 **Messenger Import** reads Facebook's JSON export ZIP or the extracted friends JSON. It keeps the
 names and friendship dates. Friends that share a name are kept apart. A current friend can link to
 Messenger through a unique exact full name on both sides, as described in
