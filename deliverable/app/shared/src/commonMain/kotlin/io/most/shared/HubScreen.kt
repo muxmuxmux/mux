@@ -74,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -274,7 +275,7 @@ fun HubScreen(
         if (channel?.requests == true || photos || scheduled) emptyList()
         else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
-        else l.partition { it.muted && !(showPins && it.pinned) }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
+        else l.partition { it.muted && !it.unreadMention && !(showPins && it.pinned) }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
     }
     val shownIds = shownRows.map { it.id }
     LaunchedEffect(shownIds) { selection = selection.retain(shownIds) }
@@ -398,6 +399,11 @@ fun HubScreen(
     val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
     val draftCount = allThreads.count { it.draft.isNotBlank() } + emailDrafts.size
     val draftsLoaded = threads != null
+    // Mentions hides once no unread mention is left, like Drafts (views.md "Channel rail").
+    val mentionCount = allThreads.count { it.unreadMention }
+    LaunchedEffect(mentionCount, channel, threads != null) {
+        if (threads != null && mentionCount == 0 && channel?.filter == RailFilter.Mentions) chrome.pick(null)
+    }
     LaunchedEffect(draftCount, channel, draftsLoaded) {
         if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
     }
@@ -418,6 +424,7 @@ fun HubScreen(
     val railViewState = RailViewState(drafts = draftCount, graphOn = graphOn, live = liveCount,
         scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
         requests = railCounts.requestsShown, requestCount = railCounts.requests,
+        mentions = mentionCount,
         photos = (photoStats?.people ?: 0) > 0, calendar = CalendarHook.workspaceAvailable)
     val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
     // A selected group follows its visible members and its layout in the active profile.
@@ -744,9 +751,10 @@ fun HubScreen(
                     val (pins, rows) = if (showPins) list.partition { it.pinned } else emptyList<Thread>() to list
                     val pinnedIds = pins.map { it.id }
                     // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
-                    // except under the Muted filter and the rail's other filters (views.md "Hub list").
+                    // except under the Muted filter and the rail's other filters. A muted row with an
+                    // unread mention stays among the others (views.md "Hub list").
                     val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.filter != null) emptyList<Thread>() to rows
-                        else rows.partition { it.muted }
+                        else rows.partition { it.muted && !it.unreadMention }
                     fun openRow(thread: Thread) {
                         // Opening a thread whose reminder came due clears its mark (views.md).
                         if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
@@ -1123,6 +1131,15 @@ internal fun HubThreadRowContent(
                 }
                 if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                if (thread.unreadMention) {
+                    // An unread mention shows through the mute, in the accent colour (views.md "Hub list").
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                        .semantics { contentDescription = "Mentions you" }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("@", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
                 if (thread.unreadCount > 0) {
                     Spacer(Modifier.width(6.dp))
                     // A muted row's badge is grey, not the accent colour.

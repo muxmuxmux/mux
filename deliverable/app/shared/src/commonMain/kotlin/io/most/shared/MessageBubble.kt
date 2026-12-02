@@ -73,6 +73,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.LayoutDirection
 
 // Message bubbles and message actions of the channel view (views.md "Message bubbles", "Message
 // actions", "Typing and read receipts").
@@ -301,6 +306,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
             (if (hasMedia) Modifier.width(260.dp)
                 else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
                 .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                .then(if (item.mentionsMe && !mine && !item.redacted) mentionBar(MaterialTheme.colorScheme.primary) else Modifier)
                 .then(if (photoHandlesPress) Modifier else messagePress),
         ) {
             item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
@@ -312,7 +318,9 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
             // An arrival's file stays in its folder, so it keeps the plain file chip (nearby-share.md).
             if (item.hasFileChip()) { if (item.isArrival()) FileChip(api, item) else DocumentCard(api, item) }
             if (item.isArrival() && !item.redacted) ArrivalActions(item)
-            if (messageBubbleHasBody(hasMedia, captionItem.caption(), cardUrl != null, showDeleted)) {
+            val poll = item.poll?.takeIf { !item.redacted && album == null }
+            if (poll != null) PollCard(poll)
+            else if (messageBubbleHasBody(hasMedia, captionItem.caption(), cardUrl != null, showDeleted)) {
                 val footerPress = if (photoHandlesPress) Modifier.fillMaxWidth().then(messagePress) else Modifier
                 Column(footerPress.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     BubbleText(captionItem, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
@@ -647,4 +655,11 @@ suspend fun runAction(block: suspend () -> Unit): String? = try {
 } catch (e: Exception) {
     e.rethrowCancellation()
     e.message ?: "Failed"
+}
+
+/** A thin accent bar along the leading edge of a message that mentions the user (views.md "Bubbles"). */
+private fun mentionBar(color: Color): Modifier = Modifier.drawBehind {
+    val width = 3.dp.toPx()
+    val x = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+    drawRect(color, topLeft = Offset(x, 0f), size = Size(width, size.height))
 }

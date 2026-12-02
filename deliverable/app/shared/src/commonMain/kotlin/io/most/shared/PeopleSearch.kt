@@ -223,6 +223,7 @@ fun railJson(f: HubFilter): JsonObject = buildJsonObject {
     if (f.kinds.isNotEmpty()) put("kinds", strs(f.kinds))
     if (f.hasDraft) put("has_draft", true)
     if (f.mutedOnly) put("muted_only", true)
+    if (f.mentionsOnly) put("mentions_only", true)
     if (f.archivedOnly) put("archived_only", true)
     if (f.snoozedOnly) put("snoozed_only", true)
     if (f.trackingTypes.isNotEmpty()) put("tracking_types", strs(f.trackingTypes))

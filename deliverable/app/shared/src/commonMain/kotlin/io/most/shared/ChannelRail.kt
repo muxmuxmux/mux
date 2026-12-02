@@ -150,6 +150,8 @@ enum class RailFilter(val key: String, val label: String, val emptyText: String)
     Snoozed("snoozed", "Snoozed", "Nothing snoozed"),
     Archived("archived", "Archived", "Nothing archived"),
     Muted("muted", "Muted", "No muted chats"),
+    /** Threads with an unread mention of the user, muted or not (views.md "Hub list"). */
+    Mentions("mentions", "Mentions", "No unread mentions"),
     /** Pending requests, shown in place of the threads (requests.md "Requests view"). */
     Requests("requests", "Requests", "No requests");
 
@@ -159,6 +161,7 @@ enum class RailFilter(val key: String, val label: String, val emptyText: String)
         Snoozed -> f.copy(snoozedOnly = true)
         Archived -> f.copy(archivedOnly = true)
         Muted -> f.copy(mutedOnly = true)
+        Mentions -> f.copy(mentionsOnly = true)
         Requests -> f // its rows are the requests, not threads
     }
 
@@ -168,6 +171,7 @@ enum class RailFilter(val key: String, val label: String, val emptyText: String)
         Snoozed -> snoozePending(t)
         Archived -> t.archived
         Muted -> t.muted
+        Mentions -> t.unreadMention
         Requests -> false
     }
 
@@ -211,6 +215,8 @@ enum class RailView(val label: String, val filter: RailFilter? = null) {
     /** The photo browser (google-photos.md "Photos with a person"), while there are people. */
     Photos("Photos"), Calendar("Calendar"), SendLater("Send later"),
     Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
+    /** Mentions: shown while a thread has an unread mention of the user. */
+    Mentions("Mentions", RailFilter.Mentions),
     /** Requests (requests.md): shown while there is something in it. */
     Requests("Requests", RailFilter.Requests),
 }
@@ -227,6 +233,8 @@ data class RailViewState(
     val requests: Boolean = false,
     /** Pending requests, the Requests entry's badge. */
     val requestCount: Int = 0,
+    /** Threads with an unread mention of the user: the Mentions entry shows while any exist, with this badge. */
+    val mentions: Int = 0,
     /** Whether any Google Photos person exists. */
     val photos: Boolean = false,
     val calendar: Boolean = false,
@@ -246,6 +254,7 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
         RailView.Photos -> s.photos
         RailView.Calendar -> s.calendar
         RailView.Requests -> s.requests
+        RailView.Mentions -> s.mentions > 0
     }
 }
 
@@ -439,6 +448,7 @@ fun ChannelRail(
                     RailView.SendLater -> views.scheduled
                     RailView.Snoozed -> views.snoozed
                     RailView.Requests -> views.requestCount
+                    RailView.Mentions -> views.mentions
                     else -> 0 // Archived and Muted never badge the rail
                 }
                 // The Map entry: a green live dot and "Map · 2 live" while anyone shares a live location.
@@ -662,6 +672,7 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Snoozed -> Glyphs.Snooze
     RailView.Archived -> Glyphs.Archive
     RailView.Muted -> Glyphs.BellOff
+    RailView.Mentions -> Glyphs.Mention
     RailView.Requests -> Glyphs.PersonAdd
 }
 

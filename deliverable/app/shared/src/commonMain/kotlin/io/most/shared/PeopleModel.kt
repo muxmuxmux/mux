@@ -33,6 +33,8 @@ data class Thread(
     val lastActivityTs: Long = 0,
     val unreadCount: Int = 0,
     val muted: Boolean = false,
+    /** An unread message mentions the user or replies to them, muted or not (views.md "Hub list"). */
+    val unreadMention: Boolean = false,
     val preview: String = "",
     val previewFromMe: Boolean = false,
     val previewSender: String = "",
@@ -347,6 +349,8 @@ data class HubFilter(
     val unreadOnly: Boolean = false,
     /** Only muted rows (views.md "Hub list", the Muted filter). */
     val mutedOnly: Boolean = false,
+    /** Only threads with an unread mention of the user (views.md "Channel rail", Mentions). */
+    val mentionsOnly: Boolean = false,
     /** Only threads with a composer draft (views.md "Drafts"). */
     val hasDraft: Boolean = false,
     val accountIds: List<String> = emptyList(),
@@ -379,6 +383,7 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
         if (filter.unreadOnly) put("unread_only", true)
         if (filter.mutedOnly) put("muted_only", true)
+        if (filter.mentionsOnly) put("mentions_only", true)
         if (filter.hasDraft) put("has_draft", true)
         if (filter.archivedOnly) put("archived_only", true)
         if (filter.snoozedOnly) put("snoozed_only", true)
