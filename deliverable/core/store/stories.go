@@ -125,17 +125,33 @@ func (s *Store) ProfileAboutInAccounts(ctx context.Context, personID, conversati
 		}
 	}
 	discord, err := s.profileAboutFor(ctx, personID, 0, nowMS, accounts, "discord")
-	if err != nil || discord.Text == "" {
+	if err != nil {
 		return about, err
 	}
-	if about.Text == "" {
-		return discord, nil
+	about = joinProfileAbout(about, discord)
+	// A current email out-of-office status leads (email.md "Auto-replies and out of office").
+	away, err := s.profileAboutFor(ctx, personID, 0, nowMS, accounts, emailAboutNetworks)
+	if err != nil {
+		return about, err
 	}
-	about.Text += " · " + discord.Text
-	if discord.RemainingMS > 0 && (about.RemainingMS == 0 || discord.RemainingMS < about.RemainingMS) {
-		about.RemainingMS = discord.RemainingMS
+	return joinProfileAbout(away, about), nil
+}
+
+// emailAboutNetworks selects the email networks, whose About is an out-of-office status.
+const emailAboutNetworks = "email"
+
+func joinProfileAbout(first, second ProfileAboutValue) ProfileAboutValue {
+	if second.Text == "" {
+		return first
 	}
-	return about, nil
+	if first.Text == "" {
+		return second
+	}
+	first.Text += " · " + second.Text
+	if second.RemainingMS > 0 && (first.RemainingMS == 0 || second.RemainingMS < first.RemainingMS) {
+		first.RemainingMS = second.RemainingMS
+	}
+	return first
 }
 
 func (s *Store) profileAboutFor(ctx context.Context, personID, conversationID, nowMS int64, accounts map[string]bool, personNetwork string) (ProfileAboutValue, error) {
@@ -150,6 +166,13 @@ func (s *Store) profileAboutFor(ctx context.Context, personID, conversationID, n
 	case personID > 0:
 		where = `i.network = ? AND EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.person_id = ? AND pi.identity_id = b.identity_id)`
 		args = []any{personNetwork, personID}
+		if personNetwork == emailAboutNetworks {
+			// Any of the person's addresses on any email account. A newer status that has
+			// already lapsed must not hide an older one still current.
+			where = `i.network IN ('gmail', 'outlook', 'imap', 'pop3') AND b.body <> '' AND b.expires_ts > ?
+				AND EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.person_id = ? AND pi.identity_id = b.identity_id)`
+			args = []any{nowMS, personID}
+		}
 		if personNetwork == "discord" {
 			where += ` AND b.body <> ''`
 		}

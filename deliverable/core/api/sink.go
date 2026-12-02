@@ -257,3 +257,9 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 	}
 	c.publishAccount(accountID)
 }
+
+// ProfileAboutChanged tells the app a locally derived About, such as an email out-of-office
+// status, changed (core-api.md person.profile_about).
+func (s *sink) ProfileAboutChanged() {
+	s.core().publish(map[string]any{"type": "profile.about.changed"})
+}

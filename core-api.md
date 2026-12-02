@@ -593,7 +593,9 @@ It also offers the actions the hub, person view and merge screens need:
   preferences. A missing snapshot or paused Graph returns an empty value.
   `person.profile_about` reads the local, provider-supplied About for a
   canonical person (WhatsApp About, then Matrix status, then LINE status) or exact 1:1 channel in the supplied
-  profile. The reply includes `remaining_ms` when a
+  profile. A current email out-of-office status (see
+  [email.md](email.md#auto-replies-and-out-of-office)) from any of the person's email addresses
+  comes first, joined to that About with " · ". The reply includes `remaining_ms` when a
   visible About has a freshness limit. Matrix direct chats can show status text from the receiving
   account's existing `/sync`. `person.profile_about.refresh` refreshes profile text for an exact
   Telegram, Slack, or LINE DM on the user's action. `profile.about.changed` signals a local update.

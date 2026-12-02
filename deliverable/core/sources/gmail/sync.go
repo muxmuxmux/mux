@@ -53,6 +53,9 @@ type Payload struct {
 
 	// Auth is the topmost Authentication-Results header's verdict (email.md "Authentication").
 	Auth *AuthResult `json:"auth,omitempty"`
+	// AutoReply marks a received automatic reply, which never notifies (email.md "Auto-replies
+	// and out of office").
+	AutoReply bool `json:"auto_reply,omitempty"`
 	// ViewHeights are the rendered heights the app measured, by part ("main" or "quoted") and
 	// remote-image choice, so a reopened thread lays out at once (email.md, Rendering).
 	ViewHeights map[string]ViewHeight `json:"view_heights,omitempty"`
@@ -904,6 +907,7 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 		HasHTML: parsed.HTML != "", RemoteImgs: parsed.RemoteImages, Attachments: parsed.Attachments,
 		Calendar: len(parsed.Calendars) > 0, Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Starred: hasFlag(m.flags, imap.FlaggedFlag), Labels: m.labels,
 		Truncated: truncated, CompactMIME: compact, AttachmentSource: source,
+		AutoReply: parsed.AutoReply && !fromMe,
 	}
 	if parsed.Auth != (AuthResult{}) {
 		a := parsed.Auth
@@ -1000,8 +1004,11 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 			a.log.Warn().Err(err).Msg("Failed to attach an invitation to its activity")
 		}
 	}
+	if p.AutoReply {
+		a.recordOutOfOffice(ctx, from.Addr, parsed.Subject, text, ts)
+	}
 	if a.opts.Sink != nil {
-		a.opts.Sink.ItemAdded(ctx, it, !initial && !p.Seen && !fromMe)
+		a.opts.Sink.ItemAdded(ctx, it, !initial && !p.Seen && !fromMe && !p.AutoReply)
 		if receiver, ok := a.opts.Sink.(interface{ AuthenticatedMailArrived(string) }); ok && !initial && senderDomain != "" {
 			receiver.AuthenticatedMailArrived(senderDomain)
 		}

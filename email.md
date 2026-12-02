@@ -665,6 +665,53 @@ the count, and the grouping under the profile's summary.
   distinct senders, newest first, joined with commas. Up to the last 7 emails show.
 - A reply sent from the notification, or why it failed, shows as the user's own message.
 
+## Auto-replies and out of office
+
+Every email source (Gmail, Outlook, generic IMAP and POP3) recognises automatic replies on the
+device from the message's own headers, subject and text. Nothing is fetched or sent for it.
+
+- **Auto-reply:** a received email is an auto-reply when any of these holds:
+  - `Auto-Submitted: auto-replied` (RFC 3834);
+  - `Auto-Submitted` with another value other than `no` (such as `auto-generated`) on a message
+    that answers another one (it has `In-Reply-To` or `References`) or carries one of the subject
+    prefixes below. A stand-alone automatic message, such as a one-time code, receipt or
+    notification, is not an auto-reply;
+  - an `X-Autoreply` or `X-Autorespond` header whose value is not `no` or `false`;
+  - `Precedence: auto_reply`;
+  - a subject that starts with "Automatic reply:", "Auto-Reply:", "Autoreply:", "Out of Office",
+    "Abwesend", "Réponse automatique", "Automatická odpoveď" (Slovak) or "Automatická odpověď"
+    (Czech), on a message that answers another one.
+
+  `X-Auto-Response-Suppress` is not a signal: it asks others not to answer automatically. A person
+  writing a subject like "Out of office plans" in a new email, without automatic headers, is not an
+  auto-reply.
+- An auto-reply keeps its place in its thread and is marked as an auto-reply there. It never raises
+  a notification. `mux` never answers any email automatically.
+- **Out of office:** an auto-reply is an out-of-office reply when its subject or opening text says
+  so ("out of office", "out of the office", "OOO", "on vacation", "on holiday", "on leave", "away
+  from the office, desk or email", "Abwesenheit", "absent", "mimo kancelárie", "dovolenk…") or
+  its subject starts with "Automatic reply:", "Out of Office", "Abwesend", "Réponse automatique", "Automatická odpoveď" or
+  "Automatická odpověď". The sender's email identity on that account then gets a status in the
+  person's About line (see [core-api.md](core-api.md)):
+  - "Out of office until Dec 12" for phrasings such as "until December 12", "through 12/12" or "till
+    Dec 12th"; "Out of office, back Dec 15" for "back on 12/15/2026", "returning Monday, Jan 5" or
+    "return on 15 December". The year is shown only when it differs from the email's year.
+  - The status expires at the end of the parsed day in the email's own time zone. A date without a
+    year is its next occurrence on or after the email's date. Numeric dates are read month first
+    (US style) unless the first number is greater than 12; ISO dates (2026-12-15) also count. A
+    weekday alone ("back Monday") is its next occurrence after the email's day ("until Friday"
+    includes the email's own day). The reply's own text is read before its subject, without its
+    quoted history.
+  - With no date found, the status reads "Out of office" and expires 7 days after the email's date.
+  - A reply that names a year-dated day before the email's date, or more than a year after it, sets
+    no status: it is a stale or implausible notice. A status already expired when the email is
+    stored is not recorded.
+  - A later out-of-office reply from the same sender replaces it. A later normal email from the
+    sender does not clear it, because people still send mail while away: it lapses at its expiry.
+  - The user's own out-of-office replies never set a status.
+  - Dates are read only from English phrasings, with English month and weekday names. Other
+    languages still mark the auto-reply and set the 7-day "Out of office" status.
+
 ## Generic IMAP and POP3
 
 - In **Accounts → IMAP** or **Accounts → POP3**, add the email address, incoming server host,
