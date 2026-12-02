@@ -1206,6 +1206,16 @@
       "id": "email-unreadable-placeholder",
       "description": "Show unreadable emails as placeholders instead of stopping mail sync",
       "destination": "inbox"
+    },
+    {
+      "id": "blast-per-account-lanes",
+      "description": "Send each account's Blast messages independently, so one offline account no longer holds others back",
+      "destination": "inbox"
+    },
+    {
+      "id": "owed-read-receipts",
+      "description": "Send read receipts that failed while reconnecting once the account is back",
+      "destination": "inbox"
     }
   ]
 }
