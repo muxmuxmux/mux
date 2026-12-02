@@ -848,6 +848,8 @@ Long-pressing a hub row opens its menu:
   to the thread's most recent conversation. **Delete chat…** appears only when the thread has one
   conversation, and asks for confirmation first (see
   [chat-networks.md](chat-networks.md#chat-actions)). Rows of email threads have none of these.
+- **Hide** and **Forget…** on a person row (see [Person actions](#person-actions)). Hide acts at once
+  with **Undo** in its snackbar; Forget… opens the Forget confirmation.
 
 ### Multi-select
 
@@ -1780,9 +1782,48 @@ icon (see [Buttons](#buttons)); a group with no item shows nothing.
    can't be undone**, never tappable, when it holds identities from accounts.
 6. **Share contact** opens [Connect](#connect) showing the person's codes; **Copy details** copies
    their name and every phone number and address, one per line.
+7. The [person actions](#person-actions): **In mux** and **On <network>**.
 
-The user's own profile has no thread, so groups 1 (except All activity), 3 and 4 and This is me are
-not there; group 5 has This isn't me and the accounts note instead.
+The user's own profile has no thread, so groups 1 (except All activity), 3, 4 and 7 and This is me
+are not there; group 5 has This isn't me and the accounts note instead.
+
+A hidden or blocked person's profile says "Hidden" or "Blocked in mux" under the name, with
+**Unhide** or **Unblock** beside it.
+
+### Person actions
+
+The contact profile's ⋮ menu and a 1:1 chat header's ⋯ menu end with the person actions, in two
+titled groups (see [people.md](people.md#hiding-blocking-and-forgetting)):
+
+- **In mux**, never told to any network:
+  - **Hide** or **Unhide**.
+  - **Block in mux** or **Unblock in mux**.
+  - **Archive** or **Unarchive** the person's thread (the same action as in group 3; the chat
+    header's menu has it here).
+  - **Forget…**, which opens the Forget confirmation.
+- **On <network>**, one group per network and account of the person's 1:1 conversations, titled
+  with the network and, with several accounts on it, the account label ("On WhatsApp · +1 613…"):
+  the network-side actions that account's connector supports, such as **Block…**, **Report…** and
+  **Delete chat…** (see [chat-networks.md](chat-networks.md#block-and-report-spam)). A network with
+  none shows no group. Each opens its own confirmation that names the network-side effect.
+
+Hide, Unhide, Unblock in mux and Archive act at once and show a snackbar with **Undo**. **Block in
+mux** confirms first: "Block Alice in mux? Their messages will be kept but won't notify, and their
+chats stay archived. WhatsApp and Telegram aren't told." The networks named are the person's.
+
+**Forget…** opens a confirmation sheet titled "Forget Alice?" that lists:
+
+- **Removed**: each identity Forget removes, with its network and how it is known ("Found by
+  search", "Looked up by you"), and "Graph data and suggestions about them";
+- **Kept**: everything that stays, each with why ("In your contacts", "In your LinkedIn
+  connections", "From your LinkedIn import", "Has chat history"); when anything is kept, the sheet
+  says "What's kept stays hidden";
+- **Also delete chat history on this device**, a switch that is off, shown when the person has 1:1
+  conversations, with their count and message counts ("2 chats · 48 messages"). It says "Chats stay
+  on WhatsApp", naming the networks;
+- "This can't be undone." and the buttons **Cancel** and **Forget**.
+
+After Forget, the profile and any view of the person close. A snackbar says "Forgot Alice".
 
 ### Sections
 
@@ -2324,7 +2365,8 @@ that is on by default. Turning it off shows that chat in mux's own colours. The 
 chat on this device (the chat preference `network_theme`, `off` when turned off). Nicknames and the
 quick reaction stay either way. See [chat customizations](chat-networks.md#chat-customizations).
 
-An eligible direct chat offers **Block…** or **Unblock…** in the header menu. In an unblocked
+A person's 1:1 chat menu ends with the [person actions](#person-actions). An eligible direct chat
+offers **Block…** or **Unblock…** in its **On <network>** group. In an unblocked
 paired Google Messages chat, **Report…** opens a choice between **Block** and **Block and report
 spam**. In a person conversation, the same dialog identifies each available network and account,
 and acts on the one route selected. The user confirms the selected action. See [Block and report
@@ -2622,7 +2664,9 @@ With **All**, the result list has small headings for the sections that have resu
 **Your contacts** shows people linked to a local contact card or saved account contact.
 Tapping a local person result opens their contact conversation directly, with the active profile
 and network scope. An own-profile or Photos-only result opens its profile. Long-press a saved
-contact to open its profile or edit the contact. When a scoped chat is
+contact to open its profile or edit the contact. Long-pressing any person result also offers
+**Hide** and **Forget…** (see [Person actions](#person-actions)). Hidden and blocked people never
+appear in the results. When a scoped chat is
 available, the same menu also offers that chat's inbox actions. **On this device** keeps other
 local people, chats, messages and content together by relevance. **Network results** shows live
 network matches and account search status.
@@ -2808,6 +2852,10 @@ The groups, in order, and what each page holds:
   - **Search everyone** opens the [People directory](#people-directory).
   - **My addresses** lists the user's own identities and the "Is this you?" candidates (see
     [people.md](people.md#marking-yourself)).
+  - **Hidden and blocked**, with how many people, lists the people the user hid or blocked in mux
+    (see [people.md](people.md#hiding-blocking-and-forgetting)). Each row shows the picture, the
+    name, its networks and "Hidden" or "Blocked in mux" with the date, and **Unhide** or
+    **Unblock**. Tapping a row opens the person's profile. "No hidden or blocked people" when empty.
   - Under **Contacts**, the [contact settings](#contact-settings): **Phone contacts**, the global
     **Search networks while typing** switch and each account's directory status. Each account's
     own contacts sync is in that account's settings.

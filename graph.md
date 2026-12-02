@@ -143,6 +143,11 @@ log means the same after a merge or split. Kinds so far:
 
 - `hide_person`: **Hide from Graph**. No card is shown about the person, and nothing new is
   learned about them. Undone by `show_person`.
+
+People the user hid or blocked in mux (see
+[people.md](people.md#hiding-blocking-and-forgetting)) are left out of Graph, Map, stories,
+Keep in touch and Compare people the same way, from the main store's person marks, while the mark
+lasts. Forget deletes the observations and links of the identities it removes.
 - `signal`: the state of one signal: dismissed, snoozed until a time, or "fine as it is" (see
   [Keep in touch](#keep-in-touch)).
 - `star` and `unstar`: **Star** a person (see [Keep in touch](#keep-in-touch)).

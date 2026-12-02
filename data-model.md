@@ -163,6 +163,22 @@ Groups are not persons. A group conversation lists its participant identities in
 - Each person stores its `tier` (`engaged`, `card` or `directory`, see
   [people.md](people.md#tiers-and-directory-identities)), recomputed with the grouping.
 
+### Person marks
+
+Hide and Block in mux (see [people.md](people.md#hiding-blocking-and-forgetting)) are user-curated
+state keyed by identity, so they follow merges and splits and can later sync:
+
+- `person_mark(network, native_id, mark, ts)`, one row per identity and mark, where `mark` is
+  `hidden` or `blocked`. A person carries a mark while any of its identities does. Undoing deletes
+  the rows of every identity of the person.
+- `forgotten_identity(network, native_id, ts)`: identities the user forgot. Live search results and
+  passive lookups store nothing for them. Storing the identity again through a tap, a chat or a
+  message deletes the row.
+- `person_action(id, ts, kind, network, account_id, identities, detail)`: the person's action
+  history: every Hide, Unhide, Block in mux, Unblock, Forget and network-side action, with the
+  identities it named as JSON and a short result. Forget keeps its row, with the counts removed and
+  kept and no names. The contact profile's **All activity** lists a person's entries.
+
 ## Conversation
 
 A conversation is a container for items, always within one account. It is one of:
