@@ -2197,19 +2197,18 @@ spam](chat-networks.md#block-and-report-spam).
 
 Chat networks keep some state about a chat that is not a message: its topic or description, its
 pinned messages, its disappearing-message timer and whether only admins can send. When a chat
-conversation has any of these, its header "…" menu offers **Chat info**, which opens a sheet with
+conversation has any of these, its header "…" menu offers **Chat info**, which opens a dialog with
 them. The core reads them from the chat's stored room state (see
 [chat-networks.md](chat-networks.md#chat-state)).
 
 - **Topic** (or description): the full text, selectable; links in it open as in messages.
 - **Disappearing messages**: "Off", or the timer ("1 week") and whether it counts from sending or
-  from reading. While a timer is on, the header shows a small timer mark after the chat's name.
+  from reading.
 - **Only admins can send**: shown when the network reports it; the composer stays as it is, and a
   send the network refuses fails as usual.
 - **Pinned messages**: one row each, newest pin first, with the sender and the first line of the
-  text, or "Message not loaded" when it is not on this device. Tapping a loaded one closes the
-  sheet and scrolls to it.
-- The sheet only reads: changing a topic, pins, the timer or admin mode stays in the network's
+  text, or "Message not loaded" when it is not on this device.
+- The dialog only reads: changing a topic, pins, the timer or admin mode stays in the network's
   own app.
 
 ### Typing and read receipts
