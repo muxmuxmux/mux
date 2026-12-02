@@ -64,6 +64,9 @@ func (e *Engine) LiveCandidates(ctx context.Context) ([]trk.LiveEntry, error) {
 			// An order stands in for its parcel until one of its own is tracked (tracking.md "What gets
 			// one"): a shop's "out for delivery" email often names no tracking number.
 			c.d.Kind = trk.KindDelivery
+			if c.d.ParcelStage != "" {
+				c.d.Status, c.d.StatusTS = c.d.ParcelStage, c.d.ParcelStageTS
+			}
 			orders = append(orders, c)
 			continue
 		}

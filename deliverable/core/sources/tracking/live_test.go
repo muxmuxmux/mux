@@ -130,3 +130,34 @@ func TestOrderWillBeDeliveredTodayIsOutForDelivery(t *testing.T) {
 		t.Fatalf("its Live Update: %+v", got)
 	}
 }
+
+// A several-box order without tracking numbers: after the first box was delivered, the second box's
+// "arriving today" notice still gives the order an out-for-delivery Live Update, while the order's
+// own status stays Delivered (tracking.md "What gets one").
+func TestSecondBoxOfAnOrderGetsItsOwnLiveUpdate(t *testing.T) {
+	f := newFixture(t)
+	f.live()
+	ctx := context.Background()
+	f.email(f.now.Add(-7*24*time.Hour), "auto-confirm@amazon.ca", "Amazon.ca", "Your Amazon.ca order",
+		"Thanks for your order.\nOrder # 702-1234567-7654321\nOak side table\nOak bench", "", pass)
+	f.email(f.now.Add(-2*24*time.Hour), "shipment-tracking@amazon.ca", "Amazon.ca", "Delivered: Oak bench",
+		"Your package was delivered.\nOrder # 702-1234567-7654321\nOak bench", "", pass)
+	f.email(f.now, "shipment-tracking@amazon.ca", "Amazon.ca", "Arriving today",
+		"Your order will be delivered today between 9 AM and 1 PM.\nOrder # 702-1234567-7654321\nOak side table", "", pass)
+	f.scan()
+	if o := f.orders(); len(o) != 1 || o[0].status != trk.StageDelivered {
+		t.Fatalf("the order's own status stays delivered: %+v", o)
+	}
+	got, err := f.e.LiveCandidates(ctx)
+	if err != nil || len(got) != 1 || got[0].Status != trk.StageOutForDelivery {
+		t.Fatalf("the second box's Live Update: %+v %v", got, err)
+	}
+	// Once the second box is delivered too, the Live Update is in its end state.
+	f.email(f.now.Add(3*time.Hour), "shipment-tracking@amazon.ca", "Amazon.ca", "Delivered: Oak side table",
+		"Your package was delivered.\nOrder # 702-1234567-7654321\nOak side table", "", pass)
+	f.scan()
+	f.now = f.now.Add(3 * time.Hour)
+	if got, _ = f.e.LiveCandidates(ctx); len(got) != 1 || got[0].Status != trk.StageDelivered {
+		t.Fatalf("delivered end state: %+v", got)
+	}
+}
