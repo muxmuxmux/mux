@@ -124,8 +124,8 @@ Mux sends these instructions when a client initializes:
 
 ## Clients and grants
 
-**MCP server** in the overflow menu opens the server panel. **Settings → Integrations → MCP
-server** shows the same panel. The panel has the on/off switch, availability, LAN access, the
+**MCP server** in the overflow menu toggles the server; its arrow opens the server panel. Turning
+it on with no clients yet opens the panel too. The panel has the on/off switch, availability, LAN access, the
 certificate fingerprint, the client list and the audit.
 
 **Add client** asks for a name, an expiry (default 30 days), the allowed profiles, explicit network

@@ -148,6 +148,21 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 	if !strings.HasPrefix(method, "mcp.") {
 		return nil, false, nil
 	}
+	if method == "mcp.background" {
+		// Recorded before opening anything: a host reports its background mode even when the
+		// server was never set up, and that must not create the server's state.
+		p, err := parse[struct {
+			Running bool `json:"running"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		c.mcp.mu.Lock()
+		c.mcp.background = p.Running
+		c.mcp.mu.Unlock()
+		c.mcpAvailabilityChanged()
+		return map[string]bool{"running": p.Running}, true, nil
+	}
 	srv, err := c.mcpServer()
 	if err != nil {
 		return nil, true, err
@@ -164,18 +179,6 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 		if _, err := srv.Apply(ctx, cfg); err != nil {
 			return srv.Status(), true, err
 		}
-		c.mcpAvailabilityChanged()
-		return srv.Status(), true, nil
-	case "mcp.background":
-		p, err := parse[struct {
-			Running bool `json:"running"`
-		}](params)
-		if err != nil {
-			return nil, true, err
-		}
-		c.mcp.mu.Lock()
-		c.mcp.background = p.Running
-		c.mcp.mu.Unlock()
 		c.mcpAvailabilityChanged()
 		return srv.Status(), true, nil
 	case "mcp.interfaces":
