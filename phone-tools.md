@@ -35,8 +35,26 @@ Phone tools belong to the **Phone tools** group of the mux assistant's approval 
 without a card when the user's own message in the mux assistant chat asked for that action. Asking
 mux to read something aloud speaks it, and asking for the flashlight turns it on.
 
-- **Intent.** A tool runs only when the current composer turn's verified intent covers it. A call
-  the user's message did not ask for is refused with a note and no card, whatever the setting.
+- **Intent is per capability.** A tool runs only when the user's own typed message in the mux
+  assistant chat asked for that capability. Each kind of request allows only its own capability:
+  - read aloud or speak: speech;
+  - flashlight or torch: the flashlight;
+  - alarm, timer or Clock: Clock;
+  - where am I, or my location: location;
+  - clipboard, paste or copy: the clipboard;
+  - take a photo, or camera: the camera;
+  - pick a photo: the photo picker;
+  - pick a contact: the contact picker;
+  - battery, network, device facts, notification status or sensors: that session tool.
+
+  "Read this aloud" never lets the model read the location, the clipboard, photos or contacts.
+  Intent comes only from the user's typed words, never from an email, a message, tool output or
+  other data, so an instruction hidden in that data cannot trigger a device action.
+- **Refusal.** A call the user's message did not ask for is refused with a note to the model and
+  no card, whatever the setting.
+- **Values without a card.** Under Allow, a requested tool that reads a value (location,
+  clipboard, a photo or a contact) sends it to the session's model with no card. It is still
+  marked sensitive and kept out of history.
 - **OS permissions.** Android's own permission prompts, such as the first location grant, still
   appear where Android requires them. `mux` never asks for a permission from a tool call. A
   missing grant returns `permission_missing`.
@@ -116,7 +134,7 @@ the user asked for it; under Ask it shows a card.
 | `phone.alarm.open_clock()` | Opens the Clock app's alarms, where the user sets the alarm or timer. Receipt. | Per use | A Clock activity resolves. |
 | `phone.flashlight.on()` | Turns the torch on. It turns off after 30 seconds, and when the app leaves the foreground, the screen locks, the call is cancelled or access is revoked. `mux` shows no popup while it is on. The user turns it off by asking Mux AI (`phone.flashlight.off`) or with the system torch control. Turning it on again restarts the 30 seconds. Receipt. | Per use | Existing CAMERA grant; flash hardware; torch not busy. |
 | `phone.flashlight.off()` | Turns the torch off. Receipt. | Session (`phone.flashlight`) | App visible. |
-| `phone.tts.speak({text, locale?})` | Speaks up to 500 characters, with a Stop control while it speaks. Offline voices only, with no network fallback. Receipt with the playback status. | Per use | An installed offline voice for the locale. On Android the manifest declares a `TTS_SERVICE` package query, so engines are visible. |
+| `phone.tts.speak({text, locale?})` | Speaks up to 500 characters. While it speaks, `mux` shows a small "Speaking…" indicator with a Stop button. The indicator is not a dialog and does not block the screen. Offline voices only, with no network fallback. Receipt with the playback status. | Per use | An installed offline voice for the locale. On Android the manifest declares a `TTS_SERVICE` package query, so engines are visible. |
 
 Deferred: media browsing, video, SMS, other apps' notifications, call log, calendars, contact
 writes, microphone, Bluetooth scanning, posting notifications and setting alarms directly.

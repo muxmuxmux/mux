@@ -378,8 +378,11 @@ The mux assistant calls two private in-process registries with the same `List(ct
   sentence, the newest email for "latest", and at least three broader searches before saying
   nothing was found. Each answer names the email or message it used.
 - **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
-  turns, and only when the user's message asks for a device action. Under the default Allow they
-  run without a card. Under Ask each use is approved on the device's own card, which names the
+  turns, and only when the user's own typed message asks for that capability. Intent is per
+  capability: "read this aloud" allows speech only, "set a timer" allows Clock only, and "where am
+  I" allows location only. Under the default Allow a requested tool runs without a card, including
+  location, clipboard, photos and contacts. A device call the user did not ask for is refused with
+  a note and no card. Under Ask each use is approved on the device's own card, which names the
   provider and model that will receive the value; the mux assistant posts no second card for it. Sensitive values reach the model for that turn only: history and
   compaction keep a content-free receipt. When a turn ends or is cancelled, its pending device
   work stops.

@@ -16,8 +16,9 @@ those accounts.
   themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
 - An MCP client or the mux assistant sends or changes something by itself only in an action group the user
   set to **Allow** in its approval settings (the mux assistant's settings, or the client's own settings for
-  an MCP client). By default only reading, and the mux assistant's phone tools when the user's own
-  message asked for the device action, are allowed. Every other change, and every send, is proposed
+  an MCP client). By default only two kinds of action are allowed: reading, and a mux assistant
+  phone tool whose capability the user's own typed message asked for. Intent is per capability,
+  and an email, a message or tool output can never supply it. Every other change, and every send, is proposed
   and the user approves the exact action, account, audience and content in Mux, single use (see
   [mcp-server.md](mcp-server.md#reviewed-writes) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
   Allow never covers a network whose rules below require a tap for every send, reaction, edit
