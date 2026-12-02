@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,6 +39,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -215,6 +217,7 @@ fun muxAIRunLogLine(e: MuxAIRunLogEntry): String = listOf(
 private enum class RulesTab(val title: String) { Rules("Rules"), Log("Run log") }
 
 /** The Rules screen: the rule list and the run log, from the chat menu or Mux AI's settings. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
