@@ -196,7 +196,9 @@ In Meta's Accounts Center, an empty selected **Current activity** tab beside a u
 export** control is a verified empty list, as is a list whose only rows for the linked profile
 are expired or unavailable. Expired rows are recognized whatever format they were requested in.
 Once the same listing has been observed twice, the guide shows **No export ready** with a single
-**Create export** action instead of rows or a verification failure. Selecting it starts the
+**Create export** action instead of rows or a verification failure. LinkedIn's guide does the same
+when its page offers a new archive request and nothing is ready, with the action named **Request
+export**. Selecting it starts the
 request workflow below without a further confirmation. Mux drives the provider's form for the
 linked profile with **Export to device**, **JSON**, **All time** and Meta's default **All
 available information**, which includes the **Followers and following** lists the importer reads.

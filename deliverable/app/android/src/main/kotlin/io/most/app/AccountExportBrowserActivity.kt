@@ -906,7 +906,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             requestInProgress = run.requestInProgress, activeProgress = foregroundProgress,
                             currentPageObserved = currentObservation != null,
                             listingSettled = currentObservation?.let { it.settled && it.state == listing?.state } == true,
-                            provider = guide.provider, requestAllowed = listing?.requestAllowed == true)
+                            provider = guide.provider, requestAllowed = listing?.requestAllowed == true,
+                            requestAction = if (guide == AccountExportGuide.LinkedIn) ProviderGuideAction.RequestExport else ProviderGuideAction.CreateExport)
                         // IME visibility changes only the guide's measured space, preserving the same WebView and list scroll.
                         val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
                             .clearAndSetSemantics { invisibleToUser() }
@@ -933,7 +934,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         ProviderGuideAction.StopRequest -> run.stop()
                                         ProviderGuideAction.SaveRequest -> run.acceptRequest()
                                         // Meta's default All available information includes Followers and following.
-                                        ProviderGuideAction.CreateExport -> startRequest(allInformation = guide != AccountExportGuide.LinkedIn, acceptWhenConfirmed = true)
+                                        ProviderGuideAction.CreateExport, ProviderGuideAction.RequestExport ->
+                                            startRequest(allInformation = guide != AccountExportGuide.LinkedIn, acceptWhenConfirmed = true)
                                     }
                                 }
                             }

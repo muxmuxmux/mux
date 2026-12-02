@@ -260,6 +260,16 @@ class ProviderExportListTest {
         }
     }
 
+    @Test fun linkedInWithoutAnArchiveOffersItsRequestControl() {
+        val request = PageControl(2, "button", "Request archive")
+        val form = PageSnapshot(controls = listOf(PageControl(1, "radio", "Download larger data archive", checked = true), request),
+            text = "Export your data\nRequest archive", url = li.url)
+        val result = scanProviderExports(li, "Alice Example", form)
+        assertEquals(ProviderExportState.NoExports, result.state)
+        assertTrue(result.requestAllowed)
+        assertEquals(request, result.requestControl)
+    }
+
     @Test fun expiredOnlyListIsVerifiedWhateverItsFormat() {
         for (format in listOf("Export to Device · Once · JSON", "Export to Device · Once · HTML")) {
             val expired = ProviderExportCardSnapshot(

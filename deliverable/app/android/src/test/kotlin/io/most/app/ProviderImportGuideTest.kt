@@ -110,6 +110,13 @@ class ProviderImportGuideTest {
         assertEquals(ProviderImportGuide.Instruction("Instagram is preparing your export. Mux will check back."),
             guide(ProviderExportState.Processing))
         assertEquals(ProviderImportGuide.Exports, guide(ProviderExportState.Ready))
+        val linkedIn = { state: ProviderExportState -> providerImportGuide(
+            ready.copy(listingState = state), ExportRunPhase.Review, "Review", "Sign in", exportListObserved = true,
+            listingSettled = true, provider = "LinkedIn", requestAllowed = true, requestAction = ProviderGuideAction.RequestExport) }
+        assertEquals(ProviderImportGuide.Instruction("No export ready.", ProviderGuideAction.RequestExport), linkedIn(ProviderExportState.NoExports))
+        assertEquals(ProviderImportGuide.Instruction("No export ready.", ProviderGuideAction.RequestExport), linkedIn(ProviderExportState.Unavailable))
+        assertEquals(ProviderImportGuide.Instruction("LinkedIn is preparing your export. Mux will check back."),
+            linkedIn(ProviderExportState.Processing))
         // A request already running owns the guide.
         assertEquals(ProviderImportGuide.Instruction("Opening", ProviderGuideAction.StopRequest), providerImportGuide(
             ready.copy(listingState = ProviderExportState.NoExports), ExportRunPhase.Running, "Opening", "Sign in",
