@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 
 	"most/core/secrets"
+	"most/core/sources/devicecalendar"
 	"most/core/store"
 	tb "most/core/toolbroker"
 )
@@ -601,5 +603,63 @@ func TestMCPBlastReadsHideOutOfScopeMembers(t *testing.T) {
 	}
 	if l := f.call(t, none, "mux.list_blasts", map[string]any{"profile_id": store.GlobalProfile}); len(l.Records) != 0 {
 		t.Fatal("listed a Blast with no members in access")
+	}
+}
+
+func TestMCPCalendarReadsAreBoundedAndScoped(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	start := now.Add(24 * time.Hour).Truncate(time.Hour)
+	res, err := devicecalendar.Sync(ctx, f.s, &devicecalendar.Request{Network: devicecalendar.NetworkAndroid,
+		WindowStart: now.Add(-48 * time.Hour).UnixMilli(), WindowEnd: now.Add(30 * 24 * time.Hour).UnixMilli(),
+		Calendars: []devicecalendar.Calendar{{ID: "7", AccountName: "alice@example.com", AccountType: "com.google", Name: "Work", Owner: "alice@example.com", Access: 700, Visible: true}},
+		Instances: []devicecalendar.Instance{{EventID: "e1", CalendarID: "7", Begin: start.UnixMilli(), End: start.Add(time.Hour).UnixMilli(),
+			Title: "Planning", Description: "Bring the numbers", Organizer: "bob@example.com"}},
+		Attendees: map[string][]devicecalendar.Attendee{"e1": {{Name: "Bob", Email: "bob@example.com", Organizer: true}}}})
+	if err != nil || res.Events == 0 || len(res.Accounts) == 0 {
+		t.Fatalf("sync = %+v %v", res, err)
+	}
+	acct := res.Accounts[0]
+	readOnly := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeCalendar}})
+	l := f.call(t, readOnly, "mux.list_calendars", map[string]any{"profile_id": store.GlobalProfile})
+	var cals struct {
+		Calendars []struct {
+			Ref string `json:"calendar_ref"`
+		} `json:"calendars"`
+	}
+	_ = json.Unmarshal(l.Data, &cals)
+	if l.Error != nil || len(cals.Calendars) != 1 {
+		t.Fatalf("calendars = %s %v", l.Data, l.Error)
+	}
+	ref := cals.Calendars[0].Ref
+	if x := f.call(t, readOnly, "mux.list_calendar_events", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref,
+		"start": now.Format(time.RFC3339), "end": now.Add(200 * 24 * time.Hour).Format(time.RFC3339)}); x.Error == nil {
+		t.Fatal("unbounded range accepted")
+	}
+	ev := f.call(t, readOnly, "mux.list_calendar_events", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref,
+		"start": now.Format(time.RFC3339), "end": now.Add(7 * 24 * time.Hour).Format(time.RFC3339)})
+	if ev.Error != nil || len(ev.Records) != 1 || ev.Records[0].Subject != "Planning" || ev.Records[0].Trust != tb.TrustUntrusted {
+		t.Fatalf("events = %+v %v", ev.Records, ev.Error)
+	}
+	var fields map[string]any
+	_ = json.Unmarshal(ev.Records[0].Fields, &fields)
+	got := f.call(t, readOnly, "mux.get_calendar_event", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref, "event_ref": fields["event_ref"]})
+	if got.Error != nil || strings.Contains(string(got.Records[0].Fields), "bob@example.com") {
+		t.Fatalf("attendees without People grant: %s %v", got.Records[0].Fields, got.Error)
+	}
+	withPeople := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeCalendar, tb.ScopePeople}})
+	got = f.call(t, withPeople, "mux.get_calendar_event", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref, "event_ref": fields["event_ref"]})
+	if got.Error != nil || !strings.Contains(string(got.Records[0].Fields), "bob@example.com") {
+		t.Fatalf("attendees with People grant missing: %v", got.Error)
+	}
+	other := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeCalendar}})
+	if x := f.call(t, other, "mux.get_calendar_event", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": ref, "event_ref": fields["event_ref"]}); x.Error == nil || x.Error.Class != tb.ErrNotFound {
+		t.Fatalf("calendar of another account = %+v (account %s)", x.Error, acct)
+	}
+	// Events never leak into chat reads.
+	chats := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeMessages}})
+	if x := f.call(t, chats, "mux.search_messages", map[string]any{"profile_id": store.GlobalProfile, "query": "Planning"}); len(x.Records) != 0 {
+		t.Fatal("event surfaced in message search")
 	}
 }
