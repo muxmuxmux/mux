@@ -254,7 +254,10 @@ func (i *Intent) SetDisplayName(ctx context.Context, name string) error {
 	if err = i.c.Store.SetIdentityName(ctx, identityID, name); err != nil {
 		return err
 	}
-	return people.RefreshName(ctx, i.c.Store, identityID, name)
+	if err = people.RefreshName(ctx, i.c.Store, identityID, name); err != nil {
+		return err
+	}
+	return i.c.setMemberProfileField(ctx, i.mxid, "displayname", name)
 }
 
 func (i *Intent) SetAvatarURL(ctx context.Context, avatarURL id.ContentURIString) error {
@@ -265,7 +268,49 @@ func (i *Intent) SetAvatarURL(ctx context.Context, avatarURL id.ContentURIString
 	if err != nil {
 		return err
 	}
-	return i.c.Store.SetIdentityAvatar(ctx, identityID, string(avatarURL))
+	if err = i.c.Store.SetIdentityAvatar(ctx, identityID, string(avatarURL)); err != nil {
+		return err
+	}
+	return i.c.setMemberProfileField(ctx, i.mxid, "avatar_url", string(avatarURL))
+}
+
+// setMemberProfileField carries a ghost's new global display name or avatar into its member event
+// in every room it has joined, as a homeserver does. bridgev2 compares those member events with the
+// ghost's profile on each member sync, so a stale one would make it push the profile again.
+func (c *Connector) setMemberProfileField(ctx context.Context, userID id.UserID, field, value string) error {
+	rooms, err := c.Store.RoomsWithMember(ctx, userID.String())
+	if err != nil {
+		return err
+	}
+	for _, room := range rooms {
+		st, err := c.Store.GetState(ctx, room, event.StateMember.Type, userID.String())
+		if err != nil {
+			return err
+		} else if st == nil {
+			continue
+		}
+		var content map[string]any
+		if json.Unmarshal(st.Content, &content) != nil || content["membership"] != string(event.MembershipJoin) {
+			continue
+		}
+		if cur, _ := content[field].(string); cur == value {
+			continue
+		}
+		if value == "" {
+			delete(content, field)
+		} else {
+			content[field] = value
+		}
+		raw, err := json.Marshal(content)
+		if err != nil {
+			return err
+		}
+		st.Content = raw
+		if err = c.Store.PutState(ctx, st); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetExtraProfileMeta carries the ghost's contact identifiers (tel:, mailto:), which become identity
